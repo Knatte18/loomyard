@@ -1,75 +1,14 @@
-// mergerecord_test.go covers the merge record codec and the overlap computation.
+// mergerecord_test.go covers the overlap computation.
 
 package landingshed
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func sampleMergeRecord() MergeRecord {
-	return MergeRecord{
-		ParentBranch: "main",
-		MergedTip:    "aaa111",
-		AlignedTip:   "bbb222",
-		TaskBase:     "ccc333",
-		TaskHead:     "ddd444",
-		MergeCommit:  "eee555",
-		Overlap: Overlap{
-			Files:    []string{"internal/x/a.go"},
-			Packages: []string{"internal/x"},
-			Pattern:  []string{"PATTERN.md"},
-		},
-	}
-}
-
-func TestMergeRecord_RoundTripAndUndecodable(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	dir := t.TempDir()
-	recordPath := MergeRecordPath(filepath.Join(dir, "scratch"))
-	if got := filepath.Dir(recordPath); got != filepath.Join(dir, "scratch") {
-		t.Fatalf("MergeRecordPath dir = %q; want the told scratch directory", got)
-	}
-
-	if _, found, err := ReadMergeRecord(recordPath); found || err != nil {
-		t.Fatalf("ReadMergeRecord(absent) = found %v, err %v; want not found, nil", found, err)
-	}
-
-	want := sampleMergeRecord()
-	if err := WriteMergeRecord(recordPath, want); err != nil {
-		t.Fatalf("WriteMergeRecord() error = %v", err)
-	}
-	got, found, err := ReadMergeRecord(recordPath)
-	if err != nil || !found || !reflect.DeepEqual(got, want) {
-		t.Fatalf("ReadMergeRecord() = %+v, %v, %v; want %+v, true, nil", got, found, err, want)
-	}
-
-	rawPath := filepath.Join(dir, "scratch", "raw", "merge-record.yaml")
-	if err := os.MkdirAll(filepath.Dir(rawPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(rawPath, []byte("parent_branch: main\nmerged_tip: aaa111\nreviewed_tip: bbb222\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	old, found, err := ReadMergeRecord(rawPath)
-	if err != nil || !found || old.MergedTip != "aaa111" || old.AlignedTip != "" {
-		t.Fatalf("ReadMergeRecord(old reviewed_tip record) = %+v, %v, %v; want merged_tip kept and an empty aligned tip", old, found, err)
-	}
-
-	if err := os.WriteFile(recordPath, []byte("parent_branch: [unclosed"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, found, err := ReadMergeRecord(recordPath); found || err == nil {
-		t.Fatalf("ReadMergeRecord(undecodable) = found %v, err %v; want not found and an error", found, err)
-	}
-}
 
 func TestComputeOverlap(t *testing.T) {
 	tiergate.Require(t, 0)

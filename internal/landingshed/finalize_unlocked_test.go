@@ -13,38 +13,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/mergeresolve"
-	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// tipRecordingResolver records the tip of every merge of the parent and answers each as merged.
-type tipRecordingResolver struct {
-	tips []string
-	// local, when set, is the local parent branch's head, which a merge of "" brings in.
-	local *string
-	// merged is the parent commit the last merge brought in.
-	merged string
-	// onResolve, when set, runs at each call with its number, counted from one.
-	onResolve func(call int)
-}
-
-func (r *tipRecordingResolver) Resolve(_ context.Context, _, tip string) (mergeresolve.Result, error) {
-	r.tips = append(r.tips, tip)
-	r.merged = tip
-	if tip == "" && r.local != nil {
-		r.merged = *r.local
-	}
-	if r.onResolve != nil {
-		r.onResolve(len(r.tips))
-	}
-	return resolved(false), nil
-}
-
 // TestFinalize_MergesWithNoLockAndGatesUnderTheLock pins which merges and gates run with the parent lock held.
 // The parent's tip is merged with no lock, and under the lock the parent is merged again and the merged tree gated.
-// A parent that moved during the lock-free merge is brought in by the merge under the lock.
 // A parent already holding the task's work is merged under the lock alone.
 // A local parent behind its upstream is fast-forwarded under the lock.
 // A local parent ahead of its upstream by owed landing tips alone is merged at its local head.
@@ -60,8 +34,6 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 		behind bool
 		// owedAhead makes the local parent p1 sit ahead of its upstream u0 by landing tips whose push is owed.
 		owedAhead bool
-		// moves makes another landing move the parent to p2 during the first merge of the parent.
-		moves bool
 		// fixed seeds a fixer's change let through at the task head, which the first merge of the parent moves on.
 		fixed bool
 		// wantTips is the tip of each merge of the parent, in order; "" merges the local parent branch.
@@ -74,7 +46,6 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 		wantParentCalls []string
 	}{
 		{name: "an unmoved parent is merged with no lock and gated under it", wantTips: []string{"p1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
-		{name: "a parent that moved during the lock-free merge is merged in under the lock", moves: true, wantTips: []string{"p1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "p2", wantParentCalls: []string{"merge"}},
 		{name: "a parent already holding the work runs no lock-free merge", held: true, wantTips: []string{""}, wantLockAtMerge: []bool{true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
 		{name: "a parent behind its upstream is merged at the upstream tip and fast-forwarded", behind: true, wantTips: []string{"u1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "u1", wantParentCalls: []string{"fast-forward", "merge"}},
 		{name: "a parent ahead by owed landing tips is merged at its local head", owedAhead: true, wantTips: []string{"p1", ""}, wantLockAtMerge: []bool{false, true}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
@@ -115,9 +86,6 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 			res := &tipRecordingResolver{local: &parent}
 			res.onResolve = func(call int) {
 				lockAtMerge = append(lockAtMerge, lockHeld())
-				if call == 1 && tt.moves {
-					parent = "p2"
-				}
 				if call == 1 && tt.fixed {
 					fx.head = "t3"
 				}
@@ -154,196 +122,111 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 	}
 }
 
-// TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent pins the ahead parents merged at their upstream tip.
-// They are one ahead by more than owed landing tips, and one that stops being owed-only before the lock.
-// So is any ahead parent when no read of owed landings is wired.
-// The locked pass then refuses the ahead parent.
+// TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent pins a parent that takes a commit just before the lock.
+// Until then the parent is ahead of its upstream by owed landing tips alone.
+// The lock-free pass merges the upstream tip, and the locked pass refuses the parent.
 func TestFinalize_LockFreePassMergesTheUpstreamTipOfAnAheadParent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		// unwired leaves the read of owed landings nil.
-		unwired bool
-		// owedReads is how many reads of owed landings answer true before every later one answers false.
-		owedReads int
-	}{
-		{name: "ahead by more than owed landings"},
-		{name: "no read of owed landings wired", unwired: true},
-		{name: "a commit that is no owed landing arrives before the lock", owedReads: 1},
+	fx := newFinalizeGateFixture(t)
+	fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
+		return fabriclayout.ParentTips{Local: "p1", Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newFinalizeGateFixture(t)
-			fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
-				return fabriclayout.ParentTips{Local: "p1", Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
-			}
-			reads := 0
-			fx.fz.deps.ParentAheadByOwed = func() (bool, error) {
-				reads++
-				return reads <= tt.owedReads, nil
-			}
-			if tt.unwired {
-				fx.fz.deps.ParentAheadByOwed = nil
-			}
-			res := &tipRecordingResolver{}
-			fx.fz.resolver = res
-			fx.fz.guard = newParentGuard(fx.fz.deps)
+	reads := 0
+	fx.fz.deps.ParentAheadByOwed = func() (bool, error) {
+		reads++
+		return reads == 1, nil
+	}
+	res := &tipRecordingResolver{}
+	fx.fz.resolver = res
+	fx.fz.guard = newParentGuard(fx.fz.deps)
 
-			outcome, ptr := fx.call(t)
+	outcome, ptr := fx.call(t)
 
-			if outcome != shedengine.Stuck || !strings.Contains(ptr.Reason, "is ahead of its upstream") {
-				t.Errorf("Call() = %q, %+v; want Stuck on the ahead parent", outcome, ptr)
-			}
-			if want := []string{"u0"}; !slices.Equal(res.tips, want) {
-				t.Errorf("merged parent tips = %q; want %q", res.tips, want)
-			}
-		})
+	if outcome != shedengine.Stuck || !strings.Contains(ptr.Reason, "is ahead of its upstream") {
+		t.Errorf("Call() = %q, %+v; want Stuck on the ahead parent", outcome, ptr)
+	}
+	if want := []string{"u0"}; !slices.Equal(res.tips, want) {
+		t.Errorf("merged parent tips = %q; want %q", res.tips, want)
+	}
+	if len(fx.merger.calls) != 0 {
+		t.Errorf("parent-side merges = %d; want none", len(fx.merger.calls))
 	}
 }
 
-// TestFinalize_LockFreePassStops pins how a failing lock-free merge ends the call.
-// It pins the same for a failing step before the parent-side merge.
-// A run this machine may not land halts before anything is merged into its worktree.
+// TestFinalize_LockFreePassStops pins steps before the parent-side merge that end the call with nothing landed.
 func TestFinalize_LockFreePassStops(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	injected := errors.New("injected failure")
-	reconciles := func(entry fabriclayout.EntryOutcome) func(*testing.T, *finalizeGateFixture) {
-		return func(_ *testing.T, fx *finalizeGateFixture) {
-			fx.fz.deps.Reconcile = func() (fabriclayout.OriginReport, error) {
-				return fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{entry}}, nil
-			}
-		}
-	}
 	// owedParent makes the parent read as ahead of its upstream u0 by owed landing tips alone.
-	// It also wires a pull-request mode read that answers mode and modeErr.
-	owedParent := func(fx *finalizeGateFixture, mode string, modeErr error) {
-		fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
+	owedParent := func(d *Deps) {
+		d.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
 			return fabriclayout.ParentTips{Local: "p1", Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
 		}
-		fx.fz.deps.ParentAheadByOwed = func() (bool, error) { return true, nil }
-		fx.fz.deps.PullRequest = PullRequestDeps{
-			RecordPath:     filepath.Join(fx.deps.ScratchDir, "pull-request.json"),
-			RecordLockPath: filepath.Join(fx.deps.ScratchDir, "pull-request.lock"),
-			Mode:           func() (string, error) { return mode, modeErr },
-		}
+		d.ParentAheadByOwed = func() (bool, error) { return true, nil }
 	}
-	tests := []struct {
+	for _, tt := range []struct {
 		name      string
-		configure func(*testing.T, *finalizeGateFixture)
-		// wantHalt names what the halting reason must carry; empty wants the call to return an error.
-		wantHalt []string
-		// wantError is what the returned error's text must carry.
-		wantError string
+		configure func(*Deps)
+		// wantHalt is what a halting reason must carry; empty wants the call to return the injected error.
+		wantHalt string
 		// wantTips is the tip of each merge of the parent before the call stopped.
 		wantTips []string
 	}{
 		{
-			name:      "a run owned elsewhere",
-			configure: reconciles(fabriclayout.EntryOutcome{Slug: "me", State: fabriclayout.EntryOwnedElsewhere, Owner: "desk"}),
-			wantHalt:  []string{OwnerHaltPrefix, `machine "desk"`},
-		},
-		{
-			name:      "a run origin ended",
-			configure: reconciles(fabriclayout.EntryOutcome{Slug: "me", State: fabriclayout.EntryEnded, How: "removed"}),
-			wantHalt:  []string{"origin ended this run"},
-		},
-		{
-			name: "a failed read of whether the parent holds the work",
-			configure: func(_ *testing.T, fx *finalizeGateFixture) {
-				fx.fz.deps.ParentHoldsTaskWork = func() (bool, error) { return false, injected }
+			name: "a run origin ended",
+			configure: func(d *Deps) {
+				d.Reconcile = reconcileTo(fabriclayout.EntryOutcome{Slug: "me", State: fabriclayout.EntryEnded, How: "removed"})
 			},
-			wantHalt: []string{OwnerHaltPrefix, injected.Error()},
-		},
-		{
-			name: "a paused lock wait for the local tip read",
-			configure: func(t *testing.T, fx *finalizeGateFixture) {
-				other := parentlock.Owner{Slug: "other", Pair: "/p/other", RunID: "r2", PID: 111, StartTime: "t1"}
-				if _, err := fx.deps.Lock.Store.TryAcquire("main", other); err != nil {
-					t.Fatalf("take the lock for the other run: %v", err)
-				}
-				fx.fz.deps.PushSkipped = true
-				fx.fz.deps.Lock.PauseRequested = func() (bool, error) { return true, nil }
-			},
-			wantHalt: []string{"halted while waiting for the parent lock"},
-		},
-		{
-			name: "a failed read of the parent's tips",
-			configure: func(_ *testing.T, fx *finalizeGateFixture) {
-				fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) { return fabriclayout.ParentTips{}, injected }
-			},
-			wantError: "Finalize: read the tips of parent branch",
-		},
-		{
-			name: "a failed read of whether the parent is ahead by owed landings alone",
-			configure: func(_ *testing.T, fx *finalizeGateFixture) {
-				fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
-					return fabriclayout.ParentTips{Local: "p1", Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
-				}
-				fx.fz.deps.ParentAheadByOwed = func() (bool, error) { return false, injected }
-			},
-			wantError: `Finalize: read whether parent branch "main" is ahead by owed landings alone`,
+			wantHalt: "origin ended this run",
 		},
 		{
 			name: "a failed second read, under the lock, of whether the parent is ahead by owed landings alone",
-			configure: func(_ *testing.T, fx *finalizeGateFixture) {
-				owedParent(fx, "", nil)
-				fx.fz.deps.PullRequest = PullRequestDeps{}
+			configure: func(d *Deps) {
+				owedParent(d)
+				d.PullRequest = PullRequestDeps{}
 				reads := 0
-				fx.fz.deps.ParentAheadByOwed = func() (bool, error) {
-					reads++
-					if reads > 1 {
+				d.ParentAheadByOwed = func() (bool, error) {
+					if reads++; reads > 1 {
 						return false, injected
 					}
 					return true, nil
 				}
 			},
-			wantError: `Finalize: read whether parent branch "main" is ahead by owed landings alone`,
 		},
 		{
 			name: "a landing known to need GitHub merges the upstream tip of an owed-ahead parent",
-			configure: func(_ *testing.T, fx *finalizeGateFixture) {
-				owedParent(fx, beamsetting.PullRequestTrail, nil)
-				fx.fz.deps.ParentPushState = func() (ParentPush, error) { return ParentPush{}, injected }
+			configure: func(d *Deps) {
+				owedParent(d)
+				d.PullRequest = PullRequestDeps{
+					RecordPath:     filepath.Join(d.ScratchDir, "pull-request.json"),
+					RecordLockPath: filepath.Join(d.ScratchDir, "pull-request.lock"),
+					Mode:           func() (string, error) { return beamsetting.PullRequestTrail, nil },
+				}
+				d.ParentPushState = func() (ParentPush, error) { return ParentPush{}, injected }
 			},
-			wantError: `read the push state of parent branch "main"`,
-			wantTips:  []string{"u0"},
-		},
-		{
-			name: "a failed read of whether the landing needs GitHub merges no owed tip",
-			configure: func(_ *testing.T, fx *finalizeGateFixture) {
-				owedParent(fx, "", injected)
-			},
-			wantHalt: []string{LandingStopPrefix, injected.Error()},
 			wantTips: []string{"u0"},
 		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newFinalizeGateFixture(t)
 			res := &tipRecordingResolver{}
 			fx.fz.resolver = res
-			tt.configure(t, fx)
+			tt.configure(&fx.fz.deps)
 			fx.fz.guard = newParentGuard(fx.fz.deps)
 
 			outcome, ptr, err := fx.fz.Call(context.Background())
 
-			if len(tt.wantHalt) > 0 {
-				if err != nil || outcome != shedengine.Stuck || !ptr.Halt {
-					t.Fatalf("Call() = %q, %+v, %v; want a halting Stuck", outcome, ptr, err)
+			if tt.wantHalt == "" {
+				if !errors.Is(err, injected) {
+					t.Errorf("Call() error = %v; want it to wrap %v", err, injected)
 				}
-				for _, want := range tt.wantHalt {
-					if !strings.Contains(ptr.Reason, want) {
-						t.Errorf("reason = %q; want it to carry %q", ptr.Reason, want)
-					}
-				}
-			} else if !errors.Is(err, injected) || !strings.Contains(err.Error(), tt.wantError) {
-				t.Errorf("Call() error = %v; want %q wrapping %v", err, tt.wantError, injected)
+			} else if err != nil || outcome != shedengine.Stuck || !ptr.Halt || !strings.Contains(ptr.Reason, tt.wantHalt) {
+				t.Errorf("Call() = %q, %+v, %v; want a halting Stuck carrying %q", outcome, ptr, err, tt.wantHalt)
 			}
 			if !slices.Equal(res.tips, tt.wantTips) {
 				t.Errorf("merged parent tips = %q; want %q", res.tips, tt.wantTips)

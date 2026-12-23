@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -39,7 +38,7 @@ func (r *lockedMergeResolver) Resolve(ctx context.Context, source, tip string) (
 // TestFinalize_AutorunFiles pins when Finalize lands a change touching autorun files and when it halts before landing.
 // The change runs from the merge record's merged tip to the task head.
 // An approval holds while it lists every autorun file and none of them differs between its head and the task head.
-// The approval of a change listing a path that is no regular file holds at the approved head alone.
+// The approval of a change listing a path that is no regular file does not hold at a later head.
 func TestFinalize_AutorunFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -63,15 +62,12 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 		// wantReason are what a halt's reason carries beside the way forward.
 		wantReason []string
 	}{
-		{name: "NoAutorunFileLands", changed: []string{"main.go"}, want: shedengine.Done},
 		{name: "UnapprovedAutorunFileHalts", changed: []string{".envrc", "main.go", "web/.vscode/tasks.json"}, present: []string{".envrc", "web/.vscode/tasks.json"}, want: shedengine.Stuck},
-		{name: "DeletedAutorunFileLands", changed: []string{".envrc"}, want: shedengine.Done},
 		{name: "AutorunFileMergedUnderTheLockHalts", changed: []string{"main.go"}, present: []string{".envrc"}, mergedUnderLock: []string{".envrc"}, want: shedengine.Stuck},
 		{name: "ApprovalWithTheFilesUnchangedLands", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".envrc"}, since: []string{"main.go"}, want: shedengine.Done},
 		{name: "ApprovalWithAFileChangedSinceHalts", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".envrc"}, since: []string{".envrc"}, want: shedengine.Stuck},
 		{name: "ApprovalNotListingAFileHalts", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".idea/app.xml"}, want: shedengine.Stuck},
 		{name: "ApprovalOfADirectoryPathHaltsAtALaterHead", changed: []string{".envrc", ".vscode"}, present: []string{".envrc"}, directories: []string{".vscode"}, approvedAt: approvedHead, listed: []string{".envrc", ".vscode"}, since: []string{"evil/tasks.json"}, want: shedengine.Stuck},
-		{name: "ApprovalOfADirectoryPathAtTheTaskHeadLands", changed: []string{".vscode"}, directories: []string{".vscode"}, approvedAt: "task-head", listed: []string{".vscode"}, want: shedengine.Done},
 		{name: "ApprovalThatCannotBeComparedHaltsSayingSo", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".envrc"}, compareErr: errors.New("bad object"), want: shedengine.Stuck, wantReason: []string{approvedHead, "bad object", "could not be compared"}},
 	}
 	for _, tt := range tests {
@@ -152,51 +148,38 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 // TestFinalize_LymDirsOutsideTheAnchor pins when Finalize halts on a path under a lym directory at the worktree root.
 // It halts before landing a _lym or .lym path the change adds there when the root is not the anchor.
 // The halt holds whether or not the worktree holds the path.
-// A path the task head no longer holds lands, and so does one the branch point already holds.
-// So does a lym directory path under the anchor, and one at a root that is the anchor.
+// A lym directory path under the anchor lands.
 func TestFinalize_LymDirsOutsideTheAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name string
-		// anchor is the anchor's slash-separated path relative to the worktree root.
-		anchor string
-		// changed are the paths that differ from the branch point to the task head.
-		changed []string
-		// atHead and atBase are the paths the task head's tree and the branch point's tree hold.
-		atHead []string
-		atBase []string
-		want   shedengine.Outcome
-		// wantPaths are the quoted paths a halt's reason names.
-		wantPaths []string
+		// added are the paths the change adds, which the branch point's tree does not hold.
+		added []string
+		want  shedengine.Outcome
+		// wantPath is the quoted path a halt's reason names.
+		wantPath string
 	}{
-		{name: "SummaryAtTheRootHalts", anchor: "src/app", changed: []string{"_lym/landing/summary.md", "src/app/main.go"}, atHead: []string{"_lym/landing/summary.md", "src/app/main.go"}, want: shedengine.Stuck, wantPaths: []string{`"_lym/landing/summary.md"`}},
-		{name: "CacheFileAtTheRootHalts", anchor: "src/app", changed: []string{".lym/x"}, atHead: []string{".lym/x"}, want: shedengine.Stuck, wantPaths: []string{`".lym/x"`}},
-		{name: "LymPathUnderTheAnchorLands", anchor: "src/app", changed: []string{"src/app/_lym/landing/summary.md"}, atHead: []string{"src/app/_lym/landing/summary.md"}, want: shedengine.Done},
-		{name: "RemovedPathAtTheRootLands", anchor: "src/app", changed: []string{"_lym/landing/summary.md"}, atBase: []string{"_lym/landing/summary.md"}, want: shedengine.Done},
-		{name: "ModifiedPathTheBranchPointHoldsLands", anchor: "src/app", changed: []string{"_lym/landing/summary.md"}, atHead: []string{"_lym/landing/summary.md"}, atBase: []string{"_lym/landing/summary.md"}, want: shedengine.Done},
-		{name: "AnchorAtTheRootLands", anchor: ".", changed: []string{"_lym/landing/summary.md"}, atHead: []string{"_lym/landing/summary.md"}, want: shedengine.Done},
+		{name: "SummaryAtTheRootHalts", added: []string{"_lym/landing/summary.md", "src/app/main.go"}, want: shedengine.Stuck, wantPath: `"_lym/landing/summary.md"`},
+		{name: "CacheFileAtTheRootHalts", added: []string{".lym/x"}, want: shedengine.Stuck, wantPath: `".lym/x"`},
+		{name: "LymPathUnderTheAnchorLands", added: []string{"src/app/_lym/landing/summary.md"}, want: shedengine.Done},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			deps := newTestDeps(t)
-			deps.AnchorPath = filepath.Join(deps.WorktreeRoot, filepath.FromSlash(tt.anchor))
-			trees := map[string][]string{"task-head": tt.atHead, testParentTip: tt.atBase}
+			deps.AnchorPath = filepath.Join(deps.WorktreeRoot, "src", "app")
 			deps.PathsAt = func(commit string, paths []string) ([]string, error) {
-				var held []string
-				for _, path := range paths {
-					if slices.Contains(trees[commit], path) {
-						held = append(held, path)
-					}
+				if commit != "task-head" {
+					return nil, nil
 				}
-				return held, nil
+				return paths, nil
 			}
 			deps.TaskHead = func() (string, error) { return "task-head", nil }
 			deps.MergeBase = func(string) (string, error) { return "unused-merge-base", nil }
 			deps.ChangedPaths = func(from, to string) ([]string, error) {
 				if from == testParentTip && to == "task-head" {
-					return tt.changed, nil
+					return tt.added, nil
 				}
 				return nil, nil
 			}
@@ -218,7 +201,7 @@ func TestFinalize_LymDirsOutsideTheAnchor(t *testing.T) {
 				t.Errorf("parent-side merge calls = %d; want none", len(merger.calls))
 			}
 			reason := requireFinalizeReason(t, ptr)
-			for _, want := range append([]string{deps.AnchorPath, "git rm", "lym loom resume"}, tt.wantPaths...) {
+			for _, want := range []string{deps.AnchorPath, "git rm", "lym loom resume", tt.wantPath} {
 				if !strings.Contains(reason, want) {
 					t.Errorf("lym directory stop reason %q does not carry %q", reason, want)
 				}

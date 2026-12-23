@@ -1,14 +1,5 @@
-// finalize_integration_test.go drives Finalize against a real two-worktree pair on the task side and the parent side.
-// The pairs come from the standard hub fixture in internal/hubforge, and only the model seam is faked.
-// resolutionShuttle stands in for a conflict-resolution session by writing resolved content to the conflicted file.
-// No test in this file contacts a real service or a real model.
-//
-// The conflict is on the code side only.
-// The byte-identical conflict shape is covered by internal/fabricengine's own tests.
-// Duplicating that coverage here would couple this file to another package's checks.
-// A second, non-conflicting file diverges on the records side instead.
-// It lets the test check that the records side is not a merge participant:
-// a file that exists only in the task pair's records must not reach the parent pair's records side.
+// finalize_integration_test.go drives Finalize over the real pairs of one hub, with a real shell command as its gate.
+// Only the model seam is faked: resolutionShuttle writes the resolved content a conflict session would write.
 
 package landingshed_test
 
@@ -16,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -70,15 +61,21 @@ func resolutionShuttle(worktreeRoot, resolved string, paths ...string) *shedfake
 	}}
 }
 
-// openFabricAtLanding opens a *fabricengine.Fabric on the code worktree at path.
-// It opens through the only production constructor that producers' pair-opener closures may wrap.
-func openFabricAtLanding(t *testing.T, path string) *fabricengine.Fabric {
+// locationAt returns the resolved location of the code worktree at path.
+func locationAt(t *testing.T, path string) *lymcwd.Location {
 	t.Helper()
 	l, err := lymcwd.ResolveWorktree(path)
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s): %v", path, err)
 	}
-	f, err := fabricengine.Open(l)
+	return l
+}
+
+// openFabricAtLanding opens a *fabricengine.Fabric on the code worktree at path.
+// It opens through the only production constructor that producers' pair-opener closures may wrap.
+func openFabricAtLanding(t *testing.T, path string) *fabricengine.Fabric {
+	t.Helper()
+	f, err := fabricengine.Open(locationAt(t, path))
 	if err != nil {
 		t.Fatalf("fabricengine.Open(%s): %v", path, err)
 	}
@@ -93,45 +90,24 @@ func readParentTipsAt(t *testing.T, taskCode string) func(bool) (fabriclayout.Pa
 	}
 }
 
-// configNoticeSeams returns the two config-notice seams for a landing test on the real pair at taskCode.
-// The first reads the loom config changes that the task branch commits against the branch named `parent`.
-// The second appends every notice to `notices`.
-func configNoticeSeams(t *testing.T, taskBranch, taskCode string, notices *[]string) (func() (fabriclayout.ConfigChanges, error), func(string) error) {
+// realHubDeps returns the Deps that land h's pair slug into its pair named `parent`, squashed and with no gate.
+// The run holds no merge record of an earlier merge-in, and its conflict sessions change nothing.
+func realHubDeps(t *testing.T, h *hubforge.Hub, slug string) landingshed.Deps {
 	t.Helper()
-	l, err := lymcwd.ResolveWorktree(taskCode)
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(%s): %v", taskCode, err)
-	}
-	changes := func() (fabriclayout.ConfigChanges, error) {
-		return fabricengine.ReadConfigChanges(l, taskBranch, "parent", []string{configengine.ConfigFileRel("loom")})
-	}
-	notify := func(line string) error {
-		*notices = append(*notices, line)
-		return nil
-	}
-	return changes, notify
-}
-
-// newFinalizeAt builds a `Finalize` that lands the task pair at taskCode into the parent pair at parentCode.
-// Its conflict-resolution sessions run through `shuttle`, a fake.
-// `configChanges` and `notify` fill the config-notice seams and may be nil.
-func newFinalizeAt(t *testing.T, taskBranch, taskCode, parentCode string, shuttle *shedfake.MergeShuttle, squash bool, configChanges func() (fabriclayout.ConfigChanges, error), notify func(string) error) *landingshed.Finalize {
-	t.Helper()
+	taskCode, parentCode := h.PairCodeWorktree(slug), h.PairCodeWorktree("parent")
 	deps := landingshed.NewTestDeps(t)
 	deps.WorktreeRoot = taskCode
-	deps.TaskBranch = taskBranch
-	deps.Slug = taskBranch
-	deps.ParentBranch = "parent"
+	deps.TaskBranch, deps.Slug, deps.ParentBranch = slug, slug, "parent"
 	deps.StencilsDir = seedConflictStencil(t)
 	deps.OpenFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, taskCode), nil }
 	deps.OpenParentFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, parentCode), nil }
 	deps.ReadParentTips = readParentTipsAt(t, taskCode)
-	deps.Shuttle = shuttle
-	deps.ConfigChanges = configChanges
-	deps.Notify = notify
+	deps.TaskHead = func() (string, error) { return openFabricAtLanding(t, taskCode).HeadSHA() }
+	deps.MergeRecordPath = landingshed.MergeRecordPath(t.TempDir())
+	deps.Shuttle = resolutionShuttle(taskCode, "")
 	deps.LanguageSkills = []string{"scribe:golang-testing"}
 	deps.Config = landingshed.Config{
-		Squash:             squash,
+		Squash:             true,
 		Conflict:           "claude:test-model",
 		ConflictTimeoutMin: 1,
 		Credit:             true,
@@ -142,413 +118,88 @@ func newFinalizeAt(t *testing.T, taskBranch, taskCode, parentCode string, shuttl
 			"other":  "Other <other@example.com>",
 		},
 	}
-	deps.EnginesRun = func() ([]string, error) { return []string{"claude"}, nil }
+	return deps
+}
+
+// callRealFinalize runs one Finalize call over deps.
+func callRealFinalize(t *testing.T, deps landingshed.Deps) (shedengine.Outcome, shedengine.OutputPointer, error) {
+	t.Helper()
 	fz, err := landingshed.NewFinalize(deps)
 	if err != nil {
-		t.Fatalf("NewFinalize() error = %v; want nil", err)
+		t.Fatalf("NewFinalize() error = %v", err)
 	}
-	return fz
+	return fz.Call(context.Background())
 }
 
-// TestFinalize_OverRealHub lands tasks into a parent pair of one hub, a step at a time.
-//
-// The first step builds a task pair and a parent pair off the hub.
-// Both pairs diverge on conflict.txt, a genuine code-side conflict.
-// The task pair alone also diverges on a second, clean records-side file.
-// `Finalize` runs with a fake session that writes a real resolution to the conflicted file and lands in one call.
-// The first step asserts three things:
-// the parent pair's code side carries the resolved content, and the squash setting took effect there;
-// the parent pair's records side stays byte-identical;
-// and no merge record is left behind on either pair.
-//
-// The second step lands a second task into the same parent once, then calls `Finalize` again on the same pair.
-// It asserts that the second call is `Done`, with no second landing commit.
-// A fresh `Finalize` over a parent that already carries the task's squashed diff behaves the same way.
-// Both `Finalize` calls of the step report the task's committed loom config change through the notice seam,
-// and the parent's own copy of the file stays byte-identical.
-//
-// The third step lands a fresh task with squash off.
-// It asserts the same notice and the same untouched parent config.
-//
-// The steps share one hub and one parent pair.
-// The later steps rely on the first having landed into that parent, so no step runs in parallel.
-// The top-level test calls `t.Parallel`, because it owns its hub.
-func TestFinalize_OverRealHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task")
-	hubforge.AddPair(t, h, "parent")
-	parentCode, parentRecords := h.PairCodeWorktree("parent"), h.PairRecordsSibling("parent")
-	// The steps commit to the parent and push nothing, so the parent branch tracks no upstream.
-	gitkit.Git(t, parentCode, "branch", "--unset-upstream")
-
-	if !t.Run("resolves a conflict and squash merges into the parent", func(t *testing.T) {
-		taskCode, taskRecords := h.PairCodeWorktree("task"), h.PairRecordsSibling("task")
-
-		// The genuine code-side conflict:
-		// both branches add conflict.txt independently, off a common ancestor where it does not exist.
-		gitkit.CommitFile(t, taskCode, "conflict.txt", "task content\n", "task: add conflict.txt")
-		gitkit.CommitFile(t, parentCode, "conflict.txt", "parent content\n", "parent: add conflict.txt")
-
-		// A clean, non-conflicting records-side divergence on the task pair alone gives the records check below a concrete fact.
-		gitkit.CommitFile(t, taskRecords, "task-note.txt", "task records note\n", "task: add task-note.txt")
-
-		shuttle := resolutionShuttle(taskCode, "resolved content\n", "conflict.txt")
-		fz := newFinalizeAt(t, "task", taskCode, parentCode, shuttle, true, nil, nil)
-
-		// The parent records HEAD is captured before the landing, so the assertion below has a value to compare.
-		parentRecordsBefore := gitkit.RevParse(t, parentRecords, "HEAD")
-
-		// One Finalize call resolves the conflict with one conflict session under the parent lock and lands.
-		shedfake.RequireOutcome(t, fz, shedengine.Done)
-		if len(shuttle.Specs) != 1 {
-			t.Errorf("fake shuttle Run() called %d time(s); want exactly 1 (one conflict-resolution session)", len(shuttle.Specs))
-		} else {
-			if got := shuttle.Specs[0].ConfigRole; got != agentconfig.RoleConflictResolver {
-				t.Errorf("conflict session ConfigRole = %q; want %q", got, agentconfig.RoleConflictResolver)
-			}
-			if want := []string{"scribe:golang-testing"}; !slices.Equal(shuttle.Specs[0].Skills, want) {
-				t.Errorf("conflict session Skills = %v; want %v", shuttle.Specs[0].Skills, want)
-			}
-		}
-
-		codeContent, err := os.ReadFile(filepath.Join(parentCode, "conflict.txt"))
-		if err != nil {
-			t.Fatalf("read parent code conflict.txt: %v", err)
-		}
-		if string(codeContent) != "resolved content\n" {
-			t.Errorf("parent code conflict.txt = %q; want the resolved content %q", codeContent, "resolved content\n")
-		}
-
-		// The parent records side stays byte-identical, because the records side is not a merge participant:
-		// the task pair's records-only task-note.txt reaches it neither in the file tree nor in the commit graph.
-		if _, err := os.Stat(filepath.Join(parentRecords, "task-note.txt")); !os.IsNotExist(err) {
-			t.Errorf("os.Stat(parent records task-note.txt) error = %v; want a not-exist error -- the records side is not a merge participant", err)
-		}
-		if got := gitkit.RevParse(t, parentRecords, "HEAD"); got != parentRecordsBefore {
-			t.Errorf("parent records HEAD = %q; want byte-identical %q -- the records side is not a merge participant", got, parentRecordsBefore)
-		}
-
-		// The squash setting took effect on the parent pair's code side: a single-parent commit.
-		codeHEAD := gitkit.RevParse(t, parentCode, "HEAD")
-		if got := len(strings.Fields(gitkit.Git(t, parentCode, "log", "-1", "--format=%P", codeHEAD))); got != 1 {
-			t.Errorf("parent code HEAD %s has %d parents; want exactly 1 (a squash commit)", codeHEAD, got)
-		}
-
-		// The landing commit's subject is the description title, and its body is the description body.
-		// Its credit block is plain lines with no trailer:
-		// the heading, the LoomYard line, and the line of the one engine that ran.
-		msgCmd := exec.Command("git", "log", "-1", "--format=%B")
-		msgCmd.Dir = parentCode
-		msgOut, err := msgCmd.Output()
-		if err != nil {
-			t.Fatalf("git log -1 --format=%%B in %s: %v", parentCode, err)
-		}
-		wantMsg := "A landing title\n\nA landing body.\n\nCreated using\n - LoomYard https://x/loomyard\n - Test Author <test@example.com>\n\nLym-Landing: task"
-		if got := strings.TrimSpace(string(msgOut)); got != wantMsg {
-			t.Errorf("landing commit message = %q; want %q", got, wantMsg)
-		}
-
-		// No merge record is left behind on either pair.
-		// The record reader is exported only to its own package's tests, so this test checks each pair's `MergeInProgress`.
-		taskHandle := openFabricAtLanding(t, taskCode)
-		if inProgress, err := taskHandle.MergeInProgress(); err != nil || inProgress {
-			t.Errorf("task pair MergeInProgress() = (%v, %v); want (false, nil)", inProgress, err)
-		}
-		parentHandle := openFabricAtLanding(t, parentCode)
-		if inProgress, err := parentHandle.MergeInProgress(); err != nil || inProgress {
-			t.Errorf("parent pair MergeInProgress() = (%v, %v); want (false, nil)", inProgress, err)
-		}
-	}) {
-		return
-	}
-
-	// Relies on the first step having landed into the parent pair,
-	// so this task's merge-in carries that landing in cleanly.
-	if !t.Run("an already landed parent is idempotent", func(t *testing.T) {
-		hubforge.AddPair(t, h, "second-task")
-		secondCode := h.PairCodeWorktree("second-task")
-		gitkit.CommitFile(t, secondCode, "feature.txt", "task feature\n", "task: add feature.txt")
-		commitTaskLoomConfig(t, h, "second-task")
-		parentConfigBefore := readParentLoomConfig(t, h)
-
-		var notices []string
-		changes, notify := configNoticeSeams(t, "second-task", secondCode, &notices)
-		shedfake.RequireOutcome(t, newFinalizeAt(t, "second-task", secondCode, parentCode, resolutionShuttle(secondCode, ""), true, changes, notify), shedengine.Done)
-		requireOneConfigNotice(t, notices, "second-task")
-		headAfterFirst := gitkit.RevParse(t, parentCode, "HEAD")
-
-		// A second Finalize over an already-landed parent queues the notice again.
-		shedfake.RequireOutcome(t, newFinalizeAt(t, "second-task", secondCode, parentCode, resolutionShuttle(secondCode, ""), true, changes, notify), shedengine.Done)
-		if got := gitkit.RevParse(t, parentCode, "HEAD"); got != headAfterFirst {
-			t.Errorf("parent code HEAD = %q after second Finalize; want unchanged %q (no second landing commit)", got, headAfterFirst)
-		}
-		if len(notices) != 2 {
-			t.Errorf("notices = %q after the second Finalize; want one per Finalize", notices)
-		}
-		requireParentLoomConfigUnchanged(t, h, parentConfigBefore)
-	}) {
-		return
-	}
-
-	// Lands a fresh task with squash off, after the idempotent step so the parent already carries the earlier landing.
-	if !t.Run("a non-squash landing reports the config change", func(t *testing.T) {
-		hubforge.AddPair(t, h, "third-task")
-		thirdCode := h.PairCodeWorktree("third-task")
-		gitkit.CommitFile(t, thirdCode, "third.txt", "third feature\n", "task: add third.txt")
-		commitTaskLoomConfig(t, h, "third-task")
-		parentConfigBefore := readParentLoomConfig(t, h)
-
-		var notices []string
-		changes, notify := configNoticeSeams(t, "third-task", thirdCode, &notices)
-		shedfake.RequireOutcome(t, newFinalizeAt(t, "third-task", thirdCode, parentCode, resolutionShuttle(thirdCode, ""), false, changes, notify), shedengine.Done)
-		requireOneConfigNotice(t, notices, "third-task")
-		requireParentLoomConfigUnchanged(t, h, parentConfigBefore)
-	}) {
-		return
-	}
-
-	// Relies on the third step's merge-in having carried the earlier landings in cleanly.
-	t.Run("a dirty parent code checkout is Stuck naming it and its path until the dirt is discarded", func(t *testing.T) {
-		hubforge.AddPair(t, h, "fourth-task")
-		fourthCode := h.PairCodeWorktree("fourth-task")
-		gitkit.CommitFile(t, fourthCode, "fourth.txt", "fourth feature\n", "task: add fourth.txt")
-		gitkit.CommitFile(t, parentCode, "dirty.txt", "committed\n", "parent: add dirty.txt")
-		if err := os.WriteFile(filepath.Join(parentCode, "dirty.txt"), []byte("modified\n"), 0o644); err != nil {
-			t.Fatalf("modify parent dirty.txt: %v", err)
-		}
-
-		ptr := shedfake.RequireOutcome(t, newFinalizeAt(t, "fourth-task", fourthCode, parentCode, resolutionShuttle(fourthCode, ""), true, nil, nil), shedengine.Stuck)
-		resolvedParent, err := filepath.EvalSymlinks(parentCode)
-		if err != nil {
-			t.Fatalf("EvalSymlinks(%s): %v", parentCode, err)
-		}
-		for _, want := range []string{resolvedParent, `"dirty.txt"`} {
-			if !strings.Contains(ptr.Reason, want) {
-				t.Errorf("stuck reason %q does not carry %q", ptr.Reason, want)
-			}
-		}
-
-		gitkit.Git(t, parentCode, "checkout", "--", "dirty.txt")
-		shedfake.RequireOutcome(t, newFinalizeAt(t, "fourth-task", fourthCode, parentCode, resolutionShuttle(fourthCode, ""), true, nil, nil), shedengine.Done)
-	})
-}
-
-// trackedFile is a path and its content, committed on a hub's prime.
-type trackedFile struct{ path, content string }
-
-// plainTrackedFiles give the directory proj its own ignore rules and one tracked file.
-// One more tracked file stands at the top.
-var plainTrackedFiles = []trackedFile{{"proj/.gitignore", "bin/\nobj/\n"}, {"proj/src.txt", "source\n"}, {"top.txt", "top\n"}}
-
-// plainTrackedHub is a hub whose prime commits plainTrackedFiles before the pairs task and parent are added.
-var plainTrackedHub = &hubforge.Registration{
-	Key:  "landingshed-plain-tracked",
-	Base: hubforge.Shape{Anchor: "."},
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		commitTrackedFilesAndAddPairs(tb, h, plainTrackedFiles)
-	},
-}
-
-// commitTrackedFilesAndAddPairs commits tracked on h's prime in order, then adds the pairs task and parent.
-// The pairs fork after the commits, so both carry the files.
-func commitTrackedFilesAndAddPairs(tb testing.TB, h *hubforge.Hub, tracked []trackedFile) {
-	tb.Helper()
-	for _, f := range tracked {
-		writeWithParents(tb, filepath.Join(h.PrimeWorktree(), f.path), f.content)
-		gitkit.Git(tb, h.PrimeWorktree(), "add", "-f", f.path)
-		gitkit.Git(tb, h.PrimeWorktree(), "commit", "-q", "-m", "add "+f.path)
-	}
-	hubforge.AddPair(tb, h, "task")
-	hubforge.AddPair(tb, h, "parent")
-}
-
-// writeWithParents writes content to path, making its parent directories first.
-func writeWithParents(tb testing.TB, path, content string) {
-	tb.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		tb.Fatalf("MkdirAll(%s): %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		tb.Fatalf("WriteFile(%s): %v", path, err)
-	}
-}
-
-// TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory lands a task whose parent deleted the directory proj.
-// The task worktree holds files that only proj's own ignore rules ignored.
-func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	type scene struct {
-		task  string
-		deps  landingshed.Deps
-		first bool
-	}
-	// setup gives the task and the parent pair the tracked files, copying plainTrackedHub when tracked is nil.
-	// It deletes proj on the parent and leaves leftovers in the task worktree.
-	// A fastForward task has no commit of its own, so its merge-in is a fast-forward.
-	// A first task has no merge record of an earlier merge-in.
-	setup := func(t *testing.T, tracked []trackedFile, leftovers []string, fastForward, first bool) scene {
-		t.Helper()
-		var h *hubforge.Hub
-		if tracked == nil {
-			h = hubforge.CopyRegistered(t, plainTrackedHub)
-		} else {
-			h = hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			commitTrackedFilesAndAddPairs(t, h, tracked)
-		}
-		task, parent := h.PairCodeWorktree("task"), h.PairCodeWorktree("parent")
-		// The test commits to the parent and pushes nothing, so the parent branch tracks no upstream.
-		gitkit.Git(t, parent, "branch", "--unset-upstream")
-		if !fastForward {
-			gitkit.CommitFile(t, task, "task.txt", "task\n", "the work of the task")
-		}
-		gitkit.Git(t, parent, "rm", "-r", "-q", "proj")
-		gitkit.Git(t, parent, "commit", "-q", "-m", "delete proj")
-		for _, leftover := range leftovers {
-			writeWithParents(t, filepath.Join(task, leftover), "leftover\n")
-		}
-
-		l, err := lymcwd.ResolveWorktree(task)
-		if err != nil {
-			t.Fatalf("ResolveWorktree(%s): %v", task, err)
-		}
-		deps := landingshed.NewTestDeps(t)
-		deps.WorktreeRoot = task
-		deps.TaskBranch, deps.Slug, deps.ParentBranch = "task", "task", "parent"
-		deps.StencilsDir = seedConflictStencil(t)
-		deps.OpenFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, task), nil }
-		deps.OpenParentFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, parent), nil }
-		deps.ReadParentTips = readParentTipsAt(t, task)
-		deps.Shuttle = resolutionShuttle(task, "")
-		deps.Config = landingshed.Config{Squash: true, Conflict: "claude:test-model", ConflictTimeoutMin: 1}
-		deps.TaskHead = func() (string, error) { return openFabricAtLanding(t, task).HeadSHA() }
-		deps.MergeInBasePath = shedrun.MergeInBaseFile(l, shedrun.SelfRunID)
-		deps.RemoveLeftovers = func(base string) ([]string, error) { return fabricengine.RemoveIgnoredLeftovers(l, base) }
-		if first {
-			deps.MergeRecordPath = landingshed.MergeRecordPath(t.TempDir())
-		}
-		return scene{task: task, deps: deps, first: first}
-	}
-	finalize := func(t *testing.T, deps landingshed.Deps) *landingshed.Finalize {
-		t.Helper()
-		fz, err := landingshed.NewFinalize(deps)
-		if err != nil {
-			t.Fatalf("NewFinalize() error = %v", err)
-		}
-		return fz
-	}
-	require := func(t *testing.T, task string, present bool, paths ...string) {
-		t.Helper()
-		for _, path := range paths {
-			_, err := os.Lstat(filepath.Join(task, path))
-			if got := err == nil; got != present {
-				t.Errorf("%s present = %v (%v); want %v", path, got, err, present)
-			}
-		}
-	}
-
-	leftovers := []string{"proj/bin/x", "proj/obj/y"}
-	lands := []struct {
-		name string
-		// tracked is nil for the plain tracked files of plainTrackedHub.
-		tracked     []trackedFile
-		leftovers   []string
-		fastForward bool
-		first       bool
-		// killed stops the first call right after the merge-in, before the merge record is written.
-		killed bool
-	}{
-		{name: "ATrueMergeInRemovesThemAndLands", leftovers: leftovers},
-		{name: "AFastForwardMergeInRemovesThemAndLands", leftovers: leftovers, fastForward: true},
-		{name: "ATasksFirstMergeInRemovesThem", leftovers: leftovers, first: true},
-		{name: "AResumeAfterAStopBehindAFirstMergeInRemovesThem", leftovers: leftovers, first: true, killed: true},
-		{name: "AResumeAfterAStopBehindALaterMergeInRemovesThem", leftovers: leftovers, killed: true},
-		{
-			// Git re-includes no file under an excluded directory, so the nested negation keeps nothing.
-			name:      "ANegationUnderAnIgnoredDirectoryKeepsNothing",
-			tracked:   []trackedFile{{"proj/sub/.gitignore", "!keep.txt\n"}, {"proj/.gitignore", "sub/\n"}},
-			leftovers: []string{"proj/sub/keep.txt"},
-		},
-	}
-	for _, tt := range lands {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			s := setup(t, tt.tracked, tt.leftovers, tt.fastForward, tt.first)
-			if tt.killed {
-				before := gitkit.RevParse(t, s.task, "HEAD")
-				stopped := s.deps
-				stopped.RemoveLeftovers = func(string) ([]string, error) { return nil, errors.New("stopped") }
-				if _, _, err := finalize(t, stopped).Call(context.Background()); err == nil {
-					t.Fatal("Call() = nil error; want the stop")
-				}
-				base, err := os.ReadFile(s.deps.MergeInBasePath)
-				if err != nil || strings.TrimSpace(string(base)) != before {
-					t.Fatalf("merge-in base = %q, %v; want the pre-merge head %s", base, err, before)
-				}
-			}
-
-			shedfake.RequireOutcome(t, finalize(t, s.deps), shedengine.Done)
-
-			require(t, s.task, false, tt.leftovers...)
-			if _, err := os.Stat(s.deps.MergeInBasePath); !os.IsNotExist(err) {
-				t.Errorf("merge-in base file stat = %v; want it removed", err)
-			}
-		})
-	}
-
-	t.Run("AFileNoRuleIgnoredASymlinkAndANestedRepositoryStay", func(t *testing.T) {
-		t.Parallel()
-		s := setup(t, nil, []string{"proj/bin/x", "proj/obj/repo/inner.txt"}, false, false)
-		gitkit.Git(t, filepath.Join(s.task, "proj", "obj", "repo"), "init", "-q")
-		if err := os.Symlink("x", filepath.Join(s.task, "proj", "bin", "link")); err != nil {
-			t.Skipf("no symlink on this host: %v", err)
-		}
-		stopped := s.deps
-		stopped.RemoveLeftovers = func(string) ([]string, error) { return nil, errors.New("stopped") }
-		if _, _, err := finalize(t, stopped).Call(context.Background()); err == nil {
-			t.Fatal("Call() = nil error; want the stop")
-		}
-		// A file no rule ignored would halt the first call before its merge-in, so it appears behind the stop.
-		writeWithParents(t, filepath.Join(s.task, "proj", "notes.txt"), "notes\n")
-
-		pointer := shedfake.RequireOutcome(t, finalize(t, s.deps), shedengine.Stuck)
-
-		// Git names a directory that holds no tracked file by itself, not the files in it.
-		const want = "the task worktree has uncommitted changes before the merge-in: proj/; " +
-			"commit or remove them on the task branch, then resume"
-		if pointer.Reason != want {
-			t.Errorf("reason = %q; want %q", pointer.Reason, want)
-		}
-		require(t, s.task, false, "proj/bin/x")
-		require(t, s.task, true, "proj/notes.txt", "proj/bin/link", "proj/obj/repo/inner.txt")
-	})
-
-	t.Run("ATrackedChangeStillHalts", func(t *testing.T) {
-		t.Parallel()
-		s := setup(t, nil, leftovers, false, false)
-		writeWithParents(t, filepath.Join(s.task, "top.txt"), "changed\n")
-
-		pointer := shedfake.RequireOutcome(t, finalize(t, s.deps), shedengine.Stuck)
-
-		if !strings.Contains(pointer.Reason, "before the merge-in") {
-			t.Errorf("reason = %q; want the dirty tree before the merge-in", pointer.Reason)
-		}
-		require(t, s.task, true, leftovers...)
-		if content, err := os.ReadFile(filepath.Join(s.task, "top.txt")); err != nil || string(content) != "changed\n" {
-			t.Errorf("top.txt = %q, %v; want the change untouched", content, err)
-		}
-	})
-}
-
-// commitTaskLoomConfig commits a loom config change on the task pair's tracked side.
-// That is the change Finalize reports and never carries.
-func commitTaskLoomConfig(t *testing.T, h *hubforge.Hub, slug string) {
+// requireRealDone runs one Finalize call over deps and fails unless it is Done.
+func requireRealDone(t *testing.T, deps landingshed.Deps) {
 	t.Helper()
+	if outcome, ptr, err := callRealFinalize(t, deps); err != nil || outcome != shedengine.Done {
+		t.Fatalf("Call() = %q, %+v, %v; want Done", outcome, ptr, err)
+	}
+}
+
+// requireStuckAndParentUnmoved runs one Finalize call over deps and returns its pointer.
+// It fails unless the call is Stuck with a reason holding every fragment and leaves the parent's head where it was.
+func requireStuckAndParentUnmoved(t *testing.T, h *hubforge.Hub, deps landingshed.Deps, fragments ...string) shedengine.OutputPointer {
+	t.Helper()
+	before := gitkit.RevParse(t, h.PairCodeWorktree("parent"), "HEAD")
+	outcome, ptr, err := callRealFinalize(t, deps)
+	if err != nil || outcome != shedengine.Stuck {
+		t.Fatalf("Call() = %q, %+v, %v; want Stuck", outcome, ptr, err)
+	}
+	for _, want := range fragments {
+		if !strings.Contains(ptr.Reason, want) {
+			t.Errorf("stuck reason %q does not carry %q", ptr.Reason, want)
+		}
+	}
+	if got := gitkit.RevParse(t, h.PairCodeWorktree("parent"), "HEAD"); got != before {
+		t.Errorf("parent head = %s after a Stuck; want it unmoved at %s", got, before)
+	}
+	return ptr
+}
+
+// gateWith makes command the landing gate of deps, with no earlier run of it on record.
+func gateWith(t *testing.T, deps *landingshed.Deps, command string) {
+	t.Helper()
+	deps.VerifyCommand = func(string) (string, error) { return command, nil }
+	deps.VerifyDir = t.TempDir()
+}
+
+// recordLandings makes deps record its landing in the scratch directory of h's prime, as a run does.
+// It returns the read of that record.
+func recordLandings(t *testing.T, h *hubforge.Hub, deps *landingshed.Deps) func() shedrun.LandedCommit {
+	t.Helper()
+	prime, slug, taskCode := locationAt(t, h.PrimeWorktree()), deps.Slug, deps.WorktreeRoot
+	deps.ChangedPaths = func(from, to string) ([]string, error) {
+		return openFabricAtLanding(t, taskCode).ChangedPaths(from, to)
+	}
+	deps.MergeBase = func(ref string) (string, error) { return openFabricAtLanding(t, taskCode).MergeBase(ref) }
+	deps.RecordLanding = func(commit string, emptyDiff bool) error {
+		return shedrun.RecordLandedCommit(prime, slug, shedrun.LandedCommit{Commit: commit, EmptyDiff: emptyDiff})
+	}
+	return func() shedrun.LandedCommit {
+		landed, err := shedrun.ReadLandedCommit(prime, slug)
+		if err != nil {
+			t.Fatalf("ReadLandedCommit(%s) error = %v", slug, err)
+		}
+		return landed
+	}
+}
+
+// reportConfigChange commits a loom config change on the records side of deps' pair and wires its notice seams.
+// Every notice is appended to notices.
+func reportConfigChange(t *testing.T, h *hubforge.Hub, deps *landingshed.Deps, notices *[]string) {
+	t.Helper()
+	slug, l := deps.Slug, locationAt(t, deps.WorktreeRoot)
 	gitkit.CommitFile(t, h.PairRecordsSibling(slug), configengine.ConfigFileRel("loom"), "task_setting: "+slug+"\n", slug+": change loom config")
+	deps.ConfigChanges = func() (fabriclayout.ConfigChanges, error) {
+		return fabricengine.ReadConfigChanges(l, slug, "parent", []string{configengine.ConfigFileRel("loom")})
+	}
+	deps.Notify = func(line string) error {
+		*notices = append(*notices, line)
+		return nil
+	}
 }
 
 // readParentLoomConfig returns the parent pair's loom config file bytes, or nil when the parent has none.
@@ -569,16 +220,361 @@ func requireParentLoomConfigUnchanged(t *testing.T, h *hubforge.Hub, before []by
 	}
 }
 
-// requireOneConfigNotice fails unless notices holds a notice naming taskBranch and the loom config file.
-func requireOneConfigNotice(t *testing.T, notices []string, taskBranch string) {
+// requireConfigNotice fails unless the last of notices names taskBranch, its config change and every extra fragment.
+func requireConfigNotice(t *testing.T, notices []string, taskBranch string, extra ...string) {
 	t.Helper()
 	if len(notices) == 0 {
 		t.Fatal("no notice queued; want one naming the changed config file")
 	}
 	last := notices[len(notices)-1]
-	for _, want := range []string{taskBranch, "loom.yaml", "loom.task_setting: base absent, tip " + taskBranch} {
+	for _, want := range append([]string{taskBranch, "loom.yaml", "loom.task_setting: base absent, tip " + taskBranch}, extra...) {
 		if !strings.Contains(last, want) {
 			t.Errorf("notice %q does not carry %q", last, want)
 		}
 	}
+}
+
+// writeWithParents writes content to path, making its parent directories first.
+func writeWithParents(tb testing.TB, path, content string) {
+	tb.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		tb.Fatalf("MkdirAll(%s): %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		tb.Fatalf("WriteFile(%s): %v", path, err)
+	}
+}
+
+// requirePresence fails unless each of paths under root exists exactly when present is set.
+func requirePresence(t *testing.T, root string, present bool, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		_, err := os.Lstat(filepath.Join(root, path))
+		if got := err == nil; got != present {
+			t.Errorf("%s present = %v (%v); want %v", path, got, err, present)
+		}
+	}
+}
+
+// TestFinalize_OverRealHub lands tasks into the parent pair of one hub, a step at a time.
+// A later step relies on what an earlier one landed, so the steps run in order and stop at the first that fails.
+func TestFinalize_OverRealHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// Every pair forks from the prime, so each holds the directory proj, whose own rules ignore its build output.
+	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "proj", ".gitignore"), "bin/\nobj/\n")
+	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "proj", "src.txt"), "source\n")
+	gitkit.Git(t, h.PrimeWorktree(), "add", "-f", "proj")
+	gitkit.Git(t, h.PrimeWorktree(), "commit", "-q", "-m", "add proj")
+	hubforge.AddPair(t, h, "parent")
+	// The steps commit to the parent and push nothing, so the parent branch tracks no upstream.
+	gitkit.Git(t, h.PairCodeWorktree("parent"), "branch", "--unset-upstream")
+
+	for _, step := range []struct {
+		name string
+		run  func(*testing.T, *hubforge.Hub)
+	}{
+		{"resolves a conflict and squash merges into the parent", stepSquashesAResolvedConflict},
+		{"an already landed parent is idempotent", stepLandsOnce},
+		{"a non-squash landing with pushes off keeps the history and marks the task done", stepLandsUnsquashedWithPushesOff},
+		{"a dirty parent, a failing gate and a gate that dirties the tree land nothing", stepRefusesDirtAndTheGate},
+		{"a parent ahead of or diverged from its upstream is never merged into", stepRefusesAnUnsyncedParent},
+		{"a parent that moves is merged and gated again, and the gated tree lands", stepGatesTheMovedParent},
+		{"ignored leftovers of a deleted directory are removed and nothing else is", stepRemovesIgnoredLeftovers},
+	} {
+		if !t.Run(step.name, func(t *testing.T) { step.run(t, h) }) {
+			return
+		}
+	}
+}
+
+// stepSquashesAResolvedConflict lands a task whose code conflicts with the parent's.
+// The records side is no merge participant, so a file only the task's records hold must not reach the parent's.
+func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
+	hubforge.AddPair(t, h, "task")
+	taskCode, parentCode, parentRecords := h.PairCodeWorktree("task"), h.PairCodeWorktree("parent"), h.PairRecordsSibling("parent")
+	gitkit.CommitFile(t, taskCode, "conflict.txt", "task content\n", "task: add conflict.txt")
+	gitkit.CommitFile(t, parentCode, "conflict.txt", "parent content\n", "parent: add conflict.txt")
+	gitkit.CommitFile(t, h.PairRecordsSibling("task"), "task-note.txt", "task records note\n", "task: add task-note.txt")
+	parentRecordsBefore := gitkit.RevParse(t, parentRecords, "HEAD")
+	deps := realHubDeps(t, h, "task")
+	shuttle := resolutionShuttle(taskCode, "resolved content\n", "conflict.txt")
+	deps.Shuttle = shuttle
+
+	requireRealDone(t, deps)
+
+	if len(shuttle.Specs) != 1 {
+		t.Errorf("fake shuttle Run() called %d time(s); want exactly 1 (one conflict-resolution session)", len(shuttle.Specs))
+	} else {
+		if got := shuttle.Specs[0].ConfigRole; got != agentconfig.RoleConflictResolver {
+			t.Errorf("conflict session ConfigRole = %q; want %q", got, agentconfig.RoleConflictResolver)
+		}
+		if want := []string{"scribe:golang-testing"}; !slices.Equal(shuttle.Specs[0].Skills, want) {
+			t.Errorf("conflict session Skills = %v; want %v", shuttle.Specs[0].Skills, want)
+		}
+	}
+	codeContent, err := os.ReadFile(filepath.Join(parentCode, "conflict.txt"))
+	if err != nil || string(codeContent) != "resolved content\n" {
+		t.Errorf("parent code conflict.txt = %q, %v; want the resolved content", codeContent, err)
+	}
+	requirePresence(t, parentRecords, false, "task-note.txt")
+	if got := gitkit.RevParse(t, parentRecords, "HEAD"); got != parentRecordsBefore {
+		t.Errorf("parent records HEAD = %q; want it unmoved at %q", got, parentRecordsBefore)
+	}
+
+	parents, message, _ := strings.Cut(gitkit.Git(t, parentCode, "log", "-1", "--format=%P%n%B"), "\n")
+	if got := len(strings.Fields(parents)); got != 1 {
+		t.Errorf("landing commit has %d parents; want exactly 1 (a squash commit)", got)
+	}
+	const wantMessage = "A landing title\n\nA landing body.\n\nCreated using\n - LoomYard https://x/loomyard\n - Test Author <test@example.com>\n\nLym-Landing: task"
+	if got := strings.TrimSpace(message); got != wantMessage {
+		t.Errorf("landing commit message = %q; want %q", got, wantMessage)
+	}
+	for _, code := range []string{taskCode, parentCode} {
+		if inProgress, err := openFabricAtLanding(t, code).MergeInProgress(); err != nil || inProgress {
+			t.Errorf("MergeInProgress() at %s = %v, %v; want false, nil", code, inProgress, err)
+		}
+	}
+}
+
+// stepLandsOnce lands a task, then runs Finalize again over the parent that holds its squashed work.
+func stepLandsOnce(t *testing.T, h *hubforge.Hub) {
+	hubforge.AddPair(t, h, "second-task")
+	parentCode := h.PairCodeWorktree("parent")
+	gitkit.CommitFile(t, h.PairCodeWorktree("second-task"), "feature.txt", "task feature\n", "task: add feature.txt")
+	parentConfigBefore, parentBefore := readParentLoomConfig(t, h), gitkit.RevParse(t, parentCode, "HEAD")
+	deps := realHubDeps(t, h, "second-task")
+	var notices, sizes []string
+	reportConfigChange(t, h, &deps, &notices)
+	landed := recordLandings(t, h, &deps)
+	deps.RecordLandedSize = func(from, to string) error {
+		sizes = append(sizes, from+".."+to)
+		return nil
+	}
+
+	requireRealDone(t, deps)
+
+	requireConfigNotice(t, notices, "second-task")
+	want := shedrun.LandedCommit{Commit: gitkit.RevParse(t, parentCode, "HEAD")}
+	if got := landed(); got != want {
+		t.Errorf("recorded landing = %+v; want %+v", got, want)
+	}
+	if wantSize := []string{parentBefore + ".." + want.Commit}; !slices.Equal(sizes, wantSize) {
+		t.Errorf("landed size ranges = %q; want %q", sizes, wantSize)
+	}
+
+	deps.MergeRecordPath = landingshed.MergeRecordPath(t.TempDir())
+	requireRealDone(t, deps)
+
+	if got := gitkit.RevParse(t, parentCode, "HEAD"); got != want.Commit {
+		t.Errorf("parent head = %q after the second Finalize; want no second landing commit on %q", got, want.Commit)
+	}
+	if got := landed(); got != want {
+		t.Errorf("recorded landing = %+v after the second Finalize; want it kept at %+v", got, want)
+	}
+	if len(notices) != 2 {
+		t.Errorf("notices = %q after the second Finalize; want one per Finalize", notices)
+	}
+	requireParentLoomConfigUnchanged(t, h, parentConfigBefore)
+}
+
+// stepLandsUnsquashedWithPushesOff lands a task with squash and pushes off.
+// Its local PATTERN changes cannot be written, which takes nothing from the landing.
+// The landed paths cannot be read and the first done mark fails, so a second Finalize makes the mark.
+func stepLandsUnsquashedWithPushesOff(t *testing.T, h *hubforge.Hub) {
+	hubforge.AddPair(t, h, "third-task")
+	gitkit.CommitFile(t, h.PairCodeWorktree("third-task"), "third.txt", "third feature\n", "task: add third.txt")
+	parentConfigBefore := readParentLoomConfig(t, h)
+	deps := realHubDeps(t, h, "third-task")
+	deps.Config.Squash = false
+	deps.PushSkipped = true
+	var notices, ledger []string
+	reportConfigChange(t, h, &deps, &notices)
+	marked, markFailure := 0, errors.New("board unavailable")
+	deps.MarkTaskDone = func() error {
+		if marked++; marked == 1 {
+			return markFailure
+		}
+		return nil
+	}
+	deps.LandLocally = func(tip string) error { ledger = append(ledger, tip); return nil }
+	deps.ApplyLocalPattern = func() error { return errors.New("no such entry") }
+	landed := recordLandings(t, h, &deps)
+	parentCode := h.PairCodeWorktree("parent")
+	parentBefore := gitkit.RevParse(t, parentCode, "HEAD")
+	readPaths := deps.ChangedPaths
+	// Only the read of the landed diff ends at a parent head the landing made.
+	deps.ChangedPaths = func(from, to string) ([]string, error) {
+		if to != parentBefore && to == gitkit.RevParse(t, parentCode, "HEAD") {
+			return nil, errors.New("paths unreadable")
+		}
+		return readPaths(from, to)
+	}
+
+	if _, _, err := callRealFinalize(t, deps); !errors.Is(err, markFailure) {
+		t.Fatalf("Call() error = %v; want it to wrap %v", err, markFailure)
+	}
+	if want := (shedrun.LandedCommit{Commit: gitkit.RevParse(t, parentCode, "HEAD")}); landed() != want {
+		t.Errorf("recorded landing = %+v after a failed path read; want %+v", landed(), want)
+	}
+
+	deps.ChangedPaths = readPaths
+	deps.MergeRecordPath = landingshed.MergeRecordPath(t.TempDir())
+	requireRealDone(t, deps)
+
+	requireConfigNotice(t, notices, "third-task", "no such entry", "lym heddle set")
+	if marked != 2 || len(ledger) != 0 {
+		t.Errorf("done mark tried %d time(s), landings owed a push = %q; want 2 and none with pushes off", marked, ledger)
+	}
+	if got := len(strings.Fields(gitkit.Git(t, parentCode, "log", "-1", "--format=%P"))); got != 2 {
+		t.Errorf("landing commit has %d parents; want 2 with squash off", got)
+	}
+	requireParentLoomConfigUnchanged(t, h, parentConfigBefore)
+}
+
+// stepRefusesDirtAndTheGate stops one task on a dirty parent checkout, then on each way its gate refuses the merged tree.
+func stepRefusesDirtAndTheGate(t *testing.T, h *hubforge.Hub) {
+	hubforge.AddPair(t, h, "fourth-task")
+	taskCode, parentCode := h.PairCodeWorktree("fourth-task"), h.PairCodeWorktree("parent")
+	gitkit.CommitFile(t, taskCode, "fourth.txt", "fourth feature\n", "task: add fourth.txt")
+	gitkit.CommitFile(t, parentCode, "dirty.txt", "committed\n", "parent: add dirty.txt")
+
+	writeWithParents(t, filepath.Join(parentCode, "dirty.txt"), "modified\n")
+	resolvedParent, err := filepath.EvalSymlinks(parentCode)
+	if err != nil {
+		t.Fatalf("EvalSymlinks(%s): %v", parentCode, err)
+	}
+	requireStuckAndParentUnmoved(t, h, realHubDeps(t, h, "fourth-task"), resolvedParent, `"dirty.txt"`)
+	gitkit.Git(t, parentCode, "checkout", "--", "dirty.txt")
+
+	failing := realHubDeps(t, h, "fourth-task")
+	gateWith(t, &failing, "echo '"+gateslot.TierSummaryLine(gateslot.RunRecord{ExitCode: 1}, "/runs/tier0.log")+"'; exit 1")
+	ptr := requireStuckAndParentUnmoved(t, h, failing)
+	if !ptr.Halt || ptr.HaltKind != string(landingshed.HaltFixerSpent) || !strings.HasPrefix(ptr.Reason, landingshed.LandingStopPrefix) {
+		t.Errorf("pointer after a failing gate = %+v; want a %s halt behind %q", ptr, landingshed.HaltFixerSpent, landingshed.LandingStopPrefix)
+	}
+
+	dirtying := realHubDeps(t, h, "fourth-task")
+	gateWith(t, &dirtying, "touch stray.txt")
+	requireStuckAndParentUnmoved(t, h, dirtying, "after the verify", "stray.txt")
+	if err := os.Remove(filepath.Join(taskCode, "stray.txt")); err != nil {
+		t.Fatalf("remove the gate's stray file: %v", err)
+	}
+}
+
+// stepRefusesAnUnsyncedParent stops the fourth task on a parent ahead of its upstream, then on one that diverged.
+// It leaves the parent and the task where it found them.
+func stepRefusesAnUnsyncedParent(t *testing.T, h *hubforge.Hub) {
+	taskCode, parentCode := h.PairCodeWorktree("fourth-task"), h.PairCodeWorktree("parent")
+	taskBefore, parentBefore := gitkit.RevParse(t, taskCode, "HEAD"), gitkit.RevParse(t, parentCode, "HEAD")
+	gitkit.Git(t, parentCode, "push", "-q", "-u", "origin", "parent")
+
+	gitkit.CommitFile(t, parentCode, "unpushed.txt", "unpushed\n", "parent: a commit origin lacks")
+	ahead := realHubDeps(t, h, "fourth-task")
+	gateWith(t, &ahead, "true")
+	requireStuckAndParentUnmoved(t, h, ahead, "is ahead of its upstream")
+
+	gitkit.CommitOnBare(t, h.CodeBare, "parent", "upstream.txt", "upstream\n", "a commit the local parent lacks")
+	diverged := realHubDeps(t, h, "fourth-task")
+	gateWith(t, &diverged, "true")
+	requireStuckAndParentUnmoved(t, h, diverged, "has diverged from its upstream")
+
+	gitkit.Git(t, parentCode, "reset", "-q", "--hard", parentBefore)
+	gitkit.Git(t, parentCode, "branch", "--unset-upstream")
+	gitkit.Git(t, taskCode, "reset", "-q", "--hard", taskBefore)
+}
+
+// stepGatesTheMovedParent lands the fourth task over a parent that moves twice.
+// One commit arrives after the merge made without the lock.
+// The other arrives between the gate and the parent-side merge and conflicts with the task.
+func stepGatesTheMovedParent(t *testing.T, h *hubforge.Hub) {
+	parentCode := h.PairCodeWorktree("parent")
+	deps := realHubDeps(t, h, "fourth-task")
+	deps.Shuttle = resolutionShuttle(deps.WorktreeRoot, "resolved content\n", "fourth.txt")
+	gatedTrees := filepath.Join(t.TempDir(), "gated-trees")
+	gateWith(t, &deps, "test -e moved.txt && git rev-parse 'HEAD^{tree}' >> '"+gatedTrees+"'")
+	// The first fetching read precedes the merge made without the lock, and the second follows it.
+	readTips, fetches := deps.ReadParentTips, 0
+	deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
+		if fetch {
+			if fetches++; fetches == 2 {
+				gitkit.CommitFile(t, parentCode, "moved.txt", "moved\n", "parent: move after the merge without the lock")
+			}
+		}
+		return readTips(fetch)
+	}
+	recordCommits := 0
+	deps.CommitParentRecords = func() error {
+		if recordCommits++; recordCommits == 1 {
+			gitkit.CommitFile(t, parentCode, "fourth.txt", "parent content\n", "parent: conflict with the task after the gate")
+		}
+		return nil
+	}
+
+	requireRealDone(t, deps)
+
+	data, err := os.ReadFile(gatedTrees)
+	if err != nil {
+		t.Fatalf("read the gated trees: %v", err)
+	}
+	gated := strings.Fields(string(data))
+	if len(gated) != 2 {
+		t.Fatalf("gated trees = %q; want one per move of the parent", gated)
+	}
+	if landed := gitkit.RevParse(t, parentCode, "HEAD^{tree}"); landed != gated[1] {
+		t.Errorf("landed tree = %s; want the tree the last gate passed, %s", landed, gated[1])
+	}
+	requirePresence(t, parentCode, true, "moved.txt")
+	if content, err := os.ReadFile(filepath.Join(parentCode, "fourth.txt")); err != nil || string(content) != "resolved content\n" {
+		t.Errorf("parent fourth.txt = %q, %v; want the resolved content", content, err)
+	}
+}
+
+// stepRemovesIgnoredLeftovers merges a parent that deleted proj into two tasks holding files only proj's rules ignored.
+// The first lands. The second stops right after its merge-in and is resumed.
+func stepRemovesIgnoredLeftovers(t *testing.T, h *hubforge.Hub) {
+	gitkit.Git(t, h.PairCodeWorktree("parent"), "rm", "-r", "-q", "proj")
+	gitkit.Git(t, h.PairCodeWorktree("parent"), "commit", "-q", "-m", "delete proj")
+	leftoverDeps := func(slug string) landingshed.Deps {
+		hubforge.AddPair(t, h, slug)
+		writeWithParents(t, filepath.Join(h.PairCodeWorktree(slug), "proj", "bin", "x"), "leftover\n")
+		deps, l := realHubDeps(t, h, slug), locationAt(t, h.PairCodeWorktree(slug))
+		deps.MergeInBasePath = shedrun.MergeInBaseFile(l, shedrun.SelfRunID)
+		deps.RemoveLeftovers = func(base string) ([]string, error) { return fabricengine.RemoveIgnoredLeftovers(l, base) }
+		return deps
+	}
+
+	landing := leftoverDeps("fifth-task")
+	landed := recordLandings(t, h, &landing)
+	requireRealDone(t, landing)
+	requirePresence(t, landing.WorktreeRoot, false, "proj/bin/x")
+	if _, err := os.Stat(landing.MergeInBasePath); !os.IsNotExist(err) {
+		t.Errorf("merge-in base file stat = %v; want it removed", err)
+	}
+	if got := landed(); got.Commit == "" || !got.EmptyDiff {
+		t.Errorf("recorded landing = %+v; want a task with no change of its own recorded as an empty diff", got)
+	}
+
+	resumed := leftoverDeps("sixth-task")
+	before := gitkit.RevParse(t, resumed.WorktreeRoot, "HEAD")
+	stopped := resumed
+	stopped.RemoveLeftovers = func(string) ([]string, error) { return nil, errors.New("stopped") }
+	if _, _, err := callRealFinalize(t, stopped); err == nil {
+		t.Fatal("Call() = nil error; want the stop")
+	}
+	if base, err := os.ReadFile(resumed.MergeInBasePath); err != nil || strings.TrimSpace(string(base)) != before {
+		t.Fatalf("merge-in base = %q, %v; want the head before the merge-in, %s", base, err, before)
+	}
+	// A file no rule ignored would stop the first call before its merge-in, so it appears after the stop.
+	writeWithParents(t, filepath.Join(resumed.WorktreeRoot, "proj", "notes.txt"), "notes\n")
+	nested := filepath.Join(resumed.WorktreeRoot, "proj", "obj", "repo")
+	writeWithParents(t, filepath.Join(nested, "inner.txt"), "inner\n")
+	gitkit.Git(t, nested, "init", "-q")
+
+	requireStuckAndParentUnmoved(t, h, resumed, "before the merge-in", "proj/")
+
+	requirePresence(t, resumed.WorktreeRoot, false, "proj/bin/x")
+	requirePresence(t, resumed.WorktreeRoot, true, "proj/notes.txt", "proj/obj/repo/inner.txt")
 }

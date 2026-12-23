@@ -21,7 +21,10 @@ outcome: >-
   removed the hand-built removal results of its remove-fields test and the marshalled hibernate request,
   while `anchorFake` and the fake seams of `TestRemover` still stand;
   the `tier1` test cut of `internal/fabriccli`
-  removed the hand-written webster state and the hand-written board and tapestry config seeds.
+  removed the hand-written webster state and the hand-written board and tapestry config seeds;
+  the test cut of `internal/landingshed`'s Finalize tests removed `orderedResolver`
+  and gave the hub flow a real gate command,
+  while the scripted resolvers and parent pair of its kept `tier0` tests still stand.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

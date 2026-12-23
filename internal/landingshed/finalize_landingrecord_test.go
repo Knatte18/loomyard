@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
-	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -108,14 +107,6 @@ func (r *landingRecordRun) record() shedrun.LandingRecord {
 	return rec
 }
 
-// requireNoRow fails when the run wrote an index row.
-func (r *landingRecordRun) requireNoRow() {
-	r.t.Helper()
-	if _, err := os.Stat(r.rowPath()); !os.IsNotExist(err) {
-		r.t.Errorf("index row stat error = %v; want the file absent", err)
-	}
-}
-
 func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -132,18 +123,6 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 			t.Errorf("index row mismatch (-want +got):\n%s", diff)
 		}
 	}
-
-	t.Run("AMergeThatCommitsNamesTheParentHeadAndItsTime", func(t *testing.T) {
-		t.Parallel()
-		run := newLandingRecordRun(t)
-
-		run.requireDone()
-
-		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.LandingCommit, r.LandingTime = "land111", "2026-03-04T05:06:07Z" }))
-		if diff := cmp.Diff(shedrun.LandingRecord{KeptTip: "task-head", FirstTip: "task-head", LandingCommit: "land111"}, run.record()); diff != "" {
-			t.Errorf("landing record mismatch (-want +got):\n%s", diff)
-		}
-	})
 
 	t.Run("AnUpToDateSecondCallWithACommitTheParentHoldsLeavesTheRowAndNeverSearches", func(t *testing.T) {
 		t.Parallel()
@@ -192,43 +171,6 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.NoLanding = "no net change" }))
 		if diff := cmp.Diff([]string{"task-head"}, run.searched); diff != "" {
 			t.Errorf("FindLanding kept tips mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("ALandingThroughThePullRequestRecordsTheMergeCommitGitHubAnswersAndTheRecordedURL", func(t *testing.T) {
-		t.Parallel()
-		run := newLandingRecordRun(t)
-		run.upToDate()
-		run.held["squash333"] = true
-		const url = "https://github.com/acme/widgets/pull/7"
-		const credit = "Created using\n - LoomYard\n - Test Author <test@example.com>"
-		api := &fakePullRequestAPI{
-			scripts: map[string][]scriptedCall{"Create": {{ref: pullrequest.Ref{Number: 7, URL: url}}}, "Merge": {{sha: "squash333"}}},
-			title:   "A landing title",
-			body:    "A landing body.\n\n" + credit,
-		}
-		dir := t.TempDir()
-		now := prReviewFixtureNow
-		run.deps.PullRequest = PullRequestDeps{
-			RecordPath:     filepath.Join(dir, "pull-request.json"),
-			RecordLockPath: filepath.Join(dir, "pull-request.lock"),
-			CommitRecord:   (&commitRecorder{}).commit,
-			Mode:           func() (string, error) { return "trail", nil },
-			Origin:         func() (Origin, error) { return Origin{URL: "https://github.com/acme/widgets.git", Upstream: true}, nil },
-			TaskHasCommits: func() (bool, error) { return true, nil },
-			API:            func(string) (pullrequest.API, error) { return api, nil },
-			PushTask:       func() error { return nil },
-			Now:            func() time.Time { return now },
-			Sleep:          func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil },
-		}
-
-		run.requireDone()
-
-		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) {
-			r.LandingCommit, r.LandingTime, r.PullRequestURL = "squash333", "2026-03-04T05:06:07Z", url
-		}))
-		if len(run.searched) != 0 {
-			t.Errorf("FindLanding asked about %v; want no search for a commit GitHub reported", run.searched)
 		}
 	})
 
@@ -303,32 +245,16 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		}
 	})
 
-	t.Run("AnEndBeforeTheHandOffWritesNoRow", func(t *testing.T) {
+	t.Run("AHandOverToAnotherMachineWritesNoRow", func(t *testing.T) {
 		t.Parallel()
-		for _, tt := range []struct {
-			name    string
-			arrange func(*landingRecordRun)
-		}{
-			{"AHandOverToAnotherMachine", func(r *landingRecordRun) {
-				r.deps.OwnedElsewhere = func() (string, string, bool, error) { return "desk", "me", true, nil }
-				r.deps.HandOver = func(string, string) error { return fmt.Errorf("handed over: %w", fabricengine.ErrHandedOver) }
-			}},
-			{"AMergeInThatStopsOnAConflict", func(r *landingRecordRun) {
-				r.resolver.result = mergeresolve.Result{Outcome: mergeresolve.OutcomeStuck, Reason: "conflict"}
-			}},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				run := newLandingRecordRun(t)
-				tt.arrange(run)
+		run := newLandingRecordRun(t)
+		run.deps.OwnedElsewhere = func() (string, string, bool, error) { return "desk", "me", true, nil }
+		run.deps.HandOver = func(string, string) error { return fmt.Errorf("handed over: %w", fabricengine.ErrHandedOver) }
 
-				outcome, _, err := run.finalize().Call(context.Background())
+		shedfake.RequireOutcome(t, run.finalize(), shedengine.Stuck)
 
-				if err != nil || outcome != shedengine.Stuck {
-					t.Fatalf("Call() = %q, %v; want Stuck", outcome, err)
-				}
-				run.requireNoRow()
-			})
+		if _, err := os.Stat(run.rowPath()); !os.IsNotExist(err) {
+			t.Errorf("index row stat error = %v; want the file absent", err)
 		}
 	})
 

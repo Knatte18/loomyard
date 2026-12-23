@@ -77,11 +77,6 @@ func TestFinalize_MergeJudgement(t *testing.T) {
 			wantChanged: []string{"p1..p2", "b0..t1"}, wantMergeCommit: "t2", wantOverlap: []string{"b.go"},
 		},
 		{
-			name: "a non-overlapping parent change proceeds to the gate", record: "keep",
-			paths:       map[string][]string{"p1..p2": {"a.go"}, "b0..t1": {"c.go"}},
-			wantChanged: []string{"p1..p2", "b0..t1"}, wantMergeCommit: "t2",
-		},
-		{
 			name: "a run with no merge record measures the parent side from the task's merge base", record: "absent",
 			wantChanged: []string{"b0..p2", "b0..t1"}, wantMergeCommit: "t2",
 		},

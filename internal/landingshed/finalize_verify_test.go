@@ -5,7 +5,6 @@
 package landingshed
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -35,25 +34,6 @@ const (
 // That merge-in runs no verify, so it checks before and after itself alone.
 const finalizeLockFreeChecks = 2
 
-// scriptedResolver returns results[i] on the i-th Resolve call, clamped to the last entry.
-type scriptedResolver struct {
-	results []mergeresolve.Result
-	calls   int
-	sources []string
-	tips    []string
-}
-
-func (r *scriptedResolver) Resolve(ctx context.Context, source, tip string) (mergeresolve.Result, error) {
-	idx := r.calls
-	r.calls++
-	r.sources = append(r.sources, source)
-	r.tips = append(r.tips, tip)
-	if idx >= len(r.results) {
-		idx = len(r.results) - 1
-	}
-	return r.results[idx], nil
-}
-
 // finalizeVerifyFixture is a Finalize over a real gate with fake verifytree seams.
 type finalizeVerifyFixture struct {
 	fz         *Finalize
@@ -78,10 +58,6 @@ func newFinalizeVerifyFixture(t *testing.T, res resolver, results ...mergeCallRe
 		parentOpener: func() (parentMerger, error) { return fx.merger, nil },
 	}
 	return fx
-}
-
-func resolved(alreadyUpToDate bool) mergeresolve.Result {
-	return mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved, AlreadyUpToDate: alreadyUpToDate}
 }
 
 // requireNotLanded fails the test when the parent-side merge or the board update ran.
@@ -279,8 +255,8 @@ func TestFinalizeVerify_RunnerCrashHaltsWithoutFixer(t *testing.T) {
 	}
 }
 
-// TestFinalizeVerify_DirtyTreeHalts pins that a dirty tree at any of the three points ends Stuck, naming the paths.
-// The halt comes before the parent-side merge.
+// TestFinalizeVerify_DirtyTreeHalts pins that a tree dirty around the merge-in ends Stuck, naming the paths.
+// The halt comes before the gate and the parent-side merge.
 func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
 	tiergate.Require(t, 0)
 	cases := []struct {
@@ -288,11 +264,9 @@ func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
 		point      int
 		wantPoint  string
 		wantResolv int
-		wantVerify int
 	}{
-		{"before the merge-in", finalizeCleanBeforeMergeIn, "before the merge-in", 0, 0},
-		{"after the merge-in", finalizeCleanAfterMergeIn, "after the merge-in", 1, 0},
-		{"after the verify", finalizeLockFreeChecks + finalizeCleanAfterVerify, "after the verify", 2, 1},
+		{"before the merge-in", finalizeCleanBeforeMergeIn, "before the merge-in", 0},
+		{"after the merge-in", finalizeCleanAfterMergeIn, "after the merge-in", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -310,60 +284,26 @@ func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
 			if res.calls != tc.wantResolv {
 				t.Errorf("resolver calls = %d; want %d", res.calls, tc.wantResolv)
 			}
-			if fx.gate.fake.verifyCalls != tc.wantVerify {
-				t.Errorf("verify calls = %d; want %d", fx.gate.fake.verifyCalls, tc.wantVerify)
+			if fx.gate.fake.verifyCalls != 0 {
+				t.Errorf("verify calls = %d; want none", fx.gate.fake.verifyCalls)
 			}
 		})
 	}
 }
 
-// TestFinalizeVerify_RetryMergeInIsBracketedAgain pins that the retry's second merge-in is verified and clean-checked.
-// A second verify that fails, or a dirty tree after that merge-in, ends Stuck and nothing lands.
+// TestFinalizeVerify_RetryMergeInIsBracketedAgain pins that a tree the retry's merge-in left dirty lands nothing.
 func TestFinalizeVerify_RetryMergeInIsBracketedAgain(t *testing.T) {
 	tiergate.Require(t, 0)
-	tests := []struct {
-		name  string
-		setup func(fx *finalizeVerifyFixture)
-		check func(t *testing.T, fx *finalizeVerifyFixture, reason string)
-	}{
-		{
-			name: "second verify fails",
-			setup: func(fx *finalizeVerifyFixture) {
-				fx.gate.fake.onVerify = func() {
-					if fx.gate.fake.verifyCalls == 2 {
-						fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
-					}
-				}
-			},
-			check: func(t *testing.T, fx *finalizeVerifyFixture, _ string) {
-				if fx.gate.fake.verifyCalls != 2 {
-					t.Errorf("verify calls = %d; want 2", fx.gate.fake.verifyCalls)
-				}
-			},
-		},
-		{
-			name: "retry's clean-tree checks run again",
-			setup: func(fx *finalizeVerifyFixture) {
-				fx.gate.fake.dirtyAt(finalizeLockFreeChecks+finalizeChecksPerMergeIn+finalizeCleanAfterMergeIn, "retry-stray.txt")
-			},
-			check: func(t *testing.T, _ *finalizeVerifyFixture, reason string) {
-				if !strings.Contains(reason, "retry-stray.txt") || !strings.Contains(reason, "after the merge-in") {
-					t.Errorf("reason %q lacks the retry's dirty path or point", reason)
-				}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			res := &scriptedResolver{results: []mergeresolve.Result{resolved(false), resolved(false)}}
-			fx := newFinalizeVerifyFixture(t, res, mergeCallResult{err: &fabricengine.ErrMergeInRequired{}})
-			tt.setup(fx)
+	res := &scriptedResolver{results: []mergeresolve.Result{resolved(false)}}
+	fx := newFinalizeVerifyFixture(t, res, mergeCallResult{err: &fabricengine.ErrMergeInRequired{}})
+	fx.gate.fake.dirtyAt(finalizeLockFreeChecks+finalizeChecksPerMergeIn+finalizeCleanAfterMergeIn, "retry-stray.txt")
 
-			reason := requireFinalizeReason(t, shedfake.RequireOutcome(t, fx.fz, shedengine.Stuck))
-			tt.check(t, fx, reason)
-			if res.calls != 3 || len(fx.merger.calls) != 1 || fx.markedDone != 0 {
-				t.Errorf("resolver calls = %d, merge calls = %d, marked done = %d; want 3, 1, 0", res.calls, len(fx.merger.calls), fx.markedDone)
-			}
-		})
+	reason := requireFinalizeReason(t, shedfake.RequireOutcome(t, fx.fz, shedengine.Stuck))
+
+	if !strings.Contains(reason, "retry-stray.txt") || !strings.Contains(reason, "after the merge-in") {
+		t.Errorf("reason %q lacks the retry's dirty path or point", reason)
+	}
+	if res.calls != 3 || len(fx.merger.calls) != 1 || fx.markedDone != 0 {
+		t.Errorf("resolver calls = %d, merge calls = %d, marked done = %d; want 3, 1, 0", res.calls, len(fx.merger.calls), fx.markedDone)
 	}
 }

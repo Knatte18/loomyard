@@ -49,6 +49,8 @@ outcome: >-
   a fall from 5,447 to 5,058;
   a later `tier1` test cut of `internal/fabriccli` deleted its scenarios over pairs, merges and a clean hub
   and folded its add, push and sync tests into one flow over one hub;
+  a later test cut of `internal/landingshed` moved its tests of a deleted directory's leftovers,
+  which built a hub each, into its one hub flow;
   the rest of `internal/fabriccli`'s code-under-test share stays open.
 ```
 
@@ -238,7 +240,7 @@ Every push or fetch to a local bare starts three to five of them, on either side
 - Code git is the Finalize steps:
   `remote get-url origin` 306, `diff` 198, `rev-parse --verify` 165, `status` 140 and `fetch` 102.
 - Heaviest tests: `TestFinalize_OverRealHub` with 411 fixture and 695 code,
-  and the `TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory/…` rows,
+  and the rows over the ignored leftovers of a deleted directory,
   each building a hub and pair for 172 to 348 fixture processes.
 
 ## Recommendation

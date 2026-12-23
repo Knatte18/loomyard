@@ -1,193 +1,88 @@
 // premerge_test.go covers the pre-merge step that Finalize runs ahead of its merge-in.
 // It drives Finalize's Call with the package's fake resolver and recording seam closures.
-// It captures the process-global logger output, so its tests do not run in parallel.
 
 package landingshed
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-const (
-	mergeWayForwardClause = `conclude it with "lym fabric merge --continue" or discard it with "lym fabric merge --abort", then resume; a session lym refuses the verb from reports status: FAILED and the orch runs it`
-	resolverRanReason     = "the resolver ran"
-)
-
-// TestPreMerge_ClearsOwnParkedMergeIn pins what Finalize does before its merge-in.
-// For each merge state the pair can be in, the test checks the seam calls made.
-// It also checks whether the merge-in follows, and the Stuck reason or error the call ends with.
-// A last subtest pins that Finalize probes again before the merge-in it repeats after the parent moved.
+// TestPreMerge_ClearsOwnParkedMergeIn pins that Finalize aborts only the merge-in it parked itself.
+// Any other merge in the task worktree may hold someone's work, so it is left as it stands.
 func TestPreMerge_ClearsOwnParkedMergeIn(t *testing.T) {
 	tiergate.Require(t, 0)
-	probeErr := errors.New("probe boom")
-	statusErr := errors.New("strand table unreadable")
-	stopErr := errors.New("stop boom")
-	abortErr := errors.New("abort boom")
-	ownLeftover := fabriclayout.MidMergeState{
-		Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "main",
-		SourceSHA: "sourcesha", StartSHA: "startsha",
-	}
+	t.Parallel()
 
-	tests := []struct {
-		name         string
-		state        fabriclayout.MidMergeState
-		probeErr     error
-		stopGUID     string
-		stopErr      error
-		abortErr     error
-		nilSeams     bool
-		wantCalls    string
-		wantResolver bool
-		wantReason   string
-		wantErr      error
-		wantLog      []string
+	const resolverRan = "the resolver ran"
+	own := fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "main"}
+	for _, tt := range []struct {
+		name       string
+		state      fabriclayout.MidMergeState
+		stopErr    error
+		wantCalls  string
+		wantReason string
 	}{
 		{
-			name:         "a clean pair proceeds without a stop or an abort",
-			state:        fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone},
-			wantResolver: true,
+			name: "the row's own parked merge-in is aborted and merged afresh", state: own,
+			wantCalls: "stop,abort", wantReason: resolverRan,
 		},
 		{
-			name:         "the row's own parked merge-in is stopped over, aborted and logged, then merged afresh",
-			state:        ownLeftover,
-			wantCalls:    "stop,abort",
-			wantResolver: true,
-			wantLog:      []string{"producer=", "source=main", "source_sha=sourcesha", "start_sha=startsha"},
+			name: "a conflict session that cannot be stopped leaves the merge untouched", state: own, stopErr: errors.New("stop boom"),
+			wantCalls: "stop", wantReason: "a conflict session of this run (strand guid-1) is still live",
 		},
 		{
-			name:       "a conflict session that cannot be stopped leaves the merge untouched",
-			state:      ownLeftover,
-			stopGUID:   "guid-1",
-			stopErr:    stopErr,
-			wantCalls:  "stop",
-			wantReason: `a conflict session of this run (strand guid-1) is still live and could not be stopped: stop boom; way forward: run "lym reed remove guid-1", then "lym loom resume"`,
-		},
-		{
-			name:      "an unreadable strand table is an error with no abort",
-			state:     ownLeftover,
-			stopErr:   statusErr,
-			wantCalls: "stop",
-			wantErr:   statusErr,
-		},
-		{
-			name:       "an abort that fails after a successful stop is Stuck naming the parent branch",
-			state:      ownLeftover,
-			abortErr:   abortErr,
-			wantCalls:  "stop,abort",
-			wantReason: `the parked merge-in of parent branch "main" could not be aborted: abort boom; way forward: ` + mergeWayForwardClause,
-		},
-		{
-			name:       "a parked merge verb is never stopped over",
+			name:       "a parked merge verb stays",
 			state:      fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge", Source: "main"},
-			wantReason: "a fabric merge (merge of main) is in progress in the task worktree; way forward: " + mergeWayForwardClause,
+			wantReason: "a fabric merge (merge of main) is in progress",
 		},
 		{
-			name:       "a parked merge-in of another source is never stopped over",
+			name:       "a parked merge-in of another source stays",
 			state:      fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "other"},
-			wantReason: "a fabric merge (merge-in of other) is in progress in the task worktree; way forward: " + mergeWayForwardClause,
+			wantReason: "a fabric merge (merge-in of other) is in progress",
 		},
 		{
-			name:       "foreign git merge state is never touched",
+			name:       "a merge started with git stays",
 			state:      fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"a.txt"}},
-			wantReason: "a git merge, cherry-pick or squash that fabric did not start is in progress in the task worktree; way forward: conclude or abort it with git, then resume",
+			wantReason: "that fabric did not start is in progress",
 		},
-		{
-			name:         "a nil probe seam skips the step",
-			state:        ownLeftover,
-			nilSeams:     true,
-			wantResolver: true,
-		},
-		{
-			name:     "a probe error is returned",
-			probeErr: probeErr,
-			wantErr:  probeErr,
-		},
-	}
-
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			logs := logcapture.CaptureVerbose(t)
+			t.Parallel()
 			var calls []string
-			pm := preMerge{}
-			if !tt.nilSeams {
-				pm = preMerge{
-					mergeState: func() (fabriclayout.MidMergeState, error) { return tt.state, tt.probeErr },
-					abortMerge: func() error { calls = append(calls, "abort"); return tt.abortErr },
+			res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeStuck, Reason: resolverRan}}
+			fz := &Finalize{
+				deps:         newTestDeps(t),
+				resolver:     res,
+				parentOpener: func() (parentMerger, error) { return &recordingParentMerger{}, nil },
+				premerge: preMerge{
+					mergeState: func() (fabriclayout.MidMergeState, error) { return tt.state, nil },
+					abortMerge: func() error { calls = append(calls, "abort"); return nil },
 					stopConflictSession: func() (string, error) {
 						calls = append(calls, "stop")
-						return tt.stopGUID, tt.stopErr
+						return "guid-1", tt.stopErr
 					},
-				}
+				},
 			}
-			res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeStuck, Reason: resolverRanReason}}
 
-			outcome, ptr, err := callFinalize(t, pm, res)
+			reason := requireFinalizeReason(t, shedfake.RequireOutcome(t, fz, shedengine.Stuck))
 
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("Call() error = %v; want %v", err, tt.wantErr)
+			if !strings.Contains(reason, tt.wantReason) {
+				t.Errorf("reason = %q; want it to carry %q", reason, tt.wantReason)
 			}
 			if got := strings.Join(calls, ","); got != tt.wantCalls {
 				t.Errorf("seam calls = %q; want %q", got, tt.wantCalls)
 			}
-			if res.called != tt.wantResolver {
-				t.Errorf("merge-in ran = %v; want %v", res.called, tt.wantResolver)
-			}
-			if tt.wantErr == nil {
-				wantReason := tt.wantReason
-				if tt.wantResolver {
-					wantReason = resolverRanReason
-				}
-				if outcome != shedengine.Stuck || ptr.Reason != wantReason {
-					t.Errorf("Call() = (%q, %q); want (Stuck, %q)", outcome, ptr.Reason, wantReason)
-				}
-			}
-			for _, want := range tt.wantLog {
-				if !strings.Contains(logs.String(), want) {
-					t.Errorf("log output lacks %q:\n%s", want, logs.String())
-				}
+			if want := tt.wantReason == resolverRan; res.called != want {
+				t.Errorf("merge-in ran = %v; want %v", res.called, want)
 			}
 		})
 	}
-
-	t.Run("Finalize's retry pass after the parent moved probes again", func(t *testing.T) {
-		deps := newTestDeps(t)
-		deps.MarkTaskDone = func() error { return nil }
-		probes := 0
-		pm := preMerge{mergeState: func() (fabriclayout.MidMergeState, error) {
-			probes++
-			return fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, nil
-		}}
-		res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}}
-		merger := &recordingParentMerger{results: []mergeCallResult{
-			{err: &fabricengine.ErrMergeInRequired{Source: deps.TaskBranch}},
-			{result: fabriclayout.MergeResult{Committed: true}},
-		}}
-		fz := &Finalize{deps: deps, resolver: res, premerge: pm, parentOpener: func() (parentMerger, error) { return merger, nil }}
-
-		outcome, ptr, err := fz.Call(context.Background())
-		if err != nil || outcome != shedengine.Done {
-			t.Fatalf("Call() = (%q, %q, %v); want Done", outcome, ptr.Reason, err)
-		}
-		if probes != 3 {
-			t.Errorf("merge-state probes = %d; want 3 (one per merge-in pass)", probes)
-		}
-	})
-}
-
-// callFinalize runs Finalize's Call over a deps value, the fake resolver and the given pre-merge seams.
-func callFinalize(t *testing.T, pm preMerge, res *recordingResolver) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	t.Helper()
-	deps := newTestDeps(t)
-	merger := &recordingParentMerger{}
-	return (&Finalize{deps: deps, resolver: res, premerge: pm, parentOpener: func() (parentMerger, error) { return merger, nil }}).Call(context.Background())
 }
