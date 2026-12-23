@@ -30,7 +30,7 @@ func TestRecordings_Replay(t *testing.T) {
 				t.Fatalf("Embedded(%q) error = %v", name, err)
 			}
 
-			got := scenario.run(t, &world{session: session, endProcess: func(int) {}, wait: func() {}})
+			got := scenario.run(t, session)
 
 			checkListingAgrees(t, got)
 			if diff := cmp.Diff(rec.Readings, got); diff != "" {

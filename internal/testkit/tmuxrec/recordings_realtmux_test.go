@@ -10,12 +10,10 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -28,9 +26,6 @@ var writeDir = flag.String("tmuxrec.write", "", "write the recordings again from
 // recordCommand is the command a recording names as its source.
 // It runs the tier on this machine, since a run on another host cannot reach the directory it writes into.
 const recordCommand = "lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write <dir>"
-
-// paneEndPoll is how long a scenario waits between two status reads while a pane's process ends.
-const paneEndPoll = 200 * time.Millisecond
 
 // realTmux returns the run of tmuxPath on the server of the -L socket key socket, as reed's own tmux call runs it:
 // a server it starts reads no operator config, and a failure carries tmux's standard error in its text.
@@ -69,13 +64,8 @@ func TestRecordings_RealTmux(t *testing.T) {
 			socket := tmuxkit.Socket(t, tmuxPath)
 			recorder := tmuxrec.NewRecorder(socket, realTmux(tmuxPath, socket))
 			session := tmuxrec.RecordSession(t, recorder, scenario.startupTimeoutS)
-			endProcess := func(pid int) {
-				if err := proc.KillPID(pid); err != nil {
-					t.Fatalf("end the pane's process %d: %v", pid, err)
-				}
-			}
 
-			got := scenario.run(t, &world{session: session, endProcess: endProcess, wait: func() { time.Sleep(paneEndPoll) }})
+			got := scenario.run(t, session)
 			checkListingAgrees(t, got)
 
 			rec, err := recorder.Recording(recordCommand, session, got)

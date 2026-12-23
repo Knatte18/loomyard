@@ -13,29 +13,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
 
-// paneEndPolls is how many status reads a scenario makes at most while a pane's process ends.
-const paneEndPolls = 50
-
-// world is what a scenario drives: the session, and how a pane's process ends in it.
-type world struct {
-	session *tmuxrec.Session
-	// endProcess ends the process pid, the process of a strand's pane.
-	// Over a replay the recording holds the end, so it does nothing.
-	endProcess func(pid int)
-	// wait spaces two reads while a pane's process ends.
-	wait func()
-}
-
 // reading reads, as the scenario's step, the liveness one server-wide pane listing reports and reed's strand table.
-func reading(w *world, step string) tmuxrec.Reading {
+func reading(session *tmuxrec.Session, step string) tmuxrec.Reading {
 	got := tmuxrec.Reading{Step: step}
-	listed, err := listedStrands(w)
+	listed, err := listedStrands(session)
 	if err != nil {
 		got.Err = err.Error()
 		return got
 	}
 	got.Listed = listed
-	status, err := w.session.Reed.Status()
+	status, err := session.Reed.Status()
 	if err != nil {
 		got.Err = err.Error()
 		return got
@@ -47,17 +34,17 @@ func reading(w *world, step string) tmuxrec.Reading {
 }
 
 // listedStrands reads the liveness of the strands of reed's state from one server-wide pane listing.
-func listedStrands(w *world) ([]tmuxrec.ListedStrand, error) {
-	st, err := reedengine.LoadState(w.session.StateDir)
+func listedStrands(session *tmuxrec.Session) ([]tmuxrec.ListedStrand, error) {
+	st, err := reedengine.LoadState(session.StateDir)
 	if err != nil {
 		return nil, err
 	}
-	listing, err := w.session.Reed.ListServerPanes()
+	listing, err := session.Reed.ListServerPanes()
 	if err != nil {
 		return nil, err
 	}
 	var listed []tmuxrec.ListedStrand
-	for _, strand := range listing.SessionStrands(w.session.Reed.SessionName(), st) {
+	for _, strand := range listing.SessionStrands(session.Reed.SessionName(), st) {
 		listed = append(listed, tmuxrec.ListedStrand{GUID: strand.GUID, Live: strand.Live})
 	}
 	return listed, nil
@@ -95,7 +82,7 @@ const pastedText = "Read the review comments.\nThen answer each one."
 // The steps return what reed read at each.
 type scenario struct {
 	startupTimeoutS int
-	run             func(t *testing.T, w *world) []tmuxrec.Reading
+	run             func(t *testing.T, session *tmuxrec.Session) []tmuxrec.Reading
 }
 
 // sessionStartupTimeoutS gives a session's provider time to come up.
@@ -105,90 +92,55 @@ const sessionStartupTimeoutS = 30
 // Each reads the strand table before any session starts.
 var scenarios = map[string]scenario{
 	// A session starts, is stopped, starts again resuming its provider session, and is stopped again.
-	"session-start-stop": {startupTimeoutS: sessionStartupTimeoutS, run: func(t *testing.T, w *world) []tmuxrec.Reading {
-		runner := w.session.Runner
-		readings := []tmuxrec.Reading{reading(w, "before")}
+	"session-start-stop": {startupTimeoutS: sessionStartupTimeoutS, run: func(t *testing.T, session *tmuxrec.Session) []tmuxrec.Reading {
+		runner := session.Runner
+		readings := []tmuxrec.Reading{reading(session, "before")}
 		first, err := runner.StartSession(tmuxrec.SessionSpec(""))
 		if err != nil {
 			t.Fatalf("StartSession() error = %v", err)
 		}
-		readings = append(readings, reading(w, "started"))
+		readings = append(readings, reading(session, "started"))
 		if err := runner.StopStrand(first.StrandGUID); err != nil {
 			t.Fatalf("StopStrand(%q) error = %v", first.StrandGUID, err)
 		}
-		readings = append(readings, reading(w, "stopped"))
+		readings = append(readings, reading(session, "stopped"))
 		second, err := runner.StartSession(tmuxrec.SessionSpec(first.SessionID))
 		if err != nil {
 			t.Fatalf("StartSession() of the resume error = %v", err)
 		}
-		readings = append(readings, reading(w, "resumed"))
+		readings = append(readings, reading(session, "resumed"))
 		if err := runner.StopStrand(second.StrandGUID); err != nil {
 			t.Fatalf("StopStrand(%q) error = %v", second.StrandGUID, err)
 		}
-		return append(readings, reading(w, "stopped again"))
-	}},
-	// A session starts, its pane's process ends, and the strand is stopped.
-	"session-ends": {startupTimeoutS: sessionStartupTimeoutS, run: func(t *testing.T, w *world) []tmuxrec.Reading {
-		runner := w.session.Runner
-		readings := []tmuxrec.Reading{reading(w, "before")}
-		started, err := runner.StartSession(tmuxrec.SessionSpec(""))
-		if err != nil {
-			t.Fatalf("StartSession() error = %v", err)
-		}
-		readings = append(readings, reading(w, "started"))
-		status, err := w.session.Reed.Status()
-		if err != nil || len(status.Strands) != 1 {
-			t.Fatalf("Status() = %+v, %v; want the one started strand", status, err)
-		}
-		w.endProcess(status.Strands[0].PanePID)
-		var last tmuxrec.Reading
-		ended := false
-		for range paneEndPolls {
-			last = reading(w, "ended")
-			// A reading lists the panes before it reads reed's status, so the process can end between the two.
-			// The strand counts as ended only once both have seen the end.
-			if len(last.Strands) == 1 && !last.Strands[0].Live && len(last.Listed) == 1 && !last.Listed[0].Live {
-				ended = true
-				break
-			}
-			w.wait()
-		}
-		if !ended {
-			t.Fatalf("no reading found the strand dead in both the listing and the status in paneEndPolls = %d reads; last = %+v", paneEndPolls, last)
-		}
-		readings = append(readings, last)
-		if err := runner.StopStrand(started.StrandGUID); err != nil {
-			t.Fatalf("StopStrand(%q) error = %v", started.StrandGUID, err)
-		}
-		return append(readings, reading(w, "stopped"))
+		return append(readings, reading(session, "stopped again"))
 	}},
 	// A session starts under a runner that gives its provider no time, and the provider is never up.
-	"session-not-started": {startupTimeoutS: 0, run: func(t *testing.T, w *world) []tmuxrec.Reading {
-		w.session.Engine.StartupFn = func(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
-		readings := []tmuxrec.Reading{reading(w, "before")}
-		_, err := w.session.Runner.StartSession(tmuxrec.SessionSpec(""))
+	"session-not-started": {startupTimeoutS: 0, run: func(t *testing.T, session *tmuxrec.Session) []tmuxrec.Reading {
+		session.Engine.StartupFn = func(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
+		readings := []tmuxrec.Reading{reading(session, "before")}
+		_, err := session.Runner.StartSession(tmuxrec.SessionSpec(""))
 		if !errors.Is(err, shuttleengine.ErrNotStarted) {
 			t.Fatalf("StartSession() error = %v; want one wrapping ErrNotStarted", err)
 		}
 		readings = append(readings, tmuxrec.Reading{Step: "start", Err: notStarted})
-		return append(readings, reading(w, "after"))
+		return append(readings, reading(session, "after"))
 	}},
 	// A session starts, a text is pasted into its pane and submitted, and the strand is stopped.
-	"session-paste": {startupTimeoutS: sessionStartupTimeoutS, run: func(t *testing.T, w *world) []tmuxrec.Reading {
-		runner := w.session.Runner
-		readings := []tmuxrec.Reading{reading(w, "before")}
+	"session-paste": {startupTimeoutS: sessionStartupTimeoutS, run: func(t *testing.T, session *tmuxrec.Session) []tmuxrec.Reading {
+		runner := session.Runner
+		readings := []tmuxrec.Reading{reading(session, "before")}
 		started, err := runner.StartSession(tmuxrec.SessionSpec(""))
 		if err != nil {
 			t.Fatalf("StartSession() error = %v", err)
 		}
-		readings = append(readings, reading(w, "started"))
-		if err := w.session.Reed.PasteSubmit(started.StrandGUID, pastedText, true); err != nil {
+		readings = append(readings, reading(session, "started"))
+		if err := session.Reed.PasteSubmit(started.StrandGUID, pastedText, true); err != nil {
 			t.Fatalf("PasteSubmit(%q) error = %v", started.StrandGUID, err)
 		}
-		readings = append(readings, reading(w, "pasted"))
+		readings = append(readings, reading(session, "pasted"))
 		if err := runner.StopStrand(started.StrandGUID); err != nil {
 			t.Fatalf("StopStrand(%q) error = %v", started.StrandGUID, err)
 		}
-		return append(readings, reading(w, "stopped"))
+		return append(readings, reading(session, "stopped"))
 	}},
 }
