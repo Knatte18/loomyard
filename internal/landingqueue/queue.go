@@ -39,7 +39,8 @@ const (
 	// OutcomeConflict means the run's work does not merge cleanly.
 	OutcomeConflict Outcome = "conflict"
 	// OutcomeFailed means the run lands alone, with its own gate and fixer:
-	// a batch's gate failed on its work, or its own fixer or fix review took it.
+	// a batch's gate failed on its work, its own fixer or fix review took it,
+	// or it waits for queued runs to land first.
 	OutcomeFailed Outcome = "failed"
 )
 
@@ -65,9 +66,9 @@ type Entry struct {
 	Outcome  Outcome   `json:"outcome,omitempty"`
 	// Commit is the landing commit of a landed run, or the commit a failed run is held at, and empty otherwise.
 	// A run a batch's gate failed is held at the chain commit that failed.
-	// A run its own fixer or fix review took is held at its task head.
+	// A run its own fixer or fix review took, and one that waits for queued runs to land first, is held at its task head.
 	Commit string `json:"commit,omitempty"`
-	// Held keeps the entry of a run that halted with its work unjudged, so it keeps its place while its process is gone.
+	// Held keeps the entry of a run whose landing gate judged no code, so the entry outlasts the run's process.
 	// The run's next join clears it.
 	Held bool `json:"held,omitempty"`
 }

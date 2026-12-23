@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -488,6 +489,89 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		}
 	})
 
+	t.Run("a failing gate over a parent that has moved merges it and gates again before a fixer turn", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			gates []verifytree.Result
+			// movesAt are the 1-based verifies during which the parent moves.
+			movesAt []int
+			// wantVerifies counts every gate of the call, the one after a fixer's turn among them.
+			wantVerifies int
+			wantSessions int
+			wantTurns    int
+			// lines is the size of each range the caps measure, over them past the fixture's cap of 50.
+			lines int
+			// wantReviewAt is the verify after which the one fix review runs, 0 for none.
+			wantReviewAt int
+		}{
+			{name: "a failure the parent has fixed runs no fixer", gates: []verifytree.Result{failing, passing}, movesAt: []int{1}, wantVerifies: 2},
+			{
+				name:  "a parent that moves during every gate still leaves a real failure to the fixer",
+				gates: []verifytree.Result{failing, failing, failing, passing}, movesAt: []int{1, 2, 3, 4},
+				wantVerifies: 5, wantSessions: 1, wantTurns: 1, lines: 3,
+			},
+			{
+				name:  "a parent that moved during the fixer's turn takes the place of its next turn",
+				gates: []verifytree.Result{failing, failing, passing}, movesAt: []int{2},
+				wantVerifies: 3, wantSessions: 1, wantTurns: 1, lines: 3,
+			},
+			{
+				name:  "a change over the caps that left the gate failing is reviewed only once the merged parent passes",
+				gates: []verifytree.Result{failing, failing, passing}, movesAt: []int{2},
+				wantVerifies: 4, wantSessions: 2, wantTurns: 2, lines: 500, wantReviewAt: 3,
+			},
+			{
+				name:  "two turns under the caps on either side of a merge are reviewed together",
+				gates: []verifytree.Result{failing, failing, failing, passing}, movesAt: []int{2},
+				wantVerifies: 5, wantSessions: 3, wantTurns: 3, lines: 30, wantReviewAt: 4,
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				fx := newFinalizeGateFixture(t)
+				g, _, _ := newGuardFixture(t)
+				fx.fz.guard = g
+				moves := 0
+				fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
+					tip := fmt.Sprintf("p%d", moves)
+					return fabriclayout.ParentTips{Local: tip, Upstream: tip, Relation: fabriclayout.ParentEqual}, nil
+				}
+				fx.lineChange = fabriclayout.LineChange{Lines: tt.lines, Paths: []string{"a/a.go"}}
+				fx.scriptGate(tt.gates...)
+				scripted := fx.gate.fake.onVerify
+				fx.gate.fake.onVerify = func() {
+					scripted()
+					if slices.Contains(tt.movesAt, fx.gate.fake.verifyCalls) {
+						moves++
+					}
+				}
+				turns := 0
+				fx.seats.turns = []func(){func() {
+					turns++
+					fx.turn(t, fixedReport, fmt.Sprintf("f%d", turns))()
+				}}
+				reviewedAt := 0
+				fx.seats.reviewTurns = []func(){func() {
+					reviewedAt = fx.gate.fake.verifyCalls
+					fx.review(t, approvedReview)()
+				}}
+
+				outcome, ptr := fx.call(t)
+
+				fx.requireLanded(t, outcome, ptr)
+				if reviewedAt != tt.wantReviewAt {
+					t.Errorf("fix review ran after verify %d; want %d, 0 being none", reviewedAt, tt.wantReviewAt)
+				}
+				if fx.gate.fake.verifyCalls != tt.wantVerifies {
+					t.Errorf("verify calls = %d; want %d", fx.gate.fake.verifyCalls, tt.wantVerifies)
+				}
+				if len(fx.seats.tables) != tt.wantSessions || fx.seats.turnsRun != tt.wantTurns {
+					t.Errorf("sessions = %d with %d turn(s); want %d with %d", len(fx.seats.tables), fx.seats.turnsRun, tt.wantSessions, tt.wantTurns)
+				}
+			})
+		}
+	})
+
 	t.Run("a pass after the lock was taken again judges the fixer's change from the right baseline", func(t *testing.T) {
 		tests := []struct {
 			name string
@@ -545,8 +629,8 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 					fx.fz.deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
 						if fetch {
 							fetches++
-							// The third fetch opens the pass after the fixer.
-							if fetches == 3 {
+							// The failing gate makes the third fetch, and the fourth opens the pass after the fixer.
+							if fetches == 4 {
 								fx.head = tt.headBeforeSecondMerge
 							}
 						}
@@ -744,34 +828,53 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		}
 	})
 
-	t.Run("a failing gate that shows no failed run halts with no fixer only when its call ended on its own", func(t *testing.T) {
+	t.Run("a failing gate that shows no failed run runs again under the lock with no fixer only when its call ended on its own", func(t *testing.T) {
 		tests := []struct {
 			name string
 			log  string
 			// farmFault marks the gate's result as one the farm's own state kept from a verdict.
-			farmFault    bool
-			wantHalt     HaltKind
+			farmFault bool
+			// wantWaits are the waits before a repeated gate call.
+			wantWaits    []time.Duration
 			wantSessions int
 		}{
-			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", false, HaltNoFailingRun, 0},
-			{"the farm gave a run and its rerun no verdict", gateslot.FailureReportHeader + "\n", true, HaltNoFailingRun, 0},
-			{"the gate process was killed mid-tier", "=== RUN   TestEatsAllMemory\n", false, "", 1},
-			{"the call refused the tree's scope", `{"error":"gate test: cannot list the packages","ok":false,"scope_refused":true}` + "\n", false, "", 1},
+			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", false, []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute}, 0},
+			{"the farm gave a run and its rerun no verdict", gateslot.FailureReportHeader + "\n", true, []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute}, 0},
+			{"the gate process was killed mid-tier", "=== RUN   TestEatsAllMemory\n", false, nil, 1},
+			{"the call refused the tree's scope", `{"error":"gate test: cannot list the packages","ok":false,"scope_refused":true}` + "\n", false, nil, 1},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
+				g, store, _ := newGuardFixture(t)
+				fx.fz.guard = g
 				writeVerifyLog(t, fx.gate, tt.log)
 				fx.lineChange = small
 				failed := failing
 				failed.FarmFault = tt.farmFault
-				fx.scriptGate(failed, passing)
+				if tt.wantWaits != nil {
+					fx.scriptGate(failed, failed, failed, passing)
+				} else {
+					fx.scriptGate(failed, passing)
+				}
 				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
+				var waits []time.Duration
+				fx.fz.deps.Gather.Sleep = func(_ context.Context, wait time.Duration) error {
+					waits = append(waits, wait)
+					if _, found, err := store.Read("main"); err != nil || !found {
+						t.Errorf("parent lock held during the wait = %v, %v; want it held", found, err)
+					}
+					return nil
+				}
 
-				_, ptr := fx.call(t)
+				outcome, ptr := fx.call(t)
 
-				if ptr.HaltKind != string(tt.wantHalt) || len(fx.seats.tables) != tt.wantSessions {
-					t.Errorf("Call() halt kind = %q after %d fixer session(s); want %q after %d", ptr.HaltKind, len(fx.seats.tables), tt.wantHalt, tt.wantSessions)
+				fx.requireLanded(t, outcome, ptr)
+				if len(fx.seats.tables) != tt.wantSessions {
+					t.Errorf("fixer sessions = %d; want %d", len(fx.seats.tables), tt.wantSessions)
+				}
+				if fmt.Sprint(waits) != fmt.Sprint(tt.wantWaits) {
+					t.Errorf("waits before a repeated gate = %v; want %v", waits, tt.wantWaits)
 				}
 			})
 		}

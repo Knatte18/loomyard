@@ -54,6 +54,8 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		name string
 		// moves makes another landing move the parent to p2 while the run waits for the lock.
 		moves bool
+		// movesDuringGate makes another landing move the parent to p2 during the first verify.
+		movesDuringGate bool
 		// movesHead makes the task head move to t9 while the run waits for the lock, with the parent unmoved.
 		movesHead bool
 		// landedDuringGate makes a lock holder's batch land the run during the first verify.
@@ -77,6 +79,7 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 			name: "a failure is fixed and gated again before the lock", gates: []verifytree.Result{failing, passing}, fixed: true,
 			wantLockAtVerify: []bool{false, false, false}, wantLockAtTurn: []bool{false},
 		},
+		{name: "a failure over a parent that moved during the gate is merged and gated again with no fixer", movesDuringGate: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, false}},
 		{name: "a task head moved during the wait is gated under the lock", movesHead: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{false, true}},
 		{name: "a failure of a run landed during the gate runs no fixer", landedDuringGate: true, gates: []verifytree.Result{failing}, wantLockAtVerify: []bool{false}},
 		{name: "a run the holder's young gate can take is gated under the lock alone", holderGateYoung: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{true}},
@@ -135,6 +138,9 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 			fx.gate.fake.onVerify = func() {
 				lockAtVerify = append(lockAtVerify, lockHeld())
 				scripted()
+				if tt.movesDuringGate {
+					parent = "p2"
+				}
 				if tt.landedDuringGate {
 					if err := queue.SetOutcome("me", landingqueue.OutcomeLanded, "land1"); err != nil {
 						t.Errorf("land the run's entry: %v", err)

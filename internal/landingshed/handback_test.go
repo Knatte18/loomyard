@@ -12,7 +12,7 @@ import (
 
 // TestGateHaltKind pins the landing-halt kind of each gate result a landing row halts on with no fixer.
 // It also pins the transient kinds alone:
-// a budget-only result, a memory pressure stop, a lost prebuilt binary and a batch gate no run failed.
+// a budget-only result, a memory pressure stop, a lost prebuilt binary and a farm fault.
 func TestGateHaltKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

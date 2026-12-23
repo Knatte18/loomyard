@@ -201,28 +201,26 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		result       verifytree.Result
-		reason       string
-		noFailingRun bool
-		want         batchGateVerdict
+		name   string
+		result verifytree.Result
+		reason string
+		want   batchGateVerdict
 	}{
-		{"Passed", verifytree.Result{}, "", false, batchGatePassed},
-		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, "crashed", false, batchGateUnjudged},
-		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, "memory", false, batchGateUnjudged},
-		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, "refused", false, batchGateUnjudged},
-		{"MemoryPressureBesideOtherFailures", verifytree.Result{MemoryPressure: true, OtherFailuresStand: true}, "memory", false, batchGateUnjudged},
-		{"UnjudgedBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, "crashed", false, batchGateUnjudged},
-		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, "over budget", false, batchGateBudgetOnly},
-		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "failed", false, batchGateBlames},
-		{"TestFailure", verifytree.Result{}, "failed", false, batchGateBlames},
-		{"NoFailingRun", verifytree.Result{}, "failed", true, batchGateNoFailingRun},
+		{"Passed", verifytree.Result{}, "", batchGatePassed},
+		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, "crashed", batchGateUnjudged},
+		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, "memory", batchGateUnjudged},
+		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, "refused", batchGateUnjudged},
+		{"MemoryPressureBesideOtherFailures", verifytree.Result{MemoryPressure: true, OtherFailuresStand: true}, "memory", batchGateUnjudged},
+		{"UnjudgedBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, "crashed", batchGateUnjudged},
+		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, "over budget", batchGateBudgetOnly},
+		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "failed", batchGateBlames},
+		{"TestFailure", verifytree.Result{}, "failed", batchGateBlames},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := judgeBatchGate(tt.result, tt.reason, tt.noFailingRun); got != tt.want {
-				t.Errorf("judgeBatchGate(%+v, %q, %v) = %v; want %v", tt.result, tt.reason, tt.noFailingRun, got, tt.want)
+			if got := judgeBatchGate(tt.result, tt.reason); got != tt.want {
+				t.Errorf("judgeBatchGate(%+v, %q) = %v; want %v", tt.result, tt.reason, got, tt.want)
 			}
 		})
 	}
@@ -335,7 +333,8 @@ func TestGateChainCommit_ProbeDecidesWhetherTheWholeGateRuns(t *testing.T) {
 // TestLeadBatch_GatesTheChainAndActsOnItsVerdict drives a batch of two queued runs through scripted gate calls.
 // It pins the calls each verdict leads to, the waits between them and the halt that ends the pass.
 // It also pins whether the batch's gate mark stands during each call, and that no run of the batch gets an outcome.
-// It pins whether the leader's queue entry is held at the end.
+// A gate call that shows no failed run is repeated after a growing wait until a call judges code.
+// The leader's queue entry is then held and the orchestrator is told once.
 func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -354,6 +353,8 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	tier0Lines := []string{"tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"}
 	bothTiers := failureReport(append(slices.Clone(tier0Lines), "tier2 (exit 1), log /runs/c.log:", "  example.com/m/b TestB:", "    b_test.go:4: got 1; want 2")...)
 	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
+	passing := verifytree.Result{Status: verifytree.StatusPassed}
+	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}
 	// refused is the log of a gate call the farm stopped before any run, which prints no summary line and no failure report.
 	refused := `{"ok":false,"error":"the farm on septim takes no run of this hub: the farm runs lym build X and this hub's is build Y"}` + "\n"
 	tests := []struct {
@@ -370,21 +371,32 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		{
 			// The chain's gate and its rerun fail, the probe passes, and a crash of the prefix's whole gate ends the call there.
 			name:       "PrefixRunsTheWholeGateWhenTheProbeHoldsOnlyPartOfTheChainsFailures",
-			results:    []verifytree.Result{failing, failing, {Status: verifytree.StatusPassed}, {Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}},
+			results:    []verifytree.Result{failing, failing, passing, crashed},
 			logs:       []string{bothTiers, failureReport(tier0Lines...), "", ""},
 			wantCalls:  []string{whole, rerun, probe, whole},
 			wantMarked: []bool{false, false, false, false},
 			wantHalt:   HaltRunnerCrash,
 		},
 		{
-			// A gate the farm refused blames no run: the same chain is gated twice more under the mark, then the row halts.
-			name:       "GateWithNoFailedRunKeepsTheBatchAndHaltsOnceItsRerunsFailSoToo",
-			results:    []verifytree.Result{failing, failing, failing},
-			logs:       []string{refused, refused, refused},
-			wantCalls:  []string{whole, whole, whole},
-			wantMarked: []bool{false, true, true},
-			wantHalt:   HaltNoFailingRun,
-			wantWaits:  []time.Duration{2 * time.Minute, 2 * time.Minute},
+			// A gate the farm refused blames no run: the same chain is gated again under the mark until a call judges code.
+			name:       "ChainIsGatedAgainUntilACallJudgesCode",
+			results:    []verifytree.Result{failing, failing, failing, failing, failing, crashed},
+			logs:       []string{refused, refused, refused, refused, refused, ""},
+			wantCalls:  []string{whole, whole, whole, whole, whole, whole},
+			wantMarked: []bool{false, true, true, true, true, true},
+			wantHalt:   HaltRunnerCrash,
+			wantWaits:  []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+			wantHeld:   true,
+		},
+		{
+			// The farm refuses the prefix's whole gate once, so the prefix is probed and gated again with no mark.
+			name:       "PrefixIsGatedAgainUntilACallJudgesCode",
+			results:    []verifytree.Result{failing, failing, passing, failing, passing, crashed},
+			logs:       []string{bothTiers, failureReport(tier0Lines...), "", refused, "", ""},
+			wantCalls:  []string{whole, rerun, probe, whole, probe, whole},
+			wantMarked: []bool{false, false, false, false, false, false},
+			wantHalt:   HaltRunnerCrash,
+			wantWaits:  []time.Duration{2 * time.Minute},
 			wantHeld:   true,
 		},
 	}
@@ -401,6 +413,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			var calls []string
 			var marked []bool
 			var waits []time.Duration
+			notices := 0
 			verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
 				call := min(len(calls), len(tt.results)-1)
 				calls = append(calls, command)
@@ -425,6 +438,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					RecordsDir:   filepath.Join(dir, "records"),
 					ParentBranch: "main",
 					Queue:        queue,
+					Notify:       func(string) error { notices++; return nil },
 					Gather: GatherDeps{Sleep: func(_ context.Context, wait time.Duration) error {
 						waits = append(waits, wait)
 						return nil
@@ -458,6 +472,9 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			}
 			if !slices.Equal(waits, tt.wantWaits) {
 				t.Errorf("leadBatch() waited %v; want %v", waits, tt.wantWaits)
+			}
+			if want := min(len(tt.wantWaits), 1); notices != want {
+				t.Errorf("leadBatch() sent %d notices; want %d", notices, want)
 			}
 			for _, slug := range []string{"me", "other"} {
 				entry, _, err := queue.Read(slug)

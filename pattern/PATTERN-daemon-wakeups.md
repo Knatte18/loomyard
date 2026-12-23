@@ -38,6 +38,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it reads the landing queue every five seconds from the start of a batch leader's gate
   until `landing.batch_restart_min` has passed, and once more at that time, and it spawns nothing;
   like the batch wait, it is listed here though its minutes bound it, which is why its poll stays fixed,
+- Finalize's wait to gate again in `internal/landingshed/finalize_outage.go`:
+  it wakes once per gate call that judged no code, from two minutes doubling to fifteen,
+- Finalize's wait behind queued runs in `internal/landingshed/finalize_stand.go`:
+  it polls from five seconds, doubling to thirty while the set of runs it waits for is unchanged,
 - the hibernate request's trigger wait in `internal/hibernateengine/watch.go`, run in the prime's dobby:
   it polls from one second and doubles to thirty seconds while its reading is unchanged,
 - the capture wait in `internal/driftengine/wait.go`:

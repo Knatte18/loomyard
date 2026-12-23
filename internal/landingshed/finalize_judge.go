@@ -1,0 +1,169 @@
+// finalize_judge.go judges the merge fixer's change against the size and kind caps before Finalize lands it.
+// A change over them goes to the fix review.
+// It also keeps the parent's commits out of what is measured.
+
+package landingshed
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/langtable"
+)
+
+// rebaseAfterParentMerge moves the entry's Baseline to the task head.
+// It does so when this pass's merge brought parent commits onto one of two heads.
+// One is the head the fixer's change was last let through at.
+// The other is the head an unjudged fixer change was left at for that merge.
+// This keeps the parent's commits from counting as the fixer's change,
+// and a fixer change after the merge is judged from that head.
+// Judged moves with it only in the first case.
+// Any other record comes back as it is.
+func (fz *Finalize) rebaseAfterParentMerge(rec FixerAttempts) (FixerAttempts, error) {
+	if rec.Judged == "" && rec.MergeFrom == "" {
+		return rec, nil
+	}
+	merge, found, err := ReadMergeRecord(fz.deps.MergeRecordPath)
+	if err != nil {
+		return rec, fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err)
+	}
+	if !found || merge.UpToDate || merge.TaskHead != rec.Judged && merge.TaskHead != rec.MergeFrom {
+		return rec, nil
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil {
+		return rec, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
+	}
+	if merge.TaskHead == rec.Judged {
+		rec.Judged = head
+	}
+	rec.Baseline, rec.FixerHead, rec.MergeFrom = head, "", ""
+	return rec, WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec)
+}
+
+// judgeFixerChange judges the fixer's change against the size and kind caps.
+// The change is what runs from the record's Baseline to HEAD, with every carried range.
+// It returns nil when the change is let through and the landing goes on, with no range carried any longer.
+// An entry whose fixer never ran has no Baseline and no change, and it goes on.
+// An entry whose Baseline is HEAD and that carries nothing has no change, and it goes on with HEAD kept as Judged.
+// A change within the caps goes on the same way.
+// So does a change a fix review approved at this HEAD, and one the operator accepted at this HEAD.
+// A change over the caps goes to the fix review, which reads only the fixer's commits,
+// and each review spends one of landing.finalize_fix_review_rounds:
+// an approval lets the landing go on, and the attempt record keeps the HEAD it approved,
+// so a later pass at that HEAD lands without a second review;
+// a rejection hands its findings to the fixer, on a fresh turn cap, and the fixer's fixed change is judged again;
+// a review that gives no verdict runs again;
+// a review that changed the task branch halts with LandingStopPrefix;
+// and a review that does not approve on the last round halts for the operator with its open findings.
+func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *ending {
+	if rec.Baseline == "" {
+		return nil
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil {
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
+	}
+	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
+	letThrough := func(rec FixerAttempts) *ending {
+		rec.Judged, rec.JudgedSpent = head, rec.Spent
+		rec.Carried, rec.MergeFrom = nil, ""
+		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+		return nil
+	}
+	ranges := rec.changeRanges(head)
+	if len(ranges) == 0 {
+		return letThrough(rec)
+	}
+	change, err := fz.lineChangeOver(ranges)
+	if err != nil {
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the fixer's change: %w", finalizeName, err))
+	}
+	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: fz.deps.IsTestFile, Languages: langtable.Shipped()}.Exceeded(change)
+	if capReason == "" || rec.Reviewed == head || rec.AcceptedHead == head {
+		return letThrough(rec)
+	}
+	// restoreAt names the reviewed head where the ranges alone may not end at it.
+	restoreAt := ""
+	if carried := rec.carriedApart(); len(carried) > 0 {
+		capReason += "; the fixer also committed " + rangeList(carried) + " before a merge of the parent"
+		restoreAt = " at HEAD " + head
+	}
+	// An acceptance covers only the HEAD it was given at, so a change past it starts the fix reviews afresh.
+	if rec.AcceptedHead != "" {
+		rec.AcceptedHead, rec.ReviewRounds, rec.Findings = "", 0, nil
+	}
+
+	if fz.landedWhilePreVerifying() {
+		return nil
+	}
+	if end := fz.keepOutOfBatches(ctx); end != nil {
+		return end
+	}
+	fz.freeLock()
+	for {
+		review, err := runFixReview(fz.deps, fz.gate, finalizeName, rec.Entry, rec.Baseline, head, capReason)
+		if err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+		rec.ReviewRounds++
+		rec.FixReview = ""
+		switch review.end {
+		case fixReviewEndApproved:
+			rec.Reviewed = head
+			return letThrough(rec)
+		case fixReviewEndChanged:
+			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+				return fail(ctx, finalizeName, err)
+			}
+			return landingHalt(ctx, finalizeName, HaltFixReviewChanged, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session: %s; way forward: restore the task branch to the fixer's commits %s%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.session, rangeList(ranges), restoreAt))
+		}
+		if rec.ReviewRounds >= fz.deps.Config.FinalizeFixReviewRounds {
+			return fz.haltReviewCapped(ctx, rec, head, capReason, review)
+		}
+		if review.end == fixReviewEndRejected {
+			rec.FixReview, rec.Spent, rec.JudgedSpent = review.reportPath, 0, 0
+			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+				return fail(ctx, finalizeName, err)
+			}
+			return fz.runFixer(ctx, rec)
+		}
+		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+	}
+}
+
+// lineChangeOver returns one change that adds up the tree differences of ranges, naming each changed path once.
+func (fz *Finalize) lineChangeOver(ranges []CommitRange) (fabriclayout.LineChange, error) {
+	var sum fabriclayout.LineChange
+	for _, r := range ranges {
+		change, err := fz.deps.LineChange(r.From, r.To)
+		if err != nil {
+			return fabriclayout.LineChange{}, err
+		}
+		sum.Lines += change.Lines
+		sum.Paths = append(sum.Paths, change.Paths...)
+		sum.AddedLines = append(sum.AddedLines, change.AddedLines...)
+	}
+	slices.Sort(sum.Paths)
+	sum.Paths = slices.Compact(sum.Paths)
+	return sum, nil
+}
+
+// haltReviewCapped halts the entry for the operator when its fix reviews run out of rounds without an approval.
+// It keeps the fixer's commits.
+// The attempt record notes the halt and the findings the last review left open.
+// An acceptance writes those findings into the change description.
+func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, head, capReason string, review fixReviewOutcome) *ending {
+	rec.Halt, rec.Findings, rec.AcceptedHead = fixerHaltReviewCapped, review.openFindings(), ""
+	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
+		return fail(ctx, finalizeName, err)
+	}
+	return landingHalt(ctx, finalizeName, HaltFixReviewRounds, fmt.Sprintf("%sthe fix review of %s did not approve the fixer's change over the caps (%s) in %d rounds: %s; fixer commits: %s; way forward: run `lym loom circling accept %s` to land the change as it stands with the open findings in the change description, or fix the findings on the task branch; then `lym loom resume`",
+		LandingStopPrefix, finalizeName, capReason, rec.ReviewRounds, review.verdictSummary(), rangeList(rec.changeRanges(head)), fz.deps.Slug))
+}

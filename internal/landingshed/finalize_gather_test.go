@@ -198,6 +198,11 @@ func TestGatherBatch(t *testing.T) {
 		{name: "IgnoresRunOnOtherParent", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, atDescribe("sib", "release", true)}},
 		{name: "IgnoresRunThatIsNotRunning", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, atDescribe("sib", "main", false)}},
 		{name: "IgnoresRunAlreadyQueued", batchMax: 3, waitMin: 10, runs: due, queued: []string{"sib"}},
+		{name: "IgnoresQueuedRunHeldWhileItsProcessLives", batchMax: 3, waitMin: 10, runs: due, queued: []string{"sib"}, arrange: func(t *testing.T, _ *Deps, queue *landingqueue.Store) {
+			if err := queue.Hold("sib"); err != nil {
+				t.Fatalf("Hold(sib) = %v; want nil", err)
+			}
+		}},
 		{name: "LandsAtOnceWhenQueueHoldsFullBatch", batchMax: 2, waitMin: 10, runs: due, queued: []string{"other"}},
 		{name: "DeadEntryDoesNotFillTheBatch", batchMax: 2, waitMin: 10, runs: due, dead: []string{"other"}, wantWaited: 10 * time.Minute},
 		{name: "WindowZeroWaitsForNone", batchMax: 3, runs: due},

@@ -84,9 +84,13 @@ type Finalize struct {
 	// guard holds the parent lock and tests whether the parent moved.
 	// A zero value takes no lock and reads no tips, so struct-literal tests run without it.
 	guard parentGuard
-	// lockFreed reports that the current locked pass freed the parent lock for an agent session.
-	// Call then runs the pass again.
+	// lockFreed reports that the current pass ended with no parent lock held and nothing landed.
+	// Call then runs its passes again.
 	lockFreed bool
+	// stand is what the run knows of its wait behind queued runs.
+	stand standState
+	// movedMerges counts the merges of a moved parent made for a failing gate since a gate passed or a fixer started.
+	movedMerges int
 	// lockHeld reports that this process holds the parent lock in a lock store, so freeLock has a lock to free.
 	lockHeld                 bool
 	landingMergedPullRequest bool
@@ -214,33 +218,19 @@ func (fz *Finalize) flakySection() string {
 // Before it takes the parent lock, Finalize merges the parent's tip into the task worktree.
 // The merge runs with no lock, and the gate runs under it unless a pre-verify passed.
 // Under the lock Finalize merges the parent again and gates the merged tree there.
-// That second merge finds a parent that did not move up to date.
 // A parent already holding the task's work runs no lock-free merge.
 // What lands is a tree that passed the gate on top of the parent it lands on.
 //
 // With a landing queue, Finalize writes the run's entry between the lock-free merge and the lock.
-// A landing that needs GitHub writes no entry.
-// A first pass whose entry has no outcome then waits up to landing.batch_wait_min, with no lock held.
-// It waits for the other runs on its parent at Finalize or estimated to reach it within that time.
-// It waits only for a run past its recipe's last review row:
-// a review row's length tells nothing of one run's progress.
-// The wait lets them land in one batch.
-// A run overdue in its current row by more than that time is not waited for.
-// A first pass whose pre-verify passed waits for no batch: it leads only the runs already queued.
-// While another run holds the lock, the run first pre-verifies with no lock held:
-// it gates the tree the lock-free merge left, and a failure runs the merge fixer then.
-// A fixer change sends the run back to the lock-free merge.
-// A pre-verify whose gate failed with no failed run is dropped, and the run waits for the lock with no pass.
-// A run whose pre-verify stands under the lock leads a batch only while other runs wait, else it lands with no gate.
+// A landing that needs GitHub does not join then.
+// It gets an entry only if it waits behind queued runs, one with the failed outcome.
+// While another run holds the lock, the run first pre-verifies with no lock held.
+// A first pass with no standing pre-verify then waits up to landing.batch_wait_min for other runs to land with.
+// A run that can only land alone while others are queued frees the lock once and waits behind them.
 // Under the lock it finishes the records an earlier move left, prunes dead unheld entries and acts on its own entry.
 // A run whose work the parent holds merges nothing and records its own landing commit.
 // A run whose outcome is a conflict merges with the lock freed first.
 // Any other run leads a batch of the queued runs or lands alone.
-// A run that joins the queue while the leader's gate is young stops that gate, and the leader takes it into its batch.
-// A run the holder's batch gates, or its young gate can still take, runs no pre-verify.
-// A run whose attempt record holds a fixer change joins no batch.
-// Such a run leads one only once this pass's pre-verify passed at its task head.
-// Before a fixer or fix review, an entry with no outcome gets the failed one, so no leader takes the run meanwhile.
 // A merge under the lock that would need a conflict session frees the lock and merges unlocked first.
 // A Done removes the entry.
 //
@@ -249,7 +239,6 @@ func (fz *Finalize) flakySection() string {
 //
 // Finalize takes the parent lock before anything that moves the parent, and releases it on every way out.
 // A paused lock wait or an unreadable lock record is a halting Stuck.
-// A landing that reaches Done, a Stuck and an error all free the lock.
 // Finalize runs the owner checks before its lock-free merge, and again under that lock.
 // A run whose origin has ended or stopped is Stuck.
 // A run or parent that another machine owns and a failed owner read halt.
@@ -264,6 +253,7 @@ func (fz *Finalize) flakySection() string {
 // Finalize removes those before it checks the tree clean.
 // Finalize gates the merged tree whether the merge conflicted or was large.
 // The `landing` gate judges the merged tree, and a failing gate runs the merge fixer in finalize mode.
+// A parent that has moved since that merge is merged and gated again before the fixer starts or gets another turn.
 // A fixer change over the caps is settled in place by the fix review and the fixer.
 // Finalize never sends the run back to an earlier row.
 // The lock is freed before the fixer or a fix review starts.
@@ -290,18 +280,8 @@ func (fz *Finalize) flakySection() string {
 // A landing that merges locally is never checked: it lands on top of the owed one.
 //
 // Right after the lock, Finalize follows the pull-request resolver, which asks GitHub's rules for the parent branch.
-// A no closes a recorded open pull request, drops the record and lands locally.
-// A rules read that fails for a reason other than a transient or token one halts when a pull request is recorded.
-// Such a failed read closes nothing.
-// A yes needs the recorded pull request and halts without one.
-// A yes halts on a recorded pull request closed without the operator's ending, unless the landing takes it at once.
-// That landing reopens a closed pull request only after the owner checks, just before the merge.
-// A closed pull request whose record carries the operator's ending is reopened and merged on GitHub like an open one,
-// and a merged one lands through the already-landed path.
-// An open pull request is merged on GitHub just before the parent-side merge.
-// The merge takes the pushed task head as its expected head.
-// Then the parent pair is fast-forwarded to that merge,
-// so the parent-side merge finds the parent holding the task's work.
+// A no lands locally, and a yes merges the recorded pull request on GitHub just before the parent-side merge.
+// The parent pair is then fast-forwarded to that merge, so the parent-side merge finds the parent holding the work.
 // A landing whose beam.pull_request is trail needs no record:
 // Finalize opens the pull request itself at that point and squash-merges it with no review.
 // A no marked TrueMerge never squashes the parent-side merge,
@@ -363,13 +343,16 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	fz.mergedForConflict = false
 
 	// Step 1b1 runs with no lock held, and steps 1b2 to 7 under the parent lock.
-	// Both run again each time a fixer or fix review ran with the lock freed.
+	// Both run again each time a pass ends with the lock freed and nothing landed.
 	// Each later pass queues at the front, and so does a run resumed after its fixer.
 	front, err := fz.returningFromFixer()
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
 	for ; ; front = true {
+		if end := fz.waitBehindQueue(ctx); end != nil {
+			return end.result()
+		}
 		if end := fz.landMergedBeam(ctx, front); end != nil {
 			return end.result()
 		}
@@ -528,8 +511,9 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 // So does a run whose fixer change this pass's pre-verify passed at the task head.
 // A run whose pre-verify still stands leads one only while another live run with no outcome waits.
 // It lands alone otherwise, as does a landing that has anything to do with a pull request.
+// A landing that takes or drops a pull request, or holds an unjudged fixer change, first waits behind the queued runs.
 // summary and credit compose the GitHub merge's title and message and the landing commit's message once the gate passed.
-// It returns nil when the pass freed the lock for a fixer or fix review whose change was let through.
+// It returns nil when the pass freed the lock with nothing landed, as for a fixer whose change was let through.
 // On nil the caller runs the passes again.
 // Otherwise it returns how the call ends.
 func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summaryparser.Summary, credit string) *ending {
@@ -636,6 +620,11 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	// so it holds the parent's current values, and before any merge under the lock.
 	// It is queued only at Done.
 	notice := fz.configChangeNotice()
+
+	// Step 1c1: a run that can only land alone lets the runs already queued land first.
+	if stands, end := fz.standBehindQueue(ctx, action, landing, held); stands || end != nil {
+		return end
+	}
 
 	// Step 1d: a run with no outcome, or one whose fixer change a gate pass judged, leads a batch of the queued runs.
 	leads, err := fz.leadsBatch(action, landing, parentHandle)
@@ -755,8 +744,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	}
 }
 
-// freeLock frees the parent lock before an agent session that works on the task worktree alone.
-// This lets other runs land on the parent meanwhile.
+// freeLock frees the parent lock before work that needs no lock, so other runs land on the parent meanwhile.
 // The run then runs its passes again and takes the lock again at the front of the queue.
 // A Finalize that holds no lock, as with no lock store, frees nothing; it goes on in the same pass.
 func (fz *Finalize) freeLock() {
@@ -765,7 +753,7 @@ func (fz *Finalize) freeLock() {
 	}
 	fz.guard.release(finalizeName)
 	fz.lockHeld, fz.lockFreed = false, true
-	logger.Info("landingshed: freed the parent lock for an agent session; the run takes it again after", "producer", finalizeName, "branch", fz.deps.ParentBranch)
+	logger.Info("landingshed: freed the parent lock with nothing landed; the run takes it again later", "producer", finalizeName, "branch", fz.deps.ParentBranch)
 }
 
 // recordWait adds a landing wait of kind, from from to to, to the run's landing wait record.
@@ -1079,15 +1067,18 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // The fixer and the fix review run with the parent lock freed.
 //
 // A failing gate spawns the fixer while the entry has attempts left under landing.finalize_fix_attempts.
+// A parent that has moved since the gated merge is merged and gated again first, which spends no attempt.
 // The attempts are read from the attempt record under the row's entry.
 // A gate whose result is a runner crash, a lost prebuilt binary or another stop that judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
-// So does a gate failing only on test package budgets or counts, and one that failed with no failed run.
-// A lock-free gate that failed with no failed run is the exception: it returns nil, with no halt and no fixer.
+// So does a gate failing only on test package budgets or counts.
+// A gate that failed with no failed run runs again under the lock until a call judges code.
+// A lock-free one returns nil, with no halt and no fixer.
 // A pass after the lock was taken again spends from the same attempts,
 // so a second failed verify never grants a fresh cap.
 // The fixer's whole change is judged against the size and kind caps from the entry's Baseline.
 // That is the HEAD before the fixer's first turn, so turns that each stay under the cap but sum past it are over it.
+// A change left unjudged for a merge of the parent is added to what is measured from the Baseline past that merge.
 // An entry has no attempts left when its Spent reaches the cap, whatever the record's Halt notes.
 // Such an entry spawns no fixer.
 // A failing gate then ends it as a spent cap, and a passing one judges its change since Baseline.
@@ -1127,9 +1118,9 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		return fail(ctx, finalizeName, err)
 	}
 
-	gateReason, halting, gateResult, err := fz.checkGate(ctx, fz.narrowedGate())
-	if err != nil {
-		return fail(ctx, finalizeName, err)
+	gateReason, halting, gateResult, end := fz.gateAlone(ctx, fz.narrowedGate())
+	if end != nil {
+		return end
 	}
 	if fz.join.joined {
 		return nil
@@ -1139,6 +1130,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	}
 	passed := gateReason == ""
 	if passed {
+		fz.movedMerges = 0
 		fz.gate.clearFailure()
 		reason, err = fz.gate.clean(finalizeName, "after the verify")
 		if end := gateEnding(ctx, finalizeName, reason, err); end != nil {
@@ -1154,32 +1146,10 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		gate := spentGateOf(gateResult, gateReason)
 		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
 		return fz.endSpent(ctx, rec, gate)
+	case !passed:
+		return fz.fixFailure(ctx, rec)
 	}
 	return fz.runFixer(ctx, rec)
-}
-
-// rebaseAfterParentMerge moves the entry's Baseline to the task head.
-// It does so when this pass's merge brought parent commits onto the head the fixer's change was last let through at.
-// This keeps the parent's commits from counting as the fixer's change,
-// and a fixer change after the merge is judged from that head.
-// Any other record comes back as it is.
-func (fz *Finalize) rebaseAfterParentMerge(rec FixerAttempts) (FixerAttempts, error) {
-	if rec.Judged == "" {
-		return rec, nil
-	}
-	merge, found, err := ReadMergeRecord(fz.deps.MergeRecordPath)
-	if err != nil {
-		return rec, fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err)
-	}
-	if !found || merge.UpToDate || merge.TaskHead != rec.Judged {
-		return rec, nil
-	}
-	head, err := fz.deps.TaskHead()
-	if err != nil {
-		return rec, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
-	}
-	rec.Baseline, rec.Judged, rec.FixerHead = head, head, ""
-	return rec, WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec)
 }
 
 // readAttempts reads the fixer attempt record at path for the row's current entry, entry 0 with no row-entry read.
@@ -1199,8 +1169,10 @@ func (fz *Finalize) readAttempts(path string) (FixerAttempts, string, error) {
 // It maps how the run ended onto the call's ending.
 // The first spawn writes the HEAD before its first turn as the record's Baseline, which every resume of the entry keeps.
 // A fixer spawned on a fix review's findings reads that review's report, which the record names.
-// A fixed end clears the pending findings and is judged against the caps;
-// a spent end ends as a spent cap, and every other end halts with its reason.
+// A fixed end clears the pending findings and is judged against the caps.
+// An end over a parent that has moved clears them too, and the run then starts over from the lock-free merge.
+// Its change is not judged while its gate fails: the record keeps it for the next judging.
+// A spent end ends as a spent cap, and every other end halts with its reason.
 // A run a lock holder's batch landed during the pre-verify's gate runs no fixer, and it returns nil.
 func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 	if fz.landedWhilePreVerifying() {
@@ -1221,7 +1193,10 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 		}
 		rec.Baseline = head
 	}
-	outcome, updated, err := newFixerRun(fz.deps, finalizeName, fz.gate).run(ctx, FixerModeFinalize, rec, fz.deps.Config.FinalizeFixAttempts, mergeRecord.MergedTip)
+	fz.movedMerges, fz.stand.stood = 0, false
+	fixerLoop := newFixerRun(fz.deps, finalizeName, fz.gate)
+	fixerLoop.takesMovedParent = fz.takesMovedParent
+	outcome, updated, err := fixerLoop.run(ctx, FixerModeFinalize, rec, fz.deps.Config.FinalizeFixAttempts, mergeRecord.MergedTip)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
@@ -1235,109 +1210,13 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 			}
 		}
 		return fz.judgeFixerChange(ctx, updated)
+	case fixerEndParentMoved:
+		fz.gate.clearFailure()
+		return fz.carryFixerChange(ctx, updated)
 	case fixerEndSpent:
 		return fz.endSpent(ctx, updated, outcome.spent)
 	}
 	return outcome.haltRow(ctx, finalizeName, fz.deps.EscalateJudgedFirst)
-}
-
-// judgeFixerChange judges the fixer's change, from the record's Baseline to HEAD, against the size and kind caps.
-// It returns nil when the change is let through and the landing goes on.
-// An entry whose fixer never ran has no Baseline and no change, and it goes on.
-// An entry whose Baseline is HEAD has no change, and it goes on with HEAD kept as Judged.
-// A change within the caps goes on the same way.
-// So does a change a fix review approved at this HEAD, and one the operator accepted at this HEAD.
-// A change over the caps goes to the fix review, which reads only the fixer's commits,
-// and each review spends one of landing.finalize_fix_review_rounds:
-// an approval lets the landing go on, and the attempt record keeps the HEAD it approved,
-// so a later pass at that HEAD lands without a second review;
-// a rejection hands its findings to the fixer, on a fresh turn cap, and the fixer's fixed change is judged again;
-// a review that gives no verdict runs again;
-// a review that changed the task branch halts with LandingStopPrefix;
-// and a review that does not approve on the last round halts for the operator with its open findings.
-func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *ending {
-	if rec.Baseline == "" {
-		return nil
-	}
-	head, err := fz.deps.TaskHead()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
-	}
-	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
-	letThrough := func(rec FixerAttempts) *ending {
-		rec.Judged, rec.JudgedSpent = head, rec.Spent
-		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		return nil
-	}
-	if rec.Baseline == head {
-		return letThrough(rec)
-	}
-	change, err := fz.deps.LineChange(rec.Baseline, head)
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the fixer's change: %w", finalizeName, err))
-	}
-	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: fz.deps.IsTestFile, Languages: langtable.Shipped()}.Exceeded(change)
-	if capReason == "" || rec.Reviewed == head || rec.AcceptedHead == head {
-		return letThrough(rec)
-	}
-	// An acceptance covers only the HEAD it was given at, so a change past it starts the fix reviews afresh.
-	if rec.AcceptedHead != "" {
-		rec.AcceptedHead, rec.ReviewRounds, rec.Findings = "", 0, nil
-	}
-
-	if fz.landedWhilePreVerifying() {
-		return nil
-	}
-	if end := fz.keepOutOfBatches(ctx); end != nil {
-		return end
-	}
-	fz.freeLock()
-	for {
-		review, err := runFixReview(fz.deps, fz.gate, finalizeName, rec.Entry, rec.Baseline, head, capReason)
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		rec.ReviewRounds++
-		rec.FixReview = ""
-		switch review.end {
-		case fixReviewEndApproved:
-			rec.Reviewed = head
-			return letThrough(rec)
-		case fixReviewEndChanged:
-			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
-				return fail(ctx, finalizeName, err)
-			}
-			return landingHalt(ctx, finalizeName, HaltFixReviewChanged, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session: %s; way forward: restore the task branch to the fixer's commits %s..%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.session, rec.Baseline, head))
-		}
-		if rec.ReviewRounds >= fz.deps.Config.FinalizeFixReviewRounds {
-			return fz.haltReviewCapped(ctx, rec, head, capReason, review)
-		}
-		if review.end == fixReviewEndRejected {
-			rec.FixReview, rec.Spent, rec.JudgedSpent = review.reportPath, 0, 0
-			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
-				return fail(ctx, finalizeName, err)
-			}
-			return fz.runFixer(ctx, rec)
-		}
-		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-	}
-}
-
-// haltReviewCapped halts the entry for the operator when its fix reviews run out of rounds without an approval.
-// It keeps the fixer's commits.
-// The attempt record notes the halt and the findings the last review left open.
-// An acceptance writes those findings into the change description.
-func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, head, capReason string, review fixReviewOutcome) *ending {
-	rec.Halt, rec.Findings, rec.AcceptedHead = fixerHaltReviewCapped, review.openFindings(), ""
-	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
-		return fail(ctx, finalizeName, err)
-	}
-	return landingHalt(ctx, finalizeName, HaltFixReviewRounds, fmt.Sprintf("%sthe fix review of %s did not approve the fixer's change over the caps (%s) in %d rounds: %s; fixer commits: %s..%s; way forward: run `lym loom circling accept %s` to land the change as it stands with the open findings in the change description, or fix the findings on the task branch; then `lym loom resume`",
-		LandingStopPrefix, finalizeName, capReason, rec.ReviewRounds, review.verdictSummary(), rec.Baseline, head, fz.deps.Slug))
 }
 
 // endSpent ends an entry whose attempts are spent over a gate that still fails, naming the failed gate's log.

@@ -67,6 +67,9 @@ const (
 	// That is a result that judged no code, such as a runner crash or a gate config refusal.
 	// It is also a result whose failures are all over a time budget.
 	fixerEndGateHalt fixerEnd = "gate-halt"
+	// fixerEndParentMoved is a landing gate that still fails after a turn while the parent branch has moved.
+	// The parent is merged and gated again before the fixer gets another turn.
+	fixerEndParentMoved fixerEnd = "parent-moved"
 )
 
 // fixerOutcome is how a fixer run ended and what the halt that follows names.
@@ -146,6 +149,9 @@ type fixerRun struct {
 	row   string
 	gate  verifyGate
 	seats fixerSeats
+	// takesMovedParent reports whether a gate failing with turns left ends the run for a merge of a parent that has moved.
+	// Nil never does.
+	takesMovedParent func() bool
 }
 
 // newFixerRun returns the fixer loop of row over deps' seams, judging each turn through gate.
@@ -409,6 +415,7 @@ func (s *fixerSession) halt(end fixerEnd, findings string) (shuttleengine.GateRe
 // A dirty tree with a turn left charges that turn and re-prompts naming the paths,
 // so the fixer commits or deletes what it left; with none left, the run ends dirty.
 // A failing gate with a turn left charges that turn and re-prompts; with none left, the run ends spent.
+// When the parent has moved, a failing gate with a turn left charges none and ends the run for the parent's merge.
 // A gate whose result judged no code, or whose only failures are over a time budget, ends the run as a gate halt.
 // It does so whatever turns are left, since no turn mends such a gate.
 func (s *fixerSession) check() (shuttleengine.GateResult, error) {
@@ -482,6 +489,9 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 		s.outcome.spent = spentGateOf(result, reason)
 		return s.halt(fixerEndSpent, reason)
 	}
+	if s.run.takesMovedParent != nil && s.run.takesMovedParent() {
+		return s.halt(fixerEndParentMoved, "the parent branch has moved, so it is merged and gated again before another turn")
+	}
 	if err := s.chargeTurn(); err != nil {
 		return shuttleengine.GateResult{}, err
 	}
@@ -493,7 +503,7 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 }
 
 // haltReason returns the reason the row halts with when its fixer run did not end fixed.
-// It returns the empty string for a fixed end.
+// It returns the empty string for a fixed end, and for an end over a parent that has moved, which halts nothing.
 // Each reason is one line.
 // Every reason except a tapestry, arras, darn or sampler escalate opens with LandingStopPrefix.
 // Each of those reasons also ends with a way forward.
@@ -541,7 +551,8 @@ func (o fixerOutcome) haltReason(row string, escalateJudgedFirst bool) string {
 }
 
 // haltKind returns the landing-halt kind of the halt the row makes when its fixer run did not end fixed.
-// It returns none for a fixed end, and for an escalate end with escalateJudgedFirst true, which is no landing halt.
+// It returns none for a fixed end and for an end over a parent that has moved.
+// Nor does it for an escalate end with escalateJudgedFirst true, which is no landing halt.
 func (o fixerOutcome) haltKind(escalateJudgedFirst bool) HaltKind {
 	switch o.end {
 	case fixerEndGateHalt:

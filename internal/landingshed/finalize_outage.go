@@ -1,0 +1,123 @@
+// finalize_outage.go keeps a landing gate under the parent lock going through a farm outage.
+// A gate call that failed with no failed run judged no code, so the same gate is called again after a growing pause.
+// The lock stays held meanwhile, so the outage sends no queued run to merge and gate again.
+
+package landingshed
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/verifytree"
+)
+
+// The pause before a gate call that follows one with no failed run starts at outagePauseBase.
+// It doubles to outagePauseCeiling while no call judges code.
+const (
+	outagePauseBase    = 2 * time.Minute
+	outagePauseCeiling = 15 * time.Minute
+)
+
+// gateUntilJudged calls gate until a call judges code, and returns that call's ending.
+// gate makes one landing gate call.
+// It returns the call's result and the reason the gate failed, empty for a pass.
+// It returns how the landing ends too, nil when it goes on.
+// A call that failed with no failed run blames no run.
+// The run then keeps the parent lock and its place in the landing queue, and the orchestrator is told once.
+// Each later call is marked in the queue as the gate of the runs watch names, and watched for a run that joins them.
+// A nil watch marks and watches none.
+// A joining run that stops a call ends the calls with a nil ending.
+// A pause that ctx ends, and a lock that no longer names the run after a pause, end the landing.
+func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate func() (verifytree.Result, string, *ending)) *ending {
+	told := false
+	for pause := outagePauseBase; ; pause = min(2*pause, outagePauseCeiling) {
+		result, reason, end := gate()
+		if end != nil || fz.join.joined || reason == "" || !failedWithNoFailingRun(result) {
+			return end
+		}
+		logger.Warn("landingshed: the landing gate failed with no failed run, so the run keeps the parent lock and gates again",
+			"producer", finalizeName, "branch", fz.deps.ParentBranch, "pause", pause, "log", result.Log)
+		if !told {
+			fz.holdPlace()
+			fz.tellOutage(result)
+			told = true
+		}
+		if end := fz.pauseBeforeGate(ctx, pause); end != nil {
+			return end
+		}
+		// Hours can pass in an outage, and another run may hold the lock by now if something released it.
+		if end := fz.recheckLock(ctx); end != nil {
+			return end
+		}
+		fz.join.watch = watch
+	}
+}
+
+// gateAlone runs the landing gate of a run gating alone and returns its verdict.
+// Under the parent lock it calls the gate until a call judges code.
+// A lock-free pre-verify makes one call.
+// A non-nil ending ends the landing.
+func (fz *Finalize) gateAlone(ctx context.Context, gate verifyGate) (reason string, halting bool, result verifytree.Result, end *ending) {
+	call := func() (verifytree.Result, string, *ending) {
+		var err error
+		if reason, halting, result, err = fz.checkGate(ctx, gate); err != nil {
+			return result, reason, fail(ctx, finalizeName, err)
+		}
+		return result, reason, nil
+	}
+	if fz.preVerifying {
+		_, _, end = call()
+		return reason, halting, result, end
+	}
+	end = fz.gateUntilJudged(ctx, fz.join.watch, call)
+	return reason, halting, result, end
+}
+
+// pauseBeforeGate waits d before the next gate call.
+// It returns nil when the wait passed, and the landing's ending otherwise.
+func (fz *Finalize) pauseBeforeGate(ctx context.Context, d time.Duration) *ending {
+	err := fz.deps.Gather.Sleep(ctx, d)
+	if err == nil {
+		return nil
+	}
+	if cerr := cancelErr(ctx, finalizeName); cerr != nil {
+		return &ending{err: cerr}
+	}
+	return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: wait to gate again: %w", finalizeName, err))
+}
+
+// holdPlace holds the run's queue entry, when one stands, so the run keeps its place if its process ends in the outage.
+// A failed read or write is logged, since the held lock keeps the place while the process lives.
+func (fz *Finalize) holdPlace() {
+	if fz.deps.Queue == nil {
+		return
+	}
+	_, found, err := fz.deps.Queue.Read(fz.deps.Slug)
+	if err == nil && found {
+		err = fz.deps.Queue.Hold(fz.deps.Slug)
+	}
+	if err != nil {
+		logger.Warn("landingshed: could not hold the run's place in the landing queue", "producer", finalizeName, "cause", err)
+	}
+}
+
+// tellOutage sends the orchestrator one notice of a landing gate that result kept from judging code.
+// It names the held lock, the gate's output and the way forward.
+// A failed send is logged.
+func (fz *Finalize) tellOutage(result verifytree.Result) {
+	if fz.deps.Notify == nil {
+		return
+	}
+	cause := "failed with no failed run, as when a farm takes no run of this hub"
+	if result.FarmFault {
+		cause = "got no verdict from the farm: " + result.Detail
+	}
+	notice := fmt.Sprintf("loom: the landing gate of %s %s; no run is to blame, so the run keeps the lock on parent branch %q and gates again until a call judges the code; "+
+		"output: %s; way forward: mend the cause the output names, such as a farm that `lym gate status` shows takes no run, and the landing goes on by itself",
+		fz.deps.Slug, cause, fz.deps.ParentBranch, result.Log)
+	if err := fz.deps.Notify(singleLine(notice)); err != nil {
+		logger.Warn("landingshed: queue the notice of a landing gate with no failed run failed", "producer", finalizeName, "cause", err)
+	}
+}

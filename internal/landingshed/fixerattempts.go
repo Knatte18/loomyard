@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -46,6 +47,61 @@ type FixerAttempts struct {
 	// JudgedSpent is the Spent count when Judged was last set.
 	// A Spent above it means a fixer turn was charged after that change was let through.
 	JudgedSpent int `json:"judged_spent,omitempty"`
+	// Carried are the ranges of the fixer changes left unjudged for a merge of the parent, none of them let through yet.
+	Carried []CommitRange `json:"carried,omitempty"`
+	// MergeFrom is the HEAD the entry last left for a merge of the parent with its fixer change unjudged, empty when none.
+	// A merge of the parent onto it moves Baseline past the parent's commits.
+	MergeFrom string `json:"merge_from,omitempty"`
+}
+
+// CommitRange names the commits after From up to To.
+type CommitRange struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// carryUpTo records that the fixer change from Baseline to head waits, unjudged, for a merge of the parent onto head.
+// A later call with the same Baseline replaces that change's range.
+func (r *FixerAttempts) carryUpTo(head string) {
+	r.MergeFrom = head
+	last := len(r.Carried) - 1
+	switch {
+	case head == r.Baseline:
+	case last >= 0 && r.Carried[last].From == r.Baseline:
+		r.Carried[last].To = head
+	default:
+		r.Carried = append(r.Carried, CommitRange{From: r.Baseline, To: head})
+	}
+}
+
+// carriedApart returns the carried ranges that a change measured from Baseline does not already hold.
+func (r FixerAttempts) carriedApart() []CommitRange {
+	var apart []CommitRange
+	for _, carried := range r.Carried {
+		if carried.From != r.Baseline {
+			apart = append(apart, carried)
+		}
+	}
+	return apart
+}
+
+// rangeList renders ranges as `from..to` items separated by commas.
+func rangeList(ranges []CommitRange) string {
+	items := make([]string, len(ranges))
+	for i, r := range ranges {
+		items[i] = r.From + ".." + r.To
+	}
+	return strings.Join(items, ", ")
+}
+
+// changeRanges returns the ranges that hold the fixer change at head:
+// the carried ones apart from Baseline, then Baseline to head when they differ.
+func (r FixerAttempts) changeRanges(head string) []CommitRange {
+	ranges := r.carriedApart()
+	if r.Baseline != head {
+		ranges = append(ranges, CommitRange{From: r.Baseline, To: head})
+	}
+	return ranges
 }
 
 // The values of FixerAttempts.Halt, which notes the halt that last stopped an entry:

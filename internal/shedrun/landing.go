@@ -21,10 +21,12 @@ const (
 
 // LandingRecord is a run's landing record, written as landing.json in the kept directory.
 // KeptTip is the task branch's tip kept before the parent branch is merged in.
+// FirstTip is the first such tip, from before any merge-in, and is absent from a record that kept none.
 // LandingCommit is the commit that landed the run on the parent branch, and is absent until the run has landed.
 // NoLanding holds why a settled record names no landing commit.
 type LandingRecord struct {
 	KeptTip       string `json:"kept_tip"`
+	FirstTip      string `json:"first_tip,omitempty"`
 	LandingCommit string `json:"landing_commit,omitempty"`
 	NoLanding     string `json:"no_landing,omitempty"`
 }

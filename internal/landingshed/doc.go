@@ -61,7 +61,7 @@
 // It then writes the run's entry in the parent branch's landing queue and takes the parent lock through the shared guard.
 // A `lym loom pause --after` naming the row that waits for the lock ends the wait and halts the row.
 // The write that records that halt clears the pause, so a resume waits in the queue again instead of halting at once.
-// A landing that needs GitHub writes no entry.
+// A landing that needs GitHub does not join then.
 // Between the entry and the lock, a first pass waits up to `landing.batch_wait_min` for other runs on its parent.
 // The wait lets them land in one batch under one gate run.
 // It waits for a running run with no entry while that run's estimated arrival at Finalize falls within the wait.
@@ -88,7 +88,9 @@
 // A parent that moved meanwhile is merged and gated under the lock as before.
 // The run then leads a batch it did not wait for.
 // Bound: the pass is kept in the process alone, so a Finalize resumed in another process gates under the lock.
-// Finalize adds the batch wait, and each stretch of its parent lock wait, to the run's landing wait record as it ends.
+// Finalize keeps the run's landing wait record.
+// It adds the batch wait to it, and each stretch of its parent lock wait, as each ends.
+// It adds each wait behind queued runs the same way.
 // A lock wait stretch is queued behind another run's turn or held up by the run holding the lock.
 // The record sits in the run's tracked records directory, so it outlives the worktree.
 // Under the lock it first runs the backstop, which writes the ledger landings that a move still owes.
@@ -110,6 +112,17 @@
 // A run so judged leads a batch with its entry's outcome cleared,
 // and a failed batch gate gates its own commit alone first.
 // Its failed outcome returns when it frees the lock without landing.
+// A run that can only land alone does not land ahead of runs already queued.
+// Such a run holds a fixer change no gate pass judged, or its landing merges or drops a pull request.
+// When other live runs with no outcome stand in the queue, it frees the lock and waits for them.
+// It then takes the lock at the front of the queue.
+// Its entry has the failed outcome meanwhile, so no two such runs wait for each other.
+// A landing that needs GitHub gets an entry with that outcome for the wait, so no batch wait counts it as still arriving.
+// It waits so once in its process, and once more after each fixer session, and never for a run that joined later.
+// A wait that a pause covering the run ended does not count towards that.
+// The wait ends early once no run has held the lock for the batch wait and `standFreeGrace`.
+// Bound: a run whose failed outcome came with no fixer change, or with a conflict, lands alone without that wait.
+// A landing queue that cannot be read ends the call in an error, so no run lands alone for want of that read.
 // An entry with no outcome gets the failed one before its run's own fixer or fix review runs,
 // so no leader takes the run meanwhile.
 // The leader builds one chain of landing commits and gates it with its task worktree detached at the chain's tip.
@@ -123,15 +136,17 @@
 // Its log then holds the call's error envelope, and no failure report and no failing tier or build line.
 // Such a call stopped before or between its runs, as on a farm that takes no run of the hub.
 // A log with the gate's farm fault line counts as one too, whatever else it holds.
-// The leader gates the same chain again under the batch's gate mark, up to `chainGateReruns` more times.
-// It waits `chainGateRerunWait` before each.
-// A chain or bisection prefix whose gate still fails so halts the row with HaltNoFailingRun,
-// and each run of the batch keeps its place in the queue.
-// A run gating alone whose gate fails so halts the same way at once, runs no fixer and spends no attempt.
-// A lock-free pre-verify is the exception: its gate failing so halts nothing and keeps no pass.
-// The run waits for the lock, where a holder's batch or its own locked gate judges it.
-// The halting run's entry is held: the queue upkeep keeps it after its process ends,
+// The run that gates so under the lock keeps the lock and gates the same tree again until a call judges code.
+// That holds for a batch's chain, a bisection prefix and a run gating alone, and it runs no fixer and spends no attempt.
+// It waits before each such call, from `outagePauseBase` doubling to `outagePauseCeiling`.
+// The outage therefore sends no queued run to merge and gate again, and no run lands ahead of the holder.
+// The orchestrator gets one notice when it begins, since nothing halts.
+// A record of the lock that no longer names the run after such a wait halts the row.
+// The run's entry is held from the first such call: the queue upkeep keeps it if the run's process ends meanwhile,
 // and its next join keeps the time it first joined.
+// A run whose process ended frees the lock, so the runs behind it can then land first.
+// A lock-free pre-verify is the exception: its gate failing so is not run again and keeps no pass.
+// The run waits for the lock, where a holder's batch or its own locked gate judges it.
 // A run woken with an outcome acts on it.
 // A landed run finishes its landing without merging or gating.
 // A failed run merges, gates and lands alone under the lock, with its own fixer.
@@ -171,8 +186,9 @@
 // Its local parent is fast-forwarded to the upstream, and the landing is recorded.
 // A beam's merge task is held only once the parent has the task's head as an ancestor, never by an equal tree,
 // so a merge that changes no file still lands its commit.
-// A landing commit that the task's tip from before its merge-ins already holds is an earlier run's of the same slug,
+// A landing commit that the task's tip from before its first merge-in already holds is an earlier run's of the same slug,
 // and it is never taken as the run's own.
+// Any other landing commit of that slug is the run's own, whatever the task committed after a merge-in.
 // The parent-side merge squashes by default, except a landing the resolver marks TrueMerge.
 // Finalize.Call documents which of its steps is the merge critical section.
 // When a pull request is wanted, Finalize merges it on GitHub under the lock instead of landing by a local push.
@@ -180,6 +196,7 @@
 // Each row gates the merged tree through internal/verifytree under its own told gate key.
 // A gate judged no code when its result is a crash, a pressure stop, a farm fault, a config refusal or a lost binary:
 // the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
+// A farm fault halts it only in the gate after a fixer's turn, since Finalize's own gate runs again instead.
 // A gate call that ran no test because its gate config did not load runs once more first, on the current lym binary.
 // A newer build may have reconciled the config during the first call.
 // A gate call that lost its prebuilt binary runs once more first too, since its tests failed on the missing binary.
@@ -198,6 +215,13 @@
 // The queue batch gives up its batch on budget findings alone, in its chain gate or its bisection,
 // so each run lands alone and its own Finalize judges its own touched set.
 // A failing gate spawns the merge fixer, whose whole change is judged against the size and kind caps.
+// When the parent has moved since the merge that was gated, the run first merges it and gates again.
+// It does so before the fixer starts and before the fixer gets another turn, and it spends no attempt.
+// It does so at most `movedMergesBeforeFixer` times in a row, so a parent that keeps moving holds back no fixer for long.
+// Bound: an entry with no attempt left halts at a failing gate without that merge.
+// A fixer change whose gate still fails when its turn ends for that merge is not judged then.
+// The attempt record carries its commit range, and the next judging adds it to the change made since that merge,
+// so the caps measure the fixer's commits alone.
 // A change over the caps lands only behind the fix review's approval or the operator's acceptance.
 // A move of the task branch's remote ref during a fixer session can halt the row.
 // It does so only when the new tip holds commits that the task head after the session lacks,
@@ -227,7 +251,7 @@
 // Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind,
 // so a driver sorts a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
-// budget-only failures, a memory pressure stop, a lost prebuilt binary, a farm fault or a batch gate with no failed run.
+// budget-only failures, a memory pressure stop, a lost prebuilt binary or a farm fault.
 //
 // Finalize checks the change after each merge of the parent, lock-free or under the parent lock.
 // It halts one that adds or changes a file `internal/autorunfiles` lists:

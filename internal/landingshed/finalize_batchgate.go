@@ -1,16 +1,15 @@
 // finalize_batchgate.go judges a landing batch's gate result for the leader:
 // whether the chain lands, a bisection finds the run to blame, the batch is given up or the row halts.
-// A gate whose call failed with no failed run blames no run, so every run of the batch keeps its place in the queue.
+// It also tells a gate call that failed with no failed run, which blames no run and is no result to judge.
+// The leader holds the parent lock and gates again until a call judges code, so no queued run lands ahead of the batch.
 
 package landingshed
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -18,25 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
-
-// chainGateReruns is how many more times a leader gates the same chain after its gate failed with no failed run.
-const chainGateReruns = 2
-
-// chainGateRerunWait is how long a leader waits before each of those reruns, so a short farm outage can end first.
-const chainGateRerunWait = 2 * time.Minute
-
-// waitToGateChainAgain waits out the pause before a rerun of the chain's gate.
-// It returns nil when the wait passed, and the call's ending otherwise.
-func (fz *Finalize) waitToGateChainAgain(ctx context.Context) *ending {
-	err := fz.deps.Gather.Sleep(ctx, chainGateRerunWait)
-	if err == nil {
-		return nil
-	}
-	if cerr := cancelErr(ctx, finalizeName); cerr != nil {
-		return &ending{err: cerr}
-	}
-	return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: wait to gate the chain again: %w", finalizeName, err))
-}
 
 // batchGateVerdict is what one batch gate's result means for the batch.
 type batchGateVerdict int
@@ -49,21 +29,16 @@ const (
 	// batchGateBudgetOnly fails only on test packages over their time budget, cost baseline or test count.
 	// A budget is judged over one run's own touched set, so it gives up the batch.
 	batchGateBudgetOnly
-	// batchGateNoFailingRun failed with no failed run, as a call a farm that takes no run of the hub stops.
-	// It judged no code, so no run is to blame and the batch keeps its place.
-	batchGateNoFailingRun
 	// batchGateBlames fails on some run's work, which a bisection finds.
 	batchGateBlames
 )
 
 // judgeBatchGate returns the verdict on a batch gate's result, given the reason the gate failed, empty for a pass.
-// noFailingRun tells whether the failed call's log shows no failed run.
-func judgeBatchGate(result verifytree.Result, reason string, noFailingRun bool) batchGateVerdict {
+// The result is none of a call that failed with no failed run.
+func judgeBatchGate(result verifytree.Result, reason string) batchGateVerdict {
 	switch {
 	case reason == "":
 		return batchGatePassed
-	case noFailingRun:
-		return batchGateNoFailingRun
 	case result.Unjudged():
 		return batchGateUnjudged
 	case result.BudgetOnly():
@@ -108,13 +83,10 @@ func failedWithNoFailingRun(result verifytree.Result) bool {
 // It is marked in preVerifyDropped, and the failed gate's landing failure record is cleared.
 func (fz *Finalize) gateStop(ctx context.Context, halting bool, reason string, result verifytree.Result) *ending {
 	switch {
-	case reason != "" && failedWithNoFailingRun(result):
-		// A run a batch landed during its pre-verify has nothing left to halt over or to drop.
+	case fz.preVerifying && reason != "" && failedWithNoFailingRun(result):
+		// A run a batch landed during its pre-verify has nothing left to drop.
 		if fz.landedWhilePreVerifying() {
 			return nil
-		}
-		if !fz.preVerifying {
-			return fz.haltNoFailingRun(ctx, noFailingRunReason(nil, result))
 		}
 		logger.Info("landingshed: the pre-verify's gate failed with no failed run, so it is dropped and the run waits for the parent lock",
 			"producer", finalizeName, "log", result.Log)
@@ -133,21 +105,4 @@ func chainSlugs(chain []fabricengine.ChainCommit) []string {
 		slugs[i] = link.Slug
 	}
 	return slugs
-}
-
-// noFailingRunReason is the halt reason of a landing gate that failed with no failed run.
-// batch names the runs a batch gate judged, and is empty for the gate of a run landing alone.
-func noFailingRunReason(batch []string, result verifytree.Result) string {
-	gate := "the landing gate"
-	if len(batch) > 0 {
-		gate = "the batch landing gate over " + strings.Join(batch, ", ")
-	}
-	if result.FarmFault {
-		return fmt.Sprintf("%s%s's %s (%s), so no run is to blame and each keeps its place in the landing queue; output: %s; "+
-			"way forward: wait until `lym gate status` shows that the farm takes runs, then `lym loom resume`, which gates again; "+
-			"when it takes none, the operator takes the step the output names for the farm machine",
-			LandingStopPrefix, gate, result.UnjudgedStop(), result.Detail, result.Log)
-	}
-	return fmt.Sprintf("%s%s failed with no failed run, as when a farm takes no run of this hub, so no run is to blame and each keeps its place in the landing queue; output: %s; way forward: read the output for why the gate call stopped, mend that cause, then `lym loom resume`, which gates again",
-		LandingStopPrefix, gate, result.Log)
 }

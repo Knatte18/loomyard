@@ -36,7 +36,8 @@ const (
 	WaitBatchWaiting = "batch_waiting"
 	// WaitLandingBatch is Finalize's wait, with no lock held, for other runs to join its landing batch.
 	WaitLandingBatch = landingwait.KindBatch
-	// WaitLockQueue is a stretch of Finalize's parent lock wait in which the lock was free but another run's turn came first.
+	// WaitLockQueue is Finalize's wait for another run's turn.
+	// It is a stretch of its parent lock wait with the lock free, or its wait with no lock held behind queued runs.
 	WaitLockQueue = landingwait.KindLockQueue
 	// WaitParentLock is a stretch of Finalize's parent lock wait in which another run held the lock.
 	WaitParentLock = landingwait.KindParentLock

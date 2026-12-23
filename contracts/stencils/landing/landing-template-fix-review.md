@@ -23,7 +23,8 @@ You are the one reviewer it gets before it lands.
 
 ## What to read
 
-- The fixer's commits, and only those: the range `{{.baseline}}..{{.head}}`.
+- The fixer's commits, and only those: the range `{{.baseline}}..{{.head}}`,
+  and every range this prompt's opening says the fixer also committed.
   Read them with read-only git, such as `git log -p {{.baseline}}..{{.head}}`.
 - The fixer's report, when this line names one: `{{.fixer_report_path}}`.
 - The decision record, `{{.decision_record_path}}`, for what the task decided.

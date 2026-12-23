@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -248,11 +247,9 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 
 // ownLandingCommit returns the commit that landed the run on the parent branch, and true.
 // It is the queue entry's landed commit while the parent holds it.
-// Otherwise it is the newest parent commit naming the run, unless the task's kept tip holds that commit:
+// Otherwise it is the newest parent commit naming the run, unless the task's first tip holds that commit:
 // an earlier run of the same slug then made it, before this task forked.
-// The kept tip is the task's tip from before its merge-ins, and the task branch's tip when none is kept.
-// Once the task has committed after a merge-in, the next merge-in keeps a tip that holds what that one brought,
-// and a landing among it reads as an earlier run's.
+// The first tip is the task's tip from before its first merge-in, and the task branch's tip when none is kept.
 // With neither commit it returns the parent's head and false.
 func (fz *Finalize) ownLandingCommit() (string, bool, error) {
 	if fz.deps.Queue != nil {
@@ -311,7 +308,8 @@ func (fz *Finalize) holdsFixerChange() (bool, error) {
 }
 
 // keepOutOfBatches gives the run's queue entry the failed outcome at the task head when it has none,
-// so no leader takes the run while a session works on its branch with the parent lock freed.
+// so no leader takes the run while its parent lock is freed.
+// It is freed for a session that works on the run's branch, and for a wait until queued runs have landed.
 // It returns nil when the call goes on.
 func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	if fz.deps.Queue == nil {
@@ -337,32 +335,15 @@ func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	return nil
 }
 
-// haltNoFailingRun halts the row for a landing gate that failed with no failed run.
-// It first holds the run's queue entry, when one stands, so the run keeps its place until it is resumed.
-func (fz *Finalize) haltNoFailingRun(ctx context.Context, reason string) *ending {
-	if fz.deps.Queue != nil {
-		_, found, err := fz.deps.Queue.Read(fz.deps.Slug)
-		if err == nil && found {
-			err = fz.deps.Queue.Hold(fz.deps.Slug)
-		}
-		if err != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: hold the run's place in the landing queue: %w", finalizeName, err))
-		}
-	}
-	return landingHalt(ctx, finalizeName, HaltNoFailingRun, reason)
-}
-
 // othersQueued reports whether the landing queue holds an entry of another live run with no outcome.
-// A failed read is logged and answers false.
-func (fz *Finalize) othersQueued() bool {
+func (fz *Finalize) othersQueued() (bool, error) {
 	entries, err := fz.deps.Queue.Entries()
 	if err != nil {
-		logger.Warn("landingshed: could not read the landing queue, so the run lands alone on its pre-verify", "producer", finalizeName, "cause", err)
-		return false
+		return false, fmt.Errorf("landingshed: %s: read the landing queue: %w", finalizeName, err)
 	}
 	return slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool {
 		return entry.Slug != fz.deps.Slug && entry.Outcome == "" && fz.deps.Queue.Live(entry)
-	})
+	}), nil
 }
 
 // mergeNeedsSession reports whether merging the parent branch into the task branch would stop on a conflict.

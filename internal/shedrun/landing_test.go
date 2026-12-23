@@ -32,7 +32,7 @@ func TestLandingRecords(t *testing.T) {
 		run  func(t *testing.T, dir string)
 	}{
 		{"LandingRecord_RoundTrips", func(t *testing.T, dir string) {
-			want := LandingRecord{KeptTip: "tip1", LandingCommit: "land1"}
+			want := LandingRecord{KeptTip: "tip2", FirstTip: "tip1", LandingCommit: "land1"}
 			if err := WriteLandingRecord(dir, want); err != nil {
 				t.Fatalf("WriteLandingRecord() error: %v", err)
 			}

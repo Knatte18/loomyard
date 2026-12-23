@@ -21,7 +21,9 @@ const lockSuffix = ".lock"
 const (
 	// KindBatch is the batch wait: with no lock held, the run waits for other runs to join its landing batch.
 	KindBatch = "landing_batch"
-	// KindLockQueue is a stretch of the parent lock wait in which the lock is free but another run's turn comes first.
+	// KindLockQueue is a wait for another run's turn.
+	// It is a stretch of the parent lock wait in which the lock is free.
+	// It is also a wait, with no lock held, for queued runs to land first, during which another run may hold the lock.
 	KindLockQueue = "lock_queue"
 	// KindParentLock is a stretch of the parent lock wait in which another run holds the lock.
 	KindParentLock = "parent_lock"

@@ -60,7 +60,11 @@ func AcceptFixReview(recordsDir string, entry int, descriptionPath string, taskH
 func fixAcceptSection(rec FixerAttempts) string {
 	var b strings.Builder
 	b.WriteString(fixAcceptHeading + "\n\n")
-	fmt.Fprintf(&b, "Finalize's fix review did not approve the merge fixer's change since %s within its rounds, and the operator accepted the change as it stands with these findings open:\n\n", rec.Baseline)
+	change := "since " + rec.Baseline
+	if carried := rec.carriedApart(); len(carried) > 0 {
+		change += " and in " + rangeList(carried)
+	}
+	fmt.Fprintf(&b, "Finalize's fix review did not approve the merge fixer's change %s within its rounds, and the operator accepted the change as it stands with these findings open:\n\n", change)
 	for _, finding := range rec.Findings {
 		b.WriteString("- " + finding + "\n")
 	}

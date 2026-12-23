@@ -42,6 +42,7 @@ type preVerifyState struct {
 // A gate that failed with no failed run judged no code: it runs no fixer, halts nothing and keeps no pass.
 // again is true when the fixer changed the task branch; the caller then runs its passes again from the lock-free merge.
 // It is also true when a lock holder's batch landed the run during the gate, which runs no fixer and keeps no pass.
+// So it is when the gate failed and the parent has moved since the lock-free merge, which is then made again first.
 // A pass keeps the task head and the parent tip it gated, which the locked pass may land on.
 // It gates nothing when no lock store is wired, or when the lock is free or the run's own.
 // Nor does it when the parent holds the run's work or the run's entry is landed at the task head.
@@ -67,14 +68,14 @@ func (fz *Finalize) preVerify(ctx context.Context) (end *ending, again bool) {
 	}
 	logger.Info("landingshed: another run holds the parent lock, so the run gates its merge with the parent before it waits",
 		"producer", finalizeName, "holder", holder, "head", before, "parentTip", parentTip)
-	fz.preVerifyOvertaken, fz.preVerifying = false, true
+	fz.preVerifyOvertaken, fz.preVerifying, fz.lockFreed = false, true, false
 	end = fz.gateAndFix(ctx)
 	dropped := fz.preVerifyDropped
 	fz.preVerifying, fz.preVerifyDropped = false, false
 	switch {
 	case end != nil:
 		return end, false
-	case fz.preVerifyOvertaken:
+	case fz.preVerifyOvertaken || fz.lockFreed:
 		return nil, true
 	case dropped:
 		return nil, false
@@ -121,12 +122,12 @@ func (fz *Finalize) otherLockHolder() (string, bool) {
 	}
 	owner, err := lock.Owner()
 	if err != nil {
-		logger.Warn("landingshed: could not resolve the parent lock owner, so the run does not pre-verify", "producer", finalizeName, "cause", err)
+		logger.Warn("landingshed: could not resolve the parent lock owner, so the run reads the lock as held by no other run", "producer", finalizeName, "cause", err)
 		return "", false
 	}
 	entries, err := lock.Store.List()
 	if err != nil {
-		logger.Warn("landingshed: could not read the parent locks, so the run does not pre-verify", "producer", finalizeName, "cause", err)
+		logger.Warn("landingshed: could not read the parent locks, so the run reads the lock as held by no other run", "producer", finalizeName, "cause", err)
 		return "", false
 	}
 	for _, entry := range entries {

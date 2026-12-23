@@ -368,8 +368,9 @@ type Deps struct {
 	ApplyLocalPattern func() error
 
 	// Notify queues one single-line notice for the hub's orchestrator.
-	// The finalize step calls it once, at Done, when the config changes or the local PATTERN write produced a line.
-	// It only logs a failure: the landing has happened whatever the notice delivery says.
+	// The finalize step calls it at Done, when the config changes or the local PATTERN write produced a line.
+	// It calls it too when a gate under the parent lock first fails with no failed run and is about to run again.
+	// It only logs a failure, since no landing depends on the notice.
 	// landingshed names no orchestrator path, so the delivery wiring lives in the closure.
 	//
 	// Nil means "no one to notify".

@@ -36,6 +36,7 @@ func (fz *Finalize) parentHoldsCommit(commit string) (bool, error) {
 // It also keeps it when the tip is an ancestor of the parent branch.
 // That is the case after a merge-in that fast-forwarded onto a hand merge.
 // So a commit made after a merge-in moves the kept tip, and a repeated merge-in never does.
+// The record's first tip is the first tip kept, and no later merge-in moves it.
 // With no kept directory told it keeps nothing.
 func (fz *Finalize) keepTaskTip(earlier MergeRecord) error {
 	if fz.deps.KeptDir == "" {
@@ -60,6 +61,7 @@ func (fz *Finalize) keepTaskTip(earlier MergeRecord) error {
 			return nil
 		}
 	}
+	rec.FirstTip = cmp.Or(rec.FirstTip, rec.KeptTip, head)
 	rec.KeptTip = head
 	if err := shedrun.WriteLandingRecord(fz.deps.KeptDir, rec); err != nil {
 		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
@@ -67,8 +69,9 @@ func (fz *Finalize) keepTaskTip(earlier MergeRecord) error {
 	return nil
 }
 
-// taskTipBeforeMergeIns returns the landing record's kept tip,
-// or the task branch's ref when no kept directory is told or the record holds no kept tip.
+// taskTipBeforeMergeIns returns the task's tip from before its first merge-in: the landing record's first tip.
+// A record with no first tip answers its kept tip.
+// With no kept directory told, or a record that holds neither, it returns the task branch's ref.
 func (fz *Finalize) taskTipBeforeMergeIns() (string, error) {
 	branch := "refs/heads/" + fz.deps.TaskBranch
 	if fz.deps.KeptDir == "" {
@@ -78,7 +81,7 @@ func (fz *Finalize) taskTipBeforeMergeIns() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("landingshed: %s: %w", finalizeName, err)
 	}
-	return cmp.Or(rec.KeptTip, branch), nil
+	return cmp.Or(rec.FirstTip, rec.KeptTip, branch), nil
 }
 
 // settleLanding settles the landing record's landing commit.

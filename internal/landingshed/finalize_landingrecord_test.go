@@ -140,7 +140,7 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		run.requireDone()
 
 		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.LandingCommit, r.LandingTime = "land111", "2026-03-04T05:06:07Z" }))
-		if diff := cmp.Diff(shedrun.LandingRecord{KeptTip: "task-head", LandingCommit: "land111"}, run.record()); diff != "" {
+		if diff := cmp.Diff(shedrun.LandingRecord{KeptTip: "task-head", FirstTip: "task-head", LandingCommit: "land111"}, run.record()); diff != "" {
 			t.Errorf("landing record mismatch (-want +got):\n%s", diff)
 		}
 	})
@@ -271,14 +271,23 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		}
 		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.LandingCommit, r.LandingTime = "own444", "2026-03-04T05:06:07Z" }))
 
-		// The kept tip holds an earlier run's landing of the same slug since the fork.
-		// The task branch alone holds the run's own landing once a resumed run has merged the parent back in.
-		if err := shedrun.WriteLandingRecord(run.deps.KeptDir, shedrun.LandingRecord{KeptTip: "kept1"}); err != nil {
+		// Both tips hold an earlier run's landing of the same slug since the fork.
+		// The run's own landing came in with the first merge-in, and a commit after it moved the kept tip past that landing.
+		if err := shedrun.WriteLandingRecord(run.deps.KeptDir, shedrun.LandingRecord{}); err != nil {
 			t.Fatalf("WriteLandingRecord() error = %v", err)
 		}
 		branch := "refs/heads/" + run.deps.TaskBranch
 		run.deps.IsAncestor = func(sha, ref string) (bool, error) {
-			return sha == "earlier555" && ref == "kept1" || sha == "own666" && ref == branch, nil
+			return sha == "earlier555" && (ref == "tip1" || ref == "fixer2") || sha == "own666" && (ref == "fixer2" || ref == branch), nil
+		}
+		for _, mergeIn := range []struct {
+			taskHead string
+			earlier  MergeRecord
+		}{{"tip1", MergeRecord{}}, {"fixer2", MergeRecord{MergeCommit: "merge1"}}} {
+			run.deps.TaskHead = func() (string, error) { return mergeIn.taskHead, nil }
+			if err := run.finalize().keepTaskTip(mergeIn.earlier); err != nil {
+				t.Fatalf("keepTaskTip() at %s error = %v", mergeIn.taskHead, err)
+			}
 		}
 		for _, tt := range []struct {
 			newest, want string

@@ -75,7 +75,8 @@ type fixReviewInputs struct {
 	DecisionRecordPath string
 	// FixerReportPath is the merge fixer's last report; empty when none is on disk.
 	FixerReportPath string
-	// Baseline and Head bound the fixer's commits, the only range the agent reviews.
+	// Baseline and Head bound the fixer's commits since the latest parent merge the record moved past.
+	// The agent reviews them, and any earlier range CapReason names.
 	Baseline string
 	Head     string
 	// CapReason is why the change is over the caps.
@@ -188,7 +189,8 @@ type fixReviewOutcome struct {
 	cause string
 }
 
-// runFixReview runs the fix review over the fixer's commits, baseline..head, inside row, and returns how it ended.
+// runFixReview runs the fix review over the fixer's commits inside row, and returns how it ended.
+// Those are baseline..head and any earlier range capReason names.
 // capReason is why the change is over the caps.
 // A session that fails to start is an error marked transient.
 func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, head, capReason string) (fixReviewOutcome, error) {

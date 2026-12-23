@@ -120,25 +120,16 @@ func (fz *Finalize) takeBatch(ctx context.Context) ([]batchMember, error) {
 	if err != nil {
 		return nil, fmt.Errorf("landingshed: %s: read the landing queue: %w", finalizeName, err)
 	}
-	memberDeps := map[string]Deps{}
+	standing := map[string]batchMember{}
 	stands := func(entry landingqueue.Entry) (bool, error) {
 		if err := cancelErr(ctx, finalizeName); err != nil {
 			return false, err
 		}
-		// A run whose owner is gone has seams not worth building.
-		if !fz.deps.Queue.Live(entry) {
-			return false, nil
+		member, ok := fz.queuedMember(entry)
+		if ok {
+			standing[entry.Slug] = member
 		}
-		deps, err := fz.deps.MemberDeps(entry.Pair)
-		if err != nil {
-			logger.Warn("landingshed: a queued run's seams cannot be built, so the batch skips it", "producer", finalizeName, "slug", entry.Slug, "cause", err)
-			return false, nil
-		}
-		if !(batchMember{entry: entry, deps: deps}).stands(fz.deps.Queue) {
-			return false, nil
-		}
-		memberDeps[entry.Slug] = deps
-		return true, nil
+		return ok, nil
 	}
 	taken, err := takeBatchEntries(own, entries, fz.deps.Config.BatchSize(), stands)
 	if err != nil {
@@ -149,9 +140,24 @@ func (fz *Finalize) takeBatch(ctx context.Context) ([]batchMember, error) {
 	}
 	members := []batchMember{{entry: own, deps: fz.deps}}
 	for _, entry := range taken[1:] {
-		members = append(members, batchMember{entry: entry, deps: memberDeps[entry.Slug]})
+		members = append(members, standing[entry.Slug])
 	}
 	return members, nil
+}
+
+// queuedMember returns the queued run of entry with its own seams, and whether that run still stands.
+// A run whose owner is gone or whose seams cannot be built does not stand.
+func (fz *Finalize) queuedMember(entry landingqueue.Entry) (batchMember, bool) {
+	if !fz.deps.Queue.Live(entry) {
+		return batchMember{}, false
+	}
+	deps, err := fz.deps.MemberDeps(entry.Pair)
+	if err != nil {
+		logger.Warn("landingshed: a queued run's seams cannot be built, so it is passed over", "producer", finalizeName, "slug", entry.Slug, "cause", err)
+		return batchMember{}, false
+	}
+	member := batchMember{entry: entry, deps: deps}
+	return member, member.stands(fz.deps.Queue)
 }
 
 // chainBisection narrows a chain of landing commits down to the first commit whose prefix fails the batch gate.
@@ -269,7 +275,10 @@ func (fz *Finalize) leadsBatch(action queueAction, landing prLanding, parent par
 	}
 	facts.preVerifyStands = fz.preVerifiedStands(parent)
 	if facts.preVerifyStands {
-		facts.othersWait = fz.othersQueued()
+		var err error
+		if facts.othersWait, err = fz.othersQueued(); err != nil {
+			return false, err
+		}
 	}
 	if !facts.mayLead() {
 		return false, nil
@@ -396,8 +405,7 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 // A run left out later, or a parent that moved, rebuilds and gates again, at most landing.batch_max times.
 // A failed gate is bisected to the run that fails it.
 // A chain gate whose call failed with no failed run blames no run and sets no outcome:
-// the leader gates the same chain again under the batch's gate mark, up to `chainGateReruns` more times.
-// One that still fails so halts the row, and each run of the batch keeps its place in the queue.
+// the same chain is gated again under the batch's gate mark, with the lock held, until a call judges code.
 // A gate failing only on test packages over their time budget, cost baseline or test count gives up the batch.
 // That holds at the chain and in the bisection.
 // Each run then lands alone, and its own Finalize judges its own touched set.
@@ -451,28 +459,22 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 			return false, nil
 		}
 
-		tip, batch := chain.Commits[len(chain.Commits)-1].Commit, chainSlugs(chain.Commits)
-		result, reason, chainFailures, end := fz.gateChainCommit(ctx, tip, testsProbe{})
-		verdict := judgeBatchGate(result, reason, failedWithNoFailingRun(result))
-		// A gate no run failed blames none, so the same chain is gated again under the batch's gate mark.
-		for reruns := 0; end == nil && !fz.join.joined && verdict == batchGateNoFailingRun && reruns < chainGateReruns; reruns++ {
-			logger.Warn("landingshed: the batch gate failed with no failed run, so the leader gates the same chain again", "producer", finalizeName, "commit", tip, "batch", batch, "log", result.Log)
-			if waited := fz.waitToGateChainAgain(ctx); waited != nil {
-				return true, waited
-			}
-			fz.join.watch = batch
+		tip := chain.Commits[len(chain.Commits)-1].Commit
+		var result verifytree.Result
+		var reason string
+		var chainFailures gateFailures
+		end := fz.gateUntilJudged(ctx, chainSlugs(chain.Commits), func() (verifytree.Result, string, *ending) {
+			var end *ending
 			result, reason, chainFailures, end = fz.gateChainCommit(ctx, tip, testsProbe{})
-			verdict = judgeBatchGate(result, reason, failedWithNoFailingRun(result))
-		}
+			return result, reason, end
+		})
 		if end != nil {
 			return true, end
 		}
 		if fz.join.joined {
 			return false, nil
 		}
-		switch verdict {
-		case batchGateNoFailingRun:
-			return true, fz.haltNoFailingRun(ctx, noFailingRunReason(batch, result))
+		switch judgeBatchGate(result, reason) {
 		case batchGateUnjudged:
 			return true, landingHalt(ctx, finalizeName, gateHaltKind(result), reason)
 		case batchGateBudgetOnly:
@@ -512,7 +514,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // The runs from the failing one on are marked left out.
 // A prefix failing only on test packages over time budget, cost baseline or test count gives up the batch, landing none.
 // givenUp reports that.
-// A prefix whose call failed with no failed run halts the row, landing none and setting no outcome.
+// A prefix whose call failed with no failed run is gated again, with the lock held, until a call judges code.
 // A leader that holds a fixer change is the first suspect, so its own commit is gated alone first.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, chainFailures gateFailures, notice string) (end *ending, givenUp bool) {
 	suspect, err := fz.holdsFixerChange()
@@ -522,15 +524,20 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 	bisection := newChainBisection(len(chain), suspect)
 	probe := failedTestsProbe(finalizeName, failed, chainFailures)
 	for prefix, more := bisection.next(); more; prefix, more = bisection.next() {
-		result, reason, _, end := fz.gateChainCommit(ctx, chain[prefix-1].Commit, probe)
+		var result verifytree.Result
+		var reason string
+		// No prefix gate is watched: a run that joined would stop it before it has a verdict to bisect by.
+		end := fz.gateUntilJudged(ctx, nil, func() (verifytree.Result, string, *ending) {
+			var end *ending
+			result, reason, _, end = fz.gateChainCommit(ctx, chain[prefix-1].Commit, probe)
+			return result, reason, end
+		})
 		if end != nil {
 			return end, false
 		}
-		switch judgeBatchGate(result, reason, failedWithNoFailingRun(result)) {
+		switch judgeBatchGate(result, reason) {
 		case batchGatePassed:
 			bisection.record(prefix, true)
-		case batchGateNoFailingRun:
-			return fz.haltNoFailingRun(ctx, noFailingRunReason(chainSlugs(chain), result)), false
 		case batchGateUnjudged:
 			return landingHalt(ctx, finalizeName, gateHaltKind(result), reason), false
 		case batchGateBudgetOnly:
@@ -571,8 +578,8 @@ func logBatchGivenUp(result verifytree.Result) {
 
 // failAsCulprit takes a run whose own work fails the batch gate on base to its fixer, without gating again.
 // It merges base into the task worktree under the lock, which gives the tree that failed.
-// It then writes the landing failure record from result and runs the fixer as after a failing gate.
-// It returns nil when the fixer's change was let through.
+// It then writes the landing failure record from result and goes on as after a failing gate.
+// It returns nil when the fixer's change was let through, or when the run first merges a parent that has moved.
 func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verifytree.Result) *ending {
 	if end := fz.mergeParent(ctx, base); end != nil {
 		return end
@@ -593,7 +600,7 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
 		return fz.endSpent(ctx, rec, gate)
 	}
-	return fz.runFixer(ctx, rec)
+	return fz.fixFailure(ctx, rec)
 }
 
 // gateChainCommit runs the batch gate over commit, checked out with a detached HEAD in the caller's task worktree.

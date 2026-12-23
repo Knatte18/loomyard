@@ -27,6 +27,9 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   any other run merges and gates as below.
   A run whose lock holder's gate mark names it, or can still take a run that joins, does not pre-verify.
 
+- **Moved parent.** A landing gate that fails while the parent has moved since the gated merge starts no fixer turn:
+  the run merges the parent and gates again first, at most `movedMergesBeforeFixer` times in a row.
+  It holds with the lock and without, and it spends no fixer attempt.
 - **Gather.** Before the lock, a first pass with no outcome waits up to `landing.batch_wait_min` for running runs on its parent
   that have no entry, are past their recipe's last review row and are estimated to reach Finalize within that time.
   A run at a review row or earlier is never waited for, whatever its estimate.
@@ -56,10 +59,12 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   A leader holding a fixer change is the first suspect: its own commit is gated alone first.
   The culprit gets the outcome `failed` and is fixed by its own fixer.
 - **No failed run.** A gate whose call failed with no failed run is not bisected and sets no outcome.
-  The leader reruns a chain gate up to `chainGateReruns` times, waiting before each, then halts with `HaltNoFailingRun`.
-  A bisection prefix, and the gate of a run gating alone, halt so at once, with no fixer.
-  A pre-verify's gate is the exception: it halts nothing.
-  The halting run keeps its queue entry and its place.
+  The run keeps the parent lock and gates the same tree again until a call judges code,
+  so an outage of the farm sends no queued run to merge and gate again.
+  That holds for a chain gate, a bisection prefix and the gate of a run gating alone, each with no fixer.
+  The wait before each call doubles to `outagePauseCeiling`, and the orch gets one notice at the first.
+  A pre-verify's gate, which runs with no lock, is the exception: it is dropped and not run again.
+  The run's queue entry is held meanwhile, so the entry outlasts the run's process.
 - **Landing.** A prefix lands by one guarded fast-forward of the parent,
   after each member's own checks, which run as reads.
 - **Ledger.** The leader writes one ledger landing per member, each with the member's own landing commit,
@@ -67,6 +72,12 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   When a leader dies, the next lock taker's backstop writes the landings its move still owes.
 - **Alone.** A pull-request landing, a batch of one, a run with a fixer change no gate pass judged,
   and a run with outcome `failed` or `conflict` that does not lead land alone.
+- **Behind the queue.** A landing that merges or drops a pull request, or a run with a fixer change no gate pass judged,
+  first frees the lock and waits, with no lock held, for the runs then queued to land.
+  It does so once per process and once more after each fixer session, and not for a run that joins later.
+  A wait that a pause covering the run ended does not count towards that.
+  Its queue entry has the outcome `failed` meanwhile, and a pull-request landing gets an entry for that wait.
+  A landing queue that cannot be read ends the call in an error; no run lands alone for want of that read.
 
 ## Pull request mode
 
