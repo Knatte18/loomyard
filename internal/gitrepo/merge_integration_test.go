@@ -1,6 +1,4 @@
 // merge_integration_test.go covers the merge primitives in merge.go against real git repositories.
-// It reuses the fixture helpers newRepo, writeFile, commitAll and runGit from gitrepo_test.go.
-// The remote-tracking-ref ResolveSHA case also uses newBareRemote and cloneFromBare from push_test.go.
 
 package gitrepo_test
 
@@ -628,62 +626,6 @@ func TestMergePrimitives(t *testing.T) {
 			return
 		}
 	}
-}
-
-// TestMergeResolveSHA covers ResolveSHA against a clone of a bare remote:
-// a branch name, an origin/<branch> remote-tracking ref and a full SHA all resolve to the same 40-character SHA,
-// and a ref that resolves nowhere returns an error.
-func TestMergeResolveSHA(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	container := t.TempDir()
-	bareRemote := newBareRemote(t, container)
-
-	seedPath, seedRepo := newRepoWithRemote(t, container, "seed", bareRemote)
-	writeFile(t, seedPath, "a.txt", "content")
-	commitAll(t, seedPath, "init")
-	if err := seedRepo.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() error = %v; want nil", err)
-	}
-
-	_, cloneRepo := cloneFromBare(t, container, "clone", bareRemote)
-
-	t.Run("a branch, an origin ref and a full sha resolve to the same sha", func(t *testing.T) {
-		t.Parallel()
-
-		branchSHA, err := cloneRepo.ResolveSHA("main")
-		if err != nil {
-			t.Fatalf("ResolveSHA(main) error = %v; want nil", err)
-		}
-		if len(branchSHA) != 40 {
-			t.Errorf("ResolveSHA(main) = %q; want a 40-char SHA", branchSHA)
-		}
-
-		originSHA, err := cloneRepo.ResolveSHA("origin/main")
-		if err != nil {
-			t.Fatalf("ResolveSHA(origin/main) error = %v; want nil", err)
-		}
-		if originSHA != branchSHA {
-			t.Errorf("ResolveSHA(origin/main) = %q; want %q (same as ResolveSHA(main))", originSHA, branchSHA)
-		}
-
-		shaSHA, err := cloneRepo.ResolveSHA(branchSHA)
-		if err != nil {
-			t.Fatalf("ResolveSHA(%q) error = %v; want nil", branchSHA, err)
-		}
-		if shaSHA != branchSHA {
-			t.Errorf("ResolveSHA(%q) = %q; want %q", branchSHA, shaSHA, branchSHA)
-		}
-	})
-
-	t.Run("an unknown ref returns an error", func(t *testing.T) {
-		t.Parallel()
-
-		if _, err := cloneRepo.ResolveSHA("no-such-ref-anywhere"); err == nil {
-			t.Fatal("ResolveSHA(no-such-ref-anywhere) error = nil; want an error")
-		}
-	})
 }
 
 // gitPaths runs git with args in dir and returns the non-empty NUL-separated fields of its output.

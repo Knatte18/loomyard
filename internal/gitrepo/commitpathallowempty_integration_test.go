@@ -1,6 +1,4 @@
 // commitpathallowempty_integration_test.go tests Repo.CommitPathAllowEmpty against a real git repository.
-// It uses these fixture helpers of gitrepo_test.go and commitempty_integration_test.go:
-// newRepo, writeFile, requireCurrentSHA and treeSHA.
 
 package gitrepo_test
 

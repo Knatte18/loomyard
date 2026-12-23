@@ -1,6 +1,6 @@
 // replay_integration_test.go covers the primitives that replay one commit onto another history:
-// UpstreamSHA, CommitDetail, CherryPick and CherryPickAbort, against real git repositories built under t.TempDir().
-// It reuses the package's newRepo, newBareRemote, writeFile and commitAll fixture helpers.
+// UpstreamSHA, CherryPick and CherryPickAbort, against real git repositories built under t.TempDir().
+// It also covers whether a branch and its upstream hold commits the other lacks.
 
 package gitrepo_test
 
@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -18,9 +17,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestUpstreamSHA drives UpstreamSHA through a repository with no upstream and a first push that establishes tracking.
-// It then covers a remote that moves ahead and is fetched.
-// The steps run serially over one clone and one bare remote.
+// requireUpstreamState fails the test unless repo's upstream is at want and the two checks answer unpushed and unpulled.
+// An empty want stands for a branch with no upstream.
+func requireUpstreamState(t *testing.T, stage string, repo *gitrepo.Repo, want string, unpushed, unpulled bool) {
+	t.Helper()
+
+	sha, err := repo.UpstreamSHA()
+	if want == "" && err != gitrepo.ErrNoUpstream {
+		t.Fatalf("%s: UpstreamSHA() = (%q, %v); want gitrepo.ErrNoUpstream bare", stage, sha, err)
+	}
+	if want != "" && (err != nil || sha != want) {
+		t.Fatalf("%s: UpstreamSHA() = (%q, %v); want (%q, nil)", stage, sha, err, want)
+	}
+	if got, err := repo.HasUnpushed(); err != nil || got != unpushed {
+		t.Errorf("%s: HasUnpushed() = (%v, %v); want (%v, nil)", stage, got, err, unpushed)
+	}
+	if got, err := repo.HasUnpulled(); err != nil || got != unpulled {
+		t.Errorf("%s: HasUnpulled() = (%v, %v); want (%v, nil)", stage, got, err, unpulled)
+	}
+}
+
+// TestUpstreamSHA follows one clone and its upstream through a first push, another clone's push and a long local history.
+// It then varies the clone's fetch refspecs and merge ref over the same tracking ref.
 func TestUpstreamSHA(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -30,136 +48,38 @@ func TestUpstreamSHA(t *testing.T) {
 	clonePath, repo := newRepoWithRemote(t, container, "clone", bareRemote)
 	writeFile(t, clonePath, "a.txt", "one")
 	commitAll(t, clonePath, "first")
+	requireUpstreamState(t, "no upstream", repo, "", true, true)
 
-	if _, err := repo.UpstreamSHA(); err != gitrepo.ErrNoUpstream {
-		t.Fatalf("UpstreamSHA() with no upstream error = %v; want gitrepo.ErrNoUpstream bare", err)
-	}
-
-	if err := repo.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() error = %v; want nil", err)
+	if err := repo.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() error = %v; want nil", err)
 	}
 	pushed := requireCurrentSHA(t, repo)
-	got, err := repo.UpstreamSHA()
-	if err != nil {
-		t.Fatalf("UpstreamSHA() on a tracking branch error = %v; want nil", err)
-	}
-	if got != pushed {
-		t.Errorf("UpstreamSHA() = %q; want the pushed tip %q", got, pushed)
-	}
+	requireUpstreamState(t, "pushed", repo, pushed, false, false)
 
 	pushFromOtherClone(t, container, bareRemote)
-	if got, _ := repo.UpstreamSHA(); got != pushed {
-		t.Errorf("UpstreamSHA() before a fetch = %q; want the unmoved %q", got, pushed)
-	}
+	requireUpstreamState(t, "remote moved, not fetched", repo, pushed, false, false)
 	if err := repo.Fetch(); err != nil {
 		t.Fatalf("Fetch() error = %v; want nil", err)
 	}
 	moved := remoteBranchSHA(t, bareRemote, "main")
-	got, err = repo.UpstreamSHA()
-	if err != nil {
-		t.Fatalf("UpstreamSHA() after a fetch error = %v; want nil", err)
-	}
-	if got != moved {
-		t.Errorf("UpstreamSHA() after a fetch = %q; want the moved remote tip %q", got, moved)
-	}
+	requireUpstreamState(t, "remote moved and fetched", repo, moved, false, true)
 
-	// Each row builds a store whose origin tracking ref exists and varies the fetch refspecs and the merge ref.
-	refspecRows := []struct {
-		name      string
-		fetchSpec string
-		merge     string
-		wantNoUp  bool
-	}{
-		{"a namespaced merge ref reads the tracking ref its fetch refspec maps", "+refs/lym/heads/*:refs/remotes/origin/*", "refs/lym/heads/main", false},
-		{"a merge ref no fetch refspec maps is no upstream", "+refs/lym/heads/*:refs/remotes/origin/*", "refs/heads/main", true},
-		{"a remote with no fetch refspec keeps the default tracking ref", "", "refs/heads/main", false},
+	commitLongHistory(t, clonePath)
+	requireUpstreamState(t, "diverged past the walk in process", repo, moved, true, true)
+	gitkit.Git(t, clonePath, "update-ref", "refs/remotes/origin/main", pushed)
+	requireUpstreamState(t, "ahead past the walk in process", repo, pushed, true, false)
+
+	gitkit.Git(t, clonePath, "config", "remote.origin.fetch", "+refs/lym/heads/*:refs/remotes/origin/*")
+	if sha, err := repo.UpstreamSHA(); err != gitrepo.ErrNoUpstream {
+		t.Errorf("UpstreamSHA() of a merge ref no fetch refspec maps = (%q, %v); want gitrepo.ErrNoUpstream bare", sha, err)
 	}
-	for _, tt := range refspecRows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			rowContainer := t.TempDir()
-			rowRemote := newBareRemote(t, rowContainer)
-			rowPath, rowRepo := newRepoWithRemote(t, rowContainer, "clone", rowRemote)
-			writeFile(t, rowPath, "a.txt", "one")
-			commitAll(t, rowPath, "first")
-			gitkit.Git(t, rowPath, "config", "--unset-all", "remote.origin.fetch")
-			if tt.fetchSpec != "" {
-				gitkit.Git(t, rowPath, "config", "remote.origin.fetch", tt.fetchSpec)
-			}
-			gitkit.Git(t, rowPath, "update-ref", "refs/remotes/origin/main", "HEAD")
-			gitkit.Git(t, rowPath, "config", "branch.main.remote", "origin")
-			gitkit.Git(t, rowPath, "config", "branch.main.merge", tt.merge)
-
-			got, err := rowRepo.UpstreamSHA()
-			if tt.wantNoUp {
-				if err != gitrepo.ErrNoUpstream {
-					t.Fatalf("UpstreamSHA() error = %v; want gitrepo.ErrNoUpstream bare", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("UpstreamSHA() error = %v; want nil", err)
-			}
-			if want := requireCurrentSHA(t, rowRepo); got != want {
-				t.Errorf("UpstreamSHA() = %q; want the tracking ref's %q", got, want)
-			}
-		})
+	gitkit.Git(t, clonePath, "config", "branch.main.merge", "refs/lym/heads/main")
+	if sha, err := repo.UpstreamSHA(); err != nil || sha != pushed {
+		t.Errorf("UpstreamSHA() of a namespaced merge ref = (%q, %v); want (%q, nil)", sha, err, pushed)
 	}
-}
-
-// TestCommitDetail covers a commit's full message and its changed paths against the first parent.
-// The changed paths cover added, modified and deleted entries, sorted; a root commit lists every path.
-// It also covers an invalid SHA.
-func TestCommitDetail(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir, repo := newRepo(t)
-	writeFile(t, dir, "a.txt", "one")
-	if err := os.MkdirAll(filepath.Join(dir, "dir"), 0o755); err != nil {
-		t.Fatalf("mkdir dir: %v", err)
-	}
-	writeFile(t, dir, "dir/b.txt", "two")
-	commitAll(t, dir, "root")
-	root := requireCurrentSHA(t, repo)
-
-	writeFile(t, dir, "a.txt", "changed")
-	writeFile(t, dir, "c.txt", "added")
-	if err := os.Remove(filepath.Join(dir, "dir", "b.txt")); err != nil {
-		t.Fatalf("remove dir/b.txt: %v", err)
-	}
-	gitkit.Git(t, dir, "add", "-A")
-	gitkit.Git(t, dir, "commit", "-m", "subject line", "-m", "body line")
-	second := requireCurrentSHA(t, repo)
-
-	tests := []struct {
-		name        string
-		sha         string
-		wantMessage string
-		wantPaths   []string
-		wantErr     error
-	}{
-		{"changes against the first parent", second, "subject line\n\nbody line\n", []string{"a.txt", "c.txt", "dir/b.txt"}, nil},
-		{"root commit lists every path", root, "root\n", []string{"a.txt", "dir/b.txt"}, nil},
-		{"invalid SHA", "--all", "", nil, gitrepo.ErrInvalidSHA},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := repo.CommitDetail(tt.sha)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("CommitDetail(%q) error = %v; want %v", tt.sha, err, tt.wantErr)
-			}
-			if got.Message != tt.wantMessage {
-				t.Errorf("CommitDetail(%q).Message = %q; want %q", tt.sha, got.Message, tt.wantMessage)
-			}
-			if !reflect.DeepEqual(got.Paths, tt.wantPaths) {
-				t.Errorf("CommitDetail(%q).Paths = %v; want %v", tt.sha, got.Paths, tt.wantPaths)
-			}
-		})
-	}
+	gitkit.Git(t, clonePath, "config", "branch.main.merge", "refs/heads/main")
+	gitkit.Git(t, clonePath, "config", "--unset-all", "remote.origin.fetch")
+	requireUpstreamState(t, "remote with no fetch refspec", repo, pushed, true, true)
 }
 
 // TestCherryPick drives CherryPick and CherryPickAbort over one repository.

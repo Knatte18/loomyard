@@ -1,6 +1,4 @@
 // pull_test.go covers Repo.Pull against a real bare remote and clones.
-// It reuses push_test.go's fixtures: newBareRemote, newRepoWithRemote and cloneFromBare.
-// A fast-forward pull needs the same bare-remote-plus-clones shape that the push rebase-retry tests build.
 
 package gitrepo_test
 
@@ -32,16 +30,16 @@ func TestPull(t *testing.T) {
 	cloneAPath, repoA := newRepoWithRemote(t, container, "cloneA", bareRemote)
 	writeFile(t, cloneAPath, "shared.txt", "base\n")
 	commitAll(t, cloneAPath, "init")
-	if err := repoA.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() (establish upstream) error = %v; want nil", err)
+	if err := repoA.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() (establish upstream) error = %v; want nil", err)
 	}
 	cloneBPath, repoB := cloneFromBare(t, container, "cloneB", bareRemote)
 
 	if !t.Run("a remote that advanced is fast-forwarded in", func(t *testing.T) {
 		writeFile(t, cloneBPath, "b.txt", "from B")
 		commitAll(t, cloneBPath, "commit from B")
-		if err := repoB.Push(gitrepo.RefNamespace{}); err != nil {
-			t.Fatalf("Push() from clone B error = %v; want nil", err)
+		if err := repoB.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+			t.Fatalf("PushRebaseFree() from clone B error = %v; want nil", err)
 		}
 
 		// Clone A is now behind the remote; Pull() must fast-forward it to include B's commit.
@@ -63,8 +61,8 @@ func TestPull(t *testing.T) {
 	t.Run("a diverged local branch is refused and left untouched", func(t *testing.T) {
 		writeFile(t, cloneBPath, "shared.txt", "from B\n")
 		commitAll(t, cloneBPath, "conflicting commit from B")
-		if err := repoB.Push(gitrepo.RefNamespace{}); err != nil {
-			t.Fatalf("Push() from clone B error = %v; want nil", err)
+		if err := repoB.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+			t.Fatalf("PushRebaseFree() from clone B error = %v; want nil", err)
 		}
 
 		// Clone A commits its own conflicting local change without pushing:

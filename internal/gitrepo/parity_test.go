@@ -2,13 +2,11 @@
 // It has fixture builders, repo-shaping helpers and comparison helpers.
 // A comparison helper reports the oracle's value and gitrepo's value on a divergence.
 // That makes a failing case diagnosable without re-running it under a debugger.
-// The linked-worktree parity cases are in gogit_test.go.
 
 package gitrepo_test
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,20 +14,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/gitrepo/internal/gitoracle"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// newEmptyRepoFixture builds a repo with an unborn HEAD via `git init -b main`.
-func newEmptyRepoFixture(t *testing.T) (dir string) {
-	t.Helper()
-
-	dir = t.TempDir()
-	gitkit.MustRun(t, dir, "git", "init", "-b", "main")
-	return dir
-}
 
 // assertParitySHA fails the test unless the CLI oracle and gitrepo return the same SHA.
 func assertParitySHA(t *testing.T, oracle, impl string) {
@@ -107,36 +97,6 @@ func assertParityString(t *testing.T, oracle, impl string) {
 	}
 }
 
-// resolveRevOrFatal resolves rev to its object SHA via `git rev-parse` and fails the test on any error.
-// Use it for tree or blob SHAs, such as HEAD^{tree} or HEAD:<path>.
-// The fixture builders return only commit SHAs.
-func resolveRevOrFatal(t *testing.T, dir, rev string) string {
-	t.Helper()
-
-	stdout, stderr, code, err := runGit(t, dir, "rev-parse", rev)
-	if err != nil {
-		t.Fatalf("git rev-parse %s error = %v", rev, err)
-	}
-	if code != 0 {
-		t.Fatalf("git rev-parse %s exited %d: %s", rev, code, stderr)
-	}
-	return strings.TrimSpace(stdout)
-}
-
-// gitRows runs `git args...` in dir and returns each line of its output split on NUL.
-// A caller whose format puts %00 between fields gets one row of fields per line.
-func gitRows(t *testing.T, dir string, args ...string) [][]string {
-	t.Helper()
-
-	var rows [][]string
-	for _, line := range strings.Split(gitkit.Git(t, dir, args...), "\n") {
-		if line != "" {
-			rows = append(rows, strings.Split(line, "\x00"))
-		}
-	}
-	return rows
-}
-
 // requireBranchExists reports whether branch exists in repo, and fails the test if the check errors.
 func requireBranchExists(t *testing.T, repo *gitrepo.Repo, branch string) bool {
 	t.Helper()
@@ -146,6 +106,57 @@ func requireBranchExists(t *testing.T, repo *gitrepo.Repo, branch string) bool {
 		t.Fatalf("BranchExists(%s) error = %v", branch, err)
 	}
 	return exists
+}
+
+// requireHeadBranchThroughGit reports an error unless git's own read of HEAD answers branch and detached.
+func requireHeadBranchThroughGit(t *testing.T, repo *gitrepo.Repo, branch string, detached bool) {
+	t.Helper()
+
+	gotBranch, gotDetached, err := repo.HeadBranchThroughGit()
+	if err != nil || gotBranch != branch || gotDetached != detached {
+		t.Errorf("HeadBranchThroughGit() = (%q, %v, %v); want (%q, %v, nil)", gotBranch, gotDetached, err, branch, detached)
+	}
+}
+
+// requireCheckoutParity runs the reads of a checkout's place and position over the one at dir.
+// Each must equal git's own answer, with HEAD at head on branch.
+// The files changed since the commit shared, which is main's tip, must be changed.
+func requireCheckoutParity(t *testing.T, dir, branch, head, shared string, changed ...string) {
+	t.Helper()
+
+	repo := gitrepo.New(dir)
+	for _, read := range []struct {
+		name   string
+		oracle func(testing.TB, string) (string, error)
+		impl   func() (string, error)
+		// want is the expected answer where the caller knows it.
+		want string
+	}{
+		{"GitDir", gitoracle.GitDir, repo.GitDir, ""},
+		{"CommonDir", gitoracle.CommonDir, repo.CommonDir, ""},
+		{"CurrentSHA", gitoracle.CurrentSHA, repo.CurrentSHA, head},
+		{"CurrentBranch", gitoracle.CurrentBranch, repo.CurrentBranch, branch},
+	} {
+		oracle, oracleErr := read.oracle(t, dir)
+		impl, err := read.impl()
+		if oracleErr != nil || err != nil || impl != oracle || (read.want != "" && impl != read.want) {
+			t.Errorf("%s() in %s = (%q, %v); want %q, and git answers (%q, %v)", read.name, dir, impl, err, read.want, oracle, oracleErr)
+		}
+	}
+	// A handle that missed the shared common dir would read main and its commit as absent.
+	if got, err := repo.RefSHA("refs/heads/main"); err != nil || got != shared {
+		t.Errorf("RefSHA(refs/heads/main) in %s = (%q, %v); want (%q, nil)", dir, got, err, shared)
+	}
+	if !repo.SHAExists(shared) || !repo.SHAExists(head) {
+		t.Errorf("SHAExists() in %s of main's tip and its own HEAD = %v, %v; want both true", dir, repo.SHAExists(shared), repo.SHAExists(head))
+	}
+	files, err := repo.ChangedFilesSince(shared)
+	oracleFiles, oracleErr := gitoracle.ChangedFilesSince(t, dir, shared)
+	if err != nil || oracleErr != nil {
+		t.Fatalf("ChangedFilesSince() errors in %s: oracle = %v; gitrepo = %v", dir, oracleErr, err)
+	}
+	assertParityFileList(t, oracleFiles, files)
+	assertParityFileList(t, changed, files)
 }
 
 // TestParity runs the CLI oracle and gitrepo over one committed repository.
@@ -221,44 +232,70 @@ func TestParity(t *testing.T) {
 				t.Errorf("CurrentBranch() = %q, want %q", implBranch, "main")
 			}
 		}},
-		// The linked worktree's git dir sits under the primary's common dir,
-		// so the two reads differ there and agree on the primary.
-		{"GitDir and CommonDir agree on the primary and on a linked worktree", func(t *testing.T) {
+		// Each side maps an unborn HEAD to its own sentinel, so the error classes are compared and not the text.
+		// The repository is this step's own, since the shared one has commits.
+		{"an unborn HEAD has a branch and no commit on both sides", func(t *testing.T) {
+			unbornDir, unborn := newRepo(t)
+			_, oracleErr := gitoracle.CurrentSHA(t, unbornDir)
+			_, implErr := unborn.CurrentSHA()
+			assertParityErrClass(t, oracleErr, gitoracle.ErrNoCommits, implErr, gitrepo.ErrNoCommits)
+			if !errors.Is(implErr, gitrepo.ErrNoCommits) {
+				t.Errorf("CurrentSHA() on unborn HEAD error = %v, want gitrepo.ErrNoCommits", implErr)
+			}
+
+			oracleBranch, oracleErr := gitoracle.CurrentBranch(t, unbornDir)
+			implBranch, implErr := unborn.CurrentBranch()
+			if oracleErr != nil || implErr != nil || implBranch != "main" {
+				t.Errorf("CurrentBranch() on unborn HEAD = (%q, %v); want main, and git answers (%q, %v)", implBranch, implErr, oracleBranch, oracleErr)
+			}
+			assertParityString(t, oracleBranch, implBranch)
+			oracleHead, oracleDetached, oracleErr := gitoracle.HeadRef(t, unbornDir)
+			implHead, implDetached, implErr := unborn.HeadRef()
+			if oracleErr != nil || implErr != nil || implHead != "main" || implDetached {
+				t.Errorf("HeadRef() on unborn HEAD = (%q, %v, %v); want (main, false, nil), oracle error %v", implHead, implDetached, implErr, oracleErr)
+			}
+			assertParityString(t, oracleHead, implHead)
+			assertParityBool(t, oracleDetached, implDetached)
+			requireHeadBranchThroughGit(t, unborn, "main", false)
+
+			_, oracleOK := gitoracle.Upstream(t, unbornDir, "main")
+			_, implOK, implErr := unborn.Upstream("main")
+			if implErr != nil || implOK {
+				t.Errorf("Upstream() on the unborn branch = (%v, %v); want (false, nil)", implOK, implErr)
+			}
+			assertParityBool(t, oracleOK, implOK)
+		}},
+		// A linked worktree keeps its own HEAD, and its refs and objects live in the primary's common dir.
+		{"a linked worktree agrees, reached directly and through a directory link", func(t *testing.T) {
 			linkedDir := filepath.Join(t.TempDir(), "linked")
 			gitkit.MustRun(t, dir, "git", "worktree", "add", "-b", "linked-geometry", linkedDir)
-
-			for _, checkout := range []struct {
-				name string
-				dir  string
-			}{{"primary", dir}, {"linked", linkedDir}} {
-				handle := gitrepo.New(checkout.dir)
-				reads := []struct {
-					name   string
-					oracle func(testing.TB, string) (string, error)
-					impl   func() (string, error)
-				}{
-					{"GitDir", gitoracle.GitDir, handle.GitDir},
-					{"CommonDir", gitoracle.CommonDir, handle.CommonDir},
-				}
-				for _, read := range reads {
-					oracleValue, oracleErr := read.oracle(t, checkout.dir)
-					if oracleErr != nil {
-						t.Fatalf("gitoracle.%s() on the %s checkout error = %v", read.name, checkout.name, oracleErr)
-					}
-					implValue, implErr := read.impl()
-					if implErr != nil {
-						t.Fatalf("%s() on the %s checkout error = %v", read.name, checkout.name, implErr)
-					}
-					assertParityString(t, oracleValue, implValue)
-				}
+			linkedSHA := gitkit.CommitFile(t, linkedDir, "linked-only.txt", "linked", "linked commit")
+			link := filepath.Join(t.TempDir(), "link")
+			if err := fslink.CreateDirLink(link, linkedDir); err != nil {
+				t.Fatalf("CreateDirLink() error = %v", err)
 			}
 
-			linked := gitrepo.New(linkedDir)
-			linkedGitDir, _ := linked.GitDir()
-			linkedCommonDir, _ := linked.CommonDir()
-			if linkedGitDir == linkedCommonDir {
-				t.Errorf("linked worktree GitDir() = CommonDir() = %q; want them to differ", linkedGitDir)
+			shared := requireCurrentSHA(t, repo)
+			requireCheckoutParity(t, dir, "main", shared, shared)
+			requireCheckoutParity(t, linkedDir, "linked-geometry", linkedSHA, shared, "linked-only.txt")
+			requireCheckoutParity(t, link, "linked-geometry", linkedSHA, shared, "linked-only.txt")
+		}},
+		// A handle must never answer for the repository above its own path, and must not keep the failed open.
+		{"a plain directory inside the repository fails until a worktree stands there", func(t *testing.T) {
+			writeFile(t, dir, ".git/info/exclude", "nested/\n")
+			nested := filepath.Join(dir, "nested")
+			if err := os.Mkdir(nested, 0o755); err != nil {
+				t.Fatalf("Mkdir(nested): %v", err)
 			}
+			handle := gitrepo.New(nested)
+			if sha, err := handle.CurrentSHA(); err == nil {
+				t.Errorf("CurrentSHA() of a plain directory = %q; want an error, not the enclosing repository's HEAD", sha)
+			}
+			gitkit.MustRun(t, dir, "git", "worktree", "add", "--detach", nested)
+			if got, want := requireCurrentSHA(t, handle), requireCurrentSHA(t, repo); got != want {
+				t.Errorf("CurrentSHA() of the new worktree = %q; want %q", got, want)
+			}
+			gitkit.MustRun(t, dir, "git", "worktree", "remove", nested)
 		}},
 		{"BranchExists, RefSHA, RefTree and HeadRef agree on branches, tags and missing refs", func(t *testing.T) {
 			gitkit.MustRun(t, dir, "git", "tag", "parity-tag")
@@ -310,6 +347,7 @@ func TestParity(t *testing.T) {
 			if implBranch != "main" || implDetached {
 				t.Errorf("HeadRef() = (%q, %v); want (%q, false)", implBranch, implDetached, "main")
 			}
+			requireHeadBranchThroughGit(t, repo, "main", false)
 		}},
 		{"Upstream agrees with and without a configured upstream", func(t *testing.T) {
 			remote := t.TempDir()
@@ -569,12 +607,6 @@ func TestParity(t *testing.T) {
 				}
 			}
 		}},
-		// gitrepo returns ErrInvalidSHA before it resolves or diffs anything.
-		{"ChangedFilesSince rejects a non-hex sha", func(t *testing.T) {
-			if _, err := repo.ChangedFilesSince("not-a-sha!!"); !errors.Is(err, gitrepo.ErrInvalidSHA) {
-				t.Errorf("ChangedFilesSince(non-hex) error = %v, want gitrepo.ErrInvalidSHA", err)
-			}
-		}},
 		// Both return a non-ASCII filename verbatim: the on-disk literal, never core.quotePath's C-quoted escape form.
 		// The two results agree with each other.
 		{"ChangedFilesSince returns a non-ASCII path verbatim on both sides", func(t *testing.T) {
@@ -653,6 +685,7 @@ func TestParity(t *testing.T) {
 			if implBranch != "" || !implDetached {
 				t.Errorf("HeadRef() on detached HEAD = (%q, %v); want (%q, true)", implBranch, implDetached, "")
 			}
+			requireHeadBranchThroughGit(t, repo, "", true)
 		}},
 		// Relies on the detached HEAD the previous step leaves: an orphan branch is started from it.
 		{"CurrentBranch agrees on an orphan branch", func(t *testing.T) {
@@ -681,239 +714,46 @@ func TestParity(t *testing.T) {
 	}
 }
 
-// TestParity_UnbornHEAD asserts the oracle and gitrepo agree on an unborn HEAD.
-// Each side's CurrentSHA maps an unborn HEAD to its own sentinel:
-// gitoracle.ErrNoCommits for the oracle, gitrepo.ErrNoCommits for gitrepo.
-// The test compares error classes, never raw strings, since the two sides never produce byte-identical errors.
-// That class comparison is what proves agreement.
-// CurrentBranch succeeds on an unborn HEAD and prints the branch name even with no commit yet.
-func TestParity_UnbornHEAD(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir := newEmptyRepoFixture(t)
-	repo := gitrepo.New(dir)
-
-	_, oracleErr := gitoracle.CurrentSHA(t, dir)
-	_, implErr := repo.CurrentSHA()
-
-	assertParityErrClass(t, oracleErr, gitoracle.ErrNoCommits, implErr, gitrepo.ErrNoCommits)
-	if !errors.Is(oracleErr, gitoracle.ErrNoCommits) {
-		t.Errorf("gitoracle.CurrentSHA() on unborn HEAD error = %v, want gitoracle.ErrNoCommits", oracleErr)
-	}
-	if !errors.Is(implErr, gitrepo.ErrNoCommits) {
-		t.Errorf("CurrentSHA() on unborn HEAD error = %v, want gitrepo.ErrNoCommits", implErr)
-	}
-
-	oracleBranch, oracleErr := gitoracle.CurrentBranch(t, dir)
-	if oracleErr != nil {
-		t.Fatalf("gitoracle.CurrentBranch() on unborn HEAD error = %v, want nil", oracleErr)
-	}
-	implBranch, implErr := repo.CurrentBranch()
-	if implErr != nil {
-		t.Fatalf("CurrentBranch() on unborn HEAD error = %v, want nil", implErr)
-	}
-	assertParityString(t, oracleBranch, implBranch)
-	if implBranch != "main" {
-		t.Errorf("CurrentBranch() on unborn HEAD = %q, want %q", implBranch, "main")
-	}
-
-	oracleHead, oracleDetached, oracleHeadErr := gitoracle.HeadRef(t, dir)
-	implHead, implDetached, implHeadErr := repo.HeadRef()
-	if oracleHeadErr != nil || implHeadErr != nil {
-		t.Fatalf("HeadRef() errors on unborn HEAD: oracle = %v; gitrepo = %v", oracleHeadErr, implHeadErr)
-	}
-	assertParityString(t, oracleHead, implHead)
-	assertParityBool(t, oracleDetached, implDetached)
-	if implHead != "main" || implDetached {
-		t.Errorf("HeadRef() on unborn HEAD = (%q, %v); want (%q, false)", implHead, implDetached, "main")
-	}
-
-	oracleSHA, oracleOK := gitoracle.Upstream(t, dir, "main")
-	implSHA, implOK, implUpstreamErr := repo.Upstream("main")
-	if implUpstreamErr != nil {
-		t.Fatalf("Upstream() on unborn HEAD error = %v", implUpstreamErr)
-	}
-	assertParityBool(t, oracleOK, implOK)
-	assertParitySHA(t, oracleSHA, implSHA)
-	if implOK {
-		t.Error("Upstream() on the unborn branch ok = true; want false")
-	}
-}
-
-// forcePackIndexFreeze makes repo's go-git handle build and freeze its internal packfile index.
-// The index is built against whatever packs exist on disk at the moment of the call.
-// The call drives one object-lookup miss through the exported SHAExists.
-// Every "hard variant" mixed-backend case builds on this shared setup step:
-// a subsequent commit-then-repack sequence produces a packfile-only object the frozen index predates,
-// so a later read resolves it only because readGoGit rebuilds the index before a read once the pack set changed.
-func forcePackIndexFreeze(t *testing.T, repo *gitrepo.Repo) {
-	t.Helper()
-
-	if repo.SHAExists("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef") {
-		t.Fatal("SHAExists(fabricated sha) = true; want false (sanity check for the freeze helper)")
-	}
-}
-
-// TestMixedBackend_PreWarmedHandleSeesCLICommit asserts that the trailing r.CurrentSHA() call sees the CLI commit.
-// StageAndCommit and StageAllAndCommit end with that call, a go-git ref read.
-// That call must see the commit even when the Repo's go-git handle was warmed before that commit landed.
-// A stale answer would hand a wrong SHA to any caller that records the return value as the checkout's new baseline.
-// The rows run serially against one repository and one warmed handle.
-func TestMixedBackend_PreWarmedHandleSeesCLICommit(t *testing.T) {
+// TestMixedBackend_RepackBetweenCommitAndRead reads through one handle a commit that a repack left in a pack alone.
+// Each row looks up an object first, so the handle's pack index predates the row's commit and pack.
+// SHAExists swallows a failed read, so over a stale index it would answer false for good.
+func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	dir, repo := newRepo(t)
 	writeFile(t, dir, "a.txt", "initial")
 	commitAll(t, dir, "init")
-
-	if _, err := repo.CurrentSHA(); err != nil {
-		t.Fatalf("CurrentSHA() (warm handle) error = %v", err)
-	}
-
-	tests := []struct {
-		name   string
-		commit func() (string, bool, error)
-	}{
-		{"StageAndCommit", func() (string, bool, error) { return repo.StageAndCommit("commit a", []string{"a.txt"}) }},
-		{"StageAllAndCommit", func() (string, bool, error) { return repo.StageAllAndCommit("commit all") }},
-	}
-	for i, tt := range tests {
-		if !t.Run(tt.name, func(t *testing.T) {
-			writeFile(t, dir, "a.txt", fmt.Sprintf("changed %d", i))
-			sha, committed, err := tt.commit()
-			if err != nil {
-				t.Fatalf("%s() error = %v; want nil", tt.name, err)
-			}
-			if !committed {
-				t.Fatalf("%s() committed = false; want true", tt.name)
-			}
-
-			want := resolveRevOrFatal(t, dir, "HEAD")
-			if sha != want {
-				t.Errorf("%s() sha = %q; want %q (the commit its own CLI write just created)", tt.name, sha, want)
-			}
-		}) {
-			return
-		}
-	}
-}
-
-// TestMixedBackend_RepackBetweenCommitAndRead is the hard variant of the mixed-backend interop cases:
-// Each row's go-git handle is frozen, via forcePackIndexFreeze, against a pack-less on-disk state.
-// A second commit lands, and `git repack -d` with `git prune-packed` leaves it packfile-only before the row's one read.
-// That is the shape Push's own pull --rebase retry can produce in production.
-// Every row builds its own repository and Repo.
-// The first row's read rebuilds the index of its repository's object store.
-// A shared fixture would therefore let every later row pass even if its method bypassed that rebuild.
-// SHAExists' failure-swallowing posture means its row would fail silently (report false forever), never loudly.
-func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+	before := requireCurrentSHA(t, repo)
 
 	tests := []struct {
 		name string
-		// check makes the row's one read against a frozen, now-stale handle.
-		// When the read is about the worktree, check first dirties it.
-		check func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string)
+		// check makes the row's one read of the commit committed, which follows before.
+		check func(t *testing.T, before, committed string)
 	}{
-		{"SHAExists", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			if !repo.SHAExists(secondSHA) {
-				t.Errorf("SHAExists(%q) after repack = false; want true", secondSHA)
+		{"SHAExists", func(t *testing.T, before, committed string) {
+			if !repo.SHAExists(committed) {
+				t.Errorf("SHAExists(%q) after repack = false; want true", committed)
 			}
 		}},
-		{"UntrackedFiles", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			writeFile(t, dir, "untracked.txt", "new")
-			got, err := repo.UntrackedFiles()
-			if err != nil {
-				t.Fatalf("UntrackedFiles() error = %v; want nil", err)
-			}
-			requireSameFiles(t, "UntrackedFiles()", got, "untracked.txt")
-		}},
-		{"WorktreeChangedFiles", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			writeFile(t, dir, "a.txt", "changed")
-			got, err := repo.WorktreeChangedFiles()
-			if err != nil {
-				t.Fatalf("WorktreeChangedFiles() error = %v; want nil", err)
-			}
-			requireSameFiles(t, "WorktreeChangedFiles()", got, "a.txt")
-		}},
-		{"ChangedFilesSince", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			got, err := repo.ChangedFilesSince(initSHA)
-			if err != nil {
-				t.Fatalf("ChangedFilesSince() error = %v; want nil", err)
-			}
-			requireSameFiles(t, "ChangedFilesSince()", got, "b.txt")
-		}},
-		{"HeadContains", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			got, err := repo.HeadContains(secondSHA)
-			if err != nil || !got {
-				t.Errorf("HeadContains(%q) = (%v, %v); want (true, nil)", secondSHA, got, err)
-			}
-		}},
-		{"PathRevisions", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			got, err := repo.PathRevisions("b.txt", 0)
-			if err != nil || !slices.Equal(got, []string{secondSHA}) {
-				t.Errorf("PathRevisions(b.txt) = (%v, %v); want ([%s], nil)", got, err, secondSHA)
-			}
-		}},
-		{"CommitParents", func(t *testing.T, dir string, repo *gitrepo.Repo, initSHA, secondSHA string) {
-			got, err := repo.CommitParents(secondSHA)
-			if err != nil || !slices.Equal(got, []string{initSHA}) {
-				t.Errorf("CommitParents(%q) = (%v, %v); want ([%s], nil)", secondSHA, got, err, initSHA)
-			}
+		{"ChangedFilesSince", func(t *testing.T, before, committed string) {
+			got, err := repo.ChangedFilesSince(before)
+			requireList(t, "ChangedFilesSince()", got, err, "ChangedFilesSince.txt")
 		}},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	for _, tt := range tests {
+		if repo.SHAExists(absentSHA) {
+			t.Fatal("SHAExists(absent) = true; want false")
+		}
+		writeFile(t, dir, tt.name+".txt", "new")
+		committed, _, err := repo.StageAllAndCommit(tt.name)
+		if want := resolveRevOrFatal(t, dir, "HEAD"); err != nil || committed != want || committed == before {
+			t.Fatalf("StageAllAndCommit() = (%q, %v); want the new HEAD %q", committed, err, want)
+		}
+		gitkit.MustRun(t, dir, "git", "repack", "-d")
+		gitkit.MustRun(t, dir, "git", "prune-packed")
 
-			dir, repo := newRepo(t)
-			writeFile(t, dir, "a.txt", "initial")
-			commitAll(t, dir, "init")
-			initSHA := resolveRevOrFatal(t, dir, "HEAD")
-
-			forcePackIndexFreeze(t, repo)
-
-			writeFile(t, dir, "b.txt", "second")
-			commitAll(t, dir, "second commit")
-			secondSHA := resolveRevOrFatal(t, dir, "HEAD")
-
-			gitkit.MustRun(t, dir, "git", "repack", "-d")
-			gitkit.MustRun(t, dir, "git", "prune-packed")
-
-			tc.check(t, dir, repo, initSHA, secondSHA)
-		})
-	}
-}
-
-// TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo pins a write made beside another Repo:
-// a read through one Repo sees an object that was committed and packed by `git gc` while a second Repo was in use.
-// The index is built against the pack-less on-disk state before that write,
-// and the object store both Repos share rebuilds it because the pack set changed.
-func TestSHAExists_MixedBackend_CrossInstanceReindexSeesWriteFromOtherRepo(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir, repoA := newRepo(t)
-	writeFile(t, dir, "a.txt", "initial")
-	commitAll(t, dir, "init")
-
-	forcePackIndexFreeze(t, repoA)
-
-	// A separate Repo value on the same path is built below.
-	// Nothing below touches repoA's own handle.
-	repoB := gitrepo.New(dir)
-	writeFile(t, dir, "b.txt", "from repoB")
-	commitAll(t, dir, "commit via repoB's path")
-	sha, err := repoB.CurrentSHA()
-	if err != nil {
-		t.Fatalf("CurrentSHA() (repoB) error = %v", err)
-	}
-	gitkit.MustRun(t, dir, "git", "gc")
-
-	if !repoA.SHAExists(sha) {
-		t.Errorf("repoA.SHAExists(%q) = false; want true (the shared store's rebuild must see a write+repack made beside a separate *Repo)", sha)
+		tt.check(t, before, committed)
+		before = committed
 	}
 }

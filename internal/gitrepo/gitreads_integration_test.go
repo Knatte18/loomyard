@@ -1,10 +1,12 @@
-// gitreads_integration_test.go covers the typed reads that parse git's output, over one clone of a bare remote.
+// gitreads_integration_test.go covers the typed reads of a repository, over one clone of a bare remote.
 // The clone holds two commits past origin, tags of both kinds and a linked worktree.
 // It also holds a staged rename and addition, an unstaged edit, and untracked and ignored files.
+// The reads of a longer history run over a repository of their own.
 
 package gitrepo_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,12 +19,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGitReads drives each git-output read over the fixture and checks what it parses.
+// TestGitReads drives each read over the fixture and checks what it answers.
 func TestGitReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	clone, _ := publishedClone(t)
+	t.Run("History", readHistory)
+
+	clone, bareRemote := publishedClone(t)
 	repo := gitrepo.New(clone)
 	seed := gitkit.RevParse(t, clone, "HEAD")
 
@@ -65,6 +69,13 @@ func TestGitReads(t *testing.T) {
 	}
 	gitkit.Git(t, clone, "config", "readtest.key", "value")
 	gitkit.Git(t, clone, "config", "readtest.Sub.Key", "sub value")
+	// Git merges two blocks of one branch name, which its config command never writes, so the file is appended to.
+	config, err := os.ReadFile(filepath.Join(clone, ".git", "config"))
+	if err != nil {
+		t.Fatalf("read the repository config: %v", err)
+	}
+	writeFile(t, clone, ".git/config", string(config)+
+		"[branch \"task.v1\"]\n\tremote = origin\n[branch \"task.v1\"]\n\tmerge = refs/heads/task.v1\n[branch \"blank\"]\n\tmerge = \n")
 	writeFile(t, clone, ".git/info/exclude", "cache/\n")
 	if err := os.Mkdir(filepath.Join(clone, "cache"), 0o755); err != nil {
 		t.Fatalf("Mkdir: %v", err)
@@ -199,6 +210,33 @@ func TestGitReads(t *testing.T) {
 		listing, err := repo.ListRemote("origin", gitrepo.RemoteQuery{Symrefs: true, Patterns: []string{"HEAD", "refs/heads/*"}})
 		if tip, found := listing.Tip("refs/heads/main"); err != nil || !found || tip != seed || listing.Symrefs["HEAD"] != "refs/heads/main" {
 			t.Errorf("ListRemote(origin) = (%+v, %v); want main at %s and HEAD naming it", listing, err, seed)
+		}
+
+		if got, err := repo.RemoteURL("origin"); err != nil || got != bareRemote {
+			t.Errorf("RemoteURL(origin) = (%q, %v); want (%q, nil)", got, err, bareRemote)
+		}
+		if got, err := repo.RemoteURL("upstream"); !errors.Is(err, gitrepo.ErrRemoteNotConfigured) {
+			t.Errorf("RemoteURL(upstream) = (%q, %v); want ErrRemoteNotConfigured, not another remote's URL", got, err)
+		}
+		for _, tt := range []struct {
+			key, want string
+			set       bool
+		}{
+			{"remote.origin.url", bareRemote, true},
+			{"branch.task.v1.remote", "origin", true},
+			{"branch.task.v1.MERGE", "refs/heads/task.v1", true},
+			{"branch.blank.merge", "", true},
+			{"branch.blank.remote", "", false},
+			{"branch.absent.remote", "", false},
+		} {
+			if got, set, err := repo.LocalConfig(tt.key); err != nil || got != tt.want || set != tt.set {
+				t.Errorf("LocalConfig(%s) = (%q, %v, %v); want (%q, %v, nil)", tt.key, got, set, err, tt.want, tt.set)
+			}
+		}
+		for _, key := range []string{"user.name", "branch.remote", "branch.task."} {
+			if _, _, err := repo.LocalConfig(key); err == nil {
+				t.Errorf("LocalConfig(%s) error = nil; want a key it cannot read refused", key)
+			}
 		}
 	})
 
@@ -355,6 +393,12 @@ func TestGitReads(t *testing.T) {
 		if got, err := repo.IgnoredPaths([]string{"u.txt"}, gitrepo.IgnoreQuery{}); err != nil || got != nil {
 			t.Errorf("IgnoredPaths(u.txt) = (%q, %v); want (nil, nil)", got, err)
 		}
+
+		changed, err := repo.WorktreeChangedFiles()
+		slices.Sort(changed)
+		requireList(t, "WorktreeChangedFiles()", changed, err, "dir/a.txt", "new.txt", "renamed.txt", "staged.txt", "u.txt")
+		roots, err := repo.TrackedRootEntries()
+		requireList(t, "TrackedRootEntries()", roots, err, ".gitignore", "dir", "renamed.txt", "seed.txt", "staged.txt")
 	})
 
 	t.Run("WorktreeTreeLeavesTheIndexAlone", func(t *testing.T) {
@@ -377,33 +421,4 @@ func TestGitReads(t *testing.T) {
 			t.Errorf("WorktreeTree() = %q; want %q, the tree git add -A stages", tree, want)
 		}
 	})
-}
-
-// TestHeadBranchThroughGit checks that the git read of HEAD answers a branch, a detached HEAD and an unborn branch.
-func TestHeadBranchThroughGit(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	clone, _ := publishedClone(t)
-	repo := gitrepo.New(clone)
-
-	tests := []struct {
-		name         string
-		prepare      []string
-		wantBranch   string
-		wantDetached bool
-	}{
-		{"OnABranch", nil, "main", false},
-		{"Detached", []string{"checkout", "--detach"}, "", true},
-		{"UnbornBranch", []string{"checkout", "--orphan", "fresh"}, "fresh", false},
-	}
-	for _, tt := range tests {
-		if tt.prepare != nil {
-			gitkit.Git(t, clone, tt.prepare...)
-		}
-		branch, detached, err := repo.HeadBranchThroughGit()
-		if err != nil || branch != tt.wantBranch || detached != tt.wantDetached {
-			t.Errorf("%s: HeadBranchThroughGit() = (%q, %v, %v); want (%q, %v, nil)", tt.name, branch, detached, err, tt.wantBranch, tt.wantDetached)
-		}
-	}
 }

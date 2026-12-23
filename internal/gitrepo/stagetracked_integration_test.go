@@ -1,5 +1,4 @@
 // stagetracked_integration_test.go covers StageTrackedChanges and UntrackedFiles against real git repositories.
-// It reuses gitrepo_test.go's fixture helpers.
 
 package gitrepo_test
 

@@ -62,10 +62,6 @@ type Repo struct {
 	// A bare repository's handle names its directory with --git-dir: lym's git takes no bare repository a call does not name.
 	gitDirArgs []string
 
-	// pushSleep replaces the production backoff sleep of the plain push primitives;
-	// it is nil in every handle New and NewBare return and set only by this package's tests.
-	pushSleep func(time.Duration)
-
 	// ctx carries the network gate this handle's remote calls and lock admissions go through; nil carries none.
 	ctx context.Context
 }

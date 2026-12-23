@@ -153,6 +153,12 @@ func TestPushWithRetry_RetriesOnlyRetryableRefusalsUpToTheBound(t *testing.T) {
 			if errors.Is(err, ErrPushRejected) {
 				t.Errorf("err = %v; must never match ErrPushRejected", err)
 			}
+			if tc.wantExhausted {
+				mapped := mapPlainPushError(err)
+				if !errors.Is(mapped, ErrPushRetriesExhausted) || errors.Is(mapped, ErrPushRejected) {
+					t.Errorf("mapPlainPushError(err) = %v; want ErrPushRetriesExhausted and not ErrPushRejected", mapped)
+				}
+			}
 			if tc.wantErr == nil {
 				if err != nil {
 					t.Errorf("err = %v; want nil", err)

@@ -1,31 +1,15 @@
 // commitempty_integration_test.go tests Repo.CommitEmpty against a real git repository.
-// It uses the fixture helpers of gitrepo_test.go: newRepo, headFilesOf, requireCurrentSHA and runGit.
 
 package gitrepo_test
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// treeSHA resolves rev's tree object SHA in dir, so tests can compare the trees of two commits.
-func treeSHA(t *testing.T, dir, rev string) string {
-	t.Helper()
-
-	stdout, stderr, code, err := runGit(t, dir, "rev-parse", rev+"^{tree}")
-	if err != nil {
-		t.Fatalf("git rev-parse %s^{tree} error = %v", rev, err)
-	}
-	if code != 0 {
-		t.Fatalf("git rev-parse %s^{tree} exited %d: %s", rev, code, stderr)
-	}
-	return strings.TrimSpace(stdout)
-}
 
 // TestCommitEmpty drives CommitEmpty through one repository from an unborn HEAD to a born one.
 // The steps run serially in one order and share the repository's state.

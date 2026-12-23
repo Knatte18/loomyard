@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,21 +31,6 @@ func remoteRefsLockPath(t *testing.T, dir string) string {
 		t.Fatalf("CommonDir(%s) error = %v", dir, err)
 	}
 	return filepath.Join(commonDir, gitrepo.RemoteRefsLockFileName)
-}
-
-// publishedClone returns a clone of a bare remote whose main has one commit, with the bare remote's path.
-func publishedClone(t *testing.T) (clone, bareRemote string) {
-	t.Helper()
-	container := t.TempDir()
-	bareRemote = newBareRemote(t, container)
-	seedPath, seed := newRepoWithRemote(t, container, "seed", bareRemote)
-	writeFile(t, seedPath, "seed.txt", "seed")
-	commitAll(t, seedPath, "seed")
-	if err := seed.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() of the seed error = %v", err)
-	}
-	clone, _ = cloneFromBare(t, container, "clone", bareRemote)
-	return clone, bareRemote
 }
 
 func TestHoldRemoteRefs_OneLockServesEveryWorktreeOfARepository(t *testing.T) {
@@ -240,32 +224,6 @@ const originLandedWithin = 30 * time.Second
 // originLandedTick is how often the bare remote is read while waiting for a push transfer to land.
 const originLandedTick = 20 * time.Millisecond
 
-// branchSHA returns the full SHA that ref resolves to in the repository at dir, or "" when the ref does not exist.
-func branchSHA(t *testing.T, dir, ref string) string {
-	t.Helper()
-	return verifiedSHA(t, dir, ref)
-}
-
-// bareBranchSHA returns the full SHA that ref resolves to in the bare repository at dir.
-// It returns "" when the ref does not exist.
-func bareBranchSHA(t *testing.T, dir, ref string) string {
-	t.Helper()
-	return verifiedSHA(t, dir, ref, "--git-dir=.")
-}
-
-// verifiedSHA resolves ref in dir with git's global options globalArgs set, and returns "" when the ref does not exist.
-func verifiedSHA(t *testing.T, dir, ref string, globalArgs ...string) string {
-	t.Helper()
-	stdout, _, code, err := runGit(t, dir, append(globalArgs, "rev-parse", "--verify", "--quiet", ref)...)
-	if err != nil {
-		t.Fatalf("git rev-parse %s in %s error = %v", ref, dir, err)
-	}
-	if code != 0 {
-		return ""
-	}
-	return strings.TrimSpace(stdout)
-}
-
 // pushUnderHeldLock holds the clone's remote-refs lock and starts call.
 // It waits until the bare remote's branch reads want, and fails if call returns first.
 // It returns the function that releases the lock and then waits for call's error.
@@ -437,8 +395,8 @@ func TestRemoteRefsLock_ConcurrentFetchesAndPushesOfOneRepositoryAllSucceed(t *t
 	}
 	writeFile(t, other, "moved.txt", "moved")
 	commitAll(t, other, "origin moved main")
-	if err := gitrepo.New(other).Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() from the other clone error = %v", err)
+	if err := gitrepo.New(other).PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() from the other clone error = %v", err)
 	}
 
 	errs := make(chan error, 2*writers)

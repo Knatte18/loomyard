@@ -75,7 +75,7 @@
 // every other read reports the build's error.
 //
 // Some outcome classification matches git's untranslated (C/English locale) message text.
-// Examples are Push's rebase-retry triggers and the "no rebase in progress" abort check.
+// Examples are a push's rejection and authentication refusal and a lease that no longer held.
 // Under a translated locale those matches fail loudly, as a hard push error, never as a silent wrong success.
 //
 // # The Repo API
@@ -100,7 +100,7 @@
 //     It waits out the machine's host wait on origin before either, and a remote call made while it is held
 //     refuses a standing host wait instead of sleeping it, so no host wait is slept while others queue on the lock.
 //   - A push goes out in the repository's push round.
-//     That covers a plain push, as Push, PushBranch, PushCommit and PushRebaseFree make,
+//     That covers a plain push, as PushBranch, PushCommit and PushRebaseFree make,
 //     a tag push, a remote-branch delete, and a leased update or delete, whose lease its request carries.
 //     It queues its refspec in the common git dir and takes the round lock, passing the pause gate first.
 //     The lock's holder sends every refspec queued for one URL in one git push and answers each push its own outcome,
@@ -118,7 +118,6 @@
 //     It writes no local ref and takes no remote-refs lock.
 //   - RefNamespace maps local branch and tag names to the ref names they take on the remote.
 //     Its zero value is the identity namespace; gitrepo holds no other layout and follows the remote's refspecs.
-//   - A push whose recovery rebase failed and was aborted satisfies errors.Is(err, ErrPullRebaseFailed).
 //
 // Caller-supplied SHA arguments are validated as plain hex object names before they reach git.
 // An option-shaped value such as "--hard" is never parsed as a git flag.
@@ -148,24 +147,20 @@
 //
 // # Push
 //
-// Push and PushCoalesced are push-only: committing is the caller's separate, prior step, and push never stages anything.
+// A push only pushes: committing is the caller's separate, prior step, and push never stages anything.
 // Every push names its branch explicitly.
-// The checked-out branch goes to the same-named branch of its push remote, its upstream remote or origin.
-// A branch with no upstream takes that remote branch as its upstream once the push succeeds.
-// Push recovers from one non-fast-forward rejection with a `pull --rebase` and a retry.
-// That recovery requires a worktree clean of tracked-file changes.
-// A push that recovered rewrote the local commits it replayed,
-// so a SHA captured before it, such as StageAndCommit's return value, may name an off-history commit.
-// Callers re-read CurrentSHA after a successful push before recording a SHA anywhere.
+// PushRebaseFree sends the checked-out branch to the same-named branch of its push remote, its upstream remote or origin.
+// A branch with no upstream takes that remote branch as its upstream once that push succeeds.
+// No push rebases, so a rejected one returns ErrPushRejected and leaves the local commits and the worktree as they were.
 //
-// Push, PushCoalesced and PushRebaseFree also retry a push the remote refuses on the pushed branch.
-// The retry uses no rebase or force and runs inside whatever lock the caller holds.
+// PushRebaseFree also retries a push the remote refuses on the pushed branch.
+// The retry uses no force and runs inside whatever lock the caller holds.
 // A push that exhausts its attempts returns an error wrapping ErrPushRetriesExhausted and the last push error.
 // It never returns ErrPushRejected.
 // A rejection's error carries git's rejection line and the push's `remote:` lines,
 // so a hook's own refusal text reaches the caller.
-// PushCoalesced takes a single-pusher lock file in the checkout's own git dir before it checks for unpushed work,
-// so a burst of concurrent callers collapses into as few pushes as possible.
+// PushLockPath names the single-pusher lock file in the checkout's own git dir.
+// A caller that lets one push run at a time takes it around the push.
 // Every push or remote-branch delete that lands leaves a trace line naming the checkout, the remote ref and its new tip.
 //
 // # Pull and reset

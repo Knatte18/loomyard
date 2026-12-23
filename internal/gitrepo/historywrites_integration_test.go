@@ -25,7 +25,7 @@ func TestHistoryRewrites(t *testing.T) {
 			writeFile(t, dir, "file"+content+".txt", content)
 			gitkit.Git(t, dir, "add", ".")
 			offset := time.Duration(i) * 36 * time.Hour
-			commitApart(t, dir, "commit "+content+"\n\nKey: "+content, base.Add(offset), base.Add(offset+time.Hour))
+			commitAt(t, dir, base.Add(offset+time.Hour).Format(time.RFC3339), "commit", "-m", "commit "+content+"\n\nKey: "+content)
 		}
 		chain, err := repo.FirstParentChain(resolveRevOrFatal(t, dir, "HEAD"))
 		if err != nil {

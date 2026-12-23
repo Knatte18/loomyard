@@ -349,8 +349,8 @@ func (b *Bolt) fetchForPull(reader *snapshotReader) (fetchErr, err error) {
 // fetchErr is the fetch's failure, and the pull does nothing when Bolt has no upstream.
 // It takes the board checkout's push lock and the board write lock, and never waits on either while it holds the other,
 // so a board write never queues behind a push.
-// The push lock is needed because a coalesced push rebases the board under it without the write lock,
-// and could otherwise rebase the board mid-drop.
+// The push lock is needed because a push that replayed the board's commits sends them without the write lock,
+// and the drop could otherwise move the board mid-push.
 // It releases the push lock before it returns and hands the caller the held board write lock to release.
 // An error releases both and returns no lock.
 // It judges which runs origin ended ahead of both locks.

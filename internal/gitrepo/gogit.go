@@ -237,10 +237,6 @@ type objectStore struct {
 	// packs is the fingerprint of the pack set the index was built from; indexed reports whether it was built yet.
 	packs   string
 	indexed bool
-	// indexBuilds counts the index's builds and reindexCount the rebuilds among them;
-	// both are written under mu and read only by this package's tests.
-	indexBuilds  int
-	reindexCount int
 	// lookedUp records, under mu, that a handle looked up an object since it was last cleared.
 	lookedUp bool
 	// synced records, under mu, that a lookup since it was last cleared brought the index level with the packs.
@@ -346,11 +342,7 @@ func (s *objectStore) syncPacks() (bool, error) {
 		s.objects.Reindex()
 		return false, fmt.Errorf("gitrepo: index the packs of %s: %w", s.root.Root(), err)
 	}
-	if rebuilt {
-		s.reindexCount++
-	}
 	s.packs, s.indexed = current, true
-	s.indexBuilds++
 	return rebuilt, nil
 }
 

@@ -97,7 +97,7 @@ func (f *Fabric) WeftSHAForWarpSHA(warpSHA string) (string, error) {
 		return entry.WeftSHA, nil
 	}
 
-	// The cache may simply be behind, such as a pre-push SHA that a rebase-recovered push later rewrote,
+	// The cache may simply be behind, such as a SHA whose commit was later replayed onto another history,
 	// so the trailer history is rebuilt before the entry is declared stale.
 	staleWeftSHA := entry.WeftSHA
 	if err := f.RebuildIndex(); err != nil {

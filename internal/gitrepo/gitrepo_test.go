@@ -1,158 +1,18 @@
 // gitrepo_test.go covers the read and commit primitives of Repo against real git repositories built under t.TempDir().
 // The primitives are the commit verbs, the changed, added and new path reads, SHAExists and CurrentBranch.
-// Every test spawns real git, so this file requires the hermetic TestMain in testmain_test.go.
 
 package gitrepo_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// newRepo creates a fresh git repository on branch main and returns the raw directory and a gitrepo.Repo wrapping it.
-func newRepo(t *testing.T) (dir string, repo *gitrepo.Repo) {
-	t.Helper()
-
-	dir = t.TempDir()
-	gitkit.MustRun(t, dir, "git", "init", "-b", "main")
-	return dir, gitrepo.New(dir)
-}
-
-// writeFile creates or overwrites a file with the given content, making its parent directories.
-func writeFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("make the directory of %s: %v", name, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", name, err)
-	}
-}
-
-// commitAll stages and commits all changes in dir via git, bypassing the Repo under test.
-// It is used only for fixture setup.
-func commitAll(t *testing.T, dir, message string) {
-	t.Helper()
-
-	gitkit.Git(t, dir, "add", ".")
-	gitkit.Git(t, dir, "commit", "-m", message)
-}
-
-func runGit(t *testing.T, dir string, args ...string) (stdout, stderr string, code int, err error) {
-	t.Helper()
-
-	return gitexec.RunGit(args, dir)
-}
-
-func runGitStatus(t *testing.T, dir string) (stdout, stderr string, code int, err error) {
-	t.Helper()
-
-	return runGit(t, dir, "status", "--porcelain")
-}
-
-// statusOf returns the porcelain status output for dir, failing the test on a git error.
-func statusOf(t *testing.T, dir string) string {
-	t.Helper()
-
-	stdout, stderr, code, err := runGitStatus(t, dir)
-	if err != nil {
-		t.Fatalf("git status error = %v", err)
-	}
-	if code != 0 {
-		t.Fatalf("git status exited %d: %s", code, stderr)
-	}
-	return stdout
-}
-
-// headFilesOf returns the file names the HEAD commit touches, one per line, failing the test on a git error.
-func headFilesOf(t *testing.T, dir string) string {
-	t.Helper()
-
-	shown, stderr, code, err := runGit(t, dir, "show", "--name-only", "--format=", "HEAD")
-	if err != nil {
-		t.Fatalf("git show error = %v", err)
-	}
-	if code != 0 {
-		t.Fatalf("git show exited %d: %s", code, stderr)
-	}
-	return strings.TrimSpace(shown)
-}
-
-// mergeHeadPresent reports whether a merge is pending in dir.
-func mergeHeadPresent(t *testing.T, dir string) bool {
-	t.Helper()
-
-	_, _, code, _ := runGit(t, dir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
-	return code == 0
-}
-
-// requireCurrentSHA returns repo's HEAD, failing the test on an error.
-func requireCurrentSHA(t *testing.T, repo *gitrepo.Repo) string {
-	t.Helper()
-
-	sha, err := repo.CurrentSHA()
-	if err != nil {
-		t.Fatalf("CurrentSHA() error = %v", err)
-	}
-	return sha
-}
-
-// requireSameFiles fails the test unless got lists exactly the files in want, in any order.
-func requireSameFiles(t *testing.T, call string, got []string, want ...string) {
-	t.Helper()
-
-	wantSet := map[string]bool{}
-	for _, f := range want {
-		wantSet[f] = true
-	}
-	if len(got) != len(wantSet) {
-		t.Fatalf("%s = %v; want exactly %v", call, got, want)
-	}
-	for _, f := range got {
-		if !wantSet[f] {
-			t.Errorf("%s contains unexpected file %q", call, f)
-		}
-	}
-}
-
-// TestCurrentSHA covers an unborn HEAD and a committed one in a single repository.
-// The steps run serially against shared repository state:
-// the second step relies on the commit it makes itself, after the first has seen the repository empty.
-// The top-level test calls t.Parallel; no step does.
-func TestCurrentSHA(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir, repo := newRepo(t)
-
-	if !t.Run("empty repository returns ErrNoCommits", func(t *testing.T) {
-		if _, err := repo.CurrentSHA(); !errors.Is(err, gitrepo.ErrNoCommits) {
-			t.Fatalf("CurrentSHA() error = %v; want errors.Is(err, ErrNoCommits)", err)
-		}
-	}) {
-		return
-	}
-
-	t.Run("returns HEAD", func(t *testing.T) {
-		writeFile(t, dir, "a.txt", "hello")
-		commitAll(t, dir, "init")
-
-		if got := requireCurrentSHA(t, repo); got == "" {
-			t.Fatal("CurrentSHA() = \"\"; want a non-empty SHA")
-		}
-	})
-}
 
 // TestCommitAndReadPrimitives drives the commit and read primitives through one repository.
 // It also covers the mid-merge refusal.
@@ -293,74 +153,6 @@ func TestCommitAndReadPrimitives(t *testing.T) {
 				t.Errorf("StageAllAndCommit() = (%q, %v); want a real commit of the submodule bump", sha, committed)
 			}
 		}},
-		{"ChangedFilesSince returns the files changed since a commit", func(t *testing.T) {
-			base := requireCurrentSHA(t, repo)
-			writeFile(t, dir, "a.txt", "changed")
-			writeFile(t, dir, "new.txt", "new")
-			commitAll(t, dir, "second commit")
-
-			got, err := repo.ChangedFilesSince(base)
-			if err != nil {
-				t.Fatalf("ChangedFilesSince() error = %v; want nil", err)
-			}
-			requireSameFiles(t, "ChangedFilesSince()", got, "a.txt", "new.txt")
-		}},
-		{"ChangedFilesSince is empty when the sha equals HEAD", func(t *testing.T) {
-			got, err := repo.ChangedFilesSince(requireCurrentSHA(t, repo))
-			if err != nil {
-				t.Fatalf("ChangedFilesSince() error = %v; want nil", err)
-			}
-			if len(got) != 0 {
-				t.Errorf("ChangedFilesSince(HEAD) = %v; want empty", got)
-			}
-		}},
-		{"ChangedFilesSince excludes an uncommitted edit", func(t *testing.T) {
-			base := requireCurrentSHA(t, repo)
-			writeFile(t, dir, "a.txt", "uncommitted edit")
-
-			got, err := repo.ChangedFilesSince(base)
-			if err != nil {
-				t.Fatalf("ChangedFilesSince() error = %v; want nil", err)
-			}
-			if len(got) != 0 {
-				t.Errorf("ChangedFilesSince() = %v; want empty (uncommitted edits are excluded)", got)
-			}
-			gitkit.MustRun(t, dir, "git", "checkout", "--", "a.txt")
-		}},
-		// A filename outside ASCII must come back as the literal on-disk path.
-		// The C-quoted escape form that `core.quotePath` produces matches nothing on disk.
-		{"ChangedFilesSince returns a non-ASCII path verbatim", func(t *testing.T) {
-			base := requireCurrentSHA(t, repo)
-			const name = "blåbær.txt"
-			writeFile(t, dir, name, "berries")
-			commitAll(t, dir, "add non-ascii filename")
-
-			got, err := repo.ChangedFilesSince(base)
-			if err != nil {
-				t.Fatalf("ChangedFilesSince() error = %v; want nil", err)
-			}
-			if len(got) != 1 || got[0] != name {
-				t.Errorf("ChangedFilesSince() = %q; want [%q] verbatim", got, name)
-			}
-		}},
-		// A rename must list both the old path, which is absent from HEAD, and the new one.
-		// git's default rename detection would report only the destination.
-		// A consumer's per-file state for the old path would then stay stale forever.
-		{"ChangedFilesSince reports both paths of a rename", func(t *testing.T) {
-			writeFile(t, dir, "old.txt", "content that stays identical")
-			commitAll(t, dir, "add old.txt")
-			base := requireCurrentSHA(t, repo)
-
-			// A pure rename (identical content) is the case rename detection folds.
-			gitkit.MustRun(t, dir, "git", "mv", "old.txt", "renamed.txt")
-			gitkit.MustRun(t, dir, "git", "commit", "-m", "rename")
-
-			got, err := repo.ChangedFilesSince(base)
-			if err != nil {
-				t.Fatalf("ChangedFilesSince() error = %v; want nil", err)
-			}
-			requireSameFiles(t, "ChangedFilesSince()", got, "old.txt", "renamed.txt")
-		}},
 		// Leaves a clean tree.
 		{"AddedFilesInCommits lists the paths each commit in the range adds, even one a later commit deletes", func(t *testing.T) {
 			base := requireCurrentSHA(t, repo)
@@ -439,37 +231,6 @@ func TestCommitAndReadPrimitives(t *testing.T) {
 				if err := os.Remove(filepath.Join(dir, name)); err != nil {
 					t.Fatalf("remove %s: %v", name, err)
 				}
-			}
-		}},
-		{"ChangedFilesSince errors on a fabricated sha", func(t *testing.T) {
-			if _, err := repo.ChangedFilesSince("0123456789abcdef0123456789abcdef01234567"); err == nil {
-				t.Fatal("ChangedFilesSince(fabricated sha) error = nil; want an error")
-			}
-		}},
-		{"SHAExists", func(t *testing.T) {
-			tests := []struct {
-				name string
-				sha  string
-				want bool
-			}{
-				{"RealSHA", requireCurrentSHA(t, repo), true},
-				{"FabricatedSHA", "0123456789abcdef0123456789abcdef01234567", false},
-				{"GarbageInput", "not-a-sha at all!!", false},
-			}
-			for _, tt := range tests {
-				if got := repo.SHAExists(tt.sha); got != tt.want {
-					t.Errorf("SHAExists(%s %q) = %v; want %v", tt.name, tt.sha, got, tt.want)
-				}
-			}
-		}},
-		// CurrentBranch must return an error on a detached HEAD, not an empty string.
-		// An empty string would let a caller mistake "no branch captured" for a legitimate empty branch name.
-		{"CurrentBranch errors on a detached HEAD", func(t *testing.T) {
-			gitkit.MustRun(t, dir, "git", "checkout", "--detach", requireCurrentSHA(t, repo))
-			defer gitkit.MustRun(t, dir, "git", "checkout", "main")
-
-			if _, err := repo.CurrentBranch(); err == nil {
-				t.Fatal("CurrentBranch() on detached HEAD error = nil; want non-nil")
 			}
 		}},
 		// While a merge is in progress (MERGE_HEAD present), git refuses a pathspec-scoped StageAndCommit of an unrelated file.

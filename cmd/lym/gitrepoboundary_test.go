@@ -21,7 +21,6 @@ import (
 
 // gitrepoPinnedRunBoundMethods pins the internal/gitrepo methods whose body calls one of gitrepoRunners directly.
 // It is not the set of methods that reach the CLI: a method that does so only through another method is absent.
-// Push, for example, delegates to a rebase-retry helper and is absent for that reason.
 // The set does not tell the runners apart, so a listed method may call any of them.
 var gitrepoPinnedRunBoundMethods = []string{
 	"StageAndCommit",
@@ -38,7 +37,6 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"UnstagePaths",
 	"CherryPick",
 	"CherryPickAbort",
-	"pushWithRebaseRetry",
 	"pushRequests",
 	"resolvePushDestination",
 	"moveTrackingRef",

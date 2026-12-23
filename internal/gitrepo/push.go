@@ -22,7 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -39,12 +38,12 @@ var ErrLeaseRejected = errors.New("gitrepo: lease rejected (remote branch moved)
 // Git words it `! [rejected] <ref> (stale info)`, untranslated, so a translated git locale defeats the match.
 const leaseRejectedTrigger = "stale info"
 
-// PushLockFileName is the name of the single-pusher lock file that a coalesced push takes in the checkout's git dir.
+// PushLockFileName is the name of the single-pusher lock file in the checkout's git dir.
 const PushLockFileName = "lym-push.lock"
 
 // PushLockPath returns the path of the single-pusher lock file, which lives in the checkout's own git dir.
 // No commit can stage a file there.
-// A caller that must keep a coalesced push off the checkout while it works takes the same file.
+// Every push method leaves the lock to its caller.
 func (r *Repo) PushLockPath() (string, error) {
 	gitDir, err := r.GitDir()
 	if err != nil {
@@ -53,7 +52,7 @@ func (r *Repo) PushLockPath() (string, error) {
 	return filepath.Join(gitDir, PushLockFileName), nil
 }
 
-// rebaseRetryTriggers are the git-push stderr substrings that mean the remote has commits this checkout lacks.
+// rebaseRetryTriggers are the git-push stderr substrings that mark a push the remote rejected.
 var rebaseRetryTriggers = []string{"non-fast-forward", "rejected", "fetch first"}
 
 // ErrPushAuthRefused is matched with errors.Is against the error a push returns when the remote refuses it.
@@ -64,83 +63,6 @@ var ErrPushAuthRefused = errors.New("gitrepo: push refused for authentication or
 // authRefusalTriggers match git-push stderr that says the remote refused for want of authentication or permission.
 // They use GitHub's wording, untranslated, so a translated git locale defeats the match.
 var authRefusalTriggers = []string{"Permission to", "denied to", "returned error: 403", "Authentication failed", "could not read Username"}
-
-// Push runs git push, and after one non-fast-forward rejection runs pull --rebase and retries.
-// The branch lands under the origin ref name ns maps it to.
-// The worktree must be clean.
-// Callers must re-read CurrentSHA after Push if SHAs were captured beforehand.
-func (r *Repo) Push(ns RefNamespace) error {
-	return r.pushWithRebaseRetry(ns)
-}
-
-// ErrPullRebaseFailed is matched with errors.Is against the error a push returns when its recovery rebase was aborted.
-// It tells a replayable conflict from every other push failure.
-var ErrPullRebaseFailed = errors.New("gitrepo: pull --rebase failed")
-
-// abortedRebaseError carries the failed rebase's message unchanged and unwraps to ErrPullRebaseFailed.
-type abortedRebaseError struct {
-	message string
-}
-
-// Error returns the failed rebase's message.
-func (e abortedRebaseError) Error() string { return e.message }
-
-// Unwrap returns ErrPullRebaseFailed.
-func (e abortedRebaseError) Unwrap() error { return ErrPullRebaseFailed }
-
-// pushWithRebaseRetry pushes the checked-out branch.
-// On a rebaseRetryTriggers match it runs git pull --rebase once, retries, and aborts the rebase if it fails.
-// A first push establishes tracking.
-// A rebase that failed and was aborted returns an error satisfying errors.Is(err, ErrPullRebaseFailed).
-func (r *Repo) pushWithRebaseRetry(ns RefNamespace) error {
-	err := r.pushPlainWithRetry("", "", "", ns)
-	if err == nil {
-		return nil
-	}
-	// An exhausted retry is a plain push failure.
-	// Its remote-rejected lines match rebaseRetryTriggers, so the rebase must not run for it.
-	if errors.Is(err, ErrPushRetriesExhausted) {
-		return fmt.Errorf("gitrepo: git push: %w", err)
-	}
-
-	var gitErr *gitexec.GitError
-	if !errors.As(err, &gitErr) || !containsAny(gitErr.Stderr, rebaseRetryTriggers) {
-		return fmt.Errorf("gitrepo: git push: %w", err)
-	}
-
-	rebaseErr := r.withRemoteRefs(func() error {
-		_, err := r.runChecked("pull", "--rebase")
-		return err
-	})
-	if rebaseErr != nil {
-		// Branch on the error's type, not its message: only a *GitError means git ran and rejected the rebase.
-		// That justifies the rebase --abort below.
-		// Any other error means git never ran, so an abort would be wrong, and this returns at once.
-		var rebaseGitErr *gitexec.GitError
-		if !errors.As(rebaseErr, &rebaseGitErr) {
-			return rebaseErr
-		}
-
-		_, abortErr := r.runChecked("rebase", "--abort")
-		var abortGitErr *gitexec.GitError
-		switch {
-		case abortErr == nil:
-		case errors.As(abortErr, &abortGitErr):
-			if !strings.Contains(strings.ToLower(abortGitErr.Stderr), "no rebase in progress") {
-				return fmt.Errorf("gitrepo: git pull --rebase: %s (and rebase --abort failed, repository may be left mid-rebase: %s)", rebaseGitErr.Stderr, abortGitErr.Stderr)
-			}
-		default:
-			return fmt.Errorf("gitrepo: git pull --rebase: %s (and rebase --abort could not run, repository may be left mid-rebase: %v)", rebaseGitErr.Stderr, abortErr)
-		}
-		return abortedRebaseError{message: fmt.Sprintf("gitrepo: git pull --rebase: %s", rebaseGitErr.Stderr)}
-	}
-
-	err = r.pushPlainWithRetry("", "", "", ns)
-	if err != nil {
-		return fmt.Errorf("gitrepo: git push (retry after rebase): %w", err)
-	}
-	return nil
-}
 
 // pushPlainWithRetry runs the plain push through PushWithRetry.
 // Each attempt goes out in the repository's push round.
@@ -172,7 +94,7 @@ func (r *Repo) pushPlainWithRetry(remote, source, branch string, ns RefNamespace
 	}
 	err = PushWithRetry(func() error {
 		return r.pushInRound(dest.url, source+":"+ns.Branch(branch), "")
-	}, branch, ns, PushBackoffDelays(), r.pushSleep)
+	}, branch, ns, PushBackoffDelays(), nil)
 	if err != nil {
 		return err
 	}
@@ -478,31 +400,6 @@ func containsAny(s string, substrs []string) bool {
 		}
 	}
 	return false
-}
-
-// PushCoalesced pushes under a single-pusher lock, giving cross-process coalescing.
-// Returns immediately if nothing is unpushed once the lock is acquired.
-// The push may run `git pull --rebase` and retry,
-// so a SHA the caller read before the call can be stale after it.
-func (r *Repo) PushCoalesced(ns RefNamespace) error {
-	lockPath, err := r.PushLockPath()
-	if err != nil {
-		return err
-	}
-	l, err := lock.AcquireWriteLock(lockPath)
-	if err != nil {
-		return fmt.Errorf("gitrepo: acquire push lock: %w", err)
-	}
-	defer l.Release()
-
-	unpushed, err := r.HasUnpushed()
-	if err != nil {
-		return err
-	}
-	if !unpushed {
-		return nil
-	}
-	return r.pushWithRebaseRetry(ns)
 }
 
 // headAtUpstream reports whether HEAD and its upstream's remote-tracking ref resolve in process to one commit.

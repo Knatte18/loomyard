@@ -1,6 +1,5 @@
 // deleteremotebranch_integration_test.go tests Repo.DeleteRemoteBranch and DeleteRemoteBranchLeased.
-// They run against a real bare remote and clones, using the fixtures of push_test.go:
-// newBareRemote, newRepoWithRemote and cloneFromBare.
+// They run against a real bare remote and clones.
 
 package gitrepo_test
 
@@ -49,8 +48,8 @@ func TestDeleteRemoteBranch(t *testing.T) {
 	cloneAPath, repoA := newRepoWithRemote(t, container, "cloneA", bareRemote)
 	writeFile(t, cloneAPath, "a.txt", "from A")
 	commitAll(t, cloneAPath, "commit from A")
-	if err := repoA.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() (establish upstream) error = %v; want nil", err)
+	if err := repoA.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() (establish upstream) error = %v; want nil", err)
 	}
 
 	steps := []struct {

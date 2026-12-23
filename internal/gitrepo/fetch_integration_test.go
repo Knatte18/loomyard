@@ -1,7 +1,6 @@
 // fetch_integration_test.go covers Repo.Fetch and its pruning of deleted branches.
 // It also covers the remote-failure paths of Fetch and Pull.
 // Its tests run against real git repositories.
-// Its fixtures are `newBareRemote`, `newRepoWithRemote` and `cloneFromBare` from push_test.go.
 
 package gitrepo_test
 
@@ -30,16 +29,16 @@ func TestFetch_RemoteAdvanced_UpdatesTrackingRefWithoutMovingHEAD(t *testing.T) 
 	cloneAPath, repoA := newRepoWithRemote(t, container, "cloneA", bareRemote)
 	writeFile(t, cloneAPath, "a.txt", "from A")
 	commitAll(t, cloneAPath, "commit from A")
-	if err := repoA.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() (establish upstream) error = %v; want nil", err)
+	if err := repoA.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() (establish upstream) error = %v; want nil", err)
 	}
 	headBefore := requireCurrentSHA(t, repoA)
 
 	cloneBPath, repoB := cloneFromBare(t, container, "cloneB", bareRemote)
 	writeFile(t, cloneBPath, "b.txt", "from B")
 	commitAll(t, cloneBPath, "commit from B")
-	if err := repoB.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() from clone B error = %v; want nil", err)
+	if err := repoB.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() from clone B error = %v; want nil", err)
 	}
 	remoteHead, stderr, code, err := runGit(t, bareRemote, "--git-dir=.", "rev-parse", "main")
 	if err != nil {
@@ -87,8 +86,8 @@ func TestFetch_BranchDeletedOnRemote_DropsItsTrackingRef(t *testing.T) {
 	cloneAPath, repoA := newRepoWithRemote(t, container, "cloneA", bareRemote)
 	writeFile(t, cloneAPath, "a.txt", "from A")
 	commitAll(t, cloneAPath, "commit from A")
-	if err := repoA.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() (establish upstream) error = %v; want nil", err)
+	if err := repoA.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() (establish upstream) error = %v; want nil", err)
 	}
 	gitkit.MustRun(t, cloneAPath, "git", "push", "origin", "main:refs/heads/removed-run")
 
@@ -127,8 +126,8 @@ func TestFetch_RecordsRefspecs_PrunesTrackingRefsButKeepsLocalTags(t *testing.T)
 	cloneAPath, repoA := newRepoWithRemote(t, container, "cloneA", bareRemote)
 	writeFile(t, cloneAPath, "a.txt", "from A")
 	commitAll(t, cloneAPath, "commit from A")
-	if err := repoA.Push(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("Push() (establish upstream) error = %v; want nil", err)
+	if err := repoA.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
+		t.Fatalf("PushRebaseFree() (establish upstream) error = %v; want nil", err)
 	}
 	gitkit.MustRun(t, cloneAPath, "git", "push", "origin", "main:refs/lym/heads/removed-run", "main:refs/lym/heads/kept-run")
 

@@ -1,5 +1,4 @@
 // reset_test.go covers Repo.ResetHard and Repo.ResetKeep against real git repositories.
-// It reuses gitrepo_test.go's fixture helpers (newRepo, writeFile, commitAll, runGit).
 
 package gitrepo_test
 
@@ -59,36 +58,6 @@ func TestResetHard(t *testing.T) {
 			t.Errorf("a.txt content after ResetHard() = %q; want %q", content, "v1")
 		}
 	})
-}
-
-// TestResetHard_InvalidSHA_RejectedBeforeGitSpawn asserts that an option-shaped or empty sha is rejected.
-// The call returns ErrInvalidSHA before any git spawn.
-// The check runs against a path with no .git directory at all.
-// If ResetHard spawned git before validating sha, git would fail on the missing repository.
-// So a passing assertion of ErrInvalidSHA proves that validation runs first.
-func TestResetHard_InvalidSHA_RejectedBeforeGitSpawn(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	repo := gitrepo.New(t.TempDir())
-
-	tests := []struct {
-		name string
-		sha  string
-	}{
-		{"OptionShaped", "--hard"},
-		{"Empty", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := repo.ResetHard(tt.sha)
-			if !errors.Is(err, gitrepo.ErrInvalidSHA) {
-				t.Errorf("ResetHard(%q) error = %v; want errors.Is(err, ErrInvalidSHA)", tt.sha, err)
-			}
-		})
-	}
 }
 
 // TestResetKeep covers ResetKeep against one repository with two commits.
