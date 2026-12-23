@@ -156,12 +156,13 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	statusDir := filepath.Join(farm.TestRoot, "status")
 	t.Run("TheStatusRecordShowsTheRunHereAndIsMaskedFromIt", func(t *testing.T) {
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
-			runs, serving, err := ReadPeerRuns(statusDir)
-			if err == nil && serving && len(runs) == 1 && runs[0].Peer == farmkit.Peer && runs[0].Tier == "tier1" {
+			status, err := ReadPeerStatus(statusDir)
+			if err == nil && status.Serving && slices.Equal(status.Connected, []string{farmkit.Peer}) &&
+				len(status.Runs) == 1 && status.Runs[0].Peer == farmkit.Peer && status.Runs[0].Tier == "tier1" {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("ReadPeerRuns() = %+v, %v, %v; want the tier1 run of %s", runs, serving, err, farmkit.Peer)
+				t.Fatalf("ReadPeerStatus() = %+v, %v; want the connected peer %s and its tier1 run", status, err, farmkit.Peer)
 			}
 		}
 		request.Commands = []farmwire.TierCommand{{Line: `echo "status=[$(ls -A '` + statusDir + `')]"`, Dir: lease.Answer().Tree}}
@@ -183,8 +184,8 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	// The server leads its session, so its group takes the runner and every other process it started.
 	_ = syscall.Kill(-farm.Server.Process.Pid, syscall.SIGKILL)
 	_ = farm.Server.Wait()
-	if runs, serving, err := ReadPeerRuns(statusDir); len(runs) != 0 || serving || err != nil {
-		t.Errorf("ReadPeerRuns() after a kill = %+v, %v, %v; want no run of the killed server", runs, serving, err)
+	if status, err := ReadPeerStatus(statusDir); len(status.Runs) != 0 || len(status.Connected) != 0 || status.Serving || err != nil {
+		t.Errorf("ReadPeerStatus() after a kill = %+v, %v; want nothing of the killed server", status, err)
 	}
 	// The first line is the server's own, the second the runner's, which the server gave the log as its standard error.
 	for _, line := range []string{"farmserve: connected", "spawning tier command"} {

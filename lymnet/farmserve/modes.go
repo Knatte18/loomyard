@@ -188,9 +188,11 @@ func ModeArgs(args []string) ([]string, bool) {
 // `-test-recheck <duration>`, at least a second, caps each wait of discovery.
 // A test address that is not loopback exits 2.
 //
-// `lym farm watch` shows in a terminal what this machine's farm server runs for its peers, one row per run.
+// `lym farm watch` shows in a terminal whether this machine's farm server runs and which peers are connected to it.
+// It also shows what that server runs for them, one row per run.
 // It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
 // It redraws at most once a second, and less often while nothing runs.
+// Its `-window` flag is for the window that holds WSL up: the first line then also says that closing it stops the farm.
 // The program draws that view itself, so RunMode does not serve it.
 //
 // Every mode exits 2 on a command line it does not know.
@@ -259,11 +261,11 @@ func fail(code int, err ...any) int {
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
 		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
-		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s` or `lym farm %s`; "+
+		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s` or `lym farm %s [%s]`; "+
 		"the -test-listen, -test-peer and -test-recheck flags of `lym farm peer-service` exist for tests alone, "+
 		"as the serve mode's -test- flags do\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
-		entryMode, keysMode, peerServiceMode, peerengine.FarmWatchMode)
+		entryMode, keysMode, peerServiceMode, peerengine.FarmWatchMode, peerengine.FarmWindowFlag)
 	return exitUsage
 }
 

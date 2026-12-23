@@ -204,10 +204,11 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it waits from five seconds, doubling to a minute, for as long as the server serves;
   a `lymnet/internal/watch` event on the share also wakes it, never within a second of that event;
   and it spawns one probe only for a shared release it takes as an update,
-- the `lymfarm watch` window's retry in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
+- the farm window's retry in the shell script that `lymnet/peerengine/farmwindow.go` renders:
   it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,
-  and spawns one `wsl.exe` per try,
-- the logon task's read of the host's tailnet address in the same script:
+  and a second after a watch that Ctrl-C ended;
+  it spawns one `lym` and one `sleep` per try,
+- the logon task's read of the host's tailnet address in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
   it tries again after each failure for up to ten minutes, from 5 seconds doubling to 60 seconds,
   and spawns one `tailscale` per try,
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:

@@ -1,4 +1,4 @@
-// peerruns.go holds the status record of the runs a server runs for its peers.
+// peerruns.go holds the status record of a server: its connected peers and the runs it runs for them.
 // The server writes the record at every change, and a reader on the same machine renders it as text lines.
 
 package farmserve
@@ -9,18 +9,21 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 	"unicode"
 
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
+	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
 )
 
@@ -30,11 +33,13 @@ const peerRunsMode = 0o644
 // ownStatusDirMode closes the status directory a server makes itself to every other user.
 const ownStatusDirMode = 0o700
 
-// PeerRuns is the status record: what one server runs for its peers now.
+// PeerRuns is the status record: which peers are connected to one server and what it runs for them now.
 type PeerRuns struct {
 	// PID and ProcessStart name the server's process, by which a reader tells a live server's record from a dead one's.
 	PID          int    `json:"pid"`
 	ProcessStart string `json:"process_start"`
+	// Connected are the names of the connected peers, sorted; nil in the record of an earlier build, which names none.
+	Connected []string `json:"connected"`
 	// Runs are the runs that hold slots, in the order they were granted.
 	Runs []PeerRun `json:"runs"`
 }
@@ -61,12 +66,22 @@ func StatusDirs(stateDir string) []string {
 	return []string{netdirs.FarmStatusDir, filepath.Join(stateDir, netdirs.OwnFarmStatusDirName)}
 }
 
-// WritePeerRuns writes runs as the status record of this process in dir, which must exist.
+// PeerStatus is what the live farm servers of this machine do for its peers now.
+type PeerStatus struct {
+	// Serving says whether a farm server lives.
+	Serving bool
+	// Connected are the names of the connected peers, sorted; nil when no live server's record tells.
+	Connected []string
+	// Runs are the runs that hold slots.
+	Runs []PeerRun
+}
+
+// WritePeerRuns writes the connected peers and runs as the status record of this process in dir, which must exist.
 // It replaces the record through a rename, so a reader never sees a part of one.
-func WritePeerRuns(dir string, runs []PeerRun) error {
+func WritePeerRuns(dir string, connected []string, runs []PeerRun) error {
 	pid := os.Getpid()
 	start, _ := spawn.StartTime(pid)
-	data, err := json.MarshalIndent(PeerRuns{PID: pid, ProcessStart: start, Runs: runs}, "", "  ")
+	data, err := json.MarshalIndent(PeerRuns{PID: pid, ProcessStart: start, Connected: connected, Runs: runs}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("farmserve: encode the status record: %w", err)
 	}
@@ -86,10 +101,12 @@ func WritePeerRuns(dir string, runs []PeerRun) error {
 	return nil
 }
 
-// ReadPeerRuns returns the runs the status records in dirs hold, and whether a live server wrote one of them.
+// ReadPeerStatus returns what the status records in dirs say of the servers that live.
 // A directory with no record, and a record whose server is gone, add nothing.
-// A record that cannot be read is an error, beside the runs of the others.
-func ReadPeerRuns(dirs ...string) (runs []PeerRun, serving bool, err error) {
+// A record that cannot be read is an error, beside the status the others give.
+func ReadPeerStatus(dirs ...string) (PeerStatus, error) {
+	var status PeerStatus
+	var err error
 	for _, dir := range dirs {
 		path := filepath.Join(dir, netdirs.FarmStatusRecordName)
 		data, readErr := os.ReadFile(path)
@@ -108,21 +125,60 @@ func ReadPeerRuns(dirs ...string) (runs []PeerRun, serving bool, err error) {
 		if start, alive := spawn.StartTime(record.PID); !alive || start != record.ProcessStart {
 			continue
 		}
-		serving = true
-		runs = append(runs, record.Runs...)
+		status.Serving = true
+		if record.Connected != nil {
+			connected := append([]string{}, status.Connected...)
+			connected = append(connected, record.Connected...)
+			slices.Sort(connected)
+			status.Connected = slices.Compact(connected)
+		}
+		status.Runs = append(status.Runs, record.Runs...)
 	}
-	return runs, serving, err
+	return status, err
 }
 
-// PeerRunLines renders runs at now as the lines of a terminal view, one line per run under a head line.
-// serving says whether a farm server is up, which a view with no run names.
-func PeerRunLines(runs []PeerRun, serving bool, now time.Time) []string {
+// WatchLines renders status at now as the lines of a terminal view.
+// The first line says whether the farm runs.
+// Under it stand the connected peers, unless status does not tell, and one line per run under a head line.
+// readErr is why a status record was not read, nil when each was; its text follows the first line.
+// window says the view stands in the farm window, whose first line also says what closing it does.
+func WatchLines(status PeerStatus, readErr error, window bool, now time.Time) []string {
+	var state string
 	switch {
-	case !serving:
-		return []string{"No farm server runs on this machine."}
-	case len(runs) == 0:
-		return []string{"The farm server runs nothing for a peer now."}
+	case status.Serving:
+		state = "The farm is running."
+	case readErr != nil:
+		state = "The farm's state cannot be read."
+	default:
+		state = "The farm is not running: no farm server runs on this machine."
 	}
+	if window {
+		state += " " + peerengine.FarmWindowWarning
+	}
+	lines := []string{state}
+	if readErr != nil {
+		lines = append(lines, strings.Split(readErr.Error(), "\n")...)
+	}
+	if !status.Serving {
+		if window && readErr == nil {
+			lines = append(lines, "Once this machine's setup steps have run, it starts when a linked machine next sends it a run.")
+		}
+		return lines
+	}
+	switch {
+	case len(status.Connected) > 0:
+		lines = append(lines, "Connected machines: "+printable(strings.Join(status.Connected, ", ")))
+	case status.Connected != nil:
+		lines = append(lines, "No machine is connected.")
+	}
+	if len(status.Runs) == 0 {
+		return append(lines, "Nothing runs for another machine now.")
+	}
+	return append(lines, runRows(status.Runs, now)...)
+}
+
+// runRows renders runs at now as the rows of a table under a head line.
+func runRows(runs []PeerRun, now time.Time) []string {
 	var text bytes.Buffer
 	table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "FROM\tHUB\tTIER\tSLOT\tSTARTED\tPROGRESS")
@@ -191,20 +247,67 @@ func readyStatusDir(opts Options) {
 	}
 }
 
-// keepPeerRuns writes the status record at once and at each signal of changed that changed the runs.
-// Once the server ends it writes a record with no run.
+// peerLinks holds which peers have a connection to the server now.
+// It is safe for concurrent use.
+type peerLinks struct {
+	// changed holds a signal once a connection began or ended since it was last received.
+	changed chan struct{}
+
+	mu sync.Mutex
+	// counts holds each connected peer's number of connections, one per hub.
+	counts map[string]int
+}
+
+// newPeerLinks returns a peerLinks with no peer connected.
+func newPeerLinks() *peerLinks {
+	return &peerLinks{changed: make(chan struct{}, 1), counts: map[string]int{}}
+}
+
+// begin counts one more connection of peer, and returns the function that takes it off again.
+func (l *peerLinks) begin(peer string) (end func()) {
+	l.add(peer, 1)
+	return func() { l.add(peer, -1) }
+}
+
+// add changes peer's number of connections by count and signals the change.
+func (l *peerLinks) add(peer string, count int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.counts[peer] += count
+	if l.counts[peer] == 0 {
+		delete(l.counts, peer)
+	}
+	select {
+	case l.changed <- struct{}{}:
+	default:
+	}
+}
+
+// peers returns the names of the connected peers, sorted, and an empty list for none.
+func (l *peerLinks) peers() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	names := slices.AppendSeq([]string{}, maps.Keys(l.counts))
+	slices.Sort(names)
+	return names
+}
+
+// keepPeerRuns writes the status record at once and whenever the connected peers or the runs changed.
+// changed signals a possible change of the runs.
+// Once the server ends it writes a record with no peer and no run.
 // A failed write is warned about once per episode and tried again at the next change.
 func (s *server) keepPeerRuns(changed <-chan struct{}) {
+	var writtenPeers []string
 	var written []PeerRun
 	current, warned := false, false
-	write := func(runs []PeerRun) {
-		if current && reflect.DeepEqual(runs, written) {
+	write := func(connected []string, runs []PeerRun) {
+		if current && slices.Equal(connected, writtenPeers) && reflect.DeepEqual(runs, written) {
 			return
 		}
-		err := WritePeerRuns(s.opts.StatusDir, runs)
+		err := WritePeerRuns(s.opts.StatusDir, connected, runs)
 		current = err == nil
 		if err == nil {
-			written, warned = runs, false
+			writtenPeers, written, warned = connected, runs, false
 			return
 		}
 		if !warned {
@@ -218,11 +321,12 @@ func (s *server) keepPeerRuns(changed <-chan struct{}) {
 		}
 	}
 	for {
-		write(s.sched.peerRuns())
+		write(s.links.peers(), s.sched.peerRuns())
 		select {
 		case <-changed:
+		case <-s.links.changed:
 		case <-s.ctx.Done():
-			write([]PeerRun{})
+			write([]string{}, []PeerRun{})
 			return
 		}
 	}

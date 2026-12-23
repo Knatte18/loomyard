@@ -34,8 +34,8 @@ func farmOf(prime *lymcwd.Location, stateDir string) func() (hubview.FarmFacts, 
 // peerRunsOf returns the reader of what this machine's farm server runs for its peers, in either serving mode.
 func peerRunsOf(stateDir string) func() ([]farmserve.PeerRun, error) {
 	return func() ([]farmserve.PeerRun, error) {
-		runs, _, err := farmserve.ReadPeerRuns(farmserve.StatusDirs(stateDir)...)
-		return runs, err
+		status, err := farmserve.ReadPeerStatus(farmserve.StatusDirs(stateDir)...)
+		return status.Runs, err
 	}
 }
 

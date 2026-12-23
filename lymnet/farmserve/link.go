@@ -211,7 +211,7 @@ func (s *server) startHubLoops(sender Sender, hubs []string) {
 			continue
 		}
 		s.linked[key] = struct{}{}
-		d := newDialer(s.opts, s.sched, s.root, s.machine, s.updates, farmwire.Pairing{Hub: hub, Peer: sender.Name})
+		d := s.newDialer(farmwire.Pairing{Hub: hub, Peer: sender.Name})
 		d.open = func(ctx context.Context) (net.Conn, farmwire.Pairing, error) { return s.openHub(ctx, sender.Name, hub) }
 		s.loops.Go(func() {
 			d.loop(s.ctx)

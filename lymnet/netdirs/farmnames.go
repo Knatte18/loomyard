@@ -41,7 +41,7 @@ const FarmDpkgStatusFile = "/var/lib/dpkg/status"
 const FarmRAMRootDir = "/srv/lf"
 
 // FarmStatusRecordName is the status record in the farm status directory of either mode.
-// It names each run the farm server runs for a peer, and the server rewrites it at every change.
+// It names each connected peer and each run the farm server runs for a peer, and the server rewrites it at every change.
 const FarmStatusRecordName = "peer-runs.json"
 
 // FarmHandoffSocketName is the unix socket under the farm's install directory.

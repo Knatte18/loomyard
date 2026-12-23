@@ -661,8 +661,7 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 	alphaKey, betaKey := offeredKey(t, alphaToken), offeredKey(t, betaToken)
 	const distro, operator = "Ubuntu-24.04", "operator"
 	scripts, err := peerengine.WriteRootSteps(dirs, peerengine.RootSteps{
-		Port: "2222", FarmUser: true, WSL: true, Distro: distro, User: operator,
-		HubRecords: "/home/*/.lym/hubs/*.json", HubPathKey: "hub_path", Slots: 4,
+		Port: "2222", FarmUser: true, WSL: true, Distro: distro, User: operator, Slots: 4,
 	})
 	if err != nil {
 		t.Fatalf("WriteRootSteps() failed: %v", err)
@@ -748,9 +747,6 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 				t.Errorf("the Windows script holds %q; want no hub origin, package, SSH key or sshd setting", unwanted)
 			}
 		}
-		if strings.Contains(windows, "CommandLine -match 'lymfarm SSH'") {
-			t.Error("the Windows script stops processes by the hold window's title; want a rerun to keep that window")
-		}
 		if regexp.MustCompile(`\bgit\b`).MatchString(windows) {
 			t.Error("the Windows script names the package git; want no package")
 		}
@@ -787,14 +783,22 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		logon := decodeLogonCommand(t, windows)
 		for _, want := range []string{
 			"tailscale ip -4", "listenport=42099 listenaddress=$tail", "listenport=2222 listenaddress=0.0.0.0",
-			"title lymfarm SSH &",
+			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
 		} {
 			if !strings.Contains(logon, want) {
 				t.Errorf("the logon command lacks %q", want)
 			}
 		}
-		for _, name := range []string{"hubcheck", "distro", "user", "farmuser", "port", "disc", "task", "log", "hold",
-			"minutes", "earlier", "keeper", "keeperhold", "logon", "watchtitle", "watch", "install", "toolchains",
+		// The windows an earlier script opened are closed, and the one window that replaces them is not.
+		earlier := "-d " + distro + " -u " + operator + " -e sleep infinity|-d " + distro + " -u lymfarm -e /var/lib/lymfarm/lym farm watch"
+		if !strings.Contains(windows, "$_.CommandLine -match '"+earlier+"'") {
+			t.Errorf("the Windows script closes no window by %q", earlier)
+		}
+		if match := regexp.MustCompile(earlier).FindString(logon); match != "" {
+			t.Errorf("the logon command holds %q, by which the Windows script closes earlier windows; want its own window kept", match)
+		}
+		for _, name := range []string{"distro", "user", "farmuser", "port", "disc", "task", "log", "window", "windowscript",
+			"minutes", "earlier", "keeper", "keeperhold", "logon", "earlierwindows", "install", "toolchains",
 			"ramroot", "ramsize", "override", "least", "runsmb", "rootmb", "slots", "wslgb", "windowsreservemb", "meminfo",
 			"recorddir", "recordfile", "revision", "lym"} {
 			if placeholder := "{" + name + "}"; strings.Contains(windows, placeholder) || strings.Contains(logon, placeholder) {

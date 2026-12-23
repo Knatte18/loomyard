@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -23,20 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestHubPathKey_MatchesTheEntrysJSONTag(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	field, found := reflect.TypeOf(hubregistry.Entry{}).FieldByName("HubPath")
-	if !found {
-		t.Fatal("Entry has no HubPath field")
-	}
-	tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	if tag != hubregistry.HubPathKey {
-		t.Errorf("Entry.HubPath's JSON key = %q; want HubPathKey %q", tag, hubregistry.HubPathKey)
-	}
-}
 
 // newHub creates a hub directory under root holding a Bolt shortname record of shortname, and returns its path.
 func newHub(t *testing.T, root, name, shortname string) string {

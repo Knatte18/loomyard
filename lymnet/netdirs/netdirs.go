@@ -84,6 +84,10 @@ const PeerSetupScriptName = "peer-setup.sh"
 // An earlier build's script had another name, so the task cleanup of that script never matches this one.
 const WindowsSetupScriptName = "lym-farm-setup.cmd"
 
+// FarmWindowScriptName is the shell script the farm window of a WSL farm machine runs, in the peers directory.
+// The logon task opens that window, and `lym peer start` alone writes the script.
+const FarmWindowScriptName = "farm-window.sh"
+
 // FarmSetupRecordDir is the absolute directory on a farm machine that holds what each root step recorded of its last run.
 // The root steps make it, owned by root, so no other user changes a record.
 const FarmSetupRecordDir = "/var/lib/lymfarm-setup"

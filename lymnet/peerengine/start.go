@@ -38,10 +38,6 @@ type StartRequest struct {
 	User string
 	// SSHPort is the port the operator passed, empty when none.
 	SSHPort string
-	// HubRecords is handed to RootSteps unchanged.
-	HubRecords string
-	// HubPathKey is handed to RootSteps unchanged.
-	HubPathKey string
 }
 
 // StartResult reports what Start recorded and wrote.
@@ -134,8 +130,7 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 		}
 		result.Scripts, err = WriteRootSteps(dirs, RootSteps{
 			Port: record.SSHPort, FarmUser: request.FarmUser, WSL: windows, Distro: request.Distro, User: request.User,
-			Packages: packages, HubRecords: request.HubRecords, HubPathKey: request.HubPathKey,
-			Slots: RAMRootSlots(record, runtime.NumCPU()), RAMRootMB: record.RAMRootMB,
+			Packages: packages, Slots: RAMRootSlots(record, runtime.NumCPU()), RAMRootMB: record.RAMRootMB,
 		})
 		if err != nil {
 			return StartResult{}, err

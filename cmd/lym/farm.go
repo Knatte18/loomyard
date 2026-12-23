@@ -18,12 +18,14 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// runFarm runs the farm mode that args names, whose first element is the mode word, and ends the process.
+// runFarm runs the farm mode that args names and ends the process.
+// The first element of args is the mode word, and empty args get the refusal of an unknown mode.
 // None of the cobra root's wiring runs for the modes.
 func runFarm(args []string) {
 	// The watch view is drawn by lym's status pane, which the farm server does not know.
-	if len(args) == 1 && args[0] == peerengine.FarmWatchMode {
-		os.Exit(farmWatchCommand())
+	window := len(args) == 2 && args[1] == peerengine.FarmWindowFlag
+	if (len(args) == 1 || window) && args[0] == peerengine.FarmWatchMode {
+		os.Exit(farmWatchCommand(window))
 	}
 	os.Exit(farmserve.RunMode(farmHost(), args))
 }

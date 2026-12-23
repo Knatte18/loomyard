@@ -74,8 +74,11 @@
 // It raises WSL's memory to the Windows host's memory less a reserve for Windows.
 // That target is never under what the least RAM root, or the one the operator set, needs beside the slots.
 // It sizes the RAM root from WSL's memory as it runs, writes its line in /etc/fstab and mounts it again at that size.
-// It registers the one logon task that holds WSL up and points the SSH and discovery ports at it.
+// It registers the one logon task that opens the farm window and points the SSH and discovery ports at WSL.
 // It ends by taking up the farm user.
+// The farm window runs a script of its own, which WriteRootSteps writes beside the Windows script.
+// That script holds WSL up for as long as the window is open, and draws the farm's state in it with the operator's lym.
+// A failure to draw the state is tried again and never ends the hold.
 // A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
 // The peer setup record holds the script's revision, the boot it ran in and the SSH port it set.
 // The Windows script's record holds its revision, the SSH port it set and the size of the RAM root it mounted.

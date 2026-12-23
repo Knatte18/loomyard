@@ -12,10 +12,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
-	"github.com/Knatte18/loomyard/internal/hubregistry"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
 )
@@ -31,10 +28,6 @@ const (
 	startWayForward = "way forward: run `lym peer start` on this machine, which writes each script anew and prints the command to run"
 	// startAgainWayForward follows a start step that could not reach the user's systemd bus.
 	startAgainWayForward = "way forward: run `lym peer start` again from a login shell of the operator's user"
-	// hubRecordsPattern is the shell pattern of the machine records of hubs in the farm machine's distribution.
-	// They lie under each user's default state directory, so a user who moved that directory goes unseen.
-	hubRecordsPattern = "/home/*/" + standalonestate.HomeStateSubdir + "/" + standalonestate.LymDirName + "/" +
-		lymdirs.HubsDirName + "/" + hubregistry.RecordFileName
 )
 
 // wslDistro reports whether this process runs in a WSL distribution, with the distribution's name.
@@ -118,7 +111,6 @@ func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
 
 	result, err := peerengine.Start(dirs, peerengine.StartRequest{
 		FarmUser: d.farmUser(), WSL: inWSL, Distro: distro, User: operator, SSHPort: sshPort,
-		HubRecords: hubRecordsPattern, HubPathKey: hubregistry.HubPathKey,
 	})
 	if err != nil {
 		return outputErr(out, "start", err.Error())

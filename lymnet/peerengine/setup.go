@@ -27,8 +27,8 @@ const (
 	// SSHAliveCount is the sshd ClientAliveCountMax the farm machine sets.
 	SSHAliveCount = 3
 
-	// setupScriptMode keeps the peer setup script to its owner.
-	// Root runs the script, so it must stay the operator's own: a script another user could write would run as root.
+	// setupScriptMode keeps the peer setup script and the farm window's script to their owner.
+	// Root runs the first, so it must stay the operator's own: a script another user could write would run as root.
 	setupScriptMode = 0o600
 	// sshdDropInDir is the directory of the sshd drop-in files.
 	sshdDropInDir = "/etc/ssh/sshd_config.d"
@@ -61,13 +61,6 @@ type RootSteps struct {
 	User string
 	// Packages are the OS packages beyond farmBasePackages that the peer setup script installs.
 	Packages []string
-	// HubRecords is the shell pattern of the hub machine records in the distribution.
-	// The Windows script's window of the farm's runs opens only on a machine whose records name no hub.
-	// Empty skips that check and keeps the window open.
-	HubRecords string
-	// HubPathKey is the key a hub's path has in those records, which the Windows script looks for there.
-	// Empty skips the hub check like an empty HubRecords.
-	HubPathKey string
 	// Slots are the run slots the Windows script leaves WSL's memory for beside the RAM root.
 	Slots int
 	// RAMRootMB is the RAM root size in MB the operator set, 0 to have the Windows script size it from WSL's memory.
@@ -85,6 +78,7 @@ type RootStepScripts struct {
 }
 
 // WriteRootSteps writes the root-step scripts that steps names, into the peers directory beside the record.
+// With the Windows script it writes the script of the farm window, which the Windows script has the logon task open.
 // Each script carries no peer and no hub: the policy and the peers' keys reach sshd through the policy file alone.
 // It refuses a call without Dirs.Lym or with a port outside 1 to 65535, as a wiring fault of its caller.
 // It writes each script through a temporary file and a rename, and returns the paths of those it wrote.
@@ -109,6 +103,9 @@ func WriteRootSteps(dirs Dirs, steps RootSteps) (RootStepScripts, error) {
 	if steps.WSL {
 		if err := checkWindowsSteps(dirs, steps); err != nil {
 			return RootStepScripts{}, err
+		}
+		if err := writeRootScript(dirs.FarmWindowScriptPath(), renderFarmWindowScript(dirs.Lym), setupScriptMode); err != nil {
+			return RootStepScripts{}, fmt.Errorf("write the farm window's script: %w", err)
 		}
 		scripts.Windows = dirs.WindowsSetupScriptPath()
 		if err := writeRootScript(scripts.Windows, renderWindowsSetupScript(dirs, steps), windowsScriptMode); err != nil {

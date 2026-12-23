@@ -54,14 +54,14 @@ func TestGateRunsPanel_GroupsTheRunsForPeersByMachineAndHub(t *testing.T) {
 	run := func(peer, hub, tier string, ago time.Duration) farmserve.PeerRun {
 		return farmserve.PeerRun{Peer: peer, Hub: hub, Tier: tier, Slots: []int{1}, Started: now.Add(-ago), ExpectedSeconds: 240}
 	}
-	if err := farmserve.WritePeerRuns(statusDir, []farmserve.PeerRun{
+	if err := farmserve.WritePeerRuns(statusDir, []string{"neve", "osl46"}, []farmserve.PeerRun{
 		run("osl46", "AB", "tier1", 5*time.Minute), run("neve", "LYM", "tier2", time.Minute), run("osl46", "AB", "tier0", 2*time.Minute),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	hub := Hub{Shortname: "aa", Path: t.TempDir(), ReadPeerRuns: func() ([]farmserve.PeerRun, error) {
-		runs, _, err := farmserve.ReadPeerRuns(statusDir)
-		return runs, err
+		status, err := farmserve.ReadPeerStatus(statusDir)
+		return status.Runs, err
 	}}
 	render := func(height int, query url.Values) string {
 		t.Helper()

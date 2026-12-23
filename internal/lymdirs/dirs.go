@@ -486,7 +486,7 @@ const FarmStatusDir = netdirs.FarmStatusDir
 const OwnFarmStatusDirName = netdirs.OwnFarmStatusDirName
 
 // FarmStatusRecordName is the status record in either directory.
-// It names each run the farm server runs for a peer, and the server rewrites it at every change.
+// It names each connected peer and each run the farm server runs for a peer, and the server rewrites it at every change.
 const FarmStatusRecordName = netdirs.FarmStatusRecordName
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.

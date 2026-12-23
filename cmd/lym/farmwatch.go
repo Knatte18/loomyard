@@ -1,4 +1,5 @@
-// farmwatch.go runs `lym farm watch`, the terminal view of what this machine's farm server runs for its peers.
+// farmwatch.go runs `lym farm watch`, the terminal view of this machine's farm:
+// whether it runs, which peers are connected and what it runs for them.
 
 package main
 
@@ -7,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -20,7 +20,8 @@ import (
 const showCursor = "\x1b[?25h"
 
 // farmWatchCommand draws the farm server's status record until a signal ends it, and returns the exit code.
-func farmWatchCommand() int {
+// window says the view stands in the farm window, whose first line also says what closing it does.
+func farmWatchCommand(window bool) int {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lym farm:", err)
@@ -31,16 +32,8 @@ func farmWatchCommand() int {
 	defer stop()
 	pane := statuspane.Pane{Out: os.Stdout, Size: statuspane.TerminalSize(os.Stdout), Resized: statuspane.NotifyResize(ctx)}
 	pane.Run(ctx, func() statuspane.Frame {
-		runs, serving, err := farmserve.ReadPeerRuns(statusDirs...)
-		var lines []string
-		if err != nil {
-			lines = strings.Split(err.Error(), "\n")
-		}
-		// A record that does not read says nothing of whether a server runs.
-		if serving || err == nil {
-			lines = append(lines, farmserve.PeerRunLines(runs, serving, time.Now())...)
-		}
-		return statuspane.Frame{Lines: lines}
+		status, err := farmserve.ReadPeerStatus(statusDirs...)
+		return statuspane.Frame{Lines: farmserve.WatchLines(status, err, window, time.Now())}
 	})
 	fmt.Println(showCursor)
 	return 0

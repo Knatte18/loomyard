@@ -76,16 +76,16 @@ It asks for administrator rights, and then:
 - removes what earlier setups left: every scheduled task whose action runs a `lymfarm-setup.cmd`, the boot task `lymfarm SSH`
   with the keeper it ran, and the proxy and firewall rule of its ports, and names each task it removed;
 - registers the scheduled task `lym farm logon`, which runs at the operator's logon with the highest privileges.
-  The task opens the minimized `lymfarm SSH` window that keeps the distribution running,
-  points the SSH port, on every Windows address, at WSL's current NAT address and allows it inbound in the Windows firewall,
+  The task opens the window `lym farm - keep open`, which keeps the distribution running and shows the farm's state,
+  see Watching what a machine runs for its peers below.
+  It points the SSH port, on every Windows address, at WSL's current NAT address and allows it inbound in the Windows firewall,
   and points the discovery port, 42099, at that address too.
   The discovery port listens on the host's tailnet address alone, read from the host's `tailscale`, with its firewall rule scoped to that address.
   After the SSH port is up the task retries that read for up to ten minutes, and skips it on a host with no `tailscale`.
   The task runs nothing inside the distribution as root;
 - runs the task's steps once itself;
 - turns hibernation off, which also turns fast startup off;
-- on a machine that only serves, one whose distribution holds no hub, keeps a window titled `lymfarm watch` open,
-  see Watching what a machine runs for its peers below;
+- closes the windows `lymfarm SSH` and `lymfarm watch` of an earlier setup, once the window that replaces both is open;
 - records its revision and port in a root-owned file under `/var/lib/lymfarm-setup`, only when every step succeeded;
 - runs `lym peer start` as the operator's user, as its last step, which takes up the farm user the script made and prints the peer setup script to run.
 
@@ -285,22 +285,26 @@ Once a peer is revoked, the server's next start removes its directories.
 
 ## Watching what a machine runs for its peers
 
-`lym farm watch`, run on the serving machine, shows what its farm server runs for peers, one row per run:
+`lym farm watch`, run on the serving machine, says in its first line whether the farm runs.
+Below that it names the connected machines and shows what the farm server runs for them, one row per run:
 the sending machine, its hub, the tier, the run slot, the start, and the time run against the time the sender expects.
 It redraws at most once a second and ends with Ctrl-C.
 
 The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
 and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
 
-On a machine that only serves, the Windows script keeps a window titled `lymfarm watch` open.
-The script takes a machine for such a one when no user of its distribution has a hub
-in the default lym state directory, `~/.local/state/lym`.
-The window waits until the peer setup script has installed `lym`.
-Closing it stops nothing, and the next run of the Windows script opens it again.
+On a WSL farm machine the `lym farm logon` task opens one window at every logon, titled `lym farm - keep open`.
+It holds WSL up and shows the same view, and its first line also says that closing the window stops the farm.
+When the view fails, the window shows the cause and tries again, and it holds WSL up all the while.
+Ctrl-C in it only draws the view anew.
+After the window was closed, `schtasks /run /tn "lym farm logon"` on the Windows host opens it again.
+The window runs `peers/farm-window.sh` under the per-user lym state directory, which `lym peer start` writes, with the operator's `lym`.
+On a machine set up by an earlier `lym`, `lym peer start` names the Windows script as lacking, and running it brings the window.
 
-The server keeps these runs in a status record, `peer-runs.json`, which it rewrites at every change.
+The server keeps its connected machines and these runs in a status record, `peer-runs.json`, which it rewrites at every change.
 On a farm-user machine the record lies in `/var/lib/lymfarm-status`, which the peer setup script makes.
-A farm whose peer setup script ran before that directory was one of its steps shows nothing until the script runs again.
+On a farm whose peer setup script ran before that directory was one of its steps, the server writes no record,
+so the view says that the farm is not running, also while it runs, until the script runs again.
 On a machine that serves as its own user it lies in `farm-own-user-status` under the per-user lym state directory.
 No peer's run sees the record.
 A server that was killed leaves its record behind, and every view drops the runs of a server that no longer lives.

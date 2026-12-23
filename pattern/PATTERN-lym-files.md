@@ -136,6 +136,8 @@ since a confined session is granted its worktree's `.lym`.
   which the operator runs as root.
   On a farm machine in WSL it also holds the Windows script `netdirs.WindowsSetupScriptName`,
   which the operator runs from Windows.
+  It holds there the farm window's script `netdirs.FarmWindowScriptName` too,
+  which the window the logon task opens runs as the operator's user.
   The peer setup script's last step writes `netdirs.PeerSetupRecordName` into the root-owned `netdirs.FarmSetupRecordDir`,
   with the script's revision, the boot it ran in and its SSH port.
   The Windows host script records itself there as `netdirs.WindowsSetupRecordName`.

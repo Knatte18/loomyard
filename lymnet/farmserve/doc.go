@@ -372,7 +372,7 @@
 //
 // # Status record
 //
-// The server writes a record of the runs that hold its slots at every change of them.
+// The server writes a record of its connected peers and the runs that hold its slots at every change of either.
 // Each run carries the sending machine, its hub, the tier and the slot numbers.
 // It also carries the start and the sender's expected duration.
 // The record lies in a directory of its own, outside the install directory and the RAM root, and every runner masks it.

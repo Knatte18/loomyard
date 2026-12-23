@@ -25,15 +25,15 @@ const (
 	// earlierSetupScriptName is the file name of the setup script an earlier build wrote.
 	// The Windows script removes the scheduled tasks that run it.
 	earlierSetupScriptName = "lymfarm-setup.cmd"
-	// earlierKeeperTask is the boot task, and the title of the window, an earlier build's script kept WSL up with.
+	// earlierKeeperTask is the boot task an earlier build's script kept WSL up with.
 	earlierKeeperTask = "lymfarm SSH"
+	// earlierHoldCommand is the command by which an earlier build's keeper or window held WSL up.
+	earlierHoldCommand = "sleep infinity"
 	// earlierKeeperHoldArgs are the wsl.exe arguments by which an earlier keeper held WSL up as root.
-	earlierKeeperHoldArgs = "-u root -e sleep infinity"
-	// farmHoldTitle is the title of the minimized window that holds WSL up.
-	// It is the earlier keeper's title, so a machine's window that keeps WSL up has one name across builds.
-	farmHoldTitle = earlierKeeperTask
-	// farmWatchTitle is the title of the window that shows what the farm machine runs for its peers.
-	farmWatchTitle = "lymfarm watch"
+	earlierKeeperHoldArgs = "-u root -e " + earlierHoldCommand
+	// farmWindowTitle is the title of the window that holds WSL up and shows the farm's state.
+	// It differs from the title of every window an earlier build opened, so none of those passes for it.
+	farmWindowTitle = "lym farm - keep open"
 	// tailnetWaitMinutes bounds how long the logon steps wait for the host's tailnet address.
 	tailnetWaitMinutes = 10
 )
@@ -41,13 +41,13 @@ const (
 // farmLogonCommand is the PowerShell command the logon task runs, and the Windows script runs once itself.
 // Each step records its error in the log and leaves the later steps running, and the command exits 1 when a step failed.
 // Every wsl.exe call names the operator's user, since a call without one runs as the distribution's default user.
-// {distro}, {user}, {port}, {disc}, {task}, {log}, {hold} and {minutes} stand for the values the script fills in.
+// {distro}, {user}, {port}, {disc}, {task}, {log}, {window}, {windowscript} and {minutes} stand for the script's values.
 const farmLogonCommand = `$ErrorActionPreference='Stop'
 $global:failed=$false
 function Invoke-Step($name,$body){try{& $body}catch{$global:failed=$true;$log=Join-Path $env:ProgramData '{log}';New-Item -ItemType Directory -Force -Path (Split-Path $log) -ea 0|Out-Null;Add-Content -Path $log -Value ((Get-Date -Format o)+' '+$name+': '+$_) -ea 0}}
-Invoke-Step 'open the hold window' {
-$open=Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.CommandLine -match '{hold}'}
-if(-not $open){Start-Process cmd.exe -WindowStyle Minimized -ArgumentList '/c title {hold} & wsl.exe -d {distro} -u {user} -e sleep infinity'}}
+Invoke-Step 'open the farm window' {
+$open=Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.CommandLine -match '{window}'}
+if(-not $open){Start-Process cmd.exe -ArgumentList '/c title {window} & wsl.exe -d {distro} -u {user} -e sh "{windowscript}"'}}
 Invoke-Step 'read the WSL address' {
 $global:ip=([string](wsl.exe -d {distro} -u {user} -e hostname -I)).Trim().Split(' ')[0]
 if(-not $global:ip){throw 'WSL has no address'}}
@@ -84,7 +84,8 @@ if($global:failed){exit 1}`
 const windowsSetupScript = `@echo off
 rem Readies this Windows machine as a gate farm in its WSL distribution {distro}: SSH on port {port}, the farm user {farmuser}.
 rem lym peer start writes this script. It holds no hub or peer and installs no package: the peer setup script, run inside the distribution, does both.
-rem Its scheduled task "{task}" runs at the operator's logon: it holds WSL up and points the ports at WSL's address.
+rem Its scheduled task "{task}" runs at the operator's logon: it opens the window "{window}", which holds WSL up and shows
+rem the farm's state, and it points the ports at WSL's address.
 set "self=%~f0"
 if "%self:~0,2%" neq "\\" goto run
 copy /y "%~f0" "%TEMP%\%~nx0" >nul && "%TEMP%\%~nx0"
@@ -135,10 +136,9 @@ rem 7. Keep Windows from writing the VM's memory to disk; turning hibernation of
 powercfg /hibernate off
 if %errorlevel% neq 0 set failed=1
 
-rem 8. On a machine that only serves, one whose distribution holds no hub, keep the window "{watchtitle}" open.
-rem    It shows which machine and hub runs which tests here, once the peer setup script has installed lym.
-{hubcheck}
-if not defined hubs powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $visible=Get-CimInstance Win32_Process -Filter 'Name=''cmd.exe''' | Where-Object { $_.CommandLine -match '{watchtitle}' }; if (-not $visible) { Start-Process cmd.exe -ArgumentList '/c title {watchtitle} & echo Waits for the peer setup script to install lym. & powershell -NoProfile -Command $wait=5; do { wsl.exe -d {distro} -u {farmuser} -e {watch}; $code=$LASTEXITCODE; if ($code -ne 0) { Start-Sleep $wait; $wait=$wait*2; if ($wait -gt 60) { $wait=60 } } } while ($code -ne 0)'; Write-Host 'Started the window {watchtitle}' } else { Write-Host 'The window {watchtitle} is already open' }"
+rem 8. Close the windows an earlier setup opened, one that held WSL up and one that showed the farm's runs.
+rem    The window "{window}" that step 6 opened does both, and while it is not open the earlier ones stay.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $all=@(Get-CimInstance Win32_Process); if (-not ($all | Where-Object { $_.Name -eq 'cmd.exe' -and $_.CommandLine -match '{window}' })) { throw 'The window {window} is not open, so the windows of an earlier setup stay open' }; $all | Where-Object { $_.ProcessId -ne $PID -and @('cmd.exe','powershell.exe','wsl.exe') -contains $_.Name -and $_.CommandLine -match '{earlierwindows}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host ('Closed the earlier window process ' + $_.ProcessId) }"
 if %errorlevel% neq 0 set failed=1
 
 rem 9. Record this run, only when no step failed, so a failed run leaves this script named as lacking.
@@ -147,7 +147,7 @@ rem    It holds the size in MB of the RAM root as mounted.
 if not defined failed wsl -d {distro} -u root -e sh -c "set -e; install -d -o root -g root -m 0755 {recorddir}; r=$(df -m --output=size {ramroot} | tail -n 1 | tr -d ' '); case $r in ''|*[!0-9]*) echo cannot read the size of {ramroot} >&2; exit 1;; esac; f=$(mktemp {recorddir}/.tmp-XXXXXX); printf '\173\042revision\042:{revision},\042port\042:\042{port}\042,\042ram_root_mb\042:%%s\175\n' $r >$f; chown root:root $f; chmod 0644 $f; mv -f $f {recorddir}/{recordfile}"
 if %errorlevel% neq 0 set failed=1
 
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: the task {task} holds WSL up and points port {port} at it at every logon.)
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: at every logon the task {task} points port {port} at WSL and opens the window {window}, which must stay open.)
 
 rem 10. Take up the farm user this script made, as the operator's user, and print the peer setup script to run.
 wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
@@ -162,8 +162,10 @@ func checkWindowsSteps(dirs Dirs, steps RootSteps) error {
 			return fmt.Errorf("write the root steps: RootSteps.%s %q is no distribution or user name the Windows script can carry, a wiring fault", field.name, field.value)
 		}
 	}
-	if strings.ContainsAny(dirs.Lym, "\"\r\n") {
-		return fmt.Errorf("write the root steps: Dirs.Lym %q holds a quote or a line break the Windows script cannot carry, a wiring fault", dirs.Lym)
+	for _, path := range []struct{ name, value string }{{"Lym", dirs.Lym}, {"State", dirs.State}} {
+		if strings.ContainsAny(path.value, "\"\r\n") {
+			return fmt.Errorf("write the root steps: Dirs.%s %q holds a quote or a line break the Windows script cannot carry, a wiring fault", path.name, path.value)
+		}
 	}
 	return nil
 }
@@ -178,15 +180,14 @@ func windowsHostPath(distro, linuxPath string) string {
 func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 	logon := strings.NewReplacer(
 		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
-		"{task}", FarmLogonTask, "{log}", farmLogonLog, "{hold}", farmHoldTitle, "{minutes}", strconv.Itoa(tailnetWaitMinutes),
+		"{task}", FarmLogonTask, "{log}", farmLogonLog, "{minutes}", strconv.Itoa(tailnetWaitMinutes),
+		// The path stands in a single-quoted PowerShell string, where a quote is written twice.
+		"{window}", farmWindowTitle, "{windowscript}", strings.ReplaceAll(dirs.FarmWindowScriptPath(), "'", "''"),
 	).Replace(farmLogonCommand)
 
-	hubCheck := "set hubs="
-	if steps.HubRecords != "" && steps.HubPathKey != "" {
-		hubCheck += "\nwsl -d " + steps.Distro + " -u root -e sh -c \"grep -qs " + steps.HubPathKey + " " + steps.HubRecords + "\"\n" +
-			"if %errorlevel% equ 0 set hubs=1"
-	}
-	watch := strings.Join([]string{path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName), farmVerb, FarmWatchMode}, " ")
+	earlierWatch := strings.Join([]string{path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName), farmVerb, FarmWatchMode}, " ")
+	earlierWindows := "-d " + steps.Distro + " -u " + steps.User + " -e " + earlierHoldCommand +
+		"|-d " + steps.Distro + " -u " + netdirs.FarmUserName + " -e " + earlierWatch
 	// The script sizes a RAM root that follows WSL's memory itself, after step 1 may have changed that memory.
 	// Step 1 gives WSL the host's memory less Windows' reserve, and never under what the least such root needs.
 	override := "the memory WSL has, less what the test processes and the distribution's own processes take"
@@ -196,11 +197,10 @@ func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
 	rootMB := RAMRootMB(0, steps.Slots, steps.RAMRootMB)
 	needMB := MemoryNeedMB(rootMB, steps.Slots)
 	script := strings.NewReplacer(
-		"{hubcheck}", hubCheck,
 		"{distro}", steps.Distro, "{user}", steps.User, "{farmuser}", netdirs.FarmUserName, "{port}", steps.Port,
 		"{task}", FarmLogonTask, "{earlier}", earlierSetupScriptName, "{keeper}", earlierKeeperTask,
 		"{keeperhold}", earlierKeeperHoldArgs, "{logon}", encodePowerShellCommand(logon),
-		"{watchtitle}", farmWatchTitle, "{watch}", watch,
+		"{window}", farmWindowTitle, "{earlierwindows}", earlierWindows,
 		"{install}", netdirs.FarmInstallDir, "{toolchains}", netdirs.FarmToolchainParent,
 		"{ramroot}", netdirs.FarmRAMRootDir, "{ramsize}", strconv.FormatInt(steps.RAMRootMB, 10),
 		"{override}", override, "{least}", strconv.Itoa(FarmRAMRootLeastMB), "{runsmb}", strconv.FormatInt(runsMemoryMB(steps.Slots), 10),

@@ -50,6 +50,8 @@ type dialer struct {
 	machine *machine
 	// updates takes the updates of every pairing's caller.
 	updates *updater
+	// links is told of each connection served, which every pairing shares.
+	links *peerLinks
 	// root holds the run directories; nil when the server has none, and then sched grants nothing.
 	root *ramRoot
 	// trees is the hub's store of tree objects in root; nil when root is.
@@ -76,15 +78,15 @@ type dialer struct {
 	linkWarned bool
 }
 
-// newDialer returns the dial loop state of pairing, whose runs take sched's slots and root's directories.
-// Its caller's Provisions are met on machine, and its updates taken by updates.
-func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, updates *updater, pairing farmwire.Pairing) *dialer {
+// newDialer returns the dial loop state of pairing.
+// It shares the server's slots, RAM root, provisioning, updates and record of connected peers with every other pairing.
+func (s *server) newDialer(pairing farmwire.Pairing) *dialer {
 	d := &dialer{
-		opts: opts, hub: pairing.Hub, key: pairingKey(pairing), pairing: pairing, token: pairingToken(pairing),
-		sched: sched, root: root, machine: machine, updates: updates,
+		opts: s.opts, hub: pairing.Hub, key: pairingKey(pairing), pairing: pairing, token: pairingToken(pairing),
+		sched: s.sched, root: s.root, machine: s.machine, updates: s.updates, links: s.links,
 	}
-	if root != nil {
-		peer := root.peerAt(pairing.Peer)
+	if s.root != nil {
+		peer := s.root.peerAt(pairing.Peer)
 		d.trees = newTreeStore(peer.dir, pairing.Hub)
 		d.builds = newBuildStore(peer.dir, pairing.Hub)
 	}
@@ -356,6 +358,7 @@ func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	state.PeerName = pairing.Farm
 	d.hold(conn, pairing.Farm)
 	defer d.hold(nil, "")
+	defer d.links.begin(pairing.Peer)()
 	state.Releases = true
 	d.updates.releases.hello(&state, d.updates.pendingSerial())
 	hello, err := json.Marshal(state)

@@ -116,8 +116,8 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 
 	// A record that is not there would read as refused, mask or no mask.
 	statusDir := filepath.Join(m.stateDir(), netdirs.OwnFarmStatusDirName)
-	if _, serving, err := ReadPeerRuns(statusDir); err != nil || !serving {
-		t.Fatalf("ReadPeerRuns() = serving %v, %v; want the record of the live server", serving, err)
+	if status, err := ReadPeerStatus(statusDir); err != nil || !status.Serving {
+		t.Fatalf("ReadPeerStatus() = %+v, %v; want the record of the live server", status, err)
 	}
 
 	lease := leaseThrough(t, listener.Paths)

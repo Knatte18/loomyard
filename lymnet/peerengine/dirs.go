@@ -80,6 +80,11 @@ func (d Dirs) WindowsSetupScriptPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.WindowsSetupScriptName)
 }
 
+// FarmWindowScriptPath returns the path of the farm window's script, which lies beside the record.
+func (d Dirs) FarmWindowScriptPath() string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.FarmWindowScriptName)
+}
+
 // KeyPath returns the path of this machine's private key file for peer in the credential directory.
 func (d Dirs) KeyPath(peer string) string {
 	return filepath.Join(d.Release.Credential, peerKeyFileName(peer))

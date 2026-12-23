@@ -20,7 +20,7 @@ const (
 	PeerSetupRevision = 2
 	// WindowsSetupRevision is the revision the Windows script carries.
 	// It rises only when the script itself changes, never for an approval, a revoke, a keep-off or a serve.
-	WindowsSetupRevision = 2
+	WindowsSetupRevision = 3
 	// KeysDropInRevision is the peer setup script revision at which the script first writes the keys-command drop-in.
 	// From it on, sshd no longer reads the key lines an earlier script wrote.
 	// A boot after that ends every connection of a revoked key.

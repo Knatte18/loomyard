@@ -340,6 +340,8 @@ type server struct {
 	root    *ramRoot
 	machine *machine
 	updates *updater
+	// links holds the peers the dial loops have a connection to.
+	links *peerLinks
 	// ctx ends the server, and stop ends ctx.
 	ctx  context.Context
 	stop context.CancelFunc
@@ -377,7 +379,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 			floors: opts.Floors,
 		},
-		ctx: serving, stop: stop, dialers: map[string]*dialer{}, followed: map[string]struct{}{}, linked: map[string]struct{}{},
+		links: newPeerLinks(), ctx: serving, stop: stop, dialers: map[string]*dialer{}, followed: map[string]struct{}{}, linked: map[string]struct{}{},
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
@@ -429,7 +431,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 
 // startLocked starts the dial loop of pairing, which is stored already; the caller holds mu.
 func (s *server) startLocked(pairing farmwire.Pairing) {
-	d := newDialer(s.opts, s.sched, s.root, s.machine, s.updates, pairing)
+	d := s.newDialer(pairing)
 	s.dialers[d.key] = d
 	s.loops.Go(func() { d.loop(s.ctx) })
 }
