@@ -1,4 +1,4 @@
-// invalidargs_test.go covers the refusal of a malformed or option-shaped revision by the reads and resets that take one.
+// invalidargs_test.go covers the refusal of a malformed or option-shaped revision by the reads and writes that take one.
 
 package gitrepo
 
@@ -56,6 +56,28 @@ func TestInvalidRevisionsAreRefusedBeforeGitRuns(t *testing.T) {
 		{"CommitDetail", func(bad string) error { return errOf(repo.CommitDetail(bad)) }},
 		{"ChangedFilesSince", func(bad string) error { return errOf(repo.ChangedFilesSince(bad)) }},
 		{"ResetHard", func(bad string) error { return repo.ResetHard(bad) }},
+		{"ResetKeep", func(bad string) error { return repo.ResetKeep(bad) }},
+		{"CherryPick", func(bad string) error { return repo.CherryPick(bad) }},
+		{"MergeStart of an option-shaped ref", func(string) error { return errOf(repo.MergeStart("--squash", false)) }},
+		{"MergeFFOnly of an option-shaped ref", func(string) error { return repo.MergeFFOnly("--squash") }},
+		{"MergeTreeStages ours", func(bad string) error { return errOf(repo.MergeTreeStages(bad, valid)) }},
+		{"MergeTreeStages theirs", func(bad string) error { return errOf(repo.MergeTreeStages(valid, bad)) }},
+		{"WriteCommitTree tree", func(bad string) error { return errOf(repo.WriteCommitTree(bad, []string{valid}, "message")) }},
+		{"WriteCommitTree parent", func(bad string) error { return errOf(repo.WriteCommitTree(valid, []string{bad}, "message")) }},
+		{"UpdateRemoteBranchLeased sha", func(bad string) error {
+			return repo.UpdateRemoteBranchLeased("origin", "main", bad, valid, RefNamespace{})
+		}},
+		{"UpdateRemoteBranchLeased lease", func(bad string) error {
+			return repo.UpdateRemoteBranchLeased("origin", "main", valid, bad, RefNamespace{})
+		}},
+		{"DeleteRemoteBranchLeased", func(bad string) error { return repo.DeleteRemoteBranchLeased("origin", "main", bad, RefNamespace{}) }},
+		{"DeleteRemoteBranchLeased of an empty lease", func(string) error { return repo.DeleteRemoteBranchLeased("origin", "main", "", RefNamespace{}) }},
+		{"DeleteRemoteTagsLeased", func(bad string) error {
+			return repo.DeleteRemoteTagsLeased("origin", []TagLease{{Name: "tag", Expect: bad}}, RefNamespace{})[0]
+		}},
+		{"DeleteRemoteTagsLeased of an empty lease", func(string) error {
+			return repo.DeleteRemoteTagsLeased("origin", []TagLease{{Name: "tag", Expect: ""}}, RefNamespace{})[0]
+		}},
 	}
 	for _, tt := range tests {
 		for _, bad := range []string{"abc", "--help"} {

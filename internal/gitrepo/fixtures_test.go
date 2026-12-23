@@ -118,28 +118,13 @@ func remoteBranchSHA(t *testing.T, bareRemote, branch string) string {
 	return strings.TrimSpace(stdout)
 }
 
-// newPushedMainClone returns a clone whose main is pushed to a fresh bare remote, with main checked out.
-func newPushedMainClone(t *testing.T) (container, bareRemote, clonePath string, repo *gitrepo.Repo) {
+// newBranch creates branch one commit ahead of HEAD without checking it out, and returns its tip.
+// The commit holds HEAD's tree.
+func newBranch(t *testing.T, dir, branch string) (tip string) {
 	t.Helper()
 
-	container = t.TempDir()
-	bareRemote = newBareRemote(t, container)
-	clonePath, repo = newRepoWithRemote(t, container, "cloneA", bareRemote)
-	writeFile(t, clonePath, "a.txt", "from A")
-	commitAll(t, clonePath, "commit from A")
-	if err := repo.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
-		t.Fatalf("PushRebaseFree() (establish main) error = %v; want nil", err)
-	}
-	return container, bareRemote, clonePath, repo
-}
-
-// commitOnUncheckedBranch creates branch from main with one commit and leaves main checked out, returning the branch tip.
-func commitOnUncheckedBranch(t *testing.T, clonePath, branch string) string {
-	t.Helper()
-
-	gitkit.Git(t, clonePath, "checkout", "-b", branch)
-	tip := gitkit.CommitFile(t, clonePath, branch+".txt", branch, "commit on "+branch)
-	gitkit.Git(t, clonePath, "checkout", "main")
+	tip = gitkit.Git(t, dir, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "commit on "+branch)
+	gitkit.Git(t, dir, "branch", branch, tip)
 	return tip
 }
 
@@ -214,14 +199,6 @@ func headFilesOf(t *testing.T, dir string) string {
 		t.Fatalf("git show exited %d: %s", code, stderr)
 	}
 	return strings.TrimSpace(shown)
-}
-
-// mergeHeadPresent reports whether a merge is pending in dir.
-func mergeHeadPresent(t *testing.T, dir string) bool {
-	t.Helper()
-
-	_, _, code, _ := runGit(t, dir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
-	return code == 0
 }
 
 // requireCurrentSHA returns repo's HEAD, failing the test on an error.

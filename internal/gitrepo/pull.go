@@ -35,7 +35,7 @@ const remoteTrackingPrefix = "refs/remotes/"
 
 // Pull fast-forwards the current branch from upstream via `git pull --ff-only` and refuses a diverged branch.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
-// Raw stderr stays out of the error, and pull_test.go enforces that.
+// Raw stderr stays out of the error.
 // The reproduction command is what keeps a nonzero exit diagnosable instead of a bare number.
 func (r *Repo) Pull() error {
 	var code int
@@ -75,7 +75,7 @@ func (r *Repo) Fetch() error {
 			first = append(first, "--prune", fetchRemote)
 		}
 		failedCommand = strings.Join(first, " ")
-		//gitexec:raw — a non-zero exit here IS a failure, but folding git's stderr into the message would break fetch_integration_test.go's test-enforced no-`fatal:`-leak surface; the reproduction pointer stands in for the stderr.
+		//gitexec:raw — a non-zero exit IS a failure, but git's stderr would leak `fatal:`; the reproduction pointer stands in.
 		_, stderr, code, runErr = r.run(first...)
 		if runErr != nil || code != 0 || oneRun {
 			return runErr
