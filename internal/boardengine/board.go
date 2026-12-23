@@ -432,8 +432,9 @@ func (b *Board) SetStatus(idOrSlug any, status *string) error {
 // An entry the board does not hold returns an error wrapping ErrTaskNotFound.
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
-func (b *Board) SetStatusPushed(slug string, status *string) error {
-	return b.writePushed("board: status of "+slug, "status", func(store *Store) (bool, error) {
+// The pull and the push go through the network gate ctx carries, else the process's, and end with ctx.
+func (b *Board) SetStatusPushed(ctx context.Context, slug string, status *string) error {
+	return b.writePushed(ctx, "board: status of "+slug, "status", func(store *Store) (bool, error) {
 		return true, store.SetStatus(slug, status)
 	})
 }
@@ -448,7 +449,7 @@ func (b *Board) SetStatusPushed(slug string, status *string) error {
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func (b *Board) SetAheadOf(slug string, aheadOf []string) error {
-	return b.writePushed("board: ahead_of of "+slug, "ahead_of", func(store *Store) (bool, error) {
+	return b.writePushed(context.Background(), "board: ahead_of of "+slug, "ahead_of", func(store *Store) (bool, error) {
 		return store.SetAheadOf(slug, aheadOf)
 	})
 }
@@ -457,8 +458,9 @@ func (b *Board) SetAheadOf(slug string, aheadOf []string) error {
 // It commits the saved board under message and pushes it before it returns.
 // what names the write in the refusal returned when the board could not be brought up to date.
 // A mutate that reports no change saves, renders and commits nothing.
-func (b *Board) writePushed(message, what string, mutate func(store *Store) (changed bool, err error)) error {
-	opts := fabricengine.SyncOptions{SkipGit: b.skipGit, SkipPush: b.skipPush, BackoffSleep: b.backoffSleep}
+// The pull and the push go through the network gate ctx carries, else the process's, and end with ctx.
+func (b *Board) writePushed(ctx context.Context, message, what string, mutate func(store *Store) (changed bool, err error)) error {
+	opts := fabricengine.SyncOptions{SkipGit: b.skipGit, SkipPush: b.skipPush, BackoffSleep: b.backoffSleep, Context: ctx}
 	bolt := fabricengine.NewBolt(b.boardPath)
 	write := func() ([]string, error) {
 		store := NewStore(b.boardPath)
@@ -490,7 +492,7 @@ func (b *Board) writePushed(message, what string, mutate func(store *Store) (cha
 		return err
 	}
 	rec := fabricengine.NewMutations(filepath.Dir(b.boardPath))
-	result, err := bolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
+	result, err := bolt.PullThenCommitWritten(ctx, []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
 	AppendReplayLosses(b.boardPath, b.eventActor(), rec.TakeReplayLosses())
 	if err != nil {
 		return err

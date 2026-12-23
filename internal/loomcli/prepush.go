@@ -8,6 +8,7 @@ package loomcli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -85,15 +86,16 @@ type rescued struct {
 // It performs no I/O: every seam reads at call time.
 func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
 	slug := seedSlug(location.WorktreeName)
-	return prePushCheckOf(location, runID, func() bool { return pauseCovered(location)(slug) })
+	return prePushCheckOf(context.Background(), location, runID, func() bool { return pauseCovered(location)(slug) })
 }
 
 // newPusherPrePushCheck builds the check the pusher of the run runID passes before each push.
 // It runs under a pause of the run too, since the pusher pushes a paused run's commits.
 // A branch that diverged or that origin ended sends the pair's tips to rescue branches on origin and stops no push.
-func newPusherPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
-	check := prePushCheckOf(location, runID, func() bool { return false })
-	check.rescue = rescueRunTips(location, time.Now)
+// Its reconcile and its rescues go out under network, and end with it.
+func newPusherPrePushCheck(network context.Context, location *lymcwd.Location, runID string) prePushCheck {
+	check := prePushCheckOf(network, location, runID, func() bool { return false })
+	check.rescue = rescueRunTips(network, location, time.Now)
 	check.rescueFailureNoticed = func(key string) bool {
 		return announcedBefore(shedrun.RescueNoticeFile(location, runID), key)
 	}
@@ -104,7 +106,8 @@ func newPusherPrePushCheck(location *lymcwd.Location, runID string) prePushCheck
 // Each named repository side pushes its tip to the rescue branch the pair's push-ledger entry records for it.
 // A side with none yet opens one, and so does a side whose rescue branch origin rejects, its tip rewritten again.
 // The rescue branches pushed are written back into the entry, and a failed side leaves the others to go.
-func rescueRunTips(location *lymcwd.Location, clock func() time.Time) func(repos []string) ([]rescued, error) {
+// The pushes go out under network, and end with it.
+func rescueRunTips(network context.Context, location *lymcwd.Location, clock func() time.Time) func(repos []string) ([]rescued, error) {
 	key := pushledger.RecordsKey(fabricengine.RecordsWorktree(location))
 	slug := seedSlug(location.WorktreeName)
 	return func(repos []string) ([]rescued, error) {
@@ -122,10 +125,10 @@ func rescueRunTips(location *lymcwd.Location, clock func() time.Time) func(repos
 					known = held.Name
 				}
 			}
-			rescue, err := fabricengine.PushRescue(location, slug, repo, known, now)
+			rescue, err := fabricengine.PushRescue(network, location, slug, repo, known, now)
 			opened := known == ""
 			if !opened && errors.Is(err, fabricengine.ErrRescueMoved) {
-				rescue, err = fabricengine.PushRescue(location, slug, repo, "", now)
+				rescue, err = fabricengine.PushRescue(network, location, slug, repo, "", now)
 				opened = true
 			}
 			if err != nil {
@@ -167,7 +170,8 @@ func withRescue(rescues []fabriclayout.Rescue, rescue fabriclayout.Rescue) []fab
 // prePushCheckOf builds the pre-push check of the run runID in the pair at location.
 // The check is skipped when skipOnPause reports a pause it yields to.
 // A stop that would pause a run a pause already covers leaves the run as it is.
-func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() bool) prePushCheck {
+// Its reconcile goes out under network, and ends with it.
+func prePushCheckOf(network context.Context, location *lymcwd.Location, runID string, skipOnPause func() bool) prePushCheck {
 	slug := seedSlug(location.WorktreeName)
 	return prePushCheck{
 		slug: slug,
@@ -184,7 +188,7 @@ func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() 
 				FinalizeRow: loomshed.NameFinalize,
 			})
 		},
-		reconcile:    runReconciler(location, slug),
+		reconcile:    runReconciler(network, location, slug),
 		parentBranch: func() (string, error) { return readRecordedParentBranch(location) },
 		parentNoticed: func(key string) bool {
 			return announcedBefore(shedrun.ParentNoticeFile(location, runID), key)

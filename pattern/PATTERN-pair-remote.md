@@ -24,9 +24,14 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
 - Every detached push spawn starts the pusher of its target, or leaves the commit to the one running.
   No spawn pushes in its own flow.
   A process that hosts its pushers, as the dobby does, runs each pusher it starts on a goroutine of its own, not a process.
-  A start over a stalled pusher starts a new one, which ends it through runproc and takes its lock.
-  A takeover ends no pusher run in a host, since its end would end the host; a restart of the host frees the lock.
-  Before the end it sends the stalled pusher SIGQUIT and keeps the goroutine stacks it prints beside the lock.
+  A start over a stalled pusher starts a new one, which ends it and takes its lock.
+  It ends a pusher process through runproc:
+  it first sends the process SIGQUIT and keeps the goroutine stacks it prints beside the lock.
+  A pusher run in a host is ended only by a takeover inside that host,
+  which keeps the host's goroutine stacks beside the lock and cancels that pusher's context.
+  So every remote git call of a pusher, and every unbounded wait of it for a push lock,
+  the push round lock or the remote-refs lock, ends with the context the pusher runs under.
+  A takeover from another process ends no pusher run in a host; a restart of the host frees the lock.
   A pusher is stalled once it has had its lock, and its owed attempt has been due, for over an hour.
   For an hour after a takeover that could not end it, a start spawns none.
 - The prime's and a pair's records push at the hub's milestones, not on a timer.

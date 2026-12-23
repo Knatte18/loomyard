@@ -116,8 +116,8 @@ type Deps struct {
 	// It reports acquired false when another pusher holds it, and release frees a lock it took.
 	Lock func() (release func(), acquired bool, err error)
 	// EndHolder ends the pusher holding the lock, once Lock found the lock held and that pusher reads as stalled.
-	// It reports ended false when it found no process to end.
-	// stacks names the file that keeps the goroutine stacks the holder printed before its end, empty when none were captured.
+	// It reports ended false when it found nothing it can end, and when a cancelled hosted holder keeps the lock.
+	// stacks names the file that keeps the holder's goroutine stacks from before its end, empty when none were captured.
 	// Nil leaves every holder to its push.
 	EndHolder func(now time.Time) (ended bool, stacks string, err error)
 	// Holder reads what the pusher holding the lock recorded about itself.
@@ -167,8 +167,9 @@ type Deps struct {
 // A pair's push is held by a Bolt hold of its run alone, never by a pause of the hub or of the run.
 // The board's is held by the pause gate's coverage, and the prime's and the landing target's by none.
 // The landing target and a beam pair also get their parent seams.
+// Their fetches, refreshes and done writes go through the network gate network carries, and end with network.
 // The caller fills Push and Guard, and for a parent target its PushTip, HandOver and, for a beam, Refresh.
-func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
+func NewDeps(network context.Context, t Target, timing fabricengine.PushTiming) Deps {
 	hubPath := t.Location.HubPath
 	key := ledgerKey(t)
 	deps := Deps{
@@ -214,7 +215,7 @@ func NewDeps(t Target, timing fabricengine.PushTiming) Deps {
 		deps.PauseHolds = func() (bool, error) { return pauserecord.GateCovered(), nil }
 	}
 	if t.Kind == KindLanding || beamPair(t) {
-		deps.Parent = parentSeams(t)
+		deps.Parent = parentSeams(network, t)
 	}
 	return deps
 }
@@ -281,6 +282,7 @@ func waitForWake(hubPath string, key pushledger.Key) func(context.Context, time.
 // The exception is a stalled holder, which Run ends to take the lock over.
 // A holder is stalled once it has had the lock, and its owed attempt has been due, for over an hour.
 // A holder it cannot end keeps the lock, and Run writes that into the owed entry.
+// Once ctx ends, Run returns ctx's error, and an attempt it cut short is written nowhere as a failure.
 // It reads the lym binary it started from at each pass and at the end of each wait.
 // Once two reads in a row find that binary replaced on disk, it returns.
 // It then pushes nothing more and writes no reason, and the next start runs the new build.
@@ -300,7 +302,7 @@ func waitForWake(hubPath string, key pushledger.Key) func(context.Context, time.
 // It returns declined, why it left a push unpushed, empty when it pushed until level or a failure ended it.
 // It logs that reason, and writes it, or the failure that ended it, into an owed target's entry.
 func Run(ctx context.Context, t Target, deps Deps) (declined string, err error) {
-	release, acquired, err := lockOrTakeOver(deps)
+	release, acquired, err := lockForRun(ctx, t, deps)
 	if err != nil {
 		return "", err
 	}
@@ -331,7 +333,7 @@ func Run(ctx context.Context, t Target, deps Deps) (declined string, err error) 
 		if err != nil || !more {
 			return "", err
 		}
-		release, acquired, err = lockOrTakeOver(deps)
+		release, acquired, err = lockForRun(ctx, t, deps)
 		if err != nil {
 			return "", err
 		}
@@ -459,6 +461,9 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, why
 		}
 
 		pushErr := attemptPush(ctx, t, deps)
+		if ended := ctx.Err(); pushErr != nil && ended != nil {
+			return true, decline{}, ended
+		}
 		var stop *stopError
 		switch {
 		case errors.Is(pushErr, errPauseHolds):

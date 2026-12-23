@@ -25,6 +25,7 @@ var ErrFetchFailedLocally = errors.New("origin answers, so the fetch failed in t
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
 // Each fetch goes through the network gate ctx carries, ahead of the process's installed gate.
+// The end of ctx also ends a remote git call that runs under it.
 func FetchPairTips(ctx context.Context, pair *lymcwd.Location) error {
 	reader := newSnapshotReader(pair.HubPath, nil)
 	reader.network = ctx
@@ -43,6 +44,7 @@ func FetchPairTips(ctx context.Context, pair *lymcwd.Location) error {
 // a raw fetch there would fetch nothing and succeed.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
 // The fetch goes through the network gate ctx carries, ahead of the process's installed gate.
+// The end of ctx also ends a remote git call that runs under it.
 func FetchRecords(ctx context.Context, l *lymcwd.Location) error {
 	reader := newSnapshotReader(l.HubPath, nil)
 	reader.network = ctx

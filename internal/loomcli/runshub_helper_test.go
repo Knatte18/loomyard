@@ -26,7 +26,7 @@ func newRunsFixture(t *testing.T, slugs ...string) *parentFixture {
 			t.Fatalf("seed the board entry %s: %v", slug, err)
 		}
 	}
-	if err := board.PusherSync(); err != nil {
+	if err := board.PusherSync(t.Context()); err != nil {
 		t.Fatalf("push the board: %v", err)
 	}
 	return f

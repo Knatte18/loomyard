@@ -54,7 +54,9 @@ func TestSettleParent_LandingCases(t *testing.T) {
 		// doneFails lists the runs whose done write fails.
 		doneFails []string
 		// aheadAlone is whether the parent is ahead of origin by the dropped commit alone.
-		aheadAlone                bool
+		aheadAlone bool
+		// handOverCancels makes the hand-over end the pass's context and fail with its error.
+		handOverCancels           bool
 		resetErr, handOverErr     error
 		wantErr                   error
 		wantPushed, wantDone      []string
@@ -108,6 +110,17 @@ func TestSettleParent_LandingCases(t *testing.T) {
 			wantHandedOver: []string{"one to " + owner},
 			wantRefusals:   []string{`the run one was not handed over to machine "elsewhere": the pair is busy`},
 			wantHandOvers:  map[string]string{"one": owner},
+		},
+		{
+			name:     "AHandOverACancelEndsRecordsNoRefusalAndStaysOwed",
+			landings: []pushledger.Landing{seededLanding("one")},
+			history:  []string{"tip-one"}, onOrigin: []string{"tip-one"},
+			owners:          map[string]string{"one": owner},
+			handOverCancels: true,
+			wantErr:         context.Canceled,
+			wantHeld:        []string{"one:rec-one"},
+			wantHandedOver:  []string{"one to " + owner},
+			wantHandOvers:   map[string]string{"one": owner},
 		},
 		{
 			name:     "ALandingWhoseWorkOriginHoldsUnderAnotherCommitIsDroppedAndTheParentReset",
@@ -175,6 +188,8 @@ func TestSettleParent_LandingCases(t *testing.T) {
 				t.Fatalf("seed the ledger entry: %v", err)
 			}
 			var pushed, done, reset, handedOver, held, refusals, ways []string
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
 			deps.Parent = ParentDeps{
 				Branch:         func() (string, error) { return "main", nil },
 				Fetch:          func() error { return nil },
@@ -207,6 +222,10 @@ func TestSettleParent_LandingCases(t *testing.T) {
 				},
 				HandOver: func(run, owner string) error {
 					handedOver = append(handedOver, run+" to "+owner)
+					if tt.handOverCancels {
+						cancel()
+						return ctx.Err()
+					}
 					return tt.handOverErr
 				},
 				PushTip: func(tip string) error {
@@ -230,7 +249,7 @@ func TestSettleParent_LandingCases(t *testing.T) {
 				PushStep: decideStep,
 			}
 
-			_, err := settleParent(context.Background(), target, deps)
+			_, err := settleParent(ctx, target, deps)
 
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("settleParent() error = %v; want %v", err, tt.wantErr)

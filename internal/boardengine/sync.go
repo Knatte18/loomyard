@@ -36,6 +36,7 @@ const writeLockFile = fabriclayout.BoardWriteLockFile
 // and a failure to remove it is logged, since the push already landed.
 // It passes the pause gate ctx carries, else the process's, before it waits for the push lock,
 // and a wait there that the carried gate's context ends returns that context's error.
+// The end of ctx also ends a remote git call that runs under it.
 func Sync(ctx context.Context, boardPath string, skipGit, skipPush bool) error {
 	if err := syncBoard(boardPath, skipGit, skipPush, fabriclayout.LockWaitUnbounded, fabricengine.SyncOptions{Context: ctx}); err != nil || skipGit || skipPush {
 		return err
@@ -100,12 +101,13 @@ func syncStepProgressed(committed bool, losses int) bool {
 // That failure wraps fabricengine.ErrPushLockBusy.
 // An owed failure is returned, leaving the commit for the next push, with no failed-push record and no notice.
 // With pushes off it commits and does not push, and with git off it does nothing.
-func (b *Board) PusherSync() error {
+// Its network calls go through the gate ctx carries, else the process's, and end with ctx.
+func (b *Board) PusherSync(ctx context.Context) error {
 	lockWait := b.pushLockWait
 	if lockWait == 0 {
 		lockWait = fabriclayout.StatusPushLockWait
 	}
-	return syncBoard(b.boardPath, b.skipGit, b.skipPush, lockWait, fabricengine.SyncOptions{OwedUnrecorded: true, SingleAttempt: true})
+	return syncBoard(b.boardPath, b.skipGit, b.skipPush, lockWait, fabricengine.SyncOptions{OwedUnrecorded: true, SingleAttempt: true, Context: ctx})
 }
 
 // networkContext returns ctx, or the background, which carries no network gate, when ctx is nil.
@@ -117,7 +119,7 @@ func networkContext(ctx context.Context) context.Context {
 }
 
 // syncBoard is Sync with the wait for the push lock and the board write lock, and the options of its push.
-// The push lock's pause admission goes through the network gate push.Context carries.
+// The push lock's pause admission and the push go through the network gate push.Context carries.
 func syncBoard(boardPath string, skipGit, skipPush bool, lockWait time.Duration, push fabricengine.SyncOptions) error {
 	if skipGit {
 		return nil

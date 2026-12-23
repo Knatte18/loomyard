@@ -29,6 +29,7 @@ const (
 	stderrSuffix = ".stderr"
 	// stalledStderrSuffix ends the name of the file a takeover keeps a stalled holder's standard error in.
 	// The holder's goroutine stacks end that file.
+	// For a hosted holder the file holds the goroutine stacks of its host alone.
 	stalledStderrSuffix = ".stalled.stderr"
 	// stalledHolderGrace is how far an owed attempt may run past its latest due time before its lock holder reads as stalled.
 	// A live pusher's attempt may first wait out the machine's wait on its host, which grows to half an hour, and then push.
@@ -71,7 +72,7 @@ func stderrPath(t Target) string {
 	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + stderrSuffix
 }
 
-// stalledStderrPath returns the file a takeover keeps the standard error of the stalled holder of t in.
+// stalledStderrPath returns the file a takeover keeps the goroutine stacks of the stalled holder of t in.
 func stalledStderrPath(t Target) string {
 	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + stalledStderrSuffix
 }
@@ -133,14 +134,15 @@ func recordMarkWait(t Target, at time.Time) {
 	}
 }
 
-// endHolder ends the stalled pusher holding the lock of t, and reports whether it ended a process.
+// endHolder ends the stalled pusher holding the lock of t, and reports whether it ended one.
 // It ends the process the holder record names while that process still runs.
 // With no such record, it ends each registered pusher of t that is old enough at now to be a stalled holder.
 // Only a process registered under the hub's owner is ended.
 // A holder registered nowhere, as one an operator started by hand, is left running and logged.
-// So is a holder the record marks as in process, since its end would end the process hosting it.
+// A holder the record marks as in process is cancelled when this process hosts it.
+// One another process hosts is left running and logged, since its end would end that process.
 // Each process is first sent SIGQUIT, on which a Go pusher prints its goroutine stacks to its standard error.
-// stacks is the file those stacks are kept in, empty when the stderr file of t holds no SIGQUIT dump.
+// stacks is the file the holder's goroutine stacks are kept in, empty when none were captured.
 func endHolder(t Target, now time.Time) (ended bool, stacks string, err error) {
 	record, found, err := readHolder(t)
 	if err != nil {
@@ -149,8 +151,11 @@ func endHolder(t Target, now time.Time) (ended bool, stacks string, err error) {
 	dir := fabriclayout.RunProcDir(t.Location.HubPath)
 	var pids []int
 	if startTime, running := proc.StartTime(record.PID); found && running && startTime == record.StartTime {
+		if record.InProcess && record.PID == os.Getpid() {
+			return endHostedHolder(t, record.Since)
+		}
 		if record.InProcess {
-			logger.Warn("runpusher: the stalled pusher holding the lock runs inside a process hosting its pushers, "+
+			logger.Warn("runpusher: the stalled pusher holding the lock runs inside another process hosting its pushers, "+
 				"so it is not ended; a restart of that process frees the lock", "target", ledgerKey(t), "pid", record.PID)
 			return false, "", nil
 		}
@@ -280,7 +285,7 @@ func lockOrTakeOver(deps Deps) (release func(), acquired bool, err error) {
 	// The took-over line below names the kept stacks, so every other way out names them here.
 	defer func() {
 		if !acquired && stacks != "" {
-			logger.Warn("runpusher: the stalled pusher holding the lock was sent SIGQUIT, and its goroutine stacks are kept",
+			logger.Warn("runpusher: the lock of the stalled pusher was not taken over, and that pusher's goroutine stacks are kept",
 				"target", deps.Key, "stacks", stacks, "error", endErr)
 		}
 	}()

@@ -6,6 +6,7 @@
 package lock
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -27,6 +28,15 @@ func AcquireWriteLock(lockPath string) (*FileLock, error) {
 		return nil, err
 	}
 	return oslock.AcquireWrite(lockPath)
+}
+
+// AcquireWriteLockContext acquires an exclusive lock, blocking until it is available or ctx ends.
+// A wait that ctx ends returns ctx's error, wrapped, with no lock held.
+func AcquireWriteLockContext(ctx context.Context, lockPath string) (*FileLock, error) {
+	if err := refuseTrackedTree(lockPath); err != nil {
+		return nil, err
+	}
+	return oslock.AcquireWriteContext(ctx, lockPath)
 }
 
 // TryAcquireWriteLock attempts to acquire an exclusive lock without blocking.

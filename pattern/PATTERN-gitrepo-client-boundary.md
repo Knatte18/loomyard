@@ -114,7 +114,7 @@ Rule: Writing remote-tracking refs by fetch, pull or push: under the repository'
 
 A fetch, pull or push that writes remote-tracking refs does so under the repository's remote-refs lock.
 The lock is taken through `gitrepo`.
-It waits while another process holds the lock.
+It waits while another process holds the lock, until the context its handle carries ends.
 
 - The taker passes the pause gate its handle's context carries, else the process's, before it takes the lock.
   Until the release, the calls through that same gate pass at once.

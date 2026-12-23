@@ -181,6 +181,7 @@ func (f *Fabric) recordWarpAdvance(rec *Mutations, before string) {
 // A process lacking the run-records paths is refused before anything is read, whatever opts say.
 // Its remote calls, and the pause admission a replay takes, go through the gate opts.Context carries, else the process's.
 // A wait there that the carried gate's context ends fails that call with the context's error.
+// The end of opts.Context also ends a remote git call that runs under it.
 func (f *Fabric) Pull(opts SyncOptions) (res fabriclayout.PullResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -629,10 +630,11 @@ func (f *Fabric) hubLocation() (*lymcwd.Location, error) {
 // acquirePushAndWriteLocks takes a checkout's push lock and write lock and returns both held.
 // It never waits on either lock while it holds the other,
 // so it cannot deadlock against a process that takes the two in either order, and no writer queues behind a push.
-func acquirePushAndWriteLocks(pushLockPath, writeLockPath string) (pushLock, writeLock *lock.FileLock, err error) {
+// The end of ctx ends a wait with ctx's error.
+func acquirePushAndWriteLocks(ctx context.Context, pushLockPath, writeLockPath string) (pushLock, writeLock *lock.FileLock, err error) {
 	waitPath, tryPath := pushLockPath, writeLockPath
 	for {
-		waited, err := acquireHookedLock(waitPath)
+		waited, err := acquireHookedLock(ctx, waitPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("fabricengine: acquire %s: %w", waitPath, err)
 		}
@@ -664,7 +666,7 @@ func (f *Fabric) lockWeftForReplay(ctx context.Context) (release func(), err err
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: replay the weft at %s: %w", f.weftPath, err)
 	}
-	pushLock, writeLock, err := acquirePushAndWriteLocks(filepath.Join(lockDir, weftPushLockFile), filepath.Join(lockDir, weftWriteLockFile))
+	pushLock, writeLock, err := acquirePushAndWriteLocks(ctx, filepath.Join(lockDir, weftPushLockFile), filepath.Join(lockDir, weftWriteLockFile))
 	if err != nil {
 		leaveGate()
 		return nil, err

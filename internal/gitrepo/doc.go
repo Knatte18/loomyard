@@ -97,6 +97,7 @@
 //     A caller that reads origin and then judges the tracking refs holds the lock across both.
 //     It passes the pause gate before taking the lock, so a pause never holds a lock others wait on.
 //     That gate is the one a handle NewContext returned carries, else the process's installed gate.
+//     The end of that handle's context ends its wait for the lock.
 //     It waits out the machine's host wait on origin before either, and a remote call made while it is held
 //     refuses a standing host wait instead of sleeping it, so no host wait is slept while others queue on the lock.
 //   - A push goes out in the repository's push round.
@@ -108,6 +109,7 @@
 //     One git push carries a capped count of refs, which keeps its command line within Windows' limit;
 //     a larger batch for one URL goes out in several pushes.
 //     A ref the remote refused in a push of several is pushed again alone, so it fails no other ref.
+//     A holder whose context ends stops its round and leaves the pushes other processes queued to their own rounds.
 //     SetPushRoundWindow sets how long a process holding the lock waits for more pushes to queue; at zero it pushes at once.
 //   - UpdateRemoteBranchLeased and DeleteRemoteBranchLeased act only while the remote branch sits at the expected SHA;
 //     a moved branch is ErrLeaseRejected, distinct from any other push failure,

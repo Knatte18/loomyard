@@ -7,6 +7,7 @@ package loomcli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,7 +60,8 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 		t.Fatalf("ResolveWorktree(%s) = %v; want nil", slug, err)
 	}
 
-	// The push commits an uncommitted board write, and an unreachable origin leaves it owed with no failed-push record.
+	// The push commits an uncommitted board write.
+	// An ended context and an unreachable origin each leave it owed with no failed-push record.
 	// The step puts the board's origin back for the steps after it.
 	t.Run("BoardPushCommitsTheBoardWrite", func(t *testing.T) {
 		boardDir := fabriclayout.BoardDir(h.Location.HubPath)
@@ -97,6 +99,16 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 			t.Errorf("origin's board = %q, %v; want the pushed commit %q", got, err, head)
 		}
 
+		// Origin answers here, so only the ended context can leave this push owed.
+		write("ended.txt")
+		ended, end := context.WithCancel(context.Background())
+		end()
+		err = pusherDeps(h.Location, runpusher.BoardTarget(h.Location), prePushCheck{}, nil, ended).Push()
+		if !errors.Is(err, context.Canceled) || !fabricengine.IsPushOwed(err) {
+			t.Fatalf("Push() under an ended context = %v; want an owed failure wrapping context.Canceled", err)
+		}
+		requireAhead(true, "after a push its context ended")
+
 		// git refuses this URL with `connection refused`, which reads as a transport failure.
 		originURL := strings.TrimSpace(gitkit.Git(t, boardDir, "config", "--get", "remote.origin.url"))
 		t.Cleanup(func() { gitkit.Git(t, boardDir, "remote", "set-url", "origin", originURL) })
@@ -119,7 +131,7 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	t.Run("RescueKeepsOneBranchUntilTheTipIsRewritten", func(t *testing.T) {
 		code := pair.WorktreePath()
 		now := time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
-		rescue := rescueRunTips(pair, func() time.Time { return now })
+		rescue := rescueRunTips(context.Background(), pair, func() time.Time { return now })
 		attempt := func() rescued {
 			t.Helper()
 			pushed, err := rescue([]string{fabriclayout.RepoCode})

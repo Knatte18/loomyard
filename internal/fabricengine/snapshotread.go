@@ -49,6 +49,7 @@ type snapshotReader struct {
 	// shared, when set, holds the repository handles in place of repos, kept across readers.
 	shared *RepoHandles
 	// network, when set, carries the network gate the remote calls of the handles in repos go through.
+	// Its end ends those calls.
 	network  context.Context
 	fileRefs map[string]bool
 	phase    fabriccore.Phase
@@ -142,6 +143,14 @@ func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
 		r.repos[dir] = repo
 	}
 	return repo
+}
+
+// callContext returns the context the reader's network calls go out under, the background when it carries none.
+func (r *snapshotReader) callContext() context.Context {
+	if r.network == nil {
+		return context.Background()
+	}
+	return r.network
 }
 
 func (r *snapshotReader) begin() {

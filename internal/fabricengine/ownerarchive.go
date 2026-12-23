@@ -35,6 +35,7 @@ type OwnerArchivePair struct {
 // It returns the tags it pushed.
 // Every pair is tried, and the error joins each pair's failure, each wrapping ErrArchiveFailed.
 // Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
+// The end of ctx also ends a remote git call that runs under it.
 func ArchiveOwnerTips(ctx context.Context, hubPath string, pairs []OwnerArchivePair) ([]string, error) {
 	rec := NewMutations(hubPath)
 	reader := newSnapshotReader(hubPath, nil)

@@ -43,6 +43,7 @@ func SetRemoteRefsWaitHook(hook func(lockPath string)) {
 // It first waits out the machine's host wait on origin.
 // It then passes the pause gate the handle's context carries, else the process's, before it takes the lock.
 // A wait there that the carried gate's context ends returns that context's error, with nothing taken.
+// So does a wait for the lock that the end of the handle's context ends.
 // It stays admitted until the release,
 // so a pause never holds a git call made under the lock while other processes wait on it.
 // Until the release, a remote call of the process refuses a standing host wait instead of sleeping it,
@@ -64,7 +65,7 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 	if hook := remoteRefsWaitHook.Load(); hook != nil {
 		(*hook)(lockPath)
 	}
-	held, err := lock.AcquireWriteLock(lockPath)
+	held, err := lock.AcquireWriteLockContext(r.callContext(), lockPath)
 	if err != nil {
 		leaveGate()
 		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)

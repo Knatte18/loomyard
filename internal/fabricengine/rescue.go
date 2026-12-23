@@ -3,6 +3,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -18,7 +19,7 @@ import (
 var ErrRescueMoved = errors.New("fabricengine: the rescue branch is not behind the local tip")
 
 // ErrRescueDeferred is wrapped by the error of a rescue push that waits on something passing:
-// an origin that cannot be reached, or a teardown lock another holder keeps.
+// an origin that cannot be reached, a push its context ended, or a teardown lock another holder keeps.
 var ErrRescueDeferred = errors.New("fabricengine: the rescue push is deferred")
 
 // PushRescue pushes the tip of the pair l's branch on the repository side repo to a rescue branch on origin.
@@ -28,7 +29,8 @@ var ErrRescueDeferred = errors.New("fabricengine: the rescue push is deferred")
 // The push moves the rescue branch alone, fast-forward only: it never forces and never moves the pair's branch.
 // A code worktree a detach marker holds rescues the marked branch's name with its HEAD.
 // A rejected push returns an error wrapping ErrRescueMoved.
-func PushRescue(l *lymcwd.Location, slug, repo, name string, now time.Time) (fabriclayout.Rescue, error) {
+// The push goes through the network gate ctx carries, ahead of the process's installed gate, and ends with ctx.
+func PushRescue(ctx context.Context, l *lymcwd.Location, slug, repo, name string, now time.Time) (fabriclayout.Rescue, error) {
 	release, acquired, err := acquireTeardownShared(l.HubPath, slug, 0)
 	if err != nil {
 		return fabriclayout.Rescue{}, err
@@ -38,6 +40,7 @@ func PushRescue(l *lymcwd.Location, slug, repo, name string, now time.Time) (fab
 	}
 	defer release()
 	reader := newSnapshotReader(l.HubPath, nil)
+	reader.network = ctx
 	dir := l.WorktreePath()
 	if repo == fabriclayout.RepoRecords {
 		dir = RecordsWorktree(l)
@@ -62,7 +65,7 @@ func PushRescue(l *lymcwd.Location, slug, repo, name string, now time.Time) (fab
 		if errors.Is(err, gitrepo.ErrPushRejected) {
 			return fabriclayout.Rescue{}, fmt.Errorf("%w: %s: %w", ErrRescueMoved, name, err)
 		}
-		if gitexec.IsTransportFailure(err) {
+		if gitexec.IsTransportFailure(err) || callEnded(err) {
 			err = fmt.Errorf("%w: %w", ErrRescueDeferred, err)
 		}
 		return fabriclayout.Rescue{}, fmt.Errorf("fabricengine: push the tip of %s to the rescue branch %s: %w", branch, name, err)

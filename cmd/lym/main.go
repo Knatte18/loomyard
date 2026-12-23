@@ -99,15 +99,15 @@ func main() {
 	os.Exit(code)
 }
 
-// logGitKill logs the outcome of killing a timed-out remote git command.
+// logGitKill logs the outcome of killing a remote git command that timed out or whose call was cancelled.
 // A non-nil groupErr means git was killed alone,
 // so a descendant such as git-remote-https may outlive it.
 func logGitKill(args []string, pid int, groupErr error) {
 	if groupErr != nil {
-		logger.Warn("gitexec: killed only git after its deadline; a descendant may outlive it", "args", args, "pid", pid, "cause", groupErr)
+		logger.Warn("gitexec: killed only git at its deadline or its call's cancel; a descendant may outlive it", "args", args, "pid", pid, "cause", groupErr)
 		return
 	}
-	logger.Info("gitexec: killed git's process group after its deadline", "args", args, "pid", pid)
+	logger.Info("gitexec: killed git's process group at its deadline or its call's cancel", "args", args, "pid", pid)
 }
 
 // run executes args against a fresh root, writing to stdout and stderr, and returns the exit code.

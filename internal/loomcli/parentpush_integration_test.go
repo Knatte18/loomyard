@@ -82,7 +82,7 @@ func (f *parentFixture) addRun(slug, parent string, beam bool) {
 	if _, err := board.UpsertTask(entry); err != nil {
 		f.t.Fatalf("seed the board entry %s: %v", slug, err)
 	}
-	if err := board.PusherSync(); err != nil {
+	if err := board.PusherSync(f.t.Context()); err != nil {
 		f.t.Fatalf("push the board: %v", err)
 	}
 	if beam {
@@ -171,7 +171,7 @@ func (f *parentFixture) deps(target runpusher.Target) runpusher.Deps {
 	deps := pusherDeps(f.h.Location, target, check, pushRunRecords, context.Background())
 	deps.Wait = func(context.Context, time.Duration, <-chan struct{}) error { return errPassWaits }
 	if deps.Parent.DoneWrite != nil && f.boardRefusesPushes {
-		deps.Parent.DoneWrite = runpusher.BoardDoneWrite(f.h.Path, func(time.Duration) {})
+		deps.Parent.DoneWrite = runpusher.BoardDoneWrite(context.Background(), f.h.Path, func(time.Duration) {})
 	}
 	return deps
 }

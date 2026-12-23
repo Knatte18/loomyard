@@ -41,7 +41,7 @@ func TestNewDeps_WaitWakesOnAPushNowMarkOrAMilestone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			deps := NewDeps(pairTargetIn(t), fabricengine.PushTiming{})
+			deps := NewDeps(t.Context(), pairTargetIn(t), fabricengine.PushTiming{})
 			write(t, deps, pushledger.Entry{FirstOwed: time.Now()})
 
 			ctx, cancel := context.WithCancel(context.Background())

@@ -339,8 +339,9 @@
 // and the landing target pushes only the landing tips of its parent step.
 // HostPushersInProcess runs the same pusher inside the calling process, each on a goroutine of its own.
 // lym's root installs it for the dobby, so the dobby starts no pusher process.
-// Such a pusher's records, landing and hand-over pushes carry a pause gate of their own on their context:
+// Such a pusher's network calls carry a pause gate of their own on their context:
 // the board's pusher reads that gate's coverage of a pause of the hub, and every other pusher's gate lets a pause pass.
+// The end of that context ends a remote git call of the pusher that runs, and leaves its push owed.
 //
 // `lym loom pr-continue` sets the continue flag in the run's pull-request record to end a review on the operator's word.
 // It also clears the head whose gate failure the PR-Review row mailed, so the row gates that head again.

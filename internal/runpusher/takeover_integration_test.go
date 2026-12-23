@@ -132,7 +132,7 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 			if err != nil {
 				t.Fatalf("seed the ledger entry: %v", err)
 			}
-			deps := NewDeps(target, fabricengine.PushTiming{})
+			deps := NewDeps(t.Context(), target, fabricengine.PushTiming{})
 			// Two hours on, the entry and every record written above are past the grace.
 			deps.Now = func() time.Time { return time.Now().Add(2 * time.Hour) }
 

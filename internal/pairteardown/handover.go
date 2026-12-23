@@ -49,6 +49,7 @@ type RunPush struct {
 	Notifier fabricengine.PushNotifier
 	// Context carries a network gate that goes ahead of the process's installed one; nil carries none.
 	// The push's pause admission and a hand-over's remote calls go through it.
+	// The end of the context also ends a remote git call that runs under it.
 	Context context.Context
 }
 
@@ -206,12 +207,13 @@ func landingCodeCeiling(hubPath string, l *lymcwd.Location) (string, error) {
 
 // RefreshOwners runs the run-scope origin reconcile of the run slug from prime, so its owner records are origin's.
 // An unreachable origin is an error.
-func RefreshOwners(prime *lymcwd.Location, slug string) error {
+// The reconcile's network calls go through the gate ctx carries, ahead of the process's installed gate, and end with ctx.
+func RefreshOwners(ctx context.Context, prime *lymcwd.Location, slug string) error {
 	teardown, err := New(prime)
 	if err != nil {
 		return err
 	}
-	report, err := fabricengine.ReconcileOrigin(prime, fabriclayout.ReconcileScope{Run: slug}, teardown.OriginSeams(HubSeamOptions(prime)), fabricengine.ReconcileOptions{})
+	report, err := fabricengine.ReconcileOrigin(prime, fabriclayout.ReconcileScope{Run: slug}, teardown.OriginSeams(HubSeamOptions(prime)), fabricengine.ReconcileOptions{Context: ctx})
 	if err != nil {
 		return fmt.Errorf("pairteardown: reconcile the run %q with origin: %w", slug, err)
 	}
@@ -333,6 +335,7 @@ func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push Run
 // readOriginBattenStatus reads and decodes the batten run record of slug on origin.
 // A record origin does not hold reads as the zero status.
 // The fetch goes through the network gate ctx carries, and a nil ctx carries none.
+// The end of ctx also ends a remote git call that runs under it.
 func readOriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug string) (shedengine.Status, error) {
 	data, at, found, err := fabricengine.OriginBattenStatus(ctx, prime, slug)
 	if err != nil || !found {

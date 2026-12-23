@@ -157,6 +157,7 @@ func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 // Before it pushes, it passes the pause gate opts.Context carries, else the process's.
 // It stays admitted until it returns.
 // A wait there that the carried gate's context ends returns that context's error, with nothing pushed.
+// The end of opts.Context also ends a remote git call that runs under it.
 func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 	if opts.SkipGit || opts.SkipPush {
 		return nil
@@ -175,6 +176,7 @@ func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 // A lock still held once the wait runs out returns an error wrapping ErrPushLockBusy, with step never run.
 // Before it waits for the lock, it passes the pause gate ctx carries, else the process's.
 // A wait there that the carried gate's context ends returns that context's error, with step never run.
+// The end of ctx also ends an unbounded wait for the lock.
 func (b *Bolt) Sync(ctx context.Context, lockWait time.Duration, step func() (progressed bool, err error)) error {
 	lockPath, err := BoltLockPath(b.path, fabriclayout.BoardPushLockFile)
 	if err != nil {
@@ -233,6 +235,7 @@ type BoltWrite struct {
 //
 // It passes the pause gate ctx carries, else the process's, before it fetches and stays admitted until it returns.
 // A wait there that the carried gate's context ends returns that context's error, with nothing fetched or written.
+// The end of ctx ends the fetch and the wait for the pull's locks the same way, with nothing written.
 // It fetches holding no lock and never holds the board write lock while it waits on the push lock.
 // The board write lock is held across the replay and every write.
 // A write or commit error stops the sequence and is returned with the commits already landed kept in the result.
@@ -248,6 +251,7 @@ func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, re
 	defer func() { res.Mutations = rec.Snapshot() }()
 
 	reader := newSnapshotReader("", nil)
+	reader.network = ctx
 	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {
 		return fabriclayout.BoltWriteResult{}, err
@@ -304,6 +308,7 @@ func (b *Bolt) commitWrites(repo *gitrepo.Repo, writes []BoltWrite, rec *Mutatio
 // Before it fetches, it passes the pause gate opts.Context carries, else the process's.
 // It stays admitted until it returns.
 // A wait there that the carried gate's context ends returns that context's error, with nothing fetched.
+// The end of opts.Context ends the fetch and the wait for the pull's locks the same way.
 // It fetches holding no lock and never holds the board write lock while it waits on the push lock.
 func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, string, error) {
 	if opts.SkipGit {
@@ -315,6 +320,7 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 	}
 	defer leaveGate()
 	reader := newSnapshotReader("", nil)
+	reader.network = opts.Context
 	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {
 		return "", "", err
@@ -330,7 +336,8 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 // fetchForPull fetches origin into the Bolt's checkout for a pull, holding no lock.
 // A fetch writes only refs and objects, so a board write can run beside it.
 // fetchErr is a failed fetch, which the pull judges once it holds its locks.
-// err is a records store whose origin layout cannot be read, naming the refspecs to restore, with nothing fetched.
+// err is a fetch the end of the reader's context stopped,
+// or a records store whose origin layout cannot be read, naming the refspecs to restore, with nothing fetched.
 func (b *Bolt) fetchForPull(reader *snapshotReader) (fetchErr, err error) {
 	// A store that lost its fetch refspecs fetches nothing and still exits clean, so the layout is read first.
 	if _, err := originNamespaceAt(reader.repo(b.path), b.path); err != nil {
@@ -338,6 +345,9 @@ func (b *Bolt) fetchForPull(reader *snapshotReader) (fetchErr, err error) {
 	}
 	repo := reader.repo(b.path)
 	fetchErr = repo.Fetch()
+	if callEnded(fetchErr) {
+		return nil, fmt.Errorf("fabricengine: fetch the board in %s: %w", b.path, fetchErr)
+	}
 	if fetchErr != nil {
 		// A failed fetch is classed here, since asking origin under the pull's locks would make board writes wait on it.
 		fetchErr = fetchFailure(repo, b.path, fetchErr)
@@ -434,7 +444,7 @@ func (s *boltPullRead) lock(phase fabriccore.Phase) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	pushLock, writeLock, err := acquirePushAndWriteLocks(pushLockPath, writeLockPath)
+	pushLock, writeLock, err := acquirePushAndWriteLocks(s.reads.callContext(), pushLockPath, writeLockPath)
 	if err != nil {
 		return nil, err
 	}

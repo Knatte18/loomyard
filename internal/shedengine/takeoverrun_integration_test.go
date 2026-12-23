@@ -325,7 +325,7 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 			t.Fatalf("seed the board entry %s: %v", ended, err)
 		}
 		done := "done"
-		if err := board.SetStatusPushed(ended, &done); err != nil {
+		if err := board.SetStatusPushed(t.Context(), ended, &done); err != nil {
 			t.Fatalf("mark %s done on origin: %v", ended, err)
 		}
 		mark(t, h, takenOver)

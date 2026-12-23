@@ -198,7 +198,7 @@ func awaitHost(ctx context.Context, host, repository, cwd string, spent time.Dur
 // A refusal from the host counts as an answer, since the network to it works.
 // The probe passes the network gate ctx carries, or else the installed one,
 // so a pause holds it as it holds the call it runs for.
-// A wait that the carried gate's context ends runs no git and reports false.
+// A wait that the carried gate's context ends runs no git and reports false, and so does a cancel of ctx.
 func probeHostWithLsRemote(ctx context.Context, repository, cwd string) bool {
 	args := []string{"ls-remote", repository, "HEAD"}
 	_, done, holdErr := pauserecord.NetworkContext(ctx, subcommand(args))
@@ -206,7 +206,7 @@ func probeHostWithLsRemote(ctx context.Context, repository, cwd string) bool {
 		return false
 	}
 	defer done()
-	_, stderr, exitCode, stalled, err := runSpawning(args, cwd, "", nil, true, probeDeadline)
+	_, stderr, exitCode, stalled, err := runSpawning(ctx, args, cwd, "", nil, true, probeDeadline)
 	if err != nil || stalled {
 		return false
 	}

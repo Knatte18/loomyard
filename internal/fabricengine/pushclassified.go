@@ -115,6 +115,7 @@ type pushJob struct {
 // A takeover or a *fabriccore.Refusal it reports is returned as is, with no record and no notice.
 // A takeover is a *TakeoverError or an error wrapping ErrHandedOver.
 // Every other failure is recorded and returned as a *PushFailedError holding the push's own error.
+// A push the end of opts.Context stopped is of the transport class and is not recorded.
 // A push that lands removes the record of its side and branch.
 //
 // The code side of a worktree whose detach marker stands is not pushed;
@@ -205,17 +206,14 @@ func (j *pushJob) sleep(delay time.Duration) {
 	case pushes > 0:
 		logger.Warn("fabricengine: push failed in transit, retrying", "side", j.side, "branch", j.branch, "attempt", pushes, "error", lastErr)
 	}
-	if j.opts.BackoffSleep != nil {
-		j.opts.BackoffSleep(delay)
-		return
-	}
-	time.Sleep(delay)
+	j.opts.waitBackoff(delay)
 }
 
 // reader returns the reader of the push's fields; the job keeps it and takes its repository handle from it.
 // The side field is a cursor the rule asks twice in the lock's phase, then once per origin-phase reread.
 func (j *pushJob) reader() *snapshotReader {
 	reader := newSnapshotReader(j.hubPath, nil)
+	reader.network = j.opts.Context
 	j.reads = reader
 	j.repo = reader.repo(j.path)
 	reader.cursorField(fabriccore.FieldPushSide, func(snapshot *fabriccore.Snapshot) error {
@@ -495,7 +493,7 @@ func (j *pushJob) clear() error {
 }
 
 // record builds, writes and returns the failed-push record of the job's side and branch.
-// It writes nothing for an owed class when the job's options set OwedUnrecorded.
+// It writes nothing for an owed class when the job's options set OwedUnrecorded, or when the call's own end is the cause.
 func (j *pushJob) record(class fabriclayout.PushFailureClass, cause error, paths, commits []string, originHead string) fabriclayout.FailedPush {
 	f := fabriclayout.FailedPush{
 		Repo:       j.side,
@@ -529,7 +527,7 @@ func (j *pushJob) record(class fabriclayout.PushFailureClass, cause error, paths
 			f.WayForward = protectedParentWayForward(j.path, j.branch)
 		}
 	}
-	if j.opts.OwedUnrecorded && fabriccore.IsOwedClass(class) {
+	if (j.opts.OwedUnrecorded || callEnded(cause)) && fabriccore.IsOwedClass(class) {
 		return f
 	}
 	if err := recordPushFailure(j.hubPath, f, time.Now(), j.opts.notifier()); err != nil {
@@ -610,7 +608,7 @@ func (j *pushJob) classifyFailure(snapshot fabriccore.Snapshot, verdict fabricco
 	if verdict.LocalCommits {
 		commits = j.unpushedCommits()
 	}
-	return j.fail(verdict.Class, cause, paths, commits, verdict.OriginHead)
+	return j.fail(failureClassOver(cause, verdict.Class), cause, paths, commits, verdict.OriginHead)
 }
 
 // failRejection reads what a fresh fetch shows origin holding, which judges a rejection the retries did not settle.

@@ -63,6 +63,7 @@ func originDefaultRef(repo *gitrepo.Repo) (string, error) {
 // FetchDefaultBranch brings the remote-tracking ref of the code origin's default branch up to date.
 // A review diffs against that branch, and a stale ref would count the branch's own history as the author's change.
 // Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
+// The end of ctx also ends a remote git call that runs under it.
 func FetchDefaultBranch(ctx context.Context, l *lymcwd.Location) error {
 	reader := newSnapshotReader(l.HubPath, nil)
 	reader.network = ctx

@@ -58,10 +58,10 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 	}
 	codeBranch := gitkit.CurrentBranch(t, pair.WorktreePath())
 	target := runpusher.Target{Location: pair, Slug: "task1", Pair: true}
-	if deps := runpusher.NewDeps(target, fabricengine.PushTiming{}); deps.PauseHolds == nil {
+	if deps := runpusher.NewDeps(t.Context(), target, fabricengine.PushTiming{}); deps.PauseHolds == nil {
 		t.Errorf("PauseHolds = nil for a pair; want the pause read")
 	}
-	if prime := runpusher.NewDeps(runpusher.Target{Location: h.Location}, fabricengine.PushTiming{}); prime.PauseHolds != nil {
+	if prime := runpusher.NewDeps(t.Context(), runpusher.Target{Location: h.Location}, fabricengine.PushTiming{}); prime.PauseHolds != nil {
 		t.Errorf("PauseHolds set for the prime; want nil")
 	}
 
@@ -103,7 +103,7 @@ func TestNewDeps_ConditionsStopOnAHandOverMarkOrARefusedPush(t *testing.T) {
 		passed := t.Run(step.name, func(t *testing.T) {
 			step.block(t, h, pair)
 
-			got, err := runpusher.NewDeps(target, fabricengine.PushTiming{}).Conditions()
+			got, err := runpusher.NewDeps(t.Context(), target, fabricengine.PushTiming{}).Conditions()
 
 			if err != nil || got != step.want {
 				t.Errorf("Conditions() = %q, %v; want %q, nil", got, err, step.want)

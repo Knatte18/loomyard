@@ -26,6 +26,7 @@ type Registration struct {
 	// Context carries the network gate the registration's pull and push go through, ahead of the process's;
 	// nil carries none.
 	// A wait there that the carried gate's context ends fails the registration with that context's error.
+	// The end of the context also ends a remote git call that runs under it.
 	Context context.Context
 }
 
@@ -167,6 +168,7 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 // It is the owner write's commit path for a write that has no retry hook of its own.
 // beforePush runs once between the commit and the first push, and a nil one runs nothing.
 // The pull and the pushes go through the pause gate ctx carries, else the process's.
+// The end of ctx also ends a remote git call that runs under it.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail;
 // a pull that cannot bring the board up to date and a push that stays deferred are refused with their way forward.
 func commitBoardWriteAndPush(ctx context.Context, boardDir, message string, write func() ([]string, error), beforePush func()) error {

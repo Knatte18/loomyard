@@ -23,6 +23,9 @@
 // A removed origin directory, or one below an unmounted mount point, then reads as a refused connection does.
 // Bound: a mount point left as an empty directory reads as a refusal.
 // A local subcommand runs unbounded.
+// The end of a context-taking runner's context kills a remote subcommand as the deadline does, and it is not run again.
+// The call returns that context's error, wrapped, which is no *GitError and no transport failure.
+// It ends no local subcommand, since a kill could leave that one's write half done.
 // A remote subcommand waits through the network gate while a pause is on, after any host wait.
 // The gate is the one a context-taking runner's context carries, else the process's installed gate.
 // That wait counts against no deadline.
@@ -134,7 +137,7 @@
 //
 // # Limits
 //
-// On Windows there is no process group to signal, so a timed-out git's helper process may outlive the kill.
+// On Windows there is no process group to signal, so a killed git's helper process may outlive the kill.
 // The wait on the command's output pipes is bounded separately, so such a helper cannot hang the call.
 //
 // # Kill outcome

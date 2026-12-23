@@ -178,7 +178,7 @@ func TestSyncFlow(t *testing.T) {
 				dirtyBoardFile(t, work, "tasks.json", `{"tasks":["`+name+`"]}`)
 				_, remote := counts(t)
 
-				err := pusher.PusherSync()
+				err := pusher.PusherSync(t.Context())
 
 				if !errors.Is(err, fabricengine.ErrPushLockBusy) || !fabricengine.IsPushOwed(err) {
 					t.Errorf("PusherSync() with %s held = %v; want an owed failure wrapping ErrPushLockBusy", name, err)

@@ -43,6 +43,7 @@ type HandOverRequest struct {
 	Notifier PushNotifier
 	// Context carries a network gate that goes ahead of the process's installed one; nil carries none.
 	// The hand-over's pause admission and its remote calls go through it.
+	// The end of the context also ends a remote git call that runs under it.
 	Context context.Context
 }
 
@@ -385,6 +386,7 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 // OriginBattenStatus reads the batten run record of slug at the tip of the prime's records branch on origin.
 // The results are those of OriginParentRunStatus.
 // The fetch goes through the network gate ctx carries, ahead of the process's installed gate; a nil ctx carries none.
+// The end of ctx also ends a remote git call that runs under it.
 func OriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug string) (status []byte, at string, found bool, err error) {
 	reader := newSnapshotReader(prime.HubPath, nil)
 	reader.network = ctx

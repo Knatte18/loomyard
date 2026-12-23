@@ -27,7 +27,7 @@ func TestPushRescue_KeepsARescueBranchCurrentAndOpensANewOneOverARewrite(t *test
 	opened := time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
 	first := commitFile(t, p.code, "work.txt", "work\n")
 
-	rescue, err := fabricengine.PushRescue(p.location, p.slug, fabriclayout.RepoCode, "", opened)
+	rescue, err := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoCode, "", opened)
 
 	want := fabriclayout.Rescue{Repo: fabriclayout.RepoCode, Branch: p.codeBranch, Name: "rescue/" + p.codeBranch + "/20261207T101500Z", Tip: first}
 	if err != nil || rescue != want {
@@ -37,18 +37,18 @@ func TestPushRescue_KeepsARescueBranchCurrentAndOpensANewOneOverARewrite(t *test
 	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, originTip)
 
 	second := commitFile(t, p.code, "more.txt", "more\n")
-	if _, err := fabricengine.PushRescue(p.location, p.slug, fabriclayout.RepoCode, want.Name, opened.Add(time.Hour)); err != nil {
+	if _, err := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoCode, want.Name, opened.Add(time.Hour)); err != nil {
 		t.Fatalf("PushRescue(code, %s) after a commit = %v; want nil", want.Name, err)
 	}
 	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+want.Name, second)
 
 	syncGit(t, p.code, "commit", "--quiet", "--amend", "-m", "amended")
 	amended := refAt(t, p.code, "HEAD")
-	if _, err := fabricengine.PushRescue(p.location, p.slug, fabriclayout.RepoCode, want.Name, opened.Add(2*time.Hour)); !errors.Is(err, fabricengine.ErrRescueMoved) {
+	if _, err := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoCode, want.Name, opened.Add(2*time.Hour)); !errors.Is(err, fabricengine.ErrRescueMoved) {
 		t.Errorf("PushRescue(code, %s) after an amend = %v; want ErrRescueMoved", want.Name, err)
 	}
 	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+want.Name, second)
-	reopened, err := fabricengine.PushRescue(p.location, p.slug, fabriclayout.RepoCode, "", opened.Add(2*time.Hour))
+	reopened, err := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoCode, "", opened.Add(2*time.Hour))
 	wantReopened := "rescue/" + p.codeBranch + "/20261207T121500Z"
 	if err != nil || reopened.Name != wantReopened || reopened.Tip != amended {
 		t.Errorf("PushRescue(code, no name) after an amend = %+v, %v; want %s at %s", reopened, err, wantReopened, amended)
@@ -56,7 +56,7 @@ func TestPushRescue_KeepsARescueBranchCurrentAndOpensANewOneOverARewrite(t *test
 	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+wantReopened, amended)
 
 	recordsTip := commitFile(t, p.records, "notes.md", "notes\n")
-	records, err := fabricengine.PushRescue(p.location, p.slug, fabriclayout.RepoRecords, "", opened)
+	records, err := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoRecords, "", opened)
 	wantRecords := fabriclayout.Rescue{Repo: fabriclayout.RepoRecords, Branch: p.recordsBranch, Name: "rescue/" + p.recordsBranch + "/20261207T101500Z", Tip: recordsTip}
 	if err != nil || records != wantRecords {
 		t.Fatalf("PushRescue(records, no name) = %+v, %v; want %+v, nil", records, err, wantRecords)

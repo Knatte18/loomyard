@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,20 +111,24 @@ func takePending(lockDir, side string) (req fabriclayout.PushSpawn, found bool, 
 // coalesceFlagged is the holder loop of fabric.push.lock under lockDir.
 // It marks the owed sides pending and acquires the lock.
 // It then runs step with the owed flags taken, while step reports progress.
-// It passes the pause gate before each acquire and stays admitted until it releases the lock,
-// so a pause never holds it while other pushers wait on it.
+// It passes the pause gate ctx carries, else the process's, before each acquire.
+// It stays admitted until it releases the lock, so a pause never holds it while other pushers wait on it.
+// A wait there that the carried gate's context ends returns that context's error, with the flags left pending.
 // After releasing it re-reads the flags, and a flag of an owed side set again sends it back to acquiring.
 // acquired is false only when the first acquire missed, which leaves the commits and flags to the current holder;
 // a missed re-acquire after a step ran reports true, since the caller's own push landed.
 // A step error releases the lock and is returned.
-func coalesceFlagged(lockDir string, owed map[string]fabriclayout.PushSpawn, acquire func(lockPath string) (*lock.FileLock, bool, error), step func() (progressed bool, err error)) (acquired bool, err error) {
+func coalesceFlagged(ctx context.Context, lockDir string, owed map[string]fabriclayout.PushSpawn, acquire func(lockPath string) (*lock.FileLock, bool, error), step func() (progressed bool, err error)) (acquired bool, err error) {
 	if err := markPending(lockDir, owed); err != nil {
 		return false, err
 	}
 	lockPath := filepath.Join(lockDir, weftPushLockFile)
 
 	for {
-		leaveGate := pauserecord.Admit(pushLockGateOp)
+		leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
+		if err != nil {
+			return acquired, fmt.Errorf("fabricengine: take the push lock %s: %w", lockPath, err)
+		}
 		held, ok, err := acquire(lockPath)
 		if err != nil || !ok {
 			leaveGate()

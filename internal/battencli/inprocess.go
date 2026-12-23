@@ -81,7 +81,7 @@ func (p *inProcessPass) end() {
 // The pass leaves the dobby that drives the run alone, since that dobby is its caller.
 // The pass carries a network gate of its own on its context, whatever gate this process installed.
 // A pause holds the network calls the pass makes on its own goroutine through it, under its run's pause entry.
-// A wait there ends when the pass's context ends.
+// A wait there ends when the pass's context ends, and so does a remote git call that runs under it.
 // A panic of the pass is recovered and logged with its stack.
 // So is a panic of a goroutine its batten or shed code starts.
 // The pass then ends its context, writes an error envelope and returns dobbyengine.PassExitPanicked at once.

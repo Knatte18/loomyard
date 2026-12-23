@@ -758,6 +758,7 @@ func hasParentWork(deps Deps) (bool, error) {
 // A landing left unsettled holds back no push of the others, and its retry is returned once the pass pushed.
 // An unrecorded landing commit of a run still landing holds back every tip carrying it and records no refusal;
 // its retry is returned the same way, so the push waits for the run's record with no notice.
+// An ended ctx records no refusal and returns its error.
 func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -782,6 +783,9 @@ func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err er
 	}
 	held.merge(pushHeld)
 	if held.standing() {
+		if err := ctx.Err(); err != nil {
+			return pushed, err
+		}
 		if err := held.record(deps.Parent); err != nil {
 			return pushed, err
 		}
@@ -802,6 +806,7 @@ func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err er
 // It also clears a refusal over unrecorded landing commits once each is recorded or gone.
 // A landing left unsettled returns an error wrapping errParentOwed only while the refusal stands and is recorded.
 // A target with no parent seams is left alone.
+// An ended ctx records no refusal and returns its error.
 func SettleRefused(ctx context.Context, t Target, deps Deps) error {
 	if deps.Parent.Fetch == nil {
 		return nil
@@ -818,6 +823,9 @@ func SettleRefused(ctx context.Context, t Target, deps Deps) error {
 	}
 	if !held.standing() {
 		return clearRecordedGap(deps)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := held.record(deps.Parent); err != nil || unsettled == nil {
 		return err

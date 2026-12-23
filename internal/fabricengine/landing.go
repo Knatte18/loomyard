@@ -31,7 +31,8 @@ const heldRecordsRefPrefix = "refs/held-records/"
 // A push that cannot reach origin returns an owed *PushFailedError, unrecorded when opts.OwedUnrecorded is set.
 // A rejection that stays is recorded as a failed push whose way forward names the landing commits origin lacks.
 // It does nothing when opts.SkipGit or opts.SkipPush is set.
-// Its pause admission goes through the gate opts.Context carries, else the process's installed gate.
+// Its pause admission and remote calls go through the gate opts.Context carries, else the process's installed gate.
+// The end of opts.Context also ends a remote git call that runs under it.
 func PushPrimeCodeTip(prime *lymcwd.Location, tip string, opts SyncOptions) error {
 	if opts.SkipGit || opts.SkipPush {
 		return nil

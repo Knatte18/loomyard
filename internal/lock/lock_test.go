@@ -4,17 +4,34 @@
 package lock_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// errReadContext is a context that closes checked once its error has been read for the first time.
+type errReadContext struct {
+	context.Context
+	checked chan struct{}
+	once    sync.Once
+}
+
+// Err implements context.Context.
+func (c *errReadContext) Err() error {
+	err := c.Context.Err()
+	c.once.Do(func() { close(c.checked) })
+	return err
+}
 
 func TestAcquireWriteLock(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -37,19 +54,6 @@ func TestAcquireWriteLock(t *testing.T) {
 		}
 	})
 
-	t.Run("release succeeds after acquire", func(t *testing.T) {
-		lockPath := filepath.Join(tmpDir, "test2.lock")
-
-		lock, err := lock.AcquireWriteLock(lockPath)
-		if err != nil {
-			t.Fatalf("AcquireWriteLock failed: %v", err)
-		}
-
-		if err := lock.Release(); err != nil {
-			t.Fatalf("Release failed: %v", err)
-		}
-	})
-
 	t.Run("acquire after release succeeds", func(t *testing.T) {
 		lockPath := filepath.Join(tmpDir, "test3.lock")
 
@@ -66,6 +70,47 @@ func TestAcquireWriteLock(t *testing.T) {
 			t.Fatalf("second AcquireWriteLock failed: %v", err)
 		}
 		defer lock2.Release()
+	})
+
+	t.Run("a cancelled wait returns and never keeps the lock", func(t *testing.T) {
+		lockPath := filepath.Join(tmpDir, "test4.lock")
+
+		holder, err := lock.AcquireWriteLock(lockPath)
+		if err != nil {
+			t.Fatalf("AcquireWriteLock failed: %v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		watched := &errReadContext{Context: ctx, checked: make(chan struct{})}
+		waited := make(chan error, 1)
+		go func() {
+			_, err := lock.AcquireWriteLockContext(watched, lockPath)
+			waited <- err
+		}()
+		// The cancel comes after the wait's own read of the context, so only the wait itself can end on it.
+		select {
+		case <-watched.checked:
+		case <-time.After(time.Minute):
+			t.Fatal("AcquireWriteLockContext() never read its context")
+		}
+		cancel()
+		select {
+		case err := <-waited:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("AcquireWriteLockContext() error = %v; want context.Canceled", err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("AcquireWriteLockContext() did not return on the cancel")
+		}
+
+		if err := holder.Release(); err != nil {
+			t.Fatalf("Release failed: %v", err)
+		}
+		next, acquired, err := lock.AcquireWriteLockWithin(lockPath, time.Minute)
+		if err != nil || !acquired {
+			t.Fatalf("AcquireWriteLockWithin() = _, %v, %v; want the lock free once its holder released it", acquired, err)
+		}
+		defer next.Release()
 	})
 }
 

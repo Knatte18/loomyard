@@ -33,7 +33,7 @@ const defaultAttemptDeadline = 20 * time.Second
 // Sleep waits out one retry interval or push-lock poll; nil sleeps for real.
 // CallHook and VerdictHook are test hooks, nil in production.
 // Context carries the network gate the reconcile's remote calls and remote-refs lock admissions go through.
-// That gate comes ahead of the process's installed gate; nil carries none.
+// That gate comes ahead of the process's installed gate, and the end of Context ends those calls; nil carries none.
 type ReconcileOptions struct {
 	RetryBound      time.Duration
 	RetryInterval   time.Duration

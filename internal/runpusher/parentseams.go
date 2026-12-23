@@ -73,7 +73,7 @@ func landingSettled(t Target, run, tip string) (bool, error) {
 	if at >= 0 && (tasks[at].Status == nil || *tasks[at].Status != boardengine.StatusDone) {
 		return false, nil
 	}
-	return parentSeams(t).OriginHolds(tip)
+	return parentSeams(context.Background(), t).OriginHolds(tip)
 }
 
 // pairOf returns the location of the run's pair.
@@ -137,7 +137,8 @@ func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
 // BoardDoneWrite returns the done write of the board of the hub at hubPath:
 // it marks a run's board entry done and pushes the board, and an entry the board no longer holds counts as done.
 // backoffSleep sleeps one delay of the backoff between the retries of the board's push; nil sleeps for real.
-func BoardDoneWrite(hubPath string, backoffSleep func(time.Duration)) func(run string) error {
+// Its network calls go through the gate network carries, ahead of the process's installed gate, and end with network.
+func BoardDoneWrite(network context.Context, hubPath string, backoffSleep func(time.Duration)) func(run string) error {
 	return func(run string) error {
 		cfg, err := boardengine.HubConfig(hubPath)
 		if err != nil {
@@ -146,7 +147,7 @@ func BoardDoneWrite(hubPath string, backoffSleep func(time.Duration)) func(run s
 		cfg.BackoffSleep = backoffSleep
 		done := boardengine.StatusDone
 		// A board sync prunes only a done entry, so an entry gone from the board was settled already.
-		if err := boardengine.New(cfg).SetStatusPushed(run, &done); err != nil && !errors.Is(err, boardengine.ErrTaskNotFound) {
+		if err := boardengine.New(cfg).SetStatusPushed(network, run, &done); err != nil && !errors.Is(err, boardengine.ErrTaskNotFound) {
 			return err
 		}
 		return nil
@@ -155,11 +156,12 @@ func BoardDoneWrite(hubPath string, backoffSleep func(time.Duration)) func(run s
 
 // parentSeams fills every parent seam of t but PushTip and HandOver, which the caller adds.
 // A beam parent also leaves Refresh to the caller. Every read happens at call time.
-func parentSeams(t Target) ParentDeps {
+// The network calls go through the gate network carries, ahead of the process's installed gate, and end with network.
+func parentSeams(network context.Context, t Target) ParentDeps {
 	hubPath := t.Location.HubPath
 	parentPath := t.Location.WorktreePath()
 	key := ledgerKey(t)
-	repo := func() *gitrepo.Repo { return gitrepo.New(parentPath) }
+	repo := func() *gitrepo.Repo { return gitrepo.NewContext(network, parentPath) }
 	boardDir := fabriclayout.BoardDir(hubPath)
 
 	prime := func() (*lymcwd.Location, error) {
@@ -208,7 +210,7 @@ func parentSeams(t Target) ParentDeps {
 	var refresh func() error
 	if isPrimeParent {
 		pushStep = fmt.Sprintf("`git push` in %s", parentPath)
-		refresh = func() error { return boardengine.PullBolt(context.Background(), boardDir) }
+		refresh = func() error { return boardengine.PullBolt(network, boardDir) }
 	}
 
 	return ParentDeps{
@@ -333,7 +335,7 @@ func parentSeams(t Target) ParentDeps {
 				return entry, true, nil
 			})
 		},
-		DoneWrite: BoardDoneWrite(hubPath, nil),
+		DoneWrite: BoardDoneWrite(network, hubPath, nil),
 		WakePair: func(run string) error {
 			pair, standing, err := pairOf(hubPath, run)
 			if err != nil || !standing {

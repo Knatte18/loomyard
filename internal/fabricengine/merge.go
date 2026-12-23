@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,13 +24,14 @@ import (
 var lockWaitHook atomic.Pointer[func(lockPath string)]
 
 func acquireWeftWriteLock(lockDir string) (*lock.FileLock, error) {
-	return acquireHookedLock(filepath.Join(lockDir, weftWriteLockFile))
+	return acquireHookedLock(context.Background(), filepath.Join(lockDir, weftWriteLockFile))
 }
 
-// acquireHookedLock takes the lock at lockPath, waiting while another holder has it, after signalling lockWaitHook.
-func acquireHookedLock(lockPath string) (*lock.FileLock, error) {
+// acquireHookedLock takes the lock at lockPath, after signalling lockWaitHook.
+// It waits while another holder has the lock, until ctx ends.
+func acquireHookedLock(ctx context.Context, lockPath string) (*lock.FileLock, error) {
 	signalLockWait(lockPath)
-	return lock.AcquireWriteLock(lockPath)
+	return lock.AcquireWriteLockContext(ctx, lockPath)
 }
 
 func signalLockWait(lockPath string) {

@@ -141,7 +141,7 @@ func landingDeps(
 			return err
 		},
 		CommitParentRecords: parentRecordsCommitter(l, seedSlug(l.WorktreeName)),
-		Reconcile:           runReconciler(l, seedSlug(l.WorktreeName)),
+		Reconcile:           runReconciler(context.Background(), l, seedSlug(l.WorktreeName)),
 		// RemoveFollowUp names the step that settles the run's batten record.
 		// A stopped reason uses it when it sends the operator to remove the pair, and it reads the prime at call time.
 		RemoveFollowUp: func() string {
@@ -267,7 +267,7 @@ func landingDeps(
 				return err
 			}
 			done := "done"
-			return board.SetStatusPushed(seedSlug(l.WorktreeName), &done)
+			return board.SetStatusPushed(context.Background(), seedSlug(l.WorktreeName), &done)
 		},
 		// RecordLanding records the landing commit in the prime's scratch for the batten run of this worktree's slug.
 		// The run's dobby reads it there.
@@ -767,9 +767,9 @@ func parentRecordsCommitter(l *lymcwd.Location, slug string) func() error {
 	}
 }
 
-// runReconciler returns the seam that judges the run slug against origin, by a run-scope origin reconcile of it.
+// runReconciler returns the seam that judges the run slug against origin, by a run-scope origin reconcile under network.
 // The prime is resolved at call time, and the seams come from pairteardown over it with the hub's options.
-func runReconciler(l *lymcwd.Location, slug string) func() (fabriclayout.OriginReport, error) {
+func runReconciler(network context.Context, l *lymcwd.Location, slug string) func() (fabriclayout.OriginReport, error) {
 	return func() (fabriclayout.OriginReport, error) {
 		prime, err := primeOfHub(l)
 		if err != nil {
@@ -779,7 +779,7 @@ func runReconciler(l *lymcwd.Location, slug string) func() (fabriclayout.OriginR
 		if err != nil {
 			return fabriclayout.OriginReport{}, err
 		}
-		report, err := fabricengine.ReconcileOrigin(prime, fabriclayout.ReconcileScope{Run: slug}, teardown.OriginSeams(pairteardown.HubSeamOptions(prime)), fabricengine.ReconcileOptions{})
+		report, err := fabricengine.ReconcileOrigin(prime, fabriclayout.ReconcileScope{Run: slug}, teardown.OriginSeams(pairteardown.HubSeamOptions(prime)), fabricengine.ReconcileOptions{Context: network})
 		return reportOfRun(report, slug), err
 	}
 }

@@ -89,6 +89,39 @@ func AcquireWrite(lockPath string) (*Lock, error) {
 	return &Lock{fl: fl, record: recordHolderAt(lockPath)}, nil
 }
 
+// AcquireWriteContext acquires an exclusive lock on the file at lockPath, blocking until available or until ctx ends.
+// A wait that ctx ends returns ctx's error, wrapped.
+// The operating system's own wait then goes on in the background until the lock comes free, and lets go of it at once.
+func AcquireWriteContext(ctx context.Context, lockPath string) (*Lock, error) {
+	if ctx.Done() == nil {
+		return AcquireWrite(lockPath)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("acquire write lock: %w", err)
+	}
+	type acquisition struct {
+		lock *Lock
+		err  error
+	}
+	acquired := make(chan acquisition, 1)
+	go func() {
+		lock, err := AcquireWrite(lockPath)
+		acquired <- acquisition{lock: lock, err: err}
+	}()
+	select {
+	case got := <-acquired:
+		return got.lock, got.err
+	case <-ctx.Done():
+		// A blocked flock cannot be interrupted, so the goroutine is left to it and the lock it may still get is released.
+		go func() {
+			if got := <-acquired; got.err == nil {
+				_ = got.lock.Release()
+			}
+		}()
+		return nil, fmt.Errorf("acquire write lock: %w", ctx.Err())
+	}
+}
+
 // TryAcquireWrite attempts to acquire an exclusive lock on the file at lockPath without blocking.
 // It reports (lock, true, nil) on success, and (nil, false, nil) when already held (not an error).
 func TryAcquireWrite(lockPath string) (*Lock, bool, error) {

@@ -13,7 +13,8 @@ import (
 // retryBoltPush replays or realigns the board's local commits onto origin's and pushes again, after a rejected push.
 // It holds the push lock across the replay and the push, and the board write lock across the replay alone,
 // so no board write waits on the fetch or the push.
-// It stays admitted by the process's pause gate until both locks are released.
+// It stays admitted by the pause gate the reader's context carries, else the process's, until both locks are released.
+// The end of that context ends the fetch, the push and the wait for the push lock.
 // A held write lock or an uncommitted change on a replayed path reports a deferral, with nothing changed.
 // A replay that stops returns ErrReplayConflict, and a second rejection returns gitrepo.ErrPushRejected.
 func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (deferred bool, err error) {
@@ -21,7 +22,10 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (def
 	if err != nil {
 		return false, err
 	}
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+	leaveGate, err := pauserecord.AdmitContext(reader.callContext(), pushLockGateOp)
+	if err != nil {
+		return false, fmt.Errorf("fabricengine: replay the board at %s: %w", boardDir, err)
+	}
 	defer leaveGate()
 	repo := reader.repo(boardDir)
 	if err := repo.Fetch(); err != nil {
@@ -31,7 +35,7 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (def
 	if err != nil {
 		return false, err
 	}
-	pushLock, err := acquireHookedLock(pushLockPath)
+	pushLock, err := acquireHookedLock(reader.callContext(), pushLockPath)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
 	}

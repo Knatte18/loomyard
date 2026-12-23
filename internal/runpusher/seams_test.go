@@ -259,7 +259,7 @@ func TestParentSeams_RunLandingReadsTheStatusAndTheDriverLocks(t *testing.T) {
 				})
 			}
 
-			got, err := parentSeams(target).RunLanding(target.Slug)
+			got, err := parentSeams(t.Context(), target).RunLanding(target.Slug)
 
 			if err != nil || got != tt.want {
 				t.Errorf("RunLanding() = %v, %v; want %v, nil", got, err, tt.want)

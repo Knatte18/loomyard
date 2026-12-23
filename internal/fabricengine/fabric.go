@@ -89,8 +89,10 @@ type SyncOptions struct {
 	// A rejection is still retried over the push backoff.
 	SingleAttempt bool
 	// Context carries the network gate a pull's or push's pause admission goes through, ahead of the installed gate.
-	// The remote calls of a Fabric's pull go through it too.
+	// The remote calls of a pull and of a push go through it too.
 	// A wait there that the carried gate's context ends fails that call with the context's error.
+	// Its end also ends a remote call that runs, an unbounded wait for a push lock and a backoff.
+	// A push it ends is owed, and writes no failed-push record or notice.
 	// nil carries none.
 	Context context.Context
 	// ceiling is the newest commit a push of one side may send, empty for the branch's tip.
@@ -105,6 +107,26 @@ func (o SyncOptions) callContext() context.Context {
 		return context.Background()
 	}
 	return o.Context
+}
+
+// waitBackoff waits out one delay of the push backoff through BackoffSleep, or for real when it is nil.
+// The end of the options' context ends a real wait early.
+func (o SyncOptions) waitBackoff(delay time.Duration) {
+	if o.BackoffSleep != nil {
+		o.BackoffSleep(delay)
+		return
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-o.callContext().Done():
+	}
+}
+
+// callEnded reports whether err is a call that the end of its own context stopped, which says nothing of origin.
+func callEnded(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // EnvSyncOptions reads FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH and returns the SyncOptions they describe.

@@ -29,13 +29,14 @@ const pushLockGateOp = "push-lock"
 // It returns on the first false or error from step and releases the lock.
 // It stays admitted through the pause gate ctx carries, else the process's, until the release.
 // A wait there that the carried gate's context ends returns that context's error, with no lock taken.
+// The end of ctx ends an unbounded wait for the lock the same way.
 func coalescePush(ctx context.Context, lockPath string, lockWait time.Duration, step func() (progressed bool, err error)) error {
 	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
 	if err != nil {
 		return fmt.Errorf("fabricengine: take the push lock %s: %w", lockPath, err)
 	}
 	defer leaveGate()
-	l, acquired, err := acquirePushLock(lockWait)(lockPath)
+	l, acquired, err := acquirePushLock(ctx, lockWait)(lockPath)
 	if err != nil {
 		return err
 	}
@@ -105,7 +106,7 @@ func pushSideDetached(rec *Mutations, hubPath, side, path string, opts SyncOptio
 // warpPath may be empty, in which case only the weft side is pushed.
 // It blocks until the lock is free.
 func CoalescePushBothAt(warpPath, weftPath string, opts SyncOptions) (res fabriclayout.PushResult, err error) {
-	return coalescePushSides(fabriclayout.PushSpawn{WarpPath: warpPath, WeftPath: weftPath}, opts, fabriclayout.MachineNames{}, "CoalescePushBothAt", acquirePushLock(fabriclayout.LockWaitUnbounded))
+	return coalescePushSides(fabriclayout.PushSpawn{WarpPath: warpPath, WeftPath: weftPath}, opts, fabriclayout.MachineNames{}, "CoalescePushBothAt", acquirePushLock(opts.callContext(), fabriclayout.LockWaitUnbounded))
 }
 
 // CoalescePushRequest pushes the sides req carries under fabric.push.lock.
@@ -218,6 +219,6 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 		return fabriccore.SidesProgressed(before, after), nil
 	}
 
-	_, err = coalesceFlagged(lockDir, owed, acquire, step)
+	_, err = coalesceFlagged(opts.callContext(), lockDir, owed, acquire, step)
 	return fabriclayout.PushResult{}, err
 }

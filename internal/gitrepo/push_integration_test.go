@@ -4,6 +4,7 @@
 package gitrepo_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -360,11 +361,14 @@ func awaitQueuedPushes(t *testing.T, dir string, want int) {
 
 // pushRounds queues several branch pushes behind a held round lock and releases it.
 // One round then pushes them all, and a ref that fails holds back no other and reports its failure.
+// A push cancelled while it waits takes its request back and leaves the round to the others.
 func (c *pushClone) pushRounds(t *testing.T) {
 	tests := []struct {
 		name     string
 		remote   string
 		branches []string
+		// cancelled is the branch whose push is cancelled while the round lock is held, empty for none.
+		cancelled string
 		// wantFailure holds the branches whose push fails, each with the error it matches; nil matches any error.
 		wantFailure map[string]error
 		wantPushes  int
@@ -384,6 +388,12 @@ func (c *pushClone) pushRounds(t *testing.T) {
 			name: "an unreachable remote", remote: c.missing,
 			branches:    []string{"round-lost", "round-lost-too"},
 			wantFailure: map[string]error{"round-lost": nil, "round-lost-too": nil},
+		},
+		{
+			name: "one push cancelled while queued", remote: "origin", wantPushes: 1,
+			branches:    []string{"round-five", "round-cancelled", "round-six"},
+			cancelled:   "round-cancelled",
+			wantFailure: map[string]error{"round-cancelled": context.Canceled},
 		},
 	}
 	gitkit.Git(t, c.dir, "push", c.origin, newBranch(t, c.dir, "round-sibling")+":refs/heads/round-diverged")
@@ -405,12 +415,24 @@ func (c *pushClone) pushRounds(t *testing.T) {
 					_ = held.Release()
 				}
 			})
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
 			errs := make([]error, len(tt.branches))
 			var pushes sync.WaitGroup
 			for i, branch := range tt.branches {
-				pushes.Go(func() { errs[i] = gitrepo.New(c.dir).PushBranch(tt.remote, branch, gitrepo.RefNamespace{}) })
+				repo := gitrepo.New(c.dir)
+				if branch == tt.cancelled {
+					repo = gitrepo.NewContext(ctx, c.dir)
+				}
+				pushes.Go(func() { errs[i] = repo.PushBranch(tt.remote, branch, gitrepo.RefNamespace{}) })
 			}
-			awaitQueuedPushes(t, filepath.Join(c.dir, ".git", gitrepo.PushRoundDirName), len(tt.branches))
+			queueDir := filepath.Join(c.dir, ".git", gitrepo.PushRoundDirName)
+			awaitQueuedPushes(t, queueDir, len(tt.branches))
+			if tt.cancelled != "" {
+				cancel()
+				// The cancelled push takes its request back while the round lock is still held.
+				awaitQueuedPushes(t, queueDir, len(tt.branches)-1)
+			}
 			if _, deleted := tips["round-deleted"]; deleted {
 				gitkit.Git(t, c.dir, "branch", "-D", "round-deleted")
 			}

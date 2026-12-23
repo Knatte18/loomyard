@@ -62,7 +62,8 @@ type Repo struct {
 	// A bare repository's handle names its directory with --git-dir: lym's git takes no bare repository a call does not name.
 	gitDirArgs []string
 
-	// ctx carries the network gate this handle's remote calls and lock admissions go through; nil carries none.
+	// ctx carries the network gate this handle's remote calls and lock admissions go through, and its end ends them;
+	// nil carries none and never ends.
 	ctx context.Context
 }
 
@@ -78,6 +79,8 @@ func New(path string) *Repo {
 // Its remote calls and the pause admissions of its remote-refs and push round locks go through the gate ctx carries.
 // That gate comes ahead of the process's installed gate.
 // A wait there that the carried gate's context ends fails the call with that context's error, and no git runs.
+// The end of ctx also ends a remote call that runs and a wait for either lock, with ctx's error.
+// It ends no local git call.
 // It performs no I/O.
 func NewContext(ctx context.Context, path string) *Repo {
 	return &Repo{path: path, ctx: ctx}

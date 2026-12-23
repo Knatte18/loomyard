@@ -246,9 +246,9 @@ func startHostedWorktreePusher(flags fabriclayout.PusherFlags) (err error) {
 }
 
 // runPusherInProcess runs the pusher of t inside this process, as the pusher verb runs it in a process of its own.
-// Its records, landing and hand-over pushes carry a pause gate of their own that lets each pause pass.
-// The board's pusher reads a pause of the hub before each attempt and stops while it stands.
-// Its other network calls, the board's push among them, go through the host's gate.
+// Its network calls carry a pause gate of their own that lets each pause pass, and they end with ctx.
+// The board's gate holds under a pause of the hub instead,
+// and the board's pusher reads that pause before each attempt and stops while it stands.
 // A failure that ends it is logged, and the target's next start runs it again.
 func runPusherInProcess(ctx context.Context, t runpusher.Target) {
 	prime := t.Location
@@ -294,13 +294,14 @@ func pushRunRecords(prime, l *lymcwd.Location, slug string, push pairteardown.Ru
 }
 
 // pusherVerbDeps fills the seams of the pusher of t with the pre-push check that runs under a pause of the run too.
-// Its push calls go out under network.
+// Its network calls go out under network, and end with it.
 func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error, network context.Context) runpusher.Deps {
-	return pusherDeps(prime, t, newPusherPrePushCheck(t.Location, shedrun.SelfRunID), pushRun, network)
+	return pusherDeps(prime, t, newPusherPrePushCheck(network, t.Location, shedrun.SelfRunID), pushRun, network)
 }
 
 // pusherDeps fills the seams of the pusher of t that the hub's reads leave to loom.
-// The records, landing and hand-over pushes go out under network, whose gate comes ahead of the installed one.
+// Each push, fetch, refresh and done write goes out under network, whose gate comes ahead of the installed one.
+// The end of network ends such a call that runs.
 // A records target pushes through pushRun, with the owed push's failure left unrecorded since the pusher retries it.
 // A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent's dobby.
 // The prime pushes its own records and names no run, so a takeover of any batten run is handed over.
@@ -310,11 +311,11 @@ func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(pri
 // Each push is one transport attempt, since the pusher retries on its own interval.
 // The interval comes from the worktree's fabric config, and a config that does not load leaves the defaults.
 func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, pushRun func(prime, l *lymcwd.Location, slug string, push pairteardown.RunPush) error, network context.Context) runpusher.Deps {
-	deps := runpusher.NewDeps(t, pushTimingOf(t.Location))
+	deps := runpusher.NewDeps(network, t, pushTimingOf(t.Location))
 	switch t.Kind {
 	case runpusher.KindBoard:
 		hubBoard := boardengine.New(boardengine.ApplySkipEnv(boardengine.Config{Path: fabriclayout.BoardDir(t.Location.HubPath)}))
-		deps.Push = hubBoard.PusherSync
+		deps.Push = func() error { return hubBoard.PusherSync(network) }
 		return deps
 	case runpusher.KindLanding:
 		deps.Push = func() error { return nil }
@@ -342,7 +343,7 @@ func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, 
 			capped.CodeCeiling = tip
 			return pushRun(prime, t.Location, t.Slug, capped)
 		}
-		deps.Parent.Refresh = func() error { return pairteardown.RefreshOwners(prime, t.Slug) }
+		deps.Parent.Refresh = func() error { return pairteardown.RefreshOwners(network, prime, t.Slug) }
 		deps.Parent.HandOver = func(run, owner string) error {
 			return pairteardown.HandOverOwnedElsewhere(prime, run, owner, pairteardown.RunPush{Context: network})
 		}

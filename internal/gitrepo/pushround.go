@@ -8,6 +8,7 @@
 package gitrepo
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,6 +107,8 @@ func (r *Repo) pushInRound(url, refspec, lease string) error {
 // Otherwise it runs rounds itself, the first after this process's round window, until every request is answered.
 // A request a round dropped without answering fails with that fact.
 // A failure of the round itself fails every request not yet answered.
+// So does the end of the handle's context, which ends the wait for the lock, the round window and a push that runs.
+// The requests of other processes then stay queued for the rounds those processes run.
 // A relative url naming a local path is queued as an absolute path, since another checkout may make the push.
 func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 	outcomes := make([]error, len(requests))
@@ -150,7 +153,7 @@ func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 		outcomePaths[i] = filepath.Join(dir, id+roundOutcomeSuffix)
 	}
 
-	held, err := lock.AcquireWriteLock(filepath.Join(commonDir, pushRoundLockFileName))
+	held, err := lock.AcquireWriteLockContext(r.callContext(), filepath.Join(commonDir, pushRoundLockFileName))
 	if err != nil {
 		removeRequests()
 		return failAll(fmt.Errorf("gitrepo: take the push round lock of %s: %w", r.path, err))
@@ -186,7 +189,7 @@ func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 			return outcomes
 		}
 		if window > 0 {
-			time.Sleep(window)
+			sleepUnlessEnded(r.callContext(), window)
 			window = 0
 		}
 		if err := r.runPushRound(dir); err != nil {
@@ -197,6 +200,16 @@ func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 			}
 			return outcomes
 		}
+	}
+}
+
+// sleepUnlessEnded waits for delay, or until ctx ends when that comes first.
+func sleepUnlessEnded(ctx context.Context, delay time.Duration) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
 	}
 }
 
@@ -222,6 +235,7 @@ func absoluteLocalURL(dir, url string) string {
 // It holds back no other ref.
 // It also drops the outcomes and temp files older than staleRoundFileAge.
 // A failed outcome write returns its error, and the pushes left queued go out in a later round.
+// A push the end of the handle's context ended stays queued unanswered, and its error ends the round.
 func (r *Repo) runPushRound(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -273,10 +287,19 @@ func (r *Repo) runPushRound(dir string) error {
 			if len(batch) > 1 {
 				logger.Info("gitrepo: a push round sends several refs in one push", "repo", r.path, "url", url, "refs", len(batch))
 			}
+			var cancelled error
 			for i, pushErr := range r.pushBatch(url, requests) {
+				// The cancel is this process's own, so it is no answer to a push another process queued.
+				if ended := r.callContext().Err(); ended != nil && errors.Is(pushErr, ended) {
+					cancelled = pushErr
+					continue
+				}
 				if err := answerQueuedPush(batch[i].path, pushErr); err != nil {
 					return err
 				}
+			}
+			if cancelled != nil {
+				return cancelled
 			}
 		}
 	}

@@ -88,7 +88,7 @@ func TestPushReplayFlow(t *testing.T) {
 			})
 			done := boardengine.StatusDone
 
-			if err := board.SetStatusPushed(slug, &done); err != nil {
+			if err := board.SetStatusPushed(t.Context(), slug, &done); err != nil {
 				t.Fatalf("SetStatusPushed() error = %v; want nil", err)
 			}
 
@@ -120,7 +120,7 @@ func TestPushReplayFlow(t *testing.T) {
 			gitkit.Git(t, dir, "remote", "set-url", "--push", "origin", deadOrigin)
 			done := boardengine.StatusDone
 
-			err := board.SetStatusPushed(slug, &done)
+			err := board.SetStatusPushed(t.Context(), slug, &done)
 
 			if want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}; !slices.Equal(delays, want) {
 				t.Errorf("SetStatusPushed() backoff delays = %v; want %v", delays, want)
@@ -187,7 +187,7 @@ func TestPushReplayFlow(t *testing.T) {
 		seed := gitkit.RevParse(t, h.BoardDir(), "HEAD")
 		done := boardengine.StatusDone
 
-		if err := board.SetStatusPushed(slug, &done); err != nil {
+		if err := board.SetStatusPushed(t.Context(), slug, &done); err != nil {
 			t.Fatalf("SetStatusPushed() error = %v; want nil", err)
 		}
 

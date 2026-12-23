@@ -277,6 +277,7 @@ func TestStart(t *testing.T) {
 
 // TestHostInProcess covers that a process hosting its pushers runs each start on a goroutine of its own.
 // A hosted pusher's panic ends that pusher alone, and a hosted pusher holding its lock records itself as in process.
+// A takeover inside the host then cancels a stalled one and takes its lock.
 // It installs the process's host, so it is not parallel.
 func TestHostInProcess(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -326,6 +327,76 @@ func TestHostInProcess(t *testing.T) {
 			t.Errorf("hosted pusher ran %+v with holder %+v, %v; want the landing target holding its lock as %+v",
 				got.target, got.record, got.err, want)
 		}
+	}
+
+	checkTakeoverOfStalledHostedPusher(t, targetsOfHub(t.TempDir()).board)
+}
+
+// checkTakeoverOfStalledHostedPusher fails t unless a takeover in the host cancels a stalled pusher of target.
+// The takeover must gain the lock, keep the pusher's goroutine stacks and leave its push owed with no failure recorded.
+// It installs the process's host, so its test is not parallel.
+func checkTakeoverOfStalledHostedPusher(t *testing.T, target Target) {
+	t.Helper()
+	seams := Deps{
+		Lock:         func() (func(), bool, error) { return lockAsHolder(target) },
+		EndHolder:    func(now time.Time) (bool, string, error) { return endHolder(target, now) },
+		Holder:       func() (HolderState, error) { return readHolderState(target) },
+		Ahead:        func() (bool, error) { return true, nil },
+		Conditions:   func() (string, error) { return "", nil },
+		WorktreeGone: func() (bool, error) { return false, nil },
+		Owed:         func(error) bool { return true },
+		HubPath:      target.Location.HubPath,
+		Key:          ledgerKey(target),
+		Now:          time.Now,
+	}
+	pushing := make(chan struct{})
+	ended := make(chan error, 1)
+	uninstall := HostInProcess(t.Context(), func(ctx context.Context, target Target) {
+		deps := seams
+		deps.Push = func() error {
+			close(pushing)
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		_, err := Run(ctx, target, deps)
+		ended <- err
+	})
+	t.Cleanup(uninstall)
+	if err := spawnOrHost(target); err != nil {
+		t.Fatalf("spawnOrHost() = %v; want nil", err)
+	}
+	select {
+	case <-pushing:
+	case err := <-ended:
+		t.Fatalf("the hosted pusher ended with %v; want it blocked in its push", err)
+	case <-time.After(time.Minute):
+		t.Fatal("the hosted pusher never pushed")
+	}
+
+	takeover := seams
+	// Two hours on, the holder record and the owed entry are past the grace.
+	takeover.Now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	release, acquired, err := lockOrTakeOver(takeover)
+
+	if err != nil || !acquired {
+		t.Fatalf("lockOrTakeOver() = _, %v, %v; want the lock taken over", acquired, err)
+	}
+	release()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the hosted pusher ended with %v; want context.Canceled", err)
+		}
+	case <-time.After(time.Minute):
+		t.Error("the hosted pusher still runs after the takeover")
+	}
+	stacks, err := os.ReadFile(stalledStderrPath(target))
+	if err != nil || !strings.Contains(string(stacks), "runpusher.attemptPush(") {
+		t.Errorf("kept stacks = %q, %v; want the hosted pusher blocked in its attempt", stacks, err)
+	}
+	entry, _, err := pushledger.Read(seams.HubPath, seams.Key)
+	if err != nil || !entry.Owed() || entry.LastFailure != "" || !entry.TakeoverFailedAt.IsZero() {
+		t.Errorf("ledger entry = %+v, %v; want it owed with no failure recorded", entry, err)
 	}
 }
 

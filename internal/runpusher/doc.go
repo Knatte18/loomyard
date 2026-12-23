@@ -15,7 +15,7 @@
 // The holder reads as stalled when two things are over an hour past: its taking of the lock, and its due time.
 // Its due time is the latest time a live holder starts the owed attempt.
 // A holder waiting on the push-now mark records each wake of that wait, and its due time is the next wake.
-// The second pusher then ends the stalled holder through runproc and takes the lock.
+// The second pusher then ends the stalled holder, a process of its own through runproc, and takes the lock.
 // A spawned pusher appends its standard error to a stderr file per target beside the lock,
 // and a holder empties that file once it takes the lock.
 // Before the end, the second pusher sends the holder SIGQUIT, on which a Go process prints its goroutine stacks there.
@@ -25,7 +25,15 @@
 // The second pusher then ends the target's pushers registered over an hour ago.
 // Runproc ends only a process registered under the hub's owner.
 // A holder record marks a pusher run inside a process that hosts its pushers.
-// A takeover ends no such holder, since its end would end the host; a restart of the host frees the lock.
+// A takeover inside that same process ends such a holder by cancelling its context, which leaves the host running.
+// Before the cancel it writes the goroutine stacks of the host to the target's stalled-stderr file.
+// The cancel ends the holder's wait for its next attempt, its pause gate waits and its remote git calls.
+// It also ends the holder's unbounded waits for a push lock, the push round lock and the remote-refs lock.
+// It ends no local git call and no wait on the driver of a pair being removed.
+// Nor does it end a wait for the lock of a local record, such as the push ledger or the board's write lock.
+// A holder still blocked two minutes after the cancel keeps the lock.
+// So does a holder another process hosts, since its end would end that process.
+// A restart of the host then frees the lock.
 // A holder that cannot be ended is written into the owed entry.
 // A start likewise spawns a pusher over a stalled holder, but not within an hour of a takeover that failed.
 // The ledger's times are wall-clock times, so the hours the machine slept count.

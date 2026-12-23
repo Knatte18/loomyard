@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -57,6 +58,15 @@ func IsPushNetworkFailure(err error) bool {
 	return slices.ContainsFunc(pushFailuresOf(err), func(failed *PushFailedError) bool {
 		return failed.Record.Class == fabriclayout.PushFailureTransport
 	})
+}
+
+// failureClassOver returns the class of a push that failed with cause and was judged judged.
+// A push that the end of its own call stopped never heard origin's answer, so it is of the owed transport class.
+func failureClassOver(cause error, judged fabriclayout.PushFailureClass) fabriclayout.PushFailureClass {
+	if callEnded(cause) {
+		return fabriclayout.PushFailureTransport
+	}
+	return judged
 }
 
 func pushFailuresOf(err error) []*PushFailedError {
@@ -123,13 +133,13 @@ func unpushedUnderReader(reader *snapshotReader, path, ceiling string) (bool, er
 }
 
 // acquirePushLock returns a function that takes the push lock at the path it is given.
-// LockWaitUnbounded blocks until the lock is free.
+// LockWaitUnbounded blocks until the lock is free or ctx ends.
 // A positive lockWait gives up once it expires, reporting the lock as not acquired.
-func acquirePushLock(lockWait time.Duration) func(lockPath string) (*lock.FileLock, bool, error) {
+func acquirePushLock(ctx context.Context, lockWait time.Duration) func(lockPath string) (*lock.FileLock, bool, error) {
 	return func(lockPath string) (*lock.FileLock, bool, error) {
 		signalLockWait(lockPath)
 		if lockWait == fabriclayout.LockWaitUnbounded {
-			held, err := lock.AcquireWriteLock(lockPath)
+			held, err := lock.AcquireWriteLockContext(ctx, lockPath)
 			if err != nil {
 				return nil, false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
 			}
@@ -153,7 +163,7 @@ func HoldPairPushLock(pair *lymcwd.Location) (release func(), err error) {
 		return nil, err
 	}
 	leaveGate := pauserecord.Admit(pushLockGateOp)
-	held, _, err := acquirePushLock(fabriclayout.LockWaitUnbounded)(filepath.Join(lockDir, weftPushLockFile))
+	held, _, err := acquirePushLock(context.Background(), fabriclayout.LockWaitUnbounded)(filepath.Join(lockDir, weftPushLockFile))
 	if err != nil {
 		leaveGate()
 		return nil, err
@@ -191,6 +201,7 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // so a code commit made while another holder pushes is pushed by whichever holder releases last.
 // It stays admitted by the pause gate opts.Context carries, else the process's, until it returns.
 // A wait there that the carried gate's context ends returns that context's error, with nothing pushed.
+// The end of opts.Context also ends the push step, as SyncOptions says, but no wait push.LockWait bounds.
 // For a pair, not the prime, it holds the pair's teardown lock shared through the push.
 // While any holder has that lock exclusive it pushes nothing.
 // It then returns an empty PushResult and an error wrapping ErrPairPushRunning.
@@ -323,6 +334,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		var notLanded error
 		facts := fabriccore.RecordsLandingFacts{Path: weftPath}
 		reader := newSnapshotReader(l.HubPath, nil)
+		reader.network = opts.Context
 		reader.field(fabriccore.FieldRecordsLanding, func(snapshot *fabriccore.Snapshot) error {
 			if _, failed := fabriccore.LastFailure(*snapshot); failed {
 				return nil
@@ -353,11 +365,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		sleep := func(delay time.Duration) {
 			attempt++
 			logger.Warn("fabricengine: records side still unpushed after its push, pushed again", "path", weftPath, "attempt", attempt, "error", notLanded)
-			if opts.BackoffSleep != nil {
-				opts.BackoffSleep(delay)
-				return
-			}
-			time.Sleep(delay)
+			opts.waitBackoff(delay)
 		}
 
 		start := fabriccore.RecordsSideLanding(fabriccore.Snapshot{RecordsLanding: facts})
@@ -390,7 +398,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		return false, pushSide(pushSideCode, warpPath)
 	}
 
-	acquired, err := coalesceFlagged(lockDir, owed, acquirePushLock(lockWait), step)
+	acquired, err := coalesceFlagged(opts.callContext(), lockDir, owed, acquirePushLock(opts.callContext(), lockWait), step)
 	if err == nil && !acquired {
 		return fabriclayout.PushResult{}, pushLockBusyError(lockDir, lockWait)
 	}
@@ -445,7 +453,7 @@ func recordsSideNotLanded(reader *snapshotReader, hubPath, weftPath string, star
 	}
 	gone, err := branchGoneOnOrigin(repo, weftPath)
 	if err != nil {
-		facts.LookupTransport = gitexec.IsTransportFailure(err)
+		facts.LookupTransport = gitexec.IsTransportFailure(err) || callEnded(err)
 		facts.LookupFailed = !facts.LookupTransport
 		return fmt.Errorf("look up branch %s on origin after its push: %w", branch, err), nil
 	}
@@ -469,7 +477,7 @@ func recordOwedRecordsPush(weft *gitrepo.Repo, hubPath, weftPath string, class f
 
 // recordOwedRecordsPushOnBranch records a failed push of class for the records branch of the worktree at weftPath.
 // It returns the record as a *PushFailedError wrapping cause, naming opts.RunSlug as the run when it is set.
-// With opts.OwedUnrecorded it writes no record.
+// With opts.OwedUnrecorded, or when the call's own end is the cause, it writes no record.
 func recordOwedRecordsPushOnBranch(hubPath, weftPath, branch string, class fabriclayout.PushFailureClass, cause error, opts SyncOptions) error {
 	record := fabriclayout.FailedPush{
 		Repo:         fabriclayout.RepoRecords,
@@ -482,7 +490,7 @@ func recordOwedRecordsPushOnBranch(hubPath, weftPath, branch string, class fabri
 	if opts.RunSlug != "" {
 		record.Runs = []string{opts.RunSlug}
 	}
-	if !opts.OwedUnrecorded {
+	if !opts.OwedUnrecorded && !callEnded(cause) {
 		if err := recordPushFailure(hubPath, record, time.Now(), opts.notifier()); err != nil {
 			logger.Warn("fabricengine: failed-push record not written", "side", fabriclayout.RepoRecords, "branch", branch, "error", err)
 		}

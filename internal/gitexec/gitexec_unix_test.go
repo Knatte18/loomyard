@@ -208,14 +208,48 @@ func TestRun_RemoteBounds(t *testing.T) {
 		return
 	}
 
-	if !t.Run("RunWithinContext bounds a remote command by its own deadline, not the package's", func(t *testing.T) {
-		own := deadline / 4
-		// The previous row's pid would make the hang look started before it ran.
-		if err := os.Remove(pidFile); err != nil {
-			t.Fatalf("remove the previous row's pid file: %v", err)
+	if !t.Run("RunWithinContext ends a hung remote command on its context's cancel, else at its own deadline", func(t *testing.T) {
+		args := []string{"-c", "protocol.ext.allow=always", "ls-remote", "ext::" + hang}
+		// An earlier hang's pid would make the next one look started before it ran.
+		dropPid := func() {
+			t.Helper()
+			if err := os.Remove(pidFile); err != nil {
+				t.Fatalf("remove the previous hang's pid file: %v", err)
+			}
 		}
+
+		dropPid()
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		go func() {
+			tick := time.NewTicker(5 * time.Millisecond)
+			defer tick.Stop()
+			for !hangStarted() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+				}
+			}
+			cancel()
+		}()
+		start := time.Now()
+		_, err := gitexec.RunWithinContext(ctx, args, repoDir, time.Hour)
+
+		if elapsed := time.Since(start); elapsed > time.Minute {
+			t.Errorf("RunWithinContext took %v; want it to return on the cancel, not after the hang ends", elapsed)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("RunWithinContext error = %v; want one wrapping context.Canceled", err)
+		}
+		if gitexec.IsTransportFailure(err) {
+			t.Errorf("IsTransportFailure(%v) = true; want a cancel to say nothing of the host", err)
+		}
+
+		own := deadline / 4
+		dropPid()
 		armed := gitexec.SetDeadlineForTest(t, hangStarted)
-		_, err := gitexec.RunWithinContext(context.Background(), []string{"-c", "protocol.ext.allow=always", "ls-remote", "ext::" + hang}, repoDir, own)
+		_, err = gitexec.RunWithinContext(context.Background(), args, repoDir, own)
 
 		var gitErr *gitexec.GitError
 		if !errors.As(err, &gitErr) || gitErr.Timeout != own {

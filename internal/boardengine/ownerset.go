@@ -55,6 +55,7 @@ var ErrPushDeferred = errors.New("board: a held board lock deferred the push of 
 // A Bolt that cannot be brought level returns an error naming the detail.
 // The pull goes through the pause gate ctx carries, else the process's,
 // and a wait there that the carried gate's context ends returns that context's error.
+// The end of the context also ends a remote git call that runs under it.
 func PullBolt(ctx context.Context, boardDir string) error {
 	skip := ApplySkipEnv(Config{})
 	if skip.SkipGit || skip.SkipPush {
@@ -123,6 +124,7 @@ type OwnerRequest struct {
 	BeforePush func()
 	// Context carries the network gate the write's pull and pushes go through, ahead of the process's; nil carries none.
 	// A wait there that the carried gate's context ends fails the write with that context's error.
+	// The end of the context also ends a remote git call that runs under it.
 	Context context.Context
 }
 
