@@ -465,7 +465,7 @@ func (c *connection) beginProvision(body []byte) {
 	}
 	c.provisionSeen = true
 	var facts provisionStartFacts
-	_, facts.admission, facts.admissionRefusal = c.admit()
+	facts.admission, facts.admissionRefusal = c.admit()
 	if down, keptOff := provisionStartRefusal(facts); keptOff {
 		c.mu.Lock()
 		c.keptOffRefused = true
@@ -540,7 +540,7 @@ func (c *connection) finishProvision(down string) {
 // A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
 // A caller the farm refused runs is refused at once.
 // The refusal follows an update request of another build, a release key other than the pin or a refused push.
-// It also follows the policy: serving off, a peer it does not approve or a hub the peer is not accepted for.
+// It also follows the policy: serving off, a peer it does not cover or a hub the peer has not named.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -548,7 +548,7 @@ func (c *connection) requestLease(body []byte) {
 		return
 	}
 	run := &callerRun{dependencies: request.Dependencies}
-	_, _, refusal := c.admit()
+	_, refusal := c.admit()
 	c.mu.Lock()
 	if cause := cmp.Or(c.mismatch, refusal); cause != "" {
 		answer := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
@@ -575,14 +575,13 @@ func (c *connection) requestLease(body []byte) {
 	}
 }
 
-// queueLease hands run's request to the scheduler with its peer's share.
+// queueLease hands run's request to the scheduler.
 // It refuses the request when the farm takes no run of this caller or the policy no longer admits it.
 // A run cancelled before the scheduler took its request has what it was granted released.
 func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 	cause := c.down
-	var share peerShare
 	if cause == "" {
-		share, _, cause = c.admit()
+		_, cause = c.admit()
 	}
 	if cause != "" {
 		c.mu.Lock()
@@ -598,7 +597,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 		}
 		return
 	}
-	c.dialer.sched.request(c.caller, share, request, func(answer farmwire.LeaseAnswer) {
+	c.dialer.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		// A cancelled request is gone from the runs, and its cancel releases what was granted.
@@ -617,23 +616,15 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 // answerLease sends the scheduler's answer to run's request.
 // A grant is admitted again first.
 // One the policy no longer admits is released and answered with the refusal.
-// This happens after a revoke or `serve off` while the request waited.
-// A grant that takes the peer past its cap, which was lowered while the request waited, is released and queued again.
+// This happens after a block, a forget or a dropped farm role while the request waited.
 // A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
 // and the trees the hub's tree store holds.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
 	if answer.Granted {
-		share, _, refusal := c.admit()
-		switch {
-		case refusal != "":
+		if _, refusal := c.admit(); refusal != "" {
 			c.dialer.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, refusal
-		// The scheduler granted under the cap the request queued with, so the peer's holdings are held against this one.
-		case c.dialer.sched.peerSlots(share.name) > share.slots:
-			c.dialer.sched.release(c.caller, answer.RunID)
-			c.queueLease(request, run)
-			return
 		}
 	}
 	var dir runDir

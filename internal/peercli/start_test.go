@@ -126,10 +126,6 @@ func TestPeerStart(t *testing.T) {
 				t.Errorf("recorded calls holding %q = %q; want %d", tt.call, held, tt.times)
 			}
 		}
-		if !h.record(t).PeerService {
-			t.Error("record.PeerService = false after a start; want true")
-		}
-
 		before := len(h.systemd.Calls)
 		code, again := h.start(t)
 		if code != 0 || again.Peer.Next != "nothing else to do" {
@@ -147,11 +143,27 @@ func TestPeerStart(t *testing.T) {
 		}
 	})
 
-	t.Run("a strand does not refuse it", func(t *testing.T) {
+	t.Run("before a join it is refused and writes and starts nothing, and after one a strand does not refuse it", func(t *testing.T) {
 		t.Parallel()
-		strand := newHarness(t, "neve", true)
-		strand.d.strandName = func() string { return "weaver-1" }
-		if code, got := strand.start(t); code != 0 {
+		h := newUnjoinedHarness(t, "neve", true)
+		h.d.strandName = func() string { return "weaver-1" }
+
+		code, got := h.start(t)
+
+		if code == 0 || !strings.Contains(got.Error, "lym peer join") || len(h.systemd.Calls) != 0 {
+			t.Errorf("start = exit %d, error %q, calls %q; want a refusal naming `lym peer join` and no call",
+				code, got.Error, h.systemd.Calls)
+		}
+		if _, err := os.Stat(h.dirs.SetupScriptPath()); !os.IsNotExist(err) {
+			t.Errorf("Stat(peer setup script) = %v; want none written", err)
+		}
+		if record := h.record(t); record.Mode != "" || record.SSHPort != "" {
+			t.Errorf("record = %+v; want no mode and no port", record)
+		}
+
+		send := true
+		h.joinAs(t, peerengine.JoinRequest{Send: &send, FarmFor: &peerengine.FarmFor{All: true}})
+		if code, got := h.start(t); code != 0 {
 			t.Errorf("start under a strand = exit %d, error %q; want 0", code, got.Error)
 		}
 	})
@@ -165,30 +177,24 @@ func TestPeerStart(t *testing.T) {
 			t.Errorf("start = exit %d, error %q; want a refusal naming `wsl.exe -d <distro>`", code, got.Error)
 		}
 		// An own-user machine gets no Windows script, so it needs no distribution name.
-		if code, out := h.run(t, "serve", "on", "--own-user"); code != 0 {
-			t.Fatalf("serve on --own-user exit = %d, output %q; want 0", code, out)
-		}
+		h.joinAs(t, peerengine.JoinRequest{OwnUser: true})
 		h.startServing(t)
 	})
 
-	t.Run("a recorded own-user mode and a serve off stay, and serve off starts no farm server", func(t *testing.T) {
+	t.Run("a recorded own-user mode stays, and a machine with no farm role starts no farm server", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t, "neve", true)
-		for _, args := range [][]string{{"serve", "on", "--own-user"}, {"serve", "off"}} {
-			if code, out := h.run(t, args...); code != 0 {
-				t.Fatalf("%v exit = %d, output %q; want 0", args, code, out)
-			}
-		}
+		h.joinAs(t, peerengine.JoinRequest{OwnUser: true, FarmFor: &peerengine.FarmFor{}})
 
 		code, got := h.start(t)
 
 		record := h.record(t)
-		if code != 0 || record.Mode != peerengine.ModeOwnUser || !record.ServingOff {
-			t.Errorf("start = exit %d, error %q, record mode %q, serving off %v; want 0, own-user and a serve off kept",
-				code, got.Error, record.Mode, record.ServingOff)
+		if code != 0 || record.Mode != peerengine.ModeOwnUser || record.Farms() {
+			t.Errorf("start = exit %d, error %q, record mode %q, farms %v; want 0, own-user and no farm role",
+				code, got.Error, record.Mode, record.Farms())
 		}
 		if held := h.callsHolding("start " + netdirs.OwnFarmServerUnitName); len(held) != 0 {
-			t.Errorf("a serve off ran %q; want no farm server start", held)
+			t.Errorf("a machine with no farm role ran %q; want no farm server start", held)
 		}
 	})
 
@@ -202,16 +208,15 @@ func TestPeerStart(t *testing.T) {
 		}
 	})
 
-	t.Run("after a start a farm-user machine's offer names the farm user and port, 2222 and no host in WSL", func(t *testing.T) {
+	t.Run("a start on a farm-user machine records the port it takes logins at, 2222 in WSL", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
 			wsl  bool
-			// want is the offer's destination, with a placeholder host filled in for an offer that names none.
 			want string
 		}{
-			{"OffWSL", false, "ssh://lymfarm@" + harnessAddress + ":22"},
-			{"InWSL", true, "ssh://lymfarm@windows-host:2222"},
+			{"OffWSL", false, "22"},
+			{"InWSL", true, "2222"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -224,13 +229,8 @@ func TestPeerStart(t *testing.T) {
 					t.Fatalf("start exit = %d, error %q; want 0", code, got.Error)
 				}
 
-				offer, err := peerengine.ReadOffer(h.offerToken(t, "septim"))
-
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := offer.WithHost("windows-host").SSH; got != tt.want {
-					t.Errorf("offer destination = %q; want %q", got, tt.want)
+				if got := h.record(t).SSHPort; got != tt.want {
+					t.Errorf("recorded SSH port = %q; want %q", got, tt.want)
 				}
 				if _, err := os.Stat(h.dirs.SetupScriptPath()); err != nil {
 					t.Errorf("the peer setup script is missing after a start: %v", err)
@@ -245,12 +245,13 @@ func TestPeerStart(t *testing.T) {
 		inWSL(bare)
 		code, got := bare.start(t)
 		record := bare.record(t)
-		if code != 0 || record.Mode != "" || record.PeerService || got.Peer.Scripts["windows"] == "" || got.Peer.Scripts["peer_setup"] != "" {
-			t.Errorf("start = exit %d, error %q, record mode %q, peer service %v, scripts %v; "+
-				"want only the Windows script written and no mode or service", code, got.Error, record.Mode, record.PeerService, got.Peer.Scripts)
+		if code != 0 || record.Mode != "" || got.Peer.Scripts["windows"] == "" || got.Peer.Scripts["peer_setup"] != "" {
+			t.Errorf("start = exit %d, error %q, record mode %q, scripts %v; want only the Windows script written and no mode",
+				code, got.Error, record.Mode, got.Peer.Scripts)
 		}
-		if len(got.Peer.RootSteps) != 1 || !strings.HasPrefix(got.Peer.RootSteps[0], "Windows script") || len(bare.systemd.Calls) != 0 {
-			t.Errorf("start root steps = %q, calls %q; want the Windows script alone and nothing started", got.Peer.RootSteps, bare.systemd.Calls)
+		if len(got.Peer.RootSteps) != 1 || !strings.HasPrefix(got.Peer.RootSteps[0], "Windows script") || len(bare.systemd.Calls) == 0 {
+			t.Errorf("start root steps = %q, calls %q; want the Windows script alone and the peer service started",
+				got.Peer.RootSteps, bare.systemd.Calls)
 		}
 
 		farm := newHarness(t, "neve", true)

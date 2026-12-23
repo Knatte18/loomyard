@@ -412,7 +412,8 @@
 // That record keeps the OS packages of every hub on this machine paired with that farm machine.
 // It does no step there that needs root.
 // The farm machine's own `lym peer start` prints its root steps.
-// SSH access for this machine as the farm user alone, never as root, comes of both machines approving each other.
+// Linking the two machines gives this machine SSH access as the farm user alone, never as root.
+// That access holds while the farm machine runs this machine's tier runs.
 // A pairing holds for every hub on this machine, which offers the farm machine one key, this machine's.
 // A hub that names no farm machine takes its chosen peer.
 // With no `gate.farm.peers` and no chosen peer, it takes the one this machine is paired with.
@@ -426,17 +427,21 @@
 // `lym gate farm pair` hands its pairing to every live farm-user peer.
 // The pairing names the hub's language row, its `gate.scoper`, which a peer that keeps that row off itself refuses.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
+// A machine that has not joined, or may not send, has no chosen peer, and pair refuses there.
+// A peer that blocks this machine, or that said it runs no tier run for it, is never chosen.
+// The cause then names the step on that peer.
+// A peer linked over SSH alone is never chosen either, and the cause says runs need both machines on one tailnet.
 //
 // Pairing a hub with a farm machine leaves its pairings with the others in place.
 // A farm machine that trusts this machine's key needs nothing more for a hub.
 // When the machine lacks a package the hub names, `lym peer start` there prints the peer setup script that installs it.
-// A package the hub added after the farm machine approved it is first recorded by approving the hub again there.
+// A package the hub added later reaches the farm machine over the peer link.
 // With no `--ssh`, pair for a chosen peer that serves as its own user serves this machine's loopback by default.
 // The peer's relay reaches that loopback.
 // Pair records no farm machine for that peer and logs in nowhere.
 // With `--ssh`, pair starts nothing for that peer and says why.
-// `lym gate farm start` leaves a running farm server's larger slot count until the server is stopped as the farm user.
-// The server is then started again.
+// The farm's slot count is its machine's pool, which the server reads at every lease,
+// so `lym peer slots` there changes it with no restart.
 // A gate call that may send tier runs to the farm runs start in the background while no farm is connected.
 // It does so at most once a minute.
 // The listener's sessions go on at the longest wait after a capped count of sessions in a row that held no forward.

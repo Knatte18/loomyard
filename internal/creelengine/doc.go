@@ -474,7 +474,9 @@
 // Two carriers report different post times for one message,
 // so a post time is a clash only when it is more than two hours from the stored one.
 // This holds within the journal's retention, which MachineInboundRetention names.
-// The mail is stamped trusted when its sender is an orch.
+// The mail is stamped trusted when its sender is an orch and either the Slack relay brings it,
+// or the peer service brings it and says this machine trusts that machine's orch.
+// A message both carriers bring keeps the stamp of the first.
 // Bound: this verb is the one edge through which mail reaches an orch stamped `(other machine, trusted orch)`.
 // A message from another machine is forwarded only to a strand of this hub.
 // A reply from an orch the answered message was forwarded to names the orch the message was delivered to,

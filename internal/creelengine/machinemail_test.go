@@ -418,8 +418,34 @@ func TestStore_MachineInbound(t *testing.T) {
 			if again := e.deliverMachine(t, relayed); again != first {
 				t.Errorf("the relay's deliver of the message the peer program delivered answered #%d; want #%d", again, first)
 			}
-			if unread := e.unreadOf(t, orch); len(unread) != 1 || unread[0].ID != first || !unread[0].Trusted {
-				t.Errorf("unread mail = %+v; want the one trusted message #%d", unread, first)
+			if unread := e.unreadOf(t, orch); len(unread) != 1 || unread[0].ID != first || unread[0].Trusted {
+				t.Errorf("unread mail = %+v; want the one message #%d, untrusted as the first copy was", unread, first)
+			}
+		}},
+		{"ADeliverOverALinkIsTrustedOnlyFromAnOrchOfAMachineNamedAsTrusted", func(t *testing.T, e *env) {
+			rows := []struct {
+				sender      string
+				trustOrch   bool
+				wantTrusted bool
+			}{
+				{remoteOrch, false, false},
+				{remoteOrch, true, true},
+				{"osl::zz:driver", true, false},
+			}
+			for i, row := range rows {
+				mail := machineMail(row.sender, int64(i+1), "a task")
+				mail.TrustOrch = row.trustOrch
+				_, err := e.store.DeliverMachine(program(peerService), mail)
+				must(t, err)
+			}
+			unread := e.unreadOf(t, orch)
+			if len(unread) != len(rows) {
+				t.Fatalf("unread mail = %+v; want one message per delivery", unread)
+			}
+			for i, row := range rows {
+				if unread[i].Trusted != row.wantTrusted {
+					t.Errorf("mail from %s with trust %v is trusted %v; want %v", row.sender, row.trustOrch, unread[i].Trusted, row.wantTrusted)
+				}
 			}
 		}},
 		{"ADeliverFromAnOrchStoresTrustedMailAndASecondOfTheSameIdAnswersTheSameIdStoringNothing", func(t *testing.T, e *env) {

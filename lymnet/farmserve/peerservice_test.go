@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -31,40 +32,43 @@ func peerServiceMachine(t *testing.T) peerengine.Dirs {
 	return peerengine.Dirs{Release: release, State: t.TempDir()}
 }
 
-// approveWithoutPolicy approves peer for hub on the farm machine of farm, with a policy directory that never exists.
-// Only the record takes the approval, so a policy file that follows it is the peer service's.
-func approveWithoutPolicy(t *testing.T, farm peerengine.Dirs, peer, hub string) {
+// linkWithoutPolicy links peer, which names hub, with the farm machine of farm.
+// The link's policy directory never exists.
+// The machine is joined first, to run tier runs for every linked sender.
+// Only the record takes the link, so a policy file that follows it is the peer service's.
+func linkWithoutPolicy(t *testing.T, farm peerengine.Dirs, peer, hub string) {
 	t.Helper()
-	sender := peerServiceMachine(t)
-	token, err := peerengine.MakeOffer(sender, peerengine.OfferRequest{Machine: peer, Peer: "farm", Mode: peerengine.ModeNone})
+	word, err := peerengine.BuildOffer(peerServiceMachine(t), peerengine.OfferRequest{
+		Machine: peer, Peer: "farm", Mode: peerengine.ModeNone, Hubs: []peerengine.OfferHub{{Origin: hub}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	farm.PolicyFile = filepath.Join(t.TempDir(), "missing", netdirs.FarmPolicyFileName)
-	if _, _, err := peerengine.Approve(farm, peerengine.Approval{
-		Machine: "farm", Peer: peer, Token: token, Hubs: []string{hub}, FarmUser: true,
-	}); err != nil {
+	join := peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{All: true}, FarmUser: true}
+	if _, err := peerengine.Join(farm, join); err != nil {
 		t.Fatal(err)
 	}
+	farmkit.LinkPeer(t, farm, true, word)
 }
 
-// awaitPolicyApproving waits until the policy file at path approves every peer of peers.
-func awaitPolicyApproving(t *testing.T, path string, peers ...string) {
+// awaitPolicyCovering waits until the policy file at path covers every peer of peers.
+func awaitPolicyCovering(t *testing.T, path string, peers ...string) {
 	t.Helper()
 	deadline := time.Now().Add(peerServiceBound)
 	for {
 		policy, err := peerengine.ReadPolicy(path)
-		approved := err == nil
+		covered := err == nil
 		for _, peer := range peers {
 			if _, ok := policy.Accepts(peer); !ok {
-				approved = false
+				covered = false
 			}
 		}
-		if approved {
+		if covered {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the policy at %s does not approve %v; last read error: %v", path, peers, err)
+			t.Fatalf("the policy at %s does not cover %v; last read error: %v", path, peers, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -78,7 +82,7 @@ func TestThePeerServiceWritesThePolicyOnceItsDirectoryExists(t *testing.T) {
 	farm := peerServiceMachine(t)
 	policyDir := filepath.Join(t.TempDir(), "policy")
 	farm.PolicyFile = filepath.Join(policyDir, netdirs.FarmPolicyFileName)
-	approveWithoutPolicy(t, farm, "alpha", "git@example.com:org/one.git")
+	linkWithoutPolicy(t, farm, "alpha", "git@example.com:org/one.git")
 
 	// The service arms its recheck after each sync, so a receive on armed says a sync ended.
 	// Every other wait, the second between two syncs, is over at once.
@@ -128,9 +132,9 @@ func TestThePeerServiceWritesThePolicyOnceItsDirectoryExists(t *testing.T) {
 		t.Fatal(err)
 	}
 	recheckFired <- time.Time{}
-	awaitPolicyApproving(t, farm.PolicyFile, "alpha")
+	awaitPolicyCovering(t, farm.PolicyFile, "alpha")
 
-	approveWithoutPolicy(t, farm, "beta", "git@example.com:org/two.git")
+	linkWithoutPolicy(t, farm, "beta", "git@example.com:org/two.git")
 	recheckFired <- time.Time{}
-	awaitPolicyApproving(t, farm.PolicyFile, "alpha", "beta")
+	awaitPolicyCovering(t, farm.PolicyFile, "alpha", "beta")
 }

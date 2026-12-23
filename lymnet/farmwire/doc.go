@@ -63,7 +63,7 @@
 // A QueueReport tells the caller who holds and who waits for the farm's slots.
 // Its slot count is the slots the caller's peer can take,
 // and its refusal says why the farm takes no new lease of that peer.
-// Its pool is the farm's whole slot count, the sum of the caps of the peers the farm approves.
+// Its pool is the farm's whole slot count, which every peer's runs share.
 // Every frame of a run carries its run id.
 //
 // A LeaseRequest names the language of the caller's runs and the dependencies its worktree names.
@@ -156,14 +156,30 @@
 //
 // # Peer exchange
 //
-// Two peer services exchange offers over a connection of this protocol, one as the caller and one as the farm.
-// The caller sends a FramePeerHello holding a PeerHello, and the farm answers with its own,
-// so each learns the other's name.
-// The caller then sends a FramePeerOffer holding a PeerOffer, and the farm answers with its own.
-// Both frames carry no run id and are frozen, and a peer service ends a connection that sends anything else.
+// Two peer services hold no shared token; DialPeer and AcceptPeer open their connection instead of Handshake.
+// Each of their messages travels in clear text as a fixed protocol label, a 4-byte length and a JSON body.
+// The dialling end sends a PeerHello with its name, a fresh X25519 share and Asking.
+// The answering end sends a PeerHello with its name, its share, its public key for that name and its release key.
+// With Asking set the connection ends there.
+// Otherwise three messages follow.
+// The dialling end sends a PeerKey with the key it uses toward the peer.
+// The answering end sends a PeerProof with the key it uses toward that one and its signature.
+// The dialling end then sends a PeerProof with its signature.
+// Each signature is Ed25519 over the label and the signer's side, followed by both names, both shares and both keys.
+// Each of these is length-prefixed, and the dialling end's value comes first.
 //
-// After the offers each side sends a FramePeerLink holding a PeerLink, which opens a link where both approve.
+// Every later frame has the header of the frames above, with its body under AES-256-GCM in place of a MAC.
+// The nonce is the frame's sequence number and the header is the additional data.
+// The key of each direction is HKDF-SHA256 over the X25519 secret, salted with the SHA-256 of the signed text.
+// A frame that does not open ends the connection.
+//
+// Each side then sends a FramePeerVerdict holding a PeerVerdict, whose empty Refusal admits the other.
+// The caller then sends a FramePeerOffer holding a PeerOffer, and the farm answers with its own.
+// The frames carry no run id, and a peer service ends a connection that sends anything else.
+//
+// After those each side sends a FramePeerLink holding a PeerLink, and the connection stays open as a link.
 // On an open link each side sends fresh FramePeerOffer and FramePeerLink frames.
+// A side that ends a link over a block sends one FramePeerVerdict that says so first.
 // It also pushes a release with a FrameReleasePush, its FrameReleasePushChunk frames and its FrameUpdateChunk frames.
 // Between sides whose PeerLink sets Mail, it also carries FramePeerMail letters and FramePeerMailAck answers.
 // A link ends on any other frame.

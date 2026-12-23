@@ -43,7 +43,7 @@ const SwappedFlag = "-swapped"
 // SlotsFlag is the serve and probe modes' flag that named the run slots an earlier build's farm server offered.
 // A server of one build passes it to a server of another on its restart after an update,
 // so it never changes in a later build, and a later server takes it and ignores its count.
-// The policy's approved caps size that server's pool.
+// The policy sizes that server's pool.
 const SlotsFlag = "-slots"
 
 // TestToolchainsFlag is the serve mode's test flag.

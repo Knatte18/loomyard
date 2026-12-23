@@ -40,7 +40,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 	t.Helper()
 	dir := newRunIn(t, &ramRoot{dir: t.TempDir()})
 	sched := newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
-	sched.request("hub", peerShare{}, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
+	sched.request("hub", farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{
 		runSession: &runSession{
 			dir: dir, launch: launch{binary: runner, standIns: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
@@ -663,7 +663,7 @@ func TestRunSession(t *testing.T) {
 		waitState(t, farm.Paths, holds(0, 0))
 	})
 
-	t.Run("AnApprovalThatRaisesTheSumGrowsThePoolAndGrantsTheLeaseThatWaited", func(t *testing.T) {
+	t.Run("APolicyChangeThatRaisesTheSumGrowsThePoolAndGrantsTheLeaseThatWaited", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
 		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 1 })

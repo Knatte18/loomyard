@@ -1,6 +1,7 @@
 {
   "Version": "1.106.4-t88274021a-g0d21e28df",
   "Self": {
+    "ID": "nQp7Lm2CNTRL",
     "HostName": "Neve",
     "TailscaleIPs": [
       "100.124.124.30",
@@ -11,6 +12,7 @@
   },
   "Peer": {
     "nodekey:aee31a877e54b287273e8fbd0ff39bc24f5d69d27363c0c06ff9878b0b6abf52": {
+      "ID": "nXk4Rt9CNTRL",
       "HostName": "Septim",
       "TailscaleIPs": [
         "100.106.191.82",

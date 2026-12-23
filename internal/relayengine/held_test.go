@@ -81,7 +81,7 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	stencilkit.SeedInto(t, stencilsDir)
 	status := relayengine.RunStatus{
 		State: shedengine.StateBlocked, Halt: "Holistic-Fix@1",
-		Error: "the session's command is refused; way forward: approve it with `lym peer approve`\nfrom your own terminal",
+		Error: "the session's command is refused; way forward: join it with `lym peer join`\nfrom your own terminal",
 	}
 	var holds []heldHold
 	// holdErr is what the next Hold answers, once, and stateErr what the next RunState answers.
@@ -165,7 +165,7 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	hand(haltLine("operator-step", "operator", "Holistic-Fix@1"))
 	hand(haltLine("operator-step", "operator", "Holistic-Fix@1"))
 	if len(holds) != 1 || holds[0].slug != runSlug ||
-		!strings.Contains(holds[0].note, "approve it with `lym peer approve` from your own terminal") ||
+		!strings.Contains(holds[0].note, "join it with `lym peer join` from your own terminal") ||
 		!strings.Contains(holds[0].note, "lym tender resume p") {
 		t.Fatalf("holds = %+v; want one of %s whose note names the operator's step and the command that lifts it", holds, runSlug)
 	}
@@ -185,7 +185,7 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	}
 	body, _ := note["body"].(string)
 	for _, want := range []string{
-		"approve it with `lym peer approve` from your own terminal",
+		"join it with `lym peer join` from your own terminal",
 		"`lym board set-status '{\"slug\":\"step-p-holistic-fix-1\",\"status\":\"done\"}'`",
 		"`lym tender resume p`",
 		"`lym loom resume`",

@@ -577,7 +577,7 @@ func (e *execution) failPlacement(run tierRun, farms []peerFarm, failed map[stri
 	lead := fmt.Sprintf("the call's host is farm, and no listed peer can take %s", tierName(run.number))
 	way := "way forward: wait until `lym gate status` shows that a listed peer takes runs, as once a release its cause waits for has reached it, " +
 		"then re-run the same command; when none comes to, the operator takes the step each peer's cause names on that peer, " +
-		"such as `lym peer serve on`, its approval of this machine or its own keep-off removal"
+		"such as `lym peer join --farm-for`, its link with this machine or its own keep-off removal"
 	if len(e.keptOff) == 0 && e.finalizeOnFarm() && e.placeOn != beamsetting.GateHostFarm {
 		lead = fmt.Sprintf("a --gate %s call never falls back to this machine, and no listed peer can take %s",
 			gateslot.FinalizeGateKey, tierName(run.number))

@@ -1,48 +1,84 @@
 # PATTERN-peer-join
 
-Joining a peer: discovery runs only on tailnet addresses and grants nothing; only the operator's yes to the pairing code approves, per hub;
+Joining a peer: only the operator's `lym peer join` at a terminal opts a machine in;
+two opted-in machines of one tailnet user then link with no further step, on keys each connection proves;
+two machines also link over the operator's own SSH login, by one join that names the other;
 the farm user's keys reach sshd only through its `AuthorizedKeysCommand`; a root step never runs a file the farm user can write.
 
-## Discovery
+## Discovery and learning
 
-Rule: Finding a peer: only on this machine's tailnet addresses, answering and dialling only untagged machines of the operator's own tailnet user; an exchange records the peer's offer as pending and grants nothing. (test)
+Rule: Finding a peer: only on this machine's tailnet addresses, answering and dialling only untagged machines of the operator's own tailnet user; a peer is added only for a key a connection proved, from an address this machine's tailnet status lists. (test)
 
 - The peer service reads `tailscale status --json` through `lymnet/tailnet` alone and binds its discovery port on the tailnet addresses it read, on no other address.
 - The test-only flags of the `lym farm peer-service` mode bind and dial loopback addresses alone.
-- A tagged node, a machine with no tailnet address and a machine with no `tailscale` run no discovery and keep the token flow.
+- A tagged node, a machine with no tailnet address and a machine with no `tailscale` run no discovery and link with no one.
   A machine of another user is neither dialled nor answered.
-- An exchange never approves a peer and never writes the peer record or the policy.
+- A blocked key, node or name is refused before anything else.
+- A proven name stays with its key: a new key under it is refused, and a peer that proves its key keeps its entry under a new name.
+- A record holds at most 64 peers.
+- What a peer says of itself writes its hubs and its role halves, and never this machine's role.
 
 The bind and the user check are held by `TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser` in `lymnet/peerservice`
 and `TestTailnetStatusHoldsDiscoveryToItsOwnUsersUntaggedPeers` in `lymnet/tailnet`.
-The pending offers and the grant of nothing are held by `TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending` in `lymnet/peerservice`.
+The learning rules are held by `TestLearningAPeerFollowsItsProvenKey` in `lymnet/peerengine`,
+and the link between joined machines alone by `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice`.
 
 ### The WSL bound
 
-In a WSL distribution the Windows host's port proxy hands every connection to the service from the host's address,
-so the user check on the connecting address does not hold there.
-The service listens on the distribution's address and dials no one, so the other machine dials it, and discovery pairs the two.
-Only a pairing between two distributions takes the token flow:
-`lym peer offer <peer> --ssh …` on one machine and `lym peer approve <machine> --offer <token>` on the other.
-A link and a release push go to whoever claims an approved peer's name and public key.
-In WSL that is the reach this bound already concedes.
+In a WSL distribution with no `tailscale` of its own the Windows host's port proxy hands every connection
+to the service from the host's address, so the user check on the connecting address does not hold there.
+The service listens on the distribution's address and reads its host's status from a file a scheduled task writes each minute.
+It learns a peer only by dialling it: a connection it accepts never vouches for its caller.
+There a proven key the record holds is served, a blocked key is told of its block,
+and any other caller is told what the answering hello holds and that it is unlearned, and nothing else is recorded of it.
+With a status older than three minutes it dials no one, ends no link and keeps every entry.
+`TestJoinedMachinesLinkAndNoOtherDoes` holds those rules; the rest of this section is held by review alone.
+A link and a release push go to whoever proves a linked peer's key.
+A caller that completes a proof leaves one key file per name it gives, past the peer cap,
+and behind the port proxy any process that reaches the port can, with nothing bounding the number of files.
 A received release still installs only once it was verified against the trusted key, newer and probed.
-Held by review alone.
 
-## The operator's yes
+## Linking over SSH
 
-Rule: Approving a peer: only the operator's yes to `lym peer approve`, after the pairing code both machines show matches, per hub; no strand approves. (test)
+Rule: Linking a machine over SSH: only by the operator's `lym peer join --ssh`, whose one yes records both sides;
+the session proves the same keys as any connection, and nothing is learned over it. (test)
 
-- Both machines derive the one code from both offers, and the operator checks that the two codes match before the yes.
-- Every approval shows the code and takes the yes at a terminal: of a pending offer, of a token and a change of an approved peer alike.
-  With no terminal it refuses.
-- An approval names the hubs it takes by origin, and a hub not named gets no grant.
-  With no `--hubs` the operator picks them from a list; an approval that would leave a peer with no hub is refused.
+- The join shows the host key and asks the operator to confirm it, also when their own SSH files hold it,
+  and later logins take that key and no other.
+- The far machine records nothing before the yes, and admits only when what it receives names the machine the login asked for.
+- The key line it writes is restricted to one forced command, which serves the session of a peer admitted over SSH
+  through a socket only the operator's user reaches.
+- The peer service serves that socket only for a proven key of an entry admitted over SSH.
+- A machine linked over SSH alone runs no tier run and gets none.
+
+Held by `TestPeerJoin` and `TestPeerVerbs` in `internal/peercli`,
+and by `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice`.
+
+## The operator's opt-in
+
+Rule: Opting a machine in: only the operator's `lym peer join` at a terminal; no strand joins, and no exchange opts a machine in or widens its role. (test)
+
+- A join takes one yes at a terminal and refuses with none.
 - The verb refuses a strand.
-- A change of an approved peer's slot cap alone goes through `lym peer slots`, which changes no key and no hub and so shows no code.
+- A run needs `--farm-for` on the farm and `--send` on the sender.
+- A change of the pool of run slots alone goes through `lym peer slots`, which changes no key and no hub.
   It takes the yes at a terminal, or `--yes` in its place, and refuses a strand, `--yes` or not.
+- Before its question a join asks the machines of the tailnet who they are.
+  The answering side records nothing but the key it made for the asker's name.
+- A machine a join's flag names that was only asked takes an entry that is not proven,
+  bound to the key and node it answered with, under the blocks and the cap of a learned one.
 
-Held by `TestPeerVerbs`' approve and slots rows, `TestBothMachinesDeriveTheSamePairingCode` in `lymnet/peerengine` and the strand refusals the rows cover.
+Held by `TestPeerVerbs`' slots rows and the strand refusals the rows cover,
+and by `TestPeerJoin` in `internal/peercli`.
+
+## Release key
+
+Rule: A release key is pinned only while the operator watches: by the yes of a join that shows it,
+or by the operator's `lym machine release trust`; no exchange pins one. (test)
+
+- A join pins only on a machine that trusts no key, and only when the machines found name one key.
+
+Held by `TestPeerJoin` in `internal/peercli`.
 
 ## Farm keys
 

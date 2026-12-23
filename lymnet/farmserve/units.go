@@ -81,7 +81,8 @@ func runUnitProgram(ctx context.Context, program string, args ...string) ([]byte
 
 // PeerServiceUnit returns the unit that runs the peer service of the lym at path lym, with env in its environment.
 // env holds NAME=value entries, for what the user's systemd manager does not inherit from the operator's shell.
-// It restarts the service however it ends, except where another one holds the service's lock.
+// It restarts the service however it ends, except with the one status of a service that is not to run:
+// another one holds its lock, or the machine has not joined.
 func PeerServiceUnit(lym string, env []string) Unit {
 	return Unit{
 		Name: netdirs.PeerServiceUnitName,
@@ -169,6 +170,30 @@ func (u UserUnits) State(ctx context.Context, name string) (UnitState, error) {
 // It returns once systemd started the unit's process, which may still fail after that.
 func (u UserUnits) Start(ctx context.Context, name string) error {
 	_, err := u.systemctl(ctx, "start", name)
+	return err
+}
+
+// Restart stops the unit name and starts it again, and starts one that does not run.
+func (u UserUnits) Restart(ctx context.Context, name string) error {
+	_, err := u.systemctl(ctx, "restart", name)
+	return err
+}
+
+// Disable disables the unit name, and with stop also stops it.
+// A unit systemd has not loaded, and one there is nothing to change of, is left as it is.
+func (u UserUnits) Disable(ctx context.Context, name string, stop bool) error {
+	state, err := u.State(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !state.Loaded || !state.Enabled && !(stop && state.Active) {
+		return nil
+	}
+	args := []string{"disable"}
+	if stop {
+		args = append(args, "--now")
+	}
+	_, err = u.systemctl(ctx, append(args, name)...)
 	return err
 }
 

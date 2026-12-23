@@ -84,7 +84,7 @@ func (s UnitStarts) OwnUserServer(ctx context.Context) (StartOutcome, error) {
 	case !state.Loaded:
 		return direct()
 	}
-	pid, serves, err := s.ownUserServes()
+	pid, serves, err := s.OwnUserServes()
 	if err != nil {
 		return StartOutcome{}, err
 	}
@@ -113,23 +113,52 @@ func (s UnitStarts) PeerService(ctx context.Context) (StartOutcome, error) {
 	case state.Active:
 		return StartOutcome{Running: true}, nil
 	}
-	// The service writes no pid file, so its lock tells whether one runs outside the unit.
-	// A unit start beside it would fail only after systemctl returned, unseen here.
+	// A unit start beside a service outside the unit would fail only after systemctl returned, unseen here.
+	outside, err := s.peerServiceLocked()
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	if outside {
+		return StartOutcome{Running: true, Outside: true}, nil
+	}
+	return StartOutcome{}, s.Units.Start(ctx, netdirs.PeerServiceUnitName)
+}
+
+// RestartPeerService restarts a peer service that runs through its unit.
+// One that runs outside its unit is left as it is and reported so, and where none runs nothing happens.
+func (s UnitStarts) RestartPeerService(ctx context.Context) (StartOutcome, error) {
+	state, usable, err := s.unitState(ctx, netdirs.PeerServiceUnitName)
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	if usable && state.Active {
+		return StartOutcome{Running: true}, s.Units.Restart(ctx, netdirs.PeerServiceUnitName)
+	}
+	outside, err := s.peerServiceLocked()
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	return StartOutcome{Running: outside, Outside: outside}, nil
+}
+
+// peerServiceLocked reports whether a process holds the peer service's lock.
+// The service writes no pid file, so the lock is what tells that one runs.
+func (s UnitStarts) peerServiceLocked() (bool, error) {
 	peersDir := filepath.Join(s.StateDir, netdirs.PeersDirName)
 	if err := os.MkdirAll(peersDir, peersDirMode); err != nil {
-		return StartOutcome{}, fmt.Errorf("farmserve: make the peers directory: %w", err)
+		return false, fmt.Errorf("farmserve: make the peers directory: %w", err)
 	}
 	lock, free, err := filelock.TryAcquire(filepath.Join(peersDir, netdirs.PeerServiceLockName))
 	if err != nil {
-		return StartOutcome{}, fmt.Errorf("farmserve: check the peer service's lock: %w", err)
+		return false, fmt.Errorf("farmserve: check the peer service's lock: %w", err)
 	}
 	if !free {
-		return StartOutcome{Running: true, Outside: true}, nil
+		return true, nil
 	}
 	if err := lock.Release(); err != nil {
-		return StartOutcome{}, fmt.Errorf("farmserve: release the peer service's lock: %w", err)
+		return false, fmt.Errorf("farmserve: release the peer service's lock: %w", err)
 	}
-	return StartOutcome{}, s.Units.Start(ctx, netdirs.PeerServiceUnitName)
+	return false, nil
 }
 
 // unitState returns the state of the unit name, and reports false on a machine where no unit can be used.
@@ -239,10 +268,10 @@ func startPeerService(lym, stateDir string) error {
 	return nil
 }
 
-// ownUserServes reports whether an own-user server runs, and its pid, as its pid file names it.
-// A killed server leaves its pid file, so a process with that pid and another command line reads as no server.
+// OwnUserServes returns the pid of the running own-user server, and reports whether one runs.
 // It takes no lock, so it never keeps a starting server from the server's own.
-func (s UnitStarts) ownUserServes() (int, bool, error) {
+func (s UnitStarts) OwnUserServes() (int, bool, error) {
+	// A killed server leaves its pid file, so a process with that pid and another command line reads as no server.
 	commandLine := s.CommandLine
 	if commandLine == nil {
 		commandLine = readCommandLine

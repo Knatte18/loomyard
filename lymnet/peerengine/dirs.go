@@ -29,7 +29,7 @@ type Dirs struct {
 	// AuthorizedKeys is the path of the operator's own authorized keys file, which holds an own-user peer's relay key line.
 	// Empty writes no such line.
 	AuthorizedKeys string
-	// Path is the PATH of the approving process, which the relay key line's command runs with.
+	// Path is the PATH of the writing process, which the relay key line's command runs with.
 	// Empty leaves the PATH out of the line.
 	Path string
 	// SetupRecordDir is the directory the root steps record what they ran in.
@@ -65,7 +65,7 @@ func (d Dirs) RecordPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerRecordName)
 }
 
-// PendingPath returns the path of the store of pending offers, which lies beside the record.
+// PendingPath returns the path of the store of marked keys, which lies beside the record.
 func (d Dirs) PendingPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerPendingName)
 }
@@ -85,9 +85,19 @@ func (d Dirs) FarmWindowScriptPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.FarmWindowScriptName)
 }
 
+// TailnetFeedPath returns the path of the file that holds the tailnet status a Windows host hands this distribution.
+func (d Dirs) TailnetFeedPath() string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerTailnetFeedName)
+}
+
 // KeyPath returns the path of this machine's private key file for peer in the credential directory.
 func (d Dirs) KeyPath(peer string) string {
 	return filepath.Join(d.Release.Credential, peerKeyFileName(peer))
+}
+
+// HostKeyPath returns the path of the known-hosts file that holds the host key the operator confirmed for peer.
+func (d Dirs) HostKeyPath(peer string) string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerHostKeyPrefix+peer)
 }
 
 // DeployDir returns the directory that keeps what this machine's deploys to peer's farm machine over SSH leave.
@@ -105,7 +115,7 @@ func (d Dirs) recordLockPath() string {
 	return d.RecordPath() + recordLockSuffix
 }
 
-// pendingLockPath returns the path of the lock that guards the store of pending offers.
+// pendingLockPath returns the path of the lock that guards the store of marked keys.
 func (d Dirs) pendingLockPath() string {
 	return d.PendingPath() + recordLockSuffix
 }

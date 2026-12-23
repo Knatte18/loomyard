@@ -44,7 +44,7 @@ func TestSweepKeepsEachPeersStoresAlone(t *testing.T) {
 	}
 }
 
-func TestPruneRemovesThePeersThePolicyNoLongerApproves(t *testing.T) {
+func TestPruneRemovesThePeersThePolicyNoLongerCovers(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -76,12 +76,12 @@ func TestPruneRemovesThePeersThePolicyNoLongerApproves(t *testing.T) {
 
 			for _, dir := range dirsOf(farmkit.Peer) {
 				if _, err := os.Stat(dir); err != nil {
-					t.Errorf("stat of the approved peer's %s = %v; want it kept", dir, err)
+					t.Errorf("stat of the covered peer's %s = %v; want it kept", dir, err)
 				}
 			}
 			for _, dir := range revoked {
 				if _, err := os.Stat(dir); (err == nil) != tt.wantKept {
-					t.Errorf("stat of the unapproved peer's %s = %v; want it kept: %v", dir, err, tt.wantKept)
+					t.Errorf("stat of the revoked peer's %s = %v; want it kept: %v", dir, err, tt.wantKept)
 				}
 			}
 		})

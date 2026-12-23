@@ -183,7 +183,7 @@ The `farm` block:
 - `go_flags` are appended to `GOFLAGS` of every command of a farm run.
 - `prebuilds` lets a farm run ask for its program under test to be built once, before its commands.
 - `system_packages` are the OS packages the farm machine needs for a hub whose farm runs the language.
-  An approval carries them into the peer setup script that `lym peer start` prints, which installs them,
+  The peer link carries them into the peer setup script that `lym peer start` prints, which installs them,
   and the farm's lacking-package line names `lym peer start`.
 - `dependencies` is the dependency kind.
 

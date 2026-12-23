@@ -318,7 +318,8 @@ const PeerPortLast = netdirs.PeerPortLast
 const FarmPolicyDir = netdirs.FarmPolicyDir
 
 // FarmPolicyFileName is the policy file in the policy directory.
-// It names each approved peer, the hubs and ports it may use and its slot cap, for the farm user's server to read.
+// The farm user's server reads it.
+// It names each linked peer with the hubs and ports it may use, and it names the pool of run slots.
 const FarmPolicyFileName = netdirs.FarmPolicyFileName
 
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.

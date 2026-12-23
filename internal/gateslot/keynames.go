@@ -74,7 +74,7 @@ const FarmToolchainsKey = "farm.toolchains"
 const FarmTierParallelKey = "farm.tier_parallel"
 
 // retiredFarmSlotsKey is the retired gate.yaml key that named the run slots a start of the farm's server offered.
-// The caps a farm machine approves its peers with size its pool, so no loader reads the key.
+// A farm machine's own pool sizes its runs, so no loader reads the key.
 const retiredFarmSlotsKey = "farm.slots"
 
 // The gate.yaml keys of the path risk ranking.

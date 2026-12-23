@@ -34,7 +34,7 @@ func TestTheRootStepsShellScriptsParseAndTheFarmWindowOutlivesAFailingWatch(t *t
 	// No lym lies there, so every watch the farm window starts fails.
 	dirs.Lym = "/opt/operator's/lym"
 	scripts, err := peerengine.WriteRootSteps(dirs, peerengine.RootSteps{
-		Port: "2222", FarmUser: true, WSL: true, Distro: "Ubuntu", User: "operator", Packages: []string{"libicu-dev"}, Slots: 1,
+		Port: "2222", FarmUser: true, WSL: true, Farm: true, Distro: "Ubuntu", User: "operator", Packages: []string{"libicu-dev"}, Slots: 1,
 	})
 	if err != nil {
 		t.Fatalf("WriteRootSteps() failed: %v", err)

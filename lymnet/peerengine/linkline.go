@@ -1,4 +1,4 @@
-// linkline.go keeps the operator's authorized keys file matching the record for an own-user peer's relay key line.
+// linkline.go keeps the operator's authorized keys file matching the record for a peer's key line.
 
 package peerengine
 
@@ -37,7 +37,10 @@ func HasLinkLine(dirs Dirs, peer string) (bool, error) {
 }
 
 // SyncLinkLine makes the operator's authorized keys file match the record for peer.
-// A peer the record approves with an offer of own-user mode has one relay key line, and any other peer has none.
+// A linked peer of a joined machine has one key line in two cases.
+// One is that this machine admitted it over SSH.
+// The other is that it serves as its own user and farms for this machine while this machine joined to send.
+// Any other peer has none.
 // It leaves every line that is not the peer's own byte for byte.
 // It touches no file when the content already matches.
 // It writes nothing on a machine whose Dirs name no authorized keys file or no lym.
@@ -59,10 +62,12 @@ func SyncLinkLine(dirs Dirs, peer string) error {
 		return err
 	}
 	line := ""
-	if index := slices.IndexFunc(record.Peers, func(candidate Peer) bool { return candidate.Name == peer }); index >= 0 &&
-		record.Peers[index].Mode == ModeOwnUser {
-		if line, err = linkLine(dirs.Lym, dirs.Path, record.Peers[index]); err != nil {
-			return err
+	if index := slices.IndexFunc(record.Peers, func(candidate Peer) bool { return candidate.Name == peer }); index >= 0 && record.Joined {
+		held := record.Peers[index]
+		if held.SSHLink.Admitted || record.Send && held.Mode == ModeOwnUser && held.Farms {
+			if line, err = linkLine(dirs.Lym, dirs.Path, held); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -100,7 +105,7 @@ func linkLine(lym, path string, peer Peer) (string, error) {
 	}
 	// Only a quote is escaped in an option's double quotes; a backslash or a line break there cannot be written faithfully.
 	if strings.ContainsAny(lym+path, "\\\r\n") {
-		return "", errors.New("the path of lym and the PATH of the approving process hold no backslash or line break")
+		return "", errors.New("the path of lym and the PATH of the writing process hold no backslash or line break")
 	}
 	command = strings.ReplaceAll(command, `"`, `\"`)
 	return `restrict,command="` + command + `" ` + key + " " + peerKeyCommentPrefix + peer.Name, nil

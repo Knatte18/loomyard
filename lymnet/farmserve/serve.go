@@ -118,8 +118,9 @@ type Options struct {
 	After func(time.Duration) <-chan time.Time
 	// Now tells the time the redial floor is measured by; nil means time.Now.
 	Now func() time.Time
-	// PolicyFile is the policy file the server rereads at every lease; an empty path reads as no file and approves no peer.
-	// The sum of the caps of the peers it approves is the server's pool of run slots.
+	// PolicyFile is the policy file the server rereads at every lease; an empty path reads as no file and covers no peer.
+	// In own-user mode it is the peer record, which states the policy.
+	// The slot count is the server's pool of run slots while the policy covers a peer.
 	PolicyFile string
 	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
 	// The wait doubles while nothing changes, up to a minute, and is at least a second.
@@ -160,7 +161,7 @@ func BuildID(path string) (string, error) {
 // It mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
-// Their pool is the sum of the caps of the peers the policy approves, read again at every lease and resized live.
+// Their pool is the policy's, read again at every lease and resized live.
 // It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
 // It holds the toolchain parent's live lock shared while it serves.
 // When it can take that lock exclusive first, no other live server shares the parent.
@@ -171,7 +172,7 @@ func BuildID(path string) (string, error) {
 // It keeps the status record of the runs for peers while it serves.
 // Every runner masks the install directory and the status directory.
 // It sees of the RAM root its own run and its peer's caches alone.
-// The directories of each peer the policy no longer approves are removed before any pairing is served.
+// The directories of each peer the policy no longer names are removed before any pairing is served.
 // When another server holds the lock, Run reads the pairing and hands it to that server.
 // It returns nil once that server joined it.
 // When that server drains instead, it keeps handing over until it serves,
@@ -363,7 +364,7 @@ type server struct {
 }
 
 // serveStored holds a connection per stored pairing and takes the handoffs of later starts and the updates of callers.
-// In own-user mode it also holds a session to each hub of each sender the machine's record approves.
+// In own-user mode it also holds a session to each hub of each sender the machine's farm role covers.
 // It runs until ctx ends, a drain does or an update is put in place.
 // It returns once every dial loop and the runs of each have ended, with the binary an update put in place, if any.
 func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) string {
@@ -374,7 +375,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
 	s := &server{
-		opts: opts, sched: newScheduler(readPolicy(opts.PolicyFile).Pool(), gauge, opts.Now), root: root,
+		opts: opts, sched: newScheduler(readPolicy(opts).Pool(), gauge, opts.Now), root: root,
 		machine: &machine{
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 			floors: opts.Floors,

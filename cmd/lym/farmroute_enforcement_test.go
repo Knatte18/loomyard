@@ -39,7 +39,7 @@ func TestFarmRunRoute(t *testing.T) {
 		{Key: "lymnet/farmlang/", Why: "lays out the dependencies the messages name"},
 		{Key: "lymnet/farmlisten/", Why: "the hub's listener and its lease client"},
 		{Key: "lymnet/farmserve/", Why: "the farm's server"},
-		{Key: "lymnet/peerservice/", Why: "the peer service exchanges offers and releases over farmwire and carries no tier run"},
+		{Key: "lymnet/peerservice/", Why: "the peer service exchanges what two machines say of themselves and releases over farmwire and carries no tier run"},
 		{Key: "lymnet/testkit/farmkit/", Why: "drives both ends in tests"},
 		{Key: "lymnet/testkit/farmstart/", Why: "starts the farm's modes and stands in for its jobs in tests"},
 		{Key: "lymnet/testkit/netkit/", Why: "stands in for creel's machine mail in tests of the peer service"},

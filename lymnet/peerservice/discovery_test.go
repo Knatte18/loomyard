@@ -36,10 +36,17 @@ const (
 )
 
 // machine returns the directories of a machine called name that trusts the release key of trustedSeed.
-// It has a policy directory and a peer record that holds the SSH port 2222.
+// It has a policy directory and a peer record that holds the SSH port 2222,
+// and it has joined to run tier runs for every linked sender.
 func machine(t *testing.T, name string) peerengine.Dirs {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), name)
+	return machineUnder(t, t.TempDir(), name)
+}
+
+// machineUnder returns the directories of machine, made under base.
+func machineUnder(t *testing.T, base, name string) peerengine.Dirs {
+	t.Helper()
+	root := filepath.Join(base, name)
 	state := filepath.Join(root, "state")
 	dirs := peerengine.Dirs{
 		Release:        lymrelease.Dirs{State: state, Credential: filepath.Join(state, netdirs.CredentialDirName)},
@@ -64,6 +71,11 @@ func machine(t *testing.T, name string) peerengine.Dirs {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(dirs.RecordPath(), record, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	send := true
+	join := peerengine.JoinRequest{Send: &send, FarmFor: &peerengine.FarmFor{All: true}, FarmUser: true}
+	if _, err := peerengine.Join(dirs, join); err != nil {
 		t.Fatal(err)
 	}
 	return dirs
@@ -170,34 +182,33 @@ func (l *listenLog) asked() []string {
 	return slices.Clone(l.hosts)
 }
 
-// run starts the discovery and ends it when the test does.
-func run(t *testing.T, d *peerservice.Discovery) {
+// run starts the discovery and returns what ends it and waits for that, which the test's end does otherwise.
+// A discovery that found its machine not joined has ended of itself.
+func run(t *testing.T, d *peerservice.Discovery) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- d.Run(ctx) }()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
-		if err := <-done; err != nil {
+		if err := <-done; err != nil && !errors.Is(err, peerservice.ErrNotJoined) {
 			t.Errorf("Run() = %v; want nil once its context ends", err)
 		}
 	})
+	t.Cleanup(stop)
+	return stop
 }
 
-// connect dials remote from the local address as the peer service's dialling side and proves the discovery token.
-func connect(t *testing.T, local, remote string) *farmwire.Conn {
+// connect dials remote from the local address, as the peer service's dialling side does.
+func connect(t *testing.T, local, remote string) net.Conn {
 	t.Helper()
 	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(local)}, Timeout: waitBound}
-	raw, err := dialer.Dial("tcp", remote)
+	conn, err := dialer.Dial("tcp", remote)
 	if err != nil {
 		t.Fatalf("dial %s from %s: %v", remote, local, err)
 	}
-	link, err := farmwire.Handshake(context.Background(), raw, farmwire.RoleCaller, peerservice.DiscoveryToken, rand.Reader, farmwire.DefaultTiming())
-	if err != nil {
-		t.Fatalf("Handshake() = %v; want the answering side to prove the discovery token", err)
-	}
-	t.Cleanup(func() { _ = link.Close() })
-	return link
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
 }
 
 // send sends message as a frame of kind.
@@ -212,22 +223,14 @@ func send(t *testing.T, link *farmwire.Conn, kind farmwire.FrameType, message an
 	}
 }
 
-// sayHello sends a hello that names name and returns the answering side's hello.
-func sayHello(t *testing.T, link *farmwire.Conn, name string) farmwire.PeerHello {
+// sayHello sends a hello that names name and returns the handshake, which holds the answering side's hello.
+func sayHello(t *testing.T, conn net.Conn, name string) *farmwire.PeerHandshake {
 	t.Helper()
-	send(t, link, farmwire.FramePeerHello, farmwire.PeerHello{Machine: name})
-	frame, err := link.Receive()
+	handshake, err := farmwire.DialPeer(context.Background(), conn, farmwire.PeerHello{Machine: name}, rand.Reader, farmwire.DefaultTiming())
 	if err != nil {
-		t.Fatalf("receive the answering hello: %v", err)
+		t.Fatalf("DialPeer() = %v; want the answering hello", err)
 	}
-	if frame.Type != farmwire.FramePeerHello {
-		t.Fatalf("the answer has frame type %d; want %d", frame.Type, farmwire.FramePeerHello)
-	}
-	var hello farmwire.PeerHello
-	if err := json.Unmarshal(frame.Body, &hello); err != nil {
-		t.Fatal(err)
-	}
-	return hello
+	return handshake
 }
 
 func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *testing.T) {
@@ -276,6 +279,21 @@ func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *
 			if err == nil {
 				_ = conn.Close()
 			}
+		}
+	})
+
+	t.Run("RunsNoneOnAMachineThatHasNotJoined", func(t *testing.T) {
+		t.Parallel()
+		script := &statusScript{results: []statusResult{{status: tailnet.Status{Self: node(7, nil, "127.0.0.2")}}}}
+		d, _, listened, _ := start(t, script.read)
+		if err := os.WriteFile(d.Dirs.RecordPath(), []byte(`{"peers":[]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		err := d.Run(t.Context())
+
+		if !errors.Is(err, peerservice.ErrNotJoined) || len(listened.asked()) != 0 {
+			t.Errorf("Run() = %v, listening on %q; want ErrNotJoined and no address", err, listened.asked())
 		}
 	})
 
@@ -329,8 +347,9 @@ func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *
 
 	t.Run("InWSLListensOnTheProxyAddressAloneAndAnswersEveryConnection", func(t *testing.T) {
 		t.Parallel()
-		d, after, listened, port := start(t, nil)
-		d.WSL = true
+		script := &statusScript{results: []statusResult{{status: tailnet.Status{Self: node(7, nil, "100.64.0.1")}}}}
+		d, after, listened, port := start(t, script.read)
+		d.HiddenSource = true
 		d.WSLAddress = func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.2"), nil }
 		run(t, d)
 
@@ -338,8 +357,8 @@ func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *
 		if got, want := listened.asked(), []string{"127.0.0.2"}; !slices.Equal(got, want) {
 			t.Errorf("addresses listened on = %q; want %q", got, want)
 		}
-		link := connect(t, "127.0.0.9", net.JoinHostPort("127.0.0.2", strconv.Itoa(port)))
-		if hello := sayHello(t, link, "gamma"); hello.Machine != "alpha" {
+		conn := connect(t, "127.0.0.9", net.JoinHostPort("127.0.0.2", strconv.Itoa(port)))
+		if hello := sayHello(t, conn, "gamma").Theirs; hello.Machine != "alpha" {
 			t.Errorf("answering hello = %+v; want machine alpha", hello)
 		}
 	})
@@ -368,7 +387,7 @@ func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *
 			t.Parallel()
 			remote := net.JoinHostPort("127.0.0.2", strconv.Itoa(port))
 			if tt.wantHello {
-				if hello := sayHello(t, connect(t, tt.local, remote), "gamma"); hello.Machine != "alpha" {
+				if hello := sayHello(t, connect(t, tt.local, remote), "gamma").Theirs; hello.Machine != "alpha" {
 					t.Errorf("answering hello = %+v; want machine alpha", hello)
 				}
 				return

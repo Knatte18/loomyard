@@ -752,8 +752,10 @@ func TestStart_StartsTheFarmServerOnlyWhileItServesAPeerAsThisUser(t *testing.T)
 			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
 				serveOwnUser(t, dirs, farmkit.Origin)
 				systemd.SetState(netdirs.OwnFarmServerUnitName, "active")
+				systemd.SetState(netdirs.PeerServiceUnitName, "active")
 			},
-			wantFarmServer: startRunning,
+			wantFarmServer:  startRunning,
+			wantPeerService: startRunning,
 		},
 		{
 			// A machine that only uses its peer's farm accepts no hub from it, and starts no server whose probes could fail.
@@ -761,50 +763,54 @@ func TestStart_StartsTheFarmServerOnlyWhileItServesAPeerAsThisUser(t *testing.T)
 			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
 				serveOwnUser(t, dirs)
 				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
+				systemd.SetState(netdirs.PeerServiceUnitName, "active")
 			},
+			wantPeerService: startRunning,
 		},
 		{
-			name: "UnitsThatDoNotResolveFailNothingOnAMachineThatStartsNone",
-			setup: func(t *testing.T, dirs peerengine.Dirs, _ *farmkit.Systemd) {
-				serveOwnUser(t, dirs)
+			name: "UnitsThatDoNotResolveFailNothingOnAMachineThatStartsNothing",
+			setup: func(*testing.T, peerengine.Dirs, *farmkit.Systemd) {
 			},
 			noUnits: true,
 		},
 		{
-			name: "ServingTurnedOffStartsNone",
-			setup: func(t *testing.T, dirs peerengine.Dirs, _ *farmkit.Systemd) {
-				serveOwnUser(t, dirs, farmkit.Origin)
-				if _, _, err := peerengine.SetServing(dirs, false, peerengine.ModeOwnUser, false); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "AnUnreadablePidFileFailsTheFarmServerAndStartsNoUnit",
+			// A machine that only sends has joined, and so runs the peer service, but no farm server.
+			name: "AJoinThatDropsTheFarmRoleStartsNoFarmServer",
 			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
 				serveOwnUser(t, dirs, farmkit.Origin)
+				joinMachine(t, dirs, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{}})
 				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
-				pidFile := filepath.Join(dirs.State, netdirs.OwnFarmInstallDirName, netdirs.FarmServerPidName)
-				if err := os.MkdirAll(pidFile, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantFarmServer: startFailed,
-			wantFarmDetail: "read the farm server's pid file",
-		},
-		{
-			name: "ARecordedPeerServiceStartsItsLoadedUnit",
-			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
-				if err := peerengine.RecordPeerServiceStarted(dirs); err != nil {
-					t.Fatal(err)
-				}
 				systemd.SetState(netdirs.PeerServiceUnitName, "enabled-inactive")
 			},
 			wantPeerService: startStarted,
 			wantUnitStarts:  []string{netdirs.PeerServiceUnitName},
 		},
 		{
-			name: "ARecordWithNoPeerServiceStartsNone",
+			name: "AnUnreadablePidFileFailsTheFarmServerAndStartsNoUnit",
+			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
+				serveOwnUser(t, dirs, farmkit.Origin)
+				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
+				systemd.SetState(netdirs.PeerServiceUnitName, "active")
+				pidFile := filepath.Join(dirs.State, netdirs.OwnFarmInstallDirName, netdirs.FarmServerPidName)
+				if err := os.MkdirAll(pidFile, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantFarmServer:  startFailed,
+			wantPeerService: startRunning,
+			wantFarmDetail:  "read the farm server's pid file",
+		},
+		{
+			name: "AJoinedMachineStartsThePeerServicesLoadedUnit",
+			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
+				joinMachine(t, dirs, peerengine.JoinRequest{})
+				systemd.SetState(netdirs.PeerServiceUnitName, "enabled-inactive")
+			},
+			wantPeerService: startStarted,
+			wantUnitStarts:  []string{netdirs.PeerServiceUnitName},
+		},
+		{
+			name: "AMachineThatHasNotJoinedStartsNoPeerService",
 			setup: func(_ *testing.T, _ peerengine.Dirs, systemd *farmkit.Systemd) {
 				systemd.SetState(netdirs.PeerServiceUnitName, "enabled-inactive")
 			},
@@ -862,18 +868,24 @@ func outcomeOf(started *startFarmServer) string {
 	return started.Outcome
 }
 
-// serveOwnUser turns own-user serving on in the peer record of dirs.
-// The record approves one peer, from which it accepts the work of the hubs at origins.
+// joinMachine joins the machine of dirs, or changes its join, as request names.
+func joinMachine(t *testing.T, dirs peerengine.Dirs, request peerengine.JoinRequest) {
+	t.Helper()
+	if _, err := peerengine.Join(dirs, request); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// serveOwnUser joins the machine of dirs to run tier runs as its own user.
+// The record holds one peer, from which it accepts the work of the hubs at origins.
 func serveOwnUser(t *testing.T, dirs peerengine.Dirs, origins ...string) {
 	t.Helper()
-	peer := peerengine.Peer{Name: farmkit.Peer, Mode: peerengine.ModeNone, Slots: 1}
+	peer := peerengine.Peer{Name: farmkit.Peer, Mode: peerengine.ModeNone}
 	for _, origin := range origins {
 		peer.Hubs = append(peer.Hubs, peerengine.AcceptedHub{Origin: origin})
 	}
 	farmkit.WriteSenderRecord(t, dirs.State, peer)
-	if _, _, err := peerengine.SetServing(dirs, true, peerengine.ModeOwnUser, false); err != nil {
-		t.Fatal(err)
-	}
+	joinMachine(t, dirs, peerengine.JoinRequest{OwnUser: true})
 }
 
 func TestParseBeamStartOutput_ReadsTheChildsEnvelope(t *testing.T) {

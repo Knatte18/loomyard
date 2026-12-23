@@ -1,10 +1,15 @@
 package tailnet_test
 
 import (
+	"bytes"
+	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/lymnet/tailnet"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -22,7 +27,7 @@ func TestTailnetStatusHoldsDiscoveryToItsOwnUsersUntaggedPeers(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
-	t.Run("ParsesTheRecording", func(t *testing.T) {
+	t.Run("ParsesTheRecordingAndReadsItBackFromAFeedWhileFresh", func(t *testing.T) {
 		t.Parallel()
 		data, err := os.ReadFile("testdata/status.json")
 		if err != nil {
@@ -34,11 +39,13 @@ func TestTailnetStatusHoldsDiscoveryToItsOwnUsersUntaggedPeers(t *testing.T) {
 		}
 		want := tailnet.Status{
 			Self: tailnet.Node{
+				ID:        "nQp7Lm2CNTRL",
 				Addresses: addresses("100.124.124.30", "fd7a:115c:a1e0::7746:7c1f"),
 				UserID:    2208909951597634,
 				Online:    true,
 			},
 			Peers: []tailnet.Node{{
+				ID:        "nXk4Rt9CNTRL",
 				Addresses: addresses("100.106.191.82", "fd7a:115c:a1e0::b01:bfe9"),
 				UserID:    2208909951597634,
 				Online:    true,
@@ -46,6 +53,30 @@ func TestTailnetStatusHoldsDiscoveryToItsOwnUsersUntaggedPeers(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("Parse(recording) = %+v; want %+v", got, want)
+		}
+		if node, ok := got.NodeAt(netip.MustParseAddr("100.106.191.82")); !ok || node.ID != "nXk4Rt9CNTRL" {
+			t.Errorf("NodeAt(100.106.191.82) = %+v, %v; want the node nXk4Rt9CNTRL", node, ok)
+		}
+
+		path := filepath.Join(t.TempDir(), "feed.json")
+		written := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+		if _, err := tailnet.ReadFeed(path, written); !errors.Is(err, tailnet.ErrStaleFeed) {
+			t.Errorf("ReadFeed() of no file error = %v; want ErrStaleFeed", err)
+		}
+		if err := tailnet.WriteFeed(path, bytes.NewReader(data)); err != nil {
+			t.Fatalf("WriteFeed(recording) error: %v", err)
+		}
+		if err := tailnet.WriteFeed(path, strings.NewReader("[1, 2]")); err == nil {
+			t.Error("WriteFeed(array) error = nil; want a refusal")
+		}
+		if err := os.Chtimes(path, written, written); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := tailnet.ReadFeed(path, written.Add(3*time.Minute)); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("ReadFeed() at three minutes = %+v, %v; want the recording", got, err)
+		}
+		if _, err := tailnet.ReadFeed(path, written.Add(3*time.Minute+time.Second)); !errors.Is(err, tailnet.ErrStaleFeed) {
+			t.Errorf("ReadFeed() past three minutes error = %v; want ErrStaleFeed", err)
 		}
 	})
 
@@ -143,6 +174,9 @@ func TestTailnetStatusHoldsDiscoveryToItsOwnUsersUntaggedPeers(t *testing.T) {
 			}
 			if got := tt.status.Admits(netip.MustParseAddr(tt.asked)); got != tt.wantAdmits {
 				t.Errorf("Admits(%s) = %v; want %v", tt.asked, got, tt.wantAdmits)
+			}
+			if _, got := tt.status.NodeAt(netip.MustParseAddr(tt.asked)); got != tt.wantAdmits {
+				t.Errorf("NodeAt(%s) found = %v; want %v", tt.asked, got, tt.wantAdmits)
 			}
 		})
 	}

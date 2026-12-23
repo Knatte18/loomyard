@@ -119,8 +119,10 @@
 // Its way forward is lym's verbs, jq, grep or awk, or a helper in the repository's own language,
 // and a figure no lym verb reports goes into the run's report for the orch to file as a note.
 //
-// The peer grant row, a SwitchNone row, refuses lym peer approve and lym peer serve on.
-// Only the operator approves a peer, from a shell outside any lym session.
+// The peer grant row, a SwitchNone row, refuses lym peer join, keep-off, forget, admit and block --remove.
+// Only the operator opts a machine in, admits one, lets a removed machine in again or changes a kept-off row.
+// The operator does so from a shell outside any lym session.
+// A plain lym peer block and lym peer leave pass, since they only close.
 //
 // The LLM credit row, a SwitchNone row, refuses a git commit whose command text holds an LLM credit line.
 // Such a line is a Co-Authored-By line naming Claude, Anthropic, Codex or OpenAI, or a Claude-Session line.

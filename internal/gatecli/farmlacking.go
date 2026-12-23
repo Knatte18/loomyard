@@ -57,9 +57,5 @@ func farmLackingWarning(path, currentSSH string) string {
 // farmInstallCommand returns the way forward that gets a hub's lacking packages installed on a farm machine.
 func farmInstallCommand() string {
 	return "run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
-		"for a package a hub added after that machine approved it, first approve that hub again there, which records the package: " +
-		"`lym peer approve <hub machine>` once discovery has recorded the hub machine's new offer, or, where no discovery runs, " +
-		"`lym peer approve <hub machine> --offer <token> --hubs <every accepted origin> --slots <n>` " +
-		"with the token of `lym peer offer <farm machine>` run afresh on the hub machine; " +
-		"--hubs names every origin already accepted, since the approval replaces the hubs with those given"
+		"a package the hub added reaches the farm machine over the peer link, so have `lym peer start` running on both machines"
 }

@@ -297,7 +297,7 @@ type QueueReport struct {
 	// Refusal says why the server takes no new lease of this connection's peer and hub, apart from Slots and Hold.
 	// It is empty while the server takes leases.
 	Refusal string `json:"refusal,omitempty"`
-	// Pool is the farm's whole slot count: the sum of the caps of the peers it approves, 0 from a farm of an earlier build.
+	// Pool is the farm's whole slot count, its pool of run slots, 0 from a farm of an earlier build.
 	Pool int `json:"pool,omitempty"`
 	// RAMRootMB and RAMRootFreeMB are the size and the free space in MB of the farm's RAM root, as read for this report.
 	// Both are 0 from a farm whose RAM root cannot be read, and from a farm of an earlier build.

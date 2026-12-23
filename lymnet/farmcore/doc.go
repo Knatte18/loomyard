@@ -5,9 +5,12 @@
 // It also decides whether `lym gate farm listen` serves and whether a running listener drains.
 // It decides as well what the end of a farm attempt makes of its tier run.
 // It decides what a replacing start of the listener does: start it, end and start it, or leave it as it is.
-// It decides which approved peers are live for a hub, the first of them being the one its farm paths go to.
+// It decides which linked peers are live for a hub, the first of them being the one its farm paths go to.
+// A machine that has not joined, or may not send, has none.
+// Nor is a peer live that blocks the machine, is linked over SSH alone or runs no tier run for it.
 // A peer that serves as its own user can be live.
-// It decides whether a server admits a peer's lease, a lease of a language row the machine keeps off itself refused.
+// It decides whether a server admits a peer's lease, by the machine's blocks, its farm role and the peers it covers.
+// It refuses a lease of a language row the machine keeps off itself.
 // It decides the way a tier run goes among this machine and the hub's connected peers:
 // weighed among the candidates, waiting for an expected peer, here, or failing when its row is kept off this machine.
 // It picks the candidate a run waits on from their expected finishes.

@@ -29,16 +29,16 @@ const (
 
 // DefaultSlots returns the run slots that suit a machine with threads hardware threads:
 // two per 16 threads, and at least one.
-// It is the count an operator weighs the sum of a machine's approved caps against.
+// It is the count an operator weighs a machine's pool against.
 func DefaultSlots(threads int) int {
 	return max(1, threads/threadsPerSlot)
 }
 
 // RAMRootSlots returns the run slots the RAM root leaves memory for:
-// the sum of the approved peers' caps, or two per 16 threads, and at least one, while the record approves no peer.
+// the recorded pool, or two per 16 threads, and at least one, while none is set.
 func RAMRootSlots(record Record, threads int) int {
-	if pool := record.Pool(); pool > 0 {
-		return pool
+	if record.Slots > 0 {
+		return record.Slots
 	}
 	return DefaultSlots(threads)
 }
@@ -99,7 +99,7 @@ type RAMRootSize struct {
 }
 
 // SizeRAMRoot returns the size of this machine's RAM root as record, the machine's memory and threads call for.
-// threads is the machine's hardware thread count, which sizes the slots while the record approves no peer.
+// threads is the machine's hardware thread count, which sizes the slots while the record sets no pool.
 func SizeRAMRoot(dirs Dirs, record Record, threads int) (RAMRootSize, error) {
 	memory, err := MachineMemoryMB(dirs.MemInfo)
 	if err != nil {

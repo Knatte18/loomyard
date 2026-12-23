@@ -1,12 +1,19 @@
-// join_test.go covers `lym peer join`.
-// It checks what the verb names each side lacks, when it starts the peer service and what it leaves unwritten.
+// join_test.go covers `lym peer join`: the role it records and what it refuses.
+// It also covers what the join removes of an earlier build's record.
 
 package peercli
 
 import (
+	"bufio"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,189 +21,522 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
-// joinEnvelope is the part of a join's result the test reads.
+// foundKey is the public key a found machine answers with.
+const foundKey = "ssh-ed25519 AAAAfound"
+
+// releaseKey returns the release public key of seed in standard base64.
+func releaseKey(seed byte) string {
+	return lymrelease.EncodeKey(netkit.Signer(seed).Public().(ed25519.PublicKey))
+}
+
+// finds has the harness's join find the machines of found.
+func (h *harness) finds(found ...peerservice.Found) {
+	h.d.askRound = func(context.Context, peerengine.Dirs, string) ([]peerservice.Found, error) { return found, nil }
+}
+
+// trustNoRelease removes the harness's release key, so that its machine trusts none.
+func (h *harness) trustNoRelease(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(h.dirs.Release.Credential, netdirs.ReleaseKeyFileName)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pinned returns the machine and the key the harness's machine has pinned, both empty with no pin.
+func (h *harness) pinned(t *testing.T) (string, string) {
+	t.Helper()
+	pin, found, err := lymrelease.ReadPin(h.dirs.Release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		return "", ""
+	}
+	return pin.Machine, lymrelease.EncodeKey(pin.PublicKey)
+}
+
+// joinEnvelope is the part of a join's output the tests read.
 type joinEnvelope struct {
-	Peer struct {
-		PeerService string   `json:"peer_service"`
-		Here        []string `json:"here"`
-		There       []string `json:"there"`
-		Approvals   []string `json:"approvals"`
-		AskThere    string   `json:"ask_there"`
+	Error string `json:"error"`
+	Peer  struct {
+		Role      string   `json:"role"`
+		Dropped   []string `json:"dropped"`
+		Restart   string   `json:"restart"`
+		Next      string   `json:"next"`
+		RootSteps []string `json:"root_steps"`
 	} `json:"peer"`
 }
 
-// fileText returns the content of path, and "" when it does not exist.
-func fileText(path string) string {
-	data, _ := os.ReadFile(path)
-	return string(data)
+// join runs `lym peer join` with args and returns the exit code and the decoded output.
+func (h *harness) join(t *testing.T, args ...string) (int, joinEnvelope) {
+	t.Helper()
+	code, out := h.run(t, append([]string{"join"}, args...)...)
+	var envelope joinEnvelope
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatalf("join output %q is not JSON: %v", out, err)
+	}
+	return code, envelope
+}
+
+// pipeAdmission is a session with a far machine whose `admit` runs in this process over pipes.
+type pipeAdmission struct {
+	lineAdmission
+	toFar   io.Closer
+	fromFar io.Closer
+	done    <-chan struct{}
+}
+
+func (a *pipeAdmission) KeepHostKey(path string) error {
+	return os.WriteFile(path, []byte("host ssh-ed25519 AAAAhost\n"), 0o600)
+}
+
+func (a *pipeAdmission) Close() error {
+	err := errors.Join(a.toFar.Close(), a.fromFar.Close())
+	<-a.done
+	return err
+}
+
+// logsInTo has the harness's join over SSH reach far, in place of any destination.
+func (h *harness) logsInTo(far *harness) {
+	far.d.sshSession = func() (string, string) { return "", "192.0.2.1 50000 192.0.2.2 22" }
+	h.d.openAdmission = func(ctx context.Context, _ peerengine.Dirs, _, machine string) (sshAdmission, error) {
+		farIn, toFar := io.Pipe()
+		fromFar, farOut := io.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runAdmit(ctx, farIn, farOut, far.d, machine)
+			_, _ = farIn.Close(), farOut.Close()
+		}()
+		return &pipeAdmission{
+			lineAdmission: lineAdmission{out: toFar, in: bufio.NewReader(fromFar)}, toFar: toFar, fromFar: fromFar, done: done,
+		}, nil
+	}
+}
+
+// rename gives the harness's machine the name name.
+func (h *harness) rename(name string) {
+	h.name = name
+	h.d.machine = func() (string, error) { return name, nil }
+}
+
+// wantOwnKeys fails the test unless each of a and b holds the other alone, under the key the other signs with toward it.
+func wantOwnKeys(t *testing.T, step string, a, b *harness) {
+	t.Helper()
+	of, at := a.record(t).Peers, b.record(t).Peers
+	if len(of) != 1 || len(at) != 1 || of[0].Name != b.name || at[0].Name != a.name {
+		t.Fatalf("%s: peers of %s = %+v and of %s = %+v; want each other alone", step, a.name, of, b.name, at)
+	}
+	for _, side := range []struct {
+		holds peerengine.Peer
+		signs *harness
+		at    string
+	}{{of[0], b, a.name}, {at[0], a, b.name}} {
+		key, err := peerengine.DiscoveryKey(side.signs.dirs, side.at, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if side.holds.PublicKey != key {
+			t.Errorf("%s: the key recorded for %s = %q; want the one it signs with, %q", step, side.signs.name, side.holds.PublicKey, key)
+		}
+	}
+}
+
+// linkSeptim links h with a new own-user machine septim, which names one hub.
+func (h *harness) linkSeptim(t *testing.T) {
+	t.Helper()
+	h.link(t, newHarness(t, "septim", false), peerengine.ModeOwnUser, "", peerengine.OfferHub{Origin: peerHub})
 }
 
 func TestPeerJoin(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	met := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name string
-		// setup seeds neve's state, which the join must leave as it is.
-		setup        func(t *testing.T, neve *harness)
-		notDiscovers bool
-		strand       string
-		wantService  string
-		wantHere     []string
-		wantThere    []string
-		// wantApprovals are the machines the approvals name, in order: where the operator runs the approval.
-		wantApprovals []string
-		wantStarts    int
+		name     string
+		farmUser bool
+		run      func(t *testing.T, neve *harness)
 	}{
-		{
-			name:        "NoPeerServiceNamesStartHereAndStartsNothing",
-			setup:       func(*testing.T, *harness) {},
-			wantService: "not started", wantHere: []string{"lym peer start"}, wantThere: []string{"lym peer start"},
-			wantApprovals: []string{"this machine", "on septim"},
-		},
-		{
-			name: "AStartedPeerServiceWhoseUnitIsInactiveIsStartedOnce",
-			setup: func(t *testing.T, neve *harness) {
-				if err := peerengine.RecordPeerServiceStarted(neve.dirs); err != nil {
+		{"a first join with no flag records a joined machine with no role and starts the peer service", true, func(t *testing.T, neve *harness) {
+			code, got := neve.join(t)
+
+			if code != 0 || !strings.Contains(got.Peer.Role, "no role") || !strings.Contains(got.Peer.Restart, "restarted") {
+				t.Fatalf("join = exit %d, %+v; want 0, no role and a restarted peer service", code, got)
+			}
+			// Two per 16 of the harness's 4 threads is 1 slot.
+			want := peerengine.Record{Joined: true, Slots: 1, Mode: peerengine.ModeFarmUser, SSHPort: "22"}
+			if diff := cmp.Diff(want, neve.record(t)); diff != "" {
+				t.Errorf("record mismatch (-want +got):\n%s", diff)
+			}
+			if starts := neve.callsHolding("--user start", netdirs.PeerServiceUnitName); len(starts) != 1 || len(neve.asked) != 1 {
+				t.Errorf("peer service starts = %q, questions %q; want one of each", starts, neve.asked)
+			}
+		}},
+		{"a first join with no --slots takes the live hubs' retired farm slots, or their largest gate slots", true, func(t *testing.T, neve *harness) {
+			for _, tt := range []struct {
+				hubs []linkedHub
+				want int
+			}{
+				{[]linkedHub{{Slots: 6}, {Slots: 3, RetiredFarmSlots: 8}}, 8},
+				{[]linkedHub{{Slots: 6}, {Slots: 3}}, 6},
+			} {
+				h := newUnjoinedHarness(t, "neve", true)
+				h.d.liveHubs = func() ([]linkedHub, error) { return tt.hubs, nil }
+
+				if code, got := h.join(t); code != 0 || h.record(t).Slots != tt.want {
+					t.Errorf("join with hubs %+v = exit %d, error %q, pool %d; want 0 and %d", tt.hubs, code, got.Error, h.record(t).Slots, tt.want)
+				}
+			}
+		}},
+		{"no terminal and a strand are refused and leave the record as it was", true, func(t *testing.T, neve *harness) {
+			refusals := map[string]func(){
+				"NoTerminal":   func() { neve.d.terminal = func() bool { return false } },
+				"UnderAStrand": func() { neve.d.strandName = func() string { return "weaver-1" } },
+			}
+			for name, arrange := range refusals {
+				neve.d.terminal, neve.d.strandName = func() bool { return true }, func() string { return "" }
+				arrange()
+				code, got := neve.join(t, "--send")
+				if code == 0 || !strings.Contains(got.Error, "outside any lym session") {
+					t.Errorf("%s: join = exit %d, error %q; want a refusal naming a shell outside any lym session", name, code, got.Error)
+				}
+			}
+			if diff := cmp.Diff(peerengine.Record{}, neve.record(t)); diff != "" || len(neve.asked) != 0 {
+				t.Errorf("record after the refusals (-want +got):\n%s\nquestions %q; want none", diff, neve.asked)
+			}
+		}},
+		{"a later join changes only what its flags name, and a none or false value drops a part", true, func(t *testing.T, neve *harness) {
+			if code, got := neve.join(t, "--send", "--slots", "3"); code != 0 {
+				t.Fatalf("first join = exit %d, error %q; want 0", code, got.Error)
+			}
+			neve.linkSeptim(t)
+			// role is the part of the record a join's flags set.
+			type role struct {
+				Send, FarmAll, Farmed, TrustOrch bool
+				Slots                            int
+			}
+			steps := []struct {
+				args []string
+				want role
+				// shown is what the question of the step holds.
+				shown string
+			}{
+				{[]string{"--farm-for", "septim", "--trust-orch", "septim"}, role{Send: true, Farmed: true, TrustOrch: true, Slots: 3}, "for septim"},
+				{[]string{"--send=false"}, role{Farmed: true, TrustOrch: true, Slots: 3}, "for septim"},
+				{[]string{"--farm-for", "none"}, role{TrustOrch: true, Slots: 3}, "stops running tier runs for: septim"},
+				{[]string{"--farm-for", "all", "--trust-orch", "none"}, role{FarmAll: true, Slots: 3}, "stops trusting the orch of: septim"},
+			}
+			for _, step := range steps {
+				code, got := neve.join(t, step.args...)
+				record := neve.record(t)
+				peer := record.Peers[0]
+				held := role{Send: record.Send, FarmAll: record.FarmAll, Farmed: peer.Farmed, TrustOrch: peer.TrustOrch, Slots: record.Slots}
+				if code != 0 || held != step.want {
+					t.Fatalf("join %v = exit %d, error %q, role %+v; want 0 and %+v", step.args, code, got.Error, held, step.want)
+				}
+				if asked := neve.asked[len(neve.asked)-1]; !strings.Contains(asked, step.shown) {
+					t.Errorf("join %v asked %q; want it to hold %q", step.args, asked, step.shown)
+				}
+			}
+		}},
+		{"a name that is neither linked nor found is refused before the yes, naming both lists", true, func(t *testing.T, neve *harness) {
+			if code, got := neve.join(t); code != 0 {
+				t.Fatalf("join = exit %d, error %q; want 0", code, got.Error)
+			}
+			neve.linkSeptim(t)
+			neve.finds(peerservice.Found{Machine: "osl", PublicKey: foundKey})
+			before, asked := neve.record(t), len(neve.asked)
+
+			code, got := neve.join(t, "--trust-orch", "stranger")
+
+			if code == 0 || !strings.Contains(got.Error, "linked: septim") || !strings.Contains(got.Error, "found: osl") {
+				t.Errorf("join --trust-orch stranger = exit %d, error %q; want a refusal naming both lists", code, got.Error)
+			}
+			if diff := cmp.Diff(before, neve.record(t)); diff != "" || len(neve.asked) != asked {
+				t.Errorf("record after the refusal (-want +got):\n%s\nquestions %q", diff, neve.asked[asked:])
+			}
+		}},
+		{"a join pins the one shown release key and adds an unproven entry for a named found machine", true, func(t *testing.T, neve *harness) {
+			neve.trustNoRelease(t)
+			neve.finds(
+				peerservice.Found{Machine: "septim", PublicKey: foundKey, ReleaseKey: releaseKey(2), Node: "node-septim"},
+				peerservice.Found{Machine: "osl", PublicKey: "ssh-ed25519 AAAAosl", ReleaseKey: releaseKey(2)},
+			)
+			neve.d.slackMachines = func() ([]string, error) { return []string{"osl", "elsewhere"}, nil }
+
+			code, got := neve.join(t, "--farm-for", "septim")
+
+			if code != 0 {
+				t.Fatalf("join = exit %d, error %q; want 0", code, got.Error)
+			}
+			for _, shown := range []string{releaseKey(2) + ", named by: septim, osl", "not trusted over a link: osl;"} {
+				if !strings.Contains(neve.asked[0], shown) {
+					t.Errorf("join asked %q; want it to hold %q", neve.asked[0], shown)
+				}
+			}
+			if machine, key := neve.pinned(t); machine != "septim" || key != releaseKey(2) {
+				t.Errorf("pin = %s, %s; want septim's key", machine, key)
+			}
+			want := []peerengine.Peer{{
+				Name: "septim", PublicKey: foundKey, KeyFile: netdirs.PeerKeyPrefix + "septim",
+				Hubs: []peerengine.AcceptedHub{}, Farmed: true, Node: "node-septim",
+			}}
+			if diff := cmp.Diff(want, neve.record(t).Peers); diff != "" {
+				t.Errorf("peers mismatch (-want +got):\n%s", diff)
+			}
+		}},
+		{"two different release keys pin none", true, func(t *testing.T, neve *harness) {
+			neve.trustNoRelease(t)
+			neve.finds(
+				peerservice.Found{Machine: "septim", PublicKey: foundKey, ReleaseKey: releaseKey(2)},
+				peerservice.Found{Machine: "osl", PublicKey: "ssh-ed25519 AAAAosl", ReleaseKey: releaseKey(3)},
+			)
+
+			code, got := neve.join(t)
+
+			if code != 0 || !strings.Contains(neve.asked[0], "lym machine release trust") {
+				t.Fatalf("join = exit %d, error %q, asked %q; want 0 and the pin verb named", code, got.Error, neve.asked)
+			}
+			if machine, key := neve.pinned(t); key != "" {
+				t.Errorf("pin = %s, %s; want none", machine, key)
+			}
+		}},
+		{"an answer of no pins no key and adds no entry", true, func(t *testing.T, neve *harness) {
+			neve.trustNoRelease(t)
+			neve.finds(peerservice.Found{Machine: "septim", PublicKey: foundKey, ReleaseKey: releaseKey(2)})
+			neve.answer = false
+
+			code, got := neve.join(t, "--farm-for", "septim")
+
+			if _, key := neve.pinned(t); code == 0 || key != "" || len(neve.record(t).Peers) != 0 {
+				t.Errorf("join = exit %d, error %q, pin %q, peers %+v; want a refusal, no pin and no entry",
+					code, got.Error, key, neve.record(t).Peers)
+			}
+		}},
+		{"a found machine under a new name on a blocked node is refused", true, func(t *testing.T, neve *harness) {
+			neve.finds(peerservice.Found{Machine: "septim", PublicKey: foundKey, Node: "node-septim"})
+			if code, got := neve.join(t, "--farm-for", "septim"); code != 0 {
+				t.Fatalf("join = exit %d, error %q; want 0", code, got.Error)
+			}
+			if code, out := neve.run(t, "block", "septim"); code != 0 {
+				t.Fatalf("block = exit %d, output %q; want 0", code, out)
+			}
+			neve.finds(peerservice.Found{Machine: "renamed", PublicKey: "ssh-ed25519 AAAAnew", Node: "node-septim"})
+
+			code, got := neve.join(t, "--farm-for", "renamed")
+
+			if code == 0 || !strings.Contains(got.Error, "lym peer block septim --remove") || len(neve.record(t).Peers) != 0 {
+				t.Errorf("join = exit %d, error %q, peers %+v; want a refusal naming the block and no entry",
+					code, got.Error, neve.record(t).Peers)
+			}
+		}},
+		{"a found machine under a new name with a recorded key binds to that entry", true, func(t *testing.T, neve *harness) {
+			if code, got := neve.join(t); code != 0 {
+				t.Fatalf("join = exit %d, error %q; want 0", code, got.Error)
+			}
+			neve.linkSeptim(t)
+			neve.finds(peerservice.Found{Machine: "renamed", PublicKey: neve.record(t).Peers[0].PublicKey})
+
+			code, got := neve.join(t, "--farm-for", "renamed")
+
+			peers := neve.record(t).Peers
+			if code != 0 || len(peers) != 1 || peers[0].Name != "septim" || !peers[0].Farmed {
+				t.Errorf("join = exit %d, error %q, peers %+v; want septim alone, farmed", code, got.Error, peers)
+			}
+		}},
+		{"an answer of no changes nothing", true, func(t *testing.T, neve *harness) {
+			neve.answer = false
+
+			code, got := neve.join(t, "--send")
+
+			if code == 0 || !strings.Contains(got.Error, "nothing changed") || len(neve.systemd.Calls) != 0 {
+				t.Errorf("join = exit %d, error %q, calls %q; want a refusal and no call", code, got.Error, neve.systemd.Calls)
+			}
+			if diff := cmp.Diff(peerengine.Record{}, neve.record(t)); diff != "" {
+				t.Errorf("record mismatch (-want +got):\n%s", diff)
+			}
+		}},
+		{"a record of an earlier build loses its peers, their keys and key lines", true, func(t *testing.T, neve *harness) {
+			neve.linkSeptim(t)
+			port := neve.record(t).Peers[0].Hubs[0].Port
+			// The earlier build wrote the key line of a peer on a machine that had not joined.
+			earlier := foreignKeyLine + "ssh-ed25519 AAAAseptim lym-peer-septim\n"
+			if err := os.WriteFile(neve.dirs.AuthorizedKeys, []byte(earlier), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			code, got := neve.join(t)
+
+			if code != 0 || cmp.Diff([]string{"septim"}, got.Peer.Dropped) != "" || !strings.Contains(neve.asked[len(neve.asked)-1], "septim") {
+				t.Fatalf("join = exit %d, %+v, asked %q; want 0 and septim shown and dropped", code, got, neve.asked)
+			}
+			record := neve.record(t)
+			if len(record.Peers) != 0 || len(record.Revoked) != 1 || cmp.Diff([]int{port}, record.Revoked[0].Ports) != "" {
+				t.Errorf("record = %+v; want no peer and port %d parked", record, port)
+			}
+			if _, err := os.Stat(neve.dirs.KeyPath("septim")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("Stat(septim's key) = %v; want it gone", err)
+			}
+			if after, err := os.ReadFile(neve.dirs.AuthorizedKeys); err != nil || string(after) != foreignKeyLine {
+				t.Errorf("authorized keys = %q, %v; want the foreign line alone", after, err)
+			}
+		}},
+		{"a join over SSH records both machines, and its lists may name the far one", false, func(t *testing.T, neve *harness) {
+			septim := newHarness(t, "septim", false)
+			neve.logsInTo(septim)
+
+			code, got := neve.join(t, "--ssh", "operator@septim.lan", "--trust-orch", "septim")
+
+			if code != 0 || len(neve.asked) != 1 || !strings.Contains(neve.asked[0], "over SSH") {
+				t.Fatalf("join = exit %d, error %q, questions %q; want 0 and one question naming the link", code, got.Error, neve.asked)
+			}
+			wantOwnKeys(t, "a join", neve, septim)
+			near, far := neve.record(t).Peers[0], septim.record(t).Peers[0]
+			if near.SSHLink != (peerengine.SSHLink{Destination: "operator@septim.lan"}) || !near.Proven || !near.TrustOrch {
+				t.Errorf("the joining side's entry = %+v; want a proven, trusted peer at the destination", near)
+			}
+			if far.SSHLink != (peerengine.SSHLink{Admitted: true}) || !far.Proven || far.TrustOrch {
+				t.Errorf("the far side's entry = %+v; want a proven, admitted peer it does not trust", far)
+			}
+			keys, err := os.ReadFile(septim.dirs.AuthorizedKeys)
+			if err != nil || !strings.Contains(string(keys), "peer link neve") {
+				t.Errorf("the far side's authorized keys = %q, %v; want the key line of neve", keys, err)
+			}
+			if _, err := os.Stat(neve.dirs.HostKeyPath("septim")); err != nil {
+				t.Errorf("the confirmed host key: %v; want it kept", err)
+			}
+		}},
+		{"an answer of no over SSH leaves both machines as they were", false, func(t *testing.T, neve *harness) {
+			septim := newHarness(t, "septim", false)
+			neve.logsInTo(septim)
+			neve.answer = false
+			before := septim.record(t)
+
+			code, got := neve.join(t, "--ssh", "operator@septim.lan")
+
+			if code == 0 || !strings.Contains(got.Error, "nothing changed") {
+				t.Errorf("join = exit %d, error %q; want a refusal saying nothing changed", code, got.Error)
+			}
+			if diff := cmp.Diff(before, septim.record(t)); diff != "" || neve.record(t).Joined {
+				t.Errorf("record of the far side (-want +got):\n%s\nthe joining side = %+v; want no join", diff, neve.record(t))
+			}
+		}},
+		{"a far machine that has not joined is refused naming the join there", false, func(t *testing.T, neve *harness) {
+			neve.logsInTo(newUnjoinedHarness(t, "septim", false))
+
+			code, got := neve.join(t, "--ssh", "operator@septim.lan")
+
+			if code == 0 || !strings.Contains(got.Error, "`lym peer join` on septim") || len(neve.asked) != 0 {
+				t.Errorf("join = exit %d, error %q, questions %q; want a refusal before any question", code, got.Error, neve.asked)
+			}
+		}},
+		{"a far machine that trusts no release key pins the shown one", false, func(t *testing.T, neve *harness) {
+			septim := newHarness(t, "septim", false)
+			septim.trustNoRelease(t)
+			neve.logsInTo(septim)
+
+			code, got := neve.join(t, "--ssh", "operator@septim.lan")
+
+			if code != 0 || !strings.Contains(neve.asked[0], "septim trusts no release key") {
+				t.Fatalf("join = exit %d, error %q, asked %q; want 0 and the pin there shown", code, got.Error, neve.asked)
+			}
+			if machine, key := septim.pinned(t); machine != "neve" || key != releaseKey(releaseSeed) {
+				t.Errorf("pin on the far side = %s, %s; want neve's release key", machine, key)
+			}
+		}},
+		{"a machine with a new key is taken and loses the flags of the join", false, func(t *testing.T, neve *harness) {
+			neve.logsInTo(newHarness(t, "septim", false))
+			// A farm server that already serves keeps the farm role's start from running the probe of the harness's lym.
+			neve.systemd.SetState(netdirs.OwnFarmServerUnitName, "active")
+			if code, got := neve.join(t, "--ssh", "operator@septim.lan", "--farm-for", "septim", "--trust-orch", "septim"); code != 0 {
+				t.Fatalf("first join = exit %d, error %q; want 0", code, got.Error)
+			}
+			first := neve.record(t).Peers[0]
+			reinstalled := newHarness(t, "septim", false)
+			neve.logsInTo(reinstalled)
+
+			code, got := neve.join(t, "--ssh", "operator@septim.lan")
+
+			if code != 0 {
+				t.Fatalf("second join = exit %d, error %q; want 0", code, got.Error)
+			}
+			wantOwnKeys(t, "a new key", neve, reinstalled)
+			if peer := neve.record(t).Peers[0]; peer.PublicKey == first.PublicKey || peer.Farmed || peer.TrustOrch {
+				t.Errorf("the entry = %+v; want the new key and neither flag", peer)
+			}
+		}},
+		{"a join after either machine was renamed leaves each the key the other signs with", false, func(t *testing.T, neve *harness) {
+			septim := newHarness(t, "septim", false)
+			neve.logsInTo(septim)
+			for _, step := range []struct {
+				name    string
+				renamed *harness
+			}{{"", nil}, {"nova", neve}, {"sigma", septim}} {
+				if step.renamed != nil {
+					step.renamed.rename(step.name)
+				}
+				if code, got := neve.join(t, "--ssh", "operator@septim.lan"); code != 0 {
+					t.Fatalf("join after the rename to %q = exit %d, error %q; want 0", step.name, code, got.Error)
+				}
+				wantOwnKeys(t, "a rename to "+step.name, neve, septim)
+			}
+		}},
+		{"a WSL distribution gets the feed script and no role until a script of that revision ran", false, func(t *testing.T, neve *harness) {
+			neve.d.wsl = func() (string, bool) { return "Ubuntu-24.04", true }
+			// record writes the setup record a Windows script of revision leaves.
+			record := func(revision int) {
+				if err := os.MkdirAll(neve.dirs.SetupRecordDir, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				neve.systemd.SetState(netdirs.PeerServiceUnitName, "enabled-inactive")
-			},
-			wantService: "started", wantThere: []string{"lym peer start"},
-			wantApprovals: []string{"this machine", "on septim"}, wantStarts: 1,
-		},
-		{
-			name: "APendingOfferAndAMeetingThatDoesNotApproveNameTheApprovalOnBothMachines",
-			setup: func(t *testing.T, neve *harness) {
-				neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser)
-				if err := peerservice.RecordMeeting(neve.dirs, peerservice.Meeting{Machine: "septim", Met: met}); err != nil {
+				content := fmt.Sprintf(`{"revision":%d,"port":"2222"}`, revision)
+				path := filepath.Join(neve.dirs.SetupRecordDir, netdirs.WindowsSetupRecordName)
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 					t.Fatal(err)
 				}
-			},
-			wantService: "not started", wantHere: []string{"lym peer start"}, wantThere: []string{"does not approve this machine"},
-			wantApprovals: []string{"this machine", "on septim"},
-		},
-		{
-			name: "AMeetingWhereBothApproveAndARecordApprovingTheMachineNameNoApproval",
-			setup: func(t *testing.T, neve *harness) {
-				token := newHarness(t, "septim", false).offerToken(t, "neve")
-				if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
-					t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+			}
+			// stopped fails the test unless a join with --send writes the script and records, asks and starts nothing.
+			stopped := func(step string) {
+				code, got := neve.join(t, "--send")
+				if code != 0 || len(got.Peer.RootSteps) != 1 || !strings.HasPrefix(got.Peer.RootSteps[0], "Windows script") ||
+					!strings.Contains(got.Peer.Next, "lym peer join") {
+					t.Fatalf("%s: join = exit %d, %+v; want the Windows script and to join again", step, code, got)
 				}
-				if err := peerservice.RecordMeeting(neve.dirs, peerservice.Meeting{Machine: "septim", Approves: true, Met: met}); err != nil {
-					t.Fatal(err)
+				if record := neve.record(t); record.Joined || record.Send || len(neve.asked) != 0 || len(neve.systemd.Calls) != 0 {
+					t.Errorf("%s: record = %+v, questions %q, calls %q; want no role, question or start",
+						step, record, neve.asked, neve.systemd.Calls)
 				}
-			},
-			wantService: "not started", wantHere: []string{"lym peer start"},
-		},
-		{
-			name: "AnApprovedPeerWithAPendingOfferNamesTheApprovalHere",
-			setup: func(t *testing.T, neve *harness) {
-				token := newHarness(t, "septim", false).offerToken(t, "neve")
-				if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
-					t.Fatalf("approve exit = %d, output %q; want 0", code, out)
-				}
-				neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser)
-				if err := peerservice.RecordMeeting(neve.dirs, peerservice.Meeting{Machine: "septim", Approves: true, Met: met}); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantService: "not started", wantHere: []string{"lym peer start"},
-			wantApprovals: []string{"this machine"},
-		},
-		{
-			name: "AMachineThatDoesNotDiscoverNamesAMeetingThatDoesNotApprove",
-			setup: func(t *testing.T, neve *harness) {
-				if err := peerservice.RecordMeeting(neve.dirs, peerservice.Meeting{Machine: "septim", Met: met}); err != nil {
-					t.Fatal(err)
-				}
-			},
-			notDiscovers: true,
-			wantService:  "not started", wantHere: []string{"lym peer start"}, wantThere: []string{"does not approve this machine"},
-			wantApprovals: []string{"this machine", "on septim"},
-		},
-		{
-			name:         "ADiscoveryThatIsOffNamesTheTokenFlowInPlaceOfAMeeting",
-			setup:        func(*testing.T, *harness) {},
-			notDiscovers: true,
-			wantService:  "not started", wantHere: []string{"lym peer start"}, wantThere: []string{"--offer"},
-			wantApprovals: []string{"this machine", "on septim"},
-		},
-		{
-			name: "UnderAStrandItRuns", setup: func(*testing.T, *harness) {}, strand: "weaver-1",
-			wantService: "not started", wantHere: []string{"lym peer start"}, wantThere: []string{"lym peer start"},
-			wantApprovals: []string{"this machine", "on septim"},
-		},
+			}
+
+			stopped("a new machine")
+			script, err := os.ReadFile(neve.dirs.WindowsSetupScriptPath())
+			if err != nil || !strings.Contains(string(script), peerengine.TailnetFeedTask) || strings.Contains(string(script), "useradd") {
+				t.Errorf("the Windows script = %q, %v; want the feed's alone", script, err)
+			}
+			record(peerengine.WindowsSetupRevision - 1)
+			stopped("a script of an earlier revision")
+
+			record(peerengine.WindowsSetupRevision)
+			code, got := neve.join(t, "--send")
+
+			joined := neve.record(t)
+			if code != 0 || !joined.Joined || !joined.Send || joined.Mode != "" {
+				t.Fatalf("join once the script ran = exit %d, error %q, record %+v; want a sender with no mode", code, got.Error, joined)
+			}
+			if starts := neve.callsHolding("--user start", netdirs.PeerServiceUnitName); len(starts) != 1 {
+				t.Errorf("peer service starts = %q; want one", starts)
+			}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			neve := newHarness(t, "neve", false)
-			neve.d.strandName = func() string { return tt.strand }
-			neve.d.discovers = func(context.Context) bool { return !tt.notDiscovers }
-			tt.setup(t, neve)
-			files := []string{neve.dirs.RecordPath(), neve.dirs.PolicyFile, neve.dirs.PendingPath()}
-			before := make([]string, len(files))
-			for i, path := range files {
-				before[i] = fileText(path)
-			}
-			meetingsBefore, err := peerservice.ReadMeetings(neve.dirs)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			code, out := neve.run(t, "join", "septim")
-
-			if code != 0 {
-				t.Fatalf("join exit = %d, output %q; want 0", code, out)
-			}
-			for i, path := range files {
-				if after := fileText(path); after != before[i] {
-					t.Errorf("join changed %s from %q to %q", path, before[i], after)
-				}
-			}
-			if meetingsAfter, err := peerservice.ReadMeetings(neve.dirs); err != nil {
-				t.Fatal(err)
-			} else if diff := cmp.Diff(meetingsBefore, meetingsAfter); diff != "" {
-				t.Errorf("join changed the meetings (-before +after):\n%s", diff)
-			}
-			var got joinEnvelope
-			if err := json.Unmarshal([]byte(out), &got); err != nil {
-				t.Fatalf("join output %q is not JSON: %v", out, err)
-			}
-			if got.Peer.PeerService != tt.wantService {
-				t.Errorf("peer_service = %q; want %q", got.Peer.PeerService, tt.wantService)
-			}
-			for _, check := range []struct {
-				field string
-				lines []string
-				want  []string
-			}{{"here", got.Peer.Here, tt.wantHere}, {"there", got.Peer.There, tt.wantThere}} {
-				for _, want := range check.want {
-					if !strings.Contains(strings.Join(check.lines, "\n"), want) {
-						t.Errorf("%s = %q; want a line holding %q", check.field, check.lines, want)
-					}
-				}
-			}
-			if len(got.Peer.Approvals) != len(tt.wantApprovals) {
-				t.Fatalf("approvals = %q; want %d naming %q", got.Peer.Approvals, len(tt.wantApprovals), tt.wantApprovals)
-			}
-			for i, want := range tt.wantApprovals {
-				if !strings.Contains(got.Peer.Approvals[i], want) {
-					t.Errorf("approval %d = %q; want it to hold %q", i, got.Peer.Approvals[i], want)
-				}
-			}
-			if !strings.Contains(got.Peer.AskThere, `septim::<shortname>:orch`) {
-				t.Errorf("ask_there = %q; want the machine address of septim's orch with a placeholder shortname", got.Peer.AskThere)
-			}
-			if starts := neve.callsHolding("--user", "start", netdirs.PeerServiceUnitName); len(starts) != tt.wantStarts {
-				t.Errorf("systemctl start calls = %q; want %d", starts, tt.wantStarts)
-			}
+			tt.run(t, newUnjoinedHarness(t, "neve", tt.farmUser))
 		})
 	}
 }

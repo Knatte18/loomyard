@@ -42,14 +42,28 @@ func loginMachine(t *testing.T) peerengine.Dirs {
 	return peerengine.Dirs{Release: release, State: t.TempDir()}
 }
 
-// loginOffer returns the offer the machine name of dirs makes to the farm, which makes its key for the farm.
-func loginOffer(t *testing.T, dirs peerengine.Dirs, name string) string {
+// joinLoginFarm joins the farm machine of farm to run tier runs for every linked sender.
+func joinLoginFarm(t *testing.T, farm peerengine.Dirs) {
 	t.Helper()
-	token, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{Machine: name, Peer: testMachine, Mode: peerengine.ModeNone})
+	join := peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{All: true}, FarmUser: true}
+	if _, err := peerengine.Join(farm, join); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loginWord returns what the machine name of dirs says of itself to the farm, naming origins as its hubs.
+// It makes the machine's key for the farm.
+func loginWord(t *testing.T, dirs peerengine.Dirs, name string, origins ...string) peerengine.Offer {
+	t.Helper()
+	request := peerengine.OfferRequest{Machine: name, Peer: testMachine, Mode: peerengine.ModeNone}
+	for _, origin := range origins {
+		request.Hubs = append(request.Hubs, peerengine.OfferHub{Origin: origin})
+	}
+	word, err := peerengine.BuildOffer(dirs, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return token
+	return word
 }
 
 func TestAPeersLoginIsHeldToItsForcedCommandAndPorts(t *testing.T) {
@@ -65,19 +79,11 @@ func TestAPeersLoginIsHeldToItsForcedCommandAndPorts(t *testing.T) {
 	farm.PolicyFile = filepath.Join(t.TempDir(), "policy.json")
 	// The peer setup script is written beside a lym to install, and the test never runs the script.
 	farm.Lym = "/unused/lym"
-	if _, err := peerengine.MakeOffer(farm, peerengine.OfferRequest{
-		Machine: testMachine, Peer: "alpha", SSH: destination, Mode: peerengine.ModeFarmUser, FarmUser: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	joinLoginFarm(t, farm)
 	alpha := loginMachine(t)
-	if _, _, err := peerengine.Approve(farm, peerengine.Approval{
-		Machine: testMachine, Peer: "alpha", Token: loginOffer(t, alpha, "alpha"), Hubs: []string{hubOne, hubTwo}, FarmUser: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	farmkit.LinkPeer(t, farm, true, loginWord(t, alpha, "alpha", hubOne, hubTwo))
 	stranger := loginMachine(t)
-	loginOffer(t, stranger, "stranger")
+	loginWord(t, stranger, "stranger")
 
 	if _, err := peerengine.WriteRootSteps(farm, peerengine.RootSteps{Port: "2222", FarmUser: true}); err != nil {
 		t.Fatal(err)
@@ -186,7 +192,7 @@ func TestAPeersLoginIsHeldToItsForcedCommandAndPorts(t *testing.T) {
 
 	stdout, stderr, code = run(alpha, forwardOptions(42102), peerengine.EntryForward)
 	if code != 255 || stdout != "" {
-		t.Errorf("forward of an unapproved port = exit %d, stdout %q, stderr %q; want ssh's exit 255", code, stdout, stderr)
+		t.Errorf("forward of an unpinned port = exit %d, stdout %q, stderr %q; want ssh's exit 255", code, stdout, stderr)
 	}
 
 	stdout, stderr, code = run(stranger, nil, peerengine.EntryPort, hubOne)
@@ -197,7 +203,7 @@ func TestAPeersLoginIsHeldToItsForcedCommandAndPorts(t *testing.T) {
 	// Each of the drop-in's Match User block and the wrapper's user check refuses this login alone.
 	stdout, stderr, code = runTo("ssh://nobody@farm.test:2222", alpha, nil, peerengine.EntryPort, hubOne)
 	if code != 255 || !strings.Contains(stderr, "Permission denied") {
-		t.Errorf("the approved key as another account = exit %d, stdout %q, stderr %q; want ssh's refusal of the key", code, stdout, stderr)
+		t.Errorf("the linked key as another account = exit %d, stdout %q, stderr %q; want ssh's refusal of the key", code, stdout, stderr)
 	}
 }
 
@@ -226,38 +232,33 @@ func TestARevokedKeysHeldForwardKeepsItsPortsParked(t *testing.T) {
 		t.Fatal(err)
 	}
 	farm.SetupRecordDir = t.TempDir()
+	joinLoginFarm(t, farm)
 	setupRecord := fmt.Sprintf(`{"revision":%d,"boot":"boot-0","port":"2222"}`, peerengine.KeysDropInRevision)
 	if err := os.WriteFile(filepath.Join(farm.SetupRecordDir, netdirs.PeerSetupRecordName), []byte(setupRecord), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := peerengine.MakeOffer(farm, peerengine.OfferRequest{
-		Machine: testMachine, Peer: "alpha", SSH: destination, Mode: peerengine.ModeFarmUser, FarmUser: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
 
-	// approve approves peer for hubs from the offer of machine and returns the ports pinned for it.
-	approve := func(peer string, machine peerengine.Dirs, hubs ...string) []int {
+	// link links peer, the machine of machine, which names hubs, and returns the ports pinned for it.
+	link := func(peer string, machine peerengine.Dirs, hubs ...string) []int {
 		t.Helper()
-		record, _, err := peerengine.Approve(farm, peerengine.Approval{
-			Machine: testMachine, Peer: peer, Token: loginOffer(t, machine, peer), Hubs: hubs, FarmUser: true,
-		})
+		farmkit.LinkPeer(t, farm, true, loginWord(t, machine, peer, hubs...))
+		record, err := peerengine.ReadRecord(farm)
 		if err != nil {
-			t.Fatalf("Approve(%s) error = %v", peer, err)
+			t.Fatal(err)
 		}
 		var ports []int
-		for _, approved := range record.Peers {
-			if approved.Name != peer {
+		for _, linked := range record.Peers {
+			if linked.Name != peer {
 				continue
 			}
-			for _, hub := range approved.Hubs {
+			for _, hub := range linked.Hubs {
 				ports = append(ports, hub.Port)
 			}
 		}
 		return ports
 	}
 	alpha := loginMachine(t)
-	if ports := approve("alpha", alpha, hubOne); !slices.Equal(ports, []int{42100}) {
+	if ports := link("alpha", alpha, hubOne); !slices.Equal(ports, []int{42100}) {
 		t.Fatalf("alpha's ports = %v; want [42100]", ports)
 	}
 
@@ -352,7 +353,7 @@ func TestARevokedKeysHeldForwardKeepsItsPortsParked(t *testing.T) {
 		}
 	}
 	holdPort(alpha, 42100)
-	if _, _, err := peerengine.Revoke(farm, "alpha", true); err != nil {
+	if _, _, err := peerengine.ForgetPeer(farm, "alpha", true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -366,12 +367,12 @@ func TestARevokedKeysHeldForwardKeepsItsPortsParked(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code := cmd.ProcessState.ExitCode(); code != 255 || !strings.Contains(stderr.String(), "Permission denied") {
-		t.Errorf("a login with the revoked key = exit %d, stderr %q; want ssh's refusal of the key", code, stderr.String())
+		t.Errorf("a login with the forgotten key = exit %d, stderr %q; want ssh's refusal of the key", code, stderr.String())
 	}
 	if err := reach(42100); err != nil {
-		t.Errorf("alpha's held forward after its revoke: %v; want it to carry still", err)
+		t.Errorf("alpha's held forward after the forget: %v; want it to carry still", err)
 	}
-	if ports := approve("gamma", loginMachine(t), hubOne); !slices.Equal(ports, []int{42101}) {
+	if ports := link("gamma", loginMachine(t), hubOne); !slices.Equal(ports, []int{42101}) {
 		t.Errorf("gamma's ports = %v; want [42101], not alpha's parked one", ports)
 	}
 }

@@ -194,7 +194,7 @@ so a new rustc or a new cargo-nextest provisions the farm again.
 A rustc under `/usr` or `/usr/local`, or a sysroot not laid out as rustup's, keeps the tier on this machine,
 and the line names rustup and `cargo install --locked cargo-nextest` as the way forward.
 The farm machine needs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
-An approval carries them into the peer setup script that `lym peer start` prints, which installs them,
+The peer link carries them into the peer setup script that `lym peer start` prints, which installs them,
 and the farm's lacking-package line names `lym peer start`.
 
 A run sends the crates.io crates of the worktree's `Cargo.lock`.

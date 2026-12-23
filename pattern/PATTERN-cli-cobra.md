@@ -74,7 +74,7 @@ Deviations:
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
 - `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom`, `pairteardown`, `lymrelease` and `netstate`, with no engine package of its own.
-- `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom` and `sshdest`.
+- `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom`, `sshdest`, `slackengine`, `peerservice`, `tailnet` and `lymrelease`.
 - `reviewcli` uses `internal/reviewtask`, with no engine package of its own.
 - `sandboxcli` uses `internal/sandboxhub`, with no engine package of its own.
 - `versioncli` calls the functions of `buildvcs`, `buildinfo`, `netstate` and `lymrelease`, with no engine package of its own.

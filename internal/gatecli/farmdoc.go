@@ -49,7 +49,7 @@
 // A pairing drops from the record each hub whose path no longer exists.
 // pair writes no script, no SSH key and no sshd setting.
 // The farm machine's own `lym peer start` writes its root steps, which the operator runs there.
-// Until both machines approve each other, the machine takes no login.
+// Until the two machines are linked and it runs this one's tier runs, the machine takes no login.
 // pair then logs in to the farm machine over SSH as the farm user, with this machine's key for the hub's chosen peer.
 // With the word `packages`, it asks which of the hub's packages that machine lacks.
 // A pairing with no chosen peer, or whose `--ssh` names another machine than that peer's, holds no key to log in with.
@@ -57,10 +57,10 @@
 // It then names the peer cause or the other-peer line, asks for `lym peer start` to run there, and starts nothing.
 // A farm machine that does not answer or refuses this machine's key is no refusal:
 // pair asks for `lym peer start` to run there, starts nothing, and the hub's gate calls start the farm later.
-// A machine that has not approved this one holds no line for the key, so it refuses the login.
+// A machine that is not linked with this one holds no line for the key, so it refuses the login.
 // One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names.
 // The farm machine's root step for it is the peer setup script that `lym peer start` writes and prints there.
-// A package the hub added after that machine approved it is first recorded by approving the hub again there.
+// A package the hub added later reaches that machine over the peer link.
 // pair records the lacking packages in the farm directory's lacking-package notice,
 // and a pairing that finds none lacking clears it.
 // While the notice names a package, a gate call that may send tier runs to the farm prints a line.
@@ -88,7 +88,7 @@
 // A lym there that cannot run answers no login at all, and the peer setup script installs the operator's lym again.
 // A farm server already running takes a handed pairing beside its others.
 // It drains instead for a server of another handshake version.
-// Its slots are the sum of the caps the farm machine approves its peers with, which no hub's config names.
+// Its slots are the farm machine's pool, which every peer shares and no hub's config names.
 // A gate call in a hub's own worktree with the farm on and `gate.farm.listen` empty runs pair detached, with no `--ssh`.
 // It does so once the hub has a chosen peer.
 // With no `gate.farm.peers` it also does so for a paired farm machine.
@@ -104,7 +104,7 @@
 // It refuses while the peer is barred, naming the cause and its way forward.
 // A hub that names neither `gate.farm.ssh` nor `gate.farm.peers` has no peer cause to name, and is refused as empty.
 // It refuses a chosen peer that serves as its own user ahead of that, since the peer dials this machine itself.
-// The way forward is `lym machine start` on that peer, once each machine approves the other.
+// The way forward is `lym machine start` on that peer, once the two machines are linked.
 // A hub with several live peers starts the chosen peer's server alone.
 // A gate call that may send tier runs to the farm starts nothing while its peer is barred.
 // It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.

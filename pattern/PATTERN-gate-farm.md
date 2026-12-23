@@ -46,10 +46,10 @@ Each clause below names what holds it.
 - Root steps lie in two scripts the farm machine's `lym` writes, the Windows script and the peer setup script:
   what needs root, such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings,
   is a step of one of them, which the operator runs on the farm machine; held by review alone.
-- Both machines approve the hub: the sender's `gate.farm.peers` and record, and the server's policy at every lease.
+- Both machines admit the hub: the sender's `gate.farm.peers` and record, and the server's policy at every lease.
 - Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,
-  and refuse a peer their machine's record does not approve.
-  `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` and `TestPeerLinkRefusesAllButAnApprovedPeersHub` in `internal/peercli`
+  and refuse a peer their machine's record holds no link with.
+  `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` and `TestPeerLinkServesOnlyALinkedSendersHub` in `internal/peercli`
   hold their refusals.
   The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`, which the peer setup script writes owned by root.
   A peer's key reaches sshd through its keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone;

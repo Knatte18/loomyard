@@ -138,7 +138,8 @@ func (ids SubordinateIDs) identityOfPeer(dir string) (runIdentity, error) {
 		id, ok := ids.identityAt(n)
 		if !ok {
 			return runIdentity{}, errors.New("farmserve: the operator's subordinate ranges hold no id for another peer; " +
-				"way forward: revoke a peer this machine no longer uses with `lym peer revoke`, or widen the operator's ranges in " +
+				"way forward: run `lym peer block <machine>` here for a peer this machine no longer uses, " +
+				"or `lym peer leave` on the machine no longer used, or widen the operator's ranges in " +
 				subordinateUIDFile + " and " + subordinateGIDFile + " as root, then run `lym machine start`")
 		}
 		if !taken[id.uid] {

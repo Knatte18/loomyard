@@ -4,6 +4,7 @@ package peerengine_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,8 +14,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
@@ -24,12 +28,12 @@ const (
 )
 
 // writeSetupRecordFile writes the record of the root step whose record file is name, as the step's script leaves it.
-func writeSetupRecordFile(t *testing.T, dirs peerengine.Dirs, name string, revision int, port string) {
+func writeSetupRecordFile(t *testing.T, dirs peerengine.Dirs, name string, revision int, port, releaseKey string) {
 	t.Helper()
 	if err := os.MkdirAll(dirs.SetupRecordDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := fmt.Sprintf("{\"revision\":%d,\"boot\":\"boot-1\",\"port\":%q}\n", revision, port)
+	content := fmt.Sprintf("{\"revision\":%d,\"boot\":\"boot-1\",\"port\":%q,\"release_key\":%q}\n", revision, port, releaseKey)
 	if err := os.WriteFile(filepath.Join(dirs.SetupRecordDir, name), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +113,8 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 				wantMode: peerengine.ModeFarmUser, wantPort: "2200", wantLacking: []string{peerStep}, wantPeer: true},
 			{name: "PolicyIsWrittenOnceItsDirectoryIsMade",
 				prior: func(t *testing.T, dirs peerengine.Dirs) {
-					approveFarmPeer(t, dirs, "alpha", offerToken(t, "alpha", "home"), hubOne)
+					joinFarm(t, dirs)
+					farmkit.LinkPeer(t, dirs, true, naming(peerWord(t, "alpha"), hubOne))
 					if err := os.Mkdir(filepath.Dir(dirs.PolicyFile), 0o755); err != nil {
 						t.Fatal(err)
 					}
@@ -125,17 +130,12 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 						t.Fatalf("ReadPolicy() failed: %v", err)
 					}
 					if _, accepted := policy.Accepts("alpha"); !accepted {
-						t.Errorf("the policy approves no peer alpha after Start(); want it written from the record")
+						t.Errorf("the policy covers no peer alpha after Start(); want it written from the record")
 					}
 				}},
-			{name: "OwnUserModeAndServeOffStayOnAMachineWithAFarmUser", withPolicyDir: true,
+			{name: "OwnUserModeAndNoFarmRoleStayOnAMachineWithAFarmUser", withPolicyDir: true,
 				prior: func(t *testing.T, dirs peerengine.Dirs) {
-					if _, _, err := peerengine.SetServing(dirs, true, peerengine.ModeOwnUser, false); err != nil {
-						t.Fatal(err)
-					}
-					if _, _, err := peerengine.SetServing(dirs, false, peerengine.ModeNone, false); err != nil {
-						t.Fatal(err)
-					}
+					join(t, dirs, peerengine.JoinRequest{OwnUser: true})
 				},
 				request:  farmUser,
 				wantMode: peerengine.ModeOwnUser, wantPort: "22", wantPeer: true,
@@ -144,15 +144,13 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 					if err != nil {
 						t.Fatalf("ReadRecord() failed: %v", err)
 					}
-					if !record.ServingOff {
-						t.Error("the record serves again after Start(); want a serve off kept")
+					if !record.Joined || record.Farms() {
+						t.Errorf("record = %+v after Start(); want it joined with no farm role", record)
 					}
 				}},
 			{name: "OwnUserMachineInWSLHasNoWindowsStep",
 				prior: func(t *testing.T, dirs peerengine.Dirs) {
-					if _, _, err := peerengine.SetServing(dirs, true, peerengine.ModeOwnUser, false); err != nil {
-						t.Fatal(err)
-					}
+					join(t, dirs, peerengine.JoinRequest{OwnUser: true})
 				},
 				request:  noFarmUserInWSL,
 				wantMode: peerengine.ModeOwnUser, wantPort: "22"},
@@ -230,7 +228,8 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 				dirs := machineDirs(t, trustedSeed, false)
 				dirs.Lym = "/opt/lym"
 				dirs.MemInfo = writeMemInfo(t, "MemTotal:       50331648 kB\n")
-				record := fmt.Sprintf(`{"ssh_port":"2222","ram_root_mb":%d,"peers":[{"name":"alpha","mode":"farm-user","slots":4,`+
+				record := fmt.Sprintf(`{"joined":true,"farm_all":true,"ssh_port":"2222","ram_root_mb":%d,"slots":4,`+
+					`"peers":[{"name":"alpha","mode":"farm-user",`+
 					`"hubs":[{"origin":"%s","port":42100}]}]}`, tt.setMB, hubOne)
 				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
 					t.Fatal(err)
@@ -241,7 +240,7 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 				if err := os.MkdirAll(dirs.SetupRecordDir, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				setup := fmt.Sprintf(`{"revision":%d,"port":"2222","ram_root_mb":%d}`, peerengine.WindowsSetupRevision, tt.recordedMB)
+				setup := fmt.Sprintf(`{"revision":%d,"port":"2222","farm":true,"ram_root_mb":%d}`, peerengine.WindowsSetupRevision, tt.recordedMB)
 				if err := os.WriteFile(filepath.Join(dirs.SetupRecordDir, netdirs.WindowsSetupRecordName), []byte(setup), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -261,6 +260,36 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 		}
 	})
 
+	t.Run("OfferLoginNamesTheUserOfTheMode", func(t *testing.T) {
+		t.Parallel()
+		recorded := peerengine.Record{SSHPort: "2222"}
+		tests := []struct {
+			name     string
+			record   peerengine.Record
+			mode     peerengine.Mode
+			answers  bool
+			wantUser string
+			wantPort string
+			// wantErr is what the refusal names; empty means none.
+			wantErr string
+		}{
+			{"FarmUserWithAnSSHD", recorded, peerengine.ModeFarmUser, true, "lymfarm", "2222", ""},
+			{"FarmUserWithNoSSHD", recorded, peerengine.ModeFarmUser, false, "lymfarm", "2222", ""},
+			{"OwnUserWithAnSSHD", recorded, peerengine.ModeOwnUser, true, "operator", "2222", ""},
+			{"OwnUserWithNoSSHD", recorded, peerengine.ModeOwnUser, false, "", "", ""},
+			{"FarmUserWithNoPort", peerengine.Record{}, peerengine.ModeFarmUser, true, "", "", "lym peer start"},
+			{"NoModeWithNoPort", peerengine.Record{}, peerengine.ModeNone, true, "", "", ""},
+		}
+		for _, tt := range tests {
+			user, port, err := peerengine.OfferLogin(tt.record, tt.mode, "operator", tt.answers)
+			refused := tt.wantErr != ""
+			if user != tt.wantUser || port != tt.wantPort || (err != nil) != refused || refused && !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("OfferLogin(%s) = %q, %q, %v; want %q, %q, refusal naming %q",
+					tt.name, user, port, err, tt.wantUser, tt.wantPort, tt.wantErr)
+			}
+		}
+	})
+
 	t.Run("StartRefusesAPortOutsideTheRange", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)
@@ -270,7 +299,7 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 		}
 	})
 
-	t.Run("ApprovedHubPackagesReachTheRootStep", func(t *testing.T) {
+	t.Run("LinkedHubPackagesReachTheRootStep", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name        string
@@ -288,14 +317,14 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 				t.Parallel()
 				dirs := machineDirs(t, trustedSeed, true)
 				dirs.Lym = "/opt/lym"
-				writeSetupRecordFile(t, dirs, netdirs.PeerSetupRecordName, peerengine.PeerSetupRevision, "22")
+				writeSetupRecordFile(t, dirs, netdirs.PeerSetupRecordName, peerengine.PeerSetupRevision, "22", releaseKeyText(trustedSeed))
 				dirs.DpkgStatus = filepath.Join(t.TempDir(), "status")
 				status := "Package: openssh-server\nStatus: install ok installed\n\n" +
 					"Package: git\nStatus: install ok installed\n\nPackage: tmux\nStatus: install ok installed\n\n"
 				if err := os.WriteFile(dirs.DpkgStatus, []byte(status), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				record := `{"mode":"farm-user","ssh_port":"22","peers":[{"name":"alpha","mode":"farm-user","slots":1,` +
+				record := `{"joined":true,"farm_all":true,"mode":"farm-user","ssh_port":"22","peers":[{"name":"alpha","mode":"farm-user","slots":1,` +
 					`"hubs":[{"origin":"` + hubOne + `","port":42100` + tt.packages + `}]}]}`
 				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
 					t.Fatal(err)
@@ -347,29 +376,33 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 			winPort      string
 			dpkg         string
 			want         []string
+			// farms has the record run tier runs for every sender.
+			farms bool
 		}{
 			{"RecordsAtTheCurrentRevisionsAndPortNameNothing",
-				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision, "2222", allPackages, nil},
+				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision, "2222", allPackages, nil, false},
 			{"PeerRecordBelowItsRevision",
-				peerengine.PeerSetupRevision - 1, "2222", peerengine.WindowsSetupRevision, "2222", allPackages, []string{peerStep}},
+				peerengine.PeerSetupRevision - 1, "2222", peerengine.WindowsSetupRevision, "2222", allPackages, []string{peerStep}, false},
 			{"WindowsRecordBelowItsRevision",
-				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision - 1, "2222", allPackages, []string{windowsStep}},
+				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision - 1, "2222", allPackages, []string{windowsStep}, false},
 			{"ARecordAtAnotherPortNamesBothSteps",
-				peerengine.PeerSetupRevision, "22", peerengine.WindowsSetupRevision, "22", allPackages, []string{windowsStep, peerStep}},
+				peerengine.PeerSetupRevision, "22", peerengine.WindowsSetupRevision, "22", allPackages, []string{windowsStep, peerStep}, false},
 			{"DpkgLackingTmuxNamesThePeerScript",
-				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision, "2222", withoutTmux, []string{peerStep}},
+				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision, "2222", withoutTmux, []string{peerStep}, false},
+			{"AFeedScriptsRecordOnAMachineThatFarmsNamesTheWindowsScript",
+				peerengine.PeerSetupRevision, "2222", peerengine.WindowsSetupRevision, "2222", allPackages, []string{windowsStep}, true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				dirs := machineDirs(t, trustedSeed, true)
-				writeSetupRecordFile(t, dirs, netdirs.PeerSetupRecordName, tt.peerRevision, tt.peerPort)
-				writeSetupRecordFile(t, dirs, netdirs.WindowsSetupRecordName, tt.winRevision, tt.winPort)
+				writeSetupRecordFile(t, dirs, netdirs.PeerSetupRecordName, tt.peerRevision, tt.peerPort, releaseKeyText(trustedSeed))
+				writeSetupRecordFile(t, dirs, netdirs.WindowsSetupRecordName, tt.winRevision, tt.winPort, "")
 				dirs.DpkgStatus = filepath.Join(t.TempDir(), "status")
 				if err := os.WriteFile(dirs.DpkgStatus, []byte(tt.dpkg), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				record := peerengine.Record{Mode: peerengine.ModeFarmUser, SSHPort: "2222"}
+				record := peerengine.Record{Mode: peerengine.ModeFarmUser, SSHPort: "2222", Joined: tt.farms, FarmAll: tt.farms}
 
 				got, err := peerengine.LackingRootSteps(dirs, record, startDistro)
 
@@ -382,4 +415,22 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("APeerRecordWithAnotherReleaseKeyNamesThePeerScriptForTheKey", func(t *testing.T) {
+		t.Parallel()
+		dirs := machineDirs(t, trustedSeed, true)
+		writeSetupRecordFile(t, dirs, netdirs.PeerSetupRecordName, peerengine.PeerSetupRevision, "22", releaseKeyText(otherSeed))
+		record := peerengine.Record{Mode: peerengine.ModeFarmUser, SSHPort: "22"}
+
+		got, err := peerengine.LackingRootSteps(dirs, record, "")
+
+		if err != nil || len(got) != 1 || got[0].Name != peerStep || !strings.Contains(got[0].Reason, "release key") {
+			t.Errorf("LackingRootSteps() = %+v, %v; want the peer script, lacking for the release key", got, err)
+		}
+	})
+}
+
+// releaseKeyText returns the release public key of seed in standard base64.
+func releaseKeyText(seed byte) string {
+	return lymrelease.EncodeKey(netkit.Signer(seed).Public().(ed25519.PublicKey))
 }

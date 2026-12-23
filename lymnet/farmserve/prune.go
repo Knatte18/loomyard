@@ -1,4 +1,4 @@
-// prune.go removes at a server's start what it keeps of each peer the machine no longer approves.
+// prune.go removes at a server's start what it keeps of each peer the machine's farm role no longer covers.
 
 package farmserve
 
@@ -13,11 +13,11 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// pruneRevokedPeers removes the directory of each peer the policy does not approve, from each place root and opts name.
+// pruneRevokedPeers removes the directory of each peer the policy does not cover, from each place root and opts name.
 // A policy that is missing or cannot be read says nothing about any peer, so it removes nothing.
 // A removal that fails is warned about.
 func pruneRevokedPeers(opts Options, root *ramRoot) {
-	policy, err := writtenPolicy(opts.PolicyFile)
+	policy, err := writtenPolicy(opts)
 	if err != nil {
 		netlog.Warn("farmserve: no peer's directory is removed, since the policy is not read", "path", opts.PolicyFile, "err", err)
 		return
@@ -36,26 +36,26 @@ func pruneRevokedPeers(opts Options, root *ramRoot) {
 			continue
 		}
 		for _, name := range names {
-			if _, approved := policy.Accepts(name); approved {
+			if _, covered := policy.Accepts(name); covered {
 				continue
 			}
 			dir := filepath.Join(parent, name)
 			if err := removeTree(dir); err != nil {
-				netlog.Warn("farmserve: the directory of a peer no longer approved stays", "dir", dir, "err", err)
+				netlog.Warn("farmserve: the directory of a peer no longer covered stays", "dir", dir, "err", err)
 				continue
 			}
-			netlog.Info("farmserve: removed the directory of a peer no longer approved", "dir", dir)
+			netlog.Info("farmserve: removed the directory of a peer no longer covered", "dir", dir)
 		}
 	}
 }
 
-// writtenPolicy returns the policy at path, and an error when there is none or it cannot be read.
-func writtenPolicy(path string) (peerengine.Policy, error) {
-	if _, err := os.Stat(path); err != nil {
+// writtenPolicy returns the policy of opts, and an error when there is none or it cannot be read.
+func writtenPolicy(opts Options) (peerengine.Policy, error) {
+	if _, err := os.Stat(opts.PolicyFile); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return peerengine.Policy{}, fmt.Errorf("farmserve: no policy is written yet: %w", err)
 		}
 		return peerengine.Policy{}, fmt.Errorf("farmserve: read the policy: %w", err)
 	}
-	return peerengine.ReadPolicy(path)
+	return opts.policy()
 }

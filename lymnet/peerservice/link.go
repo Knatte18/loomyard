@@ -1,5 +1,5 @@
-// link.go holds the link between two approved peers.
-// An open link carries fresh offers and releases both ways, and the mail of a side that takes it.
+// link.go holds the link between two linked peers.
+// An open link carries what each says of itself and releases both ways, and the mail of a side that takes it.
 
 package peerservice
 
@@ -19,20 +19,35 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// sendFloor is the least time between two fresh offer and link frames of one side.
+// sendFloor is the least time between two fresh rounds of one side.
 const sendFloor = time.Second
 
-// frameBurst is how many offer or link frames may arrive at once, so that frames the network delayed end no link.
+// frameBurst is how many round frames may arrive at once, so that frames the network delayed end no link.
 const frameBurst = 2
+
+// linkedPeer is the far end of a link.
+type linkedPeer struct {
+	// name is the name of the peer's entry, and hello the name the peer stated on the connection.
+	name, hello string
+	// publicKey is the key the peer proved.
+	publicKey string
+	// remote is the address the peer is at, and dialled reports that this side dialled it.
+	remote  netip.Addr
+	dialled bool
+	// ssh reports that the link runs over an SSH login, and then remote is the zero address.
+	ssh bool
+}
 
 // heldLink is one open link.
 type heldLink struct {
 	conn *farmwire.Conn
-	// peer is the machine name, and publicKey the key, of the offer the link opened on.
-	peer, publicKey string
+	// peer is the name of the peer's entry, hello the name it stated and publicKey the key it proved.
+	peer, hello, publicKey string
 	// remote is the address the peer is at, and dialled reports that this side dialled it.
 	remote  netip.Addr
 	dialled bool
+	// ssh reports that the link runs over an SSH login.
+	ssh bool
 	// wake holds one pending signal for the writer to check the link and send again.
 	wake chan struct{}
 	// done is closed once the reader ends.
@@ -119,14 +134,12 @@ func (l *heldLink) wakeLink() {
 	}
 }
 
-// link takes conn, on which the two sides have traded offers, and holds it open when both approve each other.
-// peer is the offer the other side sent, remote the address it is at, and dialled reports that this side dialled it.
+// link takes conn, on which the two sides have said what they are, and holds it open as the link to peer.
 // It records the meeting and returns once the link runs, or once it closed conn since no link opens.
 // An open link runs until ctx ends, either side ends it, or a better connection to the same peer replaces it.
-// Of two connections to one peer both sides keep the one dialled by the machine whose name sorts first.
-func (d *Discovery) link(
-	ctx context.Context, conn *farmwire.Conn, peer peerengine.Offer, remote netip.Addr, dialled bool,
-) error {
+// A connection over the tailnet replaces one over SSH.
+// Of two other connections to one peer both sides keep the one dialled by the machine whose name sorts first.
+func (d *Discovery) link(ctx context.Context, conn *farmwire.Conn, peer linkedPeer) error {
 	opened := false
 	defer func() {
 		if !opened {
@@ -134,11 +147,7 @@ func (d *Discovery) link(
 		}
 	}()
 
-	record, err := peerengine.ReadRecord(d.Dirs)
-	if err != nil {
-		return err
-	}
-	own, err := d.ownLinkFrame(approvesPeer(record, peer.Machine, peer.PublicKey))
+	own, err := d.ownLinkFrame()
 	if err != nil {
 		return err
 	}
@@ -152,31 +161,32 @@ func (d *Discovery) link(
 
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
-	held := d.links[peer.Machine]
-	meeting := Meeting{Machine: peer.Machine, PublicKey: peer.PublicKey, Met: d.nowFunc()(), Approves: theirs.Approves}
-	if !own.Approves || !theirs.Approves {
-		meeting.Linked = held != nil
-		meeting.Mail = held != nil && d.Mail != nil && held.latest().Mail
-		return RecordMeeting(d.Dirs, meeting)
-	}
+	held := d.links[peer.name]
+	meeting := Meeting{Machine: peer.name, PublicKey: peer.publicKey, Met: d.nowFunc()()}
 	if ctx.Err() != nil {
 		return nil
 	}
 	if held != nil {
-		firstDials := d.Machine < peer.Machine
-		if held.dialled == firstDials && dialled != firstDials {
+		firstDials := d.Machine < peer.hello
+		switch {
+		case held.ssh && !peer.ssh:
+		case !held.ssh && peer.ssh:
+			return nil
+		case held.dialled == firstDials && peer.dialled != firstDials:
 			return nil
 		}
-		_ = held.conn.Close()
+		// The close can wait for an ssh session to end, which the lock on the links must not wait out.
+		d.linkWork.Go(func() { _ = held.conn.Close() })
 	}
 	meeting.Linked = true
+	meeting.SSH = peer.ssh
 	meeting.Mail = d.Mail != nil && theirs.Mail
 	if err := RecordMeeting(d.Dirs, meeting); err != nil {
 		return err
 	}
 	now := time.Now()
 	open := &heldLink{
-		conn: conn, peer: peer.Machine, publicKey: peer.PublicKey, remote: remote, dialled: dialled,
+		conn: conn, peer: peer.name, hello: peer.hello, publicKey: peer.publicKey, remote: peer.remote, dialled: peer.dialled, ssh: peer.ssh,
 		wake: make(chan struct{}, 1), done: make(chan struct{}), theirs: theirs,
 		offers: newFrameRate(now), links: newFrameRate(now), mail: newMailRate(now),
 		mailWake: make(chan struct{}, 1), sentMail: map[mailKey]sentLetter{},
@@ -184,7 +194,7 @@ func (d *Discovery) link(
 	if d.links == nil {
 		d.links = map[string]*heldLink{}
 	}
-	d.links[peer.Machine] = open
+	d.links[peer.name] = open
 	opened = true
 	d.linkWork.Go(func() { d.serveLink(ctx, open) })
 	return nil
@@ -225,12 +235,36 @@ func (d *Discovery) dropLink(open *heldLink) {
 		return
 	}
 	delete(d.links, open.peer)
-	err := RecordMeeting(d.Dirs, Meeting{
-		Machine: open.peer, PublicKey: open.publicKey, Met: d.nowFunc()(), Approves: open.latest().Approves,
-	})
-	if err != nil {
+	if err := d.recordClosed(open); err != nil {
 		netlog.Warn("peerservice: a closed link is not recorded", "peer", open.peer, "err", err)
 	}
+}
+
+// recordClosed records the meeting of a link that closed, with the block that ended it as its cause.
+func (d *Discovery) recordClosed(open *heldLink) error {
+	record, err := peerengine.ReadRecord(d.Dirs)
+	if err != nil {
+		return err
+	}
+	meeting := Meeting{Machine: open.peer, PublicKey: open.publicKey, Met: d.nowFunc()()}
+	switch {
+	case blocks(record, open):
+		meeting.Cause = CauseBlocked
+	case slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool { return peer.Name == open.peer && peer.BlockedBy }):
+		meeting.Cause = CauseBlockedBy
+	}
+	return RecordMeeting(d.Dirs, meeting)
+}
+
+// recordRefusal records a connection that opened no link, and keeps a link already open to the machine in its record.
+func (d *Discovery) recordRefusal(name, publicKey, cause string) error {
+	d.linkMu.Lock()
+	defer d.linkMu.Unlock()
+	held := d.links[name]
+	return RecordMeeting(d.Dirs, Meeting{
+		Machine: name, PublicKey: publicKey, Met: d.nowFunc()(), Cause: cause,
+		Linked: held != nil, SSH: held != nil && held.ssh, Mail: held != nil && d.Mail != nil && held.latest().Mail,
+	})
 }
 
 // takeFrame acts on one frame of an open link; an error ends the link.
@@ -238,17 +272,28 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 	switch frame.Type {
 	case farmwire.FramePeerOffer:
 		if !open.offers.admit(time.Now()) {
-			return errors.New("the peer sends offers more often than once a second")
+			return errors.New("the peer says what it is more often than once a second")
 		}
 		var received farmwire.PeerOffer
 		if err := json.Unmarshal(frame.Body, &received); err != nil {
-			return fmt.Errorf("decode the peer's offer: %w", err)
+			return fmt.Errorf("decode what the peer says of itself: %w", err)
 		}
-		offer, err := readPeerOffer(received, open.peer, open.remote, open.dialled)
+		word, err := readPeerOffer(received, open.hello, open.publicKey, open.remote, open.dialled && !open.ssh)
 		if err != nil {
 			return err
 		}
-		return d.recordWhenNeeded(open.remote, offer)
+		return d.recordWord(open.peer, word)
+	case farmwire.FramePeerVerdict:
+		var theirs farmwire.PeerVerdict
+		if err := json.Unmarshal(frame.Body, &theirs); err != nil {
+			return fmt.Errorf("decode the peer's verdict: %w", err)
+		}
+		if theirs.Refusal == refusalBlocked {
+			if err := peerengine.RecordBlockedBy(d.Dirs, open.peer); err != nil {
+				return err
+			}
+		}
+		return fmt.Errorf("the peer ends the link: %s", causeOfTheirs(theirs.Refusal))
 	case farmwire.FramePeerLink:
 		if !open.links.admit(time.Now()) {
 			return errors.New("the peer sends link frames more often than once a second")
@@ -280,7 +325,8 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 
 // writeLink sends this side's part of an open link.
 // At its start it sends the release the peer is to take.
-// At each wake it checks the peer is still approved, then sends a fresh offer, a fresh link frame and any release.
+// At each wake it checks the peer is still linked.
+// It then sends what this machine says of itself, a fresh link frame and any release.
 // Two such rounds are at least sendFloor apart, so wakes within that time count as one.
 // Between them it carries mail: the answers to the peer's letters, and the letters the host holds for the peer.
 // Every frame of a side goes through its writer, so no letter falls between the parts of a release.
@@ -301,8 +347,8 @@ func (d *Discovery) writeLink(open *heldLink) {
 		if !d.carryMailUntilWoken(open, mail) {
 			return
 		}
-		if !d.stillApproves(open) {
-			_ = open.conn.Close()
+		if !d.stillLinked(open) {
+			d.endLink(open)
 			return
 		}
 		if wait := sendFloor - time.Since(sent); wait > 0 {
@@ -315,8 +361,8 @@ func (d *Discovery) writeLink(open *heldLink) {
 			case <-open.wake:
 			default:
 			}
-			if !d.stillApproves(open) {
-				_ = open.conn.Close()
+			if !d.stillLinked(open) {
+				d.endLink(open)
 				return
 			}
 		}
@@ -350,28 +396,56 @@ func (d *Discovery) carryMailUntilWoken(open *heldLink, mail *mailPoll) bool {
 	}
 }
 
-// stillApproves reports whether the record approves the link's peer under the link's public key.
-// A record that cannot be read approves no one.
-func (d *Discovery) stillApproves(open *heldLink) bool {
+// stillLinked reports whether this machine is joined and its record holds the link's peer under the link's public key.
+// A record that cannot be read holds no one.
+func (d *Discovery) stillLinked(open *heldLink) bool {
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
 		netlog.Warn("peerservice: the peer record is not read, so a link ends", "peer", open.peer, "err", err)
 		return false
 	}
-	return approvesPeer(record, open.peer, open.publicKey)
+	return record.Joined && slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool {
+		return peer.Name == open.peer && peer.PublicKey == open.publicKey
+	})
 }
 
-// sendRound sends a fresh offer and link frame on open, and then any release the peer is to take.
-func (d *Discovery) sendRound(open *heldLink) error {
-	offer, err := d.ownOffer(open.peer, d.hostAddress())
+// endLink closes a link the record no longer holds, after telling a blocked peer of the block.
+func (d *Discovery) endLink(open *heldLink) {
+	record, err := peerengine.ReadRecord(d.Dirs)
+	if err == nil && blocks(record, open) {
+		d.frames.RLock()
+		err = sendFrame(open.conn, farmwire.FramePeerVerdict, farmwire.PeerVerdict{Refusal: refusalBlocked})
+		d.frames.RUnlock()
+	}
 	if err != nil {
-		return fmt.Errorf("build this machine's offer for peer %s: %w", open.peer, err)
+		netlog.Warn("peerservice: a peer is not told why its link ends", "peer", open.peer, "err", err)
+	}
+	_ = open.conn.Close()
+}
+
+// blocks reports whether record blocks the peer of open, by its name or its key.
+func blocks(record peerengine.Record, open *heldLink) bool {
+	return slices.ContainsFunc(record.Blocked, func(blocked peerengine.BlockedPeer) bool {
+		return blocked.Name == open.peer || blocked.PublicKey == open.publicKey
+	})
+}
+
+// sendRound sends what this machine says of itself and a fresh link frame on open.
+// It then sends any release the peer is to take.
+func (d *Discovery) sendRound(open *heldLink) error {
+	host := d.hostAddress()
+	if open.ssh {
+		host = ""
+	}
+	offer, err := d.ownOffer(open.peer, host)
+	if err != nil {
+		return fmt.Errorf("build what this machine says of itself to peer %s: %w", open.peer, err)
 	}
 	token, err := peerengine.EncodeOffer(offer)
 	if err != nil {
 		return err
 	}
-	own, err := d.ownLinkFrame(true)
+	own, err := d.ownLinkFrame()
 	if err != nil {
 		return err
 	}
@@ -384,9 +458,9 @@ func (d *Discovery) sendRound(open *heldLink) error {
 	return d.pushRelease(open)
 }
 
-// ownLinkFrame returns what this side says about itself to a peer it approves or not.
-func (d *Discovery) ownLinkFrame(approves bool) (farmwire.PeerLink, error) {
-	own := farmwire.PeerLink{Approves: approves, Mail: d.Mail != nil}
+// ownLinkFrame returns what this side says about itself to a linked peer.
+func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
+	own := farmwire.PeerLink{Mail: d.Mail != nil}
 	running, _, err := lymrelease.ReleaseSerial(d.Dirs.Release.ReleaseDir())
 	if err != nil {
 		return own, fmt.Errorf("read the release this machine holds: %w", err)
@@ -409,13 +483,6 @@ func (d *Discovery) ownLinkFrame(approves bool) (farmwire.PeerLink, error) {
 	return own, nil
 }
 
-// approvesPeer reports whether record approves machine under publicKey.
-func approvesPeer(record peerengine.Record, machine, publicKey string) bool {
-	return slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool {
-		return peer.Name == machine && peer.PublicKey == publicKey
-	})
-}
-
 // wakeLinks signals the writer of every open link.
 func (d *Discovery) wakeLinks() {
 	d.linkMu.Lock()
@@ -425,16 +492,24 @@ func (d *Discovery) wakeLinks() {
 	}
 }
 
-// closeLinksNotAdmitted closes every open link whose remote address admits does not hold.
+// closeLinksNotAdmitted closes every open link over the tailnet whose remote address admits does not hold.
+// Behind a port proxy it spares the links this side accepted, whose remote address is the proxy's.
 // Each closed link ends its own loops and records its meeting as closed.
 func (d *Discovery) closeLinksNotAdmitted(admits func(netip.Addr) bool) {
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
 	for _, open := range d.links {
-		if !admits(open.remote) {
+		if !open.ssh && (open.dialled || !d.HiddenSource) && !admits(open.remote) {
 			_ = open.conn.Close()
 		}
 	}
+}
+
+// linkedTo reports whether a link to the peer whose entry is name is open.
+func (d *Discovery) linkedTo(name string) bool {
+	d.linkMu.Lock()
+	defer d.linkMu.Unlock()
+	return d.links[name] != nil
 }
 
 // linkedAt reports whether a link to a peer at address is open.

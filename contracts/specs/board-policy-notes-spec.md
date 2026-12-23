@@ -14,7 +14,7 @@
   An entry of a hub `lym creel hubs` lists is named `<hub shortname>:<slug>`, such as `ten:standing-approval`.
   A wait on something that is no board entry, such as a release tag, names the entry that makes it.
 - A note of type `user` is a task for the operator: a step only they can take and can take now,
-  such as approving a peer machine or running a trial by hand.
+  such as joining a machine as a peer or running a trial by hand.
   It stands on the board only while that holds.
   A step that waits on another entry is filed once that entry lands, never before, and carries no `depends_on` of its own.
   An entry that waits on the step names its note in `depends_on`;

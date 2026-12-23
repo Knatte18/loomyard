@@ -1,10 +1,11 @@
-// exchange.go speaks one offer exchange over farmwire.
-// It builds this machine's offer and decides which offers wait for approval.
+// exchange.go speaks the opening of one connection between two peer services over farmwire.
+// It proves both keys, learns the peer, trades verdicts and then what each machine says of itself.
 
 package peerservice
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -19,30 +20,57 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// exchangeBound bounds a whole offer exchange.
+// exchangeBound bounds the whole opening of a connection.
 const exchangeBound = 30 * time.Second
 
-// exchangeSilence bounds the wait for each frame of an exchange.
+// exchangeSilence bounds the wait for each frame of an opening.
 const exchangeSilence = 10 * time.Second
 
-// exchangeHeartbeat is the heartbeat period of an exchange's connection.
+// exchangeHeartbeat is the heartbeat period of an opening's connection.
 const exchangeHeartbeat = 5 * time.Second
 
 // linkSilence bounds the wait for each frame of an open link.
 // A link sends nothing for up to two heartbeat periods when a frame skips a tick, so the bound spans many of them.
 const linkSilence = time.Minute
 
-// discoveryToken keys the frames of an exchange.
-// Two machines that have not approved each other share no secret, so the token is public:
-// it frames and sequences the exchange, and what admits a peer is the tailnet status, never this token.
-var discoveryToken = []byte("lym-peer-discovery-1")
+// The words a verdict refuses a peer with.
+// A proven blocked key is told of its block, and every other refusal is one of the rest.
+const (
+	refusalBlocked   = "blocked"
+	refusalUnlearned = "unlearned"
+	refusalNameHeld  = "name held by another key"
+	refusalFull      = "full"
+)
 
-// exchange trades hellos and then offers with the peer on conn, and then hands the connection to link.
-// It records the peer's offer as pending when it needs approval.
-// A valid dialled names the address this side dialled, and this side then sends first;
-// the zero address marks the answering side.
+// provedPeer is the far end of a connection after its proofs.
+type provedPeer struct {
+	// hello is the machine name the far end stated.
+	hello string
+	// publicKey is the key it proved, in the record's text form.
+	publicKey string
+}
+
+// connectionRoute is how a connection came to be; the zero value is one this side answers over the tailnet.
+type connectionRoute struct {
+	// address is the tailnet address this side dialled.
+	address netip.Addr
+	// ssh says the connection runs over an SSH login.
+	ssh bool
+	// peer is the name of the entry this side logged in to over SSH.
+	peer string
+}
+
+// dialling reports whether this side opened the connection.
+func (r connectionRoute) dialling() bool {
+	return r.address.IsValid() || r.peer != ""
+}
+
+// exchange proves both ends of conn and learns the peer.
+// It trades verdicts and what each machine says of itself, and then hands the connection to link.
+// The side that opened the connection sends first.
+// Over SSH it learns nothing, and links only a peer the record already holds for that login.
 // It closes conn unless a link holds it open, and ctx bounds that link's life.
-func (d *Discovery) exchange(ctx context.Context, conn net.Conn, dialled netip.Addr) error {
+func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionRoute) error {
 	d.frames.RLock()
 	defer d.frames.RUnlock()
 	bounded, cancel := context.WithTimeout(ctx, exchangeBound)
@@ -50,17 +78,16 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, dialled netip.A
 	stopClosing := context.AfterFunc(bounded, func() { _ = conn.Close() })
 	defer stopClosing()
 
-	dialling := dialled.IsValid()
-	role := farmwire.RoleFarm
-	if dialling {
-		role = farmwire.RoleCaller
-	}
-	// The exchange's timing never uses the After seam, which a test fires by hand.
-	timing := farmwire.Timing{Heartbeat: exchangeHeartbeat, Silence: exchangeSilence, After: time.After}
+	dialling := way.dialling()
 	remote, _ := remoteAddress(conn)
-	link, err := farmwire.Handshake(bounded, conn, role, discoveryToken, rand.Reader, timing)
+	link, peer, err := d.provePeer(bounded, conn, dialling)
 	if err != nil {
-		return fmt.Errorf("handshake with the peer: %w", err)
+		return err
+	}
+	// A peer that only asked for this machine's keys leaves no link.
+	if link == nil {
+		_ = conn.Close()
+		return nil
 	}
 	handedOn := false
 	defer func() {
@@ -69,31 +96,21 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, dialled netip.A
 		}
 	}()
 
-	if dialling {
-		if err := sendFrame(link, farmwire.FramePeerHello, farmwire.PeerHello{Machine: d.Machine}); err != nil {
-			return err
-		}
+	var name string
+	host := d.hostAddress()
+	if way.ssh {
+		// A destination formed of a tailnet address says nothing of a link over SSH.
+		host = ""
+		name, err = d.agreeOverSSH(link, peer, way.peer)
+	} else {
+		name, err = d.learnAndAgree(link, peer, remote, dialling)
 	}
-	var hello farmwire.PeerHello
-	if err := receiveFrame(link, farmwire.FramePeerHello, &hello); err != nil {
+	if err != nil {
 		return err
 	}
-	peer := hello.Machine
-	if peer == d.Machine {
-		return fmt.Errorf("the peer's hello names this machine's own name %q", peer)
-	}
-	if !dialling {
-		if err := sendFrame(link, farmwire.FramePeerHello, farmwire.PeerHello{Machine: d.Machine}); err != nil {
-			return err
-		}
-	}
-
-	if _, err := peerengine.DiscoveryKey(d.Dirs, peer, d.nowFunc()()); err != nil {
-		return fmt.Errorf("make this machine's key for peer %s: %w", peer, err)
-	}
-	own, err := d.ownOffer(peer, d.hostAddress())
+	own, err := d.ownOffer(name, host)
 	if err != nil {
-		return fmt.Errorf("build this machine's offer for peer %s: %w", peer, err)
+		return fmt.Errorf("build what this machine says of itself to peer %s: %w", name, err)
 	}
 	ownToken, err := peerengine.EncodeOffer(own)
 	if err != nil {
@@ -108,11 +125,11 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, dialled netip.A
 	if err := receiveFrame(link, farmwire.FramePeerOffer, &received); err != nil {
 		return err
 	}
-	offer, err := readPeerOffer(received, peer, remote, dialling)
+	word, err := readPeerOffer(received, peer.hello, peer.publicKey, remote, way.address.IsValid())
 	if err != nil {
 		return err
 	}
-	if err := d.recordWhenNeeded(remote, offer); err != nil {
+	if err := d.recordWord(name, word); err != nil {
 		return err
 	}
 	if !dialling {
@@ -122,78 +139,275 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, dialled netip.A
 	}
 	handedOn = true
 	link.SetSilence(linkSilence)
-	return d.link(ctx, link, offer, remote, dialling)
+	return d.link(ctx, link, linkedPeer{
+		name: name, hello: peer.hello, publicKey: peer.publicKey, remote: remote, dialled: dialling, ssh: way.ssh,
+	})
 }
 
-// readPeerOffer decodes the offer of the peer called name, which must be the machine the offer names.
-// The offer of a peer this side dialled at remote takes remote as the host its destination lacks.
-func readPeerOffer(received farmwire.PeerOffer, name string, remote netip.Addr, dialled bool) (peerengine.Offer, error) {
-	offer, err := peerengine.ReadOffer(received.Token)
-	if err != nil {
-		return peerengine.Offer{}, fmt.Errorf("read the offer of peer %s: %w", name, err)
-	}
-	if offer.Machine != name {
-		return peerengine.Offer{}, fmt.Errorf("the offer names machine %q, while the hello named %q", offer.Machine, name)
-	}
-	if dialled {
-		offer = offer.WithHost(remote.String())
-	}
-	return offer, nil
-}
-
-// recordWhenNeeded records offer as pending when it needs an approval, with the address it came from as its source.
-// A full store is logged once per episode and is no failure.
-func (d *Discovery) recordWhenNeeded(remote netip.Addr, offer peerengine.Offer) error {
+// agreeOverSSH trades verdicts with the proven peer of a connection over SSH and returns the name of the peer's entry.
+// dialled names the entry this side logged in to, and is empty on the answering side.
+// The answering side admits a key only of an entry that logs in here, and the other side only the key of that entry.
+// A refusal of a connection this side opened is recorded as a meeting with its cause.
+func (d *Discovery) agreeOverSSH(link *farmwire.Conn, peer provedPeer, dialled string) (string, error) {
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, trusting, err := lymrelease.Trusted(d.Dirs.Release)
+	name, ours, cause := "", refusalUnlearned, CauseUnlearnedOverSSH
+	at := slices.IndexFunc(record.Peers, func(held peerengine.Peer) bool { return held.PublicKey == peer.publicKey })
+	switch {
+	case slices.ContainsFunc(record.Blocked, func(held peerengine.BlockedPeer) bool { return held.PublicKey == peer.publicKey }):
+		ours, cause = refusalBlocked, CauseBlocked
+	case !record.Joined || at < 0:
+	case dialled == "" && record.Peers[at].SSHLink.Admitted:
+		name, ours = record.Peers[at].Name, ""
+	case dialled != "" && record.Peers[at].Name == dialled && record.Peers[at].SSHLink.Destination != "":
+		name, ours = dialled, ""
+	}
+	theirs, err := swapVerdicts(link, dialled != "", ours)
 	if err != nil {
-		return fmt.Errorf("read the release key this machine trusts: %w", err)
+		return "", err
 	}
-	if !needsApproval(record, offer, !trusting) {
-		return nil
+	if theirs == refusalBlocked && name != "" {
+		if err := peerengine.RecordBlockedBy(d.Dirs, name); err != nil {
+			return "", err
+		}
 	}
-	err = peerengine.RecordPending(d.Dirs, offer, peerengine.PendingSource{Address: remote.String(), Shared: d.WSL}, d.nowFunc()())
-	if errors.Is(err, peerengine.ErrPendingFull) {
-		d.warnOnce("pending-full", "peerservice: an offer was not recorded", err)
-		return nil
+	if ours == "" && theirs == "" {
+		return name, nil
+	}
+	if ours == "" {
+		cause = causeOfTheirs(theirs)
+	}
+	if dialled != "" {
+		if err := d.recordRefusal(dialled, peer.publicKey, cause); err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("no link over SSH with peer %s: %s", peer.hello, cause)
+}
+
+// learnAndAgree learns the proven peer at remote and trades verdicts with it.
+// It returns the name of the peer's entry, or the error that ends the connection, a refusal of either side among them.
+// A refused connection is recorded as a meeting with its cause.
+func (d *Discovery) learnAndAgree(link *farmwire.Conn, peer provedPeer, remote netip.Addr, dialling bool) (string, error) {
+	node, vouched := d.currentStatus().NodeAt(remote)
+	// The address of a connection accepted behind a port proxy says nothing of its caller.
+	hidden := d.HiddenSource && !dialling
+	vouched = vouched && !hidden
+	sighting := peerengine.Sighting{Name: peer.hello, PublicKey: peer.publicKey, Vouched: vouched}
+	if vouched {
+		sighting.NodeID = node.ID
+	}
+	learned, err := peerengine.LearnPeer(d.Dirs, sighting, d.FarmUser)
+	if err != nil {
+		return "", fmt.Errorf("learn peer %s: %w", peer.hello, err)
+	}
+	ours := refusalOf(learned.Verdict)
+	// Such a caller is told of a block alone, and nothing more is recorded of it.
+	unplaced := hidden && ours != "" && ours != refusalBlocked
+	if unplaced {
+		ours = refusalUnlearned
+	}
+	theirs, err := swapVerdicts(link, dialling, ours)
+	if err != nil {
+		return "", err
+	}
+	if theirs == refusalBlocked && learned.Name != "" {
+		if err := peerengine.RecordBlockedBy(d.Dirs, learned.Name); err != nil {
+			return "", err
+		}
+	}
+	if ours == "" && theirs == "" {
+		return learned.Name, nil
+	}
+	if unplaced {
+		return "", fmt.Errorf("no link with a caller behind the port proxy that names itself %s: %s", peer.hello, causeOfOurs(learned.Verdict))
+	}
+
+	name, cause := learned.Name, causeOfTheirs(theirs)
+	if name == "" {
+		name = peer.hello
+	}
+	if ours != "" {
+		cause = causeOfOurs(learned.Verdict)
+	}
+	if err := d.recordRefusal(name, peer.publicKey, cause); err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("no link with peer %s: %s", name, cause)
+}
+
+// refusalOf returns the word a verdict refuses a peer with, empty for one that is admitted.
+func refusalOf(verdict peerengine.LearnVerdict) string {
+	switch verdict {
+	case peerengine.LearnAdmitted:
+		return ""
+	case peerengine.LearnBlockedKey:
+		return refusalBlocked
+	case peerengine.LearnNameHeld:
+		return refusalNameHeld
+	case peerengine.LearnFull:
+		return refusalFull
+	case peerengine.LearnBlocked, peerengine.LearnUnlearned:
+		return refusalUnlearned
+	}
+	panic(fmt.Sprintf("peerservice: unknown verdict %d", verdict))
+}
+
+// provePeer runs the handshake on conn.
+// It returns the encrypted connection and the proven peer.
+// It returns a nil connection and no error for a peer that only asked for this machine's keys.
+func (d *Discovery) provePeer(ctx context.Context, conn net.Conn, dialling bool) (*farmwire.Conn, provedPeer, error) {
+	// The exchange's timing never uses the After seam, which a test fires by hand.
+	timing := farmwire.Timing{Heartbeat: exchangeHeartbeat, Silence: exchangeSilence, After: time.After}
+	var handshake *farmwire.PeerHandshake
+	var err error
+	if dialling {
+		handshake, err = farmwire.DialPeer(ctx, conn, farmwire.PeerHello{Machine: d.Machine}, rand.Reader, timing)
+	} else {
+		handshake, err = farmwire.AcceptPeer(ctx, conn, d.answerPeer, rand.Reader, timing)
 	}
 	if err != nil {
-		return fmt.Errorf("record the offer of peer %s as pending: %w", offer.Machine, err)
+		return nil, provedPeer{}, fmt.Errorf("handshake with the peer: %w", err)
 	}
-	d.clearWarning("pending-full")
+	if handshake.Theirs.Asking {
+		return nil, provedPeer{}, nil
+	}
+	peer := provedPeer{hello: handshake.Theirs.Machine}
+	link, key, err := handshake.Prove(func(claimed ed25519.PublicKey) (ed25519.PrivateKey, error) {
+		return d.keyToward(peer.hello, claimed)
+	})
+	if err != nil {
+		return nil, provedPeer{}, fmt.Errorf("prove the keys of the connection to peer %s: %w", peer.hello, err)
+	}
+	if peer.publicKey, err = peerengine.PeerKeyText(key); err != nil {
+		_ = link.Close()
+		return nil, provedPeer{}, err
+	}
+	return link, peer, nil
+}
+
+// answerPeer returns the hello this machine answers theirs with.
+func (d *Discovery) answerPeer(theirs farmwire.PeerHello) (farmwire.PeerHello, error) {
+	key, err := d.peerKey(theirs.Machine)
+	if err != nil {
+		return farmwire.PeerHello{}, err
+	}
+	hello := farmwire.PeerHello{Machine: d.Machine, PublicKey: key.Public().(ed25519.PublicKey)}
+	trust, trusting, err := lymrelease.Trusted(d.Dirs.Release)
+	if err != nil {
+		return farmwire.PeerHello{}, fmt.Errorf("read the release key this machine trusts: %w", err)
+	}
+	if trusting {
+		hello.ReleaseKey = lymrelease.EncodeKey(trust.Key)
+	}
+	return hello, nil
+}
+
+// keyToward returns this machine's private key for a peer that states hello and claims the public key claimed.
+// The key of the entry or the block that holds claimed comes before the key of the name.
+func (d *Discovery) keyToward(hello string, claimed ed25519.PublicKey) (ed25519.PrivateKey, error) {
+	text, err := peerengine.PeerKeyText(claimed)
+	if err != nil {
+		return nil, err
+	}
+	record, err := peerengine.ReadRecord(d.Dirs)
+	if err != nil {
+		return nil, err
+	}
+	return d.peerKey(record.KeyName(text, hello))
+}
+
+// peerKey returns this machine's private key for the machine called peer, making it when there is none.
+func (d *Discovery) peerKey(peer string) (ed25519.PrivateKey, error) {
+	if peer == d.Machine {
+		return nil, fmt.Errorf("the peer's hello names this machine's own name %q", peer)
+	}
+	if _, err := peerengine.DiscoveryKey(d.Dirs, peer, d.nowFunc()()); err != nil {
+		return nil, fmt.Errorf("make this machine's key for peer %s: %w", peer, err)
+	}
+	return peerengine.PeerPrivateKey(d.Dirs, peer)
+}
+
+// swapVerdicts sends this machine's verdict on the peer of link, whose refusal is ours.
+// It also reads the peer's verdict.
+// The dialling side sends first.
+// It returns the peer's refusal, empty when the peer admits this machine.
+func swapVerdicts(link *farmwire.Conn, dialling bool, ours string) (string, error) {
+	verdict := farmwire.PeerVerdict{Refusal: ours}
+	if dialling {
+		if err := sendFrame(link, farmwire.FramePeerVerdict, verdict); err != nil {
+			return "", err
+		}
+	}
+	var theirs farmwire.PeerVerdict
+	if err := receiveFrame(link, farmwire.FramePeerVerdict, &theirs); err != nil {
+		return "", err
+	}
+	if !dialling {
+		if err := sendFrame(link, farmwire.FramePeerVerdict, verdict); err != nil {
+			return "", err
+		}
+	}
+	return theirs.Refusal, nil
+}
+
+// readPeerOffer decodes what the peer called name says of itself.
+// It must name that machine and the public key proved on the connection.
+// What a peer this side dialled at remote says takes remote as the host its destination lacks.
+func readPeerOffer(received farmwire.PeerOffer, name, proved string, remote netip.Addr, dialled bool) (peerengine.Offer, error) {
+	word, err := peerengine.ReadOffer(received.Token)
+	if err != nil {
+		return peerengine.Offer{}, fmt.Errorf("read what peer %s says of itself: %w", name, err)
+	}
+	if word.Machine != name {
+		return peerengine.Offer{}, fmt.Errorf("the peer names machine %q, while the hello named %q", word.Machine, name)
+	}
+	if word.PublicKey != proved {
+		return peerengine.Offer{}, fmt.Errorf("peer %s names another public key than the connection proved", name)
+	}
+	if dialled {
+		word = word.WithHost(remote.String())
+	}
+	return word, nil
+}
+
+// recordWord records what the peer whose entry is name says of itself and brings its relay key line in step.
+func (d *Discovery) recordWord(name string, word peerengine.Offer) error {
+	if _, err := peerengine.RecordPeerWord(d.Dirs, name, word, d.FarmUser); err != nil {
+		return fmt.Errorf("record what peer %s says of itself: %w", name, err)
+	}
+	if err := peerengine.SyncLinkLine(d.Dirs, name); err != nil {
+		return fmt.Errorf("bring the relay key line of peer %s in step: %w", name, err)
+	}
 	return nil
 }
 
-// ownOffer builds this machine's offer for peer, naming the hubs that admit the peer.
-// A non-empty host forms the offer's SSH destination; with none, the offer names its login and port apart.
-// It writes no peer record: the destination it names is stored only by an offer the operator asks for.
+// ownOffer builds what this machine says of itself to peer, naming the hubs that admit the peer.
+// A non-empty host forms this machine's SSH destination; with none, it names its login and port apart.
+// It writes no peer record.
 func (d *Discovery) ownOffer(peer string, host string) (peerengine.Offer, error) {
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
 		return peerengine.Offer{}, err
 	}
-	mode := peerengine.ModeNone
-	switch {
-	case record.Mode == peerengine.ModeOwnUser:
-		mode = peerengine.ModeOwnUser
-	case d.FarmUser:
-		mode = peerengine.ModeFarmUser
-	}
+	mode := record.ServingMode(d.FarmUser)
 	hubs, err := d.Facts.Hubs()
 	if err != nil {
 		return peerengine.Offer{}, fmt.Errorf("read this machine's hubs: %w", err)
 	}
-	request := peerengine.OfferRequest{Machine: d.Machine, Peer: peer, Mode: mode}
+	request := peerengine.OfferRequest{
+		Machine: d.Machine, Peer: peer, Mode: mode, Send: record.Joined && record.Send, Farms: record.FarmsFor(peer),
+	}
 	for _, hub := range hubs {
 		if hub.Origin == "" || !slices.Contains(hub.Peers, peer) {
 			continue
 		}
 		// One hub's bad package name must not keep the other hubs from the peer.
 		if !peerengine.ValidPackageNames(hub.Packages) {
-			d.warnOnce("hub-packages:"+hub.Origin, "peerservice: a hub is left out of the offer; its farm packages hold no Debian package name", nil)
+			d.warnOnce("hub-packages:"+hub.Origin,
+				"peerservice: a hub is not named to the peer; its farm packages hold no Debian package name", nil)
 			continue
 		}
 		d.clearWarning("hub-packages:" + hub.Origin)
@@ -217,63 +431,13 @@ func (d *Discovery) ownOffer(peer string, host string) (peerengine.Offer, error)
 	return peerengine.BuildOffer(d.Dirs, request)
 }
 
-// hostAddress returns the first IPv4 tailnet address of this machine, empty in WSL and when it has none.
+// hostAddress returns the first IPv4 tailnet address of the last status that gave this machine one.
+// It returns an empty string when none did.
+// Behind a port proxy that is the host's address.
 func (d *Discovery) hostAddress() string {
-	if d.WSL {
-		return ""
-	}
-	for _, address := range d.currentStatus().Self.Addresses {
-		if address.Is4() {
-			return address.String()
-		}
-	}
-	return ""
-}
-
-// needsApproval reports whether offer asks for an approval the record has not given.
-// It does not when three things hold.
-// The record approves the offer's machine under the offer's public key.
-// Every hub the offer names is answered.
-// Either this machine trusts a release key or the offer names none.
-// A hub is answered when the record accepts it with every offered package.
-// It is also answered when the record lists it as declined with the packages unchanged.
-func needsApproval(record peerengine.Record, offer peerengine.Offer, trustsNoKey bool) bool {
-	index := slices.IndexFunc(record.Peers, func(peer peerengine.Peer) bool {
-		return peer.Name == offer.Machine && peer.PublicKey == offer.PublicKey
-	})
-	if index < 0 {
-		return true
-	}
-	if trustsNoKey && offer.ReleaseKey != "" {
-		return true
-	}
-	peer := record.Peers[index]
-	return slices.ContainsFunc(offer.Hubs, func(hub peerengine.OfferHub) bool { return !hubAnswered(peer, hub) })
-}
-
-// hubAnswered reports whether peer's accepted or declined hubs answer the offered hub.
-func hubAnswered(peer peerengine.Peer, hub peerengine.OfferHub) bool {
-	for _, accepted := range peer.Hubs {
-		if accepted.Origin == hub.Origin && containsAll(accepted.Packages, hub.Packages) {
-			return true
-		}
-	}
-	for _, declined := range peer.Declined {
-		if declined.Origin == hub.Origin && slices.Equal(slices.Sorted(slices.Values(declined.Packages)), slices.Sorted(slices.Values(hub.Packages))) {
-			return true
-		}
-	}
-	return false
-}
-
-// containsAll reports whether have holds every package of want.
-func containsAll(have, want []string) bool {
-	for _, name := range want {
-		if !slices.Contains(have, name) {
-			return false
-		}
-	}
-	return true
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.host
 }
 
 // sendFrame sends message as a frame of kind.
@@ -295,7 +459,7 @@ func receiveFrame(link *farmwire.Conn, kind farmwire.FrameType, message any) err
 		return fmt.Errorf("receive a frame of type %d: %w", kind, err)
 	}
 	if frame.Type != kind {
-		return fmt.Errorf("the peer sent a frame of type %d where type %d was due", frame.Type, kind)
+		return errors.New("the peer sent a frame of another type than was due")
 	}
 	if err := json.Unmarshal(frame.Body, message); err != nil {
 		return fmt.Errorf("decode a frame of type %d: %w", kind, err)

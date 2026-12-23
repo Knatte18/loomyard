@@ -1,9 +1,9 @@
-// pending_test.go covers the pending store's caps, expiry and marked keys.
+// pending_test.go covers what a sighting does to the record and to the keys discovery marked.
 
 package peerengine_test
 
 import (
-	"errors"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,170 +11,194 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-func TestPendingOffersKeepEachAddressToItsCapAndKeepTheirKeys(t *testing.T) {
+func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	sender := machineDirs(t, trustedSeed, false)
-	// offerOf makes this machine's discovery key for name, as discovery does, and returns the offer name sends.
-	offerOf := func(t *testing.T, dirs peerengine.Dirs, name string) peerengine.Offer {
-		t.Helper()
-		if _, err := peerengine.DiscoveryKey(dirs, name, start); err != nil {
-			t.Fatalf("DiscoveryKey(%s) failed: %v", name, err)
-		}
-		offer, err := peerengine.BuildOffer(sender, peerengine.OfferRequest{Machine: name, Peer: "home", Mode: peerengine.ModeOwnUser})
-		if err != nil {
-			t.Fatalf("BuildOffer(%s) failed: %v", name, err)
-		}
-		return offer
-	}
-	record := func(t *testing.T, dirs peerengine.Dirs, offer peerengine.Offer, source peerengine.PendingSource) {
-		t.Helper()
-		if err := peerengine.RecordPending(dirs, offer, source, start); err != nil {
-			t.Fatalf("RecordPending(%s) failed: %v", offer.Machine, err)
+	const (
+		keyA  = "ssh-ed25519 AAAAa"
+		keyB  = "ssh-ed25519 AAAAb"
+		nodeA = "node-a"
+		nodeB = "node-b"
+	)
+	// entry returns the peer entry of name, with key behind node.
+	entry := func(name, key, node string, proven bool) peerengine.Peer {
+		return peerengine.Peer{
+			Name: name, PublicKey: key, KeyFile: "peer-" + name, Hubs: []peerengine.AcceptedHub{}, Node: node, Proven: proven,
 		}
 	}
-	held := func(t *testing.T, dirs peerengine.Dirs, name string, now time.Time) []peerengine.PendingOffer {
-		t.Helper()
-		offers, err := peerengine.PendingOffers(dirs, name, now)
-		if err != nil {
-			t.Fatalf("PendingOffers(%s) failed: %v", name, err)
-		}
-		return offers
+	// bound returns peer with both of the join's flags on it.
+	bound := func(peer peerengine.Peer) peerengine.Peer {
+		peer.Farmed, peer.TrustOrch = true, true
+		return peer
 	}
-	digest := func(t *testing.T, offer peerengine.PendingOffer) string {
-		t.Helper()
-		sum, err := offer.Digest()
-		if err != nil {
-			t.Fatalf("Digest() failed: %v", err)
-		}
-		return sum
+	sighting := func(name, key, node string, vouched bool) peerengine.Sighting {
+		return peerengine.Sighting{Name: name, PublicKey: key, NodeID: node, Vouched: vouched}
 	}
-	// filled records count offers, sourceCap to an address unless shared, and returns their machine names.
-	filled := func(t *testing.T, dirs peerengine.Dirs, count int, shared bool) []string {
-		t.Helper()
-		var names []string
-		for i := range count {
-			name := fmt.Sprintf("m%d", i)
-			address := fmt.Sprintf("100.0.0.%d", i/8)
-			if shared {
-				address = "172.16.0.1"
+	var full []peerengine.Peer
+	for i := range 64 {
+		full = append(full, entry(fmt.Sprintf("m%d", i), fmt.Sprintf("ssh-ed25519 AAAA%d", i), "", true))
+	}
+	blocked := []peerengine.BlockedPeer{{Name: "alpha", PublicKey: keyA, NodeID: nodeA}}
+	// keyLinked is a key that parses, which a key line needs.
+	keyLinked := peerWord(t, "alpha").PublicKey
+	// overSSH returns peer with a link over SSH both ways.
+	overSSH := func(peer peerengine.Peer) peerengine.Peer {
+		peer.SSHLink = peerengine.SSHLink{Destination: "operator@alpha.lan", Admitted: true}
+		return peer
+	}
+	rekeyed := entry("alpha", keyB, nodeA, true)
+	rekeyed.Unbound = []string{"--farm-for", "--trust-orch"}
+
+	rows := []struct {
+		name     string
+		held     []peerengine.Peer
+		blocked  []peerengine.BlockedPeer
+		sighting peerengine.Sighting
+		want     peerengine.Learned
+		// wantPeers are the entries afterwards, nil for those the row holds.
+		wantPeers []peerengine.Peer
+		// linked gives the machine a key line and a confirmed host key for alpha, which must end under the new name alone.
+		linked bool
+	}{
+		{"AVouchedMachineIsAdded", nil, nil, sighting("alpha", keyA, nodeA, true),
+			peerengine.Learned{Name: "alpha"}, []peerengine.Peer{entry("alpha", keyA, nodeA, true)}, false},
+		{"AMachineTheTailnetDoesNotVouchForIsNotAdded", nil, nil, sighting("alpha", keyA, nodeA, false),
+			peerengine.Learned{Verdict: peerengine.LearnUnlearned}, nil, false},
+		{"ABlockedKeyIsRefusedUnderAnyName", nil, blocked, sighting("beta", keyA, nodeB, true),
+			peerengine.Learned{Verdict: peerengine.LearnBlockedKey}, nil, false},
+		{"ABlockedNodeIsRefusedUnderANewNameAndKey", nil, blocked, sighting("beta", keyB, nodeA, true),
+			peerengine.Learned{Verdict: peerengine.LearnBlocked}, nil, false},
+		{"ABlockedNameIsRefused", nil, blocked, sighting("alpha", keyB, nodeB, true),
+			peerengine.Learned{Verdict: peerengine.LearnBlocked}, nil, false},
+		{"ABlockWithNoNodeIDLeavesAPeerWithNoneAdmitted", []peerengine.Peer{entry("beta", keyB, "", true)},
+			[]peerengine.BlockedPeer{{Name: "alpha"}}, sighting("beta", keyB, "", false),
+			peerengine.Learned{Name: "beta"}, nil, false},
+		{"AHeldKeyBecomesProvenAndTakesAMissingNodeID", []peerengine.Peer{entry("alpha", keyA, "", false)}, nil,
+			sighting("alpha", keyA, nodeA, true), peerengine.Learned{Name: "alpha"},
+			[]peerengine.Peer{entry("alpha", keyA, nodeA, true)}, false},
+		{"ASightingTheTailnetDoesNotVouchForGivesNoNodeID", []peerengine.Peer{entry("alpha", keyA, "", false)}, nil,
+			sighting("alpha", keyA, nodeA, false), peerengine.Learned{Name: "alpha"},
+			[]peerengine.Peer{entry("alpha", keyA, "", true)}, false},
+		{"AHeldKeyTakesItsNewName", []peerengine.Peer{overSSH(bound(entry("alpha", keyLinked, nodeA, true)))}, nil,
+			sighting("gamma", keyLinked, nodeA, true), peerengine.Learned{Name: "gamma"},
+			[]peerengine.Peer{overSSH(bound(entry("gamma", keyLinked, nodeA, true)))}, true},
+		{"AProvenNameRefusesAnotherKey", []peerengine.Peer{entry("alpha", keyA, nodeA, true)}, nil,
+			sighting("alpha", keyB, nodeA, true), peerengine.Learned{Verdict: peerengine.LearnNameHeld}, nil, false},
+		{"AnUnprovenEntryTakesANewKeyFromItsNodeAndLosesItsJoinFlags", []peerengine.Peer{bound(entry("alpha", keyA, nodeA, false))}, nil,
+			sighting("alpha", keyB, nodeA, false), peerengine.Learned{Name: "alpha"}, []peerengine.Peer{rekeyed}, false},
+		{"AnUnprovenEntryRefusesANewKeyFromAnotherNode", []peerengine.Peer{entry("alpha", keyA, nodeA, false)}, nil,
+			sighting("alpha", keyB, nodeB, true), peerengine.Learned{Verdict: peerengine.LearnNameHeld}, nil, false},
+		{"ASixtyFifthMachineIsRefused", full, nil, sighting("late", keyA, nodeA, true),
+			peerengine.Learned{Verdict: peerengine.LearnFull}, nil, false},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dirs := machineDirs(t, 0, false)
+			for _, peer := range row.held {
+				if _, err := peerengine.DiscoveryKey(dirs, peer.Name, start); err != nil {
+					t.Fatalf("DiscoveryKey(%s) failed: %v", peer.Name, err)
+				}
 			}
-			record(t, dirs, offerOf(t, dirs, name), peerengine.PendingSource{Address: address, Shared: shared})
-			names = append(names, name)
-		}
-		return names
-	}
-	wantHeld := func(t *testing.T, dirs peerengine.Dirs, names []string, dropped string) {
-		t.Helper()
-		for _, name := range names {
-			want := 1
-			if name == dropped {
-				want = 0
+			// An entry not yet proven is what a join leaves of a machine it only asked.
+			if len(row.held) == 1 && !row.held[0].Proven {
+				held := row.held[0]
+				request := peerengine.JoinRequest{Found: []peerengine.Sighting{sighting(held.Name, held.PublicKey, held.Node, true)}}
+				if held.Farmed {
+					request.FarmFor = &peerengine.FarmFor{Machines: []string{held.Name}}
+					request.TrustOrch = &[]string{held.Name}
+				}
+				join(t, dirs, request)
+			} else {
+				data, err := json.Marshal(peerengine.Record{Joined: row.linked, Peers: row.held, Blocked: row.blocked})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dirs.RecordPath(), data, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if got := len(held(t, dirs, name, start)); got != want {
-				t.Errorf("PendingOffers(%s) holds %d offers; want %d", name, got, want)
+			if row.linked {
+				dirs.Lym, dirs.AuthorizedKeys = "/opt/operator/lym", filepath.Join(t.TempDir(), "authorized_keys")
+				if err := peerengine.SyncLinkLine(dirs, "alpha"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dirs.HostKeyPath("alpha"), []byte("alpha.lan ssh-ed25519 AAAAhost\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}
+
+			got, err := peerengine.LearnPeer(dirs, row.sighting, false)
+
+			if err != nil || got != row.want {
+				t.Fatalf("LearnPeer() = %+v, %v; want %+v", got, err, row.want)
+			}
+			record, err := peerengine.ReadRecord(dirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := row.wantPeers
+			if want == nil {
+				want = row.held
+			}
+			if diff := cmp.Diff(want, record.Peers); diff != "" {
+				t.Errorf("peers mismatch (-want +got):\n%s", diff)
+			}
+			if !row.linked {
+				return
+			}
+			keys, err := os.ReadFile(dirs.AuthorizedKeys)
+			if err != nil || strings.Count(string(keys), "\n") != 1 || !strings.HasSuffix(string(keys), " lym-peer-gamma\n") {
+				t.Errorf("authorized keys = %q, %v; want the line of gamma alone", keys, err)
+			}
+			hostKeys, err := filepath.Glob(dirs.HostKeyPath("*"))
+			if diff := cmp.Diff([]string{dirs.HostKeyPath("gamma")}, hostKeys); err != nil || diff != "" {
+				t.Errorf("host key files mismatch, %v (-want +got):\n%s", err, diff)
+			}
+		})
 	}
-	wantKey := func(t *testing.T, dirs peerengine.Dirs, peer string) {
-		t.Helper()
-		if _, err := os.Stat(dirs.KeyPath(peer)); err != nil {
-			t.Errorf("key for peer %s: %v; want it kept", peer, err)
-		}
-	}
 
-	t.Run("ANewerOfferOfTheSameKeyReplacesTheOlder", func(t *testing.T) {
+	t.Run("ARenameWhosePolicyWriteFailsKeepsTheKeysUnderTheOldName", func(t *testing.T) {
 		t.Parallel()
-		dirs := machineDirs(t, 0, false)
-		offer := offerOf(t, dirs, "alpha")
-		record(t, dirs, offer, peerengine.PendingSource{Address: "100.0.0.1"})
-		first := digest(t, held(t, dirs, "alpha", start)[0])
-
-		later := start.Add(time.Hour)
-		if err := peerengine.RecordPending(dirs, offer, peerengine.PendingSource{Address: "100.0.0.2"}, later); err != nil {
-			t.Fatalf("RecordPending() failed: %v", err)
+		dirs := machineDirs(t, 0, true)
+		if _, err := peerengine.DiscoveryKey(dirs, "alpha", start); err != nil {
+			t.Fatalf("DiscoveryKey() failed: %v", err)
 		}
-		again := held(t, dirs, "alpha", later)
-		if len(again) != 1 || again[0].Source != "100.0.0.2" || !again[0].Exchanged.Equal(later) {
-			t.Fatalf("PendingOffers() = %+v; want one offer from 100.0.0.2 exchanged at %v", again, later)
+		if _, err := peerengine.LearnPeer(dirs, sighting("alpha", keyLinked, nodeA, true), false); err != nil {
+			t.Fatalf("LearnPeer() failed: %v", err)
 		}
-		if got := digest(t, again[0]); got != first {
-			t.Errorf("Digest() after a new exchange = %s; want %s", got, first)
+		if err := os.WriteFile(dirs.HostKeyPath("alpha"), []byte("alpha.lan ssh-ed25519 AAAAhost\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// A directory where the policy file goes fails the policy's write.
+		if err := os.Mkdir(dirs.PolicyFile, 0o755); err != nil {
+			t.Fatal(err)
 		}
 
-		offer.SSH = "ssh://lymfarm@alpha.example:22"
-		record(t, dirs, offer, peerengine.PendingSource{Address: "100.0.0.2"})
-		newer := held(t, dirs, "alpha", start)
-		if len(newer) != 1 || newer[0].Offer.SSH != offer.SSH {
-			t.Fatalf("PendingOffers() = %+v; want the one newer offer", newer)
-		}
-		if got := digest(t, newer[0]); got == first {
-			t.Errorf("Digest() of another destination = %s; want another digest", got)
-		}
-	})
+		_, err := peerengine.LearnPeer(dirs, sighting("gamma", keyLinked, nodeA, true), true)
 
-	t.Run("AnAddressAtItsCapLosesItsOwnOldestOffer", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, 0, false)
-		record(t, dirs, offerOf(t, dirs, "other"), peerengine.PendingSource{Address: "100.0.0.9"})
-		names := append(filled(t, dirs, 8, false), "other")
-		record(t, dirs, offerOf(t, dirs, "ninth"), peerengine.PendingSource{Address: "100.0.0.0"})
-		wantHeld(t, dirs, append(names, "ninth"), "m0")
-		wantKey(t, dirs, "m0")
-	})
-
-	t.Run("AFullStoreRefusesAnotherAddress", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, 0, false)
-		names := filled(t, dirs, 64, false)
-		err := peerengine.RecordPending(dirs, offerOf(t, dirs, "late"), peerengine.PendingSource{Address: "100.0.0.99"}, start)
-		if !errors.Is(err, peerengine.ErrPendingFull) || !strings.Contains(err.Error(), "--offer") {
-			t.Fatalf("RecordPending() error = %v; want ErrPendingFull naming `--offer`", err)
+		if err == nil {
+			t.Fatal("LearnPeer() succeeded; want the failed policy write")
 		}
-		wantHeld(t, dirs, names, "")
-	})
-
-	t.Run("AFullSharedSourceLosesItsOldestOffer", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, 0, false)
-		names := filled(t, dirs, 64, true)
-		record(t, dirs, offerOf(t, dirs, "late"), peerengine.PendingSource{Address: "172.16.0.1", Shared: true})
-		wantHeld(t, dirs, append(names, "late"), "m0")
-	})
-
-	t.Run("AnExpiredOfferIsGoneAndItsKeyStays", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, 0, false)
-		record(t, dirs, offerOf(t, dirs, "alpha"), peerengine.PendingSource{Address: "100.0.0.1"})
-		if got := held(t, dirs, "alpha", start.Add(8*24*time.Hour)); len(got) != 0 {
-			t.Errorf("PendingOffers() eight days later = %+v; want none", got)
-		}
-		wantKey(t, dirs, "alpha")
-	})
-
-	t.Run("TheKeyOfAPeerApprovedFromItsPendingOfferStays", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, 0, false)
-		offer := offerOf(t, dirs, "approved")
-		sum := recordPending(t, dirs, offer)
-		if _, _, err := peerengine.Approve(dirs, peerengine.Approval{Machine: "home", Peer: "approved", Pending: true, PendingDigest: sum}); err != nil {
-			t.Fatalf("Approve() failed: %v", err)
-		}
-		for i := range 257 {
-			if _, err := peerengine.DiscoveryKey(dirs, fmt.Sprintf("filler%d", i), start); err != nil {
-				t.Fatalf("DiscoveryKey() failed: %v", err)
+		for _, file := range []string{dirs.KeyPath("alpha"), dirs.HostKeyPath("alpha")} {
+			if _, err := os.Stat(file); err != nil {
+				t.Errorf("Stat() = %v; want the old name's file kept", err)
 			}
 		}
-		wantKey(t, dirs, "approved")
 	})
 
-	t.Run("PastTheCapOnMarksTheOldestUnusedKeyGoes", func(t *testing.T) {
+	t.Run("AKeyProvedToACallerThatIsNotLearnedOutlivesTheCapOnMarks", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, 0, false)
 		mark := func(peer string) {
@@ -182,13 +206,12 @@ func TestPendingOffersKeepEachAddressToItsCapAndKeepTheirKeys(t *testing.T) {
 				t.Fatalf("DiscoveryKey(%s) failed: %v", peer, err)
 			}
 		}
-		mark("handed-out")
-		if _, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{Machine: "home", Peer: "handed-out", Mode: peerengine.ModeNone}); err != nil {
-			t.Fatalf("MakeOffer() failed: %v", err)
+		mark("proved")
+		if _, err := peerengine.LearnPeer(dirs, sighting("proved", keyA, "", false), false); err != nil {
+			t.Fatalf("LearnPeer() failed: %v", err)
 		}
-		record(t, dirs, offerOf(t, dirs, "offered"), peerengine.PendingSource{Address: "100.0.0.1"})
 		mark("unused")
-		for i := range 255 {
+		for i := range 256 {
 			mark(fmt.Sprintf("filler%d", i))
 		}
 
@@ -196,8 +219,77 @@ func TestPendingOffersKeepEachAddressToItsCapAndKeepTheirKeys(t *testing.T) {
 		if err != nil || len(left) != 0 {
 			t.Errorf("files of the oldest unused key = %v, %v; want none", left, err)
 		}
-		wantKey(t, dirs, "offered")
-		wantKey(t, dirs, "handed-out")
-		wantKey(t, dirs, "filler0")
+		for _, peer := range []string{"proved", "filler0"} {
+			if _, err := os.Stat(dirs.KeyPath(peer)); err != nil {
+				t.Errorf("key for peer %s: %v; want it kept", peer, err)
+			}
+		}
+	})
+
+	t.Run("APackageNameThatIsNoNameIsRefusedInWhatAPeerSays", func(t *testing.T) {
+		t.Parallel()
+		dirs := machineDirs(t, 0, false)
+		if _, err := peerengine.LearnPeer(dirs, sighting("alpha", keyA, nodeA, true), false); err != nil {
+			t.Fatalf("LearnPeer() failed: %v", err)
+		}
+
+		word := peerengine.Offer{Hubs: []peerengine.OfferHub{{Origin: hubOne, Packages: []string{"git;reboot"}}}}
+		_, err := peerengine.RecordPeerWord(dirs, "alpha", word, false)
+
+		if err == nil || !strings.Contains(err.Error(), "alpha") {
+			t.Errorf("RecordPeerWord() error = %v; want a refusal naming machine alpha", err)
+		}
+		if record, err := peerengine.ReadRecord(dirs); err != nil || len(record.Peers[0].Hubs) != 0 {
+			t.Errorf("ReadRecord() = %+v, %v; want no hub taken", record, err)
+		}
+	})
+
+	t.Run("HubsReadBackAndAPackageThatIsNoNameIsRefused", func(t *testing.T) {
+		t.Parallel()
+		sender := machineDirs(t, trustedSeed, false)
+		hubs := []peerengine.OfferHub{{Origin: hubOne, Packages: []string{"git", "libssl-dev"}}, {Origin: hubTwo}}
+		built, err := peerengine.BuildOffer(sender, peerengine.OfferRequest{Machine: "alpha", Peer: "beta", Hubs: hubs})
+		if err != nil {
+			t.Fatalf("BuildOffer() failed: %v", err)
+		}
+		token, err := peerengine.EncodeOffer(built)
+		if err != nil {
+			t.Fatalf("EncodeOffer() failed: %v", err)
+		}
+		offer, err := peerengine.ReadOffer(token)
+		if err != nil {
+			t.Fatalf("ReadOffer() failed: %v", err)
+		}
+		if diff := cmp.Diff(hubs, offer.Hubs); diff != "" {
+			t.Errorf("offer hubs mismatch (-want +got):\n%s", diff)
+		}
+
+		bad := []peerengine.OfferHub{{Origin: hubThree, Packages: []string{"git;reboot"}}}
+		_, err = peerengine.BuildOffer(sender, peerengine.OfferRequest{Machine: "alpha", Peer: "beta", Hubs: bad})
+		if err == nil || !strings.Contains(err.Error(), hubThree) {
+			t.Errorf("BuildOffer() error = %v; want a refusal naming the hub %s", err, hubThree)
+		}
+		refused := map[string]peerengine.OfferHub{
+			"AShellPackage":               {Origin: hubThree, Packages: []string{"git;reboot"}},
+			"APackageWithATrailingHyphen": {Origin: hubThree, Packages: []string{"openssh-server-"}},
+			"AnOriginWithEscapesAndALine": {Origin: hubThree + "\x1b[2J\nHubs: none"},
+		}
+		for name, hub := range refused {
+			built.Hubs = []peerengine.OfferHub{hub}
+			badToken, err := peerengine.EncodeOffer(built)
+			if err != nil {
+				t.Fatalf("EncodeOffer() failed: %v", err)
+			}
+			if _, err := peerengine.ReadOffer(badToken); err == nil || !strings.Contains(err.Error(), "machine alpha") {
+				t.Errorf("%s: ReadOffer() error = %v; want a refusal naming machine alpha", name, err)
+			}
+		}
+	})
+
+	t.Run("TokenOfAnotherFormatIsRefused", func(t *testing.T) {
+		t.Parallel()
+		if _, err := peerengine.ReadOffer("nonsense"); err == nil || !strings.Contains(err.Error(), "lym peer start") {
+			t.Fatalf("ReadOffer() error = %v; want a refusal naming `lym peer start`", err)
+		}
 	})
 }

@@ -163,7 +163,7 @@ func TestRun(t *testing.T) {
 		drive func(t *testing.T, hub *hubSession, policyFile string)
 	}{
 		{
-			name: "AnApprovedPeerIsAdmittedAndAnsweredItsShare", policy: kitPolicy(2, farmkit.Origin),
+			name: "ACoveredPeerIsAdmittedAndAnsweredItsShare", policy: kitPolicy(2, farmkit.Origin),
 			drive: func(t *testing.T, hub *hubSession, _ string) {
 				report := bodyOf[farmwire.QueueReport](t, hub.receive(t, farmwire.FrameQueueReport)[farmwire.FrameQueueReport])
 				hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{})
@@ -194,13 +194,13 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name: "ALeaseIsRefusedAsThePolicyReadsOnceServingIsOff", policy: kitPolicy(2, farmkit.Origin),
+			name: "ALeaseIsRefusedAsThePolicyReadsOnceTheFarmRoleIsDropped", policy: kitPolicy(2, farmkit.Origin),
 			drive: func(t *testing.T, hub *hubSession, policyFile string) {
 				servingOff := kitPolicy(2, farmkit.Origin)
 				servingOff.ServingOff = true
 				farmkit.WritePolicy(t, policyFile, servingOff)
 				hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
-				refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "serving is off")
+				refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "has no farm role")
 			},
 		},
 		{

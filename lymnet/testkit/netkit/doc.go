@@ -4,6 +4,7 @@
 // It also holds named sets of farm language facts and named sets of hub facts.
 // A stand-in for the peer service's hub facts reader answers with one of the hub sets.
 // A stand-in for the host's machine mail holds letters in memory and delivers to the orchs a test names.
+// It keeps with each delivered letter whether it was told to trust the sending machine's orch.
 // Every record it writes goes through the release package's own writers, the release key of a fixed seed included.
 // A machine it makes is handed temporary directories of the test for its state and for an install to unpack into.
 //

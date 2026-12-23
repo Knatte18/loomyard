@@ -13,12 +13,14 @@ import (
 func TestChoosePeer(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
-	septim := farmcore.PeerEntry{Name: "septim", Destination: "farm@septim.example"}
-	neve := farmcore.PeerEntry{Name: "neve", Destination: "farm@neve.example"}
-	osl46 := farmcore.PeerEntry{Name: "osl46", Destination: "ssh://farm@osl46.example:2222"}
-	septim2 := farmcore.PeerEntry{Name: "septim2", Destination: "ssh://farm@septim.example:22"}
-	ownOsl46 := farmcore.PeerEntry{Name: "osl46", OwnUser: true}
-	ownOsl46Offering := farmcore.PeerEntry{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", OwnUser: true}
+	septim := farmcore.PeerEntry{Name: "septim", Destination: "farm@septim.example", Farms: true}
+	neve := farmcore.PeerEntry{Name: "neve", Destination: "farm@neve.example", Farms: true}
+	osl46 := farmcore.PeerEntry{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Farms: true}
+	septim2 := farmcore.PeerEntry{Name: "septim2", Destination: "ssh://farm@septim.example:22", Farms: true}
+	ownOsl46 := farmcore.PeerEntry{Name: "osl46", OwnUser: true, Farms: true}
+	ownOsl46Offering := farmcore.PeerEntry{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", OwnUser: true, Farms: true}
+	quietSeptim := farmcore.PeerEntry{Name: "septim", Destination: "farm@septim.example"}
+	blockingSeptim := farmcore.PeerEntry{Name: "septim", Destination: "farm@septim.example", Farms: true, BlockedBy: true}
 	tests := []struct {
 		name  string
 		facts farmcore.PeerFacts
@@ -28,11 +30,11 @@ func TestChoosePeer(t *testing.T) {
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "neve", "osl46"},
 			Entries: []farmcore.PeerEntry{osl46, septim},
 		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim, osl46}}},
-		{"TheNextPeerIsChosenOnceTheFirstIsUnapproved", farmcore.PeerFacts{
+		{"TheNextPeerIsChosenOnceTheFirstIsUnlinked", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "neve", "osl46"},
 			Entries: []farmcore.PeerEntry{osl46},
 		}, farmcore.PeerChoice{
-			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Unapproved: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
+			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Unlinked: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
 		}},
 		{"TheMatchOfTheHubSSHCountsAsTheFirstPeer", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "ssh://farm@osl46.example:2222", Peers: []string{"septim"},
@@ -70,25 +72,43 @@ func TestChoosePeer(t *testing.T) {
 		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim}}},
 		{"APeerThatLogsInAsAnotherUserIsSkippedForTheNext", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46"},
-			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example"}, osl46},
+			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}, osl46},
 		}, farmcore.PeerChoice{
 			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Skipped: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
 		}},
-		{"EveryApprovedCandidateSkippedIsUnreachable", farmcore.PeerFacts{
+		{"EveryLinkedCandidateSkippedIsUnreachable", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46", "ghost"},
-			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example"}, {Name: "osl46"}},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnreachable, Skipped: []string{"septim", "osl46"}, Unapproved: []string{"ghost"}}},
-		{"NoApprovedEntryIsNoneApproved", farmcore.PeerFacts{
+			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example", Farms: true}, {Name: "osl46", Farms: true}},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerUnreachable, Skipped: []string{"septim", "osl46"}, Unlinked: []string{"ghost"}}},
+		{"APeerThatFarmsForNoOneHereIsSkippedForTheNext", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46"},
+			Entries: []farmcore.PeerEntry{quietSeptim, osl46},
+		}, farmcore.PeerChoice{
+			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", NotFarming: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
+		}},
+		{"NoCandidateThatFarmsForThisMachineNamesBoth", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerNoneApproved}},
-		{"ApprovedPeersOutsideTheListAreUnlisted", farmcore.PeerFacts{
+			Entries: []farmcore.PeerEntry{quietSeptim},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerNotFarming, NotFarming: []string{"septim"}, Machine: "neve"}},
+		{"EveryCandidateBlockingThisMachineNamesBoth", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
+			Entries: []farmcore.PeerEntry{blockingSeptim},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerBlocksUs, Blocking: []string{"septim"}, Machine: "neve"}},
+		{"AnOwnUserPeerLinkedOverSSHAloneIsBarred", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46"},
+			Entries: []farmcore.PeerEntry{{Name: "osl46", OwnUser: true, Farms: true, SSHOnly: true}},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerSSHOnly, SSHOnly: []string{"osl46"}}},
+		{"NoEntryIsNoneLinked", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked}},
+		{"LinkedPeersOutsideTheListAreUnlisted", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46"},
 			Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, Unapproved: []string{"osl46"}}},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, Unlinked: []string{"osl46"}}},
 		{"ThePeerOfThisMachineIsSkippedEvenWhenItMatches", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@neve.example", Peers: []string{"septim"},
 			Entries: []farmcore.PeerEntry{neve},
-		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, SSHMatches: 1, Unapproved: []string{"septim"}}},
+		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, SSHMatches: 1, Unlinked: []string{"septim"}}},
 		{"AnOwnUserPeerAheadOfAFarmUserOneIsChosenFirst", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46", "septim"},
 			Entries: []farmcore.PeerEntry{ownOsl46, septim},
@@ -103,6 +123,29 @@ func TestChoosePeer(t *testing.T) {
 		}, farmcore.PeerChoice{
 			Name: "septim", Destination: "farm@septim.example", SSHMatches: 1, Skipped: []string{"osl46"}, Live: []farmcore.PeerEntry{septim},
 		}},
+	}
+	// Each row runs as a joined machine that sends.
+	for i := range tests {
+		tests[i].facts.Joined, tests[i].facts.Send = true, true
+	}
+	// Neither role comes to any other bar, whatever the entries say.
+	listed := farmcore.PeerFacts{Machine: "neve", FarmUser: "farm", Peers: []string{"septim"}, Entries: []farmcore.PeerEntry{septim}}
+	sendOnly := listed
+	sendOnly.Send = true
+	joinedOnly := listed
+	joinedOnly.Joined = true
+	for _, row := range []struct {
+		name  string
+		facts farmcore.PeerFacts
+		want  farmcore.PeerChoice
+	}{
+		{"AMachineThatHasNotJoinedHasNoPeer", sendOnly, farmcore.PeerChoice{Bar: farmcore.PeerNotJoined}},
+		{"AMachineThatMayNotSendHasNoPeer", joinedOnly, farmcore.PeerChoice{Bar: farmcore.PeerNotSending}},
+		{"NotJoinedIsNamedBeforeAnEmptyRecord", farmcore.PeerFacts{Machine: "neve"}, farmcore.PeerChoice{Bar: farmcore.PeerNotJoined}},
+		{"NotSendingIsNamedBeforeAnEmptyRecord", farmcore.PeerFacts{Machine: "neve", Joined: true},
+			farmcore.PeerChoice{Bar: farmcore.PeerNotSending}},
+	} {
+		tests = append(tests, row)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,18 +165,19 @@ func TestAdmit(t *testing.T) {
 		facts farmcore.AdmitFacts
 		want  farmcore.Admission
 	}{
-		{"AnApprovedPeerWithAnAcceptedOriginIsAdmitted", farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true}, farmcore.Admitted},
-		{"ServingOffRefusesFirst", farmcore.AdmitFacts{ServingOff: true}, farmcore.AdmitServingOff},
-		{"AnUnapprovedPeerIsRefused", farmcore.AdmitFacts{OriginAccepted: true}, farmcore.AdmitPeerUnapproved},
-		{"AnUnacceptedOriginIsRefused", farmcore.AdmitFacts{PeerApproved: true}, farmcore.AdmitOriginUnaccepted},
+		{"ACoveredPeerWithAnAcceptedOriginIsAdmitted", farmcore.AdmitFacts{PeerCovered: true, OriginAccepted: true}, farmcore.Admitted},
+		{"ABlockedPeerIsRefusedFirst", farmcore.AdmitFacts{PeerBlocked: true, ServingOff: true}, farmcore.AdmitPeerBlocked},
+		{"NoFarmRoleRefusesBeforeCoverage", farmcore.AdmitFacts{ServingOff: true}, farmcore.AdmitServingOff},
+		{"AnUncoveredPeerIsRefused", farmcore.AdmitFacts{OriginAccepted: true}, farmcore.AdmitPeerUncovered},
+		{"AnUnacceptedOriginIsRefused", farmcore.AdmitFacts{PeerCovered: true}, farmcore.AdmitOriginUnaccepted},
 		{"ARowTheServingMachineKeepsOffIsRefused",
-			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{"go"}, Row: "go"}, farmcore.AdmitRowKeptOff},
+			farmcore.AdmitFacts{PeerCovered: true, OriginAccepted: true, KeptOff: []string{"go"}, Row: "go"}, farmcore.AdmitRowKeptOff},
 		{"KeepingOffEveryRowRefusesAnyRow",
-			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{farmcore.KeepOffAll}, Row: "python"}, farmcore.AdmitRowKeptOff},
+			farmcore.AdmitFacts{PeerCovered: true, OriginAccepted: true, KeptOff: []string{farmcore.KeepOffAll}, Row: "python"}, farmcore.AdmitRowKeptOff},
 		{"ARowNotKeptOffIsAdmitted",
-			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{"go"}, Row: "python"}, farmcore.Admitted},
+			farmcore.AdmitFacts{PeerCovered: true, OriginAccepted: true, KeptOff: []string{"go"}, Row: "python"}, farmcore.Admitted},
 		{"APairingNamingNoRowIsRefusedWhileAnyRowIsKeptOff",
-			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{"go"}}, farmcore.AdmitRowUnnamed},
+			farmcore.AdmitFacts{PeerCovered: true, OriginAccepted: true, KeptOff: []string{"go"}}, farmcore.AdmitRowUnnamed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

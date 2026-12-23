@@ -56,9 +56,9 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
   `lym adopt <beam>` makes a root-driven beam self-driven, and `lym beam root-drive <beam>` makes it root-driven again.
 - **network module**: the Go module in lym's repository, `lymnet`, that holds lym's machine-to-machine code, with the farm as one consumer. Never: farm module, net package.
 - **pair**: a task's code worktree together with its records worktree.
-- **pairing code**: the code both machines show for one approval, derived from both machines' offers, that the operator checks before the yes. Never: PIN, token.
-- **peer**: a machine linked with this one by approval on both sides, which may run this machine's gate tier runs and send it its own. Never: node, cluster member, mesh member.
-- **peer service**: the operator's process on a machine that finds tailnet peers, exchanges offers, keeps the policy in step with the peer record and carries releases between linked machines. Never: daemon, agent.
+- **peer**: a machine linked with this one after both were opted in, which exchanges gate tier runs with it as their roles allow. Never: node, cluster member, mesh member.
+- **opt-in**: the operator's `lym peer join` on a machine, which lets it be found and link with peers. Never: approval, pairing.
+- **peer service**: the operator's process on an opted-in machine that finds peers, holds the links and carries gate runs, releases and mail over them. Never: daemon, agent.
 - **farm**: a machine that runs another machine's gate tier runs through its farm server, a peer or a machine that only serves. Never: worker, build server.
 - **release**: the signed build a production deploy on the machine holding the release key makes, which the farm carries to every linked machine. Never: package, bundle.
 - **pusher**: the background process that brings one worktree's run commits to origin in order.

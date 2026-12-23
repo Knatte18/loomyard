@@ -2,7 +2,10 @@
 
 package farmwire
 
-import "time"
+import (
+	"crypto/ed25519"
+	"time"
+)
 
 // ProtocolVersion is the version of the protocol past its frozen part.
 const ProtocolVersion = 18
@@ -75,9 +78,9 @@ const (
 	FrameReleasePush      FrameType = 22
 	FrameReleasePushChunk FrameType = 23
 	FrameRepin            FrameType = 24
-	// FramePeerHello and FramePeerOffer carry the offer exchange of two peer services, each in both directions.
-	// They carry no run id.
+	// FramePeerHello's number stays taken: the hellos of two peer services travel in their handshake, in no frame.
 	FramePeerHello FrameType = 25
+	// FramePeerOffer carries the offer exchange of two peer services, in both directions, and carries no run id.
 	FramePeerOffer FrameType = 26
 	// FramePeerLink carries what each side of a link says about itself, in both directions, and carries no run id.
 	FramePeerLink FrameType = 27
@@ -87,6 +90,8 @@ const (
 	FramePeerMailAck FrameType = 29
 	// FrameWrittenChunk goes from farm to caller, with the run's id, ahead of the run's end frame.
 	FrameWrittenChunk FrameType = 30
+	// FramePeerVerdict carries each peer service's PeerVerdict, in both directions, and carries no run id.
+	FramePeerVerdict FrameType = 31
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -95,7 +100,7 @@ type Hello struct {
 	// BuildID is the SHA-256 of the farm server's own binary, in hex.
 	BuildID  string `json:"build_id"`
 	Protocol int    `json:"protocol_version"`
-	// Slots is the farm's pool when it says Hello: the sum of the caps of the peers it approves.
+	// Slots is the farm's pool of run slots when it says Hello, 0 while it holds no peer.
 	Slots   int    `json:"slots"`
 	Machine string `json:"machine"`
 	// PeerName is the caller's name for the farm machine, as the pairing the server dials under names it.
@@ -216,21 +221,27 @@ type Repin struct {
 	PublicKey string `json:"public_key"`
 }
 
-// PeerHello is the first message each peer service sends in an offer exchange.
+// PeerHello is the first message each end of a peer connection sends.
 type PeerHello struct {
 	// Machine is the sender's machine name.
 	Machine string `json:"machine"`
+	// Share is the sender's fresh X25519 public share.
+	Share []byte `json:"share"`
+	// Asking, set by a dialling end alone, asks for the answering end's keys and ends the connection there.
+	Asking bool `json:"asking,omitempty"`
+	// PublicKey is the answering end's public key for the machine that dialled.
+	PublicKey ed25519.PublicKey `json:"public_key,omitempty"`
+	// ReleaseKey is the release key the answering end trusts, in standard base64, empty when it trusts none.
+	ReleaseKey string `json:"release_key,omitempty"`
 }
 
-// PeerOffer carries the sender's offer, as an offer token, in an offer exchange.
+// PeerOffer carries what the sender says of itself, as a token, on a link.
 type PeerOffer struct {
 	Token string `json:"token"`
 }
 
-// PeerLink is what each side of a link says about itself, after the offers and again on the open link.
+// PeerLink is what each side of a link says about itself, after the tokens and again on the open link.
 type PeerLink struct {
-	// Approves says the sender's record approves the receiver under the name and public key of the offer it last read.
-	Approves bool `json:"approves"`
 	// ReleaseRunning is the serial of the release the sender's release directory holds, 0 for none.
 	ReleaseRunning uint64 `json:"release_running"`
 	// ReleaseRefused is the serial the sender recorded as refused, 0 for none.
@@ -273,7 +284,7 @@ type Handoff struct {
 	HandshakeVersion int     `json:"handshake_version"`
 	Pairing          Pairing `json:"pairing"`
 	// Slots is a run slot count a server of an earlier build named.
-	// A later build sends none and ignores one, since the policy's approved caps size a server's pool.
+	// A later build sends none and ignores one, since the policy sizes a server's pool.
 	Slots int `json:"slots,omitempty"`
 }
 

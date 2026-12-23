@@ -1,5 +1,6 @@
-// link.go runs the link verb, the forced command under which an own-user runner reaches this machine's hubs.
+// link.go runs the link verb, the forced command under which a peer's login reaches this machine.
 // It lists the hubs a peer may link to and relays a peer's session to one hub's listener.
+// It also relays the session of a peer admitted over SSH to the peer service.
 
 package peercli
 
@@ -7,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"slices"
 	"strings"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 // linkedHub is one live hub of this machine with the part of its gate config that decides who may link to it.
@@ -79,7 +82,7 @@ func liveHubs() ([]linkedHub, error) {
 		}
 		origin, err := fabricengine.HubOriginURL(entry.HubPath)
 		if err != nil {
-			logger.Warn("peer offer: a hub's origin does not read, so no offer names it", "hub", entry.HubPath, "err", err)
+			logger.Warn("peer link: a hub's origin does not read", "hub", entry.HubPath, "err", err)
 		}
 		hubs = append(hubs, linkedHub{
 			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers, Scoper: config.Scoper,
@@ -109,9 +112,11 @@ func (w *firstWrittenTo) Write(p []byte) (int, error) {
 }
 
 // runLink serves the command a peer's login asked for and returns the exit code.
-// It refuses outside a login.
-// It refuses a peer this machine's record does not approve, and a command other than `hubs` and `hub <shortname>`.
-// It refuses a hub that is unknown, off or does not name the peer.
+// It refuses outside a login and for a peer this machine's record does not hold.
+// It also refuses a command other than `peer`, `hubs` and `hub <shortname>`.
+// It serves `peer` for a peer admitted over SSH alone.
+// The other two need a machine joined with leave to send,
+// and it refuses a hub that is unknown, off or does not name the peer.
 func runLink(ctx context.Context, in io.Reader, out io.Writer, d deps, peer string) int {
 	const sshWayForward = "way forward: sshd runs this verb for a peer's key, so ask from the peer's own session"
 	command, connection := d.sshSession()
@@ -127,11 +132,23 @@ func runLink(ctx context.Context, in io.Reader, out io.Writer, d deps, peer stri
 	if err != nil {
 		return outputErr(out, "link", err.Error())
 	}
-	if !slices.ContainsFunc(record.Peers, func(approved peerengine.Peer) bool { return approved.Name == peer }) {
-		return outputErr(out, "link", "this machine's record does not approve the peer "+peer+
-			"; way forward: run `lym peer offer` on "+peer+" and `lym peer approve` here")
+	at := slices.IndexFunc(record.Peers, func(linked peerengine.Peer) bool { return linked.Name == peer })
+	if at < 0 {
+		return outputErr(out, "link", "this machine is not linked with the machine "+peer+
+			"; way forward: the operator runs `lym peer join` on "+peer+" from a shell outside any lym session")
 	}
 	words := strings.Fields(command)
+	if len(words) == 1 && words[0] == peerengine.LinkPeer {
+		if !record.Joined || !record.Peers[at].SSHLink.Admitted {
+			return outputErr(out, "link", "this machine admitted no login of "+peer+" over SSH; way forward: the operator runs "+
+				"`lym peer join --ssh <destination>` on "+peer+" from a shell outside any lym session")
+		}
+		return relayPeerSession(ctx, in, out, dirs)
+	}
+	if !record.Joined || !record.Send {
+		return outputErr(out, "link", "this machine sends no tier run, so it hands no hub to "+peer+
+			"; way forward: the operator runs `lym peer join --send` on this machine from a shell outside any lym session")
+	}
 	isHubs := len(words) == 1 && words[0] == peerengine.LinkHubs
 	isHub := len(words) == 2 && words[0] == peerengine.LinkHub
 	if !isHubs && !isHub {
@@ -168,6 +185,32 @@ func runLink(ctx context.Context, in io.Reader, out io.Writer, d deps, peer stri
 			return 1
 		}
 		return outputErr(out, "link", err.Error())
+	}
+	return 0
+}
+
+// relayPeerSession copies the login's session to the running peer service and back until the service ends it.
+// It returns the exit code.
+func relayPeerSession(ctx context.Context, in io.Reader, out io.Writer, dirs peerengine.Dirs) int {
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "unix", peerservice.LinkSocketPath(dirs))
+	if err != nil {
+		return outputErr(out, "link", "no peer service runs on this machine ("+err.Error()+
+			"); way forward: run `lym peer start` on this machine")
+	}
+	defer conn.Close()
+	stopClosing := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClosing()
+	go func() {
+		// A session that ends or breaks closes the service's input, which ends the link.
+		_, _ = io.Copy(conn, in)
+		if half, ok := conn.(*net.UnixConn); ok {
+			_ = half.CloseWrite()
+		}
+	}()
+	if _, err := io.Copy(out, conn); err != nil {
+		logger.Warn("peer link: the session to the peer service ended", "err", err)
+		return 1
 	}
 	return 0
 }

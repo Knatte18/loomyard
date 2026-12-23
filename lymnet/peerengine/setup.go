@@ -47,7 +47,8 @@ const (
 var farmBasePackages = []string{"openssh-server", "git", "tmux"}
 
 // RootSteps states what a machine's root steps are written for.
-// The root steps are the peer setup script of a machine with the farm user and the Windows script of a WSL farm.
+// The peer setup script is written for a machine with the farm user.
+// The Windows script is written for a WSL distribution.
 type RootSteps struct {
 	// Port is the SSH port sshd listens on and the Windows port proxy points at WSL, a number from 1 to 65535.
 	Port string
@@ -55,6 +56,9 @@ type RootSteps struct {
 	FarmUser bool
 	// WSL writes the Windows script, on a machine that runs in a WSL distribution.
 	WSL bool
+	// Farm has the Windows script ready the machine as a farm.
+	// Without it the script only hands the distribution the host's tailnet status and points the discovery port at it.
+	Farm bool
 	// Distro is the name of the WSL distribution the Windows script is written for, required with WSL.
 	Distro string
 	// User is the operator's login name in the distribution, required with WSL.
@@ -78,7 +82,7 @@ type RootStepScripts struct {
 }
 
 // WriteRootSteps writes the root-step scripts that steps names, into the peers directory beside the record.
-// With the Windows script it writes the script of the farm window, which the Windows script has the logon task open.
+// With the Windows script of a farm it also writes the farm window's script, which the logon task opens.
 // Each script carries no peer and no hub: the policy and the peers' keys reach sshd through the policy file alone.
 // It refuses a call without Dirs.Lym or with a port outside 1 to 65535, as a wiring fault of its caller.
 // It writes each script through a temporary file and a rename, and returns the paths of those it wrote.
@@ -104,8 +108,10 @@ func WriteRootSteps(dirs Dirs, steps RootSteps) (RootStepScripts, error) {
 		if err := checkWindowsSteps(dirs, steps); err != nil {
 			return RootStepScripts{}, err
 		}
-		if err := writeRootScript(dirs.FarmWindowScriptPath(), renderFarmWindowScript(dirs.Lym), setupScriptMode); err != nil {
-			return RootStepScripts{}, fmt.Errorf("write the farm window's script: %w", err)
+		if steps.Farm {
+			if err := writeRootScript(dirs.FarmWindowScriptPath(), renderFarmWindowScript(dirs.Lym), setupScriptMode); err != nil {
+				return RootStepScripts{}, fmt.Errorf("write the farm window's script: %w", err)
+			}
 		}
 		scripts.Windows = dirs.WindowsSetupScriptPath()
 		if err := writeRootScript(scripts.Windows, renderWindowsSetupScript(dirs, steps), windowsScriptMode); err != nil {
@@ -127,7 +133,7 @@ func writeRootScript(target, content string, mode os.FileMode) error {
 	return nil
 }
 
-// SetupPort returns the sshd port this machine's offers name, and false while the record holds none.
+// SetupPort returns the sshd port this machine names to its peers, and false while the record holds none.
 func (r Record) SetupPort() (string, bool) {
 	return r.SSHPort, r.SSHPort != ""
 }
@@ -150,37 +156,6 @@ func destinationPort(destination string) (string, bool) {
 	return normalizePort(endpoint.Port)
 }
 
-// storeSetupDestination records destination as the one this machine's offers name.
-// It also records a port when the record holds none.
-// That port is the one of the destination the record held before, else this destination's.
-// It changes nothing when the record names that destination and holds a port.
-// It refuses a destination that logs in as another user than the farm user, and one without a usable port.
-func storeSetupDestination(dirs Dirs, destination string) error {
-	const wayForward = "way forward: pass --ssh ssh://" + netdirs.FarmUserName + "@<host>:<port> with a port from 1 to 65535"
-	endpoint, ok := sshdest.Parse(destination)
-	if !ok || endpoint.User != netdirs.FarmUserName {
-		return fmt.Errorf("the destination %q does not log in as the farm user %s; %s", destination, netdirs.FarmUserName, wayForward)
-	}
-	port, usable := destinationPort(destination)
-	if !usable {
-		return fmt.Errorf("the destination %q names no port from 1 to 65535; %s", destination, wayForward)
-	}
-	return records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		if current.SSH == destination && current.SSHPort != "" {
-			return current, nil
-		}
-		next := dropFreedParks(dirs, current)
-		next.SSH = destination
-		if next.SSHPort == "" {
-			next.SSHPort = port
-			if earlier, held := destinationPort(current.SSH); held {
-				next.SSHPort = earlier
-			}
-		}
-		return next, nil
-	})
-}
-
 // shellQuote returns s as one word of a POSIX shell: wrapped in single quotes, with each quote in it escaped.
 // It quotes the words of a script or an authorized keys command, never a command line typed into a terminal pane.
 func shellQuote(s string) string {
@@ -188,7 +163,7 @@ func shellQuote(s string) string {
 }
 
 // authorizedKey returns the type and base64 data of publicKey, parsed and marshaled again.
-// No option, comment or second line of an offer's key reaches the line the keys mode prints.
+// No option, comment or second line of a peer's key reaches the line the keys mode prints.
 func authorizedKey(publicKey string) (string, error) {
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey))
 	if err != nil {
@@ -397,7 +372,12 @@ func renderSetupScript(dirs Dirs, steps RootSteps) (string, error) {
 	b.add("install -d -o root -g root -m 0755 " + netdirs.FarmSetupRecordDir)
 	b.add("boot=$(cat " + netdirs.BootIDFile + " 2>/dev/null || true)")
 	b.add(`file=$(mktemp ` + netdirs.FarmSetupRecordDir + `/.tmp-XXXXXX)`)
-	b.add(`printf '{"revision":%s,"boot":"%s","port":"%s"}\n' "$revision" "$boot" ` + steps.Port + ` >"$file"`)
+	releaseKey := ""
+	if linked {
+		releaseKey = lymrelease.EncodeKey(trusted)
+	}
+	b.add(`printf '{"revision":%s,"boot":"%s","port":"%s","release_key":"%s"}\n' "$revision" "$boot" ` +
+		steps.Port + " " + shellQuote(releaseKey) + ` >"$file"`)
 	b.add(`chown root:root "$file"`)
 	b.add(`chmod 0644 "$file"`)
 	b.add(`mv -f "$file" ` + path.Join(netdirs.FarmSetupRecordDir, netdirs.PeerSetupRecordName))

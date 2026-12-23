@@ -1,4 +1,4 @@
-// hubfacts.go declares the hub facts the peer service asks its host for at each offer exchange.
+// hubfacts.go declares the hub facts the peer service asks its host for each time it says what this machine is.
 
 package peerservice
 

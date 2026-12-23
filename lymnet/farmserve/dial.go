@@ -20,7 +20,6 @@ import (
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netlog"
-	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // redialFloor separates the start of a lost connection's dial from the redial after it,
@@ -270,7 +269,7 @@ func (d *dialer) passOpened(ctx context.Context) (*farmwire.Conn, time.Time) {
 
 // barsLoopback reports whether the server may not dial the candidate at host and port.
 // A loopback host is dialled only at the port the policy pins for the pairing's origin under its peer.
-// A policy that cannot be read, an unapproved peer and an origin the peer may not send pin no port,
+// A policy that cannot be read, an uncovered peer and an origin the peer has not named pin no port,
 // so every loopback host is barred.
 // A server in the test-only loopback mode bars nothing.
 func (d *dialer) barsLoopback(host, port string) bool {
@@ -308,12 +307,12 @@ func (d *dialer) barsRemote(conn net.Conn) bool {
 // It returns "" when the policy pins none.
 func (d *dialer) pinnedPort() string {
 	pairing, _ := d.current()
-	policy, err := peerengine.ReadPolicy(d.opts.PolicyFile)
+	policy, err := d.opts.policy()
 	if err != nil {
-		netlog.Warn("farmserve: the policy file pins no port", "path", d.opts.PolicyFile, "err", err)
+		netlog.Warn("farmserve: the policy pins no port", "path", d.opts.PolicyFile, "err", err)
 	}
-	entry, approved := policy.Accepts(pairing.Peer)
-	if !approved {
+	entry, covered := policy.Accepts(pairing.Peer)
+	if !covered {
 		return ""
 	}
 	for _, hub := range entry.Hubs {
@@ -351,7 +350,7 @@ func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	defer stop()
 
 	state := d.machine.state(d.namedPackages())
-	d.sched.resize(readPolicy(d.opts.PolicyFile).Pool(), peerShare{})
+	d.sched.resize(readPolicy(d.opts).Pool())
 	state.BuildID, state.Protocol, state.Slots, state.Machine = d.opts.BuildID, farmwire.ProtocolVersion, d.sched.pool(), d.opts.Machine
 	state.Threads = d.opts.Threads
 	pairing, _ := d.current()

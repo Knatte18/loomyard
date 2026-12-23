@@ -234,7 +234,8 @@ A run of another hub's worktree, holding or waiting, shows without its name.
 For a hub no farm machine is paired with, the panel shows its machines alone, with no state or switch.
 For a machine with no farm machine, it says how to pair one and shows no state or switch.
 Below these, every hub's panel lists the peers of this machine's peer record:
-how each serves the runs sent to it, how many of its hubs may run here and on how many slots.
+whether each farms for this machine, and as which user, and whether this machine farms for it,
+and the pool of run slots they share.
 
 Each switch runs one `lym` verb in the hub's prime, under the [action](#actions) rules:
 

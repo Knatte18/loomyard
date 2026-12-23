@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -33,36 +34,40 @@ const dialBound = 10 * time.Second
 // acceptRetry is the wait before a listener whose accept failed accepts again.
 const acceptRetry = time.Second
 
-// maxExchanges is the most offer exchanges that run at once.
+// maxExchanges is the most connections that are opened at once.
 const maxExchanges = 16
 
-// Discovery finds the peers of this machine on its tailnet and exchanges offers with them.
-// It grants nothing: it never approves a peer and never writes the peer record or the policy.
-// It holds a link open to each peer that approves this machine and that this machine approves.
+// Discovery finds the peers of this machine on its tailnet, links with them and records what each says of itself.
+// It grants no role of this machine.
+// It holds a link open to each peer the record holds.
 // Discovery must not be copied once Run has started.
 type Discovery struct {
 	// Dirs are the directories of this machine's peer link.
 	Dirs peerengine.Dirs
-	// Facts reads this machine's hubs at each exchange.
+	// Facts reads this machine's hubs at each round.
 	Facts HubFacts
 	// Machine is this machine's name.
 	Machine string
 	// FarmUser reports that this machine serves its peers under a farm user.
 	FarmUser bool
-	// Operator is the login name of the operator, which an own-user machine's offer names as its login.
+	// Operator is the login name of the operator, which an own-user machine names to its peers as its login.
 	Operator string
-	// WSL reports that this machine is a WSL distribution.
-	// It listens on WSLAddress alone, dials no one and reads no status.
-	WSL bool
-	// Status reads the tailnet status; it may be nil in WSL.
+	// HiddenSource reports that a port proxy hides the source of each connection this machine accepts.
+	// That is the case in a WSL distribution that reads its host's status.
+	// It listens on WSLAddress alone, and an accepted connection never vouches for its caller.
+	HiddenSource bool
+	// Status reads the tailnet status, this machine's own or, with HiddenSource, its host's.
 	Status func(ctx context.Context) (tailnet.Status, error)
-	// WSLAddress returns the distribution's address that the Windows host's port proxy reaches; it is read in WSL alone.
+	// WSLAddress returns the distribution's address that the Windows host's port proxy reaches;
+	// it is read with HiddenSource alone.
 	// Nil means the first IPv4 address of a non-loopback interface that is up.
 	WSLAddress func() (netip.Addr, error)
 	// Listen listens on address, a host and port; nil listens on TCP.
 	Listen func(ctx context.Context, address string) (net.Listener, error)
 	// Dial connects to address, a host and port; nil dials TCP within a bound.
 	Dial func(ctx context.Context, address string) (net.Conn, error)
+	// DialSSH opens the session to a peer this machine logs in to over SSH; nil runs ssh.
+	DialSSH func(ctx context.Context, dirs peerengine.Dirs, peer peerengine.Peer) (net.Conn, error)
 	// Port is the port discovery listens and dials on; 0 means netdirs.PeerDiscoveryPort.
 	Port int
 	// After returns a channel that receives once the duration has passed; nil means time.After.
@@ -79,8 +84,10 @@ type Discovery struct {
 	// roundEnded, when set, is called once a round of dials has ended and the next one can start.
 	roundEnded func()
 
-	mu        sync.Mutex
-	status    tailnet.Status
+	mu     sync.Mutex
+	status tailnet.Status
+	// host is the first IPv4 address of this machine in the last status that gave it one.
+	host      string
 	warnings  map[string]bool
 	kicks     chan struct{}
 	installed chan struct{}
@@ -94,7 +101,7 @@ type Discovery struct {
 }
 
 // Kick wakes the loop of Run for a pass that checks each open link and dials each peer of the current status at once.
-// It does not wait out the recheck, and the pass dials only when the peer record approves any peer.
+// It does not wait out the recheck.
 // It never blocks and dials nothing itself.
 // A kick while a pass runs is kept for the next pass, and kicks that arrive before it runs count as one.
 func (d *Discovery) Kick() {
@@ -140,24 +147,36 @@ type loop struct {
 	dialling bool
 	// redial reports that a dial request came in while a round ran, so the round runs once more.
 	redial bool
+
+	// socket is the listener on the link socket, nil while there is none; the goroutine of Run alone uses it.
+	socket net.Listener
+	// sshDialling reports that a round of SSH sessions opens.
+	sshDialling atomic.Bool
 }
 
+// ErrNotJoined says the peer record holds no join, so this machine runs no discovery.
+var ErrNotJoined = errors.New("peerservice: this machine has not joined")
+
 // Run runs discovery until ctx ends and then returns nil, ending every link.
+// It reads the peer record at each round.
+// On a machine that has not joined it ends every link and listener and returns ErrNotJoined.
 // Once it installed a release a peer pushed, it waits until no exchange or link is mid-frame.
 // It then ends every link and returns ErrInstalled.
 // Each recheck and each Kick also wakes every open link.
-// Off WSL it reads the tailnet status at its start and again every minute,
-// and every ten seconds after a read that failed.
+// It reads the tailnet status at its start and again every minute, and every ten seconds after a read that failed.
 // It listens on the discovery port of each tailnet address of this machine and on no other address.
 // At each minute's read it dials that port on each online, untagged peer of this machine's own user.
 // A connection from any other address is closed before a byte is read or written.
 // A machine with no tailscale, no tailnet address or a tag runs no discovery,
-// and the log says once per episode that the token flow is the way forward.
-// In WSL it listens on WSLAddress alone and answers every connection.
-// The Windows host's port proxy hands it each one from the host's address.
-// Off WSL it returns an error at once when Status is nil.
+// and the log says once per episode how to give it one.
+// With HiddenSource it listens on WSLAddress alone and answers every connection, and dials as above.
+// A caller whose proven key the record does not hold is then learned by no connection it opens.
+// While the status feed is stale it dials no one and ends no link.
+// It returns an error at once when Status is nil.
+// With or without a tailnet, it listens on the link socket and serves there a peer admitted over SSH.
+// At each read it also opens a session to each peer with an SSH destination that no link is open to.
 func (d *Discovery) Run(ctx context.Context) error {
-	if !d.WSL && d.Status == nil {
+	if d.Status == nil {
 		return errors.New("peerservice: discovery has no Status; this is a wiring fault")
 	}
 	loopCtx, cancel := context.WithCancel(ctx)
@@ -172,17 +191,26 @@ func (d *Discovery) Run(ctx context.Context) error {
 	after := d.afterFunc()
 	kicks := d.kickChannel()
 	installed := d.installedChannel()
-	timer := after(running.refresh())
+	wait, err := running.refresh()
+	if err != nil {
+		return err
+	}
+	timer := after(wait)
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-timer:
 			d.wakeLinks()
-			timer = after(running.refresh())
+			if wait, err = running.refresh(); err != nil {
+				return err
+			}
+			timer = after(wait)
 		case <-kicks:
 			d.wakeLinks()
-			running.kicked()
+			if err := running.kicked(); err != nil {
+				return err
+			}
 		case <-installed:
 			d.frames.Lock()
 			cancel()
@@ -192,63 +220,113 @@ func (d *Discovery) Run(ctx context.Context) error {
 	}
 }
 
-// kicked dials each online peer of the current status at once when the peer record approves any peer.
-// A kick never changes the wait for the next read, and a machine in WSL dials no one.
-func (l *loop) kicked() {
+// joinedRecord reads the peer record, and reports false when it cannot be read, which is warned about.
+// It returns ErrNotJoined for a record that reads and holds no join.
+func (l *loop) joinedRecord() (peerengine.Record, bool, error) {
 	d := l.discovery
-	if d.WSL {
-		return
-	}
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
-		d.warnOnce("kick-record", "peerservice: the peer record is not read; a kick dials no one", err)
-		return
+		d.warnOnce("record", "peerservice: the peer record is not read", err)
+		return peerengine.Record{}, false, nil
 	}
-	d.clearWarning("kick-record")
-	if len(record.Peers) == 0 {
-		return
+	d.clearWarning("record")
+	if !record.Joined {
+		return peerengine.Record{}, false, ErrNotJoined
 	}
+	return record, true, nil
+}
+
+// kicked dials each online peer of the current status at once.
+// A kick never changes the wait for the next read.
+// It returns ErrNotJoined on a machine that has not joined.
+func (l *loop) kicked() error {
+	d := l.discovery
+	_, read, err := l.joinedRecord()
+	if err != nil {
+		return err
+	}
+	if !read {
+		return nil
+	}
+	l.dialSSHPeers()
 	l.dialAll(d.currentStatus().Dials(), true)
+	return nil
 }
 
 // refresh reads what discovery listens and dials on, acts on it and returns the wait until the next read.
-func (l *loop) refresh() time.Duration {
+// It returns ErrNotJoined on a machine that has not joined, before it listens or dials.
+func (l *loop) refresh() (time.Duration, error) {
 	d := l.discovery
-	if d.WSL {
-		readAddress := d.WSLAddress
-		if readAddress == nil {
-			readAddress = distroAddress
-		}
-		address, err := readAddress()
-		if err != nil {
-			d.warnOnce("wsl-address", "peerservice: the distribution's address is not read; discovery listens on nothing", err)
-			return statusRetry
-		}
-		d.clearWarning("wsl-address")
-		l.bind([]netip.Addr{address})
-		return statusRecheck
+	record, _, err := l.joinedRecord()
+	if err != nil {
+		return 0, err
+	}
+	l.listenSocket()
+	l.dialSSHPeers()
+	if d.HiddenSource && !l.bindBehindProxy() {
+		return statusRetry, nil
 	}
 
 	status, err := d.Status(l.ctx)
 	switch {
+	case errors.Is(err, tailnet.ErrStaleFeed):
+		d.setStatus(tailnet.Status{})
+		d.warnOnce("feed", "peerservice: the status feed of the Windows host is not read, so discovery dials no one; "+
+			FeedWayForward(record.Mode == peerengine.ModeOwnUser), nil)
+		return statusRecheck, nil
 	case err != nil && !errors.Is(err, tailnet.ErrNoTailscale):
 		d.warnOnce("status", "peerservice: the tailnet status is not read; discovery reads it again in ten seconds", err)
-		return statusRetry
+		return statusRetry, nil
 	case err != nil || !status.Discovers():
 		d.setStatus(tailnet.Status{})
 		d.closeLinksNotAdmitted(func(netip.Addr) bool { return false })
-		l.bind(nil)
+		if !d.HiddenSource {
+			l.bind(nil)
+		}
 		d.warnOnce("idle", "peerservice: this machine runs no discovery, since it has no tailscale, no tailnet address or a tag; "+
-			"way forward: run `lym peer offer <machine> --ssh …` on the other machine and `lym peer approve <machine> --offer <token>` here", nil)
-		return statusRecheck
+			"way forward: join this machine to the tailnet untagged, "+
+			"or link it with a machine over SSH with `lym peer join --ssh <destination>`", nil)
+		return statusRecheck, nil
 	}
 	d.clearWarning("status")
 	d.clearWarning("idle")
+	d.clearWarning("feed")
 	d.setStatus(status)
 	d.closeLinksNotAdmitted(status.Admits)
-	l.bind(status.Self.Addresses)
+	// Behind a port proxy the status names the host's addresses, which this machine does not hold.
+	if !d.HiddenSource {
+		l.bind(status.Self.Addresses)
+	}
 	l.dialAll(status.Dials(), false)
-	return statusRecheck
+	return statusRecheck, nil
+}
+
+// bindBehindProxy listens on the address the port proxy reaches, and reports false when it cannot be read.
+func (l *loop) bindBehindProxy() bool {
+	d := l.discovery
+	readAddress := d.WSLAddress
+	if readAddress == nil {
+		readAddress = distroAddress
+	}
+	address, err := readAddress()
+	if err != nil {
+		d.warnOnce("wsl-address", "peerservice: the distribution's address is not read; discovery listens on nothing", err)
+		return false
+	}
+	d.clearWarning("wsl-address")
+	l.bind([]netip.Addr{address})
+	return true
+}
+
+// FeedWayForward returns how a WSL distribution with no tailscale of its own gets a tailnet status again.
+// ownUser says the machine serves under the operator's own user, which has no Windows script.
+func FeedWayForward(ownUser bool) string {
+	if ownUser {
+		return "way forward: the operator, from a shell outside any lym session, runs `lym peer join --ssh <destination>`, " +
+			"or installs tailscale in this distribution and runs `systemctl --user restart " + netdirs.PeerServiceUnitName + "`"
+	}
+	return "way forward: on the Windows host run `schtasks /run /tn \"" + peerengine.TailnetFeedTask + "\"`, " +
+		"and when that does not help, run the Windows script once more, which `lym peer start` writes"
 }
 
 // bind closes the listeners on addresses that are no longer wanted and listens on each wanted address that has none.
@@ -280,6 +358,18 @@ func (l *loop) bind(wanted []netip.Addr) {
 // accept answers the connections of one listener until it closes.
 func (l *loop) accept(listener net.Listener) {
 	defer l.work.Done()
+	l.acceptEach(listener, func(conn net.Conn) {
+		if !l.admits(conn) {
+			_ = conn.Close()
+			return
+		}
+		remote, _ := remoteAddress(conn)
+		l.answer(conn, func(err error) { l.discovery.noteExchange(remote, err) }, connectionRoute{})
+	})
+}
+
+// acceptEach hands each connection of listener to take until the listener closes.
+func (l *loop) acceptEach(listener net.Listener, take func(net.Conn)) {
 	d := l.discovery
 	for {
 		conn, err := listener.Accept()
@@ -295,29 +385,31 @@ func (l *loop) accept(listener net.Listener) {
 			}
 			continue
 		}
-		if !l.admits(conn) {
-			_ = conn.Close()
-			continue
-		}
-		select {
-		case l.slots <- struct{}{}:
-		default:
-			_ = conn.Close()
-			continue
-		}
-		l.work.Add(1)
-		go func() {
-			defer l.work.Done()
-			defer func() { <-l.slots }()
-			remote, _ := remoteAddress(conn)
-			d.noteExchange(remote, d.exchange(l.ctx, conn, netip.Addr{}))
-		}()
+		take(conn)
 	}
 }
 
-// admits reports whether discovery answers conn: in WSL every connection, elsewhere one from a peer of the status.
+// answer runs the exchange of the answering side on conn, which came by way, and hands its error to note.
+// It closes conn at once when as many connections are being opened as may be.
+func (l *loop) answer(conn net.Conn, note func(error), way connectionRoute) {
+	select {
+	case l.slots <- struct{}{}:
+	default:
+		_ = conn.Close()
+		return
+	}
+	l.work.Add(1)
+	go func() {
+		defer l.work.Done()
+		defer func() { <-l.slots }()
+		note(l.discovery.exchange(l.ctx, conn, way))
+	}()
+}
+
+// admits reports whether discovery answers conn.
+// Behind a port proxy it answers every connection, and elsewhere one from a peer of the status.
 func (l *loop) admits(conn net.Conn) bool {
-	if l.discovery.WSL {
+	if l.discovery.HiddenSource {
 		return true
 	}
 	address, ok := remoteAddress(conn)
@@ -362,7 +454,7 @@ func (l *loop) dialAll(addresses []netip.Addr, again bool) {
 	}()
 }
 
-// dialRound dials each of addresses that no link is open to and runs the offer exchange on each connection.
+// dialRound dials each of addresses that no link is open to and opens each connection.
 func (l *loop) dialRound(addresses []netip.Addr) {
 	d := l.discovery
 	for _, address := range addresses {
@@ -377,7 +469,7 @@ func (l *loop) dialRound(addresses []netip.Addr) {
 			netlog.Debug("peerservice: a peer does not answer discovery", "address", address.String(), "err", err)
 			continue
 		}
-		d.noteExchange(address, d.exchange(l.ctx, conn, address))
+		d.noteExchange(address, d.exchange(l.ctx, conn, connectionRoute{address: address}))
 	}
 }
 
@@ -386,6 +478,9 @@ func (l *loop) stop() {
 	l.cancel()
 	for _, listener := range l.listeners {
 		_ = listener.Close()
+	}
+	if l.socket != nil {
+		_ = l.socket.Close()
 	}
 	l.work.Wait()
 	// Only the work just waited for opens links, so no link is added meanwhile.
@@ -407,7 +502,7 @@ func remoteAddress(conn net.Conn) (netip.Addr, bool) {
 func (d *Discovery) noteExchange(remote netip.Addr, err error) {
 	key := "exchange " + remote.String()
 	if err != nil {
-		d.warnOnce(key, "peerservice: an offer exchange with a peer failed", err)
+		d.warnOnce(key, "peerservice: a connection with a peer opened no link", err)
 		return
 	}
 	d.clearWarning(key)
@@ -440,11 +535,15 @@ func (d *Discovery) clearWarning(key string) {
 	d.mu.Unlock()
 }
 
-// setStatus keeps status as the one admission and offers are decided by.
+// setStatus keeps status as the one admission and learning are decided by.
+// A status that gives this machine no IPv4 address leaves the host address as it was.
 func (d *Discovery) setStatus(status tailnet.Status) {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.status = status
-	d.mu.Unlock()
+	if at := slices.IndexFunc(status.Self.Addresses, netip.Addr.Is4); at >= 0 {
+		d.host = status.Self.Addresses[at].String()
+	}
 }
 
 // currentStatus returns the status last set.

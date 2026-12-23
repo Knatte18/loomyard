@@ -394,25 +394,27 @@ var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) strin
 })
 
 // steerPeerGrantDeny refuses a Bash lym peer verb that grants a peer or changes a kept-off language row.
-// A grant is a peer approval or turning serving on.
+// A grant is a join, which opts a machine in.
+// So is an admit, which lets a machine in over its SSH login.
+// A forget or a lifted block is a grant too, since each lets a removed machine in again.
 // It names the operator as the way forward and spells no flag.
 // It must contain no single/double quote or backslash (checked at init).
-const steerPeerGrantDeny = "a lym peer verb that approves a peer, turns serving on or changes which language rows are kept off " +
-	"is refused here; only the operator does so, from a shell outside any lym session, so ask the operator"
+const steerPeerGrantDeny = "a lym peer verb that opts a machine in, admits a machine, lets a removed machine in again " +
+	"or changes which language rows are kept off is refused here; " +
+	"only the operator does so, from a shell outside any lym session, so ask the operator"
 
 // noticePeerGrantDeny announces the peer grant deny in the same wording as its steer.
 const noticePeerGrantDeny = steerPeerGrantDeny + "."
 
 // peerGrantCommandPattern is the grep -E pattern the peer grant deny matches in the payload JSON.
 // It matches lym peer in command position, optionally path-prefixed.
-// Any argument words on the same command may follow, then the word approve or the word keep-off.
-// The word serve and a later on match too.
-// Argument words may stand between serve and on too.
+// Any argument words on the same command may follow.
+// Then comes the word join, keep-off, forget or admit, or the flag --remove, which lifts a block or a kept-off row.
 // A word that crosses a separator ends the match, so a verb of a later command passes.
 // It sees static text only.
 // A written script, a command substitution inside a quoted string and a verb spelled through a variable pass.
 var peerGrantCommandPattern = commandRowPattern(func(scope shellScope) string {
-	return `lym[[:space:]]+peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(approve|keep-off|serve([[:space:]]+` + scope.argument() + `)*[[:space:]]+on)` + wordEndPattern
+	return `lym[[:space:]]+peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(join|keep-off|forget|admit|--remove)` + wordEndPattern
 })
 
 // steerTmuxScriptDeny refuses a raw tmux or script command and names a tmux-tier test under the gate as the way forward.
@@ -831,7 +833,8 @@ func rowsAfterRawGo() []Row {
 			Forms:    [][]string{{"lym", "adopt", "--take-hold"}},
 		},
 		{
-			// Installed for every run, the orch included, with no config key, so no agent approves a peer or turns serving on.
+			// Installed for every run, the orch included, with no config key.
+			// So no agent opts a machine in, admits one, lets a removed machine in again or changes a kept-off language row.
 			// A guardrail, not a barrier.
 			// A written script, a command substitution inside a quoted string and a variable-spelled word pass.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
@@ -840,7 +843,10 @@ func rowsAfterRawGo() []Row {
 			Steer:    steerPeerGrantDeny,
 			Notice:   noticePeerGrantDeny,
 			Switch:   SwitchNone,
-			Forms:    [][]string{{"lym", "peer", "approve"}, {"lym", "peer", "keep-off"}, {"lym", "peer", "serve", "on"}},
+			Forms: [][]string{
+				{"lym", "peer", "join"}, {"lym", "peer", "keep-off"},
+				{"lym", "peer", "forget"}, {"lym", "peer", "admit"}, {"lym", "peer", "block", "--remove"},
+			},
 		},
 		{
 			// Installed for every run on every engine and for every role, interactive sessions included.

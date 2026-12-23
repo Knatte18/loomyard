@@ -285,7 +285,7 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 			t.Fatal("the forward held after the policy dropped its peer")
 		}
 
-		const want = "no longer approves peer " + farmkit.Peer
+		const want = "the forward of " + farmkit.Peer + " ends"
 		if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(stderr.String(), want) {
 			t.Errorf("forward = exit %d, stderr %q; want exit 1 naming %q", code, stderr.String(), want)
 		}
@@ -326,9 +326,10 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 				[]string{"`forward`", "`port <origin>`", "`start`", "`packages <name>…`", "earlier build"}},
 			{"AnEmptyCommand", farmkit.Peer, "", nil, []string{"`forward`", "`start`"}},
 			{"AnOriginNotAccepted", farmkit.Peer, peerengine.EntryPort + " " + otherOrigin, nil,
-				[]string{"lym peer approve " + farmkit.Peer + " --hubs " + farmkit.Origin + "," + otherOrigin}},
+				[]string{"has not named that hub yet", "gate.farm.peers"}},
 			{"APeerThePolicyLacks", "stranger", peerengine.EntryForward, nil,
-				[]string{"lym peer approve stranger --offer <token>", "lym peer start"}},
+				// The policy covers every sender, so the way forward links the machine and names no list.
+				[]string{"holds no link with", "`lym peer list`", "`lym peer join --ssh <destination>`"}},
 			{"AHandoffNamingAnotherPeer", farmkit.Peer, peerengine.EntryStart, foreign,
 				[]string{"peer intruder", "peer " + farmkit.Peer, "lym machine name " + farmkit.Peer}},
 		}

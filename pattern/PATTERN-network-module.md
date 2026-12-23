@@ -38,7 +38,7 @@ A new consumer reads this list before it picks its frame types, and adds itself 
 - Plain data handed in at start, such as the farm's language facts.
   `TestFarmLanguageFacts_MatchTheShippedTable` in `cmd/lym` holds the module's named sets to lym's table.
 
-- The hub facts interface `peerservice.HubFacts`, which lym implements, and which the peer service asks at each offer exchange.
+- The hub facts interface `peerservice.HubFacts`, which lym implements, and which the peer service asks at each exchange with a peer.
   `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym` holds the module's stand-in to lym's reader.
 - The machine mail interface `peerservice.MachineMail`, which lym implements over creel, and whose letters the links carry.
   `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym` holds the module's stand-in to lym's carrier.

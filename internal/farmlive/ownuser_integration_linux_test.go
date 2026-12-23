@@ -28,12 +28,10 @@ import (
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
-// farmUserOptions returns the options of a server of installDir that runs in this process and approves the kit's peer.
+// farmUserOptions returns the options of a server of installDir that runs in this process and admits the kit's peer.
 func farmUserOptions(t *testing.T, installDir, buildID, runnerBinary string) farmserve.Options {
 	t.Helper()
-	policy := farmkit.PolicyFile(t, peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}}, Slots: 1,
-	}}})
+	policy := farmkit.PolicyFile(t, farmkit.PeerPolicy(1))
 	return farmserve.Options{
 		InstallDir: installDir, ToolchainParent: t.TempDir(), StatusDir: t.TempDir(), PolicyFile: policy,
 		ToolLines: func() (string, string) { return "", "" }, AnyLoopback: true, StandIns: true,
@@ -43,7 +41,14 @@ func farmUserOptions(t *testing.T, installDir, buildID, runnerBinary string) far
 }
 
 // ownUserOptions returns opts as the server of the operator's own user, whose machine is machine.
-func ownUserOptions(opts farmserve.Options, machine lymrelease.Machine) farmserve.Options {
+// Its policy is a peer record that joins the machine to run tier runs for the kit's peer.
+func ownUserOptions(t *testing.T, opts farmserve.Options, machine lymrelease.Machine) farmserve.Options {
+	t.Helper()
+	state := t.TempDir()
+	farmkit.WriteSenderRecord(t, state, peerengine.Peer{
+		Name: farmkit.Peer, Mode: peerengine.ModeNone, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}},
+	})
+	opts.PolicyFile = peerengine.Dirs{State: state}.RecordPath()
 	opts.OwnUser = &farmserve.OwnUser{Release: machine}
 	opts.Floors = farmserve.ToolFloors{Git: toolfloor.GitFloor, Tmux: toolfloor.TmuxFloor}
 	opts.TempDir = lymtemp.Dir
@@ -127,7 +132,7 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 	storePairingByAStart(t, opts, address)
 	listener, _ := listenAt(t, address, receiver)
 
-	first := startServer(t, ownUserOptions(opts, serving))
+	first := startServer(t, ownUserOptions(t, opts, serving))
 	farmkit.WaitState(t, listener.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	ref, pluginTar := netkit.Plugin(t, "the plugin of the release")
 	release := netkit.Release(t, signer, 10, netkit.ProbedCommit(t, bin), deployed, ref, pluginTar)
@@ -136,7 +141,7 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 
 	awaitRestart(t, first)
 	opts.BuildID = buildIDOf(t, serving.Lym)
-	startServer(t, ownUserOptions(opts, serving))
+	startServer(t, ownUserOptions(t, opts, serving))
 
 	waitUntil(t, "the install of the release on the machine served", filepath.Dir(receiver.Lym), func() bool {
 		return buildIDOf(t, receiver.Lym) == deployedBuild
@@ -185,7 +190,7 @@ func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
 			storePairingByAStart(t, opts, address)
 			listener, stop := listenAt(t, address, sender)
 
-			ended := startServer(t, ownUserOptions(opts, receiver))
+			ended := startServer(t, ownUserOptions(t, opts, receiver))
 
 			if tt.wantRefusal == "" {
 				awaitRestart(t, ended)

@@ -57,9 +57,9 @@
 // A pull that fails, a window, a workspace or a launcher that does not open or write is a warning.
 // A hub that does not read and a worktree that does not start make the verb exit non-zero, and the other hubs go on.
 // The verb writes no tracked record.
-// Last it starts the peer service, when the peer record says a `lym peer start` started it.
-// It also starts the farm server in own-user mode, when the peer record has that mode and serving is on,
-// and the record accepts some hub's work from an approved peer.
+// Last it starts the peer service, when the peer record says the machine has joined.
+// It also starts the farm server in own-user mode, when the peer record has that mode and a farm role,
+// and the record accepts some hub's work from a peer the role covers.
 // A machine that only uses another machine's farm so starts no farm server and runs none of its probes.
 // The peer service is `lym farm peer-service` and the server `lym farm serve -own-user`.
 // Each starts through its systemd user unit once the unit is loaded, and as a detached process otherwise;

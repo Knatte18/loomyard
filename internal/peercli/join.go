@@ -1,135 +1,684 @@
-// join.go runs `lym peer join`: the groundwork of a pairing, which names what each machine lacks and approves nothing.
+// join.go runs `lym peer join`: the operator's verb that opts this machine in and records its role.
 
 package peercli
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"slices"
-	"time"
+	"strings"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
-	"github.com/Knatte18/lymnet/tailnet"
 )
 
-// tokenFlowSentence names the pairings that discovery cannot make, which keep the offer token.
-const tokenFlowSentence = "a machine off the tailnet, a tagged node or a second WSL distribution keeps the token flow: " +
-	"`lym peer offer <this machine> --ssh …` on that machine and `lym peer approve <machine> --offer <token>` here"
+const (
+	// sendFlag is the join verb's flag that lets this machine's hubs send tier runs.
+	sendFlag = "send"
+	// farmForFlag is the join verb's flag that names the senders this machine runs tier runs for.
+	farmForFlag = "farm-for"
+	// trustOrchFlag is the join verb's flag that names the machines whose orch this machine trusts.
+	trustOrchFlag = "trust-orch"
+	// farmForAll is the farm-for value that covers every linked sender.
+	farmForAll = "all"
+	// noMachines is the farm-for and trust-orch value that empties the list.
+	noMachines = "none"
+	// sshFlag is the join verb's flag that names the SSH destination of a machine to link over the operator's login.
+	sshFlag = "ssh"
+	// joinAgain is how the operator repeats a join.
+	joinAgain = "run `lym peer join` again with the same flags"
+	// restartOutsideNote follows a join that found the peer service outside its unit.
+	restartOutsideNote = "the peer service runs outside its unit, so the join did not restart it; " +
+		"way forward: run `pkill -f 'lym farm peer-service'` and then `lym peer start`"
+)
 
-// startHereLack is the lack of a machine whose peer service no `lym peer start` has started.
-const startHereLack = "the peer service is not started; way forward: run `lym peer start` here"
+// joinRequest is what the join command line names.
+type joinRequest struct {
+	// send, farmFor and trustOrch are nil when their flag is not given.
+	send      *bool
+	farmFor   *peerengine.FarmFor
+	trustOrch *[]string
+	// slots is the --slots pool, and slotsGiven reports that the flag is given.
+	slots      int
+	slotsGiven bool
+	ownUser    bool
+	// ssh is the --ssh destination, empty when the flag is not given.
+	ssh string
+}
 
-// runJoin names what this machine and peer lack for a pairing, and returns the exit code.
-// It runs under a strand.
-// It starts the peer service only where a `lym peer start` has started it before, and approves nothing.
-func runJoin(ctx context.Context, out io.Writer, d deps, peer string) int {
+// farmForOf returns the senders the values of --farm-for name.
+func farmForOf(values []string) *peerengine.FarmFor {
+	if slices.Equal(values, []string{farmForAll}) {
+		return &peerengine.FarmFor{All: true}
+	}
+	return &peerengine.FarmFor{Machines: listedMachines(values)}
+}
+
+// listedMachines returns the machines the values of a list flag name, none for the value "none".
+func listedMachines(values []string) []string {
+	if slices.Equal(values, []string{noMachines}) {
+		return []string{}
+	}
+	return values
+}
+
+// releasePin is the release key a join pins and a machine that named it; the zero releasePin pins none.
+type releasePin struct {
+	machine string
+	key     string
+}
+
+// runJoin opts this machine in and records its role after the operator's yes at a terminal, and returns the exit code.
+// It asks the machines of the tailnet who they are before its question.
+// On a machine that trusts no release key, it pins the one key they name.
+// It refuses under a strand, with no terminal and for a slot count below 1.
+// It also refuses a name that is neither linked nor among the machines that answered.
+// A WSL distribution with no tailscale of its own, outside own-user mode, needs the Windows script's status feed.
+// Until that script has run there the join writes it, records no role and names it as the step that comes first.
+// With an SSH destination it also links the machine behind it, which counts as found.
+func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) int {
+	if refusal := refuseGrant(d); refusal != "" {
+		return outputErr(out, "join", refusal)
+	}
+	if !d.terminal() {
+		return outputErr(out, "join", "the join asks for the operator's yes at a terminal, and this process has none; "+
+			"way forward: run `lym peer join` in a terminal outside any lym session")
+	}
+	if request.slotsGiven && request.slots < 1 {
+		return outputErr(out, "join", "--slots must be 1 or more; way forward: pass --slots 1 or more, or leave it out")
+	}
 	dirs, err := d.dirs()
 	if err != nil {
 		return outputErr(out, "join", err.Error())
-	}
-	machine, err := d.machine()
-	if err != nil {
-		return outputErr(out, "join", err.Error()+"; way forward: set the name with lym machine name <name>")
 	}
 	record, err := peerengine.ReadRecord(dirs)
 	if err != nil {
 		return outputErr(out, "join", err.Error())
 	}
-	pending, err := peerengine.PendingOffers(dirs, peer, time.Now())
-	if err != nil {
-		return outputErr(out, "join", err.Error())
+	change := peerengine.JoinRequest{
+		Send: request.send, FarmFor: request.farmFor, TrustOrch: request.trustOrch,
+		Slots: request.slots, OwnUser: request.ownUser, FarmUser: d.farmUser(),
 	}
-	meetings, err := peerservice.ReadMeetings(dirs)
-	if err != nil {
-		return outputErr(out, "join", err.Error())
-	}
-	lacking, err := lackingRootSteps(d, dirs, record, false)
-	if err != nil {
-		return outputErr(out, "join", err.Error())
-	}
-
-	here, there := joinLacks(record, pending, meetings, peer, d.discovers(ctx))
-	service := "not started"
-	if record.PeerService {
-		units, err := d.units()
+	if _, inWSL := d.wsl(); inWSL && !d.ownTailscale() && record.Mode != peerengine.ModeOwnUser && !request.ownUser {
+		setup, err := peerengine.ReadSetupRecords(dirs)
 		if err != nil {
 			return outputErr(out, "join", err.Error())
 		}
-		outcome, err := farmserve.UnitStarts{Units: units, Lym: dirs.Lym, StateDir: dirs.State}.PeerService(ctx)
-		if err != nil {
-			return outputErr(out, "join", err.Error())
+		if !setup.FeedsStatus() {
+			farm := request.farmFor != nil && (request.farmFor.All || len(request.farmFor.Machines) > 0)
+			return runJoinAwaitingWindows(ctx, out, d, dirs, farm)
 		}
-		service = "started"
-		if outcome.Running {
-			service = "running"
+	}
+	machine, err := d.machine()
+	if err != nil {
+		return outputErr(out, "join", err.Error()+"; way forward: set the name with lym machine name <name>")
+	}
+	found, roundErr := d.askRound(ctx, dirs, machine)
+	_, trusting, err := lymrelease.Trusted(dirs.Release)
+	if err != nil {
+		return outputErr(out, "join", "read the release key this machine trusts: "+err.Error())
+	}
+	if change.Slots == 0 && record.Slots == 0 {
+		if change.Capacity, _, err = slotCapacity(d); err != nil {
+			return outputErr(out, "join", err.Error()+"; way forward: pass --slots with the pool")
 		}
-	} else {
-		here = append([]string{startHereLack}, here...)
 	}
-	if note := rootStepsNote(lacking); note != "" {
-		here = append(here, note)
+	if request.ssh != "" {
+		return runJoinOverSSH(ctx, out, d, sshJoin{
+			dirs: dirs, record: record, change: change, machine: machine, destination: request.ssh,
+			found: found, roundErr: roundErr, trusting: trusting,
+		})
 	}
-
-	result := map[string]any{
-		"peer_service": service, "here": nonNil(here), "there": nonNil(there),
-		"approvals": joinApprovals(record, pending, meetings, machine, peer),
-		"ask_there": "to ask " + peer + "'s orch to run `lym peer start` there, when its orch takes creel's machine mail: `lym creel post " +
-			agentname.FormatMachineAddress(peer, "<shortname>:"+agentname.RoleOrch) + ` "lym peer start"` + "`; " +
-			"<shortname> is the short name of the hub on that machine",
+	if change.Found, err = namedFound(record, found, change); err != nil {
+		return outputErr(out, "join", err.Error())
 	}
-	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+	var pin releasePin
+	if !trusting {
+		pin.machine, pin.key, _ = releaseKeyOf(found)
+	}
+	after, dropped, err := record.Joining(change)
+	if err != nil {
+		return outputErr(out, "join", err.Error())
+	}
+	text := joinText(record, after, dropped) + foundText(found, roundErr)
+	if !trusting {
+		text += releaseKeyText(found)
+	}
+	yes, err := d.confirm(text + slackText(d, after, found))
+	if err != nil {
+		return outputErr(out, "join", "read the operator's answer: "+err.Error())
+	}
+	if !yes {
+		return outputErr(out, "join", "the answer was not yes, so nothing changed; way forward: "+joinAgain+" to be asked again")
+	}
+	return recordJoin(ctx, out, d, dirs, change, pin)
 }
 
-// joinLacks returns what this machine and peer lack before an approval can link them.
-// discovers says this machine runs discovery; when it does not, the token flow stands in place of a meeting.
-func joinLacks(
-	record peerengine.Record, pending []peerengine.PendingOffer, meetings []peerservice.Meeting, peer string, discovers bool,
-) (here, there []string) {
-	approved := slices.ContainsFunc(record.Peers, func(held peerengine.Peer) bool { return held.Name == peer })
-	if discovers && !approved && len(pending) == 0 {
-		here = append(here, "no pending offer of "+peer+" and no approval of it; discovery has not exchanged its offer yet")
+// namedFound returns, from found, the machines the lists of change name that no linked machine of record is called.
+// It refuses a name that is neither, and one that two machines answered with.
+func namedFound(record peerengine.Record, found []peerservice.Found, change peerengine.JoinRequest) ([]peerengine.Sighting, error) {
+	var linked []string
+	if record.Joined {
+		for _, peer := range record.Peers {
+			linked = append(linked, peer.Name)
+		}
 	}
-	met := slices.IndexFunc(meetings, func(meeting peerservice.Meeting) bool { return meeting.Machine == peer })
+	type list struct {
+		flag  string
+		names []string
+	}
+	var lists []list
+	if change.FarmFor != nil {
+		lists = append(lists, list{"--" + farmForFlag, change.FarmFor.Machines})
+	}
+	if change.TrustOrch != nil {
+		lists = append(lists, list{"--" + trustOrchFlag, *change.TrustOrch})
+	}
+
+	var named []peerengine.Sighting
+	for _, list := range lists {
+		for _, name := range list.names {
+			if slices.Contains(linked, name) || slices.ContainsFunc(named, func(held peerengine.Sighting) bool { return held.Name == name }) {
+				continue
+			}
+			var answers []peerservice.Found
+			for _, answer := range found {
+				if answer.Machine == name {
+					answers = append(answers, answer)
+				}
+			}
+			switch len(answers) {
+			case 0:
+				return nil, fmt.Errorf("%s names %s, which is neither linked with this machine nor found on the tailnet; "+
+					"linked: %s; found: %s; way forward: run `lym peer join` on that machine with its lym on, "+
+					"from a shell outside any lym session, then this join again",
+					list.flag, name, listOrNone(linked), listOrNone(foundNames(found)))
+			case 1:
+				named = append(named, peerengine.Sighting{
+					Name: name, PublicKey: answers[0].PublicKey, NodeID: answers[0].Node, Vouched: true,
+				})
+			default:
+				return nil, fmt.Errorf("%s names %s, which %d machines answered as, so neither can be named; "+
+					"way forward: %s", list.flag, name, len(answers), renameWayForward)
+			}
+		}
+	}
+	return named, nil
+}
+
+// renameWayForward is how the operator tells two machines of one name apart.
+const renameWayForward = "run `lym machine name <name>` on one of the two, then this join again"
+
+// foundNames returns the names of found in order.
+func foundNames(found []peerservice.Found) []string {
+	var names []string
+	for _, answer := range found {
+		names = append(names, answer.Machine)
+	}
+	return names
+}
+
+// listOrNone returns names as one list, or the word none.
+func listOrNone(names []string) string {
+	return cmp.Or(strings.Join(names, ", "), noMachines)
+}
+
+// releaseKeyOf returns the one release key found names and the first machine that names it.
+// Both are empty when no machine names a key, and when two name different ones, which differ then reports.
+func releaseKeyOf(found []peerservice.Found) (machine, key string, differ bool) {
+	for _, answer := range found {
+		switch {
+		case answer.ReleaseKey == "":
+		case key == "":
+			machine, key = answer.Machine, answer.ReleaseKey
+		case answer.ReleaseKey != key:
+			return "", "", true
+		}
+	}
+	return machine, key, false
+}
+
+// foundText returns what the join's question says of the round of asking, whose error is roundErr.
+func foundText(found []peerservice.Found, roundErr error) string {
+	if roundErr != nil {
+		return "The machines of the tailnet were not asked who they are: " + roundErr.Error() + "\n"
+	}
+	if len(found) == 0 {
+		return "No machine of the tailnet answered.\n"
+	}
+	names := foundNames(found)
+	text := "Machines found on the tailnet: " + strings.Join(names, ", ") + "\n"
+	slices.Sort(names)
+	for i := 1; i < len(names); i++ {
+		if names[i] == names[i-1] && (i == 1 || names[i] != names[i-2]) {
+			text += "Two machines answered as " + names[i] + ", so neither can be named; way forward: " + renameWayForward + "\n"
+		}
+	}
+	return text
+}
+
+// releaseKeyText returns what the join's question says of the release key, on a machine that trusts none.
+func releaseKeyText(found []peerservice.Found) string {
+	_, key, differ := releaseKeyOf(found)
 	switch {
-	case met >= 0 && !meetings[met].Approves:
-		there = append(there, peer+" does not approve this machine yet")
-	case met < 0 && !discovers:
-		there = append(there, "this machine does not discover, so the token flow stands in place of a meeting: "+
-			"`lym peer offer <this machine> --ssh …` on "+peer+" and `lym peer approve "+peer+" --offer <token>` here")
-	case met < 0:
-		there = append(there, "no meeting with "+peer+" yet: run `lym peer start` on "+peer+"; "+
-			"this machine cannot read whether "+peer+" discovers, and "+tokenFlowSentence)
+	case differ:
+		return "The machines found name different release keys, so this join pins none; " +
+			"way forward: `lym machine release trust <machine> <public-key>` pins the one you choose.\n"
+	case key == "":
+		return "This join pins no release key: runs work with peers of the same build, and a later join pins one.\n"
 	}
-	return here, there
+	var naming []string
+	for _, answer := range found {
+		if answer.ReleaseKey == key {
+			naming = append(naming, answer.Machine)
+		}
+	}
+	return fmt.Sprintf("This join pins the release key %s, named by: %s. "+
+		"This machine then installs the releases that key signs.\n", key, strings.Join(naming, ", "))
 }
 
-// joinApprovals returns the approvals the operator still gives, each as the command and the machine it runs on.
-// This machine's approval is due while the record does not approve the peer, and while a pending offer of the peer waits.
-func joinApprovals(
-	record peerengine.Record, pending []peerengine.PendingOffer, meetings []peerservice.Meeting, machine, peer string,
-) []string {
-	approvals := []string{}
-	approved := slices.ContainsFunc(record.Peers, func(held peerengine.Peer) bool { return held.Name == peer })
-	if !approved || len(pending) > 0 {
-		approvals = append(approvals, "the operator runs `lym peer approve "+peer+"` at a terminal on this machine")
+// slackText returns what the join's question says of the machines approved over Slack.
+// It names each one that is linked after the join or found, and whose orch the join does not leave trusted.
+func slackText(d deps, after peerengine.Record, found []peerservice.Found) string {
+	approved, err := d.slackMachines()
+	if err != nil {
+		return "The machines approved over Slack were not read: " + err.Error() + "\n"
 	}
-	if !slices.ContainsFunc(meetings, func(meeting peerservice.Meeting) bool { return meeting.Machine == peer && meeting.Approves }) {
-		approvals = append(approvals, "the operator runs `lym peer approve "+machine+"` at a terminal on "+peer)
+	var untrusted []string
+	for _, name := range approved {
+		at := slices.IndexFunc(after.Peers, func(peer peerengine.Peer) bool { return peer.Name == name })
+		switch {
+		case at >= 0 && after.Peers[at].TrustOrch:
+		case at >= 0 || slices.Contains(foundNames(found), name):
+			untrusted = append(untrusted, name)
+		}
 	}
-	return approvals
+	if len(untrusted) == 0 {
+		return ""
+	}
+	return "Approved over Slack, and not trusted over a link: " + strings.Join(untrusted, ", ") +
+		"; --" + trustOrchFlag + " names the machines whose orch this machine trusts.\n"
 }
 
-// discoversHere reports whether this machine runs discovery.
-// A WSL distribution does not, since only the other side dials it.
-// Neither does a machine whose tailnet status does not read.
-func discoversHere(ctx context.Context) bool {
-	if peerservice.InWSL() {
-		return false
+// slackMachines returns the names of the machines the operator approved over Slack, sorted.
+func slackMachines() ([]string, error) {
+	paths, err := hubgeom.SlackMachine()
+	if err != nil {
+		return nil, err
 	}
-	status, err := tailnet.Read(ctx)
-	return err == nil && status.Discovers()
+	peers, err := slackengine.ReadPeers(paths.PeersPath)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(peers.Machines)), nil
+}
+
+// runJoinAwaitingWindows writes the Windows script a WSL distribution needs before it can join, and starts nothing.
+// farm asks for the script of a farm. It returns the exit code.
+func runJoinAwaitingWindows(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, farm bool) int {
+	fields, err := readyMachine(ctx, d, dirs, readying{windowsFarm: farm, scriptsOnly: true})
+	if err != nil {
+		return outputErrWith(out, "join", err.Error(), fields)
+	}
+	fields["next"] = fmt.Sprintf("%s; this machine has no role yet: after that step, %s", fields["next"], joinAgain)
+	return output.Ok(out, map[string]any{peerEnvelopeKey: fields})
+}
+
+// sshJoin is a join that also links one machine over SSH, as far as it is settled before the session opens.
+type sshJoin struct {
+	dirs peerengine.Dirs
+	// record is the record before the join, and change the join the flags name, its lists still by the names they give.
+	record      peerengine.Record
+	change      peerengine.JoinRequest
+	machine     string
+	destination string
+	// found are the machines of the tailnet that answered, and roundErr why none was asked.
+	found    []peerservice.Found
+	roundErr error
+	// trusting says this machine trusts a release key.
+	trusting bool
+}
+
+// sshPlan is what a join over SSH records once the operator said yes.
+type sshPlan struct {
+	// base is the join without its lists, and lists the lists, which bind to the entries the link leaves.
+	base, lists peerengine.JoinRequest
+	// after is the record the yes leaves, and name the name of the far machine's entry there.
+	after   peerengine.Record
+	name    string
+	dropped []string
+	pin     releasePin
+}
+
+// runJoinOverSSH joins this machine and links the machine behind join.destination after one yes.
+// It returns the exit code.
+// The other machine records nothing before the yes, and nothing changes on either side without it.
+func runJoinOverSSH(ctx context.Context, out io.Writer, d deps, join sshJoin) int {
+	session, err := d.openAdmission(ctx, join.dirs, join.destination, join.machine)
+	if err != nil {
+		return outputErr(out, "join", err.Error())
+	}
+	// The record stands by then, so a close that fails leaves only the session's own file behind.
+	defer func() { _ = session.Close() }()
+	far, err := session.Offer()
+	if err != nil {
+		return outputErr(out, "join", err.Error())
+	}
+	if far.Machine == join.machine {
+		return outputErr(out, "join", "both machines are called "+far.Machine+"; way forward: "+renameWayForward)
+	}
+	plan, text, err := planSSHJoin(d, join, far)
+	if err != nil {
+		return outputErr(out, "join", err.Error())
+	}
+	yes, err := d.confirm(text)
+	if err != nil {
+		return outputErr(out, "join", "read the operator's answer: "+err.Error())
+	}
+	if !yes {
+		return outputErr(out, "join", "the answer was not yes, so nothing changed; way forward: "+joinAgain+" to be asked again")
+	}
+	return recordSSHJoin(ctx, out, d, join, plan, session, far)
+}
+
+// planSSHJoin returns what a yes to the join with far records, and the text of its question.
+func planSSHJoin(d deps, join sshJoin, far peerengine.Offer) (sshPlan, string, error) {
+	// The machine behind the destination stands for any answer of its name.
+	others := slices.DeleteFunc(slices.Clone(join.found), func(answer peerservice.Found) bool { return answer.Machine == far.Machine })
+	all := append(others, peerservice.Found{Machine: far.Machine, PublicKey: far.PublicKey, ReleaseKey: far.ReleaseKey})
+	named, err := namedFound(join.record, all, join.change)
+	if err != nil {
+		return sshPlan{}, "", err
+	}
+	plan := sshPlan{base: join.change}
+	plan.base.FarmFor, plan.base.TrustOrch = nil, nil
+	mid, dropped, err := join.record.Joining(plan.base)
+	if err != nil {
+		return sshPlan{}, "", err
+	}
+	plan.dropped = dropped
+
+	// The key the other machine keeps for this one is known only after the yes,
+	// so an entry of its name stands for it until then.
+	asked, rekey := far, ""
+	if at := slices.IndexFunc(mid.Peers, func(peer peerengine.Peer) bool { return peer.Name == far.Machine }); at >= 0 {
+		held := mid.Peers[at]
+		asked.PublicKey = held.PublicKey
+		if held.PublicKey != far.PublicKey && (held.Farmed || held.TrustOrch) {
+			rekey = "If " + far.Machine + " proves to be a new key, this join drops --" + farmForFlag + " and --" + trustOrchFlag +
+				" for it unless its flags name it.\n"
+		}
+	}
+	admitted, learned := mid.Admitting(asked, peerengine.SSHLink{Destination: join.destination})
+	if learned.Verdict != peerengine.LearnAdmitted {
+		return sshPlan{}, "", errors.New(admissionRefusal(learned.Verdict, join.machine, learned.Name))
+	}
+	plan.name = learned.Name
+	plan.lists = listsOf(join.change, named, far.Machine, learned.Name)
+	after, _, err := admitted.Joining(plan.lists)
+	if err != nil {
+		return sshPlan{}, "", err
+	}
+	plan.after = after
+	if !join.trusting {
+		plan.pin.machine, plan.pin.key, _ = releaseKeyOf(all)
+	}
+
+	text := joinText(join.record, after, dropped) + foundText(join.found, join.roundErr)
+	text += fmt.Sprintf("Links with %s over SSH at %s: the two exchange releases and mail, "+
+		"and no tier run passes between them until both are on one tailnet.\n", far.Machine, join.destination)
+	if !join.trusting {
+		text += releaseKeyText(all)
+	}
+	if far.ReleaseKey == "" && (join.trusting || plan.pin.key != "") {
+		text += far.Machine + " trusts no release key, so it pins the one this machine trusts.\n"
+	}
+	return plan, text + rekey + slackText(d, after, all), nil
+}
+
+// listsOf returns the join of the lists change names alone, with farName in them replaced by name.
+// named are the found machines the lists name, of which the one called farName is left out.
+func listsOf(change peerengine.JoinRequest, named []peerengine.Sighting, farName, name string) peerengine.JoinRequest {
+	renamed := func(names []string) []string {
+		out := slices.Clone(names)
+		for i := range out {
+			if out[i] == farName {
+				out[i] = name
+			}
+		}
+		return out
+	}
+	lists := peerengine.JoinRequest{
+		FarmUser: change.FarmUser,
+		Found:    slices.DeleteFunc(named, func(sighting peerengine.Sighting) bool { return sighting.Name == farName }),
+	}
+	if change.FarmFor != nil {
+		lists.FarmFor = &peerengine.FarmFor{All: change.FarmFor.All, Machines: renamed(change.FarmFor.Machines)}
+	}
+	if change.TrustOrch != nil {
+		trusted := renamed(*change.TrustOrch)
+		lists.TrustOrch = &trusted
+	}
+	return lists
+}
+
+// recordSSHJoin records the join of plan and the link with far on both machines, and returns the exit code.
+func recordSSHJoin(ctx context.Context, out io.Writer, d deps, join sshJoin, plan sshPlan, session sshAdmission, far peerengine.Offer) int {
+	joined, err := peerengine.Join(join.dirs, plan.base)
+	if err != nil {
+		return outputErr(out, "join", err.Error())
+	}
+	failed := func(err error) int {
+		return outputErr(out, "join", "the join is recorded, and linking "+far.Machine+" failed: "+err.Error()+
+			"; way forward: fix what it names, then "+joinAgain)
+	}
+	if plan.pin.key != "" {
+		if err := peerengine.PinReleaseKey(join.dirs, plan.pin.machine, plan.pin.key); err != nil {
+			return failed(err)
+		}
+	}
+	own, err := peerengine.BuildOffer(join.dirs, peerengine.OfferRequest{
+		Machine: join.machine, Peer: joined.Record.KeyName(far.PublicKey, far.Machine),
+		Mode: joined.Record.ServingMode(plan.base.FarmUser), Send: joined.Record.Send, Farms: plan.after.FarmsFor(plan.name),
+	})
+	if err != nil {
+		return failed(err)
+	}
+	token, err := peerengine.EncodeOffer(own)
+	if err != nil {
+		return failed(err)
+	}
+	if far.PublicKey, err = session.Admit(token); err != nil {
+		return failed(err)
+	}
+	learned, err := peerengine.AdmitPeer(join.dirs, far, peerengine.SSHLink{Destination: join.destination}, plan.base.FarmUser)
+	if err != nil {
+		return failed(err)
+	}
+	if learned.Verdict != peerengine.LearnAdmitted {
+		return failed(errors.New(admissionRefusal(learned.Verdict, join.machine, learned.Name)))
+	}
+	if plan.lists.FarmFor != nil || plan.lists.TrustOrch != nil {
+		if _, err := peerengine.Join(join.dirs, plan.lists); err != nil {
+			return failed(err)
+		}
+	}
+	if err := session.KeepHostKey(join.dirs.HostKeyPath(learned.Name)); err != nil {
+		return failed(fmt.Errorf("keep the confirmed host key: %w", err))
+	}
+	record, err := peerengine.ReadRecord(join.dirs)
+	if err != nil {
+		return failed(err)
+	}
+	return finishJoin(ctx, out, d, join.dirs, record, joined.Dropped)
+}
+
+// recordJoin records the join of change and pins the key of pin.
+// It then readies the machine, restarts a running peer service and returns the exit code.
+func recordJoin(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, change peerengine.JoinRequest, pin releasePin) int {
+	joined, err := peerengine.Join(dirs, change)
+	if err != nil {
+		return outputErr(out, "join", err.Error())
+	}
+	// Ahead of the start step, which writes the pinned key into the root step.
+	if pin.key != "" {
+		if err := peerengine.PinReleaseKey(dirs, pin.machine, pin.key); err != nil {
+			return outputErr(out, "join", "the join is recorded, and pinning the release key failed: "+err.Error()+
+				"; way forward: fix what it names, then "+joinAgain)
+		}
+	}
+	return finishJoin(ctx, out, d, dirs, joined.Record, joined.Dropped)
+}
+
+// finishJoin readies the machine of a recorded join, restarts a running peer service and returns the exit code.
+// record is the record the join left, and dropped the peers it removed.
+func finishJoin(ctx context.Context, out io.Writer, d deps, dirs peerengine.Dirs, record peerengine.Record, dropped []string) int {
+	repair := "; way forward: fix what it names, then " + joinAgain
+	fields, err := readyMachine(ctx, d, dirs, readying{})
+	if err != nil {
+		return outputErrWith(out, "join", "the join is recorded, and readying this machine failed: "+err.Error()+repair, fields)
+	}
+	restarted, err := restartPeerService(ctx, d, dirs)
+	if err != nil {
+		return outputErrWith(out, "join", "the join is recorded, and the peer service did not restart: "+err.Error()+repair, fields)
+	}
+	if restarted != "" {
+		fields["restart"] = restarted
+	}
+	fields["role"] = roleText(record)
+	fields["slots"] = record.Slots
+	if _, inWSL := d.wsl(); inWSL && !d.ownTailscale() && record.Mode == peerengine.ModeOwnUser {
+		fields["link"] = "this distribution reads no tailnet status; way forward: link it with " +
+			"`lym peer join --ssh <destination>`, from a shell outside any lym session"
+	}
+	if len(dropped) > 0 {
+		fields["dropped"] = dropped
+	}
+	return output.Ok(out, map[string]any{peerEnvelopeKey: fields})
+}
+
+// restartPeerService restarts a running peer service and returns what to report of it, "" when none runs.
+func restartPeerService(ctx context.Context, d deps, dirs peerengine.Dirs) (string, error) {
+	units, err := d.units()
+	if err != nil {
+		return "", err
+	}
+	outcome, err := farmserve.UnitStarts{Units: units, Lym: dirs.Lym, StateDir: dirs.State}.RestartPeerService(ctx)
+	switch {
+	case err != nil:
+		return "", err
+	case outcome.Outside:
+		return restartOutsideNote, nil
+	case outcome.Running:
+		return "the peer service restarted", nil
+	}
+	return "", nil
+}
+
+// joinText returns what the operator reads before the join's one yes.
+// It holds the role after the join, the names its lists drop, the machines it removes and the pool.
+func joinText(before, after peerengine.Record, dropped []string) string {
+	var text strings.Builder
+	text.WriteString("Join this machine. Its role after the join:\n")
+	text.WriteString(roleText(after) + "\n")
+	var unfarmed, untrusted []string
+	for _, held := range before.Peers {
+		if held.Farmed && !after.FarmsFor(held.Name) {
+			unfarmed = append(unfarmed, held.Name)
+		}
+		if held.TrustOrch && !slices.ContainsFunc(after.Peers, func(peer peerengine.Peer) bool { return peer.Name == held.Name && peer.TrustOrch }) {
+			untrusted = append(untrusted, held.Name)
+		}
+	}
+	if before.FarmAll && !after.FarmAll {
+		text.WriteString("It stops running tier runs for every linked sender.\n")
+	}
+	if len(unfarmed) > 0 {
+		fmt.Fprintf(&text, "It stops running tier runs for: %s\n", strings.Join(unfarmed, ", "))
+	}
+	if before.Farms() && !after.Farms() && after.Mode == peerengine.ModeOwnUser {
+		text.WriteString("Its farm server stops, which ends the runs on it.\n")
+	}
+	if len(untrusted) > 0 {
+		fmt.Fprintf(&text, "It stops trusting the orch of: %s\n", strings.Join(untrusted, ", "))
+	}
+	if len(dropped) > 0 {
+		fmt.Fprintf(&text, "Machines an earlier build linked, which this join forgets with their keys: %s\n", strings.Join(dropped, ", "))
+	}
+	fmt.Fprintf(&text, "Slots: this machine offers %d run slots at once.\n", after.Slots)
+	return text.String()
+}
+
+// roleText returns the role record gives this machine, a line for each part with what it grants.
+// For a record that has not joined it names the verb that opts the machine in.
+func roleText(record peerengine.Record) string {
+	if !record.Joined {
+		return "not joined: the operator opts this machine in with `lym peer join`, from a shell outside any lym session"
+	}
+	var lines []string
+	if record.Send {
+		lines = append(lines, "send: this machine's hubs may send tier runs to farms")
+	}
+	if record.Farms() {
+		lines = append(lines, "farm: this machine runs tier runs for "+farmedSenders(record))
+	}
+	if !record.Send && !record.Farms() {
+		lines = append(lines, "no role: this machine neither sends nor runs anything for a peer, and its links carry releases and mail alone")
+	}
+	var trusted []string
+	for _, peer := range record.Peers {
+		if peer.TrustOrch {
+			trusted = append(trusted, peer.Name)
+		}
+	}
+	if len(trusted) > 0 {
+		lines = append(lines, "trusted orchs: "+strings.Join(trusted, ", ")+", whose orch's mail carries an orch's authority here")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// farmedSenders returns the words for the senders record runs tier runs for.
+func farmedSenders(record peerengine.Record) string {
+	if record.FarmAll {
+		return "every linked sender"
+	}
+	var names []string
+	for _, peer := range record.Peers {
+		if record.FarmsFor(peer.Name) {
+			names = append(names, peer.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// slotCapacity returns this machine's slot capacity and the words that name its source.
+// It is the largest retired gate.farm.slots a live hub's machine file still sets, the count the farm ran on before.
+// With none it is the largest gate.slots of the live hubs.
+// With no live hub it is the count that suits the hardware threads.
+func slotCapacity(d deps) (int, string, error) {
+	live, err := d.liveHubs()
+	if err != nil {
+		return 0, "", fmt.Errorf("read this machine's live hubs for its slot capacity: %w", err)
+	}
+	retired, slots := 0, 0
+	for _, hub := range live {
+		retired = max(retired, hub.RetiredFarmSlots)
+		slots = max(slots, hub.Slots)
+	}
+	switch {
+	case retired > 0:
+		return retired, "the retired gate.farm.slots this machine's farm ran on", nil
+	case slots > 0:
+		return slots, "the largest gate.slots of this machine's live hubs", nil
+	}
+	return peerengine.DefaultSlots(d.threads()), "two per 16 of this machine's hardware threads", nil
 }

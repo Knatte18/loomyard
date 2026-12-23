@@ -19,9 +19,8 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **Sketch**: a decision record kept on the board as a note, for an entry discussed before it runs.
 - **change description**: the title and body a run lands under. Never: summary, log.
 - **landing**: the merge of a run's task branch into its parent branch. Never: deploy, release.
-- **pairing code**: the code both machines show for one approval, derived from both machines' offers, that the operator checks before the yes. Never: PIN, token.
-- **peer**: a machine linked with this one by approval on both sides. Never: node, cluster member, mesh member.
-- **peer service**: the operator's process on a machine that finds tailnet peers, exchanges offers, keeps the policy in step with the peer record and carries releases between linked machines. Never: daemon, agent.
+- **peer**: a machine linked with this one after both were opted in, which exchanges gate tier runs with it as their roles allow. Never: node, cluster member, mesh member.
+- **peer service**: the operator's process on an opted-in machine that finds peers, holds the links and carries gate runs, releases and mail over them. Never: daemon, agent.
 - **release**: the signed lym build a deploy sends to linked machines.
 - **autonomy module**: the dobby's module at `full` that carries the board path, intake and board tidying, mailing the orch as `<shortname>:AUTONOMY`.
 - **run relay**: the core part of each dobby that takes the runs' posts and the dobby's lines to the orch as `<shortname>:RELAY`.

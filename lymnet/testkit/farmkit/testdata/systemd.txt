@@ -26,6 +26,10 @@ exit 0
 LoadState=loaded
 ActiveState=active
 UnitFileState=enabled
+== restart
+# systemctl --user restart lym-recording-probe.service
+# systemctl(1) of systemd 259: a restart that succeeds writes nothing; taken from the manual, not from a run
+exit 0
 == linger-yes
 # loginctl show-user knatte --property=Linger
 # 2026-12-18, systemd 259 (259.9-0ubuntu0.1)

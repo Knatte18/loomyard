@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
@@ -107,15 +108,23 @@ func newPeerMachine(t *testing.T, name, host, port, bin string) *peerMachine {
 	}
 }
 
-// approve makes each machine's record approve the other.
-func approve(t *testing.T, one, other *peerMachine) {
+// link joins both machines, to send and to run tier runs for each other, and links each record with the other.
+// It links them ahead of their services.
+// A service on a loopback address has no tailnet status to learn a peer from.
+func link(t *testing.T, one, other *peerMachine) {
 	t.Helper()
+	send := true
+	for _, machine := range []*peerMachine{one, other} {
+		_, err := peerengine.Join(machine.dirs, peerengine.JoinRequest{Send: &send, FarmFor: &peerengine.FarmFor{All: true}})
+		mustDo(t, err)
+	}
 	for _, pair := range [][2]*peerMachine{{one, other}, {other, one}} {
 		from, on := pair[0], pair[1]
-		token, err := peerengine.MakeOffer(from.dirs, peerengine.OfferRequest{Machine: from.name, Peer: on.name, Mode: peerengine.ModeNone})
+		word, err := peerengine.BuildOffer(from.dirs, peerengine.OfferRequest{
+			Machine: from.name, Peer: on.name, Mode: peerengine.ModeNone, Send: true, Farms: true,
+		})
 		mustDo(t, err)
-		_, _, err = peerengine.Approve(on.dirs, peerengine.Approval{Machine: on.name, Peer: from.name, Token: token})
-		mustDo(t, err)
+		farmkit.LinkPeer(t, on.dirs, false, word)
 	}
 }
 
@@ -217,8 +226,7 @@ func TestAPeerServiceInstallsOnlyAVerifiedNewerProbedReleaseAndPushesTheOneItHol
 		sender = newPeerMachine(t, "sender", loopback+"2", port, newer)
 		receiver = newPeerMachine(t, "receiver", loopback+"3", port, bin)
 		netkit.OwnKey(t, sender.release, signer)
-		// The receiver pins its key after the approval, which refuses an offer that names another key.
-		approve(t, sender, receiver)
+		link(t, sender, receiver)
 		netkit.Pin(t, receiver.release, netkit.Signer(trusted))
 		return sender, receiver
 	}

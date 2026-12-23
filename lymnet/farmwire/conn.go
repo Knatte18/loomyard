@@ -1,9 +1,10 @@
-// conn.go holds the handshake and the authenticated, sequenced frames of a connection.
+// conn.go holds the token handshake of a connection and the sequenced frames of one, under a MAC or sealed.
 
 package farmwire
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
@@ -34,10 +35,10 @@ type Frame struct {
 	Body  []byte
 }
 
-// ErrProof says the peer did not prove that it holds the token.
+// ErrProof says the peer did not prove that it holds the token or the private key it claims.
 var ErrProof = errors.New("farmwire: the peer's proof does not verify")
 
-// ErrBadMAC says a frame was not the next one the peer sent: its MAC or its sequence number is wrong.
+// ErrBadMAC says a frame was not the next one the peer sent: its MAC, its seal or its sequence number is wrong.
 var ErrBadMAC = errors.New("farmwire: a frame's MAC or sequence number does not verify")
 
 // Conn is an authenticated connection that carries frames.
@@ -46,6 +47,8 @@ type Conn struct {
 	conn   net.Conn
 	timing Timing
 
+	// sealer and opener encrypt the frames each way; both are nil on a connection whose frames carry a MAC instead.
+	sealer, opener          cipher.AEAD
 	sendKey, receiveKey     []byte
 	sendLabel, receiveLabel string
 
@@ -162,8 +165,12 @@ func (c *Conn) write(frame Frame) error {
 	binary.BigEndian.PutUint32(wire[1:], frame.RunID)
 	binary.BigEndian.PutUint64(wire[5:], c.sendSequence)
 	binary.BigEndian.PutUint32(wire[13:], uint32(len(frame.Body)))
-	wire = append(wire, frame.Body...)
-	wire = append(wire, frameMAC(c.sendKey, c.sendLabel, c.sendSequence, frame)...)
+	if c.sealer != nil {
+		wire = c.sealer.Seal(wire, frameNonce(c.sendSequence), frame.Body, wire[:headerBytes])
+	} else {
+		wire = append(wire, frame.Body...)
+		wire = append(wire, frameMAC(c.sendKey, c.sendLabel, c.sendSequence, frame)...)
+	}
 	c.sendSequence++
 	if _, err := c.conn.Write(wire); err != nil {
 		c.Close()
@@ -204,17 +211,40 @@ func (c *Conn) read() (Frame, error) {
 	if length > MaxFrameBytes {
 		return Frame{}, fmt.Errorf("farmwire: the peer announced a frame body of %d bytes, over the cap of %d bytes", length, MaxFrameBytes)
 	}
-	rest := make([]byte, int(length)+sha256.Size)
+	trailer := sha256.Size
+	if c.opener != nil {
+		trailer = c.opener.Overhead()
+	}
+	rest := make([]byte, int(length)+trailer)
 	if _, err := io.ReadFull(c.conn, rest); err != nil {
 		return Frame{}, fmt.Errorf("farmwire: receive a frame body: %w", err)
 	}
-	frame := Frame{Type: FrameType(header[0]), RunID: binary.BigEndian.Uint32(header[1:]), Body: rest[:length]}
+	frame := Frame{Type: FrameType(header[0]), RunID: binary.BigEndian.Uint32(header[1:])}
 	sequence := binary.BigEndian.Uint64(header[5:])
-	if !hmac.Equal(rest[length:], frameMAC(c.receiveKey, c.receiveLabel, sequence, frame)) || sequence != c.receiveSequence {
+	if c.opener != nil {
+		body, err := c.opener.Open(rest[:0], frameNonce(sequence), rest, header)
+		if err != nil {
+			return Frame{}, ErrBadMAC
+		}
+		frame.Body = body
+	} else {
+		frame.Body = rest[:length]
+		if !hmac.Equal(rest[length:], frameMAC(c.receiveKey, c.receiveLabel, sequence, frame)) {
+			return Frame{}, ErrBadMAC
+		}
+	}
+	if sequence != c.receiveSequence {
 		return Frame{}, ErrBadMAC
 	}
 	c.receiveSequence++
 	return frame, nil
+}
+
+// frameNonce returns the nonce of the sealed frame numbered sequence; each direction has a key of its own.
+func frameNonce(sequence uint64) []byte {
+	nonce := make([]byte, 12)
+	binary.BigEndian.PutUint64(nonce[4:], sequence)
+	return nonce
 }
 
 // SetSilence sets how long a read may go without a whole frame before the connection ends.

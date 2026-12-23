@@ -51,10 +51,10 @@ const ReleaseRefusedFileName = "refused.json"
 const PeersDirName = "peers"
 
 // PeerRecordName is the machine-wide peer record in the peers directory.
-// It names each peer this machine approved, what it accepts from each and the loopback ports it pinned for them.
+// It names each linked peer, what each says of itself and the loopback ports pinned for it.
 const PeerRecordName = "peers.json"
 
-// PeerPendingName is the store in the peers directory of the offers that wait for an approval.
+// PeerPendingName is the store in the peers directory of the keys made for machines that no connection has proved.
 // Its lock sits beside it.
 const PeerPendingName = "pending.json"
 
@@ -65,6 +65,14 @@ const PeerServiceLockName = "peer-service.lock"
 // PeerServiceStateName is the record in the peers directory of the peers the running peer service has met.
 // Its lock sits beside it.
 const PeerServiceStateName = "peer-service.json"
+
+// PeerLinkSocketName is the unix socket in the peers directory that serves a session over SSH.
+// The running peer service listens on it.
+const PeerLinkSocketName = "link.sock"
+
+// PeerHostKeyPrefix opens the name of a peer's known-hosts file in the peers directory.
+// The peer's machine name ends it.
+const PeerHostKeyPrefix = "known-hosts-"
 
 // PeerServiceLogName is the file in the peers directory that holds the output of a peer service started outside its unit.
 const PeerServiceLogName = "peer-service.log"
@@ -87,6 +95,9 @@ const WindowsSetupScriptName = "lym-farm-setup.cmd"
 // FarmWindowScriptName is the shell script the farm window of a WSL farm machine runs, in the peers directory.
 // The logon task opens that window, and `lym peer start` alone writes the script.
 const FarmWindowScriptName = "farm-window.sh"
+
+// PeerTailnetFeedName is the file in the peers directory of a WSL distribution that holds its host's tailnet status.
+const PeerTailnetFeedName = "tailnet-status.json"
 
 // FarmSetupRecordDir is the absolute directory on a farm machine that holds what each root step recorded of its last run.
 // The root steps make it, owned by root, so no other user changes a record.
@@ -153,7 +164,8 @@ const PeerDiscoveryPort = 42099
 const FarmPolicyDir = "/var/lib/lymfarm-policy"
 
 // FarmPolicyFileName is the policy file in the policy directory.
-// It names each approved peer, the hubs and ports it may use and its slot cap, for the farm user's server to read.
+// The farm user's server reads it.
+// It names each covered peer with the hubs and ports it may use, and it names the pool of run slots.
 const FarmPolicyFileName = "policy.json"
 
 // FarmReleaseShareDir is the absolute directory on a farm-user machine that holds the release the machine holds.

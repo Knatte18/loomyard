@@ -24,6 +24,8 @@ const readBound = 10 * time.Second
 
 // Node is what discovery reads of one node of a tailnet.
 type Node struct {
+	// ID is the node's stable id, which stays when its name or addresses change; empty when the status names none.
+	ID string
 	// Addresses are the node's tailnet addresses.
 	Addresses []netip.Addr
 	// UserID names the tailnet user who owns the node, or who created it when the node is tagged.
@@ -48,6 +50,7 @@ type statusJSON struct {
 
 // nodeJSON holds the fields of one node of `tailscale status --json` that Parse reads.
 type nodeJSON struct {
+	ID           string   `json:"ID"`
 	TailscaleIPs []string `json:"TailscaleIPs"`
 	UserID       int64    `json:"UserID"`
 	Tags         []string `json:"Tags"`
@@ -100,7 +103,7 @@ func Parse(data []byte) (Status, error) {
 
 // node converts the decoded fields into a Node.
 func (n nodeJSON) node() (Node, error) {
-	node := Node{UserID: n.UserID, Tags: n.Tags, Online: n.Online}
+	node := Node{ID: n.ID, UserID: n.UserID, Tags: n.Tags, Online: n.Online}
 	for _, text := range n.TailscaleIPs {
 		address, err := netip.ParseAddr(text)
 		if err != nil {
@@ -112,8 +115,8 @@ func (n nodeJSON) node() (Node, error) {
 }
 
 // Discovers reports whether this machine runs discovery: it holds a tailnet address and carries no tag.
-// A tagged machine keeps the token flow.
-// So does one whose status names no user, since no peer can then be told apart as its own.
+// A tagged machine runs none.
+// Neither does one whose status names no user, since no peer can then be told apart as its own.
 func (s Status) Discovers() bool {
 	return len(s.Self.Addresses) > 0 && len(s.Self.Tags) == 0 && s.Self.UserID != 0
 }
@@ -139,12 +142,19 @@ func (s Status) Dials() []netip.Addr {
 // Admits reports whether address belongs to an untagged peer of this machine's own user, online or not.
 // A tagged peer is refused whatever its user, since a tagged node's user names whoever created it.
 func (s Status) Admits(address netip.Addr) bool {
+	_, admitted := s.NodeAt(address)
+	return admitted
+}
+
+// NodeAt returns the untagged peer of this machine's own user that holds address, online or not.
+// It reports false when no such peer holds it.
+func (s Status) NodeAt(address netip.Addr) (Node, bool) {
 	for _, peer := range s.Peers {
 		if s.ownUntagged(peer) && slices.Contains(peer.Addresses, address) {
-			return true
+			return peer, true
 		}
 	}
-	return false
+	return Node{}, false
 }
 
 // ownUntagged reports whether peer is untagged and belongs to this machine's own user.

@@ -24,16 +24,18 @@ type startFarmServer struct {
 }
 
 // startOwnUserServer starts the farm server through lymPath when the peer record serves peers in own-user mode.
-// It returns nil for a machine that does not serve so, whose serving is off,
-// or that accepts no hub's work from any approved peer, so a machine that only uses a farm runs no farm probe.
+// It returns nil for a machine that does not serve so, that has no farm role,
+// or that accepts no hub's work from a peer the role covers, so a machine that only uses a farm runs no farm probe.
 // A server that serves already is left alone, and one that serves outside its unit is reported running.
 func startOwnUserServer(d deps, lymPath string) *startFarmServer {
 	record, failure := stepPeerRecord(d)
 	if failure != nil {
 		return failure
 	}
-	acceptsWork := slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool { return len(peer.Hubs) > 0 })
-	if record.Mode != peerengine.ModeOwnUser || record.ServingOff || !acceptsWork {
+	acceptsWork := slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool {
+		return record.FarmsFor(peer.Name) && len(peer.Hubs) > 0
+	})
+	if record.Mode != peerengine.ModeOwnUser || !record.Farms() || !acceptsWork {
 		return nil
 	}
 	starts, failure := unitStartsOf(d, lymPath)
@@ -54,15 +56,15 @@ func startOwnUserServer(d deps, lymPath string) *startFarmServer {
 	return &startFarmServer{Outcome: startStarted}
 }
 
-// startPeerService starts the peer service through lymPath when a `lym peer start` started it.
-// It returns nil for a record that holds no start.
+// startPeerService starts the peer service through lymPath on a machine that has joined.
+// It returns nil for one that has not.
 // A service that runs already is left alone, and one that runs outside its unit is reported running.
 func startPeerService(d deps, lymPath string) *startFarmServer {
 	record, failure := stepPeerRecord(d)
 	if failure != nil {
 		return failure
 	}
-	if !record.PeerService {
+	if !record.Joined {
 		return nil
 	}
 	starts, failure := unitStartsOf(d, lymPath)

@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/lymnet/peerservice"
 )
 
-// hubFactsReader reads the hub facts the peer service offers from this machine's live hubs.
+// hubFactsReader reads the hub facts the peer service names to a peer from this machine's live hubs.
 type hubFactsReader struct {
 	// State returns the per-user state directory holding the hub records; nil means the peer directories' state.
 	State func() (string, error)
@@ -40,12 +40,12 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 	for _, entry := range entries {
 		prime, err := hubgeom.PrimeOfHub(entry.HubPath)
 		if err != nil {
-			logger.Warn("peer hub facts: a hub's prime does not read, so no offer names it", "hub", entry.HubPath, "err", err)
+			logger.Warn("peer hub facts: a hub's prime does not read, so no peer is told of it", "hub", entry.HubPath, "err", err)
 			continue
 		}
 		config, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
 		if err != nil {
-			logger.Warn("peer hub facts: a hub's gate config does not read, so no offer names it", "hub", entry.HubPath, "err", err)
+			logger.Warn("peer hub facts: a hub's gate config does not read, so no peer is told of it", "hub", entry.HubPath, "err", err)
 			continue
 		}
 		if !config.Farm.Enabled {
@@ -53,7 +53,7 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 		}
 		origin, err := fabricengine.HubOriginURL(entry.HubPath)
 		if err != nil {
-			logger.Warn("peer hub facts: a hub's origin does not read, so no offer names it", "hub", entry.HubPath, "err", err)
+			logger.Warn("peer hub facts: a hub's origin does not read, so no peer is told of it", "hub", entry.HubPath, "err", err)
 			continue
 		}
 		hubs = append(hubs, peerservice.Hub{

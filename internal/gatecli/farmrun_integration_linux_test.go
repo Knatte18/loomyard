@@ -146,11 +146,11 @@ type farmRig struct {
 	serverUmask string
 	// listenerEnv holds environment entries the listener a pairing starts runs with, beside the pairing's own.
 	listenerEnv []string
-	// stateHome is the rig's own state home, where its pairing writes the record that approves the rig's farm peer.
+	// stateHome is the rig's own state home, where its pairing writes the record that holds the rig's farm peer.
 	stateHome string
 }
 
-// rigPeerName is the machine name of the peer a farm rig's record approves.
+// rigPeerName is the machine name of the peer a farm rig's record holds.
 const rigPeerName = farmkit.FarmPeer
 
 // stateHomeEntry returns the environment entry that points a call at the rig's own state home.
@@ -540,7 +540,7 @@ func writeProxyModule(t *testing.T, proxy, path, value string) string {
 	return path + " " + proxyVersion + " " + zipHash + "\n" + path + " " + proxyVersion + "/go.mod " + modHash + "\n"
 }
 
-// approve rewrites the sender's record to approve peers.
+// approve rewrites the sender's record to hold peers and no other.
 func (l *peerLink) approve(t *testing.T, peers ...peerengine.Peer) {
 	t.Helper()
 	writeSenderRecord(t, l.rig.stateHome, peers...)
@@ -608,9 +608,8 @@ func TestHoldsOnTheFarm(t *testing.T) {
 	l.rig.declareTier(t, "tier1", `command: "go test -count=1 -json {targets}", all_targets: ./hold`)
 }
 
-// startFarm pairs the hub and starts the farm server on a policy that accepts the kit's peer for one slot.
+// startFarm pairs the hub and starts the farm server on a policy of a one-slot pool that accepts the kit's peer.
 // It then waits for the server's report.
-// The server's pool is the sum of the policy's caps, so the peer's cap of one is the slot count the listener records.
 func (l *peerLink) startFarm(t *testing.T) {
 	t.Helper()
 	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
@@ -728,7 +727,7 @@ func (r *farmRig) pair(t *testing.T) int {
 	t.Helper()
 	port := r.listen(t)
 	env, args := sshPairing(t, r.hub)
-	// The peer's destination is the --ssh the pairing passes, which the rig's record approves.
+	// The peer's destination is the --ssh the pairing passes, which the rig's record holds.
 	writeSenderRecord(t, r.stateHome, peerengine.Peer{Name: rigPeerName, SSH: args[1], Mode: peerengine.ModeFarmUser})
 	env = slices.Concat(env, []string{farmWaitEnv, r.stateHomeEntry()}, r.listenerEnv)
 	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)

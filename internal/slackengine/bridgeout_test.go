@@ -202,7 +202,7 @@ func TestBridgeSend(t *testing.T) {
 		b := newBridgeRun(t)
 		b.approve()
 		dirs := peerengine.UserDirs(t.TempDir())
-		meeting := peerservice.Meeting{Machine: "osl", PublicKey: "osl-key", Met: b.clock.Now(), Approves: true, Linked: true, Mail: true}
+		meeting := peerservice.Meeting{Machine: "osl", PublicKey: "osl-key", Met: b.clock.Now(), Linked: true, Mail: true}
 		if err := peerservice.RecordMeeting(dirs, meeting); err != nil {
 			t.Fatal(err)
 		}

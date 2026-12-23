@@ -1,5 +1,5 @@
 // farmpeerlink_integration_linux_test.go checks, on one live farm, which gate runs reach it under the peer link.
-// The sender's approvals, the hub's farm keys and the server's policy decide where each call's tier run goes.
+// The sender's linked peers, the hub's farm keys and the server's policy decide where each call's tier run goes.
 // It also checks the relay an own-user runner, a built farm server in own-user mode, reaches a sender's hub through.
 
 package gatecli
@@ -44,7 +44,7 @@ const (
 	peerLinkOtherSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41002"
 	// peerLinkOtherOrigin is a hub origin the server's policy accepts in place of the hub's own.
 	peerLinkOtherOrigin = "https://example.invalid/other.git"
-	// peerLinkOtherPeer is the machine name of an approved peer whose farm never connects.
+	// peerLinkOtherPeer is the machine name of a linked peer whose farm never connects.
 	peerLinkOtherPeer = "rig-other"
 	// peerLinkHoldTier is the tier whose one test holds its farm run until the test releases it.
 	peerLinkHoldTier = 1
@@ -104,7 +104,7 @@ func requireSubordinateIDs(t *testing.T) {
 // The runner starts before any hub names it, so only a later ask for the sender's hubs finds the hub.
 // A pairing with no --ssh readies the sender's listener alone, and the runner connects to it over the sender's relay.
 // A tier run sent to the runner passes there.
-// Once the sender revokes the runner, its key line is gone and the relay refuses a new session.
+// Once the sender blocks the runner, its key line is gone and the relay refuses a new session.
 //
 //lym:only finalize
 func TestPeerLinkFlows(t *testing.T) {
@@ -124,7 +124,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		link.stayUnderOriginAndPeerRefusals(t)
 		link.stayWhileServingIsOff(t)
 		link.stayWithNoPolicy(t)
-		link.stayAfterEitherSideRevokes(t)
+		link.stayAfterEitherSideForgets(t)
 		link.stayWhenAnotherPeerIsChosen(t)
 		link.dropAnEarlierBuildsPairing(t)
 	})
@@ -138,7 +138,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		senderState := filepath.Join(rig.stateHome, "lym")
 		senderCall := callEnv("HOME="+senderHome, rig.stateHomeEntry())
 
-		// The sender's hub is on the machine's record of hubs, and its record approves the runner as an own-user server.
+		// The sender's hub is on the machine's record of hubs, and its record holds the runner as an own-user server.
 		rig.listen(t)
 		registry, err := hubregistry.Open(senderState)
 		if err != nil {
@@ -148,7 +148,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		if err := registry.Record(entry); err != nil {
 			t.Fatal(err)
 		}
-		writeSenderRecord(t, rig.stateHome, peerengine.Peer{Name: linkRunnerName, Mode: peerengine.ModeOwnUser, Slots: 1})
+		writeSenderRecord(t, rig.stateHome, peerengine.Peer{Name: linkRunnerName, Mode: peerengine.ModeOwnUser})
 		asked := func(command string) (string, int) {
 			t.Helper()
 			env := slices.Concat(senderCall, []string{
@@ -184,7 +184,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		runnerHome, runnerStateHome := t.TempDir(), t.TempDir()
 		runnerState := filepath.Join(runnerStateHome, "lym")
 		farmkit.WriteSenderRecord(t, runnerState, peerengine.Peer{
-			Name: rig.machine, SSH: linkSenderSSH, Mode: peerengine.ModeNone, Slots: 1,
+			Name: rig.machine, SSH: linkSenderSSH, Mode: peerengine.ModeNone,
 			Hubs: []peerengine.AcceptedHub{{Origin: peerengine.StripOriginCredentials(origin)}},
 		})
 		installDir := filepath.Join(runnerState, lymdirs.OwnFarmInstallDirName)
@@ -241,7 +241,7 @@ func TestPeerLinkFlows(t *testing.T) {
 				len(records), records[len(records)-1].Host, before, rig.machine, output)
 		}
 
-		// The relay's key line is the sender's way of letting the runner in, and a revoke takes it away with the approval.
+		// The relay's key line is the sender's way of letting the runner in, and a block takes it away with the link.
 		dirs := peerengine.Dirs{
 			State: senderState, PolicyFile: filepath.Join(t.TempDir(), "policy"), Lym: rig.lym,
 			AuthorizedKeys: filepath.Join(senderHome, ".ssh", "authorized_keys"), Path: os.Getenv("PATH"),
@@ -252,15 +252,15 @@ func TestPeerLinkFlows(t *testing.T) {
 		if held, err := peerengine.HasLinkLine(dirs, linkRunnerName); err != nil || !held {
 			t.Fatalf("HasLinkLine() = %v, %v after SyncLinkLine; want the runner's line", held, err)
 		}
-		out, code, err = lymbin.RunWithEnv(rig.lym, rig.prime, senderCall, time.Minute, "peer", "revoke", linkRunnerName)
+		out, code, err = lymbin.RunWithEnv(rig.lym, rig.prime, senderCall, time.Minute, "peer", "block", linkRunnerName)
 		if err != nil || code != 0 {
-			t.Fatalf("peer revoke = exit %d, %v, %s", code, err, out)
+			t.Fatalf("peer block = exit %d, %v, %s", code, err, out)
 		}
 		if held, err := peerengine.HasLinkLine(dirs, linkRunnerName); err != nil || held {
-			t.Errorf("HasLinkLine() = %v, %v after the revoke; want no line", held, err)
+			t.Errorf("HasLinkLine() = %v, %v after the block; want no line", held, err)
 		}
-		if out, code := asked(peerengine.LinkHubs); code == 0 || !strings.Contains(out, "does not approve") {
-			t.Errorf("peer link %q after the revoke = exit %d, %s; want a refusal that the record does not approve the runner",
+		if out, code := asked(peerengine.LinkHubs); code == 0 || !strings.Contains(out, "is not linked with the machine") {
+			t.Errorf("peer link %q after the block = exit %d, %s; want a refusal that the two machines are not linked",
 				peerengine.LinkHubs, code, out)
 		}
 	})
@@ -319,17 +319,17 @@ func (l *peerLink) stayWithNoFarm(t *testing.T) {
 	})
 }
 
-// peerPolicy returns the policy that accepts the kit's peer for origin with a cap of slots.
+// peerPolicy returns the policy of a pool of slots that accepts the kit's peer for origin.
 func peerPolicy(origin string, slots int) peerengine.Policy {
-	return peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: origin}}, Slots: slots,
+	return peerengine.Policy{Slots: slots, Peers: []peerengine.PolicyPeer{{
+		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: origin}},
 	}}}
 }
 
-// awaitAdmitted waits until the listener records the peer's cap of one slot and no refusal.
+// awaitAdmitted waits until the listener records the pool's one slot and no refusal.
 func (l *peerLink) awaitAdmitted(t *testing.T) {
 	t.Helper()
-	l.rig.awaitState(t, "the farm reports the peer's one slot and no refusal", func(s farmlisten.State) bool {
+	l.rig.awaitState(t, "the farm reports its one slot and no refusal", func(s farmlisten.State) bool {
 		return s.Queue != nil && s.Queue.Slots == 1 && s.Queue.Refusal == "" && s.RefusedSince.IsZero()
 	})
 }
@@ -352,7 +352,7 @@ func (l *peerLink) reachFarmThroughMatchingSSH(t *testing.T) {
 	t.Helper()
 	record, err := peerengine.ReadRecord(peerengine.Dirs{State: filepath.Join(l.rig.stateHome, "lym")})
 	if err != nil || len(record.Peers) != 1 {
-		t.Fatalf("ReadRecord() = %+v, %v; want the pairing's one approved farm", record, err)
+		t.Fatalf("ReadRecord() = %+v, %v; want the pairing's one linked farm", record, err)
 	}
 	cfg, err := gateslot.LoadConfig(configDirs(l.rig.hub.Location, true))
 	if err != nil {
@@ -364,11 +364,11 @@ func (l *peerLink) reachFarmThroughMatchingSSH(t *testing.T) {
 	l.reaches(t)
 	state, _, err := farmlisten.ReadState(l.rig.paths)
 	if err != nil || state.Queue == nil || state.Queue.Slots != 1 {
-		t.Errorf("listener queue = %+v, %v; want the peer's one slot", state.Queue, err)
+		t.Errorf("listener queue = %+v, %v; want the pool's one slot", state.Queue, err)
 	}
 }
 
-// startHeldRun starts a call whose run holds the farm's slot of the peer, and returns once the run holds it.
+// startHeldRun starts a call whose run holds the farm's slot, and returns once the run holds it.
 func (l *peerLink) startHeldRun(t *testing.T) <-chan gateCall {
 	t.Helper()
 	for _, path := range []string{l.holdMarker, l.holdRelease} {
@@ -408,8 +408,8 @@ func (l *peerLink) endHeldRun(t *testing.T, called <-chan gateCall) {
 	t.Errorf("run records = %+v; want one of tier%d", records, peerLinkHoldTier)
 }
 
-// stayWhenPeerIsAtItsCap checks that a call stays here while the peer's one slot is held,
-// and that a call pinned to the farm queues there though the farm has a second slot.
+// stayWhenPeerIsAtItsCap checks that a call stays here while the pool's one slot is held,
+// and that a call pinned to the farm queues there.
 // It also checks that both runs finish on the farm.
 // An earlier hour-long run of the holding tier on the farm makes the machine choice expect the farm's slot to stay held.
 func (l *peerLink) stayWhenPeerIsAtItsCap(t *testing.T) {
@@ -430,7 +430,7 @@ func (l *peerLink) stayWhenPeerIsAtItsCap(t *testing.T) {
 		out, code, err := l.rig.gate(callEnv(), "--tier", "0", "--no-carry", "--"+hostFlag, beamsetting.GateHostFarm)
 		pinned <- gateCall{out, code, err}
 	}()
-	l.rig.awaitState(t, "the peer's second run queues behind its one slot", func(s farmlisten.State) bool {
+	l.rig.awaitState(t, "the second run queues behind the pool's one slot", func(s farmlisten.State) bool {
 		return s.Queue != nil && len(s.Queue.Holders) == 1 && len(s.Queue.Queued) == 1
 	})
 	l.endHeldRun(t, called)
@@ -443,17 +443,17 @@ func (l *peerLink) stayWhenPeerIsAtItsCap(t *testing.T) {
 	}
 }
 
-// stayWhenAnotherPeerIsChosen checks that the connected farm takes no run once another approved peer is chosen:
+// stayWhenAnotherPeerIsChosen checks that the connected farm takes no run once another linked peer is chosen:
 // the replaced listener turns it away, and takes it again once its peer is the chosen one.
 func (l *peerLink) stayWhenAnotherPeerIsChosen(t *testing.T) {
 	t.Helper()
 	record, err := peerengine.ReadRecord(peerengine.Dirs{State: filepath.Join(l.rig.stateHome, "lym")})
 	if err != nil || len(record.Peers) != 1 {
-		t.Fatalf("ReadRecord() = %+v, %v; want one approved farm", record, err)
+		t.Fatalf("ReadRecord() = %+v, %v; want one linked farm", record, err)
 	}
-	approved := record.Peers[0]
+	chosen := record.Peers[0]
 
-	l.approve(t, approved, farmPeer(peerLinkOtherPeer, peerLinkOtherSSH))
+	l.approve(t, chosen, farmPeer(peerLinkOtherPeer, peerLinkOtherSSH))
 	l.setKeys(t, "true", peerLinkOtherSSH, "[]")
 	l.rig.replaceListener(t)
 	l.rig.awaitState(t, "the listener turns away the farm of the peer no longer chosen", func(s farmlisten.State) bool {
@@ -461,8 +461,8 @@ func (l *peerLink) stayWhenAnotherPeerIsChosen(t *testing.T) {
 	})
 	l.staysAuto(t)
 
-	l.approve(t, approved)
-	l.setKeys(t, "true", approved.SSH, "[]")
+	l.approve(t, chosen)
+	l.setKeys(t, "true", chosen.SSH, "[]")
 	l.rig.replaceListener(t)
 	l.awaitAdmitted(t)
 	l.reaches(t)
@@ -474,12 +474,12 @@ func (l *peerLink) stayWhenAnotherPeerIsChosen(t *testing.T) {
 func (l *peerLink) stayUnderOriginAndPeerRefusals(t *testing.T) {
 	t.Helper()
 	l.setPolicy(t, peerPolicy(peerLinkOtherOrigin, 1))
-	first := l.awaitRefusal(t, "accepts no work for hub "+farmkit.Origin)
+	first := l.awaitRefusal(t, "takes no run of hub "+farmkit.Origin)
 	if first.RefusedSince.IsZero() {
 		t.Fatalf("listener record = %+v; want the time the refusal was first reported", first)
 	}
 	since := first.RefusedSince.Format(time.RFC3339)
-	l.staysAuto(t, "accepts no work for hub "+farmkit.Origin, since)
+	l.staysAuto(t, "takes no run of hub "+farmkit.Origin, since)
 	l.staysAuto(t, since)
 	second, _, err := farmlisten.ReadState(l.rig.paths)
 	if err != nil || !second.RefusedSince.Equal(first.RefusedSince) {
@@ -487,27 +487,27 @@ func (l *peerLink) stayUnderOriginAndPeerRefusals(t *testing.T) {
 	}
 
 	l.setPolicy(t, peerlessPolicy())
-	l.awaitRefusal(t, "does not approve peer "+farmkit.Peer)
-	l.staysAuto(t, "does not approve peer "+farmkit.Peer)
+	l.awaitRefusal(t, "runs no tier run for "+farmkit.Peer)
+	l.staysAuto(t, "runs no tier run for "+farmkit.Peer)
 	l.setPolicy(t, peerPolicy(farmkit.Origin, 1))
 	l.awaitAdmitted(t)
 }
 
-// peerlessPolicy returns a policy that approves no peer.
+// peerlessPolicy returns a policy that covers no peer.
 func peerlessPolicy() peerengine.Policy {
 	return peerengine.Policy{Peers: []peerengine.PolicyPeer{}}
 }
 
-// stayWhileServingIsOff checks that serving off turns a call away while a run already on the farm finishes.
-// Serving on again sends the next run to the farm once the listener's refusal has cleared.
+// stayWhileServingIsOff checks that a dropped farm role turns a call away while a run already on the farm finishes.
+// The role taken again sends the next run to the farm once the listener's refusal has cleared.
 func (l *peerLink) stayWhileServingIsOff(t *testing.T) {
 	t.Helper()
 	called := l.startHeldRun(t)
 	off := peerPolicy(farmkit.Origin, 1)
 	off.ServingOff = true
 	l.setPolicy(t, off)
-	l.awaitRefusal(t, "lym peer serve on")
-	l.staysAuto(t, "lym peer serve on")
+	l.awaitRefusal(t, "lym peer join --farm-for "+farmkit.Peer)
+	l.staysAuto(t, "lym peer join --farm-for "+farmkit.Peer)
 	l.endHeldRun(t, called)
 
 	l.setPolicy(t, peerPolicy(farmkit.Origin, 1))
@@ -515,35 +515,35 @@ func (l *peerLink) stayWhileServingIsOff(t *testing.T) {
 	l.reaches(t)
 }
 
-// stayWithNoPolicy checks that a policy file that is gone approves no peer.
+// stayWithNoPolicy checks that a policy file that is gone covers no peer.
 func (l *peerLink) stayWithNoPolicy(t *testing.T) {
 	t.Helper()
 	if err := os.Remove(l.policyPath); err != nil {
 		t.Fatal(err)
 	}
-	l.awaitRefusal(t, "does not approve peer "+farmkit.Peer)
-	l.staysAuto(t, "does not approve peer "+farmkit.Peer)
+	l.awaitRefusal(t, "runs no tier run for "+farmkit.Peer)
+	l.staysAuto(t, "runs no tier run for "+farmkit.Peer)
 	l.setPolicy(t, peerPolicy(farmkit.Origin, 1))
 	l.awaitAdmitted(t)
 }
 
-// stayAfterEitherSideRevokes checks that a revoke on the sender and one on the server each keep the next run here.
-func (l *peerLink) stayAfterEitherSideRevokes(t *testing.T) {
+// stayAfterEitherSideForgets checks that a forget on the sender and one on the server each keep the next run here.
+func (l *peerLink) stayAfterEitherSideForgets(t *testing.T) {
 	t.Helper()
 	record, err := peerengine.ReadRecord(peerengine.Dirs{State: filepath.Join(l.rig.stateHome, "lym")})
 	if err != nil || len(record.Peers) != 1 {
-		t.Fatalf("ReadRecord() = %+v, %v; want one approved farm", record, err)
+		t.Fatalf("ReadRecord() = %+v, %v; want one linked farm", record, err)
 	}
-	approved := record.Peers[0]
+	linked := record.Peers[0]
 
 	l.approve(t)
-	l.stays(t, "lym peer approve")
-	l.approve(t, approved)
+	l.stays(t, "lym peer join")
+	l.approve(t, linked)
 	l.reaches(t)
 
 	l.setPolicy(t, peerlessPolicy())
-	l.awaitRefusal(t, "does not approve peer "+farmkit.Peer)
-	l.staysAuto(t, "does not approve peer "+farmkit.Peer)
+	l.awaitRefusal(t, "runs no tier run for "+farmkit.Peer)
+	l.staysAuto(t, "runs no tier run for "+farmkit.Peer)
 	l.setPolicy(t, peerPolicy(farmkit.Origin, 1))
 	l.awaitAdmitted(t)
 }
@@ -573,10 +573,8 @@ func (l *peerLink) dropAnEarlierBuildsPairing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"lym peer approve", "lym peer start"} {
-		if !strings.Contains(string(log), want) {
-			t.Errorf("server log = %s; want it to name %q", log, want)
-		}
+	if !strings.Contains(string(log), "lym peer join") {
+		t.Errorf("server log = %s; want it to name `lym peer join`", log)
 	}
 	l.awaitAdmitted(t)
 	l.reaches(t)

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,7 +32,7 @@ const forwardRecheck = time.Minute
 const minForwardRecheck = time.Second
 
 // RunEntry serves the one command a peer's SSH session asked for, reading stdin from in and printing to out.
-// It refuses a peer opts.PolicyFile does not approve, whatever the command.
+// It refuses a peer the machine's farm role does not cover, whatever the command.
 // The commands are the peerengine words.
 // `forward` prints the ready line, then holds while in stays open and the policy keeps the peer's ports.
 // `port <origin>` prints the loopback port pinned for that hub of the peer.
@@ -39,17 +40,11 @@ const minForwardRecheck = time.Second
 // `packages <name>…` prints the named OS packages the machine lacks, one per line.
 // Any other command is refused with the words that are served.
 func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) error {
-	policy, err := peerengine.ReadPolicy(opts.PolicyFile)
-	if err != nil {
-		netlog.Warn("farmserve: the policy file approves no peer", "path", opts.PolicyFile, "err", err)
+	policy := readPolicy(opts)
+	if refusal := roleRefusal(policy, opts.Machine, peer); refusal != "" {
+		return errors.New("farmserve: " + refusal)
 	}
-	entry, approved := policy.Accepts(peer)
-	if !approved {
-		return fmt.Errorf("farmserve: %s does not approve peer %s; "+
-			"way forward: the operator runs `lym peer offer %s` on %s, then `lym peer approve %s --offer <token>` on %s, "+
-			"then `lym peer start` on %s, each from a shell outside any lym session",
-			opts.Machine, peer, opts.Machine, peer, peer, opts.Machine, opts.Machine)
-	}
+	entry, _ := policy.Accepts(peer)
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
 		return refuseCommand(command)
@@ -80,7 +75,7 @@ func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) e
 
 // holdForward holds a peer's forward session while in stays open, and returns nil at its end.
 // Every recheck period it rereads the policy.
-// It returns an error once the policy no longer approves peer.
+// It returns an error once the policy no longer covers peer.
 // It also returns an error once the policy gives peer another set of ports than held, which is sorted.
 // A policy that cannot be read is no change.
 func holdForward(opts Options, peer string, held []int, in io.Reader) error {
@@ -97,23 +92,18 @@ func holdForward(opts Options, peer string, held []int, in io.Reader) error {
 			return err
 		case <-ticker.C:
 		}
-		policy, err := peerengine.ReadPolicy(opts.PolicyFile)
+		policy, err := opts.policy()
 		if err != nil {
 			netlog.Debug("farmserve: the forward holds over an unreadable policy", "path", opts.PolicyFile, "err", err)
 			continue
 		}
-		entry, approved := policy.Accepts(peer)
-		change := ""
-		switch {
-		case !approved:
-			change = "no longer approves peer " + peer
-		case !slices.Equal(hubPorts(entry), held):
-			change = "changed the ports of peer " + peer
-		default:
-			continue
+		if refusal := roleRefusal(policy, opts.Machine, peer); refusal != "" {
+			return fmt.Errorf("farmserve: the forward of %s ends: %s", peer, refusal)
 		}
-		return fmt.Errorf("farmserve: %s %s, so its forward ends; the sender's listener asks for its port again",
-			opts.Machine, change)
+		if entry, _ := policy.Accepts(peer); !slices.Equal(hubPorts(entry), held) {
+			return fmt.Errorf("farmserve: %s changed the ports of peer %s, so its forward ends; "+
+				"the sender's listener asks for its port again", opts.Machine, peer)
+		}
 	}
 }
 
@@ -136,17 +126,12 @@ func refuseCommand(command string) error {
 }
 
 // printPinnedPort prints the loopback port the policy pins for the hub of origin under peer.
-// A hub the policy does not accept from the peer is refused.
+// A hub the peer has not named is refused.
 func printPinnedPort(opts Options, peer string, entry peerengine.PolicyPeer, origin string, out io.Writer) error {
 	index := slices.IndexFunc(entry.Hubs, func(hub peerengine.AcceptedHub) bool { return hub.Origin == origin })
 	if index < 0 {
-		accepted := make([]string, 0, len(entry.Hubs)+1)
-		for _, hub := range entry.Hubs {
-			accepted = append(accepted, hub.Origin)
-		}
-		return fmt.Errorf("farmserve: %s accepts no work for hub %s from peer %s; "+
-			"way forward: the operator runs `lym peer approve %s --hubs %s --slots %d` on %s from a shell outside any lym session",
-			opts.Machine, origin, peer, peer, strings.Join(append(accepted, origin), ","), max(entry.Slots, 1), opts.Machine)
+		return fmt.Errorf("farmserve: %s pins no port for hub %s of %s, since the sender has not named that hub yet; %s",
+			opts.Machine, origin, peer, unnamedHubWayForward(opts.Machine, peer))
 	}
 	_, err := fmt.Fprintln(out, entry.Hubs[index].Port)
 	return err
@@ -165,7 +150,7 @@ func startForPeer(opts Options, peer string, in io.Reader, out io.Writer) error 
 	if handoff.Pairing.Peer != peer {
 		return fmt.Errorf("farmserve: the pairing names peer %s, and this login is peer %s's; "+
 			"way forward: set the sender's name with `lym machine name %s` there, "+
-			"or exchange fresh offers and approvals under the new name",
+			"or link the two machines again under the new name",
 			handoff.Pairing.Peer, peer, peer)
 	}
 	logPath, err := startEntryServer(opts, handoff)

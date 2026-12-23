@@ -7,6 +7,7 @@ package creelengine
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -43,6 +44,9 @@ type MachineMail struct {
 	Body        string `json:"body"`
 	// Posted is when the sending machine posted the message.
 	Posted time.Time `json:"posted"`
+	// TrustOrch says this machine trusts the orch of the sending machine.
+	// Only the peer program's delivery is judged by it.
+	TrustOrch bool `json:"trust_orch,omitempty"`
 }
 
 // DeliverMachine stores one message from an orch of another machine as unread mail for an orch of this hub.
@@ -58,7 +62,9 @@ type MachineMail struct {
 // the delivered-to orch on the sender's machine when the mail names one, and the sender address otherwise.
 // So an orch the other machine forwarded the message to may answer it.
 // A reply then ends the wait on that message.
-// The mail is stamped trusted when the sender is an orch.
+// The mail is stamped trusted when the sender is an orch,
+// and the peer program's delivery only when it also says this machine trusts that orch.
+// A message already held keeps the stamp its first delivery gave it.
 func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := s.requireMachineCarrier(sender, "deliver"); err != nil {
 		return 0, err
@@ -82,6 +88,9 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := validateMachineLine(address.Name.String(), mail.Receiver, mail.DeliveredTo, mail.Body); err != nil {
 		return 0, err
 	}
+	// Of the two carriers, a link alone gives the sending orch no authority.
+	overLink := strings.HasSuffix(sender.Name, ":"+PeerProgram)
+	trusted := agentname.MatchesRole(address.Name.Role, agentname.RoleOrch) && (!overLink || mail.TrustOrch)
 	var id int64
 	err = s.do(func() error {
 		for _, held := range s.state.messages {
@@ -117,7 +126,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 		id = s.state.newID()
 		if err := s.writer.append(record{
 			Event: eventMachineInbound, ID: id, From: mail.Sender, To: mail.Receiver, Kind: kind, Body: mail.Body, ReplyTo: mail.ReplyTo,
-			SendingMachine: address.Machine, SendingID: mail.SendingID, Trusted: agentname.MatchesRole(address.Name.Role, agentname.RoleOrch),
+			SendingMachine: address.Machine, SendingID: mail.SendingID, Trusted: trusted,
 			RemotePosted: mail.Posted, DeliveredTo: mail.Receiver,
 		}); err != nil {
 			return err

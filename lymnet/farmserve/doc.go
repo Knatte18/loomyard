@@ -21,15 +21,20 @@
 // It runs discovery again after a minute when it returns an error.
 // A discovery that installed a release a peer pushed ends the service,
 // and the mode restarts as the installed lym under the same arguments, so its unit's main process stays.
+// On a machine that has not joined, discovery ends the service too.
+// The mode then exits with RunningExit, which the unit never restarts.
 // The mode's `-test-listen`, `-test-peer` and `-test-recheck` flags have two services meet over loopback addresses.
 // A Host with no HubFacts fails the mode.
 // It holds a lock in the peers directory, so a second peer service ends with ErrRunning.
+// In a WSL distribution with no tailscale of its own the mode has discovery read the Windows host's status feed.
+// The tailnet-feed mode writes that feed.
 //
 // # Units
 //
 // On a machine with systemd the peer service and the own-user server run as units of the operator's user.
-// UserUnits writes, enables and starts them, and turns lingering on so they run with no login.
+// UserUnits writes, enables, starts and restarts them, and turns lingering on so they run with no login.
 // UnitStarts is the one choice between a start through a unit and a detached process.
+// It also restarts a peer service through its unit, and reports one that runs outside it.
 // The units' processes run under no memory cap of their starter, and bound themselves as the server does.
 //
 // # Start probes
@@ -170,7 +175,7 @@
 // every language's and the prebuilt binaries.
 // So no two peers share a cache, and a trim's bound covers the caches of all of them.
 // A start removes everything in the root but each peer's stores and caches.
-// It also removes, here and among the pairings, the directory of each peer the policy no longer approves.
+// It also removes, here and among the pairings, the directory of each peer the policy no longer covers.
 // A policy that is missing or cannot be read removes nothing.
 // A test server may keep every language's caches in a directory outside the root.
 // Each peer's directory then links to each cache there,
@@ -216,15 +221,16 @@
 // The start probe starts a runner with a subordinate id, the masks and the RAM root.
 // A machine that refuses it, or the namespaces, ranges or mapping ahead of it, serves no peer.
 // The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
-// The policy is the peer record itself.
+// The peer record states the policy, so the farm role and whom it covers hold at every lease here too.
 // The server reads no pairing from its starter and serves the stored ones, and a handoff may join one.
-// It also logs in to each peer of the record over SSH, as the operator's own user with its key for that peer.
+// It also logs in to each peer its farm role covers over SSH, as the operator's own user with its key for that peer.
 // Each login names the operator's ssh config, or none, since the system's files are owned by no known user there.
-// A peer whose offer names no destination, and one whose destination logs in as the farm user, is not asked.
+// Some peers are not asked.
+// They are one that names no destination, one linked over SSH alone and one whose destination logs in as the farm user.
 // The server asks a peer for its hubs at once and then once per recheck, a failed ask waiting by the doubling backoff.
 // For each hub a peer lists it holds one session and speaks the handshake over it, as over a dialled connection.
 // Each redial reads the record anew and asks the peer for its hubs.
-// A replaced offer, a revoked peer and an unlisted hub take effect at the next redial;
+// A new destination, a dropped peer and an unlisted hub take effect at the next redial;
 // a session under way ends by itself and its active run finishes.
 // The session opens with one line, the hub's pairing, which names the peer logged in to and the hub asked for.
 // A pairing that names another peer or hub is refused.
@@ -248,7 +254,7 @@
 // The file is readable by its owner alone and replaces that peer's earlier pairing of the hub.
 // A pairing file an earlier build stored directly in the pairings directory names no peer and no origin.
 // A start removes it, and a `-swapped` start too.
-// It warns with `lym peer start` and the two approvals as the way forward.
+// It warns with `lym peer join` on both machines as the way forward.
 // It then serves every stored pairing; one it cannot read is warned about and left out.
 // A caller that sends a new candidate list replaces the stored pairing's candidates,
 // so the next dial reaches a caller whose address or port changed.
@@ -263,7 +269,7 @@
 // A candidate is the caller's word,
 // so the server dials a loopback address, or `localhost`, only at one port.
 // That port is the one the policy pins for the pairing's origin under its peer.
-// A policy that cannot be read, an unapproved peer and an origin the peer may not send pin no port,
+// A policy that cannot be read, an uncovered peer and an origin the peer has not named pin no port,
 // so no loopback candidate is dialled.
 // The default dial refuses a host name that resolves to such a loopback address before it connects.
 // A dial the options inject is checked by its connection's remote address,
@@ -279,37 +285,37 @@
 // A change of the file wakes a recheck, and so does a timer.
 // The timer starts at five seconds by default and doubles to a minute while the connection's verdict is unchanged.
 // On a farm-user machine it is the file the operator's peer verbs write, in the policy directory.
-// A missing or unreadable file approves no peer.
-// The policy holds the serving switch and, for each approved peer, the hubs' origins it may run and its slot cap.
-// A pairing whose peer the policy does not approve is still dialled, so its listener is told why.
+// A missing or unreadable file covers no peer.
+// The policy says whether the machine has a farm role, and holds the farm's pool of run slots.
+// It lists the peers that role covers, each with the hubs' origins the peer named.
+// A pairing whose peer the policy does not cover is still dialled, so its listener is told why.
 // It is granted no lease.
-// A lease is refused at once with the cause and way forward when serving is off, the peer is not approved,
-// or the pairing's origin is not among the peer's hubs.
+// A lease is refused at once with the cause and way forward when the machine has no farm role.
+// So is one of a peer the role does not cover, and one whose pairing's origin is not among the peer's hubs.
 // It is refused too when the machine keeps the hub's language row off, which the pairing names beside its origin.
 // The kept-off rows are those of the policy file on a farm-user machine and of the peer record in own-user mode.
 // While any row is kept off, a pairing that names no row is refused, as one of an earlier build does.
 // The caller's Provision of such a hub is answered down with that refusal, and no toolchain is taken for it.
 // A grant is admitted again before it is answered.
-// A lease queued before a revoke or `serve off` is therefore released and refused.
-// One queued before the peer's cap was lowered is queued again under the new cap.
+// A lease queued before a block, a forget or a join that drops the role is therefore released and refused.
+// A peer the policy blocks is refused before anything else, and the refusal says so.
 // A lease already granted keeps its grant.
-// The peer's runs never hold more slots than its cap; a request that would pass it waits,
-// and the requests of other peers behind it are granted meanwhile.
-// The farm's pool is the sum of the caps of the peers the policy approves, a cap below 1 counting as 1.
+// The farm's pool is the policy's slot count while it covers a peer, a count below 1 counting as 1.
+// Every peer's runs share it, and no peer has a share of its own.
 // Every admission and every Hello reads it again and resizes the pool,
-// so an approval that raises the sum grows it at once.
+// so a change that raises it grows it at once.
 // A pool that shrinks leaves granted runs their slots and grants nothing new until enough of them end.
-// A sum above the machine's hardware threads is the operator's choice, and the server serves it.
+// A pool above the machine's hardware threads is the operator's choice, and the server serves it.
 // The pairing's peer is the one the forced command of the sender's login names, which RunEntry checks.
 //
 // # Entry
 //
 // A peer's SSH login as the farm user runs the farm user's login as its forced command.
 // That login installs a release itself and hands every other command to `lym farm entry <peer>`, which RunEntry serves.
-// It refuses a peer the policy does not approve before anything else.
+// It refuses a peer the policy does not cover before anything else.
 // It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
 // `forward` holds while stdin stays open, and rereads the policy each minute.
-// It ends once the policy no longer approves the peer or changed its ports, so a revoked peer's session ends.
+// It ends once the policy no longer covers the peer or changed its ports, so a blocked peer's session ends.
 // The ports stay parked all the same, since sshd keeps a forward it granted.
 // `port <origin>` prints the loopback port the policy pins for that hub.
 // `start` reads a handoff on stdin.
@@ -368,7 +374,7 @@
 // A request of a language the farm does not run lacks every dependency it names.
 // Each caller is sent the queue's state when it connects, before any lease answer, and whenever it changes.
 // The state holds the caller's own holders and requests alone, and the slots it can take:
-// the farm's less those other peers' runs hold, within its cap.
+// the farm's less those other peers' runs hold.
 // It also holds the farm's pool, and the refusal the policy gives the peer, empty while it is admitted.
 // A recheck of the policy sends a state only when that refusal, those slots or the pool changed.
 //
@@ -449,9 +455,9 @@
 // A distribution takes its version's name under a second lock in the parent.
 // So two servers never replace a version the other just kept.
 // The server installs no package, since an install needs root.
-// The farm machine's peer setup script installs git, tmux and the packages of the hubs approved there.
+// The farm machine's peer setup script installs git, tmux and the packages of the hubs its peers named.
 // `lym peer start` writes and prints that script.
-// A package a hub adds after the approval is recorded by approving that hub again on the farm machine.
+// A package a hub adds later reaches the farm machine over the link from the hub's machine.
 // The caller names each package of a library that a toolchain of its languages loads at run time.
 // ICU is one, for .NET.
 // A Provision that finds a package of those the machine lacks logs it and serves without it.

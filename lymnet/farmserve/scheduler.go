@@ -24,12 +24,10 @@ type leaseKey struct {
 type lease struct {
 	key     leaseKey
 	request farmwire.LeaseRequest
-	// slots is the request's slot count within the farm's and its peer's cap.
+	// slots is the request's slot count within the farm's pool.
 	slots int
 	// numbers are the numbers of the slots a granted run holds, from 1; nil while the request waits.
 	numbers []int
-	// share is the peer the request is for; the zero share has no cap.
-	share peerShare
 	// since is when a queued request arrived, or when a granted run was granted.
 	since  time.Time
 	answer func(farmwire.LeaseAnswer)
@@ -118,57 +116,46 @@ func newScheduler(slots int, root rootGauge, now func() time.Time) *scheduler {
 }
 
 // request queues caller's request and grants it once it is first in the queue and enough slots are free.
-// Its slot count is clipped to the pool and share's cap, as leaseSlots words it.
-// A request waits while its peer's granted slots plus its own would pass the cap.
-// Later requests of other peers go by it.
+// Its slot count is clipped to the pool, as leaseSlots words it.
 // answer is called once, with the grant or the refusal, unless the request is cancelled while it waits.
 // It is called outside the scheduler's lock, on the goroutine whose call decided it, so it must not block.
 // A trim the request waits for may run on the calling goroutine.
-func (s *scheduler) request(caller string, share peerShare, request farmwire.LeaseRequest, answer func(farmwire.LeaseAnswer)) {
+func (s *scheduler) request(caller string, request farmwire.LeaseRequest, answer func(farmwire.LeaseAnswer)) {
 	s.mu.Lock()
-	slots := leaseSlots(request, share, s.slots)
+	slots := leaseSlots(request, s.slots)
 	at := slices.IndexFunc(s.queue, func(queued lease) bool { return queued.request.Priority < request.Priority })
 	if at < 0 {
 		at = len(s.queue)
 	}
 	s.queue = slices.Insert(s.queue, at, lease{
-		key: leaseKey{caller, request.RunID}, request: request, slots: slots, share: share, since: s.now(), answer: answer,
+		key: leaseKey{caller, request.RunID}, request: request, slots: slots, since: s.now(), answer: answer,
 	})
 	s.mu.Unlock()
 	s.grant()
 }
 
-// leaseSlots returns the slots request takes from a pool of pool slots under share's cap.
-// A count of 0, or above the pool, asks for the whole pool, and a count above the cap is clipped to it.
+// leaseSlots returns the slots request takes from a pool of pool slots.
+// A count of 0, or above the pool, asks for the whole pool.
 // A request always asks for at least one slot, so it waits on an empty pool instead of being granted with none.
-func leaseSlots(request farmwire.LeaseRequest, share peerShare, pool int) int {
+func leaseSlots(request farmwire.LeaseRequest, pool int) int {
 	slots := request.Slots
 	if slots <= 0 || slots > pool {
 		slots = pool
 	}
-	if share.slots > 0 {
-		slots = min(slots, share.slots)
-	}
 	return max(slots, 1)
 }
 
-// resize makes pool the farm's slot count and share the cap of every queued request of share's peer.
-// It then grants what fits.
-// The zero share changes no peer's cap.
-// Each queued request's count is clipped again, so none waits for more slots than the pool or its cap holds,
-// and a request queued under a cap an approval has since raised takes the raised cap.
+// resize makes pool the farm's slot count and grants what then fits.
+// Each queued request's count is clipped again, so none waits for more slots than the pool holds.
 // Granted runs keep their slots: a pool that shrinks below them grants nothing new until enough of them end.
 // A trim the queue waits for may run on the calling goroutine.
-func (s *scheduler) resize(pool int, share peerShare) {
+func (s *scheduler) resize(pool int) {
 	s.mu.Lock()
 	changed := pool != s.slots
 	s.slots = pool
 	for at := range s.queue {
 		queued := &s.queue[at]
-		if share.name != "" && queued.share.name == share.name && queued.share != share {
-			queued.share, changed = share, true
-		}
-		queued.slots = leaseSlots(queued.request, queued.share, pool)
+		queued.slots = leaseSlots(queued.request, pool)
 	}
 	s.mu.Unlock()
 	if changed {
@@ -263,7 +250,7 @@ type measurement struct {
 }
 
 // measure reads the RAM root's pressure when a weighing of the next request needs it:
-// the scheduler does not drain or trim, and the slots of the first request within its peer's cap are free.
+// the scheduler does not drain or trim, and the slots of the queue's head are free.
 // The root's caches are walked, so it never runs under the lock.
 func (s *scheduler) measure() measurement {
 	s.mu.Lock()
@@ -283,50 +270,17 @@ func (s *scheduler) measure() measurement {
 }
 
 // nextLocked returns the index of the queued request the next grant considers, or -1 when there is none.
-// A draining scheduler considers the head, since it refuses the whole queue.
-// Otherwise it is the first request whose peer's granted slots plus its own stay within the peer's cap.
+// The queue is granted in its own order, so it is the head.
 // The caller holds mu.
 func (s *scheduler) nextLocked() int {
-	if s.idle != nil {
-		if len(s.queue) > 0 {
-			return 0
-		}
+	if len(s.queue) == 0 {
 		return -1
 	}
-	return slices.IndexFunc(s.queue, s.withinCapLocked)
-}
-
-// withinCapLocked reports whether granting queued keeps its peer's granted slots within the peer's cap.
-// A request of the zero share has no cap.
-// The caller holds mu.
-func (s *scheduler) withinCapLocked(queued lease) bool {
-	if queued.share.slots == 0 {
-		return true
-	}
-	return s.peerSlotsLocked(queued.share.name)+queued.slots <= queued.share.slots
-}
-
-// peerSlots returns the slots the granted runs of the peer named name hold together.
-func (s *scheduler) peerSlots(name string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.peerSlotsLocked(name)
-}
-
-// peerSlotsLocked is peerSlots for a caller that holds mu.
-func (s *scheduler) peerSlotsLocked(name string) int {
-	granted := 0
-	for _, held := range s.holders {
-		if held.share.name == name {
-			granted += held.slots
-		}
-	}
-	return granted
+	return 0
 }
 
 // grantHeads answers the requests that grant answers in one pass, and signals the watchers.
-// A request whose peer is at its cap waits without holding back the requests of other peers;
-// any other request whose slots are not free holds back every request behind it.
+// A request whose slots are not free holds back every request behind it.
 // measured is the root's pressure, read before the pass.
 // It answers no request once the runs that hold slots are no longer those the reading was taken beside.
 // It returns what the caller is to do next: run a trim, start a live trim or measure again.

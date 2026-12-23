@@ -48,7 +48,7 @@ func checkServable(pairing farmwire.Pairing, version int) error {
 }
 
 // pairingWayForward names the steps that give a pairing the peer and origin this farm server needs.
-const pairingWayForward = "way forward: the operator runs `lym peer approve` on each of the two machines, " +
+const pairingWayForward = "way forward: the operator runs `lym peer join` on each of the two machines, " +
 	"from a shell outside any lym session, then `lym gate farm pair` on the hub's machine from a lym of this farm server's build"
 
 // isPlainName reports whether name is one path element that names no directory but itself.
@@ -85,7 +85,7 @@ func loadPairings(installDir string) ([]farmwire.Pairing, error) {
 			continue
 		}
 		netlog.Warn("farmserve: removed a pairing an earlier build stored, which names no peer and no origin; "+
-			"way forward: the operator runs `lym peer approve` and `lym peer start` on each of the two machines, "+
+			"way forward: the operator runs `lym peer join` on each of the two machines, "+
 			"from a shell outside any lym session, then `lym gate farm pair` on the hub's machine from a lym of this build",
 			"path", path)
 	}

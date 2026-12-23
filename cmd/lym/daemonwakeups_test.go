@@ -89,6 +89,7 @@ var unboundedWaitFiles = []string{
 	"lymnet/farmserve/installedrelease.go",
 	"lymnet/peerservice/discovery.go",
 	"lymnet/peerservice/link.go",
+	"lymnet/peerservice/sshlink.go",
 	"internal/viewcli/open.go",
 	"internal/fabriccli/anchor.go",
 	"internal/testkit/costkit/costkit.go",

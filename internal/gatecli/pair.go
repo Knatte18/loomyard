@@ -191,6 +191,11 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("the hub has no short name; way forward: record one with `lym fabric shortname <shortname>` from the prime, then re-run the same command")
 	}
 
+	// A machine that has not joined, or may not send, is paired with no farm machine, whatever destination is named.
+	if _, peer := choosePeerFarm(cfg); peer.Bar == farmcore.PeerNotJoined || peer.Bar == farmcore.PeerNotSending {
+		return refuse("%s", peerCause(peer, cfg))
+	}
+
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
 		return refuse("locate the per-user lym state directory: %v; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path, then re-run the same command", err)
@@ -282,14 +287,14 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	case errors.Is(probeErr, errFarmUnreachable), errors.Is(probeErr, errFarmKeyRefused), errors.Is(probeErr, errFarmUnasked):
 		setupLine = "Run `lym peer start` in the farm machine's distribution: " +
 			"it prints each root step the farm machine lacks, the Windows script among them on WSL, and the command that runs it. " +
-			"Run those steps before the two machines approve each other with `lym peer offer` and `lym peer approve`. " +
-			"It serves every hub on this machine paired with that farm machine."
+			"It refuses until `lym peer join` there has opted that machine in. " +
+			"The two joined machines then link by themselves, and it serves every hub on this machine paired with that farm machine."
 		startsOnce := "the farm machine answers over SSH"
 		switch {
 		case errors.Is(probeErr, errFarmKeyRefused):
-			startsOnce = "both machines approve each other, which authorizes this machine's key there"
+			startsOnce = "the two machines are linked and the farm machine runs this one's tier runs, which authorizes this machine's key there"
 		case errors.Is(probeErr, errFarmUnasked):
-			startsOnce = "both machines approve each other as peers"
+			startsOnce = "the two machines are linked"
 		}
 		farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once %s", probeErr, startsOnce)
 	case probeErr != nil:
@@ -479,7 +484,7 @@ func pairDialingPeer(ctx context.Context, out io.Writer, location *lymcwd.Locati
 		return refuse("%v", err)
 	}
 	farmStart := fmt.Sprintf("%s serves as its own user, so no login starts its server and it connects to this machine by itself: "+
-		"run `lym machine start` on it once each machine approves the other", peer.Name)
+		"run `lym machine start` on it once the two machines are linked", peer.Name)
 	lines := []string{farmStart}
 	toolchainUnread := anchorToolchainLine(ctx, cfg, location)
 	if toolchainUnread != "" {

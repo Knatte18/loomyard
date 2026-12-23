@@ -11,6 +11,8 @@
 // It says why a run's state refuses a verb such as a resume.
 // Each hub also carries a reader of a run's tracked records, read from its task worktree.
 // A pull request is read from the run's record alone, with no GitHub call.
+// Each hub also carries a reader of its farm.
+// The reader lists this machine's peers, each with whether it farms for this machine and this machine for it.
 // Each hub also carries an opener of its board, built from the hub's board config with no strand name.
 // A hub also carries a reader of its costs, which runs the cost report of its prime.
 // One cache of the server keeps each answer for a short while per hub and window.

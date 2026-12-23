@@ -32,7 +32,7 @@ func kindOf(value any) string {
 // requireNodeKinds fails t when node lacks a field the recorded node holds or holds it as another kind.
 func requireNodeKinds(t *testing.T, where string, recorded, node map[string]any) {
 	t.Helper()
-	for _, field := range []string{"TailscaleIPs", "UserID", "Online"} {
+	for _, field := range []string{"ID", "TailscaleIPs", "UserID", "Online"} {
 		want, ok := recorded[field]
 		if !ok {
 			t.Fatalf("the recording's %s lacks %s", where, field)

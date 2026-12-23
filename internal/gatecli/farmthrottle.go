@@ -469,7 +469,7 @@ func farmThrottleCmd() *cobra.Command {
 		Short: "hold a farm machine at one slot and a parallel of 2 for a while",
 		Long: `A throttle holds a farm machine at one run slot and a parallel of 2 for every tier this machine sends there, from every hub on this machine.
 It is machine state under the per-user lym state directory, never a config edit, so ending it leaves no config behind.
-While no throttle is on, the farm machine's approved slots and ` + keyName(gateslot.FarmTierParallelKey) + ` apply.
+While no throttle is on, the farm machine's pool of slots and ` + keyName(gateslot.FarmTierParallelKey) + ` apply.
 ` + "`lym gate farm throttle on`" + ` sets one, ` + "`lym gate farm throttle off`" + ` ends it,
 and ` + "`lym gate farm throttle status`" + ` lists each paired farm machine's.`,
 		// ArbitraryArgs lets a mistyped subcommand reach GroupRunE, which names it.
@@ -500,7 +500,7 @@ func farmThrottleSetCmd(on bool) *cobra.Command {
 	var duration time.Duration
 	var click throttleClick
 	verb, short := reedengine.FarmThrottleOffVerb, "end a farm machine's throttle"
-	long := `off ends the throttle of the farm machine named, so the farm machine's approved slots and the gate config's ` +
+	long := `off ends the throttle of the farm machine named, so the farm machine's pool of slots and the gate config's ` +
 		keyName(gateslot.FarmTierParallelKey) + ` apply again to the runs placed after it.`
 	if on {
 		verb, short = reedengine.FarmThrottleOnVerb, "hold a farm machine at one slot and a parallel of 2 for a while"

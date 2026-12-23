@@ -317,8 +317,8 @@ github.com/Knatte18/loomyard/
 │   ├── lymrelease/               a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 │   ├── netdirs/                  the names of the release, peer and farm directories, files, ports and accounts
 │   ├── netlog/                   the module's debug, info and warning lines and their output, carried into functions lym hands in
-│   ├── peerengine/               the machine-wide peer record, the offer token, the pending offers and the pairing code, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
-│   ├── peerservice/              the peer service's network side: discovery on the tailnet, the offer exchange, the link between approved peers and the release and creel mail it carries
+│   ├── peerengine/               the machine-wide peer record and what a connection teaches it, what a machine says of itself on a link, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
+│   ├── peerservice/              the peer service's network side: discovery on the tailnet, the exchange two joined machines learn each other through, the link between peers, over the tailnet or the operator's SSH login, and the release and creel mail it carries
 │   ├── spawn/                    the module's process starts, logged through a function lym hands in
 │   ├── sshdest/                  the parser of an SSH destination into its user, host and port
 │   └── tailnet/                  the reader of `tailscale status --json` and the pure decisions over its status: which peers discovery dials and answers
@@ -422,7 +422,7 @@ github.com/Knatte18/loomyard/
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
-├── internal/peercli/             the `lym peer` command: `start`, `offer`, `approve`, `slots`, which changes an approved peer's slot cap alone, `join`, which is groundwork that approves nothing, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
+├── internal/peercli/             the `lym peer` command: `start`, `slots`, which changes the machine's pool of run slots alone, `join`, which opts the machine in and records its role, `leave`, `block`, `forget`, `keep-off`, `list`, the far end `admit` of a join over SSH and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener or to the peer service, thin calls into `lymnet/peerengine`
 ├── internal/versioncli/          the `lym version` command: the running lym's build and the serial of the release this machine holds
 ├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages, and the lock a signing deploy holds there while it installs and signs
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token and the Claude accounts, each with its fix
@@ -1195,6 +1195,8 @@ User-facing modules each get one `lym <module>` namespace:
   The daemon also carries mail from a strand to a strand of another hub on the machine:
   the sending daemon queues the post, the receiving daemon confirms it with the sending one before any agent sees it,
   and the orch of a hub `creel.trusted_hubs` lists is obeyed.
+  Mail from the orch of another machine is obeyed over the Slack relay when `lym approve` let that machine through,
+  and over a peer link only when `lym peer join --trust-orch` named it.
   A hub's run sessions may write the hub-wide config of, create tasks on and set a task's profile on the board of, and pause, resume and revive the runs of,
   each hub of the machine its `creel.sandbox_hubs` lists,
   as `internal/sandboxhub` decides, while every other hub refuses them those writes.
@@ -1268,7 +1270,8 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.farm.transport`, `direct` in the template, has the farm dial the listener; a machine that takes no inbound connection sets `ssh` on its machine layer,
   and the listener then keeps an SSH session whose reverse forward carries the farm's dial of the port the farm machine pins for the hub, on its loopback, to it.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
-  The farm's server offers the sum of the slots its machine approves its peers with, read again at every lease and resized live;
+  The farm's server offers one pool of run slots its machine keeps, shared by every sender,
+  read again at every lease and resized live;
   `gate.farm.slots` is retired, and every reconcile drops it.
   `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine at one slot and a parallel of 2 for every hub on this machine
   until the duration, 4h by default, runs out or `lym gate farm throttle off` ends it; `lym gate farm throttle status` lists each paired farm machine's throttle.
@@ -1310,7 +1313,7 @@ User-facing modules each get one `lym <module>` namespace:
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
   and names the OS packages of `gate.farm.packages` with the libraries the toolchains load, such as the .NET runtime's:
-  an approval carries them into the peer setup script that `lym peer start` prints on the farm machine; a farm that lacks one serves without it.
+  the peer link carries them into the peer setup script that `lym peer start` prints on the farm machine; a farm that lacks one serves without it.
   `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
   and a run gets each on PATH and the dependencies the worktree's lock files name in it,
@@ -2756,7 +2759,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `end-review` | end a pull request's review, or land a beam | operator | operator | text: contracts/orchrole/role-beams.md |
 | `adopt` | take runs over from another machine with `lym adopt`, never `--take-hold` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `other-hub` | set up another hub, write its board, or ask its orch by mail to start work | operator | orch, reports | text: contracts/orchrole/orch-role.md |
-| `orch-choice` | pick among the options the orch would put to the operator, such as the design of a fix for a finding of its own or the task to file for it, where an option another row covers keeps that row's cell, and take a step no other row covers; never a step that needs the operator's terminal or hands, such as `lym peer approve`, the release of a task that runs in the operator's own pane, or a choice that widens what an agent may reach, such as a grant or a weaker start guard | operator | orch, reports | text: contracts/orchrole/orch-role.md |
+| `orch-choice` | pick among the options the orch would put to the operator, such as the design of a fix for a finding of its own or the task to file for it, where an option another row covers keeps that row's cell, and take a step no other row covers; never a step that needs the operator's terminal or hands, such as `lym peer join`, the release of a task that runs in the operator's own pane, or a choice that widens what an agent may reach, such as a grant or a weaker start guard | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `intake` | list the hub's open issues and start the intake agent on a timer | operator | module | code |
 | `intake-by-orch` | the orch starts the intake agent over the hub's open issues | operator | orch, reports | text: contracts/orchrole/role-intake.md |
 | `vet-issue` | vet an issue an account the hub does not trust wrote to, which lets intake import it, or set board.intake_trusted_logins, which trusts an account | operator | operator | text: contracts/specs/board-intake-spec.md |

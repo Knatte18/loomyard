@@ -1,4 +1,4 @@
-// farmpeer.go chooses the approved peer a hub's farm paths go to and words why a hub has none.
+// farmpeer.go chooses the linked peer a hub's farm paths go to and words why a hub has none.
 // The chosen peer's destination replaces gate.farm.ssh as the farm machine every farm path starts and forwards to.
 // A chosen peer that serves as its own user has no destination, since it dials this machine itself.
 
@@ -20,7 +20,7 @@ import (
 )
 
 // resolvePeer returns the peers the hub of cfg sends its farm runs to, chosen from this machine's peer record.
-// A peer serves as its own user when its offer said so.
+// A peer serves as its own user when it said so over the link.
 // A record that cannot be read is an error.
 func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 	machine, err := machinename.Name()
@@ -37,22 +37,26 @@ func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 	}
 	entries := make([]farmcore.PeerEntry, len(record.Peers))
 	for i, peer := range record.Peers {
-		entries[i] = farmcore.PeerEntry{Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser}
+		entries[i] = farmcore.PeerEntry{
+			Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser, Farms: peer.Farms, BlockedBy: peer.BlockedBy,
+			SSHOnly: peer.SSHOnly(),
+		}
 	}
 	return farmcore.ChoosePeer(farmcore.PeerFacts{
 		Machine: machine, FarmUser: lymdirs.FarmUserName, Peers: cfg.Farm.Peers, SSH: cfg.Farm.SSH, Entries: entries,
+		Joined: record.Joined, Send: record.Send,
 	}), nil
 }
 
 // choosePeerFarm returns cfg with gate.farm.ssh replaced by the chosen peer's destination, and the choice.
 // A chosen peer that serves as its own user has no destination, so gate.farm.ssh reads empty.
 // A barred choice leaves cfg as it was.
-// A record that cannot be read reads as no approved peer, and its error is named in the choice's cause.
+// A record that cannot be read reads as no linked peer, and its error is named in the choice's cause.
 func choosePeerFarm(cfg gateslot.Config) (gateslot.Config, farmcore.PeerChoice) {
 	choice, err := resolvePeer(cfg)
 	if err != nil {
 		logger.Debug("gate farm: the peer record cannot be read, so the hub has no peer", "err", err)
-		return cfg, farmcore.PeerChoice{Bar: farmcore.PeerNoneApproved, RecordError: err.Error()}
+		return cfg, farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked, RecordError: err.Error()}
 	}
 	if choice.Bar == farmcore.PeerChosen {
 		cfg.Farm.SSH = choice.Destination
@@ -93,7 +97,7 @@ func otherPeerLine(asked string, peer farmcore.PeerChoice) string {
 	}
 	if peer.OwnUser {
 		return fmt.Sprintf("the farm's server is not started: --%s names %s, while the hub's chosen peer is %s, which serves as its own user and dials this machine itself; "+
-			"way forward: run `lym gate farm pair` without --%s, then `lym machine start` on %s once each machine approves the other",
+			"way forward: run `lym gate farm pair` without --%s, then `lym machine start` on %s once the two machines are linked",
 			sshFlag, asked, peer.Name, sshFlag, peer.Name)
 	}
 	first, firstParsed := sshdest.Parse(asked)
@@ -102,7 +106,7 @@ func otherPeerLine(asked string, peer farmcore.PeerChoice) string {
 		return ""
 	}
 	return fmt.Sprintf("the farm's server is not started: --%s names %s, while the hub's chosen peer is %s at %s; "+
-		"way forward: pass --%s %s, or approve the machine at %s as a peer on both machines with `lym peer offer` and `lym peer approve`, "+
+		"way forward: pass --%s %s, or link the machine at %s with this one by `lym peer join` on both machines, "+
 		"each the operator's step from a shell outside any lym session",
 		sshFlag, asked, peer.Name, peer.Destination, sshFlag, peer.Destination, asked)
 }
@@ -112,79 +116,56 @@ func otherPeerLine(asked string, peer farmcore.PeerChoice) string {
 // Every step it names is the operator's, run from a shell outside any lym session.
 func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 	switch choice.Bar {
-	case farmcore.PeerNoneApproved:
+	case farmcore.PeerNotJoined:
+		return "this machine has not joined, so no tier run of the hub leaves it; " +
+			"way forward: the operator runs `lym peer join` on this machine from a shell outside any lym session"
+	case farmcore.PeerNotSending:
+		return "this machine may not send, so no tier run of the hub leaves it; " +
+			"way forward: the operator runs `lym peer join --send` on this machine from a shell outside any lym session"
+	case farmcore.PeerNoneLinked:
 		if choice.RecordError != "" {
 			return fmt.Sprintf("the hub's peer cannot be resolved: %s; way forward: fix what the error names, then re-run the same command", choice.RecordError)
 		}
 		farm := farmMachinesNamed(cfg)
-		return fmt.Sprintf("this machine approves no peer, so no tier run of the hub leaves it; way forward, each step the operator's from a shell outside any lym session: "+
-			"install lym on %s, run `lym peer start` on %s and the root steps it prints, "+
-			"then run `lym peer approve <machine>` on both machines once discovery on a shared tailnet has recorded their offers, "+
-			"or else `lym peer offer` and `lym peer approve --offer` on both, "+
-			"a one-time step per pair of machines that changes no config while the offer's destination matches %s",
-			farm, farm, keyName(gateslot.FarmSSHKey))
+		return fmt.Sprintf("this machine is linked with no peer, so no tier run of the hub leaves it; "+
+			"way forward, each step the operator's from a shell outside any lym session: "+
+			"install lym on %s, run `lym peer join` on it, and `lym peer start` there and the root steps it prints; "+
+			"two joined machines then link by themselves, when both are untagged nodes of one tailnet user",
+			farm)
 	case farmcore.PeerSSHUnmatched:
-		return fmt.Sprintf("%s matches %d of the peers this machine approves by user, host and port, and %s is unset; "+
+		return fmt.Sprintf("%s matches %d of this machine's linked peers by user, host and port, and %s is unset; "+
 			"way forward: set %s from the prime to the peers the hub's runs may go to, for example `lym config gate --set %s=[<peer>]`",
 			keyName(gateslot.FarmSSHKey), choice.SSHMatches, keyName(gateslot.FarmPeersKey), keyName(gateslot.FarmPeersKey), gateslot.FarmPeersKey)
 	case farmcore.PeerUnlisted:
-		if len(choice.Unapproved) == 0 {
+		if len(choice.Unlinked) == 0 {
 			return fmt.Sprintf("%s names no machine but this one; way forward, the operator's or the hub orch's step: "+
 				"add another peer to it from the prime with `lym config gate --set %s=[<peer>]`",
 				keyName(gateslot.FarmPeersKey), gateslot.FarmPeersKey)
 		}
-		return fmt.Sprintf("%s names %s, which this machine approves no peer of; "+
-			"way forward: the operator runs `lym peer approve` for each from a shell outside any lym session, once its operator has run `lym peer offer`",
-			keyName(gateslot.FarmPeersKey), strings.Join(choice.Unapproved, ", "))
+		return fmt.Sprintf("%s names %s, which this machine is not linked with; "+
+			"way forward: the operator runs `lym peer join` on each of them from a shell outside any lym session",
+			keyName(gateslot.FarmPeersKey), strings.Join(choice.Unlinked, ", "))
 	case farmcore.PeerUnreachable:
-		return fmt.Sprintf("this lym reaches a peer at an SSH destination of the farm user %s, or as its own user when %s names it, and %s takes no connection either way; "+
-			"way forward, each step the operator's from a shell outside any lym session: %s",
-			lymdirs.FarmUserName, keyName(gateslot.FarmPeersKey), strings.Join(choice.Skipped, ", "), strings.Join(reapprovalSteps(choice.Skipped), "; "))
+		skipped := strings.Join(choice.Skipped, ", ")
+		return fmt.Sprintf("this lym reaches a peer at an SSH destination of the farm user %s, or as its own user when %s names it, "+
+			"and %s takes no connection either way; way forward, each step the operator's from a shell outside any lym session: "+
+			"on %s run `lym peer start` and the root steps it prints, or `lym peer join --own-user` there and name it in %s here",
+			lymdirs.FarmUserName, keyName(gateslot.FarmPeersKey), skipped, skipped, keyName(gateslot.FarmPeersKey))
+	case farmcore.PeerNotFarming:
+		return fmt.Sprintf("no linked peer the hub lists runs tier runs for this machine (%s), so no tier run of the hub leaves it; "+
+			"way forward: the operator runs `%s` on such a peer from a shell outside any lym session, "+
+			"keeping the names that peer covers already in the list, since the flag replaces it",
+			strings.Join(choice.NotFarming, ", "), peerengine.FarmForCommand(nil, choice.Machine))
+	case farmcore.PeerBlocksUs:
+		return fmt.Sprintf("every linked peer the hub lists blocks this machine (%s), so no tier run of the hub leaves it; "+
+			"way forward: the operator runs `lym peer block %s --remove` on such a peer from a shell outside any lym session",
+			strings.Join(choice.Blocking, ", "), choice.Machine)
+	case farmcore.PeerSSHOnly:
+		return fmt.Sprintf("every linked peer the hub lists is linked over SSH alone (%s), and runs need both machines on one tailnet, "+
+			"so no tier run of the hub leaves this machine; way forward: the operator joins both machines to one tailnet "+
+			"as untagged nodes, from a shell outside any lym session", strings.Join(choice.SSHOnly, ", "))
 	}
 	panic(fmt.Sprintf("gate farm: peer bar %d has no cause", choice.Bar))
-}
-
-// reapprovalSteps returns, for each of peers, the two ways to make it live: the farm user's destination, or its own user.
-// Each way is an offer from the peer and the approval here.
-// The approval names the hubs and the slot cap this machine already accepts from the peer.
-// An approval without them replaces both.
-// The own-user way ends with the peer's name in gate.farm.peers, which is what links an own-user peer to a hub.
-func reapprovalSteps(peers []string) []string {
-	machine, err := machinename.Name()
-	if err != nil {
-		machine = "<this machine>"
-	}
-	var record peerengine.Record
-	dirs, err := netstate.PeerDirs()
-	if err == nil {
-		record, err = peerengine.ReadRecord(dirs)
-	}
-	if err != nil {
-		logger.Debug("gate farm: the peer record cannot be read, so the approval steps name no hub or cap", "err", err)
-	}
-	steps := make([]string, 0, len(peers))
-	for _, name := range peers {
-		var accepted string
-		for _, peer := range record.Peers {
-			if peer.Name != name {
-				continue
-			}
-			origins := make([]string, len(peer.Hubs))
-			for i, hub := range peer.Hubs {
-				origins[i] = hub.Origin
-			}
-			if len(origins) > 0 {
-				accepted = " --hubs " + strings.Join(origins, ",")
-			}
-			accepted += fmt.Sprintf(" --slots %d", max(peer.Slots, 1))
-		}
-		steps = append(steps, fmt.Sprintf("on %s run `lym peer offer %s --ssh ssh://%s@<host>:<port>`, then here `lym peer approve %s --offer <token>%s`; "+
-			"or, for a peer that serves as its own user, on %s run `lym peer serve on --own-user`, `lym peer start` and `lym peer offer %s`, "+
-			"then here `lym peer approve %s --offer <token>%s` with the fresh offer, and add %s to %s",
-			name, machine, lymdirs.FarmUserName, name, accepted,
-			name, machine, name, accepted, name, keyName(gateslot.FarmPeersKey)))
-	}
-	return steps
 }
 
 // farmMachinesNamed returns the farm machines the hub of cfg names: gate.farm.ssh's, or else each of gate.farm.peers.

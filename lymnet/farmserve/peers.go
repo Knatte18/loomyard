@@ -1,4 +1,4 @@
-// peers.go holds how a server admits a peer's pairing: the peer's share of the slots, its refusals and its queue report.
+// peers.go holds how a server admits a peer's pairing: its refusals and its queue report.
 // It also sizes the farm's pool from the policy.
 
 package farmserve
@@ -13,15 +13,6 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/peerengine"
 )
-
-// peerShare is the slots one approved peer's runs may take at once, inside the farm's slot count.
-// The zero peerShare names no peer and has no cap.
-type peerShare struct {
-	// name is the peer's machine name.
-	name string
-	// slots is the most slots the peer's granted runs hold together.
-	slots int
-}
 
 // pairingKey returns the key that names pairing to the server's dialers and scheduler: `<peer>/<hub>`.
 // Both names are plain base names, so no two pairings share a key.
@@ -43,63 +34,120 @@ func callerNames(caller string) (peer, hub string) {
 	return peer, hub
 }
 
-// readPolicy reads the policy at path; a policy that is missing or unreadable approves no peer.
-func readPolicy(path string) peerengine.Policy {
-	policy, err := peerengine.ReadPolicy(path)
+// policy returns the policy the server serves under, read anew.
+// In own-user mode it is the one the peer record at PolicyFile states, and otherwise the policy file's.
+func (opts Options) policy() (peerengine.Policy, error) {
+	if opts.OwnUser != nil {
+		return peerengine.ReadRecordPolicy(opts.PolicyFile)
+	}
+	return peerengine.ReadPolicy(opts.PolicyFile)
+}
+
+// readPolicy reads the policy of opts; a policy that is missing or unreadable covers no peer.
+func readPolicy(opts Options) peerengine.Policy {
+	policy, err := opts.policy()
 	if err != nil {
-		netlog.Warn("farmserve: the policy file approves no peer", "path", path, "err", err)
+		netlog.Warn("farmserve: the policy covers no peer", "path", opts.PolicyFile, "err", err)
 	}
 	return policy
 }
 
-// admit reads the policy and decides whether this connection's pairing may take a lease now.
-// It returns the peer's share when the pairing is admitted, and otherwise a refusal naming the cause and its way forward.
-// It also returns the verdict, so a caller can tell a refusal for a kept-off row from any other.
-// It resizes the farm's pool to the policy's, the sum of the approved peers' caps.
-// It also gives the peer's queued requests its current cap, so an approval takes effect live.
-// A policy that is missing or unreadable approves no peer.
-func (c *connection) admit() (peerShare, farmcore.Admission, string) {
-	pairing, _ := c.dialer.current()
-	policy := readPolicy(c.dialer.opts.PolicyFile)
-	entry, approved := policy.Accepts(pairing.Peer)
-	var current peerShare
-	if approved {
-		current = peerShare{name: pairing.Peer, slots: max(entry.Slots, 1)}
+// noFarmRoleRefusal returns the refusal of peer by machine, which has no farm role, with its way forward.
+func noFarmRoleRefusal(machine, peer string) string {
+	return fmt.Sprintf("%s has no farm role, so it runs no tier run for any peer; "+
+		"way forward: the operator runs `%s` on %s from a shell outside any lym session",
+		machine, peerengine.FarmForCommand(nil, peer), machine)
+}
+
+// uncoveredRefusal returns the refusal of peer by machine, whose farm role covers the peers of policy alone.
+func uncoveredRefusal(policy peerengine.Policy, machine, peer string) string {
+	// A role that covers every linked sender leaves out only a machine with no link, and a list would narrow it.
+	if policy.FarmAll {
+		return fmt.Sprintf("%s runs no tier run for %s, which it holds no link with; way forward: two joined machines "+
+			"of one tailnet link by themselves, so see that `lym peer list` on %s lists %s; "+
+			"with no shared tailnet the operator runs `lym peer join --ssh <destination>` from a shell outside any lym session",
+			machine, peer, machine, peer)
 	}
-	c.dialer.sched.resize(policy.Pool(), current)
+	covered := make([]string, len(policy.Peers))
+	for i, held := range policy.Peers {
+		covered[i] = held.Name
+	}
+	return fmt.Sprintf("%s runs no tier run for %s; way forward: the operator runs `%s` on %s "+
+		"from a shell outside any lym session",
+		machine, peer, peerengine.FarmForCommand(covered, peer), machine)
+}
+
+// roleRefusal returns why policy takes nothing from peer, with the way forward, and "" when it covers the peer.
+func roleRefusal(policy peerengine.Policy, machine, peer string) string {
+	if slices.Contains(policy.Blocked, peer) {
+		return blockedRefusal(policy, machine, peer)
+	}
+	if policy.ServingOff {
+		return noFarmRoleRefusal(machine, peer)
+	}
+	if _, covered := policy.Accepts(peer); !covered {
+		return uncoveredRefusal(policy, machine, peer)
+	}
+	return ""
+}
+
+// blockedRefusal returns the refusal of peer by machine, which blocks it, with its way forward.
+// The farm role of policy covers the peers beside it.
+func blockedRefusal(policy peerengine.Policy, machine, peer string) string {
+	steps := fmt.Sprintf("`lym peer block %s --remove` on %s", peer, machine)
+	if !policy.FarmAll {
+		covered := make([]string, len(policy.Peers))
+		for i, held := range policy.Peers {
+			covered[i] = held.Name
+		}
+		steps += " and then `" + peerengine.FarmForCommand(covered, peer) + "` there"
+	}
+	return fmt.Sprintf("%s blocks %s, so it runs no tier run for it; way forward: the operator runs %s, "+
+		"from a shell outside any lym session; "+
+		"a machine with no shared tailnet is then linked again with `lym peer join --ssh <destination>`",
+		machine, peer, steps)
+}
+
+// unnamedHubWayForward returns the step on peer that names a hub to machine.
+func unnamedHubWayForward(machine, peer string) string {
+	return fmt.Sprintf("way forward: on %s, gate.farm.peers of that hub must list %s, then run the same command again", peer, machine)
+}
+
+// admit reads the policy and decides whether this connection's pairing may take a lease now.
+// It returns the verdict, and a refusal naming the cause and its way forward, empty when the pairing is admitted.
+// A caller can tell a refusal for a kept-off row from any other by the verdict.
+// It resizes the farm's pool to the policy's, so a change of the pool takes effect live.
+// A policy that is missing or unreadable covers no peer.
+func (c *connection) admit() (farmcore.Admission, string) {
+	pairing, _ := c.dialer.current()
+	policy := readPolicy(c.dialer.opts)
+	entry, covered := policy.Accepts(pairing.Peer)
+	c.dialer.sched.resize(policy.Pool())
 	origins := make([]string, 0, len(entry.Hubs))
 	for _, hub := range entry.Hubs {
 		origins = append(origins, hub.Origin)
 	}
 	machine := c.dialer.opts.Machine
 	admission := farmcore.Admit(farmcore.AdmitFacts{
+		PeerBlocked:    slices.Contains(policy.Blocked, pairing.Peer),
 		ServingOff:     policy.ServingOff,
-		PeerApproved:   approved,
+		PeerCovered:    covered,
 		OriginAccepted: slices.Contains(origins, pairing.Origin),
 		KeptOff:        policy.KeptOff,
 		Row:            pairing.Row,
 	})
 	switch admission {
+	case farmcore.AdmitPeerBlocked:
+		return admission, blockedRefusal(policy, machine, pairing.Peer)
 	case farmcore.AdmitServingOff:
-		return peerShare{}, admission, fmt.Sprintf("%s takes no new lease from any peer, since its serving is off; "+
-			"way forward: the operator runs `lym peer serve on` on %s from a shell outside any lym session", machine, machine)
-	case farmcore.AdmitPeerUnapproved:
-		// Only a farm user's machine has root steps, which an own-user one's record stands in for.
-		setup := ""
-		if c.dialer.opts.OwnUser == nil {
-			setup = fmt.Sprintf("then `lym peer start` on %s, ", machine)
-		}
-		return peerShare{}, admission, fmt.Sprintf("%s does not approve peer %s; "+
-			"way forward: the operator runs `lym peer offer %s` on %s, then `lym peer approve %s --offer <token>` on %s, "+
-			"%seach from a shell outside any lym session",
-			machine, pairing.Peer, machine, pairing.Peer, pairing.Peer, machine, setup)
+		return admission, noFarmRoleRefusal(machine, pairing.Peer)
+	case farmcore.AdmitPeerUncovered:
+		return admission, uncoveredRefusal(policy, machine, pairing.Peer)
 	case farmcore.AdmitOriginUnaccepted:
-		accepted := strings.Join(append(slices.Clone(origins), pairing.Origin), ",")
-		return peerShare{}, admission, fmt.Sprintf("%s accepts no work for hub %s from peer %s; "+
-			"way forward: the operator runs `lym peer approve %s --hubs %s --slots %d` on %s from a shell outside any lym session",
-			machine, pairing.Origin, pairing.Peer, pairing.Peer, accepted, max(entry.Slots, 1), machine)
+		return admission, fmt.Sprintf("%s takes no run of hub %s from %s, since the sender has not named that hub yet; %s",
+			machine, pairing.Origin, pairing.Peer, unnamedHubWayForward(machine, pairing.Peer))
 	case farmcore.AdmitRowUnnamed:
-		return peerShare{}, admission, fmt.Sprintf("%s keeps language rows off itself and the pairing of hub %s from peer %s "+
+		return admission, fmt.Sprintf("%s keeps language rows off itself and the pairing of hub %s from peer %s "+
 			"names no row, as one of an earlier build does; "+
 			"way forward: install this build's lym on %s, whose next `lym gate farm pair` hands the farm a pairing that names its row, "+
 			"or the operator runs `lym peer keep-off --remove <entry>` on %s for each of %s "+
@@ -117,27 +165,24 @@ func (c *connection) admit() (peerShare, farmcore.Admission, string) {
 		if slices.Contains(policy.KeptOff, farmcore.KeepOffAll) {
 			rows = "every language row"
 		}
-		return peerShare{}, admission, fmt.Sprintf("%s keeps %s off itself, so it takes no run of hub %s; "+
+		return admission, fmt.Sprintf("%s keeps %s off itself, so it takes no run of hub %s; "+
 			"way forward: the operator runs %s on %s from a shell outside any lym session",
 			machine, rows, pairing.Origin, strings.Join(removals, " and "), machine)
 	}
-	return peerShare{name: pairing.Peer, slots: max(entry.Slots, 1)}, admission, ""
+	return admission, ""
 }
 
-// queueReport returns the scheduler's report reduced to this connection's peer, with the peer's cap and refusal.
-// Its slot count is what the peer can take: the farm's slots less those other peers hold, within the peer's cap.
+// queueReport returns the scheduler's report reduced to this connection's peer, with the peer's refusal.
+// Its slot count is what the peer can take: the farm's slots less those other peers hold.
 // Its pool is the farm's whole slot count.
 // Its refusal is empty while the pairing is admitted, and a refused peer can take no slot.
 // It also returns the verdict that report rests on.
 func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
 	pairing, _ := c.dialer.current()
-	share, admission, refusal := c.admit()
+	admission, refusal := c.admit()
 	report := c.dialer.sched.report(pairing.Peer)
-	switch {
-	case refusal != "":
+	if refusal != "" {
 		report.Slots = 0
-	case share.slots > 0:
-		report.Slots = min(report.Slots, share.slots)
 	}
 	report.Refusal = refusal
 	return report, admission

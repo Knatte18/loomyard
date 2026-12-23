@@ -88,7 +88,7 @@ type Config struct {
 	// Farm is the gate farm's settings.
 	Farm FarmConfig `yaml:"farm"`
 	// RetiredFarmSlots is the count the machine file still sets as the retired gate.farm.slots, 0 when it sets none.
-	// The farm ran on it before peer approvals sized its pool, so an approval with no cap of its own offers it.
+	// The farm ran on it before the machine's pool sized its runs, so a join with no pool of its own takes it.
 	RetiredFarmSlots int `yaml:"-"`
 }
 
@@ -461,9 +461,9 @@ func retiredFarmSlots(files []string) int {
 	}
 	if _, warned := warnedRetiredFarmSlots.LoadOrStore(files[1], true); !warned {
 		message := "gate config: the machine file sets " + keyName(retiredFarmSlotsKey) + ", which is retired; " +
-			"a farm's slots are the sum of the caps its peers are approved with"
+			"a farm's slots are the one pool `lym peer slots` sets on its machine"
 		if count > 0 {
-			message += ", and only an approval with no --slots offers this count"
+			message += ", and only `lym peer join` on a machine with no pool takes this count"
 		}
 		logger.Warn(message,
 			"file", files[1], "way_forward", `run "lym config `+configModule+` --layer machine --unset `+retiredFarmSlotsKey+`" from the prime`)

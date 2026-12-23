@@ -77,14 +77,12 @@ type answerLog struct{ answers []farmwire.LeaseAnswer }
 
 // ask requests slots at priority as the run runID, for no peer.
 func (l *answerLog) ask(s *scheduler, runID uint32, slots, priority int) {
-	s.request("hub", peerShare{}, farmwire.LeaseRequest{RunID: runID, Slots: slots, Priority: priority, ExpectedSeconds: 90},
-		func(answer farmwire.LeaseAnswer) { l.answers = append(l.answers, answer) })
+	s.request("hub", farmwire.LeaseRequest{RunID: runID, Slots: slots, Priority: priority, ExpectedSeconds: 90}, l.take)
 }
 
-// askAs requests slots as the run runID of the peer share names, under the caller key the peer's queue report filters by.
-func (l *answerLog) askAs(s *scheduler, share peerShare, runID uint32, slots int) {
-	s.request(share.name+"/hub", share, farmwire.LeaseRequest{RunID: runID, Slots: slots, ExpectedSeconds: 90},
-		func(answer farmwire.LeaseAnswer) { l.answers = append(l.answers, answer) })
+// take records answer.
+func (l *answerLog) take(answer farmwire.LeaseAnswer) {
+	l.answers = append(l.answers, answer)
 }
 
 // granted returns the run ids granted so far, in the order of the grants.
@@ -269,11 +267,11 @@ func TestScheduler(t *testing.T) {
 	t.Run("ASecondRequestWaitsForTheRelease", func(t *testing.T) {
 		t.Parallel()
 		s, log := schedulerOf(1, 8000, nil), &answerLog{}
-		log.ask(s, 1, 1, 0)
-		log.ask(s, 2, 1, 0)
+		s.request("a/hub", farmwire.LeaseRequest{RunID: 1, Slots: 1}, log.take)
+		s.request("b/hub", farmwire.LeaseRequest{RunID: 2, Slots: 1}, log.take)
 		checkGrants(t, log, 1)
 
-		s.release("hub", 1)
+		s.release("a/hub", 1)
 
 		checkGrants(t, log, 1, 2)
 	})
@@ -518,7 +516,7 @@ func TestScheduler(t *testing.T) {
 		log.ask(s, 2, 1, 0)
 		checkGrants(t, log, 1)
 
-		s.resize(2, peerShare{})
+		s.resize(2)
 
 		checkGrants(t, log, 1, 2)
 		if pool := s.pool(); pool != 2 {
@@ -532,37 +530,24 @@ func TestScheduler(t *testing.T) {
 		log.ask(s, 1, 1, 0)
 		log.ask(s, 2, 1, 0)
 
-		s.resize(0, peerShare{})
+		s.resize(0)
 		s.release("hub", 1)
 
 		checkGrants(t, log, 1)
-		s.resize(1, peerShare{})
+		s.resize(1)
 		checkGrants(t, log, 1, 2)
 	})
 
 	t.Run("APeersReportNeverCountsLessThanNoFreeSlot", func(t *testing.T) {
 		t.Parallel()
 		s, log := schedulerOf(2, 8000, nil), &answerLog{}
-		log.askAs(s, peerShare{name: "b", slots: 2}, 1, 2)
+		s.request("b/hub", farmwire.LeaseRequest{RunID: 1, Slots: 2}, log.take)
 
-		s.resize(1, peerShare{})
+		s.resize(1)
 
 		if got := s.report("a"); got.Slots != 0 {
 			t.Errorf("report(a).Slots = %d; want 0 for a pool below the slots b holds", got.Slots)
 		}
-	})
-
-	t.Run("ARaisedCapGrantsThePeersRequestThatWaitedUnderTheOldCap", func(t *testing.T) {
-		t.Parallel()
-		s, log := schedulerOf(1, 8000, nil), &answerLog{}
-		old := peerShare{name: "a", slots: 1}
-		log.askAs(s, old, 1, 1)
-		log.askAs(s, old, 2, 1)
-		checkGrants(t, log, 1)
-
-		s.resize(2, peerShare{name: "a", slots: 2})
-
-		checkGrants(t, log, 1, 2)
 	})
 
 	t.Run("ALoweredPoolLeavesGrantedRunsTheirSlotsAndGrantsNothingNewUntilTheyEnd", func(t *testing.T) {
@@ -571,7 +556,7 @@ func TestScheduler(t *testing.T) {
 		log.ask(s, 1, 1, 0)
 		log.ask(s, 2, 1, 0)
 
-		s.resize(1, peerShare{})
+		s.resize(1)
 		log.ask(s, 3, 1, 0)
 
 		checkGrants(t, log, 1, 2)
@@ -590,7 +575,7 @@ func TestScheduler(t *testing.T) {
 		log.ask(s, 1, 3, 0)
 		log.ask(s, 2, 3, 0)
 
-		s.resize(2, peerShare{})
+		s.resize(2)
 		s.release("hub", 1)
 
 		want := farmwire.LeaseAnswer{RunID: 2, Granted: true, Slots: 2}
@@ -599,25 +584,11 @@ func TestScheduler(t *testing.T) {
 		}
 	})
 
-	t.Run("APeerAtItsCapWaitsWhileAnotherPeersRequestIsGrantedAndIsGrantedOnItsRelease", func(t *testing.T) {
-		t.Parallel()
-		s, log := schedulerOf(2, 8000, nil), &answerLog{}
-		peerA, peerB := peerShare{name: "a", slots: 1}, peerShare{name: "b", slots: 2}
-
-		log.askAs(s, peerA, 1, 1)
-		log.askAs(s, peerA, 2, 1)
-		log.askAs(s, peerB, 3, 1)
-
-		checkGrants(t, log, 1, 3)
-		s.release("a/hub", 1)
-		checkGrants(t, log, 1, 3, 2)
-	})
-
 	t.Run("APeersReportHoldsItsOwnRunsAndTheSlotsOtherPeersLeaveFree", func(t *testing.T) {
 		t.Parallel()
 		s, log := schedulerOf(2, 8000, nil), &answerLog{}
-		log.askAs(s, peerShare{name: "b", slots: 2}, 1, 1)
-		log.askAs(s, peerShare{name: "a", slots: 2}, 2, 1)
+		s.request("b/hub", farmwire.LeaseRequest{RunID: 1, Slots: 1}, log.take)
+		s.request("a/hub", farmwire.LeaseRequest{RunID: 2, Slots: 1}, log.take)
 
 		got := s.report("a")
 

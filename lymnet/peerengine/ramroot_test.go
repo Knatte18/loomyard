@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
@@ -93,14 +94,20 @@ func TestRAMRootSizing(t *testing.T) {
 		dirs := machineDirs(t, 0, false)
 		// 48 GB.
 		dirs.MemInfo = writeMemInfo(t, "MemTotal:       50331648 kB\n")
-		// 32 threads and no approved peer size the root beside 4 slots: 49152 less 8192 and 4096.
+		// Two peers share the recorded pool of 6, which sizes the root: 49152 less 12288 and 4096.
+		// The 32 threads would size it beside 4 slots while no pool is set.
 		const threads = 32
+		farmkit.LinkPeer(t, dirs, true, peerWord(t, "alpha"))
+		farmkit.LinkPeer(t, dirs, true, peerWord(t, "beta"))
+		if _, _, _, err := peerengine.SetSlots(dirs, 6, false); err != nil {
+			t.Fatalf("SetSlots(6) failed: %v", err)
+		}
 		for _, step := range []struct {
 			setMB int64
 			want  peerengine.RAMRootSize
 		}{
-			{40000, peerengine.RAMRootSize{MB: 40000, MemoryMB: 49152, Slots: 4, OverrideMB: 40000}},
-			{0, peerengine.RAMRootSize{MB: 36864, MemoryMB: 49152, Slots: 4}},
+			{40000, peerengine.RAMRootSize{MB: 40000, MemoryMB: 49152, Slots: 6, OverrideMB: 40000}},
+			{0, peerengine.RAMRootSize{MB: 32768, MemoryMB: 49152, Slots: 6}},
 		} {
 			record, err := peerengine.SetRAMRoot(dirs, step.setMB)
 			if err != nil {

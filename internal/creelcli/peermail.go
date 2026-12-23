@@ -127,9 +127,10 @@ func (m PeerMail) Settle(_ string, letter farmwire.PeerMail, refusal string) err
 // It delivers the letter, from the orch of peer it names, to the daemon of the hub of this machine whose orch it is for.
 // A receiver that is no agent name is refused, and so is one whose shortname several hubs read.
 // So is a letter that daemon refuses.
+// trustOrch goes to the daemon with the letter.
 // An error is a daemon or a record of hubs that gave no answer, and so is a shortname no live hub reads.
 // A hub may be down for a moment, so the letter is offered again.
-func (m PeerMail) Deliver(peer string, letter farmwire.PeerMail) (string, error) {
+func (m PeerMail) Deliver(peer string, trustOrch bool, letter farmwire.PeerMail) (string, error) {
 	name, err := agentname.Parse(letter.To)
 	if err != nil {
 		return fmt.Sprintf("creel: %s is no agent name, so no hub of this machine takes it: %v", letter.To, err), nil
@@ -155,6 +156,7 @@ func (m PeerMail) Deliver(peer string, letter farmwire.PeerMail) (string, error)
 	_, err = client.DeliverMachine(creelengine.MachineMail{
 		Sender: agentname.FormatMachineAddress(peer, letter.From), Receiver: letter.To, SendingID: letter.ID,
 		ReplyTo: letter.ReplyTo, DeliveredTo: letter.DeliveredTo, Body: letter.Body, Posted: letter.Posted,
+		TrustOrch: trustOrch,
 	})
 	if creelengine.IsDaemonRefusal(err) {
 		return err.Error(), nil

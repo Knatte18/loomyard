@@ -49,9 +49,10 @@ func TestDownReason(t *testing.T) {
 		{"ABuildCauseGoesAheadOfDown", farmlisten.State{Farms: buildDown}, true, "takes no run of this hub: another build"},
 		{"AReleaseCauseGoesAheadOfABuildCause", farmlisten.State{Farms: bothDown}, true, "takes no run of this hub: another key"},
 		{"ARefusalTheFarmReportsNamesItsTime", farmlisten.State{Farms: connected,
-			Queue:        &farmwire.QueueReport{Refusal: "serving is off; way forward: the operator runs `lym peer serve on`"},
+			Queue:        &farmwire.QueueReport{Refusal: "septim has no farm role; way forward: the operator runs `lym peer join --farm-for neve`"},
 			RefusedSince: time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)}, true,
-			"the farm on septim takes no run of this hub since 2026-12-15T10:30:00Z: serving is off; way forward: the operator runs `lym peer serve on`"},
+			"the farm on septim takes no run of this hub since 2026-12-15T10:30:00Z: septim has no farm role; " +
+				"way forward: the operator runs `lym peer join --farm-for neve`"},
 		{"Up", farmlisten.State{Farms: connected}, true, ""},
 	}
 	for _, tt := range tests {

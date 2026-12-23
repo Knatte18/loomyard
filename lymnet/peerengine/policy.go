@@ -39,7 +39,7 @@ const (
 	PolicyNone
 )
 
-// PolicyPeer is one approved peer in the policy.
+// PolicyPeer is one covered peer in the policy.
 type PolicyPeer struct {
 	// Name is the peer's machine name.
 	Name string `json:"name"`
@@ -47,39 +47,61 @@ type PolicyPeer struct {
 	PublicKey string `json:"public_key"`
 	// Hubs are the hubs the machine accepts work from the peer for, with their pinned ports.
 	Hubs []AcceptedHub `json:"hubs"`
-	// Slots is the most slots the peer's runs take at once.
-	Slots int `json:"slots"`
 }
 
 // Policy states which peers a serving process takes work from.
-// The zero Policy approves no peer.
+// The zero Policy covers no peer.
 type Policy struct {
-	// ServingOff stops the machine taking new work from every peer.
+	// ServingOff says the machine has no farm role, so it takes no new work from any peer.
 	ServingOff bool `json:"serving_off"`
-	// Peers are the approved peers.
+	// Peers are the peers the machine's farm role covers.
 	Peers []PolicyPeer `json:"peers"`
+	// FarmAll says the farm role covers every linked sender.
+	FarmAll bool `json:"farm_all,omitempty"`
+	// Slots is the machine's pool of run slots, which every peer's runs share.
+	Slots int `json:"slots,omitempty"`
 	// KeptOff are the language rows whose gates never run on this machine; the entry "all" keeps every row off.
 	KeptOff []string `json:"kept_off,omitempty"`
+	// Blocked are the names of the machines this machine keeps out.
+	Blocked []string `json:"blocked,omitempty"`
 }
 
 // ReadPolicy reads the policy at path.
 // A missing file reads as the zero Policy, as does an unreadable or malformed one, which also returns the error.
 func ReadPolicy(path string) (Policy, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Policy{}, nil
-	}
-	if err != nil {
-		return Policy{}, fmt.Errorf("read policy: %w", err)
-	}
-	var policy Policy
-	if err := json.Unmarshal(data, &policy); err != nil {
-		return Policy{}, fmt.Errorf("decode policy %s: %w", path, err)
-	}
-	return policy, nil
+	policy, _, err := readDocument[Policy](path, "policy")
+	return policy, err
 }
 
-// Accepts returns the entry of the named peer, and false when the policy does not approve it.
+// ReadRecordPolicy returns the policy that the peer record at path states.
+// A missing file reads as the zero Policy, as does an unreadable or malformed one, which also returns the error.
+func ReadRecordPolicy(path string) (Policy, error) {
+	record, found, err := readDocument[Record](path, "peer record")
+	if !found {
+		return Policy{}, err
+	}
+	return policyOf(record), nil
+}
+
+// readDocument reads the JSON file at path, which an error calls what, and reports whether it was read.
+// A missing file is no error, and neither it nor a failed read yields more than the zero value.
+func readDocument[T any](path, what string) (T, bool, error) {
+	var zero T
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return zero, false, nil
+	}
+	if err != nil {
+		return zero, false, fmt.Errorf("read %s: %w", what, err)
+	}
+	var document T
+	if err := json.Unmarshal(data, &document); err != nil {
+		return zero, false, fmt.Errorf("decode %s %s: %w", what, path, err)
+	}
+	return document, true, nil
+}
+
+// Accepts returns the entry of the named peer, and false when the policy does not cover it.
 func (p Policy) Accepts(peer string) (PolicyPeer, bool) {
 	index := slices.IndexFunc(p.Peers, func(candidate PolicyPeer) bool { return candidate.Name == peer })
 	if index < 0 {
@@ -88,14 +110,13 @@ func (p Policy) Accepts(peer string) (PolicyPeer, bool) {
 	return p.Peers[index], true
 }
 
-// Pool returns the run slots a farm server serving under the policy offers: the sum of every approved peer's cap.
-// A cap below 1 counts as 1, as the server admits such a peer with one slot.
+// Pool returns the run slots a farm server serving under the policy offers, 0 while it covers no peer.
+// With a peer it is Slots, and a count below 1 counts as 1.
 func (p Policy) Pool() int {
-	pool := 0
-	for _, peer := range p.Peers {
-		pool += max(peer.Slots, 1)
+	if len(p.Peers) == 0 {
+		return 0
 	}
-	return pool
+	return max(p.Slots, 1)
 }
 
 // Pool returns the run slots a farm server serving under the record's policy offers.
@@ -105,21 +126,30 @@ func (r Record) Pool() int {
 
 // policyOf returns the policy the record states.
 func policyOf(record Record) Policy {
-	policy := Policy{ServingOff: record.ServingOff, Peers: make([]PolicyPeer, 0, len(record.Peers)), KeptOff: record.KeptOff}
+	policy := Policy{
+		ServingOff: !record.Farms(), FarmAll: record.Joined && record.FarmAll, Peers: make([]PolicyPeer, 0, len(record.Peers)),
+		Slots: record.Slots, KeptOff: record.KeptOff,
+	}
+	for _, blocked := range record.Blocked {
+		policy.Blocked = append(policy.Blocked, blocked.Name)
+	}
 	for _, peer := range record.Peers {
+		if !record.FarmsFor(peer.Name) {
+			continue
+		}
 		// The policy takes the key's type and data alone.
-		// No option or second line of an offer's key reaches the policy file or the setup script.
+		// No option or second line of a peer's key reaches the policy file or the setup script.
 		// A key that does not parse stays as it is, for KeyLines to refuse.
 		publicKey, err := authorizedKey(peer.PublicKey)
 		if err != nil {
 			publicKey = peer.PublicKey
 		}
-		policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, PublicKey: publicKey, Hubs: peer.Hubs, Slots: peer.Slots})
+		policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, PublicKey: publicKey, Hubs: peer.Hubs})
 	}
 	return policy
 }
 
-// KeyLines returns the farm user's authorized-key lines for policy, one for each approved peer.
+// KeyLines returns the farm user's authorized-key lines for policy, one for each covered peer.
 // Each line holds the peer's key to the farm user's login as its forced command, given the peer's name.
 // It lets the key listen on the ports of the peer's accepted hubs alone.
 // It refuses a peer with no public key, and one whose name or key does not parse.

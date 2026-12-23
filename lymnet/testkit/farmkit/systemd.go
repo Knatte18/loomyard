@@ -22,6 +22,7 @@ const (
 	systemdLingerNoSession = "linger-no-session"
 	systemdLingerRefused   = "linger-refused"
 	systemdNoBus           = "no-bus"
+	systemdRestarted       = "restart"
 )
 
 // systemdRecordings holds each recording under a `== <name>` line.
@@ -71,7 +72,7 @@ func (s *Systemd) NoBus() {
 }
 
 // Run answers program, systemctl or loginctl, run with args.
-// A start or an enable moves the unit's state, and enabling lingering moves the user's.
+// A start, a restart, an enable or a disable moves the unit's state, and enabling lingering moves the user's.
 func (s *Systemd) Run(_ context.Context, program string, args ...string) ([]byte, error) {
 	call := strings.Join(append([]string{program}, args...), " ")
 	s.Calls = append(s.Calls, call)
@@ -92,9 +93,15 @@ func (s *Systemd) Run(_ context.Context, program string, args ...string) ([]byte
 			s.units[last] = systemdEnabledInactive
 		}
 		return nil, nil
+	case program == "systemctl" && slices.Contains(args, "disable"):
+		s.units[last] = systemdDisabled
+		return nil, nil
 	case program == "systemctl" && slices.Contains(args, "start"):
 		s.units[last] = systemdActive
 		return nil, nil
+	case program == "systemctl" && slices.Contains(args, "restart"):
+		s.units[last] = systemdActive
+		return s.replay(systemdRestarted)
 	case program == "loginctl" && args[0] == "show-user":
 		if s.lingers {
 			return s.replay(systemdLingerYes)

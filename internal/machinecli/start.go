@@ -141,7 +141,7 @@ type startResult struct {
 	AccountLaunchersRemoved []int `json:"account_launchers_removed,omitempty"`
 	// FarmServer is the own-user farm server's outcome, nil on a machine that serves no peer's hub so.
 	FarmServer *startFarmServer `json:"farm_server,omitempty"`
-	// PeerService is the peer service's outcome, nil on a machine where no `lym peer start` started it.
+	// PeerService is the peer service's outcome, nil on a machine that has not joined.
 	PeerService *startFarmServer `json:"peer_service,omitempty"`
 	// Warnings are the steps that failed for every hub without failing the verb.
 	Warnings []string `json:"warnings,omitempty"`

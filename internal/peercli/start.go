@@ -14,11 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
 const (
-	// sshPortFlag is the start verb's flag that sets the SSH port this machine's offers name.
+	// sshPortFlag is the start verb's flag that sets the SSH port this machine names to its peers.
 	sshPortFlag = "ssh-port"
 	// wslKernelMark is the word of a WSL kernel's release, in some case.
 	wslKernelMark = "microsoft"
@@ -78,46 +79,82 @@ type startOutput struct {
 }
 
 // runStart readies this machine to link and serve and returns the exit code.
-// In WSL it refuses a session with no distribution name, unless the machine is in own-user mode.
-// It records the serving mode and SSH port, and writes the root-step scripts.
-// It keeps the units of the peer service and, in own-user mode, of the farm server.
-// It then starts each process, through its unit where it has one, and prints the root steps the machine still lacks.
-// A WSL distribution with neither a farm user nor a recorded mode records no mode and starts nothing.
 func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
 	dirs, err := d.dirs()
 	if err != nil {
 		return outputErr(out, "start", err.Error())
 	}
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil {
+		return outputErr(out, "start", err.Error())
+	}
+	if !record.Joined {
+		return outputErr(out, "start", "this machine has not joined, so nothing is written or started; "+
+			"way forward: the operator runs `lym peer join` on this machine from a shell outside any lym session")
+	}
+	fields, err := readyMachine(ctx, d, dirs, readying{sshPort: sshPort})
+	if err != nil {
+		return outputErrWith(out, "start", err.Error(), fields)
+	}
+	return output.Ok(out, map[string]any{peerEnvelopeKey: fields})
+}
+
+// outputErrWith prints the refusal of the verb named verb and returns its exit code.
+// The refusal stands beside the fields the verb has to report, nil for none.
+func outputErrWith(out io.Writer, verb, message string, fields map[string]any) int {
+	if fields == nil {
+		return outputErr(out, verb, message)
+	}
+	return output.ErrFields(out, "lym peer "+verb+": "+message, map[string]any{peerEnvelopeKey: fields})
+}
+
+// readying states how a machine is readied.
+type readying struct {
+	// sshPort is the port the operator passed; empty keeps the recorded one.
+	sshPort string
+	// windowsFarm writes the Windows script of a farm also while the record runs tier runs for no sender.
+	windowsFarm bool
+	// scriptsOnly writes the root-step scripts and keeps and starts nothing.
+	scriptsOnly bool
+}
+
+// readyMachine records the serving mode and SSH port and writes the root-step scripts.
+// It keeps the systemd user units and starts the processes.
+// It returns the fields a verb reports, the root steps the machine still lacks among them.
+// A failure after the scripts were written comes with the fields.
+// In WSL it refuses a session with no distribution name, unless the machine is in own-user mode.
+// A WSL distribution that has not joined and has neither a farm user nor a recorded mode starts nothing.
+func readyMachine(ctx context.Context, d deps, dirs peerengine.Dirs, ready readying) (map[string]any, error) {
 	distro, inWSL := d.wsl()
 	if inWSL && distro == "" {
 		record, err := peerengine.ReadRecord(dirs)
 		if err != nil {
-			return outputErr(out, "start", err.Error())
+			return nil, err
 		}
 		if record.Mode != peerengine.ModeOwnUser {
-			return outputErr(out, "start", "this machine runs in WSL, but this session sets no "+desktoplauncher.WSLDistroEnv+
-				", which the Windows script and its path need; way forward: run it from the distribution's own terminal "+
+			return nil, errors.New("this machine runs in WSL, but this session sets no " + desktoplauncher.WSLDistroEnv +
+				", which the Windows script and its path need; way forward: run it from the distribution's own terminal " +
 				"or through `wsl.exe -d <distro>`, each of which sets it")
 		}
 	}
 	operator, err := d.operator()
 	if err != nil {
-		return outputErr(out, "start", err.Error())
+		return nil, err
 	}
 	units, err := d.units()
 	if err != nil {
-		return outputErr(out, "start", err.Error())
+		return nil, err
 	}
 
 	result, err := peerengine.Start(dirs, peerengine.StartRequest{
-		FarmUser: d.farmUser(), WSL: inWSL, Distro: distro, User: operator, SSHPort: sshPort,
+		FarmUser: d.farmUser(), WSL: inWSL, Distro: distro, User: operator, SSHPort: ready.sshPort, Farm: ready.windowsFarm,
 	})
 	if err != nil {
-		return outputErr(out, "start", err.Error())
+		return nil, err
 	}
 	fields := map[string]any{"mode": result.Mode, "ssh_port": result.Port, "scripts": scriptPaths(result.Scripts)}
 	lacking := result.Lacking
-	if !result.Exception {
+	if !result.Exception && !ready.scriptsOnly {
 		var started startOutput
 		lingerLacking, err := keepAndStart(ctx, dirs, units, d.stateEnv(), operator, result.Mode, &started)
 		if lingerLacking {
@@ -129,7 +166,7 @@ func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
 		fields["units"], fields["started"] = nonNil(started.units), nonNil(started.started)
 		if err != nil {
 			fields["root_steps"] = rootStepLines(lacking)
-			return output.ErrFields(out, "lym peer start: "+err.Error(), map[string]any{peerEnvelopeKey: fields})
+			return fields, err
 		}
 	}
 	fields["root_steps"] = rootStepLines(lacking)
@@ -138,7 +175,7 @@ func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
 	} else {
 		fields["next"] = "nothing else to do"
 	}
-	return output.Ok(out, map[string]any{peerEnvelopeKey: fields})
+	return fields, nil
 }
 
 // scriptPaths returns the paths of the scripts a start wrote, under their names.
@@ -172,7 +209,8 @@ func nonNil(lines []string) []string {
 }
 
 // keepAndStart keeps lingering and the units.
-// It starts the peer service and, in own-user mode, the farm server, and records the peer service as started.
+// It starts the peer service and, on an own-user machine that runs tier runs, the farm server.
+// On any other machine it stops and disables the farm server's unit.
 // Each unit sets stateEnv, the NAME=value entries that have it read the state directory of dirs.
 // It reports whether lingering stays refused, which takes a root step.
 // A start the machine refuses is the returned error, and its units stay enabled and not started.
@@ -184,7 +222,7 @@ func keepAndStart(
 	if err != nil {
 		return false, err
 	}
-	serveOwnUser := mode == peerengine.ModeOwnUser && !record.ServingOff
+	serveOwnUser := mode == peerengine.ModeOwnUser && record.Farms()
 
 	if units.Booted != nil && units.Booted() {
 		// Lingering comes first, since it starts the user manager that every later `systemctl --user` call needs.
@@ -194,7 +232,7 @@ func keepAndStart(
 		}
 		lingerLacking = !lingers
 		wanted := []farmserve.Unit{farmserve.PeerServiceUnit(dirs.Lym, stateEnv)}
-		if mode == peerengine.ModeOwnUser {
+		if serveOwnUser {
 			wanted = append(wanted, farmserve.OwnUserServerUnit(dirs.Lym, stateEnv))
 		}
 		for _, unit := range wanted {
@@ -212,6 +250,13 @@ func keepAndStart(
 				started.units = append(started.units, unit.Name+" already kept")
 			}
 		}
+		if !serveOwnUser {
+			// The stop ends the runs of a server the unit holds.
+			err := units.Disable(ctx, netdirs.OwnFarmServerUnitName, true)
+			if err != nil && !errors.Is(err, farmserve.ErrNoUserBus) {
+				return lingerLacking, err
+			}
+		}
 	}
 
 	starts := farmserve.UnitStarts{Units: units, Lym: dirs.Lym, StateDir: dirs.State}
@@ -226,9 +271,6 @@ func keepAndStart(
 		started.started = append(started.started, "the peer service runs")
 	default:
 		started.started = append(started.started, "the peer service started")
-	}
-	if err := peerengine.RecordPeerServiceStarted(dirs); err != nil {
-		return lingerLacking, err
 	}
 	if !serveOwnUser {
 		return lingerLacking, nil

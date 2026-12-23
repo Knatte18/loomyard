@@ -102,7 +102,7 @@ func TestSlackBridge(t *testing.T) {
 		// receiver is the machine every row posts to.
 		receiver = "osl"
 	)
-	linked := &peerservice.Meeting{Machine: receiver, Approves: true, Linked: true, Mail: true}
+	linked := &peerservice.Meeting{Machine: receiver, Linked: true, Mail: true}
 	slackReady := slackSetup{buttonOn: true, appToken: "xapp-1", setup: true}
 	tests := []struct {
 		name  string
@@ -124,9 +124,9 @@ func TestSlackBridge(t *testing.T) {
 			wantErr: []string{"ask the hub's orch or a beam's orch to post it"}, forbid: "slack button",
 		},
 		{
-			name: "ButtonOffWithNoMeetingIsRefusedNamingTheStatusBarAndPeerApproval", orch: "ly:orch",
+			name: "ButtonOffWithNoMeetingIsRefusedNamingTheStatusBarAndPeerJoin", orch: "ly:orch",
 			slack:   slackSetup{appToken: "xapp-1", setup: true},
-			wantErr: []string{"press the button on its status bar", "`lym peer approve` at a terminal on each machine", "`lym peer join osl`"},
+			wantErr: []string{"press the button on its status bar", "`lym peer join` on this machine and on osl", "`lym peer list`"},
 		},
 		{
 			name: "MissingAppTokenIsRefusedNamingLogin", orch: "ly:orch", slack: slackSetup{buttonOn: true, setup: true},
@@ -144,18 +144,23 @@ func TestSlackBridge(t *testing.T) {
 		},
 		{
 			name: "ALinkTakingNoMailIsRefusedNamingTheLymUpdate", orch: "ly:orch",
-			meeting: &peerservice.Meeting{Machine: receiver, Approves: true, Linked: true},
+			meeting: &peerservice.Meeting{Machine: receiver, Linked: true},
 			wantErr: []string{"press the button on its status bar", "update lym on both machines", "runs `lym peer start`"},
 		},
 		{
-			name: "ALinkCarryingMailToAnotherMachineOnlyIsRefusedNamingPeerApproval", orch: "ly:orch",
-			meeting: &peerservice.Meeting{Machine: "sto", Approves: true, Linked: true, Mail: true},
-			wantErr: []string{"press the button on its status bar", "`lym peer approve` at a terminal on each machine"},
+			name: "ALinkCarryingMailToAnotherMachineOnlyIsRefusedNamingPeerJoin", orch: "ly:orch",
+			meeting: &peerservice.Meeting{Machine: "sto", Linked: true, Mail: true},
+			wantErr: []string{"press the button on its status bar", "`lym peer join` on this machine and on osl"},
 		},
 		{
-			name: "AnApprovingMeetingNotLinkedIsRefusedNamingThePeerStarts", orch: "ly:orch",
-			meeting: &peerservice.Meeting{Machine: receiver, Approves: true},
-			wantErr: []string{"press the button on its status bar", "`lym peer approve osl` at a terminal here", "`lym peer start` there", "`not started`"},
+			name: "AMeetingNotLinkedIsRefusedNamingThePeerStarts", orch: "ly:orch",
+			meeting: &peerservice.Meeting{Machine: receiver},
+			wantErr: []string{"press the button on its status bar", "`lym peer start` there", "`lym peer list` then shows"},
+		},
+		{
+			name: "AMeetingWithACauseIsRefusedNamingIt", orch: "ly:orch",
+			meeting: &peerservice.Meeting{Machine: receiver, Cause: peerservice.CauseBlocked},
+			wantErr: []string{"press the button on its status bar", "no link to osl stands (blocked on this machine)", "run `lym peer list`"},
 		},
 		{
 			name: "AnUnreadableMeetingRecordIsRefusedNamingItsError", orch: "ly:orch", unreadable: true,

@@ -449,7 +449,7 @@ func TestPlacement(t *testing.T) {
 	granted := func() (farmLease, error) { return heldLease{}, nil }
 	busy := func() (farmLease, error) { return nil, errors.New("the farm is busy") }
 	refusing := func() (farmView, error) {
-		return farmView{}, &farmRefusal{since: time.Now().Add(-time.Hour), cause: "the farm on septim takes no run: its serving is off"}
+		return farmView{}, &farmRefusal{since: time.Now().Add(-time.Hour), cause: "the farm on septim takes no run: it has no farm role"}
 	}
 	grantingSeptim := scriptedLeaser{farm: upFarm("septim"), request: granted}
 	grantingOsl46 := scriptedLeaser{farm: upFarm("osl46"), request: granted}

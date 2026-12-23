@@ -11,7 +11,7 @@ const (
 	BarNone Bar = iota
 	// BarFarmOff says the hub's farm is turned off.
 	BarFarmOff
-	// BarNoPeer says the hub has no approved peer to send the run to.
+	// BarNoPeer says the hub has no linked peer to send the run to.
 	BarNoPeer
 	// BarNoListen says this machine names no listen address.
 	BarNoListen

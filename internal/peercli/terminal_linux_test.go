@@ -1,6 +1,7 @@
 //go:build linux
 
-// terminal_linux_test.go holds the check of the terminal test behind the approval's refusal, over a real pseudo-terminal.
+// terminal_linux_test.go checks the terminal test behind a verb's refusal with no terminal.
+// It uses a real pseudo-terminal.
 
 package peercli
 

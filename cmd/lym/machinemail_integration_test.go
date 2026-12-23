@@ -97,8 +97,8 @@ func TestMachineMail_TheStandInAnswersAsTheCarrierDoes(t *testing.T) {
 		{"ToAnOrchOfAShortnameNoHubHolds", farmwire.PeerMail{From: "zz:orch", ID: 8, To: "nohub:orch", Body: "for no hub", Posted: posted}, true},
 		{"ToAnAgentOfTheHubThatIsNoOrch", farmwire.PeerMail{From: "zz:orch", ID: 9, To: hubforge.TestShortname + ":driver", Body: "for a driver", Posted: posted}, false},
 	} {
-		got, gotErr := carrier.Deliver("alpha", row.letter)
-		want, wantErr := standIn.Deliver("alpha", row.letter)
+		got, gotErr := carrier.Deliver("alpha", false, row.letter)
+		want, wantErr := standIn.Deliver("alpha", false, row.letter)
 		if (gotErr != nil) != row.wantError || (wantErr != nil) != row.wantError {
 			t.Errorf("%s: the carrier answered the error %v and the stand-in %v; want both to answer an error: %v", row.name, gotErr, wantErr, row.wantError)
 			continue

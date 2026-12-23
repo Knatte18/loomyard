@@ -39,28 +39,34 @@ func peerRunsOf(stateDir string) func() ([]farmserve.PeerRun, error) {
 	}
 }
 
-// servesText words how a peer serves the runs sent to it.
+// servesText words how a peer that farms for this machine serves the runs sent to it.
 var servesText = map[peerengine.Mode]string{
-	peerengine.ModeFarmUser: "serves as its farm user",
-	peerengine.ModeOwnUser:  "serves as its own user",
+	peerengine.ModeFarmUser: "farms for this machine as its farm user",
+	peerengine.ModeOwnUser:  "farms for this machine as its own user",
 	peerengine.ModeNone:     "serves no peer",
 }
 
-// readPeers returns a row for each peer of the machine's record under stateDir.
-func readPeers(stateDir string) ([]hubview.FarmPeerRow, error) {
+// readPeers returns a row for each peer of the machine's record under stateDir, and the machine's pool of run slots.
+// A record that has not joined has no peer, and the pool is 0 while there is none.
+func readPeers(stateDir string) ([]hubview.FarmPeerRow, int, error) {
 	record, err := peerengine.ReadRecord(peerengine.Dirs{
 		State: stateDir, PolicyFile: filepath.Join(lymdirs.FarmPolicyDir, lymdirs.FarmPolicyFileName),
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if !record.Joined {
+		return nil, 0, nil
 	}
 	var rows []hubview.FarmPeerRow
 	for _, peer := range record.Peers {
-		rows = append(rows, hubview.FarmPeerRow{
-			Name: peer.Name, Serves: servesText[peer.Mode], Hubs: len(peer.Hubs), Slots: max(peer.Slots, 1),
-		})
+		serves := "does not farm for this machine"
+		if peer.Farms {
+			serves = servesText[peer.Mode]
+		}
+		rows = append(rows, hubview.FarmPeerRow{Name: peer.Name, Serves: serves, RunsHere: record.FarmsFor(peer.Name)})
 	}
-	return rows, nil
+	return rows, record.Pool(), nil
 }
 
 // readFarm reads the farm settings of the hub whose prime is prime and every farm machine and peer under stateDir.
@@ -70,7 +76,7 @@ func readPeers(stateDir string) ([]hubview.FarmPeerRow, error) {
 func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error) {
 	var facts hubview.FarmFacts
 	var err error
-	if facts.Peers, err = readPeers(stateDir); err != nil {
+	if facts.Peers, facts.Slots, err = readPeers(stateDir); err != nil {
 		facts.PeersCause = oneLine(err)
 	}
 	machines, err := gatecli.FarmMachines(stateDir, prime.HubPath)

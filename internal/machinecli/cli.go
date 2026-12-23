@@ -248,11 +248,11 @@ It keeps one launcher per registered Claude account, which runs lym claude login
 <n>: a missing one is added and one whose number is no longer registered is
 removed.
 
-Once lym peer start has started the peer service it starts that service too, and
-while lym peer serve on --own-user is in force and an approved peer has a hub
-this machine accepts work for, it also starts the farm server that runs the
-peers' gate tier runs as this user, each run confined. A machine that cannot
-confine a run serves no peer, and the result names what to check.
+On a machine that lym peer join opted in it starts the peer service too, and
+while the join serves under this user and runs tier runs for a peer that has a
+hub accepted here, it also starts the farm server that runs those runs as this
+user, each run confined. A machine that cannot confine a run serves no peer, and
+the result names what to check.
 
 A hub that does not read, or a worktree that does not start, makes it exit
 non-zero; fix the cause it names and run it again.

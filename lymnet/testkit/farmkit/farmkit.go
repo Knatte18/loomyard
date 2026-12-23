@@ -269,7 +269,7 @@ func WaitState(t testing.TB, paths farmlisten.Paths, holds func(farmlisten.State
 }
 
 // Pairing returns what a farm server installed in installDir reads to pair with a caller of token at candidates.
-// It names Peer and Origin, which the policy ProbeFlags names approves, and FarmPeer as the farm machine.
+// It names Peer and Origin, which the policy ProbeFlags names admits, and FarmPeer as the farm machine.
 func Pairing(t testing.TB, token []byte, installDir string, candidates ...string) []byte {
 	t.Helper()
 	pairing, err := json.Marshal(farmwire.Pairing{
@@ -340,7 +340,7 @@ type Farm[P any] struct {
 	Server P
 	// TestRoot is the server's test root, below which it keeps its runs.
 	TestRoot string
-	// PolicyFile is the policy file the server reads, whose peer caps set its pool.
+	// PolicyFile is the policy file the server reads, which sets its pool.
 	PolicyFile string
 }
 
@@ -381,7 +381,7 @@ func ProcessesWhere(t testing.TB, holds func(argv []string) bool) []int {
 }
 
 // ConnectFarm starts a listener and a farm server of slots run slots, and returns once the listener holds the server.
-// The pool is slots because the policy file, which Farm names, caps Peer at slots.
+// The pool is slots because the policy file, which Farm names, states a pool of slots.
 // serve starts the built server binary.
 // binary is installed in a directory of its own, which becomes the server's install directory.
 // The server runs in the test mode, with the start probes ProbeFlagsWithPolicy names.

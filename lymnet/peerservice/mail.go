@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netlog"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // mailPollBase is the wait before a link looks for letters again after a round that sent or answered one.
@@ -45,9 +47,10 @@ type MachineMail interface {
 	// it took the letter when refusal is empty, and refused it for good with refusal otherwise.
 	Settle(peer string, letter farmwire.PeerMail, refusal string) error
 	// Deliver hands letter, from the machine peer, to the hub of this machine whose orch it names.
+	// trustOrch says this machine takes mail from the orch of peer with an orch's authority.
 	// It answers the hub's refusal when the hub never takes the letter, and empty when the hub took it, now or before.
 	// An error says the hub gave no answer, so the letter is offered again later.
-	Deliver(peer string, letter farmwire.PeerMail) (refusal string, err error)
+	Deliver(peer string, trustOrch bool, letter farmwire.PeerMail) (refusal string, err error)
 }
 
 // mailKey names a letter on a link.
@@ -186,7 +189,7 @@ func (d *Discovery) takeLetter(open *heldLink, body []byte) error {
 		return fmt.Errorf("decode the peer's letter: %w", err)
 	}
 	began := time.Now()
-	refusal, err := d.Mail.Deliver(open.peer, letter)
+	refusal, err := d.Mail.Deliver(open.peer, d.trustsOrch(open), letter)
 	open.creditBlocked(time.Since(began))
 	if err != nil {
 		netlog.Warn("peerservice: a letter is not delivered; the peer sends it again", "peer", open.peer, "from", letter.From, "id", letter.ID, "err", err)
@@ -194,6 +197,19 @@ func (d *Discovery) takeLetter(open *heldLink, body []byte) error {
 	}
 	open.queueAnswer(farmwire.PeerMailAck{From: letter.From, ID: letter.ID, Refusal: refusal})
 	return nil
+}
+
+// trustsOrch reports whether the peer record trusts the orch of the machine whose key open proved.
+// A record that does not read trusts none.
+func (d *Discovery) trustsOrch(open *heldLink) bool {
+	record, err := peerengine.ReadRecord(d.Dirs)
+	if err != nil {
+		netlog.Warn("peerservice: the peer record is not read, so a letter is delivered untrusted", "peer", open.peer, "err", err)
+		return false
+	}
+	return slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool {
+		return peer.PublicKey == open.publicKey && peer.TrustOrch
+	})
 }
 
 // takeAnswer settles with the host the letter an answer the peer sent on open names.

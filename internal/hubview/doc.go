@@ -18,7 +18,8 @@
 // A Hub carries a reader of them, which the CLI layer builds.
 // The farm panel shows the page hub's farm: up, idle while no listener runs, or down, and its queue.
 // It lists every farm machine of this machine, with the pair command for the hub on one not paired with it.
-// Beside them it lists this machine's peers, with how each serves and what it may run here.
+// Beside them it lists this machine's peers, with whether each farms for this machine and this machine for it,
+// and the pool of run slots they share.
 // A Hub carries a reader of its farm settings and machines, which the CLI layer builds.
 // The panel's switches throttle a machine, turn the farm on or off and pick where tier runs go.
 //

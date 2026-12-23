@@ -52,7 +52,7 @@
 - `PATTERN-hub-events` — Recording a hub event or web lookup: only `internal/hubevents`, under the board's write lock; a failed write fails no verb. — [background](pattern/PATTERN-hub-events.md)
 - `PATTERN-gate-slot` — Running or clearing a gate: in held `internal/gateslot` slots, verify via `verifytree.Verify`; a cold fixer only via `gatefixer`, judged by Go's re-run. (test) — [background](pattern/PATTERN-gate-slot.md)
 - `PATTERN-gate-farm` — Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, both machines approving the hub; only the run's inputs travel; RAM and loopback only, no `/run`, vsock or root. (test) — [background](pattern/PATTERN-gate-farm.md)
-- `PATTERN-peer-join` — Joining a peer: tailnet-only discovery grants nothing; only the operator's yes to `lym peer approve`'s pairing code approves; farm keys only via sshd's `AuthorizedKeysCommand`. (test) — [background](pattern/PATTERN-peer-join.md)
+- `PATTERN-peer-join` — Joining a peer: only the operator's `lym peer join` at a terminal; keys only from their untagged tailnet nodes, SSH or a linked relay, proven on every connection; a LAN announcement links nothing; release key pinned only in a join; farm keys only via `AuthorizedKeysCommand`. (test) — [background](pattern/PATTERN-peer-join.md)
 - `PATTERN-sole-parsers` — Parsing an on-disk format its background lists, or classifying a plan ref: only its sole parser. (test) — [background](pattern/PATTERN-sole-parsers.md)
 
 ## Agents and prompts
@@ -61,7 +61,7 @@
 - `PATTERN-one-job-text` — Agent instructions: one shipped text per job's rules, a fragment or `specverb` spec, never a skill body. (test) — [background](pattern/PATTERN-one-job-text.md)
 - `PATTERN-heddle-instructions` — Agent instructions: heddle entries only via `heddleengine`; each placed by heddle's placement rules. — [background](pattern/PATTERN-heddle-instructions.md)
 - `PATTERN-reed-panes` — Spawning an agent or touching its pane: an interactive tmux session through reed, never headless; text typed only via guarded paths. (test) — [background](pattern/PATTERN-reed-panes.md)
-- `PATTERN-agent-addressing` — Naming or messaging an agent: names via `internal/agentname`, messages only through creel; authority only for a trusted hub's or approved machine's orch. (test) — [background](pattern/PATTERN-agent-addressing.md)
+- `PATTERN-agent-addressing` — Naming or messaging an agent: names via `internal/agentname`, messages only through creel; authority only for the orch of a trusted hub or of a machine the operator named as trusted, never by a peer link alone. (test) — [background](pattern/PATTERN-agent-addressing.md)
 - `PATTERN-shuttle-provider-seam` — Touching a provider or shuttle run: specifics only under `internal/shuttleengine/<engine>`; model-specs, prompts, strand stops and negative finishes only through shuttle's seams. (test) — [background](pattern/PATTERN-shuttle-provider-seam.md)
 - `PATTERN-engine-parity` — Launching a role on an engine: through that engine's own channel, the session gets all a session of the role gets on another; launch manifests compared by test. (test) — [background](pattern/PATTERN-engine-parity.md)
 - `PATTERN-shell-guard-table` — Guarding a shell command or building a pane-shell string: only `internal/shellguard`'s table, every engine rendering every row, and `internal/shell`, importing only stdlib.

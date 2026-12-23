@@ -105,7 +105,7 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	mustDo(t, os.MkdirAll(filepath.Dir(program), 0o755))
 	farmstart.CopyExecutable(t, "/bin/true", program)
 	farmkit.WriteSenderRecord(t, m.stateDir(), peerengine.Peer{
-		Name: farmkit.Peer, Mode: peerengine.ModeNone, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}}, Slots: 1,
+		Name: farmkit.Peer, Mode: peerengine.ModeNone, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}},
 	})
 	listener, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t))
 	pairing, err := farmwire.DecodePairing(bytes.NewReader(farmkit.Pairing(t, farmkit.Token, m.installDir(), listener.Addr)))

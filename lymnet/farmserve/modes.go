@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
+	"github.com/Knatte18/lymnet/tailnet"
 )
 
 // The mode words past those of the runner, each the word after `lym farm`.
@@ -77,7 +78,7 @@ type Host struct {
 	Floors ToolFloors
 	// Production says the program is a production build, which the release check of own-user mode goes by.
 	Production bool
-	// HubFacts reads the hubs this machine serves, which the peer service's offers name.
+	// HubFacts reads the hubs this machine serves, which the peer service names to its peers.
 	// The peer service mode fails when it is nil.
 	HubFacts peerservice.HubFacts
 	// Mail is the mail between the orchs of this machine and those of its peers, which the peer service's links carry.
@@ -172,7 +173,7 @@ func ModeArgs(args []string) ([]string, bool) {
 // It exits 1 with one line on stderr when the peer or the command is refused.
 //
 // `lym farm keys <user>` is what sshd runs, as the farm user, for the authorized keys of a user who logs in.
-// For the farm user it prints one line for each peer the policy approves, and for any other user nothing.
+// For the farm user it prints one line for each peer the policy names, and for any other user nothing.
 // It takes the serve mode's `-test-` flags after the user, writes nothing and starts no process.
 // It exits 0 once it printed, a missing policy file included.
 // Run as root, or over a policy it cannot read or render, it exits 1 with one line on stderr.
@@ -188,6 +189,10 @@ func ModeArgs(args []string) ([]string, bool) {
 // `-test-recheck <duration>`, at least a second, caps each wait of discovery.
 // A test address that is not loopback exits 2.
 //
+// `lym farm tailnet-feed` reads one `tailscale status --json` of the Windows host from stdin.
+// It keeps that status for the peer service of a WSL distribution.
+// It takes no argument. It exits 1 when it refuses what it read, which leaves the earlier status, or cannot write it.
+//
 // `lym farm watch` shows in a terminal whether this machine's farm server runs and which peers are connected to it.
 // It also shows what that server runs for them, one row per run.
 // It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
@@ -197,7 +202,7 @@ func ModeArgs(args []string) ([]string, bool) {
 //
 // Every mode exits 2 on a command line it does not know.
 //
-// The server's pool of run slots is the sum of the caps of the peers its policy approves, resized as the policy changes.
+// The server's pool of run slots is its policy's, resized as the policy changes.
 // The serve and probe modes take `-slots <n>` and ignore it, since a server of an earlier build passes it on a restart.
 //
 // The serve mode's `-test-` flags exist for tests alone.
@@ -246,6 +251,8 @@ func RunMode(host Host, args []string) int {
 		return runKeysMode(host, args)
 	case len(args) > 0 && args[0] == peerServiceMode:
 		return runPeerServiceMode(host, args)
+	case len(args) == 1 && args[0] == peerengine.TailnetFeedMode:
+		return runTailnetFeedMode(host, args)
 	default:
 		return refuseUnknownMode(args)
 	}
@@ -261,12 +268,24 @@ func fail(code int, err ...any) int {
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
 		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
-		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s` or `lym farm %s [%s]`; "+
+		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s` or `lym farm %s [%s]`; "+
 		"the -test-listen, -test-peer and -test-recheck flags of `lym farm peer-service` exist for tests alone, "+
 		"as the serve mode's -test- flags do\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
-		entryMode, keysMode, peerServiceMode, peerengine.FarmWatchMode, peerengine.FarmWindowFlag)
+		entryMode, keysMode, peerServiceMode, peerengine.TailnetFeedMode, peerengine.FarmWatchMode, peerengine.FarmWindowFlag)
 	return exitUsage
+}
+
+// runTailnetFeedMode runs the status feed mode over args, the mode word alone: it keeps the status on stdin.
+func runTailnetFeedMode(host Host, args []string) int {
+	dirs, err := host.Peers()
+	if err != nil {
+		return fail(exitFailure, err)
+	}
+	if err := tailnet.WriteFeed(dirs.TailnetFeedPath(), os.Stdin); err != nil {
+		return fail(exitFailure, args[0]+":", err)
+	}
+	return 0
 }
 
 // runEntryMode runs the entry mode over args: the mode word, the peer and the serve mode's flags.

@@ -63,6 +63,9 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam lymnet/farmwire#Repin
 //lym:seam lymnet/farmwire#ReleaseRefusal
 //lym:seam lymnet/farmwire#PeerHello
+//lym:seam lymnet/farmwire#PeerKey
+//lym:seam lymnet/farmwire#PeerProof
+//lym:seam lymnet/farmwire#PeerVerdict
 //lym:seam lymnet/farmwire#PeerOffer
 //lym:seam lymnet/farmwire#PeerLink
 func TestDecodePairing(t *testing.T) {
@@ -177,9 +180,9 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
 			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
 			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink, farmwire.FramePeerMail, farmwire.FramePeerMailAck,
-			farmwire.FrameWrittenChunk,
+			farmwire.FrameWrittenChunk, farmwire.FramePeerVerdict,
 		}
-		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30}
+		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
@@ -202,9 +205,12 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.ReleasePush{}, []string{"manifest", "signature"}},
 			{farmwire.Repin{}, []string{"machine", "public_key"}},
 			{farmwire.ReleaseRefusal{}, []string{"serial", "build", "cause"}},
-			{farmwire.PeerHello{}, []string{"machine"}},
+			{farmwire.PeerHello{}, []string{"machine", "share", "asking,omitempty", "public_key,omitempty", "release_key,omitempty"}},
+			{farmwire.PeerKey{}, []string{"public_key"}},
+			{farmwire.PeerProof{}, []string{"public_key,omitempty", "signature"}},
+			{farmwire.PeerVerdict{}, []string{"refusal,omitempty"}},
 			{farmwire.PeerOffer{}, []string{"token"}},
-			{farmwire.PeerLink{}, []string{"approves", "release_running", "release_refused", "release_key", "mail,omitempty"}},
+			{farmwire.PeerLink{}, []string{"release_running", "release_refused", "release_key", "mail,omitempty"}},
 			{farmwire.PeerMail{}, []string{"from", "id", "to", "reply_to,omitempty", "delivered_to,omitempty", "body", "posted"}},
 			{farmwire.PeerMailAck{}, []string{"from", "id", "refusal,omitempty"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},

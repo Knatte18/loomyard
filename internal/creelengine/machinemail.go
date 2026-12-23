@@ -274,12 +274,11 @@ func machineHoldWayForward(reason, machine string) string {
 // It is fixed text, since no meeting record is read when a message comes back,
 // so it names the step for each state the link to machine can be in.
 func peerLinkWayForward(machine string) string {
-	return fmt.Sprintf("or, over the peer link, which needs no Slack: run `lym peer join %[1]s`, "+
-		"whose peer_service field reads `running` or `started` when this machine's peer service runs, "+
-		"and run `lym peer start` here when it reads `not started`. "+
+	return fmt.Sprintf("or, over the peer link, which needs no Slack: run `lym peer start` here, "+
+		"which starts this machine's peer service unless it runs. "+
 		"Then check with `lym peer list` that the link to %[1]s is linked and takes mail. "+
-		"When it is not linked, the operator runs `lym peer approve` at a terminal on each machine that does not yet approve the other, "+
-		"as `lym peer list` here and `lym peer join %[1]s` show, and has %[1]s on with its peer service started by `lym peer start` there. "+
+		"When it is not linked, do what `lym peer list` shows; with %[1]s not listed, the operator runs `lym peer join` here and on %[1]s "+
+		"from a shell outside any lym session, and has %[1]s on with its peer service started by `lym peer start` there. "+
 		"When it is linked but takes no mail, update lym on both machines, "+
 		"and the operator stops a peer service whose binary predates peer mail, through its unit or its process, and runs `lym peer start`. "+
 		"When it is linked and takes mail, ask the operator of %[1]s to check that the hub the address's shortname names is live there "+

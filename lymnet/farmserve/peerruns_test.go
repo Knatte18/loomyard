@@ -66,9 +66,9 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 
 	neve, osl := connectionCaller("neve/LYM", 1), connectionCaller("osl46/AB", 2)
 	ignore := func(farmwire.LeaseAnswer) {}
-	sched.request(neve, peerShare{}, farmwire.LeaseRequest{RunID: 1, Slots: 1, Tier: "tier1", ExpectedSeconds: 240}, ignore)
+	sched.request(neve, farmwire.LeaseRequest{RunID: 1, Slots: 1, Tier: "tier1", ExpectedSeconds: 240}, ignore)
 	// A control character of a peer's own label never reaches the terminal.
-	sched.request(osl, peerShare{}, farmwire.LeaseRequest{RunID: 2, Slots: 2, Tier: "tier2\x07", ExpectedSeconds: 30}, ignore)
+	sched.request(osl, farmwire.LeaseRequest{RunID: 2, Slots: 2, Tier: "tier2\x07", ExpectedSeconds: 30}, ignore)
 
 	want := []string{
 		"The farm is running.",
@@ -85,7 +85,7 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 	endNeve()
 	endOsl()
 	recorded(1, "neve")
-	sched.request(neve, peerShare{}, farmwire.LeaseRequest{RunID: 3, Slots: 1, Tier: "tier0"}, ignore)
+	sched.request(neve, farmwire.LeaseRequest{RunID: 3, Slots: 1, Tier: "tier0"}, ignore)
 	again := PeerRun{Peer: "neve", Hub: "LYM", Tier: "tier0", Slots: []int{1}, Started: started.UTC()}
 	if got := recorded(2, "neve").Runs[1]; !reflect.DeepEqual(got, again) {
 		t.Errorf("the run granted the freed slot = %+v; want %+v", got, again)

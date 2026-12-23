@@ -13,8 +13,10 @@ import (
 
 // DeliveredLetter is a letter the stand-in took, with the machine it came from.
 type DeliveredLetter struct {
-	Peer   string
-	Letter farmwire.PeerMail
+	Peer string
+	// TrustOrch is what the first delivery of the letter said of the trust in that machine's orch.
+	TrustOrch bool
+	Letter    farmwire.PeerMail
 }
 
 // SettledLetter is a letter the stand-in settled, with the machine that answered it and that machine's refusal.
@@ -70,7 +72,7 @@ func (m *StandInMachineMail) Settle(peer string, letter farmwire.PeerMail, refus
 }
 
 // Deliver implements peerservice.MachineMail.
-func (m *StandInMachineMail) Deliver(peer string, letter farmwire.PeerMail) (string, error) {
+func (m *StandInMachineMail) Deliver(peer string, trustOrch bool, letter farmwire.PeerMail) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !slices.Contains(m.Orchs, letter.To) {
@@ -88,7 +90,7 @@ func (m *StandInMachineMail) Deliver(peer string, letter farmwire.PeerMail) (str
 		return held.Peer == peer && held.Letter.From == letter.From && held.Letter.ID == letter.ID
 	})
 	if !taken {
-		m.delivered = append(m.delivered, DeliveredLetter{Peer: peer, Letter: letter})
+		m.delivered = append(m.delivered, DeliveredLetter{Peer: peer, TrustOrch: trustOrch, Letter: letter})
 	}
 	return "", nil
 }

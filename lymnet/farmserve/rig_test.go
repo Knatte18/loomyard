@@ -203,11 +203,11 @@ func (r *waitRecorder) recorded() []time.Duration {
 // options returns the options of a run over installDir whose clock never advances.
 // The run is in the test-only mode, which stands in for the disk mounts of a farm machine.
 // Its toolchain parent is installDir, which holds no toolchain directory, and no git or tmux runs on its machine.
-// Its policy file approves the kit's peer for the kit's origin.
+// Its policy file covers the kit's peer for the kit's origin.
 func options(t *testing.T, installDir string, pairing io.Reader) Options {
 	t.Helper()
-	policy := peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}}, Slots: 3,
+	policy := peerengine.Policy{Slots: 3, Peers: []peerengine.PolicyPeer{{
+		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}},
 	}}}
 	temp := t.TempDir()
 	return Options{
@@ -279,7 +279,7 @@ func callerPair(t *testing.T) (farmEnd, callerEnd *farmwire.Conn) {
 }
 
 // connectionOn returns a connection over farmEnd whose caller's Provisions are met on m.
-// Its scheduler's pool is resized to its policy's at each admission, so a test sets the pool through the policy's caps.
+// Its scheduler's pool is resized to its policy's at each admission, so a test sets the pool through the policy.
 func connectionOn(farmEnd *farmwire.Conn, m *machine) *connection {
 	return &connection{
 		dialer: &dialer{
@@ -291,23 +291,23 @@ func connectionOn(farmEnd *farmwire.Conn, m *machine) *connection {
 	}
 }
 
-// kitPolicy returns a policy that approves the kit's peer with cap slots for the hubs of origins.
+// kitPolicy returns a policy of a pool of slots that covers the kit's peer for the hubs of origins.
 func kitPolicy(slots int, origins ...string) peerengine.Policy {
 	var hubs []peerengine.AcceptedHub
 	for _, origin := range origins {
 		hubs = append(hubs, peerengine.AcceptedHub{Origin: origin})
 	}
-	return peerengine.Policy{Peers: []peerengine.PolicyPeer{{Name: farmkit.Peer, Hubs: hubs, Slots: slots}}}
+	return peerengine.Policy{Slots: slots, Peers: []peerengine.PolicyPeer{{Name: farmkit.Peer, Hubs: hubs}}}
 }
 
-// keptOffPolicy returns a policy that approves the kit's peer and origin and keeps the entries off.
+// keptOffPolicy returns a policy that covers the kit's peer and origin and keeps the entries off.
 func keptOffPolicy(entries ...string) peerengine.Policy {
 	policy := kitPolicy(2, farmkit.Origin)
 	policy.KeptOff = entries
 	return policy
 }
 
-// admitKitPeer makes c's pairing the kit's peer and origin, and points c at a policy file approving them.
+// admitKitPeer makes c's pairing the kit's peer and origin, and points c at a policy file covering them.
 func admitKitPeer(t *testing.T, c *connection) {
 	t.Helper()
 	c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}

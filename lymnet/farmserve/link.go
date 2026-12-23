@@ -49,7 +49,7 @@ var errHubUnlisted = errors.New("the sender no longer lists the hub")
 type Sender struct {
 	// Name is the peer's machine name.
 	Name string
-	// Destination is the SSH destination the peer takes logins at, empty when its offer names none.
+	// Destination is the SSH destination the peer takes logins at, empty when it names none over the link.
 	Destination string
 	// Command returns the ssh command that logs in to the sender's destination and asks for words.
 	Command func(ctx context.Context, words ...string) *exec.Cmd
@@ -83,7 +83,7 @@ func (s *server) senderNamed(name string) (Sender, bool, error) {
 	return senders[at], true, nil
 }
 
-// followSenders starts a loop for each sender the machine's record approves, and for each one it approves later.
+// followSenders starts a loop for each sender the machine's record holds, and for each one it takes later.
 // It reads the senders anew once per hubs recheck, and runs until the server ends.
 func (s *server) followSenders() {
 	warned := false
@@ -183,10 +183,9 @@ func logSenderCause(name string, cause error, warned bool) bool {
 // machine is this machine's name, which the way forward names.
 func refusalToLogIn(sender Sender, machine string) error {
 	if sender.Destination == "" {
-		return fmt.Errorf("the offer of sender %s names no SSH destination, so this machine cannot log in to it; "+
-			"way forward: run `lym peer offer %s --ssh <destination>` on %s with the destination this machine reaches it at, "+
-			"then `lym peer approve %s --offer <token>` here with the --hubs and --slots this machine gives it",
-			sender.Name, machine, sender.Name, sender.Name)
+		return fmt.Errorf("sender %s names no SSH destination over the link, so %s cannot log in to it; "+
+			"way forward: run `lym peer start` on %s with its sshd running, so that it names one",
+			sender.Name, machine, sender.Name)
 	}
 	if endpoint, ok := sshdest.Parse(sender.Destination); ok && endpoint.User == netdirs.FarmUserName {
 		return fmt.Errorf("sender %s logs in as the farm user %s, which runs `lym farm entry` and serves no hub of a machine that serves "+
@@ -224,14 +223,14 @@ func (s *server) startHubLoops(sender Sender, hubs []string) {
 }
 
 // openHub opens a session to the hub called hub of the sender called name, as of the sender's record now.
-// It returns errHubUnlisted once the record no longer approves the sender, or the sender no longer lists the hub.
+// It returns errHubUnlisted once the record no longer holds the sender, or the sender no longer lists the hub.
 func (s *server) openHub(ctx context.Context, name, hub string) (net.Conn, farmwire.Pairing, error) {
 	sender, found, err := s.senderNamed(name)
 	switch {
 	case err != nil:
 		return nil, farmwire.Pairing{}, err
 	case !found:
-		return nil, farmwire.Pairing{}, fmt.Errorf("%w, since this machine's record no longer approves %s", errHubUnlisted, name)
+		return nil, farmwire.Pairing{}, fmt.Errorf("%w, since this machine's record no longer holds %s", errHubUnlisted, name)
 	}
 	if err := refusalToLogIn(sender, s.opts.Machine); err != nil {
 		return nil, farmwire.Pairing{}, err
@@ -413,13 +412,13 @@ func linkFailure(sender Sender, machine string, err error, printed string) error
 		return fmt.Errorf("farmserve: the host key of sender %s changed; way forward: check that %s is the machine it was, "+
 			"then remove its old line from the operator's known_hosts%s", sender.Name, sender.Destination, printedSuffix(printed))
 	case strings.Contains(printed, "Permission denied"):
-		return fmt.Errorf("farmserve: sender %s refuses this machine's key, as one whose entry names another mode of this machine or none does; "+
-			"way forward: run `lym peer offer %s` here and `lym peer approve %s --offer <token>` on the sender, "+
-			"where the approval repeats the --hubs and --slots given there before, since an approval without them replaces both%s",
+		return fmt.Errorf("farmserve: sender %s refuses this machine's key, since it holds a key line only for a linked machine "+
+			"that farms for it while it is joined to send; way forward: the operator runs `lym peer join --send` on %s "+
+			"from a shell outside any lym session, where `lym peer list` then shows %s as its farm%s",
 			sender.Name, sender.Name, machine, printedSuffix(printed))
 	}
-	return fmt.Errorf("farmserve: sender %s at %s does not answer over SSH; way forward: start it, or correct the destination "+
-		"with a new offer from it%s", sender.Name, sender.Destination, printedSuffix(printed))
+	return fmt.Errorf("farmserve: sender %s at %s does not answer over SSH; way forward: start its sshd, and it names "+
+		"its destination anew over the link%s", sender.Name, sender.Destination, printedSuffix(printed))
 }
 
 // printedSuffix returns what ssh printed as the tail of an error message, empty when it printed nothing.

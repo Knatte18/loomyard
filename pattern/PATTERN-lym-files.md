@@ -127,17 +127,20 @@ since a confined session is granted its worktree's `.lym`.
   a file the new place lacks moves, a newer old-place file replaces the new one, and an older one is removed.
   Held by the `TestCredentialDir_` tests in `internal/githubclient/credentialdir_test.go`.
 - The peers directory `netdirs.PeersDirName` holds the machine-wide peer record and its lock.
-  It also holds the store of pending offers `netdirs.PeerPendingName` and its lock.
+  It also holds the store of marked keys `netdirs.PeerPendingName`, the keys made for a name no connection has proved, and its lock.
   It also holds the lock `netdirs.PeerServiceLockName`, which the running peer service holds,
   and the log `netdirs.PeerServiceLogName` of a peer service started outside its unit.
   The running service records the peers it met in `netdirs.PeerServiceStateName`, with its lock.
   The unit files of that service and of the own-user farm server lie in the user unit directory under the config home.
   It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
+  It holds the socket `netdirs.PeerLinkSocketName` on which the running service serves a peer that logged in over SSH,
+  and for each peer this machine logs in to, the host key the operator confirmed, named with `netdirs.PeerHostKeyPrefix`.
   On a machine with the farm user it also holds the peer setup script `netdirs.PeerSetupScriptName`,
   which the operator runs as root.
-  On a farm machine in WSL it also holds the Windows script `netdirs.WindowsSetupScriptName`,
-  which the operator runs from Windows.
-  It holds there the farm window's script `netdirs.FarmWindowScriptName` too,
+  On any WSL machine that gets the Windows script it also holds that script, `netdirs.WindowsSetupScriptName`,
+  which the operator runs from Windows,
+  and the status feed `netdirs.PeerTailnetFeedName`, the host's tailnet status a scheduled task of the host hands it.
+  On a farm machine in WSL it holds the farm window's script `netdirs.FarmWindowScriptName` too,
   which the window the logon task opens runs as the operator's user.
   The peer setup script's last step writes `netdirs.PeerSetupRecordName` into the root-owned `netdirs.FarmSetupRecordDir`,
   with the script's revision, the boot it ran in and its SSH port.

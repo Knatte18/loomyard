@@ -661,10 +661,45 @@ func TestNewFarmPairing(t *testing.T) {
 	}
 }
 
-// writeSenderRecord makes the peer record of the machine whose state home is stateHome approve peers and no other.
+// writeSenderRecord makes the peer record of the machine whose state home is stateHome hold peers and no other.
 func writeSenderRecord(t *testing.T, stateHome string, peers ...peerengine.Peer) {
 	t.Helper()
 	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"), peers...)
+}
+
+// stopSending has the joined machine whose state home is stateHome send no tier run.
+func stopSending(t *testing.T, stateHome string) {
+	t.Helper()
+	send := false
+	dirs := peerengine.Dirs{State: filepath.Join(stateHome, "lym")}
+	if _, err := peerengine.Join(dirs, peerengine.JoinRequest{Send: &send}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stopFarmingForUs has the one linked peer of the machine whose state home is stateHome say it runs no tier run for it.
+func stopFarmingForUs(t *testing.T, stateHome string) {
+	t.Helper()
+	dirs := peerengine.Dirs{State: filepath.Join(stateHome, "lym"), AuthorizedKeys: filepath.Join(t.TempDir(), "authorized_keys")}
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil || len(record.Peers) != 1 {
+		t.Fatalf("ReadRecord() = %+v, %v; want one linked peer", record, err)
+	}
+	peer := record.Peers[0]
+	farmkit.LinkPeer(t, dirs, false, peerengine.Offer{Machine: peer.Name, PublicKey: peer.PublicKey, SSH: peer.SSH, Mode: peer.Mode, Send: true})
+}
+
+// blockUs records that the one linked peer of the machine whose state home is stateHome blocks it.
+func blockUs(t *testing.T, stateHome string) {
+	t.Helper()
+	dirs := peerengine.Dirs{State: filepath.Join(stateHome, "lym")}
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil || len(record.Peers) != 1 {
+		t.Fatalf("ReadRecord() = %+v, %v; want one linked peer", record, err)
+	}
+	if err := peerengine.RecordBlockedBy(dirs, record.Peers[0].Name); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
@@ -797,10 +832,10 @@ func TestChoosePeerFarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	const septim = "ssh://lymfarm@septim:2222"
 	const other = "ssh://lymfarm@other:2222"
-	approved := []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeFarmUser}}
+	linked := []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeFarmUser}}
 	tests := []struct {
 		name string
-		// peers are the record's approved peers, nil for no record; unreadable then takes the record's permissions.
+		// peers are the record's linked peers, nil for no record; unreadable then takes the record's permissions.
 		unreadable bool
 		peers      []peerengine.Peer
 		farm       gateslot.FarmConfig
@@ -809,13 +844,19 @@ func TestChoosePeerFarm(t *testing.T) {
 		wantBar farmcore.PeerBar
 		// wantRecordError says the choice names why the record could not be read.
 		wantRecordError bool
+		// then changes the written record before the choice; nil leaves it.
+		then func(t *testing.T, stateHome string)
 	}{
-		{"AnApprovedPeerNamedByGateFarmPeersReplacesAnEmptySSH", false, approved, gateslot.FarmConfig{Peers: []string{"test-peer"}}, septim, farmcore.PeerChosen, false},
-		{"AnApprovedPeerAtGateFarmSSHKeepsIt", false, approved, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerChosen, false},
-		{"NoApprovedPeerLeavesTheSSHDestination", false, nil, gateslot.FarmConfig{SSH: other, Peers: []string{"test-peer"}}, other, farmcore.PeerNoneApproved, false},
-		{"AnUnreadableRecordReadsAsNoApprovedPeer", true, approved, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNoneApproved, true},
+		{"ALinkedPeerNamedByGateFarmPeersReplacesAnEmptySSH", false, linked, gateslot.FarmConfig{Peers: []string{"test-peer"}}, septim, farmcore.PeerChosen, false, nil},
+		{"ALinkedPeerAtGateFarmSSHKeepsIt", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerChosen, false, nil},
+		{"NoLinkedPeerLeavesTheSSHDestination", false, []peerengine.Peer{}, gateslot.FarmConfig{SSH: other, Peers: []string{"test-peer"}}, other, farmcore.PeerNoneLinked, false, nil},
+		{"AnUnreadableRecordReadsAsNoLinkedPeer", true, linked, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNoneLinked, true, nil},
 		{"AnOwnUserPeerLeavesTheSSHDestinationEmpty", false, []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeOwnUser}},
-			gateslot.FarmConfig{SSH: septim, Peers: []string{"test-peer"}}, "", farmcore.PeerChosen, false},
+			gateslot.FarmConfig{SSH: septim, Peers: []string{"test-peer"}}, "", farmcore.PeerChosen, false, nil},
+		{"AMachineThatHasNotJoinedLeavesTheSSHDestination", false, nil, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNotJoined, false, nil},
+		{"AMachineThatMayNotSendLeavesTheSSHDestination", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerNotSending, false, stopSending},
+		{"APeerThatDoesNotFarmForThisMachineLeavesTheSSHDestination", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerNotFarming, false, stopFarmingForUs},
+		{"APeerThatBlocksThisMachineLeavesTheSSHDestination", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerBlocksUs, false, blockUs},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -823,6 +864,9 @@ func TestChoosePeerFarm(t *testing.T) {
 			t.Setenv(standalonestate.StateHomeEnv, stateHome)
 			if tt.peers != nil {
 				writeSenderRecord(t, stateHome, tt.peers...)
+			}
+			if tt.then != nil {
+				tt.then(t, stateHome)
 			}
 			if tt.unreadable {
 				permkit.Chmod(t, peerengine.Dirs{State: filepath.Join(stateHome, "lym")}.RecordPath(), 0)
@@ -1041,11 +1085,7 @@ func TestFarmLackingWarning(t *testing.T) {
 	t.Parallel()
 	const lackingLine = "gate test: the farm machine at ssh://lymfarm@farm.lan:2222 lacks tmux, libicu-dev, which this hub's runs need; " +
 		"way forward: run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
-		"for a package a hub added after that machine approved it, first approve that hub again there, which records the package: " +
-		"`lym peer approve <hub machine>` once discovery has recorded the hub machine's new offer, or, where no discovery runs, " +
-		"`lym peer approve <hub machine> --offer <token> --hubs <every accepted origin> --slots <n>` " +
-		"with the token of `lym peer offer <farm machine>` run afresh on the hub machine; " +
-		"--hubs names every origin already accepted, since the approval replaces the hubs with those given; " +
+		"a package the hub added reaches the farm machine over the peer link, so have `lym peer start` running on both machines; " +
 		"then run `lym gate farm pair`, which clears this warning"
 	lacking := farmLackingNotice{SSH: "ssh://lymfarm@farm.lan:2222", Packages: []string{"tmux", "libicu-dev"}}
 	tests := []struct {

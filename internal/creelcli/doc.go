@@ -9,6 +9,7 @@
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
 // `PeerMail` is the peer service's machine mail over the daemons of this machine's live hubs.
 // It signs as each hub's `<shortname>:PEER` program and calls only a daemon that runs, starting none.
+// With each letter it delivers it hands on whether this machine trusts the sending machine's orch.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.

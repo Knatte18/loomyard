@@ -15,6 +15,10 @@ const FarmWindowFlag = "-window"
 // FarmWindowWarning is the sentence by which the farm window tells the operator what closing it does.
 const FarmWindowWarning = "Keep this window open: closing it stops the farm."
 
+// TailnetFeedMode is the farm mode word by which a Windows host hands its WSL distribution the tailnet status.
+// The host's scheduled task spells it and stays on that host across builds, so it never changes.
+const TailnetFeedMode = "tailnet-feed"
+
 // FarmEntryMode is the farm mode word the farm user's login runs for a peer's session, as in `lym farm entry <peer>`.
 const FarmEntryMode = "entry"
 
@@ -40,6 +44,8 @@ const (
 	LinkHubs = "hubs"
 	// LinkHub takes the short name of one such hub, prints its pairing and relays the session to its listener.
 	LinkHub = "hub"
+	// LinkPeer relays the session to the running peer service, for a peer this machine admitted over SSH.
+	LinkPeer = "peer"
 )
 
 // OriginalCommandEnv is the environment variable sshd sets to the command the client asked for.

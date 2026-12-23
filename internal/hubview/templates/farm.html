@@ -75,8 +75,11 @@
 {{- range .Peers}}
 <li><b>{{.Name}}</b> peer
 {{- if not $.Compact}} · {{.Serves}}
-{{- if .Hubs}} · may run {{.Hubs}} hub{{if ne .Hubs 1}}s{{end}} here on {{.Slots}} slot{{if ne .Slots 1}}s{{end}}{{else}} · runs nothing here{{end}}
+{{- if .RunsHere}} · this machine farms for it{{else}} · this machine does not farm for it{{end}}
 {{- end}}</li>
 {{- end}}
 </ul>
+{{- if not .Compact}}
+<p class="quiet">peers share {{.PeerSlots}} slot{{if ne .PeerSlots 1}}s{{end}}</p>
+{{- end}}
 {{- end}}

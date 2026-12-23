@@ -1,61 +1,80 @@
 // doc.go carries the package-level doc comment for lymnet/peerengine.
 
 // Package peerengine keeps a machine's record of the peers it is linked with.
-// A peer is a machine approved on both sides: a machine runs another machine's work only while each names the other.
+// A peer is a machine a connection has proved a key for; the roles of both sides decide which work moves between them.
 //
 // The record lives in one machine-wide file under the per-user lym state directory.
 // The caller hands that directory in.
-// Per peer it holds the peer's offer facts and the name of this machine's key for that peer.
-// It also holds the hubs this machine accepts from the peer, with a loopback port pinned for each, and the slot cap.
-// SetSlots changes an approved peer's slot cap alone.
-// It also holds the switch that stops this machine taking new work and the serving mode.
+// Per peer it holds what the peer says of itself and the name of this machine's key for that peer.
+// It also holds the hubs this machine accepts from the peer, with a loopback port pinned for each.
+// It holds the peer's tailnet node, whether its key is proven, its role halves and whether it blocks this machine.
+// It holds the machine's pool of run slots, which every peer's runs share and SetSlots changes alone.
+// It also holds the serving mode.
 // It also holds the language rows kept off this machine, whose gates never run here for its own hubs or its peers'.
 // SetKeptOff keeps a row off or lets it run again, and the policy carries the same rows.
 // It also holds the size the operator set for the farm's RAM root, which SetRAMRoot sets or drops.
 // Ports are pinned from one range, lowest free first, distinct across every peer.
 //
+// The record also holds whether the operator joined the machine, and the role the join gave it.
+// The machine's own half is that its hubs may send tier runs, that it runs them for every sender, and its pool.
+// Per peer it holds whether this machine runs that peer's tier runs and whether it trusts that peer's orch.
+// Join records both in one update, and Joining says what a join would leave without storing it.
+// A join that names a machine which only answered a round of asking adds an entry for it, not yet proven.
+// The same blocks and the same cap hold for that entry as for a learned one.
+// A machine whose key an entry holds is that entry.
+// PinReleaseKey pins the release key such machines name, and no exchange pins one.
+// A record that has not joined loses its peers, their keys and their relay key lines at its first join.
+// Farms and FarmsFor read whom the machine runs tier runs for, and FarmForCommand names the join that adds a sender.
+//
+// Three verbs drop peers, and each parks a farm-user machine's ports, rewrites the policy and removes relay key lines.
+// Leave clears the join, the roles and every peer.
+// BlockPeer drops one entry and records the machine as blocked, which UnblockPeer lifts, and ForgetPeer records nothing.
+// None removes a key of this machine, so a machine that comes back proves the key the other side still records.
+// Dropped says what the removed entry had bound to it.
+// The policy carries the blocked names.
+//
 // The farm's RAM root is sized from the machine's memory, which MachineMemoryMB reads from /proc/meminfo.
 // The size is that memory less what the run slots' test processes and the machine's own processes take.
 // It is never under FarmRAMRootLeastMB.
 // A size the operator set stands in its place, never under that least size either.
-// The slots are the sum of the approved peers' caps, or DefaultSlots of the machine's threads while none is approved.
+// The slots are the recorded pool, or DefaultSlots of the machine's threads while none is set.
 // SizeRAMRoot applies those rules to a record, and MemoryNeedMB names the memory a root of a size needs beside its slots.
 //
-// An offer token carries the public facts a machine needs to approve another.
-// Those are its name, its public key for that peer, its SSH destination, the release key it trusts and its serving mode.
-// They include its hubs that admit the peer, each with its origin and OS packages.
+// Two services that meet prove their keys to each other.
+// PeerPrivateKey gives this machine's half to sign with, and PeerKeyText gives a proved key the form the record holds.
+// LearnPeer takes what the connection showed into the record, under the rules of blocks, keys, names and nodes.
+// A record holds at most 64 peers.
+// RecordBlockedBy notes that a peer blocks this machine.
+//
+// Two machines also link over the operator's own SSH login.
+// AdmitPeer records such a peer as proven at once, with its SSHLink: the destination this machine logs in to,
+// or that the peer logs in to this machine. Admitting says what AdmitPeer would leave without storing it.
+// The host key the operator confirmed lies at HostKeyPath, which a rename moves and a drop removes.
+// A peer with such a link and no tailnet node is linked over SSH alone, which SSHOnly reports.
+//
+// What a machine says of itself on a link is an Offer.
+// It holds the machine's name, its public key for that peer and its SSH destination.
+// It also holds the release key it trusts and its serving mode.
+// Its last parts are the machine's hubs that admit the peer and its role halves toward the peer.
 // A machine that trusts no release key names none.
 // A machine that cannot name its host, as a WSL distribution cannot, names no destination.
 // It names its login user and port in its place.
 // The machine that reaches it fills in the address it dialled.
 // The login user is the farm user on a farm-user machine.
 // Elsewhere it is the operator's user, named only while an sshd answers on the recorded port.
-// It holds no secret and grants nothing until the receiving machine approves it.
+// It holds no secret.
+// RecordPeerWord records it, each named hub with its OS packages and a pinned port.
+// It grants no role of this machine, which the join alone does.
 //
-// Approve takes an offer from its token or from the pending store, where it names the offer by the digest shown.
-// A machine that trusts a release key refuses an offer naming another, and takes one naming none.
-// A machine that trusts none pins the offer's key with the same approval, and pins nothing where the offer names none.
-// The record keeps each accepted hub's OS packages from the offer, and each hub the operator left out as declined.
-//
-// The pairing code is what both machines of an approval show, for the operator to compare.
-// It hashes both machines' names and public keys, ordered by key, and the release key the two offers name.
-// A release key that only one offer names counts the same as one that both name,
-// so the pin the first approval makes on a machine that trusted none leaves the code the second machine shows unchanged.
-//
-// The offers discovery exchanged wait in a pending store beside the record, under a lock of its own.
-// A pending offer grants nothing and never changes an approved peer's entry.
-// An offer expires seven days after its last exchange.
-// The store holds at most 64 offers, and at most 8 from one source address.
-// An address at its cap loses its own oldest offer, and a full store refuses an offer from another address.
-// Where every offer comes from one shared address, the cap of 64 alone holds and the oldest offer goes.
-// A key that DiscoveryKey made is marked until a token is handed out for its peer.
-// Past 256 marks the oldest marked key whose peer has no pending offer is removed.
-// A dropped offer leaves its peer's key, since the peer may have approved it already.
+// A key that DiscoveryKey made is marked until a connection proves it.
+// Past 256 marks the oldest marked key is removed.
+// The marks lie in a store beside the record, under a lock of its own.
 //
 // The policy file is what a serving process reads to decide which peer it takes work from.
 // Every change to the record rewrites it in the same locked step, where the machine keeps one apart from the record.
 // SyncPolicy rewrites it when it differs from the record, as after a change made before the policy directory existed.
-// A machine that serves under its own user reads the record itself as the policy.
+// A machine that serves under its own user reads the record itself as the policy, through ReadRecordPolicy.
+// The policy lists the peers the machine's farm role covers, and says serving is off while the machine has none.
 // The policy carries each peer's public key, and KeyLines renders the farm user's authorized-key lines from it.
 //
 // WriteRootSteps alone writes the root steps, two scripts that lie beside the record, and no change of the record does.
@@ -69,43 +88,52 @@
 // So sshd never runs that user's lym as root.
 // It also makes the directory the farm user's server keeps its status record in.
 // It makes the release share too, owned by the operator's user, which the peer service copies the machine's release into.
-// The Windows script serves a farm machine in WSL.
-// It creates the farm user and its directories, and installs no package.
+// The Windows script serves a WSL distribution.
+// It registers the task TailnetFeedTask, which hands the distribution the host's tailnet status each minute.
+// The task goes through the farm mode TailnetFeedMode, into the file TailnetFeedPath names.
+// It registers the logon task too, which points the discovery port at WSL.
+// Without RootSteps.Farm it does nothing more.
+// For a farm it also creates the farm user and its directories, and installs no package.
 // It raises WSL's memory to the Windows host's memory less a reserve for Windows.
 // That target is never under what the least RAM root, or the one the operator set, needs beside the slots.
 // It sizes the RAM root from WSL's memory as it runs, writes its line in /etc/fstab and mounts it again at that size.
-// It registers the one logon task that opens the farm window and points the SSH and discovery ports at WSL.
+// Its logon task then also opens the farm window and points the SSH port at WSL.
 // It ends by taking up the farm user.
-// The farm window runs a script of its own, which WriteRootSteps writes beside the Windows script.
+// The farm window runs a script of its own, which WriteRootSteps writes beside a farm's Windows script.
 // That script holds WSL up for as long as the window is open, and draws the farm's state in it with the operator's lym.
 // A failure to draw the state is tried again and never ends the hold.
 // A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
 // The peer setup record holds the script's revision, the boot it ran in and the SSH port it set.
-// The Windows script's record holds its revision, the SSH port it set and the size of the RAM root it mounted.
+// It also holds the release key the script wrote into the farm user's login.
+// The Windows script's record holds its revision and the SSH port it set.
+// For a farm it also holds that the script set one up, and the size of the RAM root it mounted.
+// FeedsStatus reports whether that record is of a script that registers the status feed.
 // PeerSetupRevision and WindowsSetupRevision name the revisions, which rise only when a script itself changes.
-// A revoked peer's connection may still listen on its ports, so they stay parked in the record's revoked entries.
+// A dropped peer's connection may still listen on its ports, so they stay parked in the record's revoked entries.
 // An entry is freed once the record's revision is KeysDropInRevision or later,
 // and the current boot differs from both the entry's boot and the boot the script ran in.
-// An approval that changes a peer's public key parks all the peer's earlier ports as a revoke does.
+// A peer that names fewer hubs has the dropped hubs' ports parked the same way.
 //
 // Start is a machine's start step.
 // On a first run, one whose record holds no mode, it records the serving mode.
 // The mode is farm-user with a farm user and own-user without.
-// A WSL distribution with neither a farm user nor a recorded mode records none and writes the Windows script alone.
-// It never changes a recorded mode or the serving switch.
-// It records the SSH port the machine's offers name, the operator's, else the recorded one.
+// A WSL distribution with neither a farm user nor a recorded mode records none.
+// While it has not joined, its start writes the Windows script alone and starts nothing.
+// It never changes a recorded mode or role.
+// It records the SSH port the machine names to its peers, the operator's, else the recorded one.
 // Failing both it takes the port of a destination an earlier build stored.
-// Failing that it takes 2222 in WSL with a farm user, else 22.
+// Failing that it takes 2222 in WSL with a farm user or with no mode, else 22.
 // It then writes the root steps and syncs the policy, and names each root step the machine lacks.
 // An own-user machine has no farm user, so Start writes it no Windows script.
 // LackingRootSteps names the Windows script when its record is missing, below its revision or names another port.
+// It names it on a machine that farms when the script set up no farm.
 // It names it too when the RAM root it mounted differs in size from the one SizeRAMRoot gives now.
 // While no size is set, a difference within a small tolerance does not count.
 // It never names it in own-user mode.
 // In farm-user mode it names the peer setup script on the same grounds.
-// It names the peer setup script too when dpkg's status lacks a base package or one of an approved hub.
+// It names the peer setup script too when dpkg's status lacks a base package or one of a covered peer's hub.
+// It also names that script when it last ran without the release key the machine trusts.
 // The script installs both, and a recorded name that is no Debian package name stops it being written.
-// RecordPeerServiceStarted marks the record once the peer service runs.
 //
 // On a farm-user machine a peer's SSH login runs one forced command, the farm user's login that LoginScript renders.
 // The setup script writes it owned by root, with the release key the machine trusts in it.
@@ -118,9 +146,11 @@
 // It offers this machine's key for that peer alone and asks for those words.
 //
 // An own-user runner's key on a sender runs `lym peer link <peer>`, which serves LinkHubs and LinkHub.
+// A peer admitted over SSH runs the same command, which also serves LinkPeer for it.
 // The commands and ConnectionEnv, which only a login sets, are declared here.
 // SyncLinkLine keeps that key's line in the operator's own authorized keys file matching the record.
-// There is one line for each own-user peer.
+// There is one line for each admitted peer.
+// There is also one for each own-user peer that farms for this machine while it joined to send.
 // It works under a lock of its own beside the record, and leaves every other line of the file as it is.
 //
 // Hubs of one machine that name one origin share the port a peer pins for it.

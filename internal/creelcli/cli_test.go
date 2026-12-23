@@ -2063,8 +2063,8 @@ func TestCreelCLI(t *testing.T) {
 		peerDirs := peerengine.UserDirs(t.TempDir())
 		bridge.peerDirs = func() (peerengine.Dirs, error) { return peerDirs, nil }
 		for _, meeting := range []peerservice.Meeting{
-			{Machine: "osl", Approves: true, Linked: true, Mail: true},
-			{Machine: "sto", Approves: true},
+			{Machine: "osl", Linked: true, Mail: true},
+			{Machine: "sto"},
 		} {
 			if err := peerservice.RecordMeeting(peerDirs, meeting); err != nil {
 				t.Fatalf("RecordMeeting(%s) = %v", meeting.Machine, err)

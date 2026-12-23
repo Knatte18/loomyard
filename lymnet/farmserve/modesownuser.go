@@ -131,7 +131,7 @@ func ownUserOptions(host Host, opts Options) (Options, error) {
 
 // ownUserRAMRootSize returns the reader of the size in MB an own-user server's RAM root is to have.
 // The record at dirs and the machine's memory decide it, read anew at each call;
-// threads sizes the slots while the record approves no peer.
+// threads sizes the slots while the record holds no peer.
 func ownUserRAMRootSize(dirs peerengine.Dirs, threads int) func() (int64, error) {
 	return func() (int64, error) {
 		record, err := peerengine.ReadRecord(dirs)
@@ -143,7 +143,8 @@ func ownUserRAMRootSize(dirs peerengine.Dirs, threads int) func() (int64, error)
 	}
 }
 
-// ownUserSenders returns the reader of the senders an own-user server logs in to: the peers of the record at dirs.
+// ownUserSenders returns the reader of the senders an own-user server logs in to:
+// the peers of the record at dirs that the machine's farm role covers and that have a destination and no SSH link alone.
 // A login names the operator's ssh config in home, or none when home holds no such file.
 // The server's user namespace shows the files of /etc/ssh/ssh_config.d as owned by no known user, which ssh refuses,
 // and a named config leaves the system's out.
@@ -163,15 +164,18 @@ func ownUserSenders(dirs peerengine.Dirs, home string) func() ([]Sender, error) 
 			"-o", "ServerAliveInterval=" + strconv.Itoa(peerengine.SSHAliveSeconds),
 			"-o", "ServerAliveCountMax=" + strconv.Itoa(peerengine.SSHAliveCount),
 		}
-		senders := make([]Sender, len(record.Peers))
-		for i, peer := range record.Peers {
+		senders := make([]Sender, 0, len(record.Peers))
+		for _, peer := range record.Peers {
+			if !record.FarmsFor(peer.Name) || peer.SSHOnly() || peer.SSH == "" {
+				continue
+			}
 			key := dirs.KeyPath(peer.Name)
-			senders[i] = Sender{
+			senders = append(senders, Sender{
 				Name: peer.Name, Destination: peer.SSH,
 				Command: func(ctx context.Context, words ...string) *exec.Cmd {
 					return peerengine.SSHCommand(ctx, key, peer.SSH, options, words...)
 				},
-			}
+			})
 		}
 		return senders, nil
 	}

@@ -126,7 +126,21 @@ func TestFarmPair(t *testing.T) {
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
 	// An empty state directory holds no farm machine record, so a hub that names no farm machine has no destination to take.
 	// Other tests' pairings write records into the shared one.
-	emptyState := []string{standalonestate.StateHomeEnv + "=" + t.TempDir()}
+	emptyHome := t.TempDir()
+	writeSenderRecord(t, emptyHome)
+	emptyState := []string{standalonestate.StateHomeEnv + "=" + emptyHome}
+	// A joined machine that may not send is refused before any destination is looked at.
+	quietHome := t.TempDir()
+	writeSenderRecord(t, quietHome)
+	stopSending(t, quietHome)
+	quietState := []string{standalonestate.StateHomeEnv + "=" + quietHome}
+	quietOut, quietCode, quietErr := lymbin.RunWithEnv(lym, prime, quietState, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")
+	if quietErr != nil {
+		t.Fatal(quietErr)
+	}
+	if quietCode == 0 || !strings.Contains(quietOut, "`lym peer join --send` on this machine") {
+		t.Errorf("gate farm pair on a machine that may not send = exit %d, %s; want a refusal naming `lym peer join --send`", quietCode, quietOut)
+	}
 	unnamedOut, unnamedCode, err := lymbin.RunWithEnv(lym, prime, emptyState, time.Minute, "gate", "farm", "pair")
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +153,7 @@ func TestFarmPair(t *testing.T) {
 	}
 	// A destination that logs in as root is refused before pair writes anything, whatever the operator's ssh config says.
 	_, rootPathEntry := isolatedSSH(t)
-	rootOut, rootCode, rootErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")
+	rootOut, rootCode, rootErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry, emptyState[0]}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")
 	if rootErr != nil {
 		t.Fatal(rootErr)
 	}
@@ -147,7 +161,7 @@ func TestFarmPair(t *testing.T) {
 		t.Errorf("gate farm pair --ssh ssh://root@... = exit %d, %s; want a refusal that the farm's server never runs as root", rootCode, rootOut)
 	}
 	// A destination that logs in as any other user than the farm user is refused too.
-	aliceOut, aliceCode, aliceErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://alice@127.0.0.1:1")
+	aliceOut, aliceCode, aliceErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry, emptyState[0]}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://alice@127.0.0.1:1")
 	if aliceErr != nil {
 		t.Fatal(aliceErr)
 	}
@@ -161,7 +175,7 @@ func TestFarmPair(t *testing.T) {
 	sshPort := strconv.Itoa(freePort(t))
 	destination := "ssh://lymfarm@127.0.0.1:" + sshPort
 	env := sshHome(t)
-	// The hub's peer is the farm machine at destination, which this machine's own record approves.
+	// The hub's peer is the farm machine at destination, which this machine's own record holds.
 	stateHome := t.TempDir()
 	writeSenderRecord(t, stateHome, peerengine.Peer{Name: "farm-peer", SSH: destination, Mode: peerengine.ModeFarmUser})
 	stateEntry := standalonestate.StateHomeEnv + "=" + stateHome
@@ -296,12 +310,12 @@ func TestFarmPair(t *testing.T) {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want the paired machine's %s", cfg.Farm.SSH, err, destination)
 	}
 
-	// A hub that lists only a peer no record approves is not paired with the farm machine this machine is paired with.
+	// A hub that lists only a peer no record holds is not paired with the farm machine this machine is paired with.
 	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmSSHKey, "")
 	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmPeersKey, "[rig-absent]")
 	out, code, err := lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair")
-	if err != nil || code == 0 || !strings.Contains(out, "approves no peer of") {
-		t.Errorf("gate farm pair with only an unapproved peer listed = exit %d, %v, %s; want a refusal naming that", code, err, out)
+	if err != nil || code == 0 || !strings.Contains(out, "is not linked with") {
+		t.Errorf("gate farm pair with only an unlinked peer listed = exit %d, %v, %s; want a refusal naming that", code, err, out)
 	}
 	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != "" {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want it left empty", cfg.Farm.SSH, err)
@@ -359,18 +373,18 @@ func TestFarmPair(t *testing.T) {
 	}
 
 	// Under the SSH transport the listener asks the farm machine's entry for the port it pins for the hub, and forwards it.
-	// The stand-in for sshd runs the installed lym as the entry of this machine's name, over a policy that approves the hub.
+	// The stand-in for sshd runs the installed lym as the entry of this machine's name, over a policy that covers the hub.
 	// The entry serves the words port and forward and starts no server.
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatal(err)
 	}
-	policyFile := farmkit.PolicyFile(t, peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-		Name: machine, Hubs: []peerengine.AcceptedHub{{Origin: peerengine.StripOriginCredentials(origin)}}, Slots: 2,
+	policyFile := farmkit.PolicyFile(t, peerengine.Policy{Slots: 2, Peers: []peerengine.PolicyPeer{{
+		Name: machine, Hubs: []peerengine.AcceptedHub{{Origin: peerengine.StripOriginCredentials(origin)}},
 	}}})
 	policy, err := peerengine.ReadPolicy(policyFile)
 	if err != nil || len(policy.Peers) != 1 || len(policy.Peers[0].Hubs) != 1 {
-		t.Fatalf("ReadPolicy() = %+v, %v; want the one hub the policy approves", policy, err)
+		t.Fatalf("ReadPolicy() = %+v, %v; want the one hub the policy covers", policy, err)
 	}
 	pinned := policy.Peers[0].Hubs[0].Port
 	flags := append([]string{"-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...)

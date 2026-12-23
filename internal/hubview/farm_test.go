@@ -49,14 +49,16 @@ func TestFarmPanel(t *testing.T) {
 		},
 		{
 			"AMachineWithPeersAndNoFarmMachineListsThePeers",
-			FarmFacts{PeersCause: "bad json", Peers: []FarmPeerRow{
-				{Name: "osl46", Serves: "serves as its own user", Hubs: 2, Slots: 1}, {Name: "octavia", Serves: "serves no peer"},
+			FarmFacts{PeersCause: "bad json", Slots: 3, Peers: []FarmPeerRow{
+				{Name: "osl46", Serves: "farms for this machine as its own user", RunsHere: true},
+				{Name: "octavia", Serves: "does not farm for this machine"},
 			}},
 			nil,
 			[]string{
 				"No farm machine", "peers cannot be read: bad json",
-				"<b>osl46</b> peer · serves as its own user · may run 2 hubs here on 1 slot</li>",
-				"<b>octavia</b> peer · serves no peer · runs nothing here</li>",
+				"<b>osl46</b> peer · farms for this machine as its own user · this machine farms for it</li>",
+				"<b>octavia</b> peer · does not farm for this machine · this machine does not farm for it</li>",
+				"peers share 3 slots</p>",
 			},
 			[]string{"farm switch"},
 		},
@@ -64,7 +66,7 @@ func TestFarmPanel(t *testing.T) {
 			"AFarmThatDoesNotReadStillListsThePeers",
 			FarmFacts{Peers: []FarmPeerRow{{Name: "osl46", Serves: "serves no peer"}}},
 			errors.New("read the gate config: bad yaml"),
-			[]string{"the farm of this hub cannot be read: read the gate config: bad yaml", "<b>osl46</b> peer · serves no peer"},
+			[]string{"the farm of this hub cannot be read: read the gate config: bad yaml", "<b>osl46</b> peer · serves no peer ·"},
 			[]string{"farm switch"},
 		},
 	}

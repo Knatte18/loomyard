@@ -89,11 +89,11 @@ const farmStartLogCap int64 = 1 << 20
 var errFarmUnreachable = errors.New("the farm machine does not answer over SSH")
 
 // errFarmKeyRefused says the farm machine answered over SSH and refused this machine's key.
-// A farm machine does so until both machines approve each other, which authorizes the key.
+// A farm machine does so until it is linked with this one and runs its tier runs, which authorizes the key.
 var errFarmKeyRefused = errors.New("refuses this machine's key")
 
 // errFarmUnasked says no login was made, since this machine holds no key for the farm machine's destination.
-var errFarmUnasked = errors.New("this machine has no approved peer at that destination, so it holds no key the farm machine takes")
+var errFarmUnasked = errors.New("this machine has no linked peer at that destination, so it holds no key the farm machine takes")
 
 // peerKeyPath returns the path of this machine's private key file for peer.
 func peerKeyPath(peer string) (string, error) {
@@ -266,8 +266,9 @@ func peerForward(location *lymcwd.Location, peer, destination, listen string) fa
 // An answer out of range names the farm machine's lym and the peer setup script that `lym peer start` writes there.
 func askFarmPort(ctx context.Context, peer, destination, origin string) (int, error) {
 	if peer == "" {
-		return 0, fmt.Errorf("the farm machine at %s was not asked for its port: %w; way forward: pair the hub with an approved peer by running `lym gate farm pair` from the prime",
+		return 0, fmt.Errorf("the farm machine at %s was not asked for its port: %w; way forward: pair the hub with a linked peer by running `lym gate farm pair` from the prime",
 			destination, errFarmUnasked)
+
 	}
 	keyPath, err := peerKeyPath(peer)
 	if err != nil {
@@ -373,9 +374,15 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 			destination, printed, known)
 	// The bracket tells a refused login from a connect the system denies, which names no authentication methods.
 	case strings.Contains(printed, "Permission denied ("):
-		return fmt.Errorf("the farm machine at %s %w: %s; way forward: the operator runs `lym peer start` on the farm machine and the root steps it prints, "+
-			"then `lym peer approve` for this machine there, each from a shell outside any lym session, then re-run the same command",
-			destination, errFarmKeyRefused, printed)
+		self, err := machinename.Name()
+		if err != nil {
+			self = "<this machine's name>"
+		}
+		return fmt.Errorf("the farm machine at %s %w: %s; way forward: unless the farm machine already runs tier runs for every sender, "+
+			"the operator runs `%s` there, keeping the names it covers already in the list, since the flag replaces it; "+
+			"the operator then runs `lym peer start` there and the root steps it prints, and `lym peer join --send` here, "+
+			"each from a shell outside any lym session, then re-run the same command",
+			destination, errFarmKeyRefused, printed, peerengine.FarmForCommand(nil, self))
 	}
 	return fmt.Errorf("%w at %s: %s", errFarmUnreachable, destination, printed)
 }
@@ -539,7 +546,7 @@ It sends the word start, with the hub's pairing on stdin, and the farm machine's
 The chosen peer's destination replaces ` + keyName(gateslot.FarmSSHKey) + `, and start refuses while no peer is chosen, naming the way forward.
 A hub with several live peers starts the chosen peer's server alone.
 start refuses a chosen peer that serves as its own user, which dials this machine itself:
-run ` + "`lym machine start`" + ` on that peer once each machine approves the other.
+run ` + "`lym machine start`" + ` on that peer once the two machines are linked.
 start fetches no lym: the farm's lym changes by a newer signed release,
 or by the operator's run of the peer setup script that ` + "`lym peer start`" + ` writes and prints on the farm machine.
 start keeps this hub's lym build, and removes the kept builds that no connected farm runs.
@@ -547,7 +554,7 @@ A farm server already running there takes the pairing beside the ones it serves.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
 since the farm dials through it; a forward that does not hold is a refusal naming its cause.
 start first starts the hub's listener when none runs, and starts nothing while the chosen peer's farm is connected.
-The farm's slots are the sum of the caps its machine approves its peers with, which its server reads at every lease.
+The farm's slots are its machine's pool, which every peer shares and its server reads at every lease.
 Concurrent starts run one, and a later one answers that a start runs.
 --repin makes the listener send the farm a repin naming the release key this machine trusts,
 which is the only way the farm's release pin is replaced.
@@ -615,7 +622,7 @@ func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 	// Ahead of the empty destination below, which this peer's reads would otherwise answer for.
 	if peer.OwnUser {
 		return refuse("the hub's chosen peer %s serves as its own user, so it dials this machine itself and no login here starts its server; "+
-			"way forward: run `lym machine start` on %s, once each machine approves the other", peer.Name, peer.Name)
+			"way forward: run `lym machine start` on %s, once the two machines are linked", peer.Name, peer.Name)
 	}
 	if cfg.Farm.Listen == "" || cfg.Farm.SSH == "" {
 		return refuse("%s or %s is empty; way forward: run `lym gate farm pair --ssh ssh://%s@<farm machine>:2222` from the prime",
@@ -650,7 +657,7 @@ func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 	outcome, err := startFarmOverSSH(ctx, location, cfg, false)
 	switch {
 	case errors.Is(err, errFarmUnreachable):
-		return refuse("%v; way forward: check that the farm machine is on and approves this machine as a peer and has run `lym peer start`, then re-run the same command", err)
+		return refuse("%v; way forward: check that the farm machine is on, is linked with this machine and has run `lym peer start`, then re-run the same command", err)
 	case err != nil:
 		return refuse("%v", err)
 	}

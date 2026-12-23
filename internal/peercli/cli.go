@@ -13,6 +13,7 @@ import (
 	"runtime"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -25,20 +26,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
+	"github.com/Knatte18/lymnet/tailnet"
 )
 
 const (
-	// hubsFlag is the approve verb's flag that names the hubs accepted from the peer.
-	hubsFlag = "hubs"
-	// offerFlag is the approve verb's flag that carries the peer's offer token.
-	offerFlag = "offer"
-	// slotsFlag is the approve verb's flag that caps the peer's runs.
+	// slotsFlag is the join verb's flag that sets the pool of run slots.
 	slotsFlag = "slots"
-	// sshFlag is the offer verb's flag that names where this machine takes inbound connections.
-	sshFlag = "ssh"
-	// ownUserFlag is the serve on verb's flag that serves under the operator's own user.
+	// ownUserFlag is the join verb's flag that serves under the operator's own user.
 	ownUserFlag = "own-user"
-	// removeFlag is the keep-off verb's flag that lets the named row run on this machine again.
+	// removeFlag is the flag of the keep-off and block verbs that lifts what the verb records.
 	removeFlag = "remove"
 	// yesFlag is the slots verb's flag that answers its question yes.
 	yesFlag = "yes"
@@ -64,14 +61,10 @@ type deps struct {
 	// wsl reports whether this process runs in a WSL distribution.
 	// It also returns the distribution's name, empty when the session sets none.
 	wsl func() (string, bool)
+	// ownTailscale reports whether tailscale is installed on this machine itself.
+	ownTailscale func() bool
 	// operator returns the login name of the user this process runs as.
 	operator func() (string, error)
-	// tailnet returns this machine's tailnet IPv4 address, and false when it has none.
-	tailnet func() (string, bool)
-	// hostName returns this machine's host name.
-	hostName func() (string, error)
-	// sshdAnswers reports whether an sshd listens on the loopback address at port.
-	sshdAnswers func(port string) bool
 	// units returns the operator's systemd user manager.
 	units func() (farmserve.UserUnits, error)
 	// stateEnv returns, as NAME=value, the variables of this process's environment that move lym's state directory.
@@ -89,16 +82,16 @@ type deps struct {
 	localBeams func(prime *lymcwd.Location) ([]string, error)
 	// sshSession returns the command the login asked for and the login's connection, each empty when sshd set none.
 	sshSession func() (command, connection string)
-	// terminal reports whether stdin and stderr are both terminals, where the operator can answer the approval's questions.
+	// terminal reports whether stdin and stderr are both terminals, where the operator can answer a verb's question.
 	terminal func() bool
-	// ask shows text to the operator, ends it with prompt and returns the answer line.
-	// The approval asks which hubs to admit and which slot cap to take through it.
-	ask func(text, prompt string) (string, error)
 	// confirm shows text to the operator, asks for one yes and returns the answer.
 	confirm func(text string) (bool, error)
-	// discovers reports whether this machine runs discovery.
-	// It does when the machine has a tailnet address, carries no tag and is no WSL distribution.
-	discovers func(ctx context.Context) bool
+	// askRound asks the machines of the tailnet who they are, on behalf of the machine called machine.
+	askRound func(ctx context.Context, dirs peerengine.Dirs, machine string) ([]peerservice.Found, error)
+	// openAdmission logs in to destination over SSH and opens the far end of a join for the machine called machine.
+	openAdmission func(ctx context.Context, dirs peerengine.Dirs, destination, machine string) (sshAdmission, error)
+	// slackMachines returns the names of the machines approved over Slack.
+	slackMachines func() ([]string, error)
 }
 
 // productionDirs returns the current user's places, with the running lym as the one the peer setup script installs.
@@ -121,17 +114,15 @@ func productionDirs() (peerengine.Dirs, error) {
 }
 
 // productionDeps returns the seams over this machine's own state.
-// The approval's questions read stdin through one buffer, so an answer typed ahead reaches the next question.
 func productionDeps() deps {
 	stdin := bufio.NewReader(os.Stdin)
 	return deps{
-		dirs:        productionDirs,
-		machine:     machinename.Name,
-		farmUser:    peerengine.HasFarmUser,
-		wsl:         wslDistro,
-		tailnet:     tailnetAddress,
-		hostName:    os.Hostname,
-		sshdAnswers: peerengine.SSHDAnswers,
+		dirs:     productionDirs,
+		machine:  machinename.Name,
+		farmUser: peerengine.HasFarmUser,
+		wsl:      wslDistro,
+
+		ownTailscale: tailnet.Installed,
 		operator: func() (string, error) {
 			current, err := user.Current()
 			if err != nil {
@@ -155,10 +146,15 @@ func productionDeps() deps {
 		sshSession: func() (string, string) {
 			return os.Getenv(peerengine.OriginalCommandEnv), os.Getenv(peerengine.ConnectionEnv)
 		},
-		terminal:  func() bool { return stdioIsTerminal(os.Stdin, os.Stderr) },
-		ask:       func(text, prompt string) (string, error) { return terminalAsk(stdin, text, prompt) },
-		confirm:   func(text string) (bool, error) { return terminalConfirm(stdin, text) },
-		discovers: discoversHere,
+		terminal: func() bool { return stdioIsTerminal(os.Stdin, os.Stderr) },
+		confirm:  func(text string) (bool, error) { return terminalConfirm(stdin, text) },
+		askRound: func(ctx context.Context, dirs peerengine.Dirs, machine string) ([]peerservice.Found, error) {
+			_, inWSL := wslDistro()
+			status := tailnet.Reader(dirs.TailnetFeedPath(), inWSL && !tailnet.Installed())
+			return peerservice.AskRound(ctx, &peerservice.Discovery{Dirs: dirs, Machine: machine, Status: status})
+		},
+		openAdmission: openAdmission,
+		slackMachines: slackMachines,
 	}
 }
 
@@ -179,6 +175,29 @@ func hubFarmOf(cwd string) (hubFarm, bool, error) {
 	return hubFarm{Peers: config.Farm.Peers, SSH: config.Farm.SSH}, true, nil
 }
 
+// joinRequestOf returns what the join's flags name.
+func joinRequestOf(flags *pflag.FlagSet) joinRequest {
+	var request joinRequest
+	if flags.Changed(sendFlag) {
+		send, _ := flags.GetBool(sendFlag)
+		request.send = &send
+	}
+	if flags.Changed(farmForFlag) {
+		values, _ := flags.GetStringSlice(farmForFlag)
+		request.farmFor = farmForOf(values)
+	}
+	if flags.Changed(trustOrchFlag) {
+		values, _ := flags.GetStringSlice(trustOrchFlag)
+		trusted := listedMachines(values)
+		request.trustOrch = &trusted
+	}
+	request.slotsGiven = flags.Changed(slotsFlag)
+	request.slots, _ = flags.GetInt(slotsFlag)
+	request.ownUser, _ = flags.GetBool(ownUserFlag)
+	request.ssh, _ = flags.GetString(sshFlag)
+	return request
+}
+
 // Command returns the cobra command for `lym peer`.
 func Command() *cobra.Command {
 	return newCommand(productionDeps())
@@ -189,9 +208,10 @@ func newCommand(d deps) *cobra.Command {
 	peer := &cobra.Command{
 		Use:   "peer",
 		Short: "link this machine with another so each runs the other's gate tier runs",
-		Long: `peer links this machine with another one: each machine approves the other, and
-only then may either run the other's gate tier runs. The record of peers is
-machine-wide, so every hub on the machine shares it.`,
+		Long: `peer links this machine with others: two joined machines of one tailnet user
+link by themselves, and gate tier runs then pass between them as each one's role
+allows. The record of peers is machine-wide, so every hub on the machine shares
+it.`,
 		RunE: clihelp.GroupRunE,
 	}
 
@@ -199,16 +219,18 @@ machine-wide, so every hub on the machine shares it.`,
 		Use:         "start",
 		Short:       "ready this machine to link and serve: record its mode and SSH port, write its units, start its processes",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `start records on its first run how this machine serves: under its own user, or under
-the farm user when it has one. It records the SSH port its offers name: --ssh-port,
-else the recorded one, else 2222 in a WSL distribution and 22 elsewhere. It writes
-the root-step scripts, keeps lingering and the systemd user units of the peer
-service and, in own-user mode, the farm server, and starts them. It prints each
-root step the machine still lacks with its command. A WSL distribution with
-neither a farm user nor a recorded mode records no mode and starts nothing: it
-prints the Windows script as the missing root step. Run again, it changes nothing
-that holds, and it never changes a recorded mode or serve off. It runs under a
-strand.
+		Long: `start readies a machine that lym peer join opted in; before that it refuses,
+writing and starting nothing. It records on its first run how this machine serves:
+under its own user, or under the farm user when it has one. It records the SSH
+port it names to its peers: --ssh-port, else the recorded one, else 2222 in a WSL
+distribution and 22 elsewhere. It writes the root-step scripts, keeps lingering
+and the systemd user units, and starts the peer service and, in own-user mode on a
+machine that runs tier runs, the farm server; on a machine that runs none it stops
+and disables the farm server's unit. It prints each root step the machine still
+lacks with its command. A WSL distribution with neither a farm user nor a recorded
+mode records no mode and starts nothing: it prints the Windows script as the
+missing root step. Run again, it changes nothing that holds, and it never changes
+a recorded mode or role. It runs under a strand.
 
 Example:
   lym peer start --ssh-port 2222`,
@@ -222,114 +244,30 @@ Example:
 			return nil
 		},
 	}
-	start.Flags().String(sshPortFlag, "", "the SSH `port` this machine's offers name and its sshd listens on")
+	start.Flags().String(sshPortFlag, "", "the SSH `port` this machine names to its peers and its sshd listens on")
 	peer.AddCommand(start)
 
-	offer := &cobra.Command{
-		Use:         "offer <machine>",
-		Short:       "print the token the machine takes to approve this one",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `offer prints the offer token this machine hands machine, making this machine's key
-for that peer when it has none. A machine that serves names where it takes inbound
-connections: ssh://<user>@<host>:<port>, with the farm user or, in own-user mode,
-the operator's login name while an sshd answers on the port, this machine's tailnet
-address else its host name, and the port lym peer start recorded. A WSL
-distribution's token names the user and port and no host; --ssh with the Windows
-host's tailnet address gives one. A machine in no mode names none. --ssh names a
-destination instead; on a machine with the farm user it must log in as the farm
-user, at the recorded port. The token also names each hub whose gate.farm.peers
-names the machine, with its origin and OS packages.
-
-Example:
-  lym peer offer septim`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-			ssh, _ := cmd.Flags().GetString(sshFlag)
-			clihelp.SetExit(cmd.Context(), runOffer(cmd.OutOrStdout(), d, args[0], ssh))
-			return nil
-		},
-	}
-	offer.Flags().String(sshFlag, "", "the SSH `destination` this machine takes inbound connections at")
-	peer.AddCommand(offer)
-
-	approve := &cobra.Command{
-		Use:         "approve <machine>",
-		Short:       "approve a machine to run this machine's gate tier runs from the hubs named",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `approve records machine as a peer, with the hubs this machine accepts work from
-it for and the most slots its runs take at once. It approves the --offer token
-printed by lym peer offer on machine, else the offer discovery left pending for
-machine, else changes the hubs and slots of a peer already approved. Every form
-shows the pairing code, the hubs by origin with their OS packages, the slot cap
-and, when this machine trusts no release key, the release key the same yes pins,
-and asks for one yes at a terminal. The other machine shows the same code.
-Without --hubs it lists the offer's hubs and those accepted already and asks
-which to admit, all but those declined before by default. Without --slots it
-shows this machine's slot capacity, which Enter keeps and another count
-replaces: the retired gate.farm.slots a machine file still sets, else the
-largest gate.slots of its live hubs, else two per 16 hardware threads. It
-refuses with no terminal, naming --hubs and --slots when they are missing, while
-two pending offers name machine, and when the approval would leave the peer with
-no hub. With no terminal, for a peer approved already with no offer pending,
-it names lym peer slots, which changes the slot cap alone, when no --offer token
-is given, --hubs is left out or names the accepted hubs, and --slots is left out
-or differs from the cap held. The link is live only once the other machine
-approves this one too. This machine's farm server offers the sum of its
-peers' slots, which approve prints beside a readable slot capacity, naming a sum
-above the threads; the sum is never refused. For an offer of own-user mode it also
-writes the peer's relay key line into the operator's authorized_keys, and an
-offer of another mode removes it. It refuses in a process whose environment
-names a lym strand: run it from a shell outside any lym session.
-
-Example:
-  lym peer approve septim
-  lym peer approve septim --offer <token> --hubs git@example.com:org/hub.git --slots 4`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-			flags := cmd.Flags()
-			request := approveRequest{peer: args[0], hubsGiven: flags.Changed(hubsFlag), slotsGiven: flags.Changed(slotsFlag)}
-			request.token, _ = flags.GetString(offerFlag)
-			request.hubs, _ = flags.GetStringSlice(hubsFlag)
-			request.slots, _ = flags.GetInt(slotsFlag)
-			clihelp.SetExit(cmd.Context(), runApprove(cmd.OutOrStdout(), d, request))
-			return nil
-		},
-	}
-	approve.Flags().String(offerFlag, "", "the offer `token` the peer printed")
-	approve.Flags().StringSlice(hubsFlag, nil, "the origin repositories of the hubs to accept work from the peer for, the whole accepted set; "+
-		"every other offered hub is recorded as declined; without it the verb asks which hubs to admit")
-	approve.Flags().Int(slotsFlag, 0, "the most `slots` the peer's runs take at once; without it the verb shows this machine's slot capacity to keep or replace")
-	peer.AddCommand(approve)
-
 	slots := &cobra.Command{
-		Use:         "slots <machine> <count>",
-		Short:       "change the slot cap of a peer already approved, keeping its hubs and its link",
+		Use:         "slots <count>",
+		Short:       "change this machine's pool of run slots, which every peer's runs share",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `slots sets the most slots machine's runs take at once on this machine, for a
-peer this machine approved already; its hubs, key and link stay as they are. It
-shows the old and the new cap, the farm server's pool before and after, and this
-machine's hardware threads, and asks for one yes at a terminal. --yes answers
-that question, so the operator's own login with no terminal can run it. It
-refuses in a process whose environment names a lym strand, --yes or not: run
-it from a shell outside any lym session. It refuses a count below 1 and a
-machine this machine does not approve.
+		Long: `slots sets the pool of run slots this machine's farm server offers, which every
+peer's runs share. It shows the old and the new pool and this machine's hardware
+threads, and asks for one yes at a terminal. --yes answers that question, so the
+operator's own login with no terminal can run it. It refuses in a process whose
+environment names a lym strand, --yes or not: run it from a shell outside any
+lym session. It refuses a count below 1.
 
 Example:
-  lym peer slots septim 4
-  lym peer slots septim 4 --yes`,
-		Args: cobra.ExactArgs(2),
+  lym peer slots 4
+  lym peer slots 4 --yes`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
 			yes, _ := cmd.Flags().GetBool(yesFlag)
-			clihelp.SetExit(cmd.Context(), runSlots(cmd.OutOrStdout(), d, args[0], args[1], yes))
+			clihelp.SetExit(cmd.Context(), runSlots(cmd.OutOrStdout(), d, args[0], yes))
 			return nil
 		},
 	}
@@ -343,8 +281,8 @@ Example:
 		Long: `ram-root shows the size of the RAM root this machine's farm server keeps its
 runs' files in, with the memory, run slots and set size it follows. The size is
 the machine's memory less what the slots' test processes and the machine's own
-processes take, and never under the least size; the slots are the sum of the
-approved peers' caps, or two per 16 hardware threads while no peer is approved.
+processes take, and never under the least size; the slots are this machine's
+pool of run slots, or two per 16 hardware threads while none is set.
 A size in MB sets the size in place of that, and auto drops the set size. A
 running own-user farm server mounts its RAM root again at the new size before
 its next grant. On a farm-user machine in WSL the Windows script mounts it: the
@@ -380,53 +318,154 @@ Example:
 	peer.AddCommand(ramRoot)
 
 	join := &cobra.Command{
-		Use:         "join <machine>",
-		Short:       "name what this machine and another lack before the two can approve each other",
+		Use:         "join",
+		Short:       "opt this machine in and set its role",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `join reads this machine's peer record, the offers discovery left pending for
-machine and the peer service's meetings, and names what each side lacks: the
-peer service not started, the root steps, no offer or meeting yet, and the
-approval each machine still gives. It starts the peer service here only when a
-lym peer start has started it before, and names lym peer start as the lack
-otherwise. It ends with the approvals, which stay the operator's, at a terminal
-on each machine. It approves nothing and writes no record, policy, pending
-offer or meeting. It runs under a strand.
+		Long: `join opts this machine in. With no flag on its first run it gives the machine no
+role: it neither sends nor runs anything for a peer. --send lets its hubs send
+tier runs to farms, and --farm-for has it run tier runs for every linked sender
+or for the machines named. --slots sets the pool of run slots, --trust-orch names
+the linked machines whose orch's mail carries an orch's authority, and --own-user
+serves under the operator's own user. A later join changes only what its flags
+name: --send=false, --farm-for none and --trust-orch none drop a part, and
+--farm-for and --trust-orch each replace their whole list. A machine named there
+is one already linked, or one found on the tailnet by this join.
+
+Before its question the join asks every machine of the operator's tailnet user
+who it is, for up to ten seconds. On a machine that trusts no release key, the
+one key those machines name is shown, and the same yes pins it; with two
+different keys it pins none.
+
+--ssh links one more machine over the operator's own SSH login, with no shared
+tailnet. It opens one ssh session to the destination, which asks to confirm the
+host key and for any password, and runs lym peer admit there. The same yes
+records both machines, and an answer of no records nothing on either. The two
+then exchange releases and mail, and no tier run passes between them until they
+share a tailnet. The machine behind --ssh counts as found, so --farm-for and
+--trust-orch may name it.
+
+The join shows the role, what it grants and what it drops, and asks for one yes
+at a terminal. It then does all lym peer start does and restarts a running peer
+service. The first join of a machine forgets the peers an earlier build
+recorded, with their keys. It refuses with no terminal and in a process whose
+environment names a lym strand: run it from a shell outside any lym session.
 
 Example:
-  lym peer join septim`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+  lym peer join
+  lym peer join --send --farm-for septim
+  lym peer join --ssh operator@septim.example.net`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runJoin(cmd.Context(), cmd.OutOrStdout(), d, args[0]))
+			clihelp.SetExit(cmd.Context(), runJoin(cmd.Context(), cmd.OutOrStdout(), d, joinRequestOf(cmd.Flags())))
 			return nil
 		},
 	}
+	join.Flags().Bool(sendFlag, false, "let this machine's hubs send tier runs to farms")
+	join.Flags().StringSlice(farmForFlag, nil, "run tier runs for `senders`: all, none or a list of linked or found machines")
+	join.Flags().Int(slotsFlag, 0, "the pool of run `slots` this machine offers")
+	join.Flags().StringSlice(trustOrchFlag, nil, "trust the orch of these linked or found `machines`, or none")
+	join.Flags().Bool(ownUserFlag, false, "serve under the operator's own user")
+	join.Flags().String(sshFlag, "", "also link the machine at the SSH `destination`, over the operator's own login")
 	peer.AddCommand(join)
 
-	revoke := &cobra.Command{
-		Use:         "revoke <machine>",
-		Short:       "remove a peer, so no lease to or from it starts",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `revoke removes machine from the record: no lease to or from it starts after, and
-a run already started finishes. It also removes the peer's relay key line from the
-operator's authorized_keys. On a machine with the farm user, the peer's ports stay
-parked until this machine's next boot after the drop-in's root step, and a forward
-the peer holds ends within a minute.
+	admit := &cobra.Command{
+		Use:         "admit <machine>",
+		Short:       "record the machine that joins over this SSH login; lym peer join --ssh runs it, not an operator",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `admit is the far end of lym peer join --ssh, which runs it through the
+operator's SSH login on this machine. It prints this machine's name, its key for
+the caller, its role and its release key as one line, and records nothing until
+the caller's line arrives after the operator's yes. It refuses under a strand,
+outside an SSH login, on a machine that has not joined, for a blocked machine and
+for a line that names another machine than its argument.
 
 Example:
-  lym peer revoke septim`,
+  lym peer admit neve`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runRevoke(cmd.OutOrStdout(), d, args[0]))
+			clihelp.SetExit(cmd.Context(), runAdmit(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), d, args[0]))
 			return nil
 		},
 	}
-	peer.AddCommand(revoke)
+	peer.AddCommand(admit)
+
+	leave := &cobra.Command{
+		Use:         "leave",
+		Short:       "opt this machine out: end every link and stop its peer processes",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `leave opts this machine out. It drops the join, the role and every peer, removes
+their relay key lines from the operator's authorized_keys, and stops and disables
+the units of the peer service and the farm server. Blocks, kept-off rows and the
+pool stay, and so do this machine's keys. On a machine with the farm user it names
+the root command that ends the farm server. lym peer join opts the machine in
+again. Run again, it finishes a stop or a disable that failed.
+
+Example:
+  lym peer leave`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runLeave(cmd.Context(), cmd.OutOrStdout(), d))
+			return nil
+		},
+	}
+	peer.AddCommand(leave)
+
+	block := &cobra.Command{
+		Use:         "block <machine>",
+		Short:       "drop a machine and keep it out",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `block drops machine's entry, removes its relay key line and keeps it out: no
+lease to or from it starts after, and a run already granted finishes. A machine
+with no entry is blocked by its name. --remove lifts the block, and the machine is
+learned anew; it refuses in a process whose environment names a lym strand. On a
+machine with the farm user, the dropped peer's ports stay parked until this
+machine's next boot after the drop-in's root step.
+
+Example:
+  lym peer block septim
+  lym peer block septim --remove`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			remove, _ := cmd.Flags().GetBool(removeFlag)
+			clihelp.SetExit(cmd.Context(), runBlock(cmd.Context(), cmd.OutOrStdout(), d, args[0], remove))
+			return nil
+		},
+	}
+	block.Flags().Bool(removeFlag, false, "lift the block of the named machine")
+	peer.AddCommand(block)
+
+	forget := &cobra.Command{
+		Use:         "forget <machine>",
+		Short:       "drop a machine with no block, as for one that was reinstalled",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `forget drops machine's entry and removes its relay key line, and records nothing,
+so the machine may be learned again. It refuses in a process whose environment
+names a lym strand: run it from a shell outside any lym session.
+
+Example:
+  lym peer forget septim`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runForget(cmd.Context(), cmd.OutOrStdout(), d, args[0]))
+			return nil
+		},
+	}
+	peer.AddCommand(forget)
 
 	keepOff := &cobra.Command{
 		Use:         "keep-off <row>",
@@ -458,12 +497,15 @@ Example:
 
 	list := &cobra.Command{
 		Use:         "list",
-		Short:       "list the peers with their link state, and the hub's peers no approval covers",
+		Short:       "list the peers with their links and possible runs, and the hub's peers not linked",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `list names each peer with its SSH destination, accepted hubs, slots and link
-state, and the language rows kept off this machine. Run inside a hub, it also
-names every machine in gate.farm.peers that no approval covers, and a
-gate.farm.ssh that no approved peer matches, each with its way forward. While
+		Long: `list shows whether this machine joined, its role, pool, blocks and the language
+rows kept off it. For each peer it shows the SSH destination, the hubs it named,
+its role, the link (tailnet, ssh or away) and whether tier runs may go there and
+run here, with the cause and way forward of each that may not. A machine that has
+not joined lists no peer. Run inside a hub, it also names every machine in
+gate.farm.peers that is not linked,
+and a gate.farm.ssh that no linked peer matches, each with its way forward. While
 a row is kept off, it names each hub and beam whose runs keep-off does not move
 off this machine: a hub with the farm off or no peer but this machine in
 gate.farm.peers, and a beam whose beam.gate_host is local.
@@ -494,8 +536,10 @@ Example:
 		Long: `link is the forced command of an own-user runner's key on this machine. It reads
 the command the login asked for. hubs lists the hubs that are on and name the
 machine in gate.farm.peers. hub <shortname> prints that hub's pairing as one
-line and relays the session to the hub's farm listener. It refuses outside a
-login and for a machine this machine does not approve.
+line and relays the session to the hub's farm listener. Those two need a machine
+joined with --send. peer relays the session of a machine admitted over SSH to
+the running peer service. It refuses outside a login and for a machine this
+machine is not linked with.
 
 Example:
   lym peer link septim`,
@@ -509,54 +553,5 @@ Example:
 		},
 	}
 	peer.AddCommand(link)
-
-	serve := &cobra.Command{
-		Use:   "serve",
-		Short: "start or stop taking new work from peers",
-		Long:  `serve switches whether this machine takes new work from its peers.`,
-		RunE:  clihelp.GroupRunE,
-	}
-	serveOn := &cobra.Command{
-		Use:         "on",
-		Short:       "take new work from approved peers",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `on lets this machine take new work from the peers it approves. --own-user records
-that this machine serves under the operator's own user; a machine with the farm
-user's policy directory still has the policy file written. It refuses in a
-process whose environment names a lym strand: run it from a shell outside any
-lym session.
-
-Example:
-  lym peer serve on`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-			ownUser, _ := cmd.Flags().GetBool(ownUserFlag)
-			clihelp.SetExit(cmd.Context(), runServe(cmd.OutOrStdout(), d, true, ownUser))
-			return nil
-		},
-	}
-	serveOn.Flags().Bool(ownUserFlag, false, "serve under the operator's own user")
-	serveOff := &cobra.Command{
-		Use:         "off",
-		Short:       "stop new leases from every peer while running ones finish",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `off stops new leases from every peer; runs already started finish.
-
-Example:
-  lym peer serve off`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-			clihelp.SetExit(cmd.Context(), runServe(cmd.OutOrStdout(), d, false, false))
-			return nil
-		},
-	}
-	serve.AddCommand(serveOn, serveOff)
-	peer.AddCommand(serve)
 	return peer
 }

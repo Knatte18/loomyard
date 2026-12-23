@@ -141,17 +141,15 @@ func peerLinkStep(machine string, meeting peerservice.Meeting, found bool, readE
 	switch {
 	case readErr != nil:
 		return fmt.Sprintf("the peer link's meeting record does not read: %v; way forward: fix what it names, then post again", readErr)
-	case !found || !meeting.Approves:
-		return fmt.Sprintf("the operator runs `lym peer approve` at a terminal on each machine that does not yet approve the other: "+
-			"here when `lym peer list` lists no approval of %[1]s, and on %[1]s for this machine unless %[1]s already approves it, "+
-			"which this machine cannot read without a meeting; when this machine already approves %[1]s, run `lym peer join %[1]s`, "+
-			"which names whether this machine's peer service is started and whether this machine discovers %[1]s or needs the token flow",
-			machine)
+	case !found:
+		return fmt.Sprintf("the operator runs `lym peer join` on this machine and on %[1]s, from a shell outside any lym session, "+
+			"unless both have joined; then run `lym peer start` on each machine whose peer service is not running, "+
+			"and `lym peer list` shows the link to %[1]s", machine)
+	case !meeting.Linked && meeting.Cause != "":
+		return fmt.Sprintf("no link to %[1]s stands (%[2]s); run `lym peer list`, which shows the way forward", machine, meeting.Cause)
 	case !meeting.Linked:
-		return fmt.Sprintf("the operator runs `lym peer approve %[1]s` at a terminal here when `lym peer list` lists no approval of %[1]s; "+
-			"otherwise have %[1]s on with its peer service started by `lym peer start` there, and this machine's own peer service started: "+
-			"run `lym peer join %[1]s`, then `lym peer start` here when it reports `not started`",
-			machine)
+		return fmt.Sprintf("have %[1]s on with its peer service started by `lym peer start` there, and run `lym peer start` here, "+
+			"which starts this machine's peer service unless it runs; `lym peer list` then shows whether %[1]s is linked", machine)
 	}
 	return fmt.Sprintf("the link to %s is open but takes no mail, and its meeting record holds one mail flag for both sides, "+
 		"so it cannot name the side that carries none; update lym on both machines, and restart a peer service whose binary predates peer mail: "+

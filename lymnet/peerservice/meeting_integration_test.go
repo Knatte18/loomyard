@@ -1,16 +1,22 @@
-// meeting_integration_test.go has two peer services meet over loopback sockets.
-// It checks which offers each records as pending, which links open and the letters a link carries.
+// meeting_integration_test.go has peer services meet over loopback sockets, one test through a relay between two.
+// It checks what each records of the others, which links open and the letters a link carries.
 
 package peerservice_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -20,9 +26,11 @@ import (
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/tailnet"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -117,41 +125,108 @@ func fireRound(t *testing.T, request wait, rounds <-chan struct{}) {
 	}
 }
 
-// pair is machine "alpha", which dials from 127.0.0.2 and is read at the test's pace.
-// It also holds machine "beta" in WSL at 127.0.0.3.
+// statusOf returns the status of a machine at self whose peers are at the addresses of peers, each on a node of its own.
+func statusOf(t *testing.T, self string, peers ...string) tailnet.Status {
+	t.Helper()
+	status := recordedStatus(t, self, peers[0])
+	for i, address := range peers[1:] {
+		node := status.Peers[0]
+		node.ID = fmt.Sprintf("%s-%d", node.ID, i)
+		node.Addresses = []netip.Addr{netip.MustParseAddr(address)}
+		status.Peers = append(status.Peers, node)
+	}
+	return status
+}
+
+// dialFrom returns a Dial seam that connects from the address local.
+func dialFrom(local string) func(ctx context.Context, address string) (net.Conn, error) {
+	return func(ctx context.Context, address string) (net.Conn, error) {
+		dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(local)}, Timeout: waitBound}
+		return dialer.DialContext(ctx, "tcp", address)
+	}
+}
+
+// pair is two machines.
+// Machine "alpha" at 127.0.0.2 dials and is read at the test's pace.
+// Machine "beta" at 127.0.0.3 only answers.
 type pair struct {
 	alpha, beta peerengine.Dirs
+	port        int
 	betaFacts   *mutableFacts
 	after       *fakeAfter
+	betaAfter   *fakeAfter
+	betaWaiting wait
+	stopBeta    func()
 	exchanges   chan chan struct{}
 	rounds      <-chan struct{}
 	waiting     *wait
 }
 
+// pairSetup is what a test changes of a pair; its zero value changes nothing.
+type pairSetup struct {
+	// port is the discovery port, 0 for a free one.
+	port int
+	// route returns the address alpha connects to for the one it dials.
+	route func(address string) string
+	// others are the addresses of further peers that both statuses list.
+	others []string
+	// node changes the node each machine's status lists for the other.
+	node func(node *tailnet.Node)
+}
+
 // startPair starts both services on the machines' directories.
-// Alpha's first status holds no address of its own, and the next one the recording with both addresses.
+// Alpha's first status holds no address of its own, and the next one holds it.
 func startPair(t *testing.T, alpha, beta peerengine.Dirs) *pair {
 	t.Helper()
-	p := &pair{alpha: alpha, beta: beta, betaFacts: newMutableFacts(t), after: newFakeAfter(), exchanges: make(chan chan struct{}, 16)}
-	port := freePort(t)
-	script := &statusScript{results: []statusResult{
-		{status: recordedStatus(t, "", "127.0.0.3")},
-		{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
-	}}
-	betaAfter := newFakeAfter()
-	run(t, &peerservice.Discovery{
-		Dirs: beta, Facts: p.betaFacts, Machine: "beta", FarmUser: true, Operator: "operator", WSL: true,
-		WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil }, Port: port,
-		After: betaAfter.After,
+	return startPairWith(t, alpha, beta, pairSetup{})
+}
+
+// startPairWith is startPair with the changes of setup.
+func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *pair {
+	t.Helper()
+	if setup.port == 0 {
+		setup.port = freePort(t)
+	}
+	if setup.route == nil {
+		setup.route = func(address string) string { return address }
+	}
+	p := &pair{
+		alpha: alpha, beta: beta, port: setup.port, betaFacts: newMutableFacts(t),
+		after: newFakeAfter(), betaAfter: newFakeAfter(), exchanges: make(chan chan struct{}, 16),
+	}
+	status := func(self, other string) tailnet.Status {
+		listed := statusOf(t, self, append([]string{other}, setup.others...)...)
+		if setup.node != nil {
+			setup.node(&listed.Peers[0])
+		}
+		return listed
+	}
+	betaScript := &statusScript{results: []statusResult{{status: status("127.0.0.3", "127.0.0.2")}}}
+	p.stopBeta = run(t, &peerservice.Discovery{
+		Dirs: beta, Facts: p.betaFacts, Machine: "beta", FarmUser: true, Operator: "operator",
+		Status: betaScript.read, Port: p.port, After: p.betaAfter.After,
+		// A dial of beta's own would pass by whatever stands on alpha's way to it.
+		Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("beta only answers") },
 	})
 	// Beta asks for its first timer once it listens, so alpha starts only then.
-	betaAfter.next(t)
+	// A machine that has not joined asks for none.
+	record, err := peerengine.ReadRecord(beta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Joined {
+		p.betaWaiting = p.betaAfter.next(t)
+	}
+	script := &statusScript{results: []statusResult{
+		{status: status("", "127.0.0.3")},
+		{status: status("127.0.0.2", "127.0.0.3")},
+	}}
+	dial := dialFrom("127.0.0.2")
 	dialling := &peerservice.Discovery{
 		Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "alpha", FarmUser: true, Operator: "operator",
-		Status: script.read, Port: port, After: p.after.After,
+		Status: script.read, Port: p.port, After: p.after.After,
 		Dial: func(ctx context.Context, address string) (net.Conn, error) {
-			dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: waitBound}
-			conn, err := dialer.DialContext(ctx, "tcp", address)
+			conn, err := dial(ctx, setup.route(address))
 			if err != nil {
 				return nil, err
 			}
@@ -163,6 +238,25 @@ func startPair(t *testing.T, alpha, beta peerengine.Dirs) *pair {
 	p.rounds = watchRounds(dialling)
 	run(t, dialling)
 	return p
+}
+
+// addThird starts machine "gamma" at 127.0.0.4, which lists both machines of p and dials them, and returns it.
+func (p *pair) addThird(t *testing.T) peerengine.Dirs {
+	t.Helper()
+	gamma := machine(t, "gamma")
+	script := &statusScript{results: []statusResult{{status: statusOf(t, "127.0.0.4", "127.0.0.2", "127.0.0.3")}}}
+	run(t, &peerservice.Discovery{
+		Dirs: gamma, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "gamma", FarmUser: true, Operator: "operator",
+		Status: script.read, Port: p.port, After: newFakeAfter().After, Dial: dialFrom("127.0.0.4"),
+	})
+	return gamma
+}
+
+// fireBeta ends beta's outstanding wait and returns once beta asks for its next one.
+func (p *pair) fireBeta(t *testing.T) {
+	t.Helper()
+	p.betaWaiting.fire <- time.Time{}
+	p.betaWaiting = p.betaAfter.next(t)
 }
 
 // await returns alpha's outstanding timer request, waiting for it when there is none.
@@ -226,57 +320,31 @@ func fireUntil(t *testing.T, step string, fire func(), done func() bool) {
 	}
 }
 
-// pendingOf returns the pending offers on dirs that name machine.
-func pendingOf(t *testing.T, dirs peerengine.Dirs, machine string) []peerengine.PendingOffer {
+// peersOf returns the peer entries of dirs.
+func peersOf(t *testing.T, dirs peerengine.Dirs) []peerengine.Peer {
 	t.Helper()
-	offers, err := peerengine.PendingOffers(dirs, machine, time.Now())
-	if err != nil {
-		t.Fatalf("PendingOffers(%s) = %v", machine, err)
-	}
-	return offers
-}
-
-// approvePending approves the one pending offer of peer on dirs for hubs.
-func approvePending(t *testing.T, dirs peerengine.Dirs, name, peer string, hubs ...string) {
-	t.Helper()
-	offers := pendingOf(t, dirs, peer)
-	if len(offers) != 1 {
-		t.Fatalf("pending offers of %s = %d; want 1", peer, len(offers))
-	}
-	digest, err := offers[0].Digest()
+	record, err := peerengine.ReadRecord(dirs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := peerengine.Approve(dirs, peerengine.Approval{
-		Machine: name, Peer: peer, Pending: true, PendingDigest: digest, Hubs: hubs, FarmUser: true,
-	}); err != nil {
-		t.Fatalf("Approve(%s) = %v", peer, err)
-	}
+	return record.Peers
 }
 
-// wantNoPending fails the test when dirs holds a pending offer of machine.
-func wantNoPending(t *testing.T, step string, dirs peerengine.Dirs, machine string) {
+// peerNames returns the names of the peers of dirs, sorted.
+func peerNames(t *testing.T, dirs peerengine.Dirs) []string {
 	t.Helper()
-	if offers := pendingOf(t, dirs, machine); len(offers) != 0 {
-		t.Errorf("%s: pending offers of %s = %+v; want none", step, machine, offers)
+	var names []string
+	for _, peer := range peersOf(t, dirs) {
+		names = append(names, peer.Name)
 	}
-}
-
-// wantPendingHubs fails the test unless dirs holds one pending offer of machine that names exactly hubs.
-func wantPendingHubs(t *testing.T, step string, dirs peerengine.Dirs, machine string, hubs []peerengine.OfferHub) {
-	t.Helper()
-	offers := pendingOf(t, dirs, machine)
-	if len(offers) != 1 {
-		t.Fatalf("%s: pending offers of %s = %d; want 1", step, machine, len(offers))
-	}
-	if diff := cmp.Diff(hubs, offers[0].Offer.Hubs); diff != "" {
-		t.Errorf("%s: hubs of the pending offer mismatch (-want +got):\n%s", step, diff)
-	}
+	slices.Sort(names)
+	return names
 }
 
 // meetingState is what a test expects of one recorded meeting.
 type meetingState struct {
-	approves, linked, mail bool
+	linked, mail bool
+	cause        string
 }
 
 // meetingsOf returns the meetings recorded on dirs by machine, and fails the test when a machine has two.
@@ -291,7 +359,7 @@ func meetingsOf(t *testing.T, dirs peerengine.Dirs) map[string]meetingState {
 		if _, twice := states[meeting.Machine]; twice {
 			t.Errorf("meetings of %s: more than one in %+v", meeting.Machine, meetings)
 		}
-		states[meeting.Machine] = meetingState{approves: meeting.Approves, linked: meeting.Linked, mail: meeting.Mail}
+		states[meeting.Machine] = meetingState{linked: meeting.Linked, mail: meeting.Mail, cause: meeting.Cause}
 	}
 	return states
 }
@@ -337,259 +405,616 @@ func waitFor(t *testing.T, step string, done func() bool) {
 	}
 }
 
-func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) {
+// proxiedListener hands out each connection as from the one address of a port proxy.
+type proxiedListener struct{ net.Listener }
+
+func (l proxiedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return proxiedConn{conn}, nil
+}
+
+// proxiedConn is a connection whose source a port proxy hides.
+type proxiedConn struct{ net.Conn }
+
+func (proxiedConn) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.ParseIP("127.0.0.9")}
+}
+
+// runBehindProxy starts the machine of dirs, called name, listening at self behind a port proxy.
+// It returns the machine's timer and a channel that receives each time a round of its dials ends.
+func runBehindProxy(
+	t *testing.T, dirs peerengine.Dirs, name, self string, port int, script *statusScript,
+) (*fakeAfter, <-chan struct{}) {
+	t.Helper()
+	after := newFakeAfter()
+	discovery := &peerservice.Discovery{
+		Dirs: dirs, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: name, FarmUser: true, Operator: "operator",
+		HiddenSource: true, WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr(self), nil },
+		Status: script.read, Port: port, After: after.After,
+		Listen: func(ctx context.Context, address string) (net.Listener, error) {
+			var config net.ListenConfig
+			listener, err := config.Listen(ctx, "tcp", address)
+			return proxiedListener{listener}, err
+		},
+	}
+	rounds := watchRounds(discovery)
+	run(t, discovery)
+	return after, rounds
+}
+
+// peerLabel opens every message of the handshake, ahead of the message's four-byte length.
+const peerLabel = "lym-peer-link-1"
+
+// relayMode says what a relay does to what the dialling side sends.
+type relayMode int
+
+const (
+	relayClean relayMode = iota
+	// relayTamper changes a byte of every frame after the proofs.
+	relayTamper
+	// relayKeepProof keeps the next proof back and ends its connection, and then turns to relayReplayProof.
+	relayKeepProof
+	// relayReplayProof sends the kept proof in place of the connection's own.
+	relayReplayProof
+)
+
+// relay passes each connection made to it on to the answering service, as a process between the two would.
+type relay struct {
+	address string
+	mu      sync.Mutex
+	mode    relayMode
+	proof   []byte
+	carried bytes.Buffer
+}
+
+// startRelay returns a relay in mode that connects to target from 127.0.0.2.
+func startRelay(t *testing.T, target string, mode relayMode) *relay {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.3:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	r := &relay{address: listener.Addr().String(), mode: mode}
+	go func() {
+		for {
+			in, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: waitBound}
+			out, err := dialer.Dial("tcp", target)
+			if err != nil {
+				_ = in.Close()
+				continue
+			}
+			end := func() { _, _ = in.Close(), out.Close() }
+			go func() {
+				defer end()
+				_, _ = io.Copy(out, r.carry(in))
+			}()
+			go func() {
+				defer end()
+				_, _ = io.Copy(in, r.carry(out))
+			}()
+			t.Cleanup(end)
+		}
+	}()
+	return r
+}
+
+// carry returns what the relay passes on of from: everything it reads, changed as the mode says.
+func (r *relay) carry(from net.Conn) io.Reader {
+	reader, writer := io.Pipe()
+	dialling := from.LocalAddr().String() == r.address
+	go func() {
+		defer writer.Close()
+		// The dialling side's hello, key and proof come ahead of its first frame.
+		for message := 0; dialling && message < 3; message++ {
+			head := make([]byte, len(peerLabel)+4)
+			if _, err := io.ReadFull(from, head); err != nil {
+				return
+			}
+			body := make([]byte, binary.BigEndian.Uint32(head[len(peerLabel):]))
+			if _, err := io.ReadFull(from, body); err != nil {
+				return
+			}
+			passed := append(head, body...)
+			if message == 2 {
+				passed = r.passProof(passed)
+			}
+			if passed == nil || r.record(writer, passed) != nil {
+				return
+			}
+		}
+		chunk := make([]byte, 4096)
+		for {
+			n, err := from.Read(chunk)
+			if err != nil {
+				return
+			}
+			if dialling && r.currentMode() == relayTamper {
+				chunk[n-1] ^= 1
+			}
+			if r.record(writer, chunk[:n]) != nil {
+				return
+			}
+		}
+	}()
+	return reader
+}
+
+// passProof returns what to send for the dialling side's proof, nil to end the connection.
+func (r *relay) passProof(proof []byte) []byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch r.mode {
+	case relayKeepProof:
+		r.proof, r.mode = proof, relayReplayProof
+		return nil
+	case relayReplayProof:
+		return r.proof
+	}
+	return proof
+}
+
+// record keeps a copy of data and writes it to writer.
+func (r *relay) record(writer io.Writer, data []byte) error {
+	r.mu.Lock()
+	r.carried.Write(data)
+	r.mu.Unlock()
+	_, err := writer.Write(data)
+	return err
+}
+
+func (r *relay) currentMode() relayMode {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.mode
+}
+
+func (r *relay) setMode(mode relayMode) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.mode = mode
+}
+
+// sawOfferText reports whether anything the relay carried holds an offer token in clear.
+func (r *relay) sawOfferText() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return bytes.Contains(r.carried.Bytes(), []byte("lympeer1."))
+}
+
+// linkThrough has alpha of p dial and waits until both machines hold the link, whose connection stays open.
+func linkThrough(t *testing.T, p *pair) {
+	t.Helper()
+	fireUntil(t, "alpha dials", func() { p.fire(t) }, func() bool { return hasLink(t, p.alpha, "beta", true) })
+	awaitLinked(t, "alpha dialled", p.beta, "alpha", true)
+	for len(p.exchanges) > 0 {
+		<-p.exchanges
+	}
+}
+
+// relayCases are what a relay between two peer services does to them.
+var relayCases = []struct {
+	name  string
+	mode  relayMode
+	check func(t *testing.T, p *pair, between *relay)
+}{
+	{"PassesEveryFrameAndReadsNoOffer", relayClean, func(t *testing.T, p *pair, between *relay) {
+		linkThrough(t, p)
+		if between.sawOfferText() {
+			t.Error("the relay carried an offer token in clear; want every offer encrypted")
+		}
+	}},
+	{"ChangesAFrameAndEndsTheConnection", relayClean, func(t *testing.T, p *pair, between *relay) {
+		linkThrough(t, p)
+		between.setMode(relayTamper)
+		fireUntil(t, "a changed frame", func() { p.fire(t) }, func() bool { return hasLink(t, p.alpha, "beta", false) })
+		awaitLinked(t, "a changed frame", p.beta, "alpha", false)
+		for len(p.exchanges) > 0 {
+			<-p.exchanges
+		}
+		p.recheck(t)
+		if hasLink(t, p.alpha, "beta", true) || hasLink(t, p.beta, "alpha", true) {
+			t.Error("a link opened over a connection whose frames were changed; want none")
+		}
+		between.setMode(relayClean)
+		fireUntil(t, "a clean connection", func() { p.fire(t) }, func() bool { return hasLink(t, p.alpha, "beta", true) })
+		awaitLinked(t, "a clean connection", p.beta, "alpha", true)
+	}},
+	{"ReplaysAProofAndIsRefused", relayKeepProof, func(t *testing.T, p *pair, between *relay) {
+		p.recheck(t)
+		if between.currentMode() != relayReplayProof {
+			t.Fatal("the relay kept no proof of the first connection")
+		}
+		p.recheck(t)
+		if names := peerNames(t, p.beta); len(names) != 0 {
+			t.Errorf("beta's peers after a replayed proof = %q; want none", names)
+		}
+		wantMeetings(t, "a replayed proof", p.beta, map[string]meetingState{})
+	}},
+}
+
+func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 
 	oneHubPackages := []string{"git", "libssl-dev", "libunwind8", "libicu-dev"}
 
-	t.Run("RecordsOffersThatNeedApprovalAndGrantsNothing", func(t *testing.T) {
+	t.Run("TwoLinkWithNoStepAndAThirdThatJoinsIsListedByBoth", func(t *testing.T) {
 		t.Parallel()
 		alpha, beta := machine(t, "alpha"), machine(t, "beta")
-		// Beta approved a machine called alpha earlier, under another key.
-		token, err := peerengine.MakeOffer(machine(t, "other"), peerengine.OfferRequest{
-			Machine: "alpha", Peer: "beta", SSH: "lymfarm@alpha.example", Mode: peerengine.ModeFarmUser,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := peerengine.Approve(beta, peerengine.Approval{
-			Machine: "beta", Peer: "alpha", Token: token, Hubs: []string{firstHub}, FarmUser: true,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		approved, err := peerengine.ReadRecord(beta)
-		if err != nil {
-			t.Fatal(err)
-		}
-		policyBefore, err := os.ReadFile(beta.PolicyFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		p := startPair(t, alpha, beta)
+		p := startPairWith(t, alpha, beta, pairSetup{others: []string{"127.0.0.4"}})
 		p.await(t)
 		p.noExchange(t)
-		wantNoPending(t, "before alpha has an address", beta, "alpha")
 
-		p.recheck(t)
+		linkThrough(t, p)
 
-		hubs := []peerengine.OfferHub{{Origin: firstHub, Packages: oneHubPackages}}
-		wantPendingHubs(t, "alpha's view", alpha, "beta", hubs)
-		wantPendingHubs(t, "beta's view", beta, "alpha", hubs)
-		fromBeta := pendingOf(t, alpha, "beta")[0]
-		if fromBeta.Offer.SSH != "ssh://lymfarm@127.0.0.3:2222" || fromBeta.Source != "127.0.0.3" {
-			t.Errorf("beta's offer on alpha = destination %q from %q; want the dialled address filled in", fromBeta.Offer.SSH, fromBeta.Source)
+		// said is what an entry records of what its peer says of itself.
+		type said struct {
+			Name, SSH    string
+			Mode         peerengine.Mode
+			Sends, Farms bool
+			Hubs         []peerengine.AcceptedHub
 		}
-		fromAlpha := pendingOf(t, beta, "alpha")[0]
-		if fromAlpha.Offer.SSH != "ssh://lymfarm@127.0.0.2:2222" {
-			t.Errorf("alpha's offer on beta = destination %q; want alpha's first IPv4 address", fromAlpha.Offer.SSH)
-		}
-
-		after, err := peerengine.ReadRecord(beta)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if diff := cmp.Diff(approved.Peers, after.Peers); diff != "" {
-			t.Errorf("beta's approved peers changed (-want +got):\n%s", diff)
-		}
-		if policyAfter, err := os.ReadFile(beta.PolicyFile); err != nil || string(policyAfter) != string(policyBefore) {
-			t.Errorf("beta's policy file = %q, %v; want it unchanged: %q", policyAfter, err, policyBefore)
-		}
-		policy, err := peerengine.ReadPolicy(beta.PolicyFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if entry, ok := policy.Accepts("alpha"); !ok || entry.PublicKey != approved.Peers[0].PublicKey || entry.PublicKey == fromAlpha.Offer.PublicKey {
-			t.Errorf("beta's policy entry for alpha = %+v, %v; want the approved key %q and not the pending one", entry, ok, approved.Peers[0].PublicKey)
-		}
-
-		// An approved peer's routine exchange adds no pending offer.
-		approvePending(t, alpha, "alpha", "beta", firstHub)
-		p.recheck(t)
-		wantNoPending(t, "after the approval", alpha, "beta")
-
-		// A hub added later asks for its own approval.
-		p.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-			return append(hubs, peerservice.Hub{Origin: secondHub, Peers: []string{"alpha", "beta"}, Packages: []string{"jq"}})
-		})
-		p.recheck(t)
-		wantPendingHubs(t, "a hub added", alpha, "beta", []peerengine.OfferHub{
-			{Origin: firstHub, Packages: oneHubPackages}, {Origin: secondHub, Packages: []string{"jq"}},
-		})
-
-		// A hub left out of an approval asks again only when its packages change.
-		approvePending(t, alpha, "alpha", "beta", firstHub)
-		p.recheck(t)
-		wantNoPending(t, "a hub left out", alpha, "beta")
-		p.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-			hubs[1].Packages = append(hubs[1].Packages, "curl")
-			return hubs
-		})
-		p.recheck(t)
-		wantPendingHubs(t, "a left-out hub's packages changed", alpha, "beta", []peerengine.OfferHub{
-			{Origin: firstHub, Packages: oneHubPackages}, {Origin: secondHub, Packages: []string{"jq", "curl"}},
-		})
-
-		// A package added to an accepted hub asks again.
-		approvePending(t, alpha, "alpha", "beta", firstHub, secondHub)
-		p.recheck(t)
-		wantNoPending(t, "both hubs accepted", alpha, "beta")
-		p.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-			hubs[0].Packages = append(hubs[0].Packages, "libz-dev")
-			return hubs
-		})
-		p.recheck(t)
-		wantPendingHubs(t, "a package added", alpha, "beta", []peerengine.OfferHub{
-			{Origin: firstHub, Packages: append(append([]string(nil), oneHubPackages...), "libz-dev")},
-			{Origin: secondHub, Packages: []string{"jq", "curl"}},
-		})
-
-		// A hub that names an invalid package is left out, and the other hubs still reach the peer.
-		approvePending(t, alpha, "alpha", "beta", firstHub, secondHub)
-		p.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
-			hubs[1].Packages = append(hubs[1].Packages, "wget")
-			return append(hubs, peerservice.Hub{Origin: "https://example.invalid/bad.git", Peers: []string{"alpha", "beta"}, Packages: []string{"Bad_Name"}})
-		})
-		p.recheck(t)
-		wantPendingHubs(t, "an invalid hub left out", alpha, "beta", []peerengine.OfferHub{
-			{Origin: firstHub, Packages: append(append([]string(nil), oneHubPackages...), "libz-dev")},
-			{Origin: secondHub, Packages: []string{"jq", "curl", "wget"}},
-		})
-	})
-
-	t.Run("AsksForAnApprovalWhenAReleaseKeyAppearsOnATrustingNoneMachine", func(t *testing.T) {
-		t.Parallel()
-		alpha, beta := machine(t, "alpha"), machine(t, "beta")
-		for _, dirs := range []peerengine.Dirs{alpha, beta} {
-			if err := os.RemoveAll(dirs.Release.Credential); err != nil {
-				t.Fatal(err)
+		hubs := []peerengine.AcceptedHub{{Origin: firstHub, Port: netdirs.PeerPortFirst, Packages: oneHubPackages}}
+		for _, tt := range []struct {
+			dirs peerengine.Dirs
+			want said
+		}{
+			{alpha, said{"beta", "ssh://lymfarm@127.0.0.3:2222", peerengine.ModeFarmUser, true, true, hubs}},
+			{beta, said{"alpha", "ssh://lymfarm@127.0.0.2:2222", peerengine.ModeFarmUser, true, true, hubs}},
+		} {
+			var got []said
+			for _, peer := range peersOf(t, tt.dirs) {
+				got = append(got, said{peer.Name, peer.SSH, peer.Mode, peer.Sends, peer.Farms, peer.Hubs})
 			}
-			if err := os.MkdirAll(dirs.Release.Credential, 0o700); err != nil {
-				t.Fatal(err)
+			if diff := cmp.Diff([]said{tt.want}, got); diff != "" {
+				t.Errorf("the entry of %s mismatch (-want +got):\n%s", tt.want.Name, diff)
 			}
 		}
-		p := startPair(t, alpha, beta)
-		p.recheck(t)
-		approvePending(t, alpha, "alpha", "beta", firstHub)
-		approvePending(t, beta, "beta", "alpha", firstHub)
-		// Both approve now, so this read opens a link, and alpha dials no more.
-		fireUntil(t, "beta approves alpha too", func() { p.fire(t) }, func() bool { return hasLink(t, beta, "alpha", true) })
-		wantNoPending(t, "neither trusts a key", beta, "alpha")
 
-		if err := lymrelease.StoreKey(alpha.Release, netkit.Signer(trustedSeed)); err != nil {
-			t.Fatal(err)
+		// A hub added later reaches the peer over the link, and one that names an invalid package is left out.
+		p.betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
+			return append(hubs,
+				peerservice.Hub{Origin: "https://example.invalid/bad.git", Peers: []string{"alpha"}, Packages: []string{"Bad_Name"}},
+				peerservice.Hub{Origin: secondHub, Peers: []string{"alpha"}, Packages: []string{"jq"}})
+		})
+		p.fireBeta(t)
+		waitFor(t, "alpha records beta's added hub", func() bool { return len(peersOf(t, alpha)[0].Hubs) > 1 })
+		var origins []string
+		for _, hub := range peersOf(t, alpha)[0].Hubs {
+			origins = append(origins, hub.Origin)
 		}
-		p.fire(t)
-		waitFor(t, "beta records alpha's fresh offer", func() bool { return len(pendingOf(t, beta, "alpha")) > 0 })
+		if diff := cmp.Diff([]string{firstHub, secondHub}, origins); diff != "" {
+			t.Errorf("beta's hubs on alpha mismatch (-want +got):\n%s", diff)
+		}
 
-		offers := pendingOf(t, beta, "alpha")
-		if len(offers) != 1 || offers[0].Offer.ReleaseKey != lymrelease.EncodeKey(netkit.Signer(trustedSeed).Public().(ed25519.PublicKey)) {
-			t.Errorf("pending offers of alpha on beta = %+v; want one that names alpha's release key", offers)
+		gamma := p.addThird(t)
+		awaitLinked(t, "gamma joined", alpha, "gamma", true)
+		awaitLinked(t, "gamma joined", beta, "gamma", true)
+		for _, tt := range []struct {
+			dirs peerengine.Dirs
+			want []string
+		}{{alpha, []string{"beta", "gamma"}}, {beta, []string{"alpha", "gamma"}}, {gamma, []string{"alpha", "beta"}}} {
+			waitFor(t, "each lists the other two", func() bool { return slices.Equal(peerNames(t, tt.dirs), tt.want) })
 		}
-		wantNoPending(t, "the machine that trusts a key", alpha, "beta")
 	})
 
-	t.Run("LinksOnlyMachinesThatApproveEachOther", func(t *testing.T) {
+	t.Run("TwoBehindAPortProxyLinkByDiallingAndRecordNoCallerThroughIt", func(t *testing.T) {
 		t.Parallel()
 		alpha, beta, gamma := machine(t, "alpha"), machine(t, "beta"), machine(t, "gamma")
 		port := freePort(t)
-		status := recordedStatus(t, "127.0.0.2", "127.0.0.3")
-		second := status.Peers[0]
-		second.Addresses = []netip.Addr{netip.MustParseAddr("127.0.0.4")}
-		status.Peers = append(status.Peers, second)
-		script := &statusScript{results: []statusResult{
-			{status: recordedStatus(t, "", "127.0.0.3")},
-			{status: status},
+		betaScript := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
+		// Beta asks for its first timer once it listens, so alpha starts only then.
+		betaAfter, betaRounds := runBehindProxy(t, beta, "beta", "127.0.0.3", port, betaScript)
+		betaWaiting := betaAfter.next(t)
+		alphaScript := &statusScript{results: []statusResult{
+			{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
+			{err: tailnet.ErrStaleFeed},
 		}}
-		alphaAfter, betaAfter := newFakeAfter(), newFakeAfter()
-		dialled := make(chan chan struct{}, 16)
-		gammaAfter := newFakeAfter()
-		for _, other := range []struct {
-			name, address string
-			dirs          peerengine.Dirs
-			after         *fakeAfter
-		}{
-			{"beta", "127.0.0.3", beta, betaAfter},
-			{"gamma", "127.0.0.4", gamma, gammaAfter},
-		} {
-			address := netip.MustParseAddr(other.address)
+		after, _ := runBehindProxy(t, alpha, "alpha", "127.0.0.2", port, alphaScript)
+		// Neither learns a caller through the proxy, so each has to dial the other.
+		// Beta's first round can end before alpha listens.
+		fireBeta := func() {
+			fireRound(t, betaWaiting, betaRounds)
+			betaWaiting = betaAfter.next(t)
+		}
+		fireUntil(t, "beta dials", fireBeta, func() bool { return hasLink(t, alpha, "beta", true) })
+		awaitLinked(t, "beta dialled", beta, "alpha", true)
+
+		after.next(t).fire <- time.Time{}
+		after.next(t)
+		if names := peerNames(t, alpha); !slices.Equal(names, []string{"beta"}) || !hasLink(t, alpha, "beta", true) {
+			t.Errorf("alpha's peers on a stale feed = %q; want beta, still linked", names)
+		}
+
+		alphaPeers, betaPeers := peersOf(t, alpha), peersOf(t, beta)
+		run(t, &peerservice.Discovery{
+			Dirs: gamma, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "gamma", FarmUser: true, Operator: "operator",
+			Status: (&statusScript{results: []statusResult{{status: statusOf(t, "127.0.0.4", "127.0.0.2", "127.0.0.3")}}}).read,
+			Port:   port, After: newFakeAfter().After,
+		})
+		wantMeetings(t, "a caller through the proxy", gamma, map[string]meetingState{
+			"alpha": {cause: peerservice.CausePeerUnlearned}, "beta": {cause: peerservice.CausePeerUnlearned},
+		})
+		for _, side := range []struct {
+			dirs  peerengine.Dirs
+			peers []peerengine.Peer
+			other string
+		}{{alpha, alphaPeers, "beta"}, {beta, betaPeers, "alpha"}} {
+			if diff := cmp.Diff(side.peers, peersOf(t, side.dirs)); diff != "" {
+				t.Errorf("the peers beside %s changed (-want +got):\n%s", side.other, diff)
+			}
+			if met := meetingsOf(t, side.dirs); len(met) != 1 || !met[side.other].linked {
+				t.Errorf("meetings = %+v; want the link to %s alone", met, side.other)
+			}
+		}
+	})
+
+	for _, tt := range []struct {
+		name string
+		node func(node *tailnet.Node)
+	}{
+		{"AMachineOfAnotherUser", func(node *tailnet.Node) { node.UserID++ }},
+		{"ATaggedMachine", func(node *tailnet.Node) { node.Tags = []string{"tag:server"} }},
+	} {
+		t.Run(tt.name+"DoesNotLink", func(t *testing.T) {
+			t.Parallel()
+			alpha, beta := machine(t, "alpha"), machine(t, "beta")
+			p := startPairWith(t, alpha, beta, pairSetup{node: tt.node})
+
+			// Alpha asks for its next timer once it has acted on the status that holds its address.
+			p.await(t).fire <- time.Time{}
+			p.waiting = nil
+			p.await(t)
+
+			p.noExchange(t)
+			wantMeetings(t, "alpha", alpha, map[string]meetingState{})
+			if a, b := peerNames(t, alpha), peerNames(t, beta); len(a) != 0 || len(b) != 0 {
+				t.Errorf("peers = %q and %q; want none", a, b)
+			}
+		})
+	}
+
+	t.Run("AMachineThatHasNotJoinedDoesNotLink", func(t *testing.T) {
+		t.Parallel()
+		alpha, beta := machine(t, "alpha"), machine(t, "beta")
+		if err := os.WriteFile(beta.RecordPath(), []byte(`{"peers":[]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p := startPair(t, alpha, beta)
+
+		p.fire(t)
+
+		p.noExchange(t)
+		if a, b := peerNames(t, alpha), peerNames(t, beta); len(a) != 0 || len(b) != 0 {
+			t.Errorf("peers = %q and %q; want none", a, b)
+		}
+	})
+
+	for _, tt := range []struct{ name, node string }{
+		// The recorded status gives the node this id.
+		{"FromTheSameNode", "nXk4Rt9CNTRL"},
+		{"FromAnotherNode", "node-other"},
+	} {
+		t.Run("AKnownNameUnderANewKeyIsRefused"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			alpha, beta := machine(t, "alpha"), machine(t, "beta")
+			if _, err := peerengine.LearnPeer(alpha, peerengine.Sighting{
+				Name: "beta", PublicKey: "ssh-ed25519 AAAAheld", NodeID: tt.node, Vouched: true,
+			}, true); err != nil {
+				t.Fatal(err)
+			}
+			held := peersOf(t, alpha)
+			p := startPair(t, alpha, beta)
+
+			p.recheck(t)
+
+			wantMeetings(t, "alpha", alpha, map[string]meetingState{"beta": {cause: peerservice.CauseNameHeld}})
+			wantMeetings(t, "beta", beta, map[string]meetingState{"alpha": {cause: peerservice.CausePeerNameHeld}})
+			if diff := cmp.Diff(held, peersOf(t, alpha)); diff != "" {
+				t.Errorf("alpha's entry changed (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name string
+		// holder holds the other machine of the pair under an earlier name.
+		holder string
+	}{{"AndIsDialled", "alpha"}, {"AndDials", "beta"}} {
+		t.Run("ARenamedMachineProvingItsKeyKeepsItsEntry"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			alpha, beta := machine(t, "alpha"), machine(t, "beta")
+			holder, renamed, newName := alpha, beta, "beta"
+			if tt.holder == "beta" {
+				holder, renamed, newName = beta, alpha, "alpha"
+			}
+			key, err := peerengine.DiscoveryKey(renamed, tt.holder, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := peerengine.DiscoveryKey(holder, "earlier", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			sighting := peerengine.Sighting{Name: "earlier", PublicKey: key, Vouched: true}
+			if _, err := peerengine.LearnPeer(holder, sighting, true); err != nil {
+				t.Fatal(err)
+			}
+			p := startPair(t, alpha, beta)
+
+			linkThrough(t, p)
+
+			peers := peersOf(t, holder)
+			if len(peers) != 1 || peers[0].Name != newName || peers[0].PublicKey != key {
+				t.Errorf("the holder's peers = %+v; want %s alone under the key it was held by", peers, newName)
+			}
+		})
+	}
+
+	t.Run("APeerBlockedWhileLinkedLosesTheLinkAndStaysOut", func(t *testing.T) {
+		t.Parallel()
+		alpha, beta := machine(t, "alpha"), machine(t, "beta")
+		p := startPair(t, alpha, beta)
+		linkThrough(t, p)
+
+		if _, _, err := peerengine.BlockPeer(alpha, "beta", true); err != nil {
+			t.Fatal(err)
+		}
+		p.fire(t)
+
+		awaitLinked(t, "alpha blocked beta", alpha, "beta", false)
+		waitFor(t, "beta records the block", func() bool { return peersOf(t, beta)[0].BlockedBy })
+		p.recheck(t)
+		wantMeetings(t, "after a new dial", alpha, map[string]meetingState{"beta": {cause: peerservice.CauseBlocked}})
+		wantMeetings(t, "after a new dial", beta, map[string]meetingState{"alpha": {cause: peerservice.CauseBlockedBy}})
+		if names := peerNames(t, alpha); len(names) != 0 {
+			t.Errorf("alpha's peers = %q; want none", names)
+		}
+
+		// Beta comes back under a new name, from the same node and with its key.
+		p.stopBeta()
+		script := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
+		run(t, &peerservice.Discovery{
+			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "beta-renamed", FarmUser: true, Operator: "operator",
+			Status: script.read, Port: p.port, After: newFakeAfter().After, Dial: dialFrom("127.0.0.3"),
+		})
+
+		wantMeetings(t, "a new name", alpha, map[string]meetingState{
+			"beta": {cause: peerservice.CauseBlocked}, "beta-renamed": {cause: peerservice.CauseBlocked},
+		})
+		if names := peerNames(t, alpha); len(names) != 0 {
+			t.Errorf("alpha's peers after a new name = %q; want none", names)
+		}
+		if !peersOf(t, beta)[0].BlockedBy {
+			t.Error("beta's entry of alpha records no block; want it kept")
+		}
+	})
+
+	t.Run("AStaleFeedKeepsTheDestinationAMachineNamesToThePeerItDialled", func(t *testing.T) {
+		t.Parallel()
+		alpha, beta := machine(t, "alpha"), machine(t, "beta")
+		port, facts := freePort(t), newMutableFacts(t)
+		betaAfter, after := newFakeAfter(), newFakeAfter()
+		betaScript := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
+		run(t, &peerservice.Discovery{
+			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "beta", FarmUser: true, Operator: "operator",
+			Status: betaScript.read, Port: port, After: betaAfter.After,
+			Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("beta only answers") },
+		})
+		// Beta asks for its first timer once it listens, so alpha starts only then.
+		betaAfter.next(t)
+		script := &statusScript{results: []statusResult{
+			{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
+			{err: tailnet.ErrStaleFeed},
+		}}
+		run(t, &peerservice.Discovery{
+			Dirs: alpha, Facts: facts, Machine: "alpha", FarmUser: true, Operator: "operator",
+			Status: script.read, Port: port, After: after.After, Dial: dialFrom("127.0.0.2"),
+		})
+		awaitLinked(t, "alpha dialled", alpha, "beta", true)
+		awaitLinked(t, "alpha dialled", beta, "alpha", true)
+
+		// The first fired read finds the feed stale, and the second sends a round after it.
+		after.next(t).fire <- time.Time{}
+		waiting := after.next(t)
+		facts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
+			return append(hubs, peerservice.Hub{Origin: secondHub, Peers: []string{"beta"}, Packages: []string{"jq"}})
+		})
+		waiting.fire <- time.Time{}
+		waitFor(t, "beta records alpha's added hub", func() bool { return len(peersOf(t, beta)[0].Hubs) > 1 })
+
+		if got, want := peersOf(t, beta)[0].SSH, "ssh://lymfarm@127.0.0.2:2222"; got != want {
+			t.Errorf("alpha's destination on beta after a stale feed = %q; want %q", got, want)
+		}
+	})
+
+	t.Run("LinkOverSSHWithNoTailnetAndRefuseAProvenKeyNoEntryAdmits", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("no stand-in for ssh is installed on Windows")
+		}
+		// The link socket's path must fit a unix socket address, which a test's own temp directory can overrun.
+		alpha, beta := machine(t, "alpha"), machineUnder(t, farmkit.ShortDir(t), "beta")
+		gamma := machine(t, "gamma")
+		// keyFor returns the key the machine of dirs keeps for peer.
+		keyFor := func(dirs peerengine.Dirs, peer string) string {
+			key, err := peerengine.DiscoveryKey(dirs, peer, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return key
+		}
+		admit := func(dirs peerengine.Dirs, name, key string, link peerengine.SSHLink) {
+			learned, err := peerengine.AdmitPeer(dirs, peerengine.Offer{Machine: name, PublicKey: key}, link, true)
+			if err != nil || learned.Verdict != peerengine.LearnAdmitted {
+				t.Fatalf("AdmitPeer(%s) = %+v, %v; want it admitted", name, learned, err)
+			}
+		}
+		// Alpha runs the stand-in for ssh, whose destination is the socket it reaches.
+		admit(alpha, "beta", keyFor(beta, "alpha"), peerengine.SSHLink{Destination: peerservice.LinkSocketPath(beta)})
+		admit(beta, "alpha", keyFor(alpha, "beta"), peerengine.SSHLink{Admitted: true})
+		admit(gamma, "beta", keyFor(beta, "gamma"), peerengine.SSHLink{Destination: "operator@beta"})
+		betaFacts := newMutableFacts(t)
+		// serve runs the service of a machine with no tailnet, which opens its SSH sessions with dialSSH.
+		serve := func(
+			dirs peerengine.Dirs, name string, facts peerservice.HubFacts,
+			dialSSH func(context.Context, peerengine.Dirs, peerengine.Peer) (net.Conn, error),
+		) *fakeAfter {
+			after := newFakeAfter()
+			script := &statusScript{results: []statusResult{{status: recordedStatus(t, "", "127.0.0.9")}}}
 			run(t, &peerservice.Discovery{
-				Dirs: other.dirs, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: other.name, FarmUser: true,
-				Operator: "operator", WSL: true, Port: port, After: other.after.After,
-				WSLAddress: func() (netip.Addr, error) { return address, nil },
+				Dirs: dirs, Facts: facts, Machine: name, FarmUser: true, Operator: "operator",
+				Status: script.read, After: after.After, DialSSH: dialSSH,
 			})
+			return after
 		}
-		// Each asks for its first timer once it listens, so alpha starts only then.
-		betaWait := betaAfter.next(t)
-		gammaAfter.next(t)
-		dialling := &peerservice.Discovery{
-			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "alpha", FarmUser: true, Operator: "operator",
-			Status: script.read, Port: port, After: alphaAfter.After,
-			Dial: func(ctx context.Context, address string) (net.Conn, error) {
-				dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: waitBound}
-				conn, err := dialer.DialContext(ctx, "tcp", address)
-				if err != nil {
-					return nil, err
-				}
-				signalled := &signalConn{Conn: conn, closed: make(chan struct{})}
-				dialled <- signalled.closed
-				return signalled, nil
-			},
+		// Beta asks for its first timer once it listens, so the others start only then.
+		betaAfter := serve(beta, "beta", betaFacts, nil)
+		betaWaiting := betaAfter.next(t)
+
+		alphaAfter := serve(alpha, "alpha", netkit.StandInHubFacts{Set: "one"}, nil)
+
+		awaitLinked(t, "alpha logged in", alpha, "beta", true)
+		awaitLinked(t, "alpha logged in", beta, "alpha", true)
+
+		// A later round over the link names no destination, and the link reads as one over SSH on both sides.
+		betaFacts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
+			return append(hubs, peerservice.Hub{Origin: secondHub, Peers: []string{"alpha"}, Packages: []string{"jq"}})
+		})
+		betaWaiting.fire <- time.Time{}
+		waitFor(t, "alpha records beta's added hub", func() bool { return len(peersOf(t, alpha)[0].Hubs) > 1 })
+		if got := peersOf(t, alpha)[0].SSH; got != "" {
+			t.Errorf("beta's destination on alpha over SSH = %q; want none", got)
 		}
-		rounds := watchRounds(dialling)
-		run(t, dialling)
-		// fire ends alpha's outstanding wait, so it reads the status again and wakes its links.
-		fire := func() { fireRound(t, alphaAfter.next(t), rounds) }
-		closedDial := func() {
-			t.Helper()
-			select {
-			case closed := <-dialled:
-				select {
-				case <-closed:
-				case <-time.After(waitBound):
-					t.Fatal("a connection that opens no link did not end")
-				}
-			case <-time.After(waitBound):
-				t.Fatal("alpha dialled no one after its timer fired")
+		for _, dirs := range []peerengine.Dirs{alpha, beta} {
+			meetings, err := peerservice.ReadMeetings(dirs)
+			if err != nil || len(meetings) != 1 || !meetings[0].SSH {
+				t.Errorf("ReadMeetings() = %+v, %v; want one link over SSH", meetings, err)
 			}
 		}
 
-		fire()
-		closedDial()
-		closedDial()
-		wantMeetings(t, "no one approves anyone", alpha, map[string]meetingState{"beta": {}, "gamma": {}})
-		awaitLinked(t, "no one approves anyone", beta, "alpha", false)
+		serve(gamma, "gamma", netkit.StandInHubFacts{Set: "one"},
+			func(context.Context, peerengine.Dirs, peerengine.Peer) (net.Conn, error) {
+				return net.Dial("unix", peerservice.LinkSocketPath(beta))
+			})
 
-		approvePending(t, alpha, "alpha", "beta", firstHub)
-		approvePending(t, beta, "beta", "alpha", firstHub)
-		approvePending(t, alpha, "alpha", "gamma", firstHub)
-		fireUntil(t, "both approve", fire, func() bool { return hasLink(t, alpha, "beta", true) })
-		awaitLinked(t, "both approve", beta, "alpha", true)
-		// The first dial is beta's, whose link stays open.
-		<-dialled
-		closedDial()
-		wantMeetings(t, "only alpha approves gamma", alpha, map[string]meetingState{
-			"beta": {approves: true, linked: true}, "gamma": {},
-		})
-		wantMeetings(t, "only alpha approves gamma", gamma, map[string]meetingState{"alpha": {approves: true}})
+		wantMeetings(t, "a key no entry of beta admits", gamma, map[string]meetingState{"beta": {cause: peerservice.CausePeerUnlearned}})
+		if names := peerNames(t, beta); !slices.Equal(names, []string{"alpha"}) {
+			t.Errorf("beta's peers = %q; want alpha alone", names)
+		}
 
-		fireUntil(t, "a recheck while linked", fire, func() bool { return len(dialled) > 0 })
-		betaWait.fire <- time.Time{}
-		betaWait = betaAfter.next(t)
-		// Alpha holds beta's link, so it dials gamma alone.
-		closedDial()
-		wantMeetings(t, "a recheck while linked", alpha, map[string]meetingState{
-			"beta": {approves: true, linked: true}, "gamma": {},
-		})
-		wantMeetings(t, "a recheck while linked", beta, map[string]meetingState{"alpha": {approves: true, linked: true}})
-
-		if _, _, err := peerengine.Revoke(beta, "alpha", true); err != nil {
+		if _, _, err := peerengine.BlockPeer(alpha, "beta", true); err != nil {
 			t.Fatal(err)
 		}
-		betaWait.fire <- time.Time{}
-		awaitLinked(t, "beta revoked alpha", beta, "alpha", false)
-		awaitLinked(t, "beta revoked alpha", alpha, "beta", false)
+		alphaAfter.next(t).fire <- time.Time{}
+		waitFor(t, "beta is told of the block over SSH", func() bool { return peersOf(t, beta)[0].BlockedBy })
 	})
 
 	t.Run("CarriesLettersBothWaysOverALinkAndSettlesEachAnswer", func(t *testing.T) {
@@ -603,6 +1028,17 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		alphaMail.Hold("beta", toBeta, toNoOne)
 		betaMail := &netkit.StandInMachineMail{Orchs: []string{"be:orch"}}
 		betaMail.Hold("alpha", toAlpha)
+		// Alpha names beta as a machine whose orch it trusts, and beta names none.
+		betaKey, err := peerengine.DiscoveryKey(beta, "alpha", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		trust := peerengine.JoinRequest{
+			TrustOrch: &[]string{"beta"}, Found: []peerengine.Sighting{{Name: "beta", PublicKey: betaKey}}, FarmUser: true,
+		}
+		if _, err := peerengine.Join(alpha, trust); err != nil {
+			t.Fatal(err)
+		}
 
 		port := freePort(t)
 		script := &statusScript{results: []statusResult{
@@ -610,38 +1046,28 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 			{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
 		}}
 		after, betaAfter := newFakeAfter(), newFakeAfter()
+		betaScript := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
 		run(t, &peerservice.Discovery{
 			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: betaMail, Machine: "beta", FarmUser: true,
-			Operator: "operator", WSL: true, Port: port, After: betaAfter.After,
-			WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil },
+			Operator: "operator", Status: betaScript.read, Port: port, After: betaAfter.After, Dial: dialFrom("127.0.0.3"),
 		})
 		// Beta asks for its first timer once it listens, so alpha starts only then.
 		betaAfter.next(t)
 		dialling := &peerservice.Discovery{
 			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: alphaMail, Machine: "alpha", FarmUser: true,
-			Operator: "operator", Status: script.read, Port: port, After: after.After,
-			Dial: func(ctx context.Context, address string) (net.Conn, error) {
-				dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: waitBound}
-				return dialer.DialContext(ctx, "tcp", address)
-			},
+			Operator: "operator", Status: script.read, Port: port, After: after.After, Dial: dialFrom("127.0.0.2"),
 		}
 		rounds := watchRounds(dialling)
 		run(t, dialling)
 		fire := func() { fireRound(t, after.next(t), rounds) }
 
-		fire()
-		waitFor(t, "each records the other's offer", func() bool {
-			return len(pendingOf(t, alpha, "beta")) == 1 && len(pendingOf(t, beta, "alpha")) == 1
-		})
-		approvePending(t, alpha, "alpha", "beta", firstHub)
-		approvePending(t, beta, "beta", "alpha", firstHub)
-		fireUntil(t, "both approve", fire, func() bool { return hasLink(t, alpha, "beta", true) })
+		fireUntil(t, "alpha dials", fire, func() bool { return hasLink(t, alpha, "beta", true) })
 		waitFor(t, "every letter is answered", func() bool { return len(alphaMail.Settled()) == 2 && len(betaMail.Settled()) == 1 })
 
 		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "alpha", Letter: toBeta}}, betaMail.Delivered()); diff != "" {
 			t.Errorf("letters beta took mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "beta", Letter: toAlpha}}, alphaMail.Delivered()); diff != "" {
+		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "beta", TrustOrch: true, Letter: toAlpha}}, alphaMail.Delivered()); diff != "" {
 			t.Errorf("letters alpha took mismatch (-want +got):\n%s", diff)
 		}
 		wantAlphaSettled := []netkit.SettledLetter{
@@ -654,8 +1080,8 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		if diff := cmp.Diff([]netkit.SettledLetter{{Peer: "alpha", Letter: toAlpha}}, betaMail.Settled()); diff != "" {
 			t.Errorf("answers beta settled mismatch (-want +got):\n%s", diff)
 		}
-		if got := meetingsOf(t, alpha)["beta"]; got != (meetingState{approves: true, linked: true, mail: true}) {
-			t.Errorf("alpha's meeting with beta = %+v; want an approved link that carries mail", got)
+		if got := meetingsOf(t, alpha)["beta"]; got != (meetingState{linked: true, mail: true}) {
+			t.Errorf("alpha's meeting with beta = %+v; want a link that carries mail", got)
 		}
 	})
 
@@ -671,24 +1097,103 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		})
 		after.next(t)
 
-		for _, offered := range []string{"delta", "alpha"} {
-			token, err := peerengine.MakeOffer(machine(t, "other-"+offered), peerengine.OfferRequest{
-				Machine: offered, Peer: "alpha", Mode: peerengine.ModeNone,
-			})
+		// The last row's offer names the hello's machine under a key its connection did not prove.
+		// Each row says hello under a name of its own, since a name held under another key is refused earlier.
+		for _, row := range []struct {
+			hello, offered string
+		}{{"gamma1", "delta"}, {"gamma2", "alpha"}, {"gamma3", "gamma3"}} {
+			offered := row.offered
+			other, unproved := machine(t, "other-"+row.hello), machine(t, "unproved-"+row.hello)
+			word, err := peerengine.BuildOffer(other, peerengine.OfferRequest{Machine: offered, Peer: "alpha", Mode: peerengine.ModeNone})
 			if err != nil {
 				t.Fatal(err)
 			}
-			link := connect(t, "127.0.0.9", net.JoinHostPort("127.0.0.2", strconv.Itoa(port)))
-			sayHello(t, link, "gamma")
+			token, err := peerengine.EncodeOffer(word)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signing := other
+			if offered == row.hello {
+				signing = unproved
+				if _, err := peerengine.DiscoveryKey(unproved, "alpha", time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			key, err := peerengine.PeerPrivateKey(signing, "alpha")
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn := connect(t, "127.0.0.9", net.JoinHostPort("127.0.0.2", strconv.Itoa(port)))
+			link, _, err := sayHello(t, conn, row.hello).Prove(func(ed25519.PublicKey) (ed25519.PrivateKey, error) { return key, nil })
+			if err != nil {
+				t.Fatalf("Prove() = %v", err)
+			}
+			t.Cleanup(func() { _ = link.Close() })
+			send(t, link, farmwire.FramePeerVerdict, farmwire.PeerVerdict{})
+			if frame, err := link.Receive(); err != nil || frame.Type != farmwire.FramePeerVerdict {
+				t.Fatalf("Receive() = frame type %d, %v; want the answering verdict", frame.Type, err)
+			}
 			send(t, link, farmwire.FramePeerOffer, farmwire.PeerOffer{Token: token})
 			if frame, err := link.Receive(); err == nil {
 				t.Errorf("offer naming %s: received frame type %d; want the connection ended", offered, frame.Type)
 			}
-			wantNoPending(t, "offer naming "+offered, alpha, offered)
-			wantNoPending(t, "offer naming "+offered, alpha, "gamma")
-			if _, err := os.Stat(alpha.KeyPath(offered)); !errors.Is(err, os.ErrNotExist) {
+			for _, peer := range peersOf(t, alpha) {
+				if peer.Mode != "" || peer.Name != row.hello && peer.Name == offered {
+					t.Errorf("offer naming %s: alpha's entry %+v; want nothing taken from the offer", offered, peer)
+				}
+			}
+			if _, err := os.Stat(alpha.KeyPath(offered)); offered != row.hello && !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("offer naming %s: stat of its key = %v; want no key file", offered, err)
 			}
 		}
 	})
+
+	t.Run("ARoundOfAskingReturnsARunningServicesKeysAndChangesNothingThere", func(t *testing.T) {
+		t.Parallel()
+		alpha, beta := machine(t, "alpha"), machine(t, "beta")
+		port, betaAfter := freePort(t), newFakeAfter()
+		betaScript := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
+		run(t, &peerservice.Discovery{
+			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "beta", FarmUser: true, Operator: "operator",
+			Status: betaScript.read, Port: port, After: betaAfter.After,
+			Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("beta only answers") },
+		})
+		betaAfter.next(t)
+		held := peersOf(t, beta)
+		script := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")}}}
+
+		got, err := peerservice.AskRound(context.Background(), &peerservice.Discovery{
+			Dirs: alpha, Machine: "alpha", Status: script.read, Port: port, Dial: dialFrom("127.0.0.2"),
+		})
+
+		if err != nil {
+			t.Fatalf("AskRound() failed: %v", err)
+		}
+		// Beta made its key for alpha when it was asked, and this returns that key.
+		key, err := peerengine.DiscoveryKey(beta, "alpha", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := lymrelease.EncodeKey(netkit.Signer(trustedSeed).Public().(ed25519.PublicKey))
+		// The recorded status gives the node this id.
+		want := []peerservice.Found{{Machine: "beta", PublicKey: key, ReleaseKey: release, Node: "nXk4Rt9CNTRL"}}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("AskRound() mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff(held, peersOf(t, beta)); diff != "" {
+			t.Errorf("beta's peers changed (-want +got):\n%s", diff)
+		}
+		wantMeetings(t, "beta", beta, map[string]meetingState{})
+	})
+
+	for _, tt := range relayCases {
+		t.Run("ARelayThat"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			port := freePort(t)
+			between := startRelay(t, net.JoinHostPort("127.0.0.3", strconv.Itoa(port)), tt.mode)
+			setup := pairSetup{port: port, route: func(string) string { return between.address }}
+			p := startPairWith(t, machine(t, "alpha"), machine(t, "beta"), setup)
+			tt.check(t, p, between)
+		})
+	}
 }

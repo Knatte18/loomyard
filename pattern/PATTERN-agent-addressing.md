@@ -21,12 +21,13 @@ Held by the tests in `internal/creelengine` and by review.
 
 ## Across machines
 
-Rule: Messaging an orch of another machine: only an orch of the hub or of a beam posts and replies, only to an orch, over a link that carries mail to the machine without Slack, and otherwise with its slack button on and Slack set up, as a creel post to `<machine>::<name>` that creel journals and one of two carriers takes: the peer service over a link to that machine whose two sides take mail, and the Slack relay otherwise, which also posts a message still pending two minutes after its post; mail from another machine reaches an agent only from creel's deliver verb that only `<shortname>:SLACK` and `<shortname>:PEER` may call, stored once whichever carrier brings it, stamped `(other machine, …)`, with authority only for the orch of a machine the operator approved: by `lym approve` for the relay, by `lym peer approve` for a link.
+Rule: Messaging an orch of another machine: only an orch of the hub or of a beam posts and replies, only to an orch, over a link that carries mail to the machine without Slack, and otherwise with its slack button on and Slack set up, as a creel post to `<machine>::<name>` that creel journals and one of two carriers takes: the peer service over a link to that machine whose two sides take mail, and the Slack relay otherwise, which also posts a message still pending two minutes after its post; mail from another machine reaches an agent only from creel's deliver verb that only `<shortname>:SLACK` and `<shortname>:PEER` may call, stored once whichever carrier brings it, stamped `(other machine, …)`, with authority only for the orch of a machine the operator named as trusted, by `lym approve` for the relay and by `lym peer join --trust-orch` for a link, never by a peer link alone.
 
 The Slack relay stays the route that reaches every machine, such as one outside the tailnet or one whose link is down.
 
 Held by the tests in `internal/creelengine`, `internal/creelcli` and `internal/slackengine`,
-by `TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending` in `lymnet/peerservice` for what a link carries,
+by `TestStore_MachineInbound` for which carrier's mail is trusted,
+by `TestJoinedMachinesLinkAndNoOtherDoes` in `lymnet/peerservice` for what a link carries,
 and by `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym`.
 
 ## Agent name

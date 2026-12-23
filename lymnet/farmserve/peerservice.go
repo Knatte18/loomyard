@@ -54,7 +54,7 @@ type PeerService struct {
 	Recheck time.Duration
 	// After returns a channel that receives once d has passed; nil means time.After.
 	After func(time.Duration) <-chan time.Time
-	// Discovery finds the machine's peers and exchanges offers with them; nil runs no discovery.
+	// Discovery finds the machine's peers and links with them; nil runs no discovery.
 	Discovery *peerservice.Discovery
 	// Release is the machine whose release a machine with the farm user shares in Dirs.ReleaseShare.
 	// A Release with no Lym shares none.
@@ -69,7 +69,8 @@ type PeerService struct {
 // A failed sync or share is logged once per episode and never ends the service.
 // It runs the service's Discovery beside the sync, and kicks it at each change of the record.
 // A discovery that returns an error is logged once per episode and run again after the recheck period.
-// A discovery that returns peerservice.ErrInstalled ends the service, which returns that error.
+// A discovery that returns peerservice.ErrInstalled or peerservice.ErrNotJoined ends the service.
+// The service then returns that error.
 // It returns ErrRunning when another peer service holds the lock in the peers directory.
 func RunPeerService(ctx context.Context, service PeerService) error {
 	peersDir := filepath.Join(service.Dirs.State, netdirs.PeersDirName)
@@ -106,16 +107,16 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		events = watcher.Events()
 	}
 
-	// installed is closed once discovery installed a release.
-	installed := make(chan struct{})
+	// ended takes the error of a discovery that ends the service.
+	ended := make(chan error, 1)
 	if service.Discovery != nil {
 		discoveryCtx, stopDiscovery := context.WithCancel(ctx)
 		var running sync.WaitGroup
 		running.Add(1)
 		go func() {
 			defer running.Done()
-			if runDiscovery(discoveryCtx, service.Discovery, after, recheck) {
-				close(installed)
+			if err := runDiscovery(discoveryCtx, service.Discovery, after, recheck); err != nil {
+				ended <- err
 			}
 		}()
 		defer func() {
@@ -147,8 +148,8 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-installed:
-				return peerservice.ErrInstalled
+			case err := <-ended:
+				return err
 			case <-wake:
 				woken = true
 			case _, open := <-events:
@@ -165,8 +166,8 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-installed:
-			return peerservice.ErrInstalled
+		case err := <-ended:
+			return err
 		case <-floor:
 		}
 	}
@@ -193,16 +194,17 @@ func shareRelease(service PeerService, warned bool) bool {
 
 // runDiscovery runs discovery until ctx ends and runs it again after the wait whenever it returns an error.
 // An error is logged once per episode, which the next run that stays up ends.
-// It reports true, and runs discovery no more, once discovery installed a release.
-func runDiscovery(ctx context.Context, discovery *peerservice.Discovery, after func(time.Duration) <-chan time.Time, wait time.Duration) bool {
+// It runs discovery no more, and returns its error, once discovery installed a release or found the machine not joined.
+// Otherwise it returns nil.
+func runDiscovery(ctx context.Context, discovery *peerservice.Discovery, after func(time.Duration) <-chan time.Time, wait time.Duration) error {
 	warned := false
 	for {
 		err := discovery.Run(ctx)
 		if ctx.Err() != nil {
-			return false
+			return nil
 		}
-		if errors.Is(err, peerservice.ErrInstalled) {
-			return true
+		if errors.Is(err, peerservice.ErrInstalled) || errors.Is(err, peerservice.ErrNotJoined) {
+			return err
 		}
 		if err != nil {
 			if warned {
@@ -216,7 +218,7 @@ func runDiscovery(ctx context.Context, discovery *peerservice.Discovery, after f
 		}
 		select {
 		case <-ctx.Done():
-			return false
+			return nil
 		case <-after(wait):
 		}
 	}
@@ -264,7 +266,7 @@ func meetOnTestAddresses(discovery *peerservice.Discovery, listen, peer string) 
 	}
 	own := netip.MustParseAddrPort(listen).Addr()
 	status := tailnet.Status{Self: node(own), Peers: []tailnet.Node{node(netip.MustParseAddrPort(peer).Addr())}}
-	discovery.FarmUser, discovery.WSL = false, false
+	discovery.FarmUser, discovery.HiddenSource = false, false
 	discovery.Status = func(context.Context) (tailnet.Status, error) { return status, nil }
 	discovery.Listen = func(ctx context.Context, _ string) (net.Listener, error) {
 		var config net.ListenConfig
@@ -278,7 +280,8 @@ func meetOnTestAddresses(discovery *peerservice.Discovery, listen, peer string) 
 }
 
 // runPeerServiceMode runs the peer service mode over args: the mode word and the test-only flags.
-// It runs the service until SIGINT or SIGTERM, and exits 3 when another peer service runs already.
+// It runs the service until SIGINT or SIGTERM.
+// It exits 3 when another peer service runs already, and when the machine has not joined.
 // Once the service installed a release, the process replaces itself with the installed lym under the same args.
 func runPeerServiceMode(host Host, args []string) int {
 	listen, peer, recheck, err := peerServiceTestFlags(args[1:])
@@ -313,9 +316,13 @@ func runPeerServiceMode(host Host, args []string) int {
 		return fail(exitFailure, fmt.Errorf("find the operator's home directory: %w", err))
 	}
 	service := PeerService{}
+	// An own-user peer's relay key line runs this lym with this PATH.
+	dirs.Lym, dirs.Path = lym, os.Getenv("PATH")
+	dirs.AuthorizedKeys = filepath.Join(home, ".ssh", "authorized_keys")
 	if listen != "" {
-		// No test writes the machine's real policy.
+		// No test writes the machine's real policy or authorized keys.
 		dirs.PolicyFile = filepath.Join(dirs.State, netdirs.PeersDirName, "test-"+netdirs.FarmPolicyFileName)
+		dirs.AuthorizedKeys = ""
 		service.FarmUser = func() bool { return false }
 	}
 	release := lymrelease.Machine{
@@ -327,16 +334,18 @@ func runPeerServiceMode(host Host, args []string) int {
 		},
 		TempDir: host.TempDir,
 	}
+	// A WSL distribution with no tailscale of its own is fed its host's status, and its port proxy hides every caller.
+	hidden := peerservice.InWSL() && !tailnet.Installed()
 	discovery := &peerservice.Discovery{
-		Dirs:     dirs,
-		Facts:    host.HubFacts,
-		Mail:     host.Mail,
-		Machine:  machine,
-		FarmUser: peerengine.HasFarmUser(),
-		Operator: operator.Username,
-		WSL:      peerservice.InWSL(),
-		Status:   tailnet.Read,
-		Release:  release,
+		Dirs:         dirs,
+		Facts:        host.HubFacts,
+		Mail:         host.Mail,
+		Machine:      machine,
+		FarmUser:     peerengine.HasFarmUser(),
+		Operator:     operator.Username,
+		HiddenSource: hidden,
+		Status:       tailnet.Reader(dirs.TailnetFeedPath(), hidden),
+		Release:      release,
 	}
 	if listen != "" {
 		meetOnTestAddresses(discovery, listen, peer)
@@ -353,6 +362,9 @@ func runPeerServiceMode(host Host, args []string) int {
 		return 0
 	case errors.Is(err, ErrRunning):
 		return fail(RunningExit, err)
+	case errors.Is(err, peerservice.ErrNotJoined):
+		return fail(RunningExit, fmt.Errorf("%w; way forward: the operator runs `lym peer join` on this machine "+
+			"from a shell outside any lym session", err))
 	case errors.Is(err, peerservice.ErrInstalled):
 		argv := append([]string{lym, farmwire.FarmCommand}, args...)
 		return fail(exitFailure, "restart as the installed lym:", syscall.Exec(lym, argv, os.Environ()))

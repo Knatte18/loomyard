@@ -52,8 +52,10 @@ type FarmFacts struct {
 	OverridesCause string
 	// Machines holds every farm machine paired with this machine, by name.
 	Machines []FarmMachineRow
-	// Peers holds every peer this machine approved, in the order of the peer record.
+	// Peers holds every peer this machine is linked with, in the order of the peer record.
 	Peers []FarmPeerRow
+	// Slots is this machine's pool of run slots, which every peer's runs share, 0 while it has no peer.
+	Slots int
 	// PeersCause is why the peer record does not read, and empty when it reads.
 	PeersCause string
 }
@@ -62,11 +64,10 @@ type FarmFacts struct {
 type FarmPeerRow struct {
 	// Name is the peer's machine name.
 	Name string
-	// Serves says how the peer serves the runs sent to it.
+	// Serves says how the peer farms for this machine, or that it does not.
 	Serves string
-	// Hubs is how many of the peer's hubs this machine takes runs of, and Slots how many slots those take at most.
-	Hubs  int
-	Slots int
+	// RunsHere reports that this machine farms for the peer.
+	RunsHere bool
 }
 
 // FarmMachineRow is one farm machine paired with this machine, as a hub's farm panel lists it.
@@ -135,8 +136,10 @@ type farmPage struct {
 	ElsewhereHolders []string
 	Queue            []string
 	Peers            []FarmPeerRow
-	PeersCause       string
-	ActionURL        string
+	// PeerSlots is this machine's pool of run slots, 0 while it has no peer.
+	PeerSlots  int
+	PeersCause string
+	ActionURL  string
 }
 
 // Smallest implements Panel.
@@ -161,12 +164,12 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	var facts FarmFacts
 	if request.Hub.ReadFarm != nil {
 		if facts, err = request.Hub.ReadFarm(); err != nil {
-			page.Peers, page.PeersCause = facts.Peers, facts.PeersCause
+			page.Peers, page.PeerSlots, page.PeersCause = facts.Peers, facts.Slots, facts.PeersCause
 			page.Cause = "the farm of this hub cannot be read: " + strings.ReplaceAll(err.Error(), "\n", " ")
 			return markup.Execute(w, page)
 		}
 	}
-	page.Peers, page.PeersCause = facts.Peers, facts.PeersCause
+	page.Peers, page.PeerSlots, page.PeersCause = facts.Peers, facts.Slots, facts.PeersCause
 	if len(facts.Machines) == 0 {
 		page.Unpaired = true
 		return markup.Execute(w, page)

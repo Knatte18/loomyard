@@ -34,9 +34,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 // pairFarmMachine turns the hub's farm on and pairs a farm machine with it over SSH, through the real verbs.
+// The machine is joined first, and its record links the farm machine as its peer.
 // Nothing listens on the machine's port, so the pairing leaves the record of an unreachable machine.
 // It returns the machine's name.
 func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
@@ -68,7 +71,10 @@ func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 		}
 	}
 	run(env, "config", "gate", "--set", "farm.enabled=true")
-	run(append(env, "HOME="+home, pathEntry), "gate", "farm", "pair", "--ssh", "ssh://lymfarm@127.0.0.1:"+port)
+	destination := "ssh://lymfarm@127.0.0.1:" + port
+	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"),
+		peerengine.Peer{Name: "farm-peer", SSH: destination, Mode: peerengine.ModeFarmUser})
+	run(append(env, "HOME="+home, pathEntry), "gate", "farm", "pair", "--ssh", destination)
 	return "127.0.0.1-" + port
 }
 
