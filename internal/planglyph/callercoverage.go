@@ -85,6 +85,7 @@ func importPathOf(worktreeRoot string, modules []string, dir string) (string, er
 // A deleted member's reference inside a later card's Edit code is delete-before-reference's, so it is reported as that check's finding and never as caller-uncovered, whether or not an admissible target also covers it.
 // The walk runs only when a subject exists.
 // The references are memberReferences' over every Go file that names a subject, so one type load serves both checks.
+// A failed type load adds one informational reference-scan-only finding, whether or not the scan found a reference.
 func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers map[string]quarry.ResolveResult, partitioned map[string]bool, loader typesLoader) ([]Finding, error) {
 	subjects, err := coverageSubjects(plan, worktreeRoot, answers, partitioned)
 	if err != nil || len(subjects) == 0 {
@@ -95,7 +96,7 @@ func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers 
 	if err != nil {
 		return nil, err
 	}
-	resolved, nameOnly, err := memberReferences(plan, worktreeRoot, subjects, candidates, loader)
+	resolved, nameOnly, loadErr, err := memberReferences(plan, worktreeRoot, subjects, candidates, loader)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +117,9 @@ func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers 
 	}
 
 	var findings []Finding
+	if loadErr != nil {
+		findings = append(findings, scanOnlyFinding(loadErr))
+	}
 	for i, subject := range subjects {
 		for _, file := range sortedFiles(resolved[i]) {
 			if lines := uncovered(subject, file, resolved[i][file]); len(lines) > 0 {
@@ -137,9 +141,10 @@ func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers 
 
 // memberReferences returns, per subject, the lines of each Go file in candidates that reference it: resolved, where the reference is typed or resolved by import path, and nameOnly, where a method is matched by its name alone.
 // References come from a type-checked load through loader where it answers, and from the import-path scan elsewhere: in every file the load did not check, and on each line of a checked file that has an identifier without type information.
-// A nil loader runs no load, leaving every file to the scan; a load that fails does the same and is never an error.
-func memberReferences(plan *planparser.Plan, worktreeRoot string, subjects []coverageSubject, candidates []string, loader typesLoader) (resolved, nameOnly []map[string][]int, err error) {
-	checked, typed, unresolved := loadTypedReferences(plan, worktreeRoot, subjects, candidates, loader)
+// A nil loader runs no load, leaving every file to the scan.
+// A load that fails does the same: loadErr holds its error beside the scan's full answer, and err stays nil.
+func memberReferences(plan *planparser.Plan, worktreeRoot string, subjects []coverageSubject, candidates []string, loader typesLoader) (resolved, nameOnly []map[string][]int, loadErr, err error) {
+	checked, typed, unresolved, loadErr := loadTypedReferences(plan, worktreeRoot, subjects, candidates, loader)
 	scanFiles := make([]string, 0, len(candidates))
 	for _, file := range candidates {
 		if !checked[file] || hasUnresolvedLine(unresolved, file) {
@@ -148,7 +153,7 @@ func memberReferences(plan *planparser.Plan, worktreeRoot string, subjects []cov
 	}
 	scanned, err := scanReferences(worktreeRoot, scanFiles, subjects)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, loadErr, err
 	}
 
 	resolved = make([]map[string][]int, len(subjects))
@@ -156,7 +161,7 @@ func memberReferences(plan *planparser.Plan, worktreeRoot string, subjects []cov
 	for i, subject := range subjects {
 		resolved[i], nameOnly[i] = combineReferences(subject, checked, typed[i], unresolved[i], scanned[i])
 	}
-	return resolved, nameOnly, nil
+	return resolved, nameOnly, loadErr, nil
 }
 
 // combineReferences merges one subject's typed and scanned references into the lines resolved to it and the lines matched by name alone, each by file.

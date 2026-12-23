@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/testcost"
 )
@@ -103,10 +104,34 @@ type CostOverrun struct {
 	// Repeated says the package's re-run measured each of Rises past its allowance again.
 	// It is unset when the run alone measured one of them, such as when the re-run judged no cost of the package.
 	Repeated bool `json:"repeated,omitempty"`
-	// LackedCommit is a landing commit that lowered a baseline figure of Rises.
+	// LackedCommit is a landing commit that lowered a count or CPU time baseline of the package.
 	// It is set when the parent branch holds that commit and the tree under test lacks it.
 	// Such a rise may be only the costlier tests that landing replaced, so merging the parent branch comes first.
 	LackedCommit string `json:"lacked_commit,omitempty"`
+	// Origins says, per rise of a finding and in the order of Rises, where the baseline it rose past was measured.
+	// A notice holds none.
+	Origins []RiseOrigin `json:"origins,omitempty"`
+}
+
+// RiseOrigin is where the baseline of one CostRise was measured, and what the newest landing measured of the same figure.
+// The two together tell the change's share of a rise from one the parent branch already carries.
+type RiseOrigin struct {
+	// Measure is the rise's own Measure.
+	Measure string `json:"measure"`
+	// Tier is the tier whose runs the baseline holds: the run's own, or one that covers it.
+	Tier int `json:"tier"`
+	// RunTier is the tier of the run that rose past the baseline.
+	RunTier int `json:"run_tier"`
+	// Source is the measurement that set the baseline.
+	Source FigureSource `json:"source"`
+	// Landed is the newest landing's measurement, nil when the record keeps none that compares with the rise.
+	Landed *LandedFigure `json:"landed,omitempty"`
+}
+
+// LandedFigure is one measure of a package as a landing measured it.
+type LandedFigure struct {
+	FigureSource
+	Value float64 `json:"value"`
 }
 
 // TestCountRise is one Go test package whose test files declare more tests than they did at the merge base.
@@ -172,7 +197,7 @@ const (
 		"then re-run the same command"
 	// budgetLineWayForward is the way forward of the budget line, which may name packages of every kind of finding.
 	budgetLineWayForward = "act on each named package's budget finding line: " +
-		"merge the parent branch first where the line says this branch lacks the landing that set its baseline, " +
+		"merge the parent branch first where the line says this branch lacks a landing that lowered a cost baseline, " +
 		"else cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
 		"or, for a cost or a test count the change must raise, state why with lym gate baseline raise <package> --reason <why>"
 )
@@ -252,6 +277,7 @@ func BudgetFindingLine(run string, finding BudgetFinding) string {
 // It names the package, the machine and each rise with its baseline and allowance.
 // It says whether the re-run measured each rise again, so a reader tells a repeated rise from a single sample.
 // For a CPU rise it says that the allowance holds CPUSlackSeconds of slack, so a reader knows noise is allowed for.
+// It names where each baseline was measured and what the newest landing measured, or how to get the parent branch's cost.
 func CostFindingLine(run string, overrun CostOverrun) string {
 	samples := "in its run, and its re-run could not measure every rise again"
 	if overrun.Repeated {
@@ -263,11 +289,63 @@ func CostFindingLine(run string, overrun CostOverrun) string {
 	}
 	wayForward := costWayForward
 	if overrun.LackedCommit != "" {
-		rises += fmt.Sprintf("; this branch lacks %s, the landing that set that baseline", overrun.LackedCommit)
+		rises += fmt.Sprintf("; this branch lacks %s, a landing that lowered a cost baseline of this package", overrun.LackedCommit)
 		wayForward = costMergeWayForward
 	}
-	return fmt.Sprintf("%s%s %s rose past its cost baseline on %s %s: %s; way forward: %s",
-		budgetFindingPrefix, run, overrun.Package, overrun.Host, samples, rises, wayForward)
+	return fmt.Sprintf("%s%s %s rose past its cost baseline on %s %s: %s%s; way forward: %s",
+		budgetFindingPrefix, run, overrun.Package, overrun.Host, samples, rises, originsText(overrun), wayForward)
+}
+
+// originsText renders overrun's origins as clauses that each open with "; ", empty when it has none.
+// It closes with how to measure the parent branch's cost when the record keeps no landing's figure of a rise.
+func originsText(overrun CostOverrun) string {
+	var text strings.Builder
+	var unmeasured []string
+	runTier := 0
+	for _, origin := range overrun.Origins {
+		fmt.Fprintf(&text, "; the %s baseline was measured in %s%s", origin.Measure, tierKey(origin.Tier), sourceText(origin.Source))
+		if origin.Landed == nil {
+			unmeasured = append(unmeasured, origin.Measure)
+			runTier = origin.RunTier
+			continue
+		}
+		newest := "the newest landing's run"
+		if origin.Measure == CPUMeasure {
+			newest += " on that machine"
+		}
+		fmt.Fprintf(&text, ", and %s measured %s%s", newest, measureText(origin.Landed.Value, 1), sourceText(origin.Landed.FigureSource))
+	}
+	if len(unmeasured) == 0 {
+		return text.String()
+	}
+	machine := ""
+	if slices.Contains(unmeasured, CPUMeasure) {
+		machine = fmt.Sprintf(" on %s, since a CPU time compares only on one machine, "+
+			"with --host local or --host farm as it takes to run there", overrun.Host)
+	}
+	fmt.Fprintf(&text, "; no landing's %s to compare with are recorded, so to tell this change's share from the parent branch's, "+
+		"ask the session of the parent branch to run lym gate test --no-carry --tier %d %s in its worktree%s, "+
+		"and right after that run to read the package's entry in lym gate report, "+
+		"adding --slug <the parent worktree's slug> when it has one, and to check that the entry's cost names that run's host and start",
+		strings.Join(unmeasured, " or "), runTier, overrun.Package, machine)
+	return text.String()
+}
+
+// sourceText renders where source was measured, such as ` on host-a at landing 1a2b3c on 2026-12-01`.
+func sourceText(source FigureSource) string {
+	text := ""
+	if source.Host != "" {
+		text = " on " + source.Host
+	}
+	if source.Commit == "" {
+		text += " at a landing the record does not name"
+	} else {
+		text += " at landing " + source.Commit
+	}
+	if !source.At.IsZero() {
+		text += " on " + source.At.Format(time.DateOnly)
+	}
+	return text
 }
 
 // RisesText renders rises as one clause per rise, joined by commas.

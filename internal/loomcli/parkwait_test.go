@@ -14,6 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -21,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -285,6 +290,42 @@ func TestStartParkWaiter_FollowsTheNoWaitFlag(t *testing.T) {
 				t.Errorf("startParkWaiter(%q).mayWait() = %v; want %v", tt.flags, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestPlanSlotWait_OnAnEngineKeepingNothingWarm asserts two things for a caller whose keep-warm cap is zero.
+// A plan check still waits for a gate slot, and the loads of one verb call share that wait.
+// It is not parallel, since it sets the strand name in the environment.
+func TestPlanSlotWait_OnAnEngineKeepingNothingWarm(t *testing.T) {
+	tiergate.Require(t, 0)
+	anchor := filepath.Join(t.TempDir(), "wt")
+	location := hubLocationAt(t, anchor, "")
+	hubConfig := configengine.ConfigFile(fabriclayout.BoltDir(location.HubPath), "shuttle")
+	for _, dir := range []string{anchor, filepath.Dir(hubConfig)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(hubConfig, []byte("engine: codex\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(agentname.StrandNameEnv, "sh:slug:implementer")
+	c := &loomCLI{location: location}
+	// The fallback cap would pass the assertions below without the engine's zero one ever being read.
+	answer := shuttleengines.KeepWarm(fabricengine.ConfigDirs(location), "sh:slug:implementer")
+	if answer.Cap != 0 || answer.Fallback != nil {
+		t.Fatalf("KeepWarm() = %+v; want the zero cap of the codex engine", answer)
+	}
+
+	if got := c.planSlotWait(); got != 250*time.Second {
+		t.Errorf("planSlotWait() = %s; want 4m10s", got)
+	}
+	if got := c.sharedPlanSlotWait(); got != 250*time.Second {
+		t.Errorf("first sharedPlanSlotWait() = %s; want 4m10s", got)
+	}
+	c.planSlotDeadline = time.Now().Add(-time.Minute)
+	if got := c.sharedPlanSlotWait(); got != time.Second {
+		t.Errorf("sharedPlanSlotWait() past its deadline = %s; want 1s", got)
 	}
 }
 

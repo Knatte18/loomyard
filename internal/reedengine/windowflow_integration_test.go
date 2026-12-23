@@ -1283,7 +1283,6 @@ func statusReadsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
 	e := newSharedServerEngine(t)
 	e.paneAge = func(int) (time.Duration, bool) { return 2 * launchGrace, true }
 	selvagePane := firstPaneOf(t, e)
-	startShell := filepath.Base(e.cfg.Shell)
 
 	sharedPane := splitPane(t, e, selvagePane, foregroundPaneCommand)
 	_, alivePane := openPaneWindow(t, e, foregroundPaneCommand)
@@ -1296,11 +1295,11 @@ func statusReadsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
 	})
 
 	_, shellOnlyPane := openPaneWindow(t, e, "")
-	waitForPaneCommand(t, e, shellOnlyPane, startShell)
+	waitForShellPrompt(t, e, shellOnlyPane)
 
 	// The engine pane starts as the shell, as a launched strand does, and the shell hands the pane to a long-running command.
 	_, enginePane := openPaneWindow(t, e, "")
-	waitForPaneCommand(t, e, enginePane, startShell)
+	waitForShellPrompt(t, e, enginePane)
 	mustTmuxOutput(t, e, "send-keys", "-t", enginePane, "-l", "exec sleep 300")
 	mustTmuxOutput(t, e, "send-keys", "-t", enginePane, "Enter")
 	waitForPaneCommand(t, e, enginePane, "sleep")

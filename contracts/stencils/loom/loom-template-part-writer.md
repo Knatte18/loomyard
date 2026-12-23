@@ -63,7 +63,7 @@ Create `{{.plan_dir}}` if it does not exist, and write your part there as a plan
 ## Step 4 — Write `{{.overview_path}}` last, then check your part
 
 Write `{{.overview_path}}` only after every card file of your part exists.
-Then run `lym loom validate-plan --part {{.part_name}}` and fix every finding until it passes.
+Then run `lym loom validate-plan --part {{.part_name}}` in the foreground {{template "engine-foreground-timeout"}}, since it may wait for a gate slot, and fix every finding until it passes.
 It checks your part as the plan gate checks a plan, counts the exports of the parts you depend on and of the shared spots that name your part as declared, refuses a card that targets a shared spot, and refuses an export of your contract that no card of yours creates.
 Your output existing with that check passed is what tells the chair your part is ready.
 
@@ -78,7 +78,7 @@ Never change a contract on your own: act on the chair's ruling, and on a ruling 
 ## Step 6 — After your part is ready
 
 Keep answering the chair until the step ends.
-When the chair asks you to fix your part, change only your own cards, run `lym loom validate-plan --part {{.part_name}}` again until it passes, and then reply to the chair that the fix is done.
+When the chair asks you to fix your part, change only your own cards, run `lym loom validate-plan --part {{.part_name}}` again, in the foreground {{template "engine-foreground-timeout"}}, until it passes, and then reply to the chair that the fix is done.
 
 ## Never use {{template "engine-question-tool"}}
 

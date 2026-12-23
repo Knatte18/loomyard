@@ -213,6 +213,8 @@ type loomCLI struct {
 	// parkWait bounds how long start and resume wait for a driver over a halted run to park.
 	// Its zero value, which only a hand-populated receiver has, waits not at all.
 	parkWait parkWaitSeams
+	// planSlotDeadline is when the slot waits of one verb call's plan checks end, zero until the first one asks.
+	planSlotDeadline time.Time
 }
 
 // newLoomCLI is the only place production code may build a *loomCLI.
@@ -236,7 +238,7 @@ func newLoomCLI() *loomCLI {
 		_, err := orchcli.NotifyParent(c.location, loomProgram, line)
 		return err
 	}
-	c.parkWait = parkWaitSeams{cap: c.parkWaitCap, now: time.Now, sleep: sleepContext}
+	c.parkWait = parkWaitSeams{cap: c.callerWaitCap, now: time.Now, sleep: sleepContext}
 	c.spawnGoDriverFrom = func(executable string) (int, error) { return spawnDetachedDrive(c.location, executable) }
 	c.spawnGoDriver = func() (int, error) {
 		executable, err := selfexec.LymBinary()

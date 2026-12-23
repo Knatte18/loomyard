@@ -1,6 +1,6 @@
 // typesload.go gives the reference computation caller-uncovered and delete-before-reference share its type information: the loader seam, its real go list implementation, and the walk that turns loaded packages into resolved reference lines.
 // A load that fails or times out is logged and answered by the import-path scan, never by an error.
-// A load whose gate slot is not held within its bound is answered the same way.
+// A load whose gate slot is not held within its bound, or that returns no type information, is answered the same way.
 
 package planglyph
 
@@ -33,25 +33,49 @@ type typesLoader interface {
 // typesLoadTimeout bounds one go list load, counted from the moment its slot is held.
 const typesLoadTimeout = 3 * time.Minute
 
-// typesSlotWait bounds the wait for a gate slot before a slotted load.
-// Gate test runs can hold every slot for many minutes on a busy machine,
-// and the import-path scan answers caller-uncovered in the meantime.
+// typesSlotWait bounds the wait for a gate slot of an index whose caller names no bound of its own.
 const typesSlotWait = time.Minute
 
 // typesLoadSite names the load in its slot holder record and its wait record.
 const typesLoadSite = "plan gate caller-uncovered"
 
 // goListLoader is the typesLoader that runs go list through go/packages, offline and bounded by timeout.
-// With a slot pool it waits up to slotWait for a slot before the load and notes the wait in waitDir.
+// With a slot pool it waits up to what slotWait returns for a slot before the load and notes the wait in waitDir.
 // It then runs the load under the flags of gateslot.HolderEnv.
 // Without a pool it loads at once.
 // It names each stage, the slot wait and the go list subprocess included, to progress.
 type goListLoader struct {
-	timeout  time.Duration
-	slots    *gateslot.Pool
-	waitDir  string
-	slotWait time.Duration
+	timeout time.Duration
+	slots   *gateslot.Pool
+	waitDir string
+	// slotWait is read once per load, and only by a loader with a pool; nil means typesSlotWait.
+	// The default stays nil so that reflect.DeepEqual finds two equally built loaders equal, which no non-nil func is.
+	slotWait func() time.Duration
 	progress planindex.Progress
+}
+
+// scanOnlyCheck is the check ID of the finding that says no type information backed the reference checks.
+const scanOnlyCheck = "reference-scan-only"
+
+// errNoTypeInformation is the error of a type load that succeeds and yields no file with type information.
+var errNoTypeInformation = errors.New("the type load returned no type information")
+
+// scanOnlyFinding returns the informational finding of a plan gate whose type load failed with err.
+// It keeps a plan judged by the weaker scan from reading like one judged by types.
+func scanOnlyFinding(err error) Finding {
+	wayForward := "run the same check again for the typed answer, and when no gate slot was free, " +
+		"wait until lym gate status shows one"
+	if errors.Is(err, errNoTypeInformation) {
+		wayForward = "check that the packages the plan touches build on this machine, " +
+			"since a rerun gives no typed answer while they do not"
+	}
+	return Finding{
+		Check: scanOnlyCheck,
+		Detail: fmt.Sprintf("caller-uncovered and delete-before-reference were judged by the weaker import-path scan, "+
+			"which resolves no types and matches a method by its name alone, because the type load failed: %v; "+
+			"way forward: %s", err, wayForward),
+		Severity: SeverityInformational,
+	}
 }
 
 // referenceChecksStage names the reference walk over the packages a load returned.
@@ -73,9 +97,13 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 
 	var lease *gateslot.Lease
 	if l.slots != nil {
-		l.progress.Report(fmt.Sprintf("caller-uncovered type load: waiting up to %s for a gate slot", l.slotWait))
+		wait := typesSlotWait
+		if l.slotWait != nil {
+			wait = l.slotWait()
+		}
+		l.progress.Report(fmt.Sprintf("caller-uncovered type load: waiting up to %s for a gate slot", wait))
 		var err error
-		lease, err = l.acquireSlot(root)
+		lease, err = l.acquireSlot(root, wait)
 		if err != nil {
 			logger.Warn("planglyph: gate slot for caller-uncovered not acquired", "worktree_root", root, "error", err)
 			l.progress.Report(scanStage(err))
@@ -139,11 +167,11 @@ func (l goListLoader) loadEnv(lease *gateslot.Lease) ([]string, error) {
 	return gateslot.HolderEnv(env, lease, limits.Tier0Parallel), nil
 }
 
-// acquireSlot waits up to the loader's slotWait for a slot for a load over root.
+// acquireSlot waits up to bound for a slot for a load over root.
 // It keeps a wait record in the loader's waitDir until the acquire returns, held or failed.
 // A wait past the bound is an error naming it.
 // A wait record that cannot be written is logged and skipped, since it only feeds the status display.
-func (l goListLoader) acquireSlot(root string) (*gateslot.Lease, error) {
+func (l goListLoader) acquireSlot(root string, bound time.Duration) (*gateslot.Lease, error) {
 	if l.waitDir != "" {
 		waitPath, err := gateslot.WriteWait(l.waitDir, gateslot.Wait{Site: typesLoadSite, PID: os.Getpid(), Started: time.Now()})
 		if err != nil {
@@ -152,11 +180,11 @@ func (l goListLoader) acquireSlot(root string) (*gateslot.Lease, error) {
 			defer os.Remove(waitPath)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), l.slotWait)
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
 	lease, err := l.slots.Acquire(ctx, gateslot.Holder{Worktree: root, Site: typesLoadSite})
 	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, fmt.Errorf("no gate slot held within %s: %w", l.slotWait, err)
+		return nil, fmt.Errorf("no gate slot held within %s: %w", bound, err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("acquire a gate slot: %w", err)
@@ -167,13 +195,15 @@ func (l goListLoader) acquireSlot(root string) (*gateslot.Lease, error) {
 // loadTypedReferences loads the packages that can hold a subject's references and returns, from them, the checked files and the typed and unresolved references per subject.
 // The load covers the directories of candidates plus each subject's declaring directory, less every directory inside a nested module, since it runs from the root module.
 // It is skipped, with no loader called, when loader is nil, root holds no go.mod or no directory is left.
-// A failed load is logged by the loader and leaves everything empty.
-func loadTypedReferences(plan *planparser.Plan, root string, subjects []coverageSubject, candidates []string, loader typesLoader) (checked map[string]bool, typed, unresolved []map[string][]int) {
+// A failed load is logged by the loader and leaves everything empty; loadErr is its error, nil for a skipped load.
+// A load that yields no file with type information has failed too.
+func loadTypedReferences(plan *planparser.Plan, root string, subjects []coverageSubject, candidates []string, loader typesLoader) (checked map[string]bool, typed, unresolved []map[string][]int, loadErr error) {
+	checked, typed, unresolved = typedReferences(nil, root, subjects)
 	if loader == nil {
-		return typedReferences(nil, root, subjects)
+		return checked, typed, unresolved, nil
 	}
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		return typedReferences(nil, root, subjects)
+		return checked, typed, unresolved, nil
 	}
 
 	modules := planparser.NestedModules(plan, 0, root)
@@ -191,15 +221,20 @@ func loadTypedReferences(plan *planparser.Plan, root string, subjects []coverage
 		}
 	}
 	if len(dirs) == 0 {
-		return typedReferences(nil, root, subjects)
+		return checked, typed, unresolved, nil
 	}
 	sort.Strings(dirs)
 
 	loaded, err := loader.load(root, dirs)
 	if err != nil {
-		return typedReferences(nil, root, subjects)
+		return checked, typed, unresolved, err
 	}
-	return typedReferences(loaded, root, subjects)
+	checked, typed, unresolved = typedReferences(loaded, root, subjects)
+	if len(checked) == 0 {
+		err = errNoTypeInformation
+		logger.Warn("planglyph: go list for caller-uncovered checked no file", "worktree_root", root, "packages", len(loaded), "error", err)
+	}
+	return checked, typed, unresolved, err
 }
 
 // typedReferences walks the syntax of every loaded package that carries types info.

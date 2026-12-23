@@ -102,15 +102,24 @@ func tierName(number int) string {
 // filterInPlaceOfTargets is the way-forward clause that selects tests by a filter after `--` instead of by targets.
 // It names the call form over the tiers numbered numbers.
 // It is empty when a command of theirs holds no {args}, since such a command takes no words after `--`.
+// It also names the words that print a passing test's output, where a tier's runner hides that output.
 func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 	flags := make([]string, len(numbers))
+	var outputWords []string
 	for i, number := range numbers {
 		if !strings.Contains(tiers[number].Command, "{args}") {
 			return ""
 		}
 		flags[i] = "--tier " + strconv.Itoa(number)
+		if words := counterKindOf(tiers[number]).passingOutputWords; words != "" && !slices.Contains(outputWords, words) {
+			outputWords = append(outputWords, words)
+		}
 	}
-	return fmt.Sprintf(", or select tests by a filter after \"--\" in their place, which fills each command's {args}, as in lym gate test %s -- <a filter selecting the tests>", strings.Join(flags, " "))
+	clause := fmt.Sprintf(", or select tests by a filter after \"--\" in their place, which fills each command's {args}, as in lym gate test %s -- <a filter selecting the tests>", strings.Join(flags, " "))
+	if len(outputWords) > 0 {
+		clause += fmt.Sprintf(" (add %s after the filter to see a passing test's own output, which the runner otherwise hides)", strings.Join(outputWords, " or "))
+	}
+	return clause
 }
 
 // planTierRuns builds the run list of request over cfg and the scope sc without touching the disk.

@@ -98,6 +98,9 @@
 // It passes with a notice line, the record keeps it apart, and the run's pass is not carried.
 // Its line, `gateslot.CostFindingLine`, names each rise and joins the run's causes.
 // It says whether the re-run measured each rise again, so a stopped run's note tells a repeated rise from one sample.
+// It names the machine, landing and day each baseline was measured, and what the newest landing measured of the figure.
+// A CPU time compares only with a landing measured on the run's own machine.
+// With no such figure recorded, the line says how the parent branch's session measures one.
 // It fails the run as a budget finding does, and the closing budget line names its package too.
 // A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
 // A branch whose HEAD lacks the commit of a figure it rose past may still run the costlier tests that landing replaced.

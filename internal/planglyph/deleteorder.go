@@ -227,7 +227,7 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 	}
 	subjects := slices.DeleteFunc(allSubjects, func(subject coverageSubject) bool { return !subject.deleted })
 	if len(subjects) > 0 {
-		resolved, nameOnly, err := memberReferences(plan, worktreeRoot, subjects, regionFiles(worktreeRoot, regions), nil)
+		resolved, nameOnly, _, err := memberReferences(plan, worktreeRoot, subjects, regionFiles(worktreeRoot, regions), nil)
 		if err != nil {
 			return findings, err
 		}

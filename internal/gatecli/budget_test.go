@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,10 +110,18 @@ func TestBudgetJudgment(t *testing.T) {
 		pkg      string
 		gitCalls int
 		cpu      float64
+		// commit is the landing the measurement settled at, empty for one that named none.
+		commit string
+		// later is how long after the other seeds the measurement landed; every seed is measured at the same time.
+		later time.Duration
 	}
 	// Package a's baseline is 30 git calls, 4 CPU seconds on neve and 6 on septim.
 	// Package b's is 30 git calls and 4 CPU seconds on neve.
 	seedsA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}, {host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6}}
+	// climbedA is package a's baseline set at one landing on neve.
+	// A later landing there cost more, and a still later one ran on septim.
+	climbedA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4, commit: "c1"}, {host: "neve", pkg: pkgA, gitCalls: 35, cpu: 6.5, commit: "c2"},
+		{host: "septim", pkg: pkgA, gitCalls: 37, cpu: 5, commit: "c3", later: time.Hour}}
 	seedB := []costSeed{{host: "neve", pkg: pkgB, gitCalls: 30, cpu: 4}}
 
 	tests := []struct {
@@ -148,6 +157,8 @@ func TestBudgetJudgment(t *testing.T) {
 		wantPackageCosts []gateslot.PackageCost
 		wantCostFindings []gateslot.CostOverrun
 		wantCostNotices  []gateslot.CostOverrun
+		// wantCauses are texts the run's causes hold, each in some cause.
+		wantCauses []string
 		// wantCostUnconfirmed are the CPU rises the re-run repeated on a loaded host.
 		wantCostUnconfirmed []gateslot.CostOverrun
 		// testsTouched says the change touches a test file of package a; wantTestsChanged are the finding packages so named.
@@ -328,6 +339,20 @@ func TestBudgetJudgment(t *testing.T) {
 			wantExit:         1, wantBudgetOnly: true,
 		},
 		{
+			name:  "a cost finding names the landing and machine its baselines were measured at and what the newest landing measured",
+			first: costed(pkgA, 40, 8), seeds: climbedA, rerun: rerunCosted(costed(pkgA, 40, 8)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 8)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Repeated: true, Rises: []gateslot.CostRise{
+				{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}, {Measure: "CPU seconds", Baseline: 4, Measured: 8, Allowed: 7},
+			}}},
+			wantCauses: []string{
+				"the git calls baseline was measured in tier0 on neve at landing c1 on ", "the newest landing's run measured 37 on septim at landing c3 on ",
+				"the CPU seconds baseline was measured in tier0 on neve at landing c1 on ",
+				"the newest landing's run on that machine measured 6.5 on neve at landing c2 on ",
+			},
+			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
 			name: "the same CPU time on a machine whose own baseline allows it passes", first: costed(pkgA, 30, 8), firstHost: "septim", seeds: seedsA,
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
 		},
@@ -413,7 +438,7 @@ func TestBudgetJudgment(t *testing.T) {
 				if err := gateslot.KeepMeasurement(path, "seed", []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, Costs: costs}}, now); err != nil {
 					t.Fatal(err)
 				}
-				if err := gateslot.SettleMeasurement(path, "seed", "", nil, now); err != nil {
+				if err := gateslot.SettleMeasurement(path, "seed", seed.commit, nil, now.Add(seed.later)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -455,8 +480,13 @@ func TestBudgetJudgment(t *testing.T) {
 			if diff := cmp.Diff(tt.wantPackageCosts, got.record.PackageCosts); diff != "" {
 				t.Errorf("PackageCosts mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantCostFindings, got.record.CostFindings); diff != "" {
+			if diff := cmp.Diff(tt.wantCostFindings, got.record.CostFindings, cmpopts.IgnoreFields(gateslot.CostOverrun{}, "Origins")); diff != "" {
 				t.Errorf("CostFindings mismatch (-want +got):\n%s", diff)
+			}
+			for _, want := range tt.wantCauses {
+				if !slices.ContainsFunc(got.causes, func(cause string) bool { return strings.Contains(cause, want) }) {
+					t.Errorf("causes = %q; want one holding %q", got.causes, want)
+				}
 			}
 			if diff := cmp.Diff(tt.wantCostNotices, got.record.CostNotices); diff != "" {
 				t.Errorf("CostNotices mismatch (-want +got):\n%s", diff)
@@ -470,7 +500,7 @@ func TestBudgetJudgment(t *testing.T) {
 					t.Fatal(err)
 				}
 				baseline, _ := baselines.Of(pkgA, 0, now)
-				if diff := cmp.Diff(*tt.wantBaselineA, baseline, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "Updated")); diff != "" {
+				if diff := cmp.Diff(*tt.wantBaselineA, baseline, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "Updated", "CountsSource", "CPUSource", "Landed")); diff != "" {
 					t.Errorf("package a's baseline after the run mismatch (-want +got):\n%s", diff)
 				}
 			}

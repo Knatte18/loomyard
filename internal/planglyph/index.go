@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path"
 	"slices"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -23,17 +24,21 @@ var (
 // The index's format and rework validations run that check;
 // dispatch validation does not run it.
 // The index's caller-uncovered type load waits for a slot of slots first, noting the wait in waitDir.
-// The wait is bounded.
-// A slot not held within the bound leaves caller-uncovered to the import-path scan, as a failed load does.
+// The wait is bounded at a minute.
+// A slot not held within the bound leaves caller-uncovered to the import-path scan, as a failed load does,
+// and the validation then holds an informational reference-scan-only finding.
 // A nil slots loads without a slot.
 // progress receives the name of each stage of the plan gates as it starts; nil drops them.
 func NewSlottedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, progress planindex.Progress) planindex.Index {
-	loader := goListLoader{timeout: typesLoadTimeout, progress: progress}
-	if slots != nil {
-		loader.slots = slots
-		loader.waitDir = waitDir
-		loader.slotWait = typesSlotWait
-	}
+	return NewQueuedIndex(matcher, slots, waitDir, nil, progress)
+}
+
+// NewQueuedIndex returns the index NewSlottedIndex returns, with the slot wait bounded by what slotWait returns.
+// slotWait is called once per type load that waits for a slot, and never when slots is nil.
+// It returns a duration above zero.
+// A nil slotWait bounds the wait as NewSlottedIndex does.
+func NewQueuedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, slotWait func() time.Duration, progress planindex.Progress) planindex.Index {
+	loader := goListLoader{timeout: typesLoadTimeout, slots: slots, waitDir: waitDir, slotWait: slotWait, progress: progress}
 	return index{matcher: matcher, loader: loader, progress: progress}
 }
 

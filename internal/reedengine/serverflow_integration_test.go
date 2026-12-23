@@ -580,7 +580,7 @@ func serverListingReadsEachStrandsLiveness(t *testing.T) {
 	mustTmuxOutput(t, e, "select-pane", "-t", titledPane, "-T", "ly pair impl")
 	mustTmuxOutput(t, e, "select-pane", "-t", untitledPane, "-T", "")
 	for _, pane := range []string{shellOnlyPane, titledPane, untitledPane} {
-		waitForPaneCommand(t, e, pane, filepath.Base(e.cfg.Shell))
+		waitForShellPrompt(t, e, pane)
 	}
 	_, otherSessionPane := openSecondSession(t, e)
 	st := &ReedState{

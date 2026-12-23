@@ -47,6 +47,9 @@ type counterKind struct {
 	namesEmptyInvocation bool
 	// selectTests returns the words that, added to a run's own {args}, make the runner run only the top-level tests names.
 	selectTests func(names []string) []string
+	// passingOutputWords are the shell words that, among a call's words after `--`, print a passing test's own output.
+	// It is empty for a kind that needs none or for which the gate knows none.
+	passingOutputWords string
 }
 
 // counterKinds holds the gate's code for every counter kind.
@@ -85,6 +88,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			return lines
 		},
 		namesEmptyInvocation: true,
+		passingOutputWords:   `--logger "console;verbosity=detailed"`,
 	},
 	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
 	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),

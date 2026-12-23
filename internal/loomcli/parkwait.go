@@ -1,5 +1,6 @@
 // parkwait.go holds the wait `lym loom start` and `lym loom resume` make for a run's driver to park,
 // and the answer both give while a Go driver waits out a network failure.
+// It also holds how long the calling role's waits last, a plan check's wait for a gate slot included.
 
 package loomcli
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
@@ -50,15 +52,35 @@ type parkWaiter struct {
 	pause time.Duration
 }
 
-// parkWaitCap is the keep-warm cap of the calling strand's role.
-// It bounds the park wait because the calling agent blocks on the verb.
+// callerWaitCap is the keep-warm cap of the calling strand's role.
+// It bounds a wait the calling agent blocks on, such as the park wait.
+// It is zero for a role whose engine keeps nothing warm.
 // A caller that is no strand, such as the operator's shell, gets the resolver's fallback cap, logged at Debug.
-func (c *loomCLI) parkWaitCap() time.Duration {
+func (c *loomCLI) callerWaitCap() time.Duration {
 	answer := shuttleengines.KeepWarm(fabricengine.ConfigDirs(c.location), os.Getenv(agentname.StrandNameEnv))
 	if answer.Fallback != nil {
-		logger.Debug("loom: the park wait takes the fallback keep-warm cap", "cap", answer.Cap, "cause", answer.Fallback)
+		logger.Debug("loom: the verb's wait takes the fallback keep-warm cap", "cap", answer.Cap, "cause", answer.Fallback)
 	}
 	return answer.Cap
+}
+
+// planSlotWait returns how long one type load of a plan check waits for a gate slot, a duration above zero.
+// It is the keep-warm cap of the calling strand's role, or the default await cap where that role has none.
+func (c *loomCLI) planSlotWait() time.Duration {
+	if waitCap := c.callerWaitCap(); waitCap > 0 {
+		return waitCap
+	}
+	return shuttleengine.DefaultAwaitCap
+}
+
+// sharedPlanSlotWait returns how long the next type load of one verb call waits for a gate slot.
+// The first call starts a budget of one such wait.
+// Each later call returns what is left of that budget, never less than a second, so a free slot is still taken.
+func (c *loomCLI) sharedPlanSlotWait() time.Duration {
+	if c.planSlotDeadline.IsZero() {
+		c.planSlotDeadline = time.Now().Add(c.planSlotWait())
+	}
+	return max(time.Until(c.planSlotDeadline).Round(time.Second), time.Second)
 }
 
 // newParkWaiter returns the wait of one verb call over seams; noWait makes every attempt refuse at once.

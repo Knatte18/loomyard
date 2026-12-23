@@ -21,4 +21,4 @@ You never run a Bash call in the background.
 - A test a card names keeps its intended assertion.
 - Commit nothing: the row commits the plan once the gate passes.
 {{template "gatefix-fragment-what-to-leave"}}
-- Re-run the check that failed first, then run `{{.recheck_command}}` as a foreground Bash call, and fix what it still reports.
+- Re-run the check that failed first, then run `{{.recheck_command}}` as a foreground Bash call with its timeout at 10 minutes, and fix what it still reports.

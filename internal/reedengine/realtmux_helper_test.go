@@ -390,7 +390,20 @@ func startSessionNamed(t *testing.T, e *Engine, name string) {
 	}
 }
 
+// waitForShellPrompt waits until the configured shell runs in the pane's foreground and has drawn on its screen.
+func waitForShellPrompt(t *testing.T, e *Engine, paneID string) {
+	t.Helper()
+	// tmux reports the start command of a pane that has no foreground process yet, and then its own name until the exec.
+	// Only output from the pane proves that the shell itself runs.
+	waitUntil(t, 10*time.Second, "pane "+paneID+" never drew a prompt", func() bool {
+		out, err := e.tmux.output("capture-pane", "-p", "-t", paneID)
+		return err == nil && strings.TrimSpace(out) != ""
+	})
+	waitForPaneCommand(t, e, paneID, filepath.Base(e.cfg.Shell))
+}
+
 // waitForPaneCommand waits until tmux reports command as the pane's foreground process.
+// The command must differ from the one the pane started with, which tmux also reports before the pane runs anything.
 func waitForPaneCommand(t *testing.T, e *Engine, paneID, command string) {
 	t.Helper()
 	waitUntil(t, 10*time.Second, "pane "+paneID+" never ran "+command, func() bool {

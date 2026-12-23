@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"golang.org/x/tools/go/packages"
 )
 
 // TestGlyphChain_PlanGate runs each shape row through its legs against its own fixture copy and plan directory.
@@ -820,6 +821,8 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 		unusableGate bool
 		// heldGate validates through a slotted index whose only slot another holder keeps past the index's slot-wait bound.
 		heldGate bool
+		// emptyLoad validates through a loader that returns no package and no error.
+		emptyLoad bool
 		// partScope validates the plan as one part of a split plan, which reports no caller-uncovered finding.
 		partScope bool
 		// want lists "<severity> <file>" for every caller-uncovered finding, sorted.
@@ -844,6 +847,12 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 			cards:    []string{deleteCard("callees#Target")},
 			heldGate: true,
 			want:     []string{"blocking callees/callees_external_test.go", "blocking callees/local.go", "blocking callers/callers.go"},
+		},
+		{
+			name:      "a type load that returns no type information leaves the plan to the scan and says so",
+			cards:     []string{deleteCard("callees#Target")},
+			emptyLoad: true,
+			want:      []string{"blocking callees/callees_external_test.go", "blocking callees/local.go", "blocking callers/callers.go"},
 		},
 		{
 			name:  "delete of a member listed twice",
@@ -1086,7 +1095,7 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 					timeout:  time.Minute,
 					slots:    heldGatePool(t, root),
 					waitDir:  waitDir,
-					slotWait: 20 * time.Millisecond,
+					slotWait: func() time.Duration { return 20 * time.Millisecond },
 					progress: func(stage string) { stages = append(stages, stage) },
 				}
 				findings, err = index{matcher: fabricengine.NewReferenceRule(), loader: loader}.ValidateFormat(plan, root, nil)
@@ -1101,12 +1110,20 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 					t.Errorf("ReadWaits after the bounded wait = (%+v, %v); want no records", waits, readErr)
 				}
 			}
+			if tc.emptyLoad {
+				findings, err = index{matcher: fabricengine.NewReferenceRule(), loader: noPackagesLoader{}}.ValidateFormat(plan, root, nil)
+			}
 			if err != nil {
 				t.Fatalf("ValidateFormat(...) returned error: %v", err)
 			}
-			var got []string
+			var got, scanOnly []string
 			for _, f := range findings {
 				switch f.Check {
+				case "reference-scan-only":
+					scanOnly = append(scanOnly, string(f.Severity))
+					if tc.heldGate && !strings.Contains(f.Detail, "no gate slot held within 20ms") {
+						t.Errorf("reference-scan-only detail = %q; want it to name the slot wait that ran out", f.Detail)
+					}
 				case "caller-uncovered":
 					if want := cmp.Or(tc.subject, "1-card1"); f.Card != want {
 						t.Errorf("caller-uncovered attributed to %q; want the subject's card %s", f.Card, want)
@@ -1118,6 +1135,13 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 						t.Errorf("caller-uncovered detail %q offers the file = %v with a test file named = %v; want them to differ", f.Detail, offersFile, namesTestFile)
 					}
 				}
+			}
+			var wantScanOnly []string
+			if tc.unusableGate || tc.heldGate || tc.emptyLoad {
+				wantScanOnly = []string{"informational"}
+			}
+			if !slices.Equal(scanOnly, wantScanOnly) {
+				t.Errorf("reference-scan-only severities = %q; want %q", scanOnly, wantScanOnly)
 			}
 			slices.Sort(got)
 			if !slices.Equal(got, tc.want) {
@@ -1138,6 +1162,13 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noPackagesLoader is a types loader whose load succeeds and returns no package.
+type noPackagesLoader struct{}
+
+func (noPackagesLoader) load(string, []string) ([]*packages.Package, error) {
+	return nil, nil
 }
 
 // unusableGatePool returns a gate-slot pool whose limits come from a hub gate.yaml holding slots: 0,

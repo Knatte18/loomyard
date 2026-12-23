@@ -61,6 +61,56 @@ type TierBaseline struct {
 	CountsLoweredBy string `json:"counts_lowered_by,omitempty"`
 	// CPULoweredBy maps a machine name to the landing commit that last lowered its CPU time, as CountsLoweredBy does.
 	CPULoweredBy map[string]string `json:"cpu_lowered_by,omitempty"`
+	// CountsSource holds, per judged count, the measurement that last set or lowered it.
+	CountsSource CountsSource `json:"counts_source,omitzero"`
+	// CPUSource maps a machine name to the measurement that last set or lowered its CPU time.
+	CPUSource map[string]FigureSource `json:"cpu_source,omitempty"`
+	// Landed maps a machine name to the newest landing's measurement of the package there.
+	// It holds one that lowered no figure too.
+	Landed map[string]LandedCost `json:"landed,omitempty"`
+}
+
+// FigureSource says where a figure was measured.
+type FigureSource struct {
+	// Host is the machine the measuring run ran on, and Commit the landing commit of the work it measured.
+	// Either is empty when it is unknown.
+	Host   string `json:"host,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	// At is when the measuring call passed; it is zero when it is unknown.
+	At time.Time `json:"at,omitzero"`
+}
+
+// CountsSource says where each judged count of a baseline was measured.
+// A field is nil for a count no measurement has set or lowered since the record began to keep it.
+type CountsSource struct {
+	Processes    *FigureSource `json:"processes,omitempty"`
+	GitCalls     *FigureSource `json:"git_calls,omitempty"`
+	TmuxServers  *FigureSource `json:"tmux_servers,omitempty"`
+	SleepSeconds *FigureSource `json:"sleep_seconds,omitempty"`
+}
+
+// nameLowered names source for each judged count that after holds lower than before.
+func (s *CountsSource) nameLowered(before, after testcost.Counts, source *FigureSource) {
+	if after.Processes < before.Processes {
+		s.Processes = source
+	}
+	if after.GitCalls < before.GitCalls {
+		s.GitCalls = source
+	}
+	if after.TmuxServers < before.TmuxServers {
+		s.TmuxServers = source
+	}
+	if after.SleepSeconds < before.SleepSeconds {
+		s.SleepSeconds = source
+	}
+}
+
+// LandedCost is what one landing's measurement of a package cost, without its kernel counts.
+type LandedCost struct {
+	FigureSource
+	// LandedAt is when the measured work landed, never before At.
+	LandedAt time.Time `json:"landed_at,omitzero"`
+	testcost.Cost
 }
 
 // BaselineRaise is a stated rise of one package's cost.
@@ -151,7 +201,9 @@ func KeepMeasurement(path, slug string, measured []Measurement, now time.Time) e
 // One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
 // so a baseline follows its package down and never rises by itself.
 // Judged counts the fold lowers name commit in CountsLoweredBy, and each CPU time it lowers in CPULoweredBy.
-// A figure set where there was none names no commit, since it replaced no costlier one and may follow a rise.
+// A figure set where there was none names no commit there, since it replaced no costlier one and may follow a rise.
+// Every figure the fold sets or lowers names its measurement, each count in CountsSource and each CPU time in CPUSource.
+// Landed takes the whole measurement, a costlier one included.
 // A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
 // A raised package the measurement lacks is left with no baseline, for a later landing to set.
 // A package another task's rise still holds stays open, and is left as it is unless a settled task raised it too.
@@ -176,14 +228,14 @@ func SettleMeasurement(path, slug, commit string, landed []string, now time.Time
 			}
 		}
 		for _, pkg := range slices.Sorted(maps.Keys(packages)) {
-			foldPackage(&b, pkg, pending.Measurements, slug, commit, landed, now)
+			foldPackage(&b, pkg, pending, slug, commit, landed, now)
 		}
 		return b
 	})
 }
 
-// foldPackage folds what measurements hold of pkg into its baselines in b, as SettleMeasurement states.
-func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, slug, commit string, landed []string, now time.Time) {
+// foldPackage folds what pending holds of pkg into its baselines in b, as SettleMeasurement states.
+func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, slug, commit string, landed []string, now time.Time) {
 	entry := b.Packages[pkg]
 	var ended *BaselineRaise
 	var live []BaselineRaise
@@ -206,26 +258,39 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 	if ended != nil {
 		entry.Tiers = nil
 	}
-	for _, measurement := range measurements {
+	for _, measurement := range pending.Measurements {
 		cost, measured := measurement.Costs[pkg]
 		if !measured {
 			continue
 		}
+		source := FigureSource{Host: measurement.Host, Commit: commit, At: pending.At}
 		current, found := entry.Tiers[measurement.Tier]
 		if found {
 			counts := lowerCounts(current.Counts, cost.Counts)
 			if judgedCounts(counts) != judgedCounts(current.Counts) {
 				current.CountsLoweredBy = commit
 			}
+			current.CountsSource.nameLowered(current.Counts, counts, &source)
 			current.Counts = counts
 		} else {
-			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended}
+			every := CountsSource{Processes: &source, GitCalls: &source, TmuxServers: &source, SleepSeconds: &source}
+			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended, CountsSource: every}
 		}
+		if current.Landed == nil {
+			current.Landed = map[string]LandedCost{}
+		}
+		whole := cost
+		whole.Counts = judgedCounts(cost.Counts)
+		current.Landed[measurement.Host] = LandedCost{FigureSource: source, LandedAt: now, Cost: whole}
 		if held, ok := current.CPUSeconds[measurement.Host]; !ok || cost.CPUSeconds() < held {
 			if current.CPUSeconds == nil {
 				current.CPUSeconds = map[string]float64{}
 			}
 			current.CPUSeconds[measurement.Host] = cost.CPUSeconds()
+			if current.CPUSource == nil {
+				current.CPUSource = map[string]FigureSource{}
+			}
+			current.CPUSource[measurement.Host] = source
 			delete(current.CPULoweredBy, measurement.Host)
 			if ok && commit != "" {
 				if current.CPULoweredBy == nil {

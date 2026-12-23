@@ -12,11 +12,14 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -116,7 +119,9 @@ func (c *loomCLI) newJoinPartsDeps() (joinPartsDeps, error) {
 			if err != nil {
 				return nil, err
 			}
-			return loomshed.JoinParts(c.env.AnchorPath, c.env.WorktreeRoot, c.env.PlanIndex, pc)
+			// The join loads types once per part, so this call's loads share one wait.
+			index := planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(c.location), gateslot.WaitDir(c.location.AnchorPath()), c.sharedPlanSlotWait, nil)
+			return loomshed.JoinParts(c.env.AnchorPath, c.env.WorktreeRoot, index, pc)
 		},
 	}, nil
 }

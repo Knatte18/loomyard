@@ -382,7 +382,7 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 	}
 	c.env.RecordEngine = recordEngine
 	c.progress = newStageReporter()
-	c.env.PlanIndex = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()), c.progress.report)
+	c.env.PlanIndex = planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()), c.sharedPlanSlotWait, c.progress.report)
 	return nil
 }
 
@@ -870,7 +870,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			_, err := orchcli.NotifyParent(location, loomProgram, loomcore.ParentNoticeLine(seedSlug(location.WorktreeName), line))
 			return err
 		},
-		PlanIndex: weaverGeom.Index,
+		PlanIndex: planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, c.planSlotWait, nil),
 		// WeaverRun is filled explicitly, since weaverEntry fails on a nil WeaverRun rather than defaulting it.
 		WeaverRun:  weaverengine.Run,
 		WeaverDeps: weaverDeps,

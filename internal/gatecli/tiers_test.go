@@ -693,6 +693,16 @@ func TestPlanTierRuns(t *testing.T) {
 			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so its targets, ./a ./b, reach no tier this call runs; way forward: drop the targets to run tier0 whole, or select tests by a filter after "--" in their place, which fills each command's {args}, as in lym gate test --tier 0 -- <a filter selecting the tests>, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
 		},
 		{
+			name: "explicit targets that no listed tier's command takes, under a runner that hides a passing test's output",
+			mutate: func(cfg *gateslot.Config) {
+				t0 := cfg.Tiers["tier0"]
+				t0.Command, t0.Counter = "dotnet test Slow.csproj {args}", counterVSTest
+				cfg.Tiers["tier0"] = t0
+			},
+			request: testRequest{targets: []string{"Slow"}},
+			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so its targets, Slow, reach no tier this call runs; way forward: drop the targets to run tier0 whole, or select tests by a filter after "--" in their place, which fills each command's {args}, as in lym gate test --tier 0 -- <a filter selecting the tests> (add --logger "console;verbosity=detailed" after the filter to see a passing test's own output, which the runner otherwise hides), or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
+		},
+		{
 			name: "explicit targets that no listed tier's command takes, and no {args} to filter by",
 			mutate: func(cfg *gateslot.Config) {
 				t0 := cfg.Tiers["tier0"]

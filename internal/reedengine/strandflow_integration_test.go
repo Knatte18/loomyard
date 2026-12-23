@@ -98,7 +98,6 @@ func openDetachedPane(t *testing.T, e *Engine, command ...string) string {
 // openPane opens a detached pane of kind in e's session and returns its id, or "" for paneNone.
 func openPane(t *testing.T, e *Engine, kind paneKind) string {
 	t.Helper()
-	shellName := filepath.Base(e.cfg.Shell)
 	switch kind {
 	case paneAbsent:
 		paneID := openDetachedPane(t, e)
@@ -106,11 +105,11 @@ func openPane(t *testing.T, e *Engine, kind paneKind) string {
 		return paneID
 	case paneShellOnly:
 		paneID := openDetachedPane(t, e, e.cfg.Shell)
-		waitForPaneCommand(t, e, paneID, shellName)
+		waitForShellPrompt(t, e, paneID)
 		return paneID
 	case paneEngine:
 		paneID := openDetachedPane(t, e, e.cfg.Shell)
-		waitForPaneCommand(t, e, paneID, shellName)
+		waitForShellPrompt(t, e, paneID)
 		mustTmuxOutput(t, e, "send-keys", "-t", paneID, "sleep 600", "Enter")
 		waitForPaneCommand(t, e, paneID, "sleep")
 		return paneID

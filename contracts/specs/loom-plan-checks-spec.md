@@ -181,6 +181,11 @@ Under `language: none` the glyph checks are skipped:
   Not run at dispatch or under a part scope.
   It does not see a caller in a file an earlier card creates.
   It does not see an interface break at an assignment site when a re-signed method stops satisfying it.
+- `reference-scan-only` *(planglyph)* — informational:
+  the `go/packages` load failed or returned no type information, or no gate slot freed within its wait,
+  so the import-path scan alone judged `caller-uncovered` and `delete-before-reference`.
+  A plan that passes with it passed the weaker check.
+  Way forward: run `lym loom validate-plan` again; `lym gate status` shows whether a slot is free.
 - `delete-before-reference` *(planglyph)* — a delete that comes too early:
   a deleted member glyph or package self glyph that a later card's `Edit` or `Extends` code still references.
   It blocks per line, and is informational for a method matched by name alone.

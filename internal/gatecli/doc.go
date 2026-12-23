@@ -173,6 +173,7 @@
 // A command holding neither `{targets}` nor `{test_targets}` runs once, whole, under any scope, and says so on stderr.
 // Explicit targets that no listed tier's command takes are refused before any slot.
 // When every such command holds `{args}`, the refusal also names a filter after `--` as the way to select tests.
+// It names too the words after `--` that show a passing test's own output, for a runner that hides it.
 // Beside a `--gate` key of scope `marked`, explicit targets instead narrow its guard step.
 // The Held tests section says how.
 // A stderr line or slot label that names a list of targets or packages names a short list whole.
@@ -895,6 +896,9 @@
 // A tier's baseline names in `counts_lowered_by` the landing commit that last lowered its counts.
 // It names in `cpu_lowered_by`, per machine, the commit that last lowered that CPU time.
 // Each key is absent when no commit is known.
+// Its `counts_source` names each judged count's last setting or lowering measurement by machine, commit and time.
+// `cpu_source` names the same of each machine's CPU time.
+// `landed` keeps per machine the newest landing's whole measurement of the package.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
 // A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions,

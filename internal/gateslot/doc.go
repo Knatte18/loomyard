@@ -280,7 +280,10 @@
 // Counts the fold lowers name the landing commit in `counts_lowered_by`,
 // and each CPU time it lowers names it per machine in `cpu_lowered_by`,
 // so a judge can tell a branch that lacks that landing, and may still run the tests it replaced.
-// A figure set where there was none, such as after a rise, names no commit.
+// A figure set where there was none, such as after a rise, names no commit there.
+// `counts_source` and `cpu_source` name the machine, landing commit and time of every figure's measurement:
+// the first per judged count, and the second per machine,
+// and `landed` keeps per machine the newest landing's whole measurement, so a cost finding can name both.
 // The sleep time is sampled, so it follows down only past SleepSlack.
 // RaiseBaselines is the one way up: a stated rise drops a package's baselines and keeps them open for its task.
 // Each task's rise of a package stands beside the others.

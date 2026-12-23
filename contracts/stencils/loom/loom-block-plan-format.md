@@ -35,6 +35,9 @@ The plan gate measures the overview those lines project against the headroom lin
 It also measures each card's own step in plan order, `pattern-card-headroom` in the same spec, so a later card that shortens the overview never covers an earlier card's growth: the shortening goes on the growing card or before it.
 A card that removes an entry names the entry's ID in backticks, so the gate credits the removal to that card.
 
+A passing `validate-plan` envelope can hold findings too:
+on a `reference-scan-only` finding, run the verb once more and then go on, since it never blocks.
+
 ### On-disk layout
 
 `00-overview.md` + one `NN-<card-slug>.md` per card. `NN` is zero-padded and equals the card's flat heading number `N`;

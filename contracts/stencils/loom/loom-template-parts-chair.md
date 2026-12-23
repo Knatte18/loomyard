@@ -40,13 +40,13 @@ You write no part of your own.
 For each part, check that its cards deliver the behaviour its contract states and create every export the parts file gives it, spelled as the parts file spells it.
 
 - A part that falls short goes back to its writer: name what is missing or wrong, and wait for the writer's reply that its part check passes again.
-- A writer lym told you was stopped no longer answers: fix its part yourself in `{{.parts_dir}}/<part>/`, then run `lym loom validate-plan --part <part>` until it passes.
+- A writer lym told you was stopped no longer answers: fix its part yourself in `{{.parts_dir}}/<part>/`, then run `lym loom validate-plan --part <part>` in the foreground {{template "engine-foreground-timeout"}} until it passes.
   A part whose fix you had asked of that writer is still open: check it against its contract again and fix it yourself.
 - Go on only once every part stands.
 
 ## Step 3 — Join the parts
 
-Run `lym loom join-parts` once every part stands.
+Run `lym loom join-parts` once every part stands, in the foreground {{template "engine-foreground-timeout"}}, since its checks may wait for a gate slot.
 It checks each part again and refuses, naming the part to fix, when a part fails its check, leaves an export of its contract uncreated, creates a handle or a path another part also creates, or differs from another part in `language:` or `root:`.
 Otherwise it writes every part's cards into `{{.plan_dir}}` as one plan numbered in parts-file order, replacing what was there.
 On a refusal, have that part's writer fix it, or fix it yourself when the writer no longer answers, and run `lym loom join-parts` again.
@@ -76,7 +76,7 @@ The verbs above are the whole of what `lym quarry` offers you — there is no fu
 
 ## Step 5 — Check the plan, then write the join record last
 
-Run `lym loom validate-plan`, which takes no arguments, and fix what it reports until it passes.
+Run `lym loom validate-plan`, which takes no arguments, in the foreground {{template "engine-foreground-timeout"}}, and fix what it reports until it passes.
 Then write `{{.join_path}}` last, since its existence ends your step: for each part, whether its cards met its contract and what you sent back or fixed yourself; every ruling you made on a contract; and for each shared spot, the cards you wrote for it and where they went.
 
 ## Never use {{template "engine-question-tool"}}

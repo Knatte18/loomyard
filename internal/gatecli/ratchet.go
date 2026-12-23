@@ -25,6 +25,8 @@ type costCount struct {
 	// so a count's noise never fails a call.
 	floor func(base float64) float64
 	of    func(testcost.Counts) float64
+	// source picks where a baseline's count was measured, nil when the baseline does not say.
+	source func(gateslot.CountsSource) *gateslot.FigureSource
 }
 
 // fixedFloor returns a floor of least at every baseline.
@@ -35,10 +37,14 @@ func fixedFloor(least float64) func(float64) float64 {
 // costCounts are the counts the ratchet judges, in the order a finding names them.
 // The kernel counts are not among them: they are recorded and reported until their spread between runs is known.
 var costCounts = []costCount{
-	{name: "processes", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.Processes) }},
-	{name: "git calls", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.GitCalls) }},
-	{name: "tmux servers", floor: fixedFloor(1), of: func(c testcost.Counts) float64 { return float64(c.TmuxServers) }},
-	{name: "sleep seconds", floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds }},
+	{name: "processes", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.Processes) },
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.Processes }},
+	{name: "git calls", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.GitCalls) },
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.GitCalls }},
+	{name: "tmux servers", floor: fixedFloor(1), of: func(c testcost.Counts) float64 { return float64(c.TmuxServers) },
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.TmuxServers }},
+	{name: "sleep seconds", floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds },
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.SleepSeconds }},
 }
 
 // ratchetPolicy is a call's cost ratchet.
@@ -94,14 +100,15 @@ func newRatchetPolicy(cfg gateslot.Config, request testRequest, hubGateDir strin
 }
 
 // baselineOf returns pkg's baseline in tier, else its baseline in the lowest tier that covers tier.
+// The number it returns is the tier that holds the baseline.
 // A covering tier runs at least the covered tier's tests, so its figures bound the covered tier's from above.
-func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg string, tier int) (gateslot.TierBaseline, bool) {
+func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg string, tier int) (gateslot.TierBaseline, int, bool) {
 	for _, number := range append([]int{tier}, p.covering[tier]...) {
 		if baseline, found := baselines.Of(pkg, number, p.now); found {
-			return baseline, true
+			return baseline, number, true
 		}
 	}
-	return gateslot.TierBaseline{}, false
+	return gateslot.TierBaseline{}, 0, false
 }
 
 // overruns returns the packages of times past what their baseline in baselines allows.
@@ -119,7 +126,7 @@ func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, h
 		if !measured.measured || measured.failed || !measured.costed {
 			continue
 		}
-		baseline, found := p.baselineOf(baselines, pkg, tier)
+		baseline, _, found := p.baselineOf(baselines, pkg, tier)
 		if !found {
 			continue
 		}
@@ -186,7 +193,7 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 	if len(second) > 0 {
 		secondRises = second[0].Rises
 	}
-	baseline, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
+	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
 	_, onRerunHost := baseline.CPUSeconds[rerun.host]
 	var rises, loaded []gateslot.CostRise
 	repeated := true
@@ -265,6 +272,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 			continue
 		}
 		finding.LackedCommit = e.lackedBaselineCommit(finding, run.number)
+		finding.Origins = e.riseOrigins(finding, run.number)
 		result.record.CostFindings = append(result.record.CostFindings, finding)
 		line := gateslot.CostFindingLine(label, finding)
 		result.log = append(result.log, line+"\n"...)
@@ -326,7 +334,7 @@ func (e *execution) costBaselines() gateslot.PackageBaselines {
 // A branch that lacks that landing may still run the costlier tests it replaced,
 // so its finding is judged against a baseline its own tests never ran under.
 func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int) string {
-	baseline, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
+	baseline, _, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
 	if !found {
 		return ""
 	}
@@ -340,6 +348,51 @@ func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int)
 		}
 	}
 	return ""
+}
+
+// riseOrigins returns where the baseline of each rise of finding, of a run of tier, was measured.
+// Each origin also holds the newest landing's figure of the same measure where the record keeps one:
+// a CPU time only from the finding's own machine, and a count from the newest landing of any machine.
+// For a measurement the baseline does not name, a CPU time gives the landing that last lowered it on that machine,
+// and a count gives an empty source.
+func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gateslot.RiseOrigin {
+	baseline, number, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
+	if !found {
+		return nil
+	}
+	own, ownFound := baseline.Landed[finding.Host]
+	var newest gateslot.LandedCost
+	newestFound := false
+	for _, host := range slices.Sorted(maps.Keys(baseline.Landed)) {
+		if landed := baseline.Landed[host]; !newestFound || landed.LandedAt.After(newest.LandedAt) {
+			newest, newestFound = landed, true
+		}
+	}
+	origins := make([]gateslot.RiseOrigin, 0, len(finding.Rises))
+	for _, rise := range finding.Rises {
+		origin := gateslot.RiseOrigin{Measure: rise.Measure, Tier: number, RunTier: tier}
+		if rise.Measure == gateslot.CPUMeasure {
+			source, recorded := baseline.CPUSource[finding.Host]
+			if !recorded {
+				source = gateslot.FigureSource{Host: finding.Host, Commit: baseline.CPULoweredBy[finding.Host]}
+			}
+			origin.Source = source
+			if ownFound {
+				origin.Landed = &gateslot.LandedFigure{FigureSource: own.FigureSource, Value: own.CPUSeconds()}
+			}
+			origins = append(origins, origin)
+			continue
+		}
+		count := costCounts[slices.IndexFunc(costCounts, func(count costCount) bool { return count.name == rise.Measure })]
+		if source := count.source(baseline.CountsSource); source != nil {
+			origin.Source = *source
+		}
+		if newestFound {
+			origin.Landed = &gateslot.LandedFigure{FigureSource: newest.FigureSource, Value: count.of(newest.Counts)}
+		}
+		origins = append(origins, origin)
+	}
+	return origins
 }
 
 // lacksCommit reports whether the parent branch holds commit and HEAD of the worktree under test lacks it.

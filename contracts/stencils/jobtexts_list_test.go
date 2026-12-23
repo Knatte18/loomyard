@@ -22,7 +22,7 @@ var repeatedLineList = map[string]int{
 	"darn-template-write + drift-template-expect + loom-template-ahead-check":                                                                 1,
 	"friction-directive-implementer + friction-directive-interview":                                                                           2,
 	"gatefix-body-darn + gatefix-body-guards":                                                                                                 1,
-	"gatefix-body-discussion + gatefix-body-plan":                                                                                             2,
+	"gatefix-body-discussion + gatefix-body-plan":                                                                                             1,
 	"loom-block-plan-cards + loom-plan-spec":                                                                                                  2,
 	"loom-fragment-parts-light + loom-fragment-parts-medium":                                                                                  1,
 	"loom-fragment-self-check-discussion + loom-fragment-self-check-plan":                                                                     3,

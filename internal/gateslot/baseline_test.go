@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testcost"
@@ -120,7 +121,7 @@ func TestPackageBaselines(t *testing.T) {
 		if found != step.wantFound {
 			t.Fatalf("%s: Of() found = %v; want %v", step.name, found, step.wantFound)
 		}
-		if diff := cmp.Diff(step.want, got); diff != "" {
+		if diff := cmp.Diff(step.want, got, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "CountsSource", "CPUSource", "Landed")); diff != "" {
 			t.Errorf("%s: Of() mismatch (-want +got):\n%s", step.name, diff)
 		}
 	}
@@ -192,9 +193,16 @@ func TestPackageBaselines(t *testing.T) {
 		}
 	})
 
-	t.Run("a landing names its commit on each figure it lowers, and none on a figure it sets first", func(t *testing.T) {
+	t.Run("a landing names its commit on each figure it sets or lowers, as lowered only on one it lowers", func(t *testing.T) {
 		t.Parallel()
 		landings := gateslot.BaselinesPath(t.TempDir())
+		from := func(host, commit string) gateslot.FigureSource {
+			return gateslot.FigureSource{Host: host, Commit: commit, At: at}
+		}
+		// counts names the measurement of the git calls and, beside it, the one of every other count.
+		counts := func(gitCalls, others gateslot.FigureSource) gateslot.CountsSource {
+			return gateslot.CountsSource{Processes: &others, GitCalls: &gitCalls, TmuxServers: &others, SleepSeconds: &others}
+		}
 		for _, tt := range []struct {
 			commit     string
 			host       string
@@ -202,13 +210,25 @@ func TestPackageBaselines(t *testing.T) {
 			cost       testcost.Cost
 			wantCounts string
 			wantCPU    map[string]string
+			// wantCountsFrom and wantCPUFrom are the measurements that last set or lowered the counts and each CPU time.
+			wantCountsFrom gateslot.CountsSource
+			wantCPUFrom    map[string]gateslot.FigureSource
 		}{
-			{commit: "c1", host: "neve", cost: cost(30, 40, 9)},
-			{commit: "c2", host: "neve", cost: cost(50, 60, 12)},
-			{commit: "c3", host: "septim", cost: cost(50, 60, 12)},
-			{commit: "c4", host: "neve", cost: cost(20, 60, 12), wantCounts: "c4"},
-			{commit: "c5", host: "neve", cost: cost(20, 60, 5), wantCounts: "c4", wantCPU: map[string]string{"neve": "c5"}},
-			{commit: "c6", host: "neve", raise: true, cost: cost(90, 90, 20)},
+			{commit: "c1", host: "neve", cost: cost(30, 40, 9),
+				wantCountsFrom: counts(from("neve", "c1"), from("neve", "c1")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c1")}},
+			{commit: "c2", host: "neve", cost: cost(50, 60, 12),
+				wantCountsFrom: counts(from("neve", "c1"), from("neve", "c1")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c1")}},
+			{commit: "c3", host: "septim", cost: cost(50, 60, 12),
+				wantCountsFrom: counts(from("neve", "c1"), from("neve", "c1")),
+				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c1"), "septim": from("septim", "c3")}},
+			{commit: "c4", host: "neve", cost: cost(20, 60, 12), wantCounts: "c4",
+				wantCountsFrom: counts(from("neve", "c4"), from("neve", "c1")),
+				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c1"), "septim": from("septim", "c3")}},
+			{commit: "c5", host: "neve", cost: cost(20, 60, 5), wantCounts: "c4", wantCPU: map[string]string{"neve": "c5"},
+				wantCountsFrom: counts(from("neve", "c4"), from("neve", "c1")),
+				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c5"), "septim": from("septim", "c3")}},
+			{commit: "c6", host: "neve", raise: true, cost: cost(90, 90, 20),
+				wantCountsFrom: counts(from("neve", "c6"), from("neve", "c6")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c6")}},
 		} {
 			if tt.raise {
 				if err := gateslot.RaiseBaselines(landings, []string{pkg}, "s1", "a new broad test", at); err != nil {
@@ -232,6 +252,15 @@ func TestPackageBaselines(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantCPU, got.CPULoweredBy); diff != "" {
 				t.Errorf("CPULoweredBy after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
+			}
+			if diff := cmp.Diff(tt.wantCountsFrom, got.CountsSource); diff != "" {
+				t.Errorf("CountsSource after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
+			}
+			if diff := cmp.Diff(tt.wantCPUFrom, got.CPUSource); diff != "" {
+				t.Errorf("CPUSource after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
+			}
+			if diff := cmp.Diff(gateslot.LandedCost{FigureSource: from(tt.host, tt.commit), LandedAt: at, Cost: tt.cost}, got.Landed[tt.host]); diff != "" {
+				t.Errorf("Landed after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
 			}
 		}
 	})

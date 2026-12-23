@@ -99,25 +99,25 @@ Scope card needs --card <id> per card, all runs every tier whole bar --diff, --t
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
---tier N, or --tier tierN, names a tier and may repeat; default tier0 without --upto or --gate.
+--tier N or tierN names a tier and may repeat; default tier0 without --upto or --gate.
 --upto N adds every declared tier from 0 through N, bar a manual one, which --tier alone runs.
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
-run the same command again in a turn that does nothing else, so the prompt cache stays warm; it then prints the result.
+run the same command again in a turn that does nothing else; it then prints the result.
 After an edit a running run is joined, its result for the earlier tree, unless --restart; an ended one starts over.
-With --wait, and with no strand, tiers run in this process.
 The exit code is the first failing run's own, or 0.
 Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the parent merge base.
 Arguments after "--" fill each tier's {args}.
 A --filter among them replaces the tier's filter where the command holds {filter}.
+A tier that takes no targets selects tests by a filter there.
+vstest shows a passing test's output only with --logger "console;verbosity=detailed" there.
 --guards, and a narrower scope while ` + keyName(scoperKey) + ` is go, also run the //lym:guard tests outside the scope;
 a --gate card call without --guards runs only those of the tiers it lists or they cover.
 
 Examples:
 
   lym gate test --wait ./internal/foo
-  lym gate test --wait --gate card --card 3
-  lym gate test ./... -- -run TestSomething -count=1`,
+  lym gate test ./... -- -run TestSomething`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
