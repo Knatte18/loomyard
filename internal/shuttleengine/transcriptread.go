@@ -38,6 +38,10 @@ const (
 	ToolShell ToolKind = "shell"
 	// ToolFileRead is a call that reads a file.
 	ToolFileRead ToolKind = "file-read"
+	// ToolFileEdit is a call that writes or edits a file.
+	ToolFileEdit ToolKind = "file-edit"
+	// ToolSkill is a call that loads a skill.
+	ToolSkill ToolKind = "skill"
 	// ToolOther is any other call.
 	ToolOther ToolKind = "other"
 )
@@ -52,6 +56,8 @@ type ToolCall struct {
 	Command string
 	// Path is a file read's path, empty for any other kind.
 	Path string
+	// Skill is the skill a skill call loads, empty for any other kind.
+	Skill string
 }
 
 // ToolResult is the answer to one tool call.
@@ -76,6 +82,8 @@ type TranscriptEntry struct {
 	MessageKey string
 	// Model is the model that produced the message, empty on a user record.
 	Model string
+	// Effort is the reasoning effort the message ran at, empty when the record names none.
+	Effort string
 	// Usage is set only on a message's final record.
 	// It is nil on every other record and on a record the engine skipped as a fork's replay of its parent.
 	Usage *MessageUsage

@@ -357,6 +357,7 @@ type claudeRecord struct {
 	// IsCompactSummary marks the user line that holds a compaction's summary.
 	IsCompactSummary bool           `json:"isCompactSummary"`
 	CustomTitle      string         `json:"customTitle"`
+	Effort           string         `json:"effort"`
 	Message          *claudeMessage `json:"message"`
 }
 
@@ -440,6 +441,7 @@ func recordToolCalls(content json.RawMessage) []shuttleengine.ToolCall {
 		Input struct {
 			Command  string `json:"command"`
 			FilePath string `json:"file_path"`
+			Skill    string `json:"skill"`
 		} `json:"input"`
 	}
 	if json.Unmarshal(content, &items) != nil {
@@ -456,6 +458,10 @@ func recordToolCalls(content json.RawMessage) []shuttleengine.ToolCall {
 			call.Kind, call.Command = shuttleengine.ToolShell, item.Input.Command
 		case "Read":
 			call.Kind, call.Path = shuttleengine.ToolFileRead, item.Input.FilePath
+		case "Edit", "Write":
+			call.Kind = shuttleengine.ToolFileEdit
+		case "Skill":
+			call.Kind, call.Skill = shuttleengine.ToolSkill, item.Input.Skill
 		}
 		calls = append(calls, call)
 	}
@@ -584,6 +590,7 @@ func newTranscriptEntry(record claudeRecord, transcriptKey string, lineNumber in
 		StartsTurn: record.startsTurn(),
 		EndsTurn:   record.endsTurn(),
 		Model:      message.Model,
+		Effort:     record.Effort,
 	}
 	switch {
 	case message.ID != "":

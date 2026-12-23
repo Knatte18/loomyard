@@ -40,6 +40,7 @@ languages:
         dir_suffixes: []
       kind: go
       formatter: go-format
+      comments: go
     farm:
       toolchain: go-env
       programs: [go]
@@ -111,6 +112,7 @@ languages:
         dir_suffixes: [Tests]
       kind: csharp
       formatter: dotnet-whitespace
+      comments: csharp
       import_remover: dotnet-style
     farm:
       toolchain: dotnet-sdk
@@ -177,6 +179,7 @@ languages:
         dir_suffixes: [tests]
       kind: python
       formatter: ruff-format
+      comments: python
     farm:
       toolchain: uv-python
       programs: [python3, uv]
@@ -264,6 +267,7 @@ languages:
       # A card names a TypeScript file by its path or by a glyph whose unit is that path; the none kind seeds that file.
       kind: none
       formatter: node-package
+      comments: typescript
     session:
       # A fresh worktree holds no node_modules until the gate's build installs the lock,
       # and `npx tsc` there takes the unrelated registry package of that name.
@@ -351,6 +355,7 @@ languages:
       # A card names a Rust file by its path or by a glyph whose unit is that path; the none kind seeds that file.
       kind: none
       formatter: rustfmt
+      comments: rust
     farm:
       toolchain: rustup
       programs: [rustc, cargo, cargo-nextest]

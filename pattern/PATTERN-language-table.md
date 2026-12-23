@@ -31,6 +31,7 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
   - plan kinds: `planKinds` in `internal/planparser`;
   - formatter kinds: `formatters` in `internal/sourceformat`;
   - import remover kinds: `removers` in `internal/unusedimports`;
+  - comment kinds: `commentReaders` in `internal/rewriteengine`;
   - farm toolchain kinds: `hubToolchains` in `lymnet/farmcaller` and `serverToolchains` in `lymnet/farmserve`;
   - farm dependency kinds: `dependencyLayouts` in `lymnet/farmlang`, `hubDependencyKinds` in `lymnet/farmcaller`
     and `serverDependencyKinds` in `lymnet/farmserve`;

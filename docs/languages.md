@@ -98,6 +98,8 @@ The `plan` group, each key absent for a language whose plans have none:
   A removal is a lint fix and not formatting, so it stands only once the hub's `gate.build` passes without the imports;
   a removal that does not build is put back.
   [dotnet-hub.md](dotnet-hub.md#unused-imports) sets it up for the `dotnet` row, the one row that names such a kind.
+- `comments` is the comment kind: the code that tells the comments of a source file of the language from its code,
+  which `lym rewrite` sizes a rewrite and checks a rewritten file by.
 
 ## The session group
 
@@ -214,6 +216,7 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 | plan | `none` runs no check of its own and seeds a `--card` scope through the hub row's plan kind, or, on a hub whose kind is `none` too, from the files a card names by path or by a glyph whose unit is a source file of the hub's row; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary; `python` runs no check of its own and seeds a `--card` scope from the Python files and modules a card names | `planKinds` in `internal/planparser/plankind.go` |
 | formatter | `none` ships no formatter; `go-format` rewrites a Go file to its go/format form in-process; `ruff-format` runs `ruff format` from the `.venv` beside the nearest `pyproject.toml` above each file that has ruff in it, else from the worktree root's, and from PATH for a project when no `pyproject.toml` above the file has a `.venv` beside it; `node-package` runs prettier, else `biome format`, whichever the worktree's `package.json` declares, from its `node_modules`, and nothing when it declares neither; `dotnet-whitespace` runs `dotnet format whitespace` in folder mode; `rustfmt` runs `rustfmt` from PATH once per crate edition, taking each file's edition from its nearest `Cargo.toml` | `formatters` in `internal/sourceformat/format.go` |
 | import remover | `none` removes nothing; `dotnet-style` runs `dotnet format style` for `IDE0005` alone, once per project that holds one of the files | `removers` in `internal/unusedimports/remover.go` |
+| comments | `none` reads no comment; `go` reads Go with the standard library; `csharp`, `python`, `typescript` and `rust` read their language by its tree-sitter grammar | `commentReaders` in `internal/rewriteengine/comments.go` |
 | farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum of each module of the worktree into the farm's module cache; `nuget-lock` sends the NuGet packages of the lock and assets files into the farm's global packages folder; `uv-lock` sends the wheels that fit the farm of the registry packages an install from the worktree's `uv.lock` reaches, fetched from the lock's URLs, into the farm's flat wheel directory; `npm-lock` sends the registry tarballs of the worktree's `package-lock.json` that an install on the farm takes, fetched from the lock's URLs and checked against its SHA-512, into an npm cache's content directory by digest, and gives each run its own npm cache linked to it; `cargo-lock` sends the crates.io crates of the worktree's `Cargo.lock`, fetched from crates.io, checked against the lock's SHA-256 and unpacked, into a cargo directory source, and gives each run a cargo home whose config replaces crates.io with links to the crates of the run's `Cargo.lock` that the farm holds whole | `dependencyLayouts` in `lymnet/farmlang/layout.go`; `hubDependencyKinds` in `lymnet/farmcaller/language.go`; `serverDependencyKinds` in `lymnet/farmserve/language.go` |
 | counter | a hub's tier names the kind, not a row; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit`; `nextest` reads the JUnit XML file cargo-nextest writes with `results: junit`, under a profile the gate declares in a tool config file, which a farm run's request carries for the farm to write | `counterKinds` in `internal/gatecli/counterkinds.go` |
 
@@ -224,7 +227,7 @@ A language takes these steps:
 1. The row in `languages.yaml`: its files facts, and for each concern a row names, the kind that fits.
    The kinds `whole` and `none` serve a concern where no kind narrows or runs anything for the language.
 2. A kind per concern, each in that concern's registry, unless a declared kind fits: scope, red-first, gate extras,
-   build cache, plan, formatter, import remover and, for a language a farm runs, a toolchain kind and a dependency kind.
+   build cache, plan, formatter, import remover, comments and, for a language a farm runs, a toolchain kind and a dependency kind.
    [Adding a kind](#adding-a-kind) says how.
 3. A language whose plans carry glyphs names the alphabet quarry supplies for it, and its test-file patterns.
    A new alphabet also needs its entry in `alphabetCodes` in `internal/planglyph/alphabet.go`:

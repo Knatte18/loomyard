@@ -818,6 +818,16 @@ var BeamTemplateTriageAgent []byte
 //go:embed retro/retro-template-task.md
 var RetroTemplateTask []byte
 
+// RewriteTemplateTask is the shipped-default board body of the task `lym rewrite new` files.
+//
+//go:embed rewrite/rewrite-template-task.md
+var RewriteTemplateTask []byte
+
+// RewriteTemplateWorker is the shipped-default prompt of the worker of one rewrite block, which a lead hands it.
+//
+//go:embed rewrite/rewrite-template-worker.md
+var RewriteTemplateWorker []byte
+
 // SeatDirectiveChair is the chair seat block's shipped default:
 // the channel rules a multi-seat step's chair works under, pulled into a seat stencil as an include.
 //
@@ -1476,6 +1486,8 @@ var entries = []registryEntry{
 	{"beam-template-piecer", &BeamTemplatePiecer},
 	{"beam-template-triage-agent", &BeamTemplateTriageAgent},
 	{"retro-template-task", &RetroTemplateTask},
+	{"rewrite-template-task", &RewriteTemplateTask},
+	{"rewrite-template-worker", &RewriteTemplateWorker},
 	{"gatefix-frame-cold", &GatefixFrameCold},
 	{"gatefix-body-darn", &GatefixBodyDarn},
 	{"gatefix-body-guards", &GatefixBodyGuards},

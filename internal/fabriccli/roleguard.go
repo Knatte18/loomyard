@@ -1,6 +1,6 @@
 // roleguard.go refuses the mutating `lym fabric` verbs from a sandboxed task-session role.
 // It classifies each subcommand as a reader that a sandboxed role may run, or as a verb it may not.
-// A merge task's writer may also run the merge verbs.
+// A merge task's writer and a sampler session may also run the merge verbs.
 // A research or driver run's darn writer may add and remove its own bench pairs.
 // Any sandboxed role may run every verb in a hub under its own worktree's sandbox root.
 // A push carrying the hidden path flags passes only for the role's own pair, a pair under that root,
@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/weftname"
 	"github.com/spf13/cobra"
@@ -313,7 +314,7 @@ func taskSessionRefusal(verb, strandName string) string {
 		verb, strandName, sandboxRootRel, sandboxRootRel)
 }
 
-// mergeTaskVerb reports whether this invocation of cmd is one a merge task's writer needs in its own worktree:
+// mergeTaskVerb reports whether this invocation of cmd is one a merge in the session's own worktree needs:
 // merge-in, merge-stage, and merge in its --continue and --abort forms.
 // The merge form that takes a branch is not one of them: a run's Finalize performs it.
 func mergeTaskVerb(cmd *cobra.Command) bool {
@@ -355,6 +356,7 @@ func readerVerb(cmd *cobra.Command) bool {
 // or a path under the role's own sandbox root; a path flag on any other subcommand is refused.
 // The hidden teardown child a removal spawns inherits the strand name the same way, so it passes too.
 // A merge task's writer passes on the verbs its work is, since the merge of the parent branch is that task.
+// A sampler session passes on the same verbs, since it takes its parent branch in itself.
 // A darn writer on a research or driver run passes on adding and removing its own bench pairs from its task worktree.
 // It also passes on a push of such a pair, so a bench or trial makes its pairs without the orch.
 // Any verb passes when the directory it acts in lies under the sandbox root of the role's own worktree,
@@ -385,7 +387,7 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 		return taskSessionRefusal(cmd.Name(), strandName)
 	}
 	benchAdmitted, benchErr := benchPairVerb(cmd, name)
-	if readerVerb(cmd) || (darnengine.IsMergeTaskWriter(name) && mergeTaskVerb(cmd)) || benchAdmitted {
+	if readerVerb(cmd) || ((darnengine.IsMergeTaskWriter(name) || agentname.MatchesRole(name.Role, samplerengine.Role)) && mergeTaskVerb(cmd)) || benchAdmitted {
 		return ""
 	}
 	if target, err := verbTargetDir(cmd); err == nil && inOwnSandboxRoot(target, name) {

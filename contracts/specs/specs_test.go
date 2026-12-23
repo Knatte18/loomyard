@@ -22,7 +22,7 @@ func TestRegistry_NamesAndDefaults(t *testing.T) {
 
 	reg := Registry()
 
-	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "board-policy-notes-spec", "board-policy-tasks-spec", "board-policy-benches-spec", "board-policy-operator-word-spec", "board-policy-session-spec", "board-intake-spec", "beam-triage-spec", "gate-timed-host-spec"}
+	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "board-policy-notes-spec", "board-policy-tasks-spec", "board-policy-benches-spec", "board-policy-operator-word-spec", "board-policy-session-spec", "board-intake-spec", "beam-triage-spec", "gate-timed-host-spec", "rewrite-coordinator-spec"}
 	got := reg.Names()
 	if len(got) != len(want) {
 		t.Fatalf("Registry().Names() = %v; want %v", got, want)

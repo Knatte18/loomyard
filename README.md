@@ -134,6 +134,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym loom pr-continue` | End a pull request's review, so the run merges it. |
 | `lym loom autorun-approve` | From a host shell, let a run land the editor or direnv files that run on open, such as `.vscode/tasks.json` or `.envrc`, as they stand. |
 | `lym review` | Review a branch or a pull request with an agent, in a worktree and a session of its own. |
+| `lym rewrite new` | File a draft task that rewrites the repository's comments and docs with you. |
 | `lym p`, `lym r` | Pause the hub's agent and network work, and resume it. |
 | `lym config` | Show and change settings. |
 | `lym report` | Report on landed runs, such as their `cost`, `timing` and gate `fixers`. |

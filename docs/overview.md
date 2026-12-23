@@ -361,6 +361,8 @@ github.com/Knatte18/loomyard/
 ├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings and the orch's settle times per stop class for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log, and each archived run's per-row tally of its gate fixers' outcomes and time, read from the kept gate fixer records, and the hub digest, a span of the hub's event record grouped by entry beside the board, with its wakes and batched lines per class)
 ├── internal/retrocli/            the retro CLI command (`lym retro`, filing and releasing the darn task that audits landed runs from their transcripts, prime only)
 ├── internal/retroengine/         the retro domain kernel (the last retro's stamp, the landed runs a retro covers under its cap, and the retro task's body and board fields)
+├── internal/rewritecli/          the rewrite CLI subtree (`lym rewrite new|divide|check`, the tools of a repository-wide rewrite of comments and doc files)
+├── internal/rewriteengine/       the rewrite domain kernel (the rounds, a round's plan of blocks and areas, the comment readers per language, and the check of a finished block)
 ├── internal/orchcli/             the orch CLI command
 ├── internal/orchengine/          the orch domain kernel (config, stencil renders, persisted state, cycle state machine)
 ├── internal/orchroute/           the orch lookups below `orchcli`: the orch paths, the liveness of a worktree's orch, its strand name and the walk to the orch a notice goes to (`Destination`, `Asker`)
@@ -1123,6 +1125,11 @@ User-facing modules each get one `lym <module>` namespace:
   The replies report counts, per receiver role over the creel journal's seven days, the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
   Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
   ✅ Implemented. See the `internal/reportengine` package documentation.
+- **rewrite** — the tools of a rewrite of a repository's docstrings, comments and doc files by agents (`internal/rewritecli` + `internal/rewriteengine`; `lym rewrite new|divide|check`).
+  `new` files a draft sampler task whose agent coordinates the rewrite with the operator by the `rewrite-coordinator-spec` text.
+  `divide` packs the files of a round into blocks, one per worker, and the blocks into areas, one per lead, and stores the plan under the worktree's `.lym/rewrite`.
+  `check` judges a finished block by its worker's transcript and by whether only comments and docstrings changed.
+  ✅ Implemented. See the `internal/rewriteengine` package documentation.
 - **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).
   It files one darn task on the `research` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.
   With no slug it covers the runs landed since the last retro, the newest stamp among the report directories under `docs/research/retro` and the retro tasks on the board, up to a cap of runs;

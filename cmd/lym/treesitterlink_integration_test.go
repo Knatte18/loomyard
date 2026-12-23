@@ -27,6 +27,8 @@ var treeSitterAllowedLinks = []scankit.Entry{
 	{Key: "internal/loomshed", Why: "its gate tests assert resolve-backed findings through planglyph.NewSlottedIndex"},
 	{Key: "internal/shuttleparity", Why: "its producer parity test renders the loom driver prompt through loomcli"},
 	{Key: "internal/failuretrace", Why: "traces a failed verify through planglyph's EncloseAt"},
+	{Key: "internal/rewriteengine", Why: "tells comments from code by the grammars"},
+	{Key: "internal/rewritecli", Why: "divides and checks a rewrite through rewriteengine"},
 }
 
 // treeSitterLinkMinTestBinaries is the vacuous-scan floor for the test binaries `go list` reports.

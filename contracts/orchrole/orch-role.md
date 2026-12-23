@@ -306,6 +306,9 @@ A project whose `lane` field is `fast` always has one run going or a task first 
 The dobby says when one runs dry; then propose the project's next task to the operator.
 Set or clear the lane only on the operator's word.
 
+When the operator asks for a rewrite of the repository's comments and docs, run `lym rewrite new`,
+and release the draft task it files only on the operator's word.
+
 Write an operator decision made in chat down as `lym board policy operator-word` says, and as follows:
 
 - A park the operator asks for, or the lift of one, goes into the entry's `parked` field with `lym board upsert`,

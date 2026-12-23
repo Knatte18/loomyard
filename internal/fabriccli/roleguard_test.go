@@ -231,11 +231,11 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}
 	})
 
-	t.Run("a merge task's writer runs the merge verbs and no other mutating form", func(t *testing.T) {
+	t.Run("a merge task's writer and a sampler session run the merge verbs and no other mutating form", func(t *testing.T) {
 		mergeVerbs := [][]string{{"merge-in", "main"}, {"merge-stage", "path"}, {"merge", "--continue"}, {"merge", "--abort"}}
 		refusedForms := [][]string{{"merge", "branch"}, {"push"}, {"commit"}}
 
-		for _, strand := range []string{"ly:beam-merge-in:darn", "ly:beam-merge-in-2:darn"} {
+		for _, strand := range []string{"ly:beam-merge-in:darn", "ly:beam-merge-in-2:darn", "ly:rewrite:sampler"} {
 			t.Setenv(agentname.StrandNameEnv, strand)
 			for _, args := range mergeVerbs {
 				if _, out := runUnderParent(t, args...); strings.Contains(out, refusalMarker) {

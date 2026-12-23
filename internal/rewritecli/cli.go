@@ -1,0 +1,301 @@
+// cli.go builds the `lym rewrite` subtree and its three verbs.
+
+// Package rewritecli provides `lym rewrite`, the tools of a rewrite of a repository's comments and doc files.
+// `new` files the draft task whose agent coordinates the rewrite.
+// In that task's worktree, `divide` divides a round among agents and `check` checks a finished block.
+package rewritecli
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Knatte18/loomyard/contracts/specs"
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/languageconfig"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/rewriteengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/stencil"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
+)
+
+// taskStencil names the stencil the task's body renders from.
+const taskStencil = "rewrite-template-task"
+
+// Command returns the `lym rewrite` subtree.
+func Command() *cobra.Command {
+	rewrite := &cobra.Command{
+		Use:   "rewrite",
+		Short: "tools of a rewrite of the repository's comments and doc files by agents",
+		Long: `rewrite holds the tools of a rewrite of a repository's docstrings, comments and
+doc files: new files the task whose agent coordinates it, divide divides one
+round of it among agents, and check checks the block one agent finished.`,
+		RunE: clihelp.GroupRunE,
+	}
+	rewrite.AddCommand(newCommand(), divideCommand(), checkCommand())
+	return rewrite
+}
+
+// newCommand returns the verb that files the task.
+func newCommand() *cobra.Command {
+	var slug string
+	cmd := &cobra.Command{
+		Use:         "new",
+		Short:       "file a draft task that rewrites the repository's comments and docs with the operator",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `new files a sampler task whose agent coordinates a rewrite of the repository's
+comments and doc files with the operator. The task is a draft: nothing starts
+before it is released. Run it from the anchor of any worktree of the hub.
+
+Example:
+  lym rewrite new`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, _ []string) int {
+			if err := fileTask(ctx, slug); err != nil {
+				return output.Err(out, "rewrite: "+err.Error())
+			}
+			return output.Ok(out, map[string]any{"slug": slug, "status": boardengine.StatusDraft})
+		}),
+	}
+	cmd.Flags().StringVar(&slug, "slug", "rewrite", "slug of the task, one the board does not hold")
+	return cmd
+}
+
+// fileTask files the draft task named slug on the board of the hub that ctx's directory lies in.
+func fileTask(ctx context.Context, slug string) error {
+	location, err := locate(ctx)
+	if err != nil {
+		return err
+	}
+	template, err := stencilstore.Read(fabriclayout.StencilsDir(location.HubPath), taskStencil)
+	if err != nil {
+		return err
+	}
+	// An empty hub path gives the path as it runs from the hub, which holds on every machine.
+	coordinator := filepath.Join(fabriclayout.SpecsDir(""), stencilstore.RelPath(specs.RewriteCoordinatorSpecName))
+	body, err := stencil.Fill(template, map[string]string{"coordinator_path": filepath.ToSlash(coordinator)})
+	if err != nil {
+		return fmt.Errorf("render stencil %q: %w", taskStencil, err)
+	}
+	config, err := boardengine.HubConfig(location.HubPath)
+	if err != nil {
+		return err
+	}
+	config.StrandName = os.Getenv(agentname.StrandNameEnv)
+	board := boardengine.New(config)
+	if _, taken, err := board.GetTask(slug); err != nil {
+		return err
+	} else if taken {
+		return fmt.Errorf("the board already holds an entry %s; pass another slug with --slug", slug)
+	}
+	_, err = board.UpsertTask(map[string]any{
+		"slug":         slug,
+		"title":        "Rewrite the repository's comments and docs",
+		"brief":        "Rewrite docstrings, comments and doc files with the operator, by many agents",
+		"kind":         boardengine.KindTask,
+		"recipe":       shedrun.RecipeSampler,
+		"labels":       []string{boardengine.LabelEnhancement},
+		"body":         stencil.StripLeadingComment(string(body)),
+		"run_settings": map[string]any{"sampler": map[string]any{"code_review": false}},
+	})
+	return err
+}
+
+// divideCommand returns the verb that divides a round.
+func divideCommand() *cobra.Command {
+	var include, exclude, names, defaults []string
+	var model string
+	var target int
+	var rate float64
+	for _, round := range rewriteengine.Rounds {
+		names = append(names, round.Name)
+		defaults = append(defaults, fmt.Sprintf("  %-6s %-15s %d tokens", round.Name, round.Model, round.Target))
+	}
+	divideCmd := &cobra.Command{
+		Use:         "divide <round>",
+		Short:       "divide one round of a rewrite into blocks for workers and areas for leads",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
+		Long: fmt.Sprintf(`divide packs the files of a round into blocks, one per worker, and neighbouring
+blocks into areas, one per lead. It stores the plan in the worktree, in place
+of the round's earlier one, and prints its path and each block with the
+prompt, model and effort of its worker. It changes no file of the repository.
+
+short takes comment blocks of at most 5 lines, long the longer ones and missing
+docstrings, doc the doc files. Generated files are left out. A block's context
+is reckoned as %d tokens plus --rate for each byte of its files.
+The default model and context target of each round:
+
+%s
+
+Example:
+  lym rewrite divide short --include internal --exclude internal/legacy`,
+			rewriteengine.StartTokens, strings.Join(defaults, "\n")),
+		Args: cobra.ExactArgs(1),
+		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
+			round, ok := rewriteengine.RoundNamed(args[0])
+			if !ok {
+				return output.Err(out, fmt.Sprintf("rewrite: %q is no round; name one of %s", args[0], strings.Join(names, ", ")))
+			}
+			round.Model, round.Target = cmp.Or(model, round.Model), cmp.Or(target, round.Target)
+			if round.Target <= rewriteengine.StartTokens || rate <= 0 {
+				return output.Err(out, fmt.Sprintf("rewrite: --target must be above %d and --rate above 0", rewriteengine.StartTokens))
+			}
+			plan, path, err := divide(ctx, round, rate, include, exclude)
+			if err != nil {
+				return output.Err(out, "rewrite: "+err.Error())
+			}
+			return output.Ok(out, map[string]any{"round": plan.Round, "plan": path, "engine": plan.Engine, "areas": plan.Areas})
+		}),
+	}
+	flags := divideCmd.Flags()
+	flags.StringArrayVar(&include, "include", nil, "file or directory to take, from the worktree's root; repeatable; none takes all")
+	flags.StringArrayVar(&exclude, "exclude", nil, "file or directory to leave out, from the worktree's root; repeatable")
+	flags.StringVar(&model, "model", "", "model spec of the workers with an effort, <alias>[<effort>]; empty takes the round's default")
+	flags.IntVar(&target, "target", 0, "context in tokens a block is packed to; 0 takes the round's default")
+	flags.Float64Var(&rate, "rate", rewriteengine.DefaultRate, "context tokens a worker spends per byte of its files")
+	return divideCmd
+}
+
+// divide divides round over the paths included and not excluded in the worktree of ctx's directory.
+// It returns the plan and the file that holds it.
+func divide(ctx context.Context, round rewriteengine.Round, rate float64, include, exclude []string) (rewriteengine.Plan, string, error) {
+	none := rewriteengine.Plan{}
+	location, err := locate(ctx)
+	if err != nil {
+		return none, "", err
+	}
+	dirs := fabricengine.ConfigDirs(location)
+	choice, err := workerChoice(dirs, round.Model)
+	if err != nil {
+		return none, "", err
+	}
+	skills := []string{"scribe:prose"}
+	if !round.Docs {
+		language, err := languageconfig.Load(dirs)
+		if err != nil {
+			return none, "", err
+		}
+		skills = append(append(skills, "scribe:code-quality"), language.Skills...)
+	}
+	tracked, err := gitrepo.New(location.WorktreePath()).Files(gitrepo.FileQuery{Tracked: true})
+	if err != nil {
+		return none, "", err
+	}
+	files, err := rewriteengine.SelectFiles(location.WorktreePath(), tracked, round, include, exclude)
+	if err != nil {
+		return none, "", err
+	}
+	if len(files) == 0 {
+		return none, "", fmt.Errorf("no tracked file under the paths given holds text of the round %s", round.Name)
+	}
+	plan, err := rewriteengine.Divide(files, rewriteengine.Settings{
+		Round: round, Choice: choice, Rate: rate, Skills: skills, Now: time.Now().UTC(),
+		Worktree: location.WorktreePath(), StencilsDir: fabriclayout.StencilsDir(location.HubPath),
+	})
+	if err != nil {
+		return none, "", err
+	}
+	return plan, rewriteengine.PlanPath(location.AnchorPath(), round.Name), rewriteengine.WritePlan(location.AnchorPath(), plan)
+}
+
+// workerChoice resolves the workers' model spec, refusing one whose runs could not be checked against it.
+func workerChoice(dirs configengine.Dirs, spec string) (none shuttleengine.ModelChoice, err error) {
+	parsed, err := modelspec.Parse(spec)
+	if err != nil {
+		return none, err
+	}
+	registry, err := modelspec.LoadRegistry(dirs)
+	if err != nil {
+		return none, err
+	}
+	resolved, err := registry.Resolve(parsed)
+	if err != nil {
+		return none, err
+	}
+	choice := shuttleengine.NewModelChoice(resolved)
+	if choice.Effort == "" || choice.Version != "" {
+		return none, fmt.Errorf("the model spec %q must name an effort and no version, such as sonnet[medium]", spec)
+	}
+	if shuttleengines.RecordReaders(dirs)[choice.Engine].Transcripts == nil {
+		return none, fmt.Errorf("lym reads no transcripts of the engine %q, so no block could be checked; name a model of another engine", choice.Engine)
+	}
+	return choice, nil
+}
+
+// checkCommand returns the verb that checks a finished block.
+func checkCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:         "check <block>",
+		Short:       "check one finished block of a rewrite",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
+		Long: `check changes nothing. It prints the peak context of a block's worker in tokens,
+and whether the block passes or each reason it fails:
+  - a message of its worker ran on another model or effort
+  - a skill was not loaded before the worker's first edit
+  - the worker did not read a file of the block
+  - more than comments and docstrings changed in a source file since HEAD
+A directive comment, such as //go:build or # noqa, counts as code.
+
+Example:
+  lym rewrite check short-001`,
+		Args: cobra.ExactArgs(1),
+		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
+			verdict, err := check(ctx, args[0])
+			if err != nil {
+				return output.Err(out, "rewrite: "+err.Error())
+			}
+			fields := map[string]any{"block": args[0], "peak_context": verdict.PeakContext}
+			if len(verdict.Reasons) > 0 {
+				fields["reasons"] = verdict.Reasons
+				return output.ErrFields(out, fmt.Sprintf("rewrite: the block %s fails its check", args[0]), fields)
+			}
+			return output.Ok(out, fields)
+		}),
+	}
+}
+
+// check checks the block of that name in the worktree of ctx's directory.
+func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
+	location, err := locate(ctx)
+	if err != nil {
+		return rewriteengine.Verdict{}, err
+	}
+	plan, block, err := rewriteengine.ReadBlock(location.AnchorPath(), name)
+	if err != nil {
+		return rewriteengine.Verdict{}, err
+	}
+	repo := gitrepo.New(location.WorktreePath())
+	return rewriteengine.Check(plan, block, rewriteengine.Sources{
+		Worktree:    location.WorktreePath(),
+		SessionDir:  location.AnchorPath(),
+		Transcripts: shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))[plan.Engine].Transcripts,
+		Committed:   func(file string) ([]byte, bool, error) { return repo.FileAt("HEAD", file) },
+	})
+}
+
+// locate resolves the worktree that ctx's directory lies in.
+func locate(ctx context.Context) (*lymcwd.Location, error) {
+	cwd, err := lymcwd.CwdFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return lymcwd.Resolve(cwd)
+}

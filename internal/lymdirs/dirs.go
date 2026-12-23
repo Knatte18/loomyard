@@ -329,6 +329,9 @@ const ParentReviewDirName = "parent-review"
 // It holds the plan-conflict record and the last-routed conflict.
 const ImplementerDirName = "implementer"
 
+// RewriteDirName is the directory under a worktree's `.lym` that holds the plan of each round of a rewrite.
+const RewriteDirName = "rewrite"
+
 // HeddleDirName is the directory under a worktree's `.lym` that holds heddle's render lock.
 const HeddleDirName = "heddle"
 

@@ -167,6 +167,15 @@ var GateTimedHostSpec []byte
 // GateTimedHostSpecName is the registered name of the timed-host rule, which a reader passes to stencilstore.
 const GateTimedHostSpecName = "gate-timed-host-spec"
 
+// RewriteCoordinatorSpec is the shipped-default instruction of a rewrite's coordinator and its leads.
+// The body of the task `lym rewrite new` files points at its deployed path.
+//
+//go:embed rewrite-coordinator-spec.md
+var RewriteCoordinatorSpec []byte
+
+// RewriteCoordinatorSpecName is the registered name of the rewrite instruction, which a reader passes to stencilstore.
+const RewriteCoordinatorSpecName = "rewrite-coordinator-spec"
+
 // registryEntry pairs one spec's registered name with the embedded default bytes behind it.
 type registryEntry struct {
 	name string
@@ -198,6 +207,7 @@ var entries = []registryEntry{
 	{BoardIntakeSpecName, &BoardIntakeSpec},
 	{BeamTriageSpecName, &BeamTriageSpec},
 	{GateTimedHostSpecName, &GateTimedHostSpec},
+	{RewriteCoordinatorSpecName, &RewriteCoordinatorSpec},
 }
 
 // registry implements stencilstore.Registry over entries.

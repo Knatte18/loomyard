@@ -50,7 +50,8 @@ func standIn(t *testing.T) (testcover.Toolchain, string) {
 		}
 		_ = proc.KillPID(pid)
 	})
-	return testcover.Toolchain{Go: testBinary, Env: append(os.Environ(), standInRecordEnv+"="+record, standInMaxProcs)}, record
+	// A collector that runs out of memory can crash without the out-of-memory line.
+	return testcover.Toolchain{Go: testBinary, Env: append(os.Environ(), standInRecordEnv+"="+record, standInMaxProcs, "GOGC=off")}, record
 }
 
 // steppingClock returns a clock that advances by step on each call.

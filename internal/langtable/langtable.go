@@ -439,6 +439,8 @@ type Plan struct {
 	Formatter FormatterKind
 	// ImportRemover is the code that removes the unused imports of a source file of the language.
 	ImportRemover ImportRemoverKind
+	// Comments is the code that tells the comments of a source file of the language from its code.
+	Comments CommentKind
 }
 
 // TestFiles name a language's test files by their base names and the directories that hold them.
@@ -692,6 +694,7 @@ type planFile struct {
 	Kind          string    `yaml:"kind"`
 	Formatter     string    `yaml:"formatter"`
 	ImportRemover string    `yaml:"import_remover"`
+	Comments      string    `yaml:"comments"`
 }
 
 // extensionPattern is the shape of every extension a row names: a dot, then lowercase letters and digits.
@@ -873,7 +876,11 @@ func parsePlan(spelled planFile) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter, ImportRemover: importRemover}, nil
+	comments, err := kindNamed("comments", CommentKinds(), orNone(spelled.Comments))
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter, ImportRemover: importRemover, Comments: comments}, nil
 }
 
 // parseSession resolves a row's session settings into variable names and values.

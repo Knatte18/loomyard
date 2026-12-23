@@ -305,7 +305,7 @@ a tier run skips every test of another tier, with a skip line naming both tiers.
 
 ## Tree-sitter links
 
-- Linking tree-sitter slows a test binary's link, so only the packages that call the code index for real may do it.
+- Linking tree-sitter slows a test binary's link, so only the packages that call the code index for real, or read source by its grammar, may do it.
 - `treeSitterAllowedLinks` in `cmd/lym/treesitterlink_integration_test.go` lists those packages, each with its reason.
 - The `tier1` guard runs `go list -test -deps` under every tag.
   It fails, naming one import chain, when a test binary outside the list links `github.com/tree-sitter/go-tree-sitter`.
