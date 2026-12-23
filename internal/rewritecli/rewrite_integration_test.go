@@ -130,7 +130,8 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	if got, want := divide("doc"), [][]string{{"src/guide/guide.md"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("doc blocks = %v; want %v", got, want)
 	}
-	if got, want := divide("short", "--target", "31000"), [][]string{{"src/a.go", "src/b.go"}, {"src/c.go"}}; !reflect.DeepEqual(got, want) {
+	// At the round's default rate src/b.go and src/c.go take about 18,500 tokens each, so only one fits a block.
+	if got, want := divide("short", "--target", "45000"), [][]string{{"src/a.go", "src/b.go"}, {"src/c.go"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("short blocks = %v; want %v", got, want)
 	}
 	block := plan.Areas[0].Blocks[0]

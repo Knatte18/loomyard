@@ -6,4 +6,5 @@
 // A directive comment, such as a build constraint or a lint suppression, counts as code.
 // The context a finished block's worker used is kept as a measurement,
 // and the measurements of a round on one model and effort give the rate its later blocks are sized by.
+// Blocks that no measurement covers are sized by the round's own default rate.
 package rewriteengine

@@ -30,6 +30,20 @@ const (
 	blocksPerArea = 20
 	// workerStencil names the stencil a worker's prompt renders from.
 	workerStencil = "rewrite-template-worker"
+	// codePoints are the points of a round over source files.
+	codePoints = `Cut text that says how the code works, who calls it, how it can fail or what other packages do.
+
+1. Before you edit a block, name the rule it breaks.
+   If it breaks none, leave it exactly as it is: never only rewrap it or swap words.
+2. After you rewrite a block, compare it with the old text word by word.
+   Each word that is gone was a broken rule or a repeat, never a fact, such as "new" in "a new window".
+3. Say what a function gives its caller, never the mechanism, such as polls, loops or helpers.
+4. Functions of the same kind get docstrings of the same form.
+   When you change one, change the others too, among the text you are to rewrite in your own files.
+5. Report a contradiction only when the code in the file itself shows it, and quote the line that does.
+   A doubt about an outside program is no contradiction: rewrite the block as usual.
+6. When a sentence breaks a rule but holds a fact the reader needs, keep the fact in words that break none,
+   such as "A failure is only logged" or "for WSL".`
 )
 
 // Round is one pass of a rewrite over one kind of text.
@@ -40,10 +54,14 @@ type Round struct {
 	Model string
 	// Target is the context, in tokens, a worker's block is packed to.
 	Target int
+	// Rate is the context tokens a worker is reckoned to spend per byte of its files when no measurement says better.
+	Rate float64
 	// Docs is true for the round over doc files.
 	Docs bool
 	// scope says in a worker's prompt what it rewrites.
 	scope string
+	// points say in a worker's prompt how to rewrite it, beyond the rules of the skills; empty adds nothing.
+	points string
 	// takes reports whether a source file's reading holds text of the round.
 	takes func(found reading) bool
 }
@@ -51,18 +69,20 @@ type Round struct {
 // Rounds are the rounds of a rewrite, in the order they run.
 var Rounds = []Round{
 	{
-		Name: "short", Model: "haiku[medium]", Target: 75_000,
-		scope: fmt.Sprintf("every comment block and docstring of at most %d lines", shortCommentLines),
-		takes: func(found reading) bool { return slices.ContainsFunc(found.comments, lineSpan.isShort) },
+		Name: "short", Model: "haiku[medium]", Target: 75_000, Rate: 2.3,
+		scope:  fmt.Sprintf("every comment block and docstring of at most %d lines", shortCommentLines),
+		points: codePoints,
+		takes:  func(found reading) bool { return slices.ContainsFunc(found.comments, lineSpan.isShort) },
 	},
 	{
-		Name: "long", Model: "sonnet[medium]", Target: 200_000,
-		scope: fmt.Sprintf("every comment block and docstring of more than %d lines, and write every missing docstring,", shortCommentLines),
+		Name: "long", Model: "sonnet[medium]", Target: 200_000, Rate: 1.25,
+		scope:  fmt.Sprintf("every comment block and docstring of more than %d lines, and write every missing docstring,", shortCommentLines),
+		points: codePoints,
 		takes: func(found reading) bool {
 			return found.undocumented || slices.ContainsFunc(found.comments, func(s lineSpan) bool { return !s.isShort() })
 		},
 	},
-	{Name: "doc", Model: "sonnet[medium]", Target: 200_000, Docs: true, scope: "the whole text"},
+	{Name: "doc", Model: "sonnet[medium]", Target: 200_000, Rate: 1.25, Docs: true, scope: "the whole text"},
 }
 
 // isShort reports whether the span is a comment block of the short round.
@@ -196,12 +216,13 @@ func Divide(files []File, settings Settings) (Plan, error) {
 		block.Tokens += cost
 	}
 	for i := range blocks {
-		prompt, err := stencil.Fill(template, map[string]string{
+		prompt, err := stencil.FillOptional(template, map[string]string{
 			"skills":   strings.Join(settings.Skills, ", "),
 			"worktree": settings.Worktree,
 			"files":    "- " + strings.Join(blocks[i].Files, "\n- "),
 			"scope":    settings.Round.scope,
-		})
+			"points":   settings.Round.points,
+		}, []string{"points"})
 		if err != nil {
 			return Plan{}, fmt.Errorf("render stencil %q: %w", workerStencil, err)
 		}

@@ -128,7 +128,7 @@ func divideCommand() *cobra.Command {
 	var rate float64
 	for _, round := range rewriteengine.Rounds {
 		names = append(names, round.Name)
-		defaults = append(defaults, fmt.Sprintf("  %-6s %-15s %d tokens", round.Name, round.Model, round.Target))
+		defaults = append(defaults, fmt.Sprintf("  %-6s %-15s %6d tokens  %.2f tokens per byte", round.Name, round.Model, round.Target, round.Rate))
 	}
 	divideCmd := &cobra.Command{
 		Use:         "divide <round>",
@@ -143,15 +143,15 @@ short takes comment blocks of at most 5 lines, long the longer ones and missing
 docstrings, doc the doc files. Generated files are left out. A block's context
 is reckoned as %d tokens plus a rate for each byte of its files. The rate is the
 highest that check measured in this worktree for the round on the same model
-and effort, leaving out blocks whose peak was mostly the start cost, and %.2f when
-none was measured. divide prints the rate and where it came from.
-The default model and context target of each round:
+and effort, leaving out blocks whose peak was mostly the start cost, and the
+round's default when none was measured. divide prints the rate and where it
+came from. The default model, context target and rate of each round:
 
 %s
 
 Example:
   lym rewrite divide short --include internal --exclude internal/legacy`,
-			rewriteengine.StartTokens, rewriteengine.DefaultRate, strings.Join(defaults, "\n")),
+			rewriteengine.StartTokens, strings.Join(defaults, "\n")),
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			round, ok := rewriteengine.RoundNamed(args[0])
@@ -177,7 +177,7 @@ Example:
 	flags.StringArrayVar(&exclude, "exclude", nil, "file or directory to leave out, from the worktree's root; repeatable")
 	flags.StringVar(&model, "model", "", "model spec of the workers with an effort, <alias>[<effort>]; empty takes the round's default")
 	flags.IntVar(&target, "target", 0, "context in tokens a block is packed to; 0 takes the round's default")
-	flags.Float64Var(&rate, "rate", 0, "context tokens a worker spends per byte of its files; 0 takes the measured rate")
+	flags.Float64Var(&rate, "rate", 0, "context tokens a worker spends per byte of its files; 0 takes the measured rate, or the round's default")
 	return divideCmd
 }
 
@@ -192,7 +192,7 @@ type division struct {
 }
 
 // divide divides round over the paths included and not excluded in the worktree of ctx's directory.
-// A rate of zero stands for the one the worktree's measurements give.
+// A rate of zero stands for the one the worktree's measurements give, or the round's default without any.
 func divide(ctx context.Context, round rewriteengine.Round, rate float64, include, exclude []string) (none division, err error) {
 	location, err := locate(ctx)
 	if err != nil {
@@ -205,7 +205,7 @@ func divide(ctx context.Context, round rewriteengine.Round, rate float64, includ
 	}
 	rateFrom := "--rate"
 	if rate == 0 {
-		rate, rateFrom, err = measuredRate(location.AnchorPath(), round.Name, choice)
+		rate, rateFrom, err = measuredRate(location.AnchorPath(), round, choice)
 		if err != nil {
 			return none, err
 		}
@@ -243,14 +243,15 @@ func divide(ctx context.Context, round rewriteengine.Round, rate float64, includ
 	return division{plan: plan, path: path, rate: rate, rateFrom: rateFrom}, nil
 }
 
-// measuredRate returns the rate the measurements of the worktree anchored at anchor give, and where it came from.
-func measuredRate(anchor, round string, choice shuttleengine.ModelChoice) (float64, string, error) {
+// measuredRate returns the rate the measurements of the worktree anchored at anchor give for the round on choice,
+// or the round's default when none counts, and where the rate came from.
+func measuredRate(anchor string, round rewriteengine.Round, choice shuttleengine.ModelChoice) (float64, string, error) {
 	measurements, err := rewriteengine.ReadMeasurements(anchor)
 	if err != nil {
 		return 0, "", err
 	}
 	rate, blocks := rewriteengine.MeasuredRate(measurements, round, choice)
-	of := fmt.Sprintf("of the round %s on %s[%s]", round, choice.Model, choice.Effort)
+	of := fmt.Sprintf("of the round %s on %s[%s]", round.Name, choice.Model, choice.Effort)
 	if blocks == 0 {
 		return rate, "the default: no measured block " + of + " is large enough to go by", nil
 	}

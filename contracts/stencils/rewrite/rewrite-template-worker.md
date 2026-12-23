@@ -7,7 +7,9 @@ Their paths start at `{{.worktree}}`:
 
 Rewrite {{.scope}} in them to the rules of the skills, and leave the text that already follows them.
 Keep every fact a reader needs, and check each claim against the code beside it.
-
+{{if .points}}
+{{.points}}
+{{end}}
 - Edit these files only, with your file-edit tool.
 - Change no code. A directive, such as `//go:build` or `# noqa`, is code.
 - Run no git command that writes, and no build or test.

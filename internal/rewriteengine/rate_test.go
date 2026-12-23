@@ -45,7 +45,7 @@ func TestMeasuredRateIsTheHighestOfTheBlocksThatCount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			choice := shuttleengine.ModelChoice{Model: "haiku", Effort: "medium"}
-			rate, blocks := rewriteengine.MeasuredRate(tt.measurements, "short", choice)
+			rate, blocks := rewriteengine.MeasuredRate(tt.measurements, rewriteengine.Round{Name: "short", Rate: 1.25}, choice)
 			if rate != tt.wantRate || blocks != tt.wantBlocks {
 				t.Errorf("MeasuredRate() = %v from %d blocks; want %v from %d", rate, blocks, tt.wantRate, tt.wantBlocks)
 			}

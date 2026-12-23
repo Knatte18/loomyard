@@ -13,9 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// DefaultRate is the context tokens a worker is reckoned to spend per byte of its files when no measurement says better.
-const DefaultRate = 1.25
-
 // measurementsFileName names the file that holds a worktree's measurements.
 const measurementsFileName = "measurements.json"
 
@@ -42,11 +39,11 @@ type measurementRecord struct {
 // and the number of measurements it rests on.
 // It is the highest rate among the round's measured blocks on that model and effort.
 // A block whose peak is mostly the start cost does not count.
-// With no block that counts, the rate is the default one and the number is zero.
-func MeasuredRate(measurements []Measurement, round string, choice shuttleengine.ModelChoice) (float64, int) {
+// With no block that counts, the rate is the round's default one and the number is zero.
+func MeasuredRate(measurements []Measurement, round Round, choice shuttleengine.ModelChoice) (float64, int) {
 	highest, blocks := 0.0, 0
 	for _, m := range measurements {
-		if m.Round != round || m.Model != choice.Model || m.Effort != choice.Effort {
+		if m.Round != round.Name || m.Model != choice.Model || m.Effort != choice.Effort {
 			continue
 		}
 		if m.Bytes == 0 || m.Peak <= 2*StartTokens {
@@ -56,7 +53,7 @@ func MeasuredRate(measurements []Measurement, round string, choice shuttleengine
 		blocks++
 	}
 	if blocks == 0 {
-		return DefaultRate, 0
+		return round.Rate, 0
 	}
 	return highest, blocks
 }
