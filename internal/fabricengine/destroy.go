@@ -430,7 +430,7 @@ const (
 // The zero value is refused before any check runs.
 type branchDirtiness struct {
 	kind branchDirtinessKind
-	// parentBranch is the branch unlanded work must have landed on; empty when the pair has no origin record.
+	// parentBranch is the branch unlanded work must have landed on, empty when no branch counts as landing it.
 	parentBranch string
 	// mergedHead is the head commit of a merged pull request from the remote branch, empty for none.
 	mergedHead string
@@ -455,14 +455,14 @@ func dirtyArchivedOnRemote(archiveTag string) branchDirtiness {
 }
 
 // dirtyUnlandedWork declares a probe that refuses a branch whose work would be lost.
-// parentBranch is empty when the pair has no origin record.
+// parentBranch is empty when no branch counts as landing the work.
 // repo is the handle on the repository holding the branch.
 func dirtyUnlandedWork(repo *gitrepo.Repo, parentBranch string) branchDirtiness {
 	return branchDirtiness{kind: branchDirtinessUnlandedWork, parentBranch: parentBranch, repo: repo}
 }
 
 // dirtyUnlandedRemoteTip declares a probe that refuses a remote branch's leased tip whose work would be lost.
-// parentBranch is empty when the pair has no origin record.
+// parentBranch is empty when no branch counts as landing the work.
 // mergedHead is the head commit of a merged pull request from the branch, empty for none.
 // It applies to remote branches only, and requires a non-empty leaseSHA, the tip under test.
 // repo is the handle on the repository the tip was fetched into.

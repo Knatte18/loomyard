@@ -327,6 +327,10 @@ func TestRemoval(t *testing.T) {
 	discarding.DiscardTask = true
 	discardingJob := checkedOutJob(ownTip)
 	discardingJob.DiscardTask = true
+	byAncestry := checkedOut(ownTip)
+	byAncestry.LandsByAncestry = true
+	byAncestryJob := checkedOutJob(ownTip)
+	byAncestryJob.LandsByAncestry, byAncestryJob.Then.LandsByAncestry = true, true
 
 	tests := []struct {
 		name     string
@@ -369,6 +373,14 @@ func TestRemoval(t *testing.T) {
 			want:     checkedOutTrace(tagOwn), wantJob: checkedOutJob(ownTip), wantResult: ownCodeKept,
 			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "pair",
 				Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedWork, LandedOn: "base"}},
+		{name: "ATaskBranchThatLandsByAncestryIsComparedWithNoParent", hub: hub(func(f *fabriccore.RemoveFacts) { f.LandsByAncestry = true }),
+			want: trace(tagArchive), wantJob: job(func(j *fabriccore.TeardownJob) { j.LandsByAncestry = true }), wantResult: result(nil),
+			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "pair",
+				Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedWork}},
+		{name: "AnOwnCodeBranchThatLandsByAncestryIsComparedWithNoParent", hub: byAncestry, produced: colleagueProduced,
+			want: checkedOutTrace(tagOwn), wantJob: byAncestryJob, wantResult: bothOwnDeleted,
+			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "pair",
+				Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedWork}},
 		{name: "AHeldRecordsCommitIsTaggedAtItsCeiling", hub: hub(func(f *fabriccore.RemoveFacts) { f.RecordsHold, f.HeldTip = "hold", held }),
 			want:       trace("tag records archive/pair/" + held + " " + held),
 			wantJob:    job(func(j *fabriccore.TeardownJob) { j.WeftTip, j.RecordsHold = held, "hold" }),

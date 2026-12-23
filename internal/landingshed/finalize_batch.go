@@ -422,7 +422,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 		}
 		links := make([]fabricengine.ChainLink, len(members))
 		for i, m := range members {
-			links[i] = fabricengine.ChainLink{Slug: m.entry.Slug, TaskHead: m.entry.TaskHead, Message: m.entry.Message, TrueMerge: m.entry.TrueMerge}
+			links[i] = fabricengine.ChainLink{Slug: m.entry.Slug, TaskHead: m.entry.TaskHead, Message: m.entry.Message, TrueMerge: m.entry.TrueMerge, MergeTask: m.entry.MergeTask}
 		}
 		chain, err := fz.deps.BuildChain(base, links)
 		if err != nil {

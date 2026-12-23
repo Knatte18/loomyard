@@ -187,6 +187,7 @@ type Action struct {
 	// Parent is the branch a pair lands on, which a branch delete owned as the pair's code branch never takes.
 	Parent string
 	// LandedOn is the ref a branch delete's check of unlanded work compares the branch against.
+	// When it is empty, the check compares against no ref and passes no branch as landed.
 	LandedOn string
 	// MergedHead is the head commit of a merged pull request from the branch, empty for none.
 	// The check of unlanded work on origin passes a tip equal to it.
@@ -275,10 +276,11 @@ const (
 	// DirtyCheckedOut refuses a branch that a worktree has checked out.
 	DirtyCheckedOut Dirtiness = "checked_out"
 	// DirtyUnlandedRemoteTip refuses origin's tip, leased by Expect, when three things are true of it:
-	// it holds work no other ref holds, it is not MergedHead, and merging it into LandedOn would change something.
+	// it holds work no other ref holds, it is not MergedHead, and it has not landed on LandedOn.
+	// It has landed when LandedOn is not empty and merging the tip into it would change nothing.
 	DirtyUnlandedRemoteTip Dirtiness = "unlanded_remote_tip"
 	// DirtyUnlandedWork refuses a local branch that a worktree has checked out,
-	// or that holds commits no other ref holds unless merging it into LandedOn changes nothing.
+	// or that holds commits no other ref holds unless merging it into a non-empty LandedOn changes nothing.
 	DirtyUnlandedWork Dirtiness = "unlanded_work"
 	// DirtyArchived refuses a branch whose tip the archive tag Tag does not cover:
 	// locally the tip must be the tag's commit or an ancestor of it, and on origin the delete is leased by Expect.

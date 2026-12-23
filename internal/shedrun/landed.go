@@ -21,7 +21,8 @@ const emptyDiffMark = "empty-diff"
 type LandedCommit struct {
 	// Commit is the commit the landing put on the parent branch, empty when none is recorded.
 	Commit string
-	// EmptyDiff reports that the landing changed no code path on the parent branch, so none of the run's work reached it.
+	// EmptyDiff reports that the landing changed no code path on the parent branch and brought none of the run's work there.
+	// A landing whose work is the history it merges is not empty.
 	EmptyDiff bool
 }
 

@@ -270,6 +270,28 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 			t.Fatalf("landHeld() = %+v; want Done", end)
 		}
 		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.LandingCommit, r.LandingTime = "own444", "2026-03-04T05:06:07Z" }))
+
+		// The kept tip holds an earlier run's landing of the same slug since the fork.
+		// The task branch alone holds the run's own landing once a resumed run has merged the parent back in.
+		if err := shedrun.WriteLandingRecord(run.deps.KeptDir, shedrun.LandingRecord{KeptTip: "kept1"}); err != nil {
+			t.Fatalf("WriteLandingRecord() error = %v", err)
+		}
+		branch := "refs/heads/" + run.deps.TaskBranch
+		run.deps.IsAncestor = func(sha, ref string) (bool, error) {
+			return sha == "earlier555" && ref == "kept1" || sha == "own666" && ref == branch, nil
+		}
+		for _, tt := range []struct {
+			newest, want string
+			wantOwn      bool
+		}{
+			{"earlier555", "land111", false},
+			{"own666", "own666", true},
+		} {
+			run.deps.NewestLanding = func() (string, bool, error) { return tt.newest, true, nil }
+			if commit, own, err := run.finalize().ownLandingCommit(); commit != tt.want || own != tt.wantOwn || err != nil {
+				t.Errorf("ownLandingCommit() with newest landing %s = %q, %v, %v; want %q and %v", tt.newest, commit, own, err, tt.want, tt.wantOwn)
+			}
+		}
 	})
 
 	t.Run("AnEndBeforeTheHandOffWritesNoRow", func(t *testing.T) {

@@ -230,6 +230,7 @@ func (f TeardownFacts) originOnlyMoved() bool {
 }
 
 // teardownTaskDelete answers the delete of the task branch on origin, and nothing once none is left.
+// The branch of a pair that lands by ancestry is deleted only when its commits are on another ref.
 func teardownTaskDelete(snapshot Snapshot) Answer {
 	job, side := snapshot.Teardown.Job, snapshot.Teardown.Code
 	if !job.DeleteTaskOnOrigin || !side.HasOrigin {
@@ -241,9 +242,13 @@ func teardownTaskDelete(snapshot Snapshot) Answer {
 	if side.TipError != "" || side.OriginTip == "" {
 		return Answer{}
 	}
+	landedOn := job.ParentBranch
+	if job.LandsByAncestry {
+		landedOn = ""
+	}
 	return teardownDelete(snapshot, Action{
 		Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: job.WarpBranch, Expect: side.OriginTip,
-		Owner: OwnedPairCode, Parent: job.ParentBranch, Dirt: DirtyUnlandedRemoteTip, LandedOn: job.ParentBranch,
+		Owner: OwnedPairCode, Parent: job.ParentBranch, Dirt: DirtyUnlandedRemoteTip, LandedOn: landedOn,
 	})
 }
 

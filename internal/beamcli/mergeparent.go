@@ -8,7 +8,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/darnengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -108,7 +108,7 @@ func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 // openMergeTask returns the slug of a merge task of beam that is not done, found by its project and its slug's suffix.
 func openMergeTask(tasks []boardengine.Task, beam string) (string, bool) {
 	for _, task := range tasks {
-		if task.Kind == boardengine.KindTask && task.Project == beam && !boardengine.IsDoneStatus(task.Status) && darnengine.IsMergeTaskSlug(task.Slug) {
+		if task.Kind == boardengine.KindTask && task.Project == beam && !boardengine.IsDoneStatus(task.Status) && fabriclayout.IsMergeTaskSlug(task.Slug) {
 			return task.Slug, true
 		}
 	}
@@ -129,7 +129,7 @@ func freeMergeTaskSlug(tasks []boardengine.Task, held []string, beam string) str
 		taken[slug] = true
 	}
 	for number := 1; ; number++ {
-		tail := darnengine.MergeTaskSuffix
+		tail := fabriclayout.MergeTaskSuffix
 		if number > 1 {
 			tail += "-" + strconv.Itoa(number)
 		}

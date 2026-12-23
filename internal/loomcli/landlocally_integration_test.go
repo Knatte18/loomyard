@@ -86,13 +86,19 @@ func (f *parentFixture) requireLands(slug string, squash bool) landingshed.Deps 
 
 func (f *parentFixture) primeHead() string {
 	f.t.Helper()
-	return gitkit.RevParse(f.t, f.h.PrimeWorktree(), "HEAD")
+	return f.headOf(f.h.PrimeWorktree())
 }
 
 // recordsHead returns the head of the records worktree of the run slug.
 func (f *parentFixture) recordsHead(slug string) string {
 	f.t.Helper()
-	return gitkit.RevParse(f.t, f.h.PairRecordsSibling(slug), "HEAD")
+	return f.headOf(f.h.PairRecordsSibling(slug))
+}
+
+// headOf returns the commit HEAD names in the worktree at dir.
+func (f *parentFixture) headOf(dir string) string {
+	f.t.Helper()
+	return gitkit.RevParse(f.t, dir, "HEAD")
 }
 
 // requireTrailerMerge fails unless the prime's head is a merge commit carrying the landing trailer of slug.
@@ -140,7 +146,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 	step("TheTaskHeadReadsTheBranchWhileDetached", func(t *testing.T) {
 		_, deps := f.finalize("fourth", true)
 		worktree := f.h.PairCodeWorktree("fourth")
-		tip := gitkit.RevParse(t, worktree, "HEAD")
+		tip := f.headOf(worktree)
 		gitkit.Git(t, worktree, "checkout", "-q", "--detach", tip+"^1")
 
 		if got, err := deps.TaskHead(); err != nil || got != tip {
@@ -151,7 +157,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 
 	step("ADetachedTaskWorktreeIsRestoredOrNamedInItsRefusal", func(t *testing.T) {
 		pair := f.atFinalize("fourth")
-		head := gitkit.RevParse(t, pair.WorktreePath(), "HEAD")
+		head := f.headOf(pair.WorktreePath())
 		gitkit.Git(t, pair.WorktreePath(), "checkout", "-q", "--detach")
 		seedStencilCopies(t, fabriclayout.StencilsDir(pair.HubPath))
 		stray := filepath.Join(pair.WorktreePath(), "stray.txt")
@@ -210,7 +216,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		if got := gitkit.CurrentBranch(t, pair.WorktreePath()); got != f.branches["fourth"] {
 			t.Errorf("branch = %q; want %q", got, f.branches["fourth"])
 		}
-		if got := gitkit.RevParse(t, pair.WorktreePath(), "HEAD"); got != head {
+		if got := f.headOf(pair.WorktreePath()); got != head {
 			t.Errorf("task branch = %s; want it unchanged at %s", got, head)
 		}
 		if _, stands, err := fabricengine.ReadDetachMarker(pair); err != nil || stands {
@@ -306,7 +312,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
 			t.Fatalf("write the run status: %v", err)
 		}
-		before := gitkit.RevParse(t, recordsDir, "HEAD")
+		before := f.headOf(recordsDir)
 
 		release, err := fabricengine.HoldPairPushLock(pair)
 		if err != nil {
@@ -321,7 +327,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 			t.Fatalf("landLocally() returned %v with the push lock held; want it to wait", err)
 		case <-time.After(300 * time.Millisecond):
 		}
-		if got := gitkit.RevParse(t, recordsDir, "HEAD"); got != before {
+		if got := f.headOf(recordsDir); got != before {
 			t.Errorf("records head = %s with the push lock held; want no commit past %s", got, before)
 		}
 		release()

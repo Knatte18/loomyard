@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -129,7 +130,7 @@ func (f *parentFixture) merge(slug, parentDir string) string {
 		gitkit.CommitFile(f.t, pairDir, slug+".txt", slug+"\n", "the work of "+slug)
 	}
 	gitkit.Git(f.t, parentDir, "merge", "--no-ff", "-q", "-m", "land "+slug+"\n\n"+fabriclayout.LandingTrailerKey+": "+slug, f.branches[slug])
-	return gitkit.RevParse(f.t, parentDir, "HEAD")
+	return f.headOf(parentDir)
 }
 
 // land merges slug onto the parent at target and records the landing with its records commit, which it returns.
@@ -253,6 +254,7 @@ func newParentPushFlow(t *testing.T) (*parentFixture, runpusher.Target) {
 // Landings are held while origin is unreachable, and they are pushed with their done writes once it answers.
 // A member of a beam lands on the beam pair's branch and is recorded on the beam's own ledger key alone.
 // It is pushed with the member's done write.
+// So is the landing of the beam's merge task, whose merge changes no file and still advances the beam.
 // Once the board's origin refuses pushes, a landing whose done write fails is not pushed behind origin.
 // Each scenario before the board's origin refuses pushes leaves the branch level with origin and no refusal standing.
 func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
@@ -311,6 +313,35 @@ func TestParentPush_HeldLandingsSettleWithTheirDoneWrites(t *testing.T) {
 		f.pass(beamTarget)
 		if got := f.originTip(beamBranch); got != tip || !f.done("member") {
 			t.Errorf("origin beam tip = %s, member done = %v; want %s and the done write", got, f.done("member"), tip)
+		}
+
+		// The beam already holds the parent's new change, so merging the parent into it changes no file.
+		// The beam also holds the landing of an earlier merge task of the same slug.
+		const mergeTask = "beam-merge-in"
+		gitkit.CommitFile(t, beam.WorktreePath(), "shared.txt", "shared\n", "the shared change on the beam")
+		earlier := gitkit.CommitFile(t, beam.WorktreePath(), "earlier.txt", "earlier\n", "an earlier merge\n\n"+fabriclayout.LandingTrailerKey+": "+mergeTask)
+		gitkit.Git(t, beam.WorktreePath(), "push", "-q")
+		parentTip := gitkit.CommitFile(t, prime, "shared.txt", "shared\n", "the shared change on the parent")
+		gitkit.Git(t, prime, "push", "-q")
+		f.addRun(mergeTask, "beam", false)
+		gitkit.Git(t, f.h.PairCodeWorktree(mergeTask), "merge", "-q", "--no-ff", "-m", "merge the parent", parentTip)
+		taskHead := f.headOf(f.h.PairCodeWorktree(mergeTask))
+		onBeam := *f
+		onBeam.branch = beamBranch
+
+		onBeam.requireLands(mergeTask, true)
+
+		landed := f.headOf(beam.WorktreePath())
+		if parents := strings.Fields(gitkit.Git(t, beam.WorktreePath(), "log", "-1", "--format=%P")); !slices.Equal(parents, []string{earlier, taskHead}) {
+			t.Errorf("parents of the beam's head = %v; want the earlier head %s and the task's merge commit %s", parents, earlier, taskHead)
+		}
+		recorded, err := shedrun.ReadLandedCommit(f.h.Location, mergeTask)
+		if want := (shedrun.LandedCommit{Commit: landed}); err != nil || recorded != want {
+			t.Errorf("recorded landing = %+v, %v; want %+v", recorded, err, want)
+		}
+		f.pass(beamTarget)
+		if got := f.originTip(beamBranch); got != landed || !f.done(mergeTask) {
+			t.Errorf("origin beam tip = %s, merge task done = %v; want %s and the done write", got, f.done(mergeTask), landed)
 		}
 		f.requireRefusal()
 	})

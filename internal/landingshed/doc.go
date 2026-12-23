@@ -164,6 +164,10 @@
 // A failure there is a notice to the orchestrator and never holds the landing.
 // A parent that already holds the task's work makes Finalize idempotent:
 // it takes the already-landed path rather than merging again.
+// A beam's merge task is held only once the parent has the task's head as an ancestor, never by an equal tree,
+// so a merge that changes no file still lands its commit.
+// A landing commit that the task's tip from before its merge-ins already holds is an earlier run's of the same slug,
+// and it is never taken as the run's own.
 // The parent-side merge squashes by default, except a landing the resolver marks TrueMerge.
 // Finalize.Call documents which of its steps is the merge critical section.
 // When a pull request is wanted, Finalize merges it on GitHub under the lock instead of landing by a local push.

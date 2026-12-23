@@ -231,7 +231,7 @@ func addBroadPairWith(t testing.TB, h *hubforge.Hub, slug string, opts fabriceng
 // It returns the task's slug.
 func addBroadMergeTask(t *testing.T, h *hubforge.Hub, beam string) string {
 	t.Helper()
-	addBroadPair(t, h, beam)
+	addBroadPairWith(t, h, beam, fabricengine.AddOptions{Beam: true})
 	task := beam + "-merge-in"
 	addBroadPairWith(t, h, task, fabricengine.AddOptions{Parent: beam})
 	return task

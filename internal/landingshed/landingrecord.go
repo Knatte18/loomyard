@@ -5,6 +5,7 @@
 package landingshed
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -64,6 +65,20 @@ func (fz *Finalize) keepTaskTip(earlier MergeRecord) error {
 		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
 	}
 	return nil
+}
+
+// taskTipBeforeMergeIns returns the landing record's kept tip,
+// or the task branch's ref when no kept directory is told or the record holds no kept tip.
+func (fz *Finalize) taskTipBeforeMergeIns() (string, error) {
+	branch := "refs/heads/" + fz.deps.TaskBranch
+	if fz.deps.KeptDir == "" {
+		return branch, nil
+	}
+	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	return cmp.Or(rec.KeptTip, branch), nil
 }
 
 // settleLanding settles the landing record's landing commit.

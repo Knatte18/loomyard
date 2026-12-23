@@ -369,6 +369,17 @@ func (r *removeRun) readDirtiness(reader *snapshotReader) error {
 	return err
 }
 
+// mayBeBeamMergeTask reports whether slug, whose origin record is origin, may name a merge task forked from a beam.
+// A slug of a merge task may, unless its parent's record is read and marks no beam.
+// A missing or unreadable record of the parent therefore leaves the answer true.
+func mayBeBeamMergeTask(l *lymcwd.Location, slug string, origin fabriclayout.Origin) bool {
+	if !fabriclayout.IsMergeTaskSlug(slug) || origin.ParentWorktree == "" {
+		return false
+	}
+	parent, found, err := ReadOriginFor(l, origin.ParentWorktree)
+	return err != nil || !found || parent.Beam
+}
+
 // readUnderLock reads what the removal acts on while it holds the teardown lock.
 func (r *removeRun) readUnderLock(reader *snapshotReader, facts *fabriccore.RemoveFacts) error {
 	l, slug := r.location, facts.Slug
@@ -376,6 +387,7 @@ func (r *removeRun) readUnderLock(reader *snapshotReader, facts *fabriccore.Remo
 	// A missing or unreadable one leaves the parent empty, which asks the gate for the stricter reachability check alone.
 	if origin, found, err := ReadOriginFor(l, slug); err == nil && found {
 		facts.ParentBranch = origin.ParentBranch
+		facts.LandsByAncestry = mayBeBeamMergeTask(l, slug, origin)
 	}
 	// Carried on the teardown job, since the child runs after the hub dropped what it records of the pair.
 	hold, _, err := recordsPushCeiling(reader, l.HubPath, slug)

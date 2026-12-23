@@ -39,7 +39,8 @@ func (fz *Finalize) recordLanding(commit, base string, headErr error, members ..
 
 // landedDiffEmpty reports whether the landing changed no code path against base.
 // Such a landing put none of the run's work on the parent branch, which is logged at Warn.
-// It reports false when base is empty or the path read fails, which is logged too.
+// It reports false when base is empty or a read fails, which is logged too.
+// The landing of a beam's merge task is not empty once it made a commit: its work is the history that commit brings.
 func (fz *Finalize) landedDiffEmpty(base, landing string) bool {
 	if base == "" || fz.deps.ChangedPaths == nil {
 		return false
@@ -50,6 +51,14 @@ func (fz *Finalize) landedDiffEmpty(base, landing string) bool {
 		return false
 	}
 	if len(paths) > 0 {
+		return false
+	}
+	mergeIn, err := fz.landsMergeIn()
+	if err != nil {
+		logger.Warn("landingshed: read the pull request mode failed, so the landing is recorded as not empty", "producer", finalizeName, "cause", err)
+		return false
+	}
+	if mergeIn && landing != base {
 		return false
 	}
 	logger.Warn("landingshed: the landing changed no code path on the parent branch", "producer", finalizeName, "landing", landing)

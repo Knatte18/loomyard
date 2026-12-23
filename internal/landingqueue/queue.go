@@ -58,6 +58,8 @@ type Entry struct {
 	Message string `json:"message"`
 	// TrueMerge keeps the task head as a second parent of the landing commit; otherwise the landing squashes.
 	TrueMerge bool `json:"true_merge"`
+	// MergeTask marks a run whose work is the merge itself, so only the history holds it.
+	MergeTask bool `json:"merge_task,omitempty"`
 	// JoinedAt is the UTC time the run first joined, which orders the queue.
 	JoinedAt time.Time `json:"joined_at"`
 	Outcome  Outcome   `json:"outcome,omitempty"`

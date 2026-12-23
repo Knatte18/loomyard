@@ -48,8 +48,11 @@ type TeardownJob struct {
 	// since the pair's worktrees are gone when the job runs.
 	WarpBranch string `json:"warp_branch,omitempty"`
 	// ParentBranch is the pair's recorded parent, which gates the task branch's delete on origin.
-	ParentBranch       string `json:"parent_branch,omitempty"`
-	DeleteTaskOnOrigin bool   `json:"delete_task_on_origin,omitempty"`
+	ParentBranch string `json:"parent_branch,omitempty"`
+	// LandsByAncestry marks a pair whose work is its history,
+	// so a parent holding an equal tree does not count as holding the work.
+	LandsByAncestry    bool `json:"lands_by_ancestry,omitempty"`
+	DeleteTaskOnOrigin bool `json:"delete_task_on_origin,omitempty"`
 	// TaskTip is the local task tip a discard tagged and deleted, empty when no local task branch existed.
 	TaskTip string `json:"task_tip,omitempty"`
 	// Rerun is the command whose re-run retries a discard or a removal, empty when its caller named none.

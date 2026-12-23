@@ -77,6 +77,9 @@ type RemoveFacts struct {
 
 	// ParentBranch is the pair's recorded parent, empty when no record could be read.
 	ParentBranch string
+	// LandsByAncestry marks a pair whose work is its history, such as a merge,
+	// so a parent holding an equal tree does not count as holding the work.
+	LandsByAncestry bool
 	// RecordsHold is the records commit no push may carry, empty when none is held.
 	RecordsHold string
 	// RecordPaths are the record pathspec entries present in the sibling worktree.
@@ -337,8 +340,17 @@ func removalAfterWorktrees(snapshot Snapshot) Answer {
 	return removalTaskBranch(snapshot)
 }
 
+// landedOn returns the ref the delete of a local branch compares its work against, empty when none may pass it.
+func (f RemoveFacts) landedOn() string {
+	if f.LandsByAncestry {
+		return ""
+	}
+	return f.ParentBranch
+}
+
 // removalTaskBranch answers the delete of the local task branch, when there is one.
 // The gate keeps the branch unless its work is on another ref or landed on the recorded parent.
+// A pair that lands by ancestry has its branch kept unless its commits are on another ref.
 func removalTaskBranch(snapshot Snapshot) Answer {
 	facts := snapshot.Remove
 	if !facts.Pair.TaskBranch {
@@ -346,7 +358,7 @@ func removalTaskBranch(snapshot Snapshot) Answer {
 	}
 	return Answer{Actions: []Action{{
 		Kind: ActionRefDelete, Store: StoreCode, Ref: facts.warpBranch(),
-		Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.ParentBranch,
+		Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.landedOn(),
 	}}}
 }
 
@@ -381,7 +393,7 @@ func removalOwnBranchActions(facts RemoveFacts) []Action {
 	if facts.Pair.OwnTaskBranch {
 		actions = append(actions, Action{
 			Kind: ActionRefDelete, Store: StoreCode, Ref: facts.ownBranch(),
-			Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.ParentBranch,
+			Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.landedOn(),
 		})
 	}
 	return actions
@@ -468,6 +480,7 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 		DeleteWeftOnOrigin: facts.Remote && !facts.SiblingBranchLeft,
 		WarpBranch:         facts.warpBranch(),
 		ParentBranch:       facts.ParentBranch,
+		LandsByAncestry:    facts.LandsByAncestry,
 		DeleteTaskOnOrigin: facts.Remote && ownBranch == "",
 		Rerun:              facts.Rerun,
 		DiscardTask:        facts.Remote && facts.DiscardTask,
@@ -482,6 +495,7 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 			DeleteWeftOnOrigin: facts.Remote && !ownSiblingBranchLeft(snapshot),
 			WarpBranch:         ownBranch,
 			ParentBranch:       facts.ParentBranch,
+			LandsByAncestry:    facts.LandsByAncestry,
 			DeleteTaskOnOrigin: facts.Remote,
 			Rerun:              facts.Rerun,
 		}

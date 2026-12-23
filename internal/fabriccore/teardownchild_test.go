@@ -4,6 +4,7 @@ package fabriccore_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,10 +24,11 @@ const (
 	earlierTag = "archive/pair/" + earlierTip
 )
 
-// walkTeardown drives rule over the facts of hub and returns one line per read and per action.
+// walkTeardown drives rule over the facts of hub and returns one line per read and per action,
+// and the outcomes of the actions.
 // Each field the rule asks for is read from those facts.
 // An action named in fails ends its list failed, and a read of readFails is a transport failure.
-func walkTeardown(t *testing.T, rule fabriccore.Rule, hub fabriccore.TeardownFacts, fails []string, readFails fabriccore.Field) []string {
+func walkTeardown(t *testing.T, rule fabriccore.Rule, hub fabriccore.TeardownFacts, fails []string, readFails fabriccore.Field) ([]string, []fabriccore.Outcome) {
 	t.Helper()
 
 	var snapshot fabriccore.Snapshot
@@ -60,11 +62,11 @@ func walkTeardown(t *testing.T, rule fabriccore.Rule, hub fabriccore.TeardownFac
 				}
 			}
 		default:
-			return trace
+			return trace, snapshot.Outcomes
 		}
 	}
 	t.Fatalf("the rule did not end; trace %q", trace)
-	return nil
+	return nil, nil
 }
 
 // readTeardownField copies what the field names from hub into facts, as fabric's reader fills it.
@@ -157,6 +159,7 @@ func TestTeardownChild(t *testing.T) {
 	// A discard's code store also holds the tag of the task tip the discard itself archives.
 	discardLeftover := code
 	discardLeftover.LocalTags = []string{"archive/pair/" + taskTip, earlierTag}
+	byAncestry := with(bothDeletes, func(j *fabriccore.TeardownJob) { j.ParentBranch, j.LandsByAncestry = "base", true })
 
 	tests := []struct {
 		name      string
@@ -165,6 +168,8 @@ func TestTeardownChild(t *testing.T) {
 		fails     []string
 		readFails fabriccore.Field
 		want      []string
+		// wantAction, when set, is an action the walk answers, whole with the gate fields its line leaves out.
+		wantAction *fabriccore.Action
 	}{
 		{name: "ALeftoverTagAnEarlierTeardownLeftIsPushedBeforeAnyDeleteOnOrigin", hub: hub(weftDelete, leftover, code),
 			want: trace(readLocal, readTags, pushEarlier, readOrigin, tagged(localTag, localTip), deleteRecords(localTip))},
@@ -210,6 +215,10 @@ func TestTeardownChild(t *testing.T) {
 			want: trace(readLocal, readOrigin, tagged(localTag, localTip))},
 		{name: "ARecordsStoreWithNoOriginStillDeletesTheTaskBranch", hub: hub(bothDeletes, fabriccore.TeardownSide{}, code),
 			want: trace(readLocal, readOrigin, deleteTask)},
+		{name: "ATaskBranchThatLandsByAncestryIsDeletedOnOriginComparedWithNoParent", hub: hub(byAncestry, fabriccore.TeardownSide{}, code),
+			want: trace(readLocal, readOrigin, deleteTask),
+			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "pair",
+				Expect: taskTip, Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedRemoteTip}},
 		{name: "ARecordsBranchThatIsNowhereStillDeletesTheTaskBranch", hub: hub(bothDeletes, fabriccore.TeardownSide{HasOrigin: true}, code),
 			want: trace(readLocal, readOrigin, readOrigin, deleteTask)},
 		{name: "ACodeStoreWithNoOriginDeletesNoTaskBranch", hub: hub(bothDeletes, records(localTip), fabriccore.TeardownSide{}),
@@ -229,8 +238,14 @@ func TestTeardownChild(t *testing.T) {
 			if rule == nil {
 				rule = fabriccore.TeardownChild
 			}
-			if got := walkTeardown(t, rule, tt.hub, tt.fails, tt.readFails); !slices.Equal(got, tt.want) {
+			got, outcomes := walkTeardown(t, rule, tt.hub, tt.fails, tt.readFails)
+			if !slices.Equal(got, tt.want) {
 				t.Errorf("TeardownChild() walk = %q; want %q", got, tt.want)
+			}
+			if tt.wantAction != nil && !slices.ContainsFunc(outcomes, func(outcome fabriccore.Outcome) bool {
+				return reflect.DeepEqual(outcome.Action, *tt.wantAction)
+			}) {
+				t.Errorf("TeardownChild() answered no action %+v; outcomes %+v", *tt.wantAction, outcomes)
 			}
 		})
 	}

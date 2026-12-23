@@ -232,9 +232,37 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // That holds too for a colleague's branch ending in "/" and the slug, with the slug's own branches only on origin.
 // A records worktree holding a directory without owner write is removed whole.
 // So is a records directory that git deregistered and failed to delete, with no git run inside it.
+// A merge task whose unlanded merge changes no file keeps its branch on origin, also once the beam's pair is gone.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	for _, beamGone := range []bool{false, true} {
+		h := newBroadHub(t)
+		l := h.Location
+		const beam = "beam"
+		task := addBroadMergeTask(t, h, beam)
+		_, branch := pairLocationAndBranch(t, h, task)
+		// An empty commit is history the beam lacks and no file change.
+		gitkit.Git(t, h.PairCodeWorktree(task), "commit", "--quiet", "--allow-empty", "-m", "history alone")
+		gitkit.Git(t, h.PairCodeWorktree(task), "push", "--quiet", "origin", branch)
+		taskHead := refAt(t, h.PairCodeWorktree(task), "HEAD")
+		if beamGone {
+			// The unlanded commit keeps the beam's local branch, which the task's delete is compared with.
+			commitFile(t, h.PairCodeWorktree(beam), "beam.txt", "beam\n")
+			if _, err := h.Topology.Remove(l, beam, false, false, ""); err != nil {
+				t.Fatalf("Remove(%s) error = %v", beam, err)
+			}
+		}
+
+		if _, err := h.Topology.Remove(l, task, false, true, ""); err != nil {
+			t.Fatalf("Remove(%s) error = %v", task, err)
+		}
+
+		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != taskHead {
+			t.Errorf("origin's %s = %q after Remove with the beam gone %v; want the merge task's head %s kept", branch, got, beamGone, taskHead)
+		}
+	}
 
 	t.Run("WithRemote", func(t *testing.T) {
 		t.Parallel()

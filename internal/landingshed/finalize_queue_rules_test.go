@@ -74,6 +74,9 @@ func TestJoinQueue_WritesTheEntryALandingTakes(t *testing.T) {
 			if entry.TrueMerge != tt.wantTrueMerge {
 				t.Errorf("entry TrueMerge = %v; want %v", entry.TrueMerge, tt.wantTrueMerge)
 			}
+			if wantMergeTask := tt.mode == beamsetting.PullRequestMergeIn; entry.MergeTask != wantMergeTask {
+				t.Errorf("entry MergeTask = %v; want %v", entry.MergeTask, wantMergeTask)
+			}
 			if entry.JoinedAt.Before(start) || entry.JoinedAt.After(time.Now().UTC()) {
 				t.Errorf("entry joined at %v; want a time during the call", entry.JoinedAt)
 			}

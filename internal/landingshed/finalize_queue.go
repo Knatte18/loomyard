@@ -87,13 +87,11 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
 	}
 	trueMerge := !fz.deps.Config.Squash
-	if readMode := fz.deps.PullRequest.Mode; readMode != nil {
-		mode, err := readMode()
-		if err != nil {
-			return failed("read the pull request mode", err)
-		}
-		trueMerge = trueMerge || mode == beamsetting.PullRequestMergeIn
+	mergeIn, err := fz.landsMergeIn()
+	if err != nil {
+		return failed("read the pull request mode", err)
 	}
+	trueMerge = trueMerge || mergeIn
 	owner, err := fz.deps.Lock.Owner()
 	if err != nil {
 		return failed("resolve the parent lock owner", err)
@@ -117,12 +115,23 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 		RecordsHead: recordsHead,
 		Message:     message,
 		TrueMerge:   trueMerge,
+		MergeTask:   mergeIn,
 		JoinedAt:    time.Now().UTC(),
 	})
 	if err != nil {
 		return failed("write the queue entry", err)
 	}
 	return nil
+}
+
+// landsMergeIn reports whether the run's pull request mode is the one of a beam's merge task.
+// With no mode seam wired it is not.
+func (fz *Finalize) landsMergeIn() (bool, error) {
+	if fz.deps.PullRequest.Mode == nil {
+		return false, nil
+	}
+	mode, err := fz.deps.PullRequest.Mode()
+	return mode == beamsetting.PullRequestMergeIn, err
 }
 
 // outcomeFacts is what has been read about a run's queue entry and the parent branch to pick what the run does.
@@ -239,8 +248,12 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 
 // ownLandingCommit returns the commit that landed the run on the parent branch, and true.
 // It is the queue entry's landed commit while the parent holds it.
-// Otherwise it is the newest parent commit naming the run.
-// With neither it returns the parent's head and false.
+// Otherwise it is the newest parent commit naming the run, unless the task's kept tip holds that commit:
+// an earlier run of the same slug then made it, before this task forked.
+// The kept tip is the task's tip from before its merge-ins, and the task branch's tip when none is kept.
+// Once the task has committed after a merge-in, the next merge-in keeps a tip that holds what that one brought,
+// and a landing among it reads as an earlier run's.
+// With neither commit it returns the parent's head and false.
 func (fz *Finalize) ownLandingCommit() (string, bool, error) {
 	if fz.deps.Queue != nil {
 		entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
@@ -263,7 +276,17 @@ func (fz *Finalize) ownLandingCommit() (string, bool, error) {
 			return "", false, fmt.Errorf("landingshed: %s: find the run's landing on the parent branch: %w", finalizeName, err)
 		}
 		if found {
-			return commit, true, nil
+			taskTip, err := fz.taskTipBeforeMergeIns()
+			if err != nil {
+				return "", false, err
+			}
+			earlier, err := fz.deps.IsAncestor(commit, taskTip)
+			if err != nil {
+				return "", false, fmt.Errorf("landingshed: %s: test whether the task's tip holds the landing commit: %w", finalizeName, err)
+			}
+			if !earlier {
+				return commit, true, nil
+			}
 		}
 	}
 	parent, err := fz.parentOpener()

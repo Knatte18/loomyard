@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
-	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
@@ -122,7 +121,7 @@ func TestMergeParent(t *testing.T) {
 				w.origins[longBeam] = fabriclayout.Origin{Beam: true, ParentBranch: "main"}
 				w.children[longBeam] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: pawlengine.NameBeamAwait}
 			},
-			wantTask: longBeam[:boardengine.MaxSlugLength-len(darnengine.MergeTaskSuffix)] + darnengine.MergeTaskSuffix, wantCode: perchOff,
+			wantTask: longBeam[:boardengine.MaxSlugLength-len(fabriclayout.MergeTaskSuffix)] + fabriclayout.MergeTaskSuffix, wantCode: perchOff,
 		},
 	}
 	for _, tt := range tests {

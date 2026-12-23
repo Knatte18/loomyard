@@ -159,6 +159,7 @@ type Deps struct {
 	AdoptSubject func() (string, error)
 	// ParentHoldsTaskWork reports whether the parent branch already holds the task's work.
 	// A true answer marks the run as past its parent-side merge.
+	// For a beam's merge task it is true only once the parent has the task's head as an ancestor.
 	// It is read before the owner checks.
 	// A parent holding the work skips both owner checks and the unreachable halt.
 	// A returned error halts the run.
@@ -315,8 +316,9 @@ type Deps struct {
 
 	// RecordLanding records commit as the run's landing commit, so the dobby driving the run can name it.
 	// The commit is the parent pair's head right after a parent-side merge that landed.
-	// emptyDiff reports that the landing changed no code path against the parent head merged into the task worktree.
-	// None of the run's work then reached the parent branch.
+	// emptyDiff reports that the landing changed no code path against the parent head merged into the task worktree,
+	// and that none of the run's work then reached the parent branch.
+	// A landing whose work is the history it merges is not empty.
 	// The finalize step calls it after the parent-side merge and before it hands the push on.
 	// It only logs a failure, of the head read or of the record; nil records nothing.
 	RecordLanding func(commit string, emptyDiff bool) error

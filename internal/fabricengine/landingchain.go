@@ -20,6 +20,8 @@ type ChainLink struct {
 	Message string
 	// TrueMerge keeps TaskHead as a second parent of the landing commit; otherwise the landing squashes.
 	TrueMerge bool
+	// MergeTask marks a link whose work is the merge itself, so only the history holds it.
+	MergeTask bool
 }
 
 // ChainCommit is the landing commit of one run on a chain.
@@ -39,6 +41,7 @@ type ChainResult struct {
 
 // BuildLandingChain writes one landing commit per link, each on the one before it and the first on base.
 // A link whose work the chain already holds, or which does not merge cleanly, adds no commit.
+// The chain holds a MergeTask link once its task head is an ancestor, and any other once merging it changes no file.
 // It writes commit objects alone, moving no ref and touching neither worktree nor index.
 // base and every task head are resolved before the first commit is written.
 func (f *Fabric) BuildLandingChain(base string, links []ChainLink) (ChainResult, error) {
@@ -58,7 +61,12 @@ func (f *Fabric) BuildLandingChain(base string, links []ChainLink) (ChainResult,
 		fail := func(err error) (ChainResult, error) {
 			return ChainResult{}, fmt.Errorf("fabricengine: landing chain: land %s: %w", link.Slug, err)
 		}
-		held, err := f.HoldsWork(previous, heads[i])
+		var held bool
+		if link.MergeTask {
+			held, err = f.IsAncestor(heads[i], previous)
+		} else {
+			held, err = f.HoldsWork(previous, heads[i])
+		}
 		if err != nil {
 			return fail(err)
 		}

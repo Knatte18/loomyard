@@ -11,7 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -72,7 +71,7 @@ func TaskSettingChainFromBoard(prime *lymcwd.Location, tasks []boardengine.Task,
 			place.Absent = !present
 		} else {
 			place.Entry = true
-			place.MergeTask = darnengine.IsMergeTaskSlug(slug)
+			place.MergeTask = fabriclayout.IsMergeTaskSlug(slug)
 			place.RunSettings = entry.RunSettings
 			place.Account = entry.Account
 		}

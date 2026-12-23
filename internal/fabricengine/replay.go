@@ -239,6 +239,8 @@ const (
 // parentHoldsTaskWorkAt reports whether the pair's parent branch holds the work of the pair's task branch.
 // A pair with a detach marker is judged at the marker's branch, never at its HEAD.
 // The parent branch is read under refPrefix, and a parent with no ref under originRefPrefix reads false.
+// The work of a beam's merge task is the merge itself, so its parent holds it only with the task's head as an ancestor.
+// Any other task's work is held once merging it would change no file.
 func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Location, slug, refPrefix string) (bool, error) {
 	origin, found, err := ReadOriginFor(l, slug)
 	if err != nil {
@@ -274,7 +276,26 @@ func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Locat
 			return false, nil
 		}
 	}
+	mergeTask, err := isBeamMergeTask(l, slug, origin)
+	if err != nil {
+		return false, err
+	}
+	if mergeTask {
+		return pair.IsAncestor(taskHead, parentRef)
+	}
 	return pair.HoldsWork(parentRef, taskHead)
+}
+
+// isBeamMergeTask reports whether slug, whose origin record is origin, names a merge task forked from a beam.
+func isBeamMergeTask(l *lymcwd.Location, slug string, origin fabriclayout.Origin) (bool, error) {
+	if !fabriclayout.IsMergeTaskSlug(slug) || origin.ParentWorktree == "" {
+		return false, nil
+	}
+	parent, found, err := ReadOriginFor(l, origin.ParentWorktree)
+	if err != nil {
+		return false, fmt.Errorf("read whether the parent of %s is a beam: %w", slug, err)
+	}
+	return found && parent.Beam, nil
 }
 
 // ParentHoldsTaskWork reports whether the pair's local parent branch already holds the work of the pair's task branch.
