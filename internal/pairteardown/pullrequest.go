@@ -29,13 +29,6 @@ func (t *Teardown) closePairPullRequest(slug string) {
 		logger.Warn("pairteardown: could not tell whether the task worktree is gone, so its pull request is left alone", "slug", slug, "cause", err)
 		return
 	}
-	openClient := func(originURL string) (pullrequest.API, error) {
-		client, err := pullrequest.Open(originURL)
-		if err != nil {
-			return nil, err
-		}
-		return client, nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), closePullRequestTimeout)
 	defer cancel()
 	if gone {
@@ -47,7 +40,7 @@ func (t *Teardown) closePairPullRequest(slug string) {
 		} else if taskBranch, err = fabricengine.NewTopology(cfg).PairTaskBranchOrOrigin(t.prime, slug); err != nil {
 			logger.Warn("pairteardown: could not read the pair to name the task branch", "slug", slug, "cause", err)
 		}
-		closeOpenPullRequest(ctx, slug, taskBranch, true, pullrequest.Record{}, false, openClient, "")
+		closeOpenPullRequest(ctx, slug, taskBranch, true, pullrequest.Record{}, "")
 		return
 	}
 
@@ -74,25 +67,21 @@ func (t *Teardown) closePairPullRequest(slug string) {
 		logger.Warn("pairteardown: could not read the pair's origin URL, so its pull request is left alone", "slug", slug, "url", rec.URL, "cause", err)
 		return
 	}
-	closeOpenPullRequest(ctx, slug, "", false, rec, true, openClient, originURL)
+	closeOpenPullRequest(ctx, slug, "", false, rec, originURL)
 }
 
 // closeOpenPullRequest closes the pull request rec records when GitHub reports it open.
 // It leaves one comment saying the pair was torn down before it landed.
 // A merged or closed pull request is left as it is, so a landed run keeps its merged pull request.
-// A gone task worktree has no record to read, so it logs a warning naming slug and taskBranch and calls nothing;
-// no record calls nothing.
+// A gone task worktree has no record to read, so it logs a warning naming slug and taskBranch and calls nothing.
 // Any failure of the client, the status read or the close is logged as a warning naming the pull request's URL.
 // The function returns and the teardown continues.
-func closeOpenPullRequest(ctx context.Context, slug, taskBranch string, gone bool, rec pullrequest.Record, found bool, api func(originURL string) (pullrequest.API, error), originURL string) {
+func closeOpenPullRequest(ctx context.Context, slug, taskBranch string, gone bool, rec pullrequest.Record, originURL string) {
 	if gone {
 		logger.Warn("pairteardown: the task worktree is gone, so a pull request from its task branch, if the run opened one, may stay open", "slug", slug, "branch", taskBranch)
 		return
 	}
-	if !found {
-		return
-	}
-	client, err := api(originURL)
+	client, err := pullrequest.Open(originURL)
 	if err != nil {
 		logger.Warn("pairteardown: could not open the GitHub client, so the run's pull request stays open", "slug", slug, "url", rec.URL, "cause", err)
 		return

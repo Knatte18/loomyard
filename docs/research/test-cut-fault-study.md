@@ -6,6 +6,8 @@ commit: dd1c69214
 by: test-cut-fault-study, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
+  the test cut of `internal/pairteardown` judged its tests by the keep rule with both additions,
+  a fifth risk and refusals judged once per verb (`cut-teardown-tests`);
   the `tier0` test cut of `internal/fabriccli` was made under the keep rule with the study's two additions;
   the two rows that close W10 in `internal/websterengine` are still to be added.
 ```

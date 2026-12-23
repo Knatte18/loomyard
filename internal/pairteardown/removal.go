@@ -13,22 +13,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// pairRemover removes a pair, with its origin steps or locally.
-type pairRemover interface {
-	Remove(l *lymcwd.Location, slug string, force, remote bool, rerun string) (fabriclayout.RemoveResult, error)
-	RemoveDiscardingTaskBranch(l *lymcwd.Location, slug string, force bool, rerun string) (fabriclayout.RemoveResult, error)
-	RemoveLocal(l *lymcwd.Location, slug string, force bool) (fabriclayout.RemoveResult, error)
-}
-
-// removeThrough asks remover for the removal req names.
-func removeThrough(remover pairRemover, prime *lymcwd.Location, req Request) (fabriclayout.RemoveResult, error) {
+// removeThrough removes the pair req names from prime's hub through topology.
+// It removes the pair locally or with its origin steps, as req says.
+func removeThrough(topology *fabricengine.Topology, prime *lymcwd.Location, req Request) (fabriclayout.RemoveResult, error) {
 	switch {
 	case req.Local:
-		return remover.RemoveLocal(prime, req.Slug, req.Force)
+		return topology.RemoveLocal(prime, req.Slug, req.Force)
 	case req.Remote && req.DiscardTaskBranch:
-		return remover.RemoveDiscardingTaskBranch(prime, req.Slug, req.Force, req.Rerun)
+		return topology.RemoveDiscardingTaskBranch(prime, req.Slug, req.Force, req.Rerun)
 	}
-	return remover.Remove(prime, req.Slug, req.Force, req.Remote, req.Rerun)
+	return topology.Remove(prime, req.Slug, req.Force, req.Remote, req.Rerun)
 }
 
 // IsReview reports whether slug's pair in prime's hub stands over another author's branch.

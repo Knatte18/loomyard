@@ -1,11 +1,11 @@
-// sessiondown_test.go pins EndBeforeSessionDown, the local-state reading `lym reed down` runs before it kills a pair's session.
+// sessiondown_test.go covers which local readings let a bare session end go through, and what it ends first.
 
 package pairteardown
 
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,185 +13,89 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEndBeforeSessionDown pins which local readings let a session end through, the run-lock wait and owned-process end that follow, and the refusal of a running unpaused run.
 func TestEndBeforeSessionDown(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	done := "done"
-	ended := []runproc.Ended{{PID: 11, Role: runproc.RoleDriver}}
-	awaitRefusal := errors.New("the run lock is held; run `lym reed down` again")
+	const reads = "readClaim,landed"
+	survivors := &runproc.SurvivorsError{Survivors: []runproc.Ended{{PID: 4242, Role: runproc.RoleLoop}}}
 	tests := []struct {
-		name string
-		f    fakeSubstrates
-		// wantCalls are the substrate calls in order.
+		name      string
+		fakes     fakeSubstrates
+		wantErr   error
 		wantCalls string
-		// wantAwait is what the run-lock wait saw, zero when it was not called.
 		wantAwait awaitCall
-		wantEnded []runproc.Ended
-		// wantErr and wantErrIs describe the refusal; wantContains are substrings of its text.
-		wantErr      bool
-		wantErrIs    error
-		wantContains []string
 	}{
 		{
-			name:      "CoveringSlugPauseWaitsThenEnds",
-			f:         fakeSubstrates{paused: true, endedProcs: ended},
-			wantCalls: "awaitOrPass,endOwned",
-			wantAwait: awaitCall{paused: true, retry: "`lym reed down`"},
-			wantEnded: ended,
+			name:      "APausedRunIsEnded",
+			fakes:     fakeSubstrates{paused: true},
+			wantCalls: "awaitOrPass,endOwned", wantAwait: awaitCall{paused: true},
 		},
 		{
-			name:      "CoveringHubPauseWaitsThenEnds",
-			f:         fakeSubstrates{paused: true, hubEntry: true, endedProcs: ended},
-			wantCalls: "awaitOrPass,endOwned",
-			wantAwait: awaitCall{paused: true, hubEntry: true, retry: "`lym reed down`"},
-			wantEnded: ended,
+			name:      "ARunThatIsNotRunningIsEnded",
+			fakes:     fakeSubstrates{quiets: []quietState{{quiet: true}}},
+			wantCalls: reads + ",quiet,awaitOrPass,endOwned",
 		},
 		{
-			name:      "LocalDoneEntryWaitsThenEnds",
-			f:         fakeSubstrates{claim: &done, claimFound: true, endedProcs: ended},
-			wantCalls: "readClaim,awaitOrPass,endOwned",
-			wantAwait: awaitCall{retry: "`lym reed down`"},
-			wantEnded: ended,
+			name:    "AParkedRunWithAnUnparkedDriverStrandIsRefused",
+			fakes:   fakeSubstrates{parked: true, quiets: []quietState{busy}},
+			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
 		{
-			name:      "FinalizeDoneWithNoLiveBattenWaitsThenEnds",
-			f:         fakeSubstrates{childLanded: true, endedProcs: ended},
-			wantCalls: "readClaim,landed,parked,awaitOrPass,endOwned",
-			wantAwait: awaitCall{retry: "`lym reed down`"},
-			wantEnded: ended,
+			name:    "AParkedRunWithARegisteredBattenIsRefused",
+			fakes:   fakeSubstrates{parked: true, owned: []runproc.Record{{PID: 7, Role: runproc.RoleBatten}}},
+			wantErr: ErrRunRunning, wantCalls: reads,
 		},
 		{
-			name:      "NotRunningWaitsThenEnds",
-			f:         fakeSubstrates{quiets: []quietState{{quiet: true}}, endedProcs: ended},
-			wantCalls: "readClaim,landed,parked,quiet,awaitOrPass,endOwned",
-			wantAwait: awaitCall{retry: "`lym reed down`"},
-			wantEnded: ended,
+			name:    "ADoneFinalizeWithALiveBattenIsRefused",
+			fakes:   fakeSubstrates{childLanded: true, battenAlive: true},
+			wantErr: ErrRunRunning, wantCalls: reads,
 		},
 		{
-			name:      "ParkedRunWithAnUnparkedDriverStrandRefuses",
-			f:         fakeSubstrates{parked: true, quiets: []quietState{{driver: "tst:slug:driver"}}},
-			wantCalls: "readClaim,landed,parked,quiet",
-			wantErr:   true,
-			wantErrIs: ErrRunRunning,
+			name:    "ALiveDriverStrandIsRefused",
+			fakes:   fakeSubstrates{quiets: []quietState{busy}},
+			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
 		{
-			name:      "ParkedRunReadAliveOnlyBetweenPassesWaitsThenEnds",
-			f:         fakeSubstrates{parked: true, battenAlive: true, quiets: []quietState{{quiet: true}}, endedProcs: ended},
-			wantCalls: "readClaim,landed,parked,quiet,awaitOrPass,endOwned",
-			wantAwait: awaitCall{retry: "`lym reed down`"},
-			wantEnded: ended,
+			name:    "ALiveLoopIsRefused",
+			fakes:   fakeSubstrates{quiets: []quietState{{loop: true}}},
+			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
 		{
-			name:      "ParkedRunWithARegisteredBattenRefuses",
-			f:         fakeSubstrates{parked: true, owned: []runproc.Record{{PID: 7, Role: runproc.RoleBatten}}},
-			wantCalls: "readClaim,landed,parked",
-			wantErr:   true,
-			wantErrIs: ErrRunRunning,
+			name:    "AHeldDriverLockIsRefused",
+			fakes:   fakeSubstrates{quiets: []quietState{{goDriver: true}}},
+			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
 		{
-			name:      "ParkedRunWithAHeldDriverLockRefuses",
-			f:         fakeSubstrates{parked: true, quiets: []quietState{{goDriver: true}}},
-			wantCalls: "readClaim,landed,parked,quiet",
-			wantErr:   true,
-			wantErrIs: ErrRunRunning,
+			name:    "AHeldRunLockEndsNothing",
+			fakes:   fakeSubstrates{paused: true, awaitOrPassErr: errScripted},
+			wantErr: errScripted, wantCalls: "awaitOrPass", wantAwait: awaitCall{paused: true},
 		},
 		{
-			name:      "ParkedRunWithALiveLoopRefuses",
-			f:         fakeSubstrates{parked: true, quiets: []quietState{{loop: true}}},
-			wantCalls: "readClaim,landed,parked,quiet",
-			wantErr:   true,
-			wantErrIs: ErrRunRunning,
-		},
-		{
-			name:         "FinalizeDoneWithALiveBattenRefuses",
-			f:            fakeSubstrates{childLanded: true, battenAlive: true},
-			wantCalls:    "readClaim,landed,parked",
-			wantErr:      true,
-			wantErrIs:    ErrRunRunning,
-			wantContains: []string{"lym tender pause slug", "lym reed down"},
-		},
-		{
-			name:         "LiveDriverStrandRefuses",
-			f:            fakeSubstrates{quiets: []quietState{{driver: "tst:slug:driver"}}},
-			wantCalls:    "readClaim,landed,parked,quiet",
-			wantErr:      true,
-			wantErrIs:    ErrRunRunning,
-			wantContains: []string{"lym tender pause slug"},
-		},
-		{
-			name:      "LiveLoopRefuses",
-			f:         fakeSubstrates{quiets: []quietState{{loop: true}}},
-			wantCalls: "readClaim,landed,parked,quiet",
-			wantErr:   true,
-			wantErrIs: ErrRunRunning,
-		},
-		{
-			name:      "HeldDriverLockRefuses",
-			f:         fakeSubstrates{quiets: []quietState{{goDriver: true}}},
-			wantCalls: "readClaim,landed,parked,quiet",
-			wantErr:   true,
-			wantErrIs: ErrRunRunning,
-		},
-		{
-			name:      "RefusedRunLockWaitIsReturnedAsItIsAndEndsNothing",
-			f:         fakeSubstrates{paused: true, awaitOrPassErr: awaitRefusal},
-			wantCalls: "awaitOrPass",
-			wantAwait: awaitCall{paused: true, retry: "`lym reed down`"},
-			wantErr:   true,
-			wantErrIs: awaitRefusal,
-		},
-		{
-			name:         "SurvivorsAreReturnedWrappedNamingThePid",
-			f:            fakeSubstrates{paused: true, endedProcs: ended, endOwnedErr: &runproc.SurvivorsError{Survivors: []runproc.Ended{{PID: 4242, Role: runproc.RoleLoop}}}},
-			wantCalls:    "awaitOrPass,endOwned",
-			wantAwait:    awaitCall{paused: true, retry: "`lym reed down`"},
-			wantEnded:    ended,
-			wantErr:      true,
-			wantContains: []string{"4242", "lym reed down"},
+			name:    "ASurvivingProcessIsReturned",
+			fakes:   fakeSubstrates{paused: true, endOwnedErr: survivors},
+			wantErr: survivors, wantCalls: "awaitOrPass,endOwned", wantAwait: awaitCall{paused: true},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			f := tt.fakes
 
-			f := tt.f
-			got, err := f.teardown().EndBeforeSessionDown(context.Background(), "slug")
+			_, err := f.teardown().EndBeforeSessionDown(context.Background(), "slug")
 
-			if calls := strings.Join(f.calls, ","); calls != tt.wantCalls {
-				t.Errorf("calls = %q, want %q", calls, tt.wantCalls)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("EndBeforeSessionDown error = %v; want %v", err, tt.wantErr)
 			}
-			// The end of a bare session leaves a beam's dobby live, so every row that reaches the owned-process end spares it.
-			wantSpared := []string(nil)
-			if strings.Contains(tt.wantCalls, "endOwned") {
-				wantSpared = []string{runproc.RoleDobby}
-			}
-			if !reflect.DeepEqual(f.spared, wantSpared) {
-				t.Errorf("owned-process end spared %v, want %v", f.spared, wantSpared)
+			if got := strings.Join(f.calls, ","); got != tt.wantCalls {
+				t.Errorf("calls = %q; want %q", got, tt.wantCalls)
 			}
 			if f.awaitSeen != tt.wantAwait {
-				t.Errorf("run-lock wait saw %+v, want %+v", f.awaitSeen, tt.wantAwait)
+				t.Errorf("run-lock wait called with %+v; want %+v", f.awaitSeen, tt.wantAwait)
 			}
-			if !reflect.DeepEqual(got, tt.wantEnded) {
-				t.Errorf("ended = %v, want %v", got, tt.wantEnded)
-			}
-			if !tt.wantErr {
-				if err != nil {
-					t.Fatalf("EndBeforeSessionDown() error = %v, want none", err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("EndBeforeSessionDown() error = nil, want a refusal")
-			}
-			if tt.wantErrIs != nil && !errors.Is(err, tt.wantErrIs) {
-				t.Errorf("error = %v, want it to wrap %v", err, tt.wantErrIs)
-			}
-			for _, text := range tt.wantContains {
-				if !strings.Contains(err.Error(), text) {
-					t.Errorf("error %q lacks %q", err, text)
-				}
+			// A beam's dobby serves its member runs, so a bare session end leaves it live.
+			if slices.Contains(f.calls, "endOwned") && !slices.Equal(f.spared, []string{runproc.RoleDobby}) {
+				t.Errorf("owned-process end spared %v; want the dobby", f.spared)
 			}
 		})
 	}

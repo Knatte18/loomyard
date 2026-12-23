@@ -16,10 +16,8 @@ type RunMailDropper func(prime *lymcwd.Location, slug string) (dropped int, err 
 var installedRunMailDropper atomic.Pointer[RunMailDropper]
 
 // InstallRunMailDropper stores d as the process's run mail dropper.
-// It returns a function that reinstates the previous one.
-func InstallRunMailDropper(d RunMailDropper) (restore func()) {
-	previous := installedRunMailDropper.Swap(&d)
-	return func() { installedRunMailDropper.Store(previous) }
+func InstallRunMailDropper(d RunMailDropper) {
+	installedRunMailDropper.Store(&d)
 }
 
 // dropPairRunMail drops the hub's unread creel mail tagged with slug's run through the installed dropper.

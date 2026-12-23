@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -25,18 +24,14 @@ func TestClearWorktreeSandbox(t *testing.T) {
 	tests := []struct {
 		name string
 		// binary is the stand-in for lym: it runs with `harden sandbox clear` as its arguments, at the worktree's anchor.
-		binary   string
-		withRoot bool
+		binary string
 		// anchorRel is the worktree's recorded anchor; empty records none, so the anchor is the worktree root.
 		anchorRel   string
 		wantCleared bool
-		wantErr     []string
 	}{
-		{name: "WorktreeWithNoRootStartsNothing", binary: "false"},
-		{name: "RootClearedWhenTheVerbExitsZero", binary: "true", withRoot: true, wantCleared: true},
 		// The shell reads its script `harden` from its working directory, which only the anchor holds.
-		{name: "RootAtASubfolderAnchorIsCleared", binary: "sh", withRoot: true, anchorRel: "sub", wantCleared: true},
-		{name: "FailingVerbReportsItsExitAndItsOutput", binary: "ls", withRoot: true, wantErr: []string{"exit status", "harden"}},
+		{name: "RootAtASubfolderAnchorIsCleared", binary: "sh", anchorRel: "sub", wantCleared: true},
+		{name: "FailingVerbIsAnError", binary: "false"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,10 +51,8 @@ func TestClearWorktreeSandbox(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if tt.withRoot {
-				if err := os.MkdirAll(filepath.Join(worktree, tt.anchorRel, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName), 0o755); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.MkdirAll(filepath.Join(worktree, tt.anchorRel, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName), 0o755); err != nil {
+				t.Fatal(err)
 			}
 			if tt.binary == "sh" {
 				if err := os.WriteFile(filepath.Join(worktree, tt.anchorRel, "harden"), []byte("exit 0\n"), 0o644); err != nil {
@@ -70,16 +63,8 @@ func TestClearWorktreeSandbox(t *testing.T) {
 
 			cleared, err := teardown.clearWorktreeSandbox(slug)
 
-			if len(tt.wantErr) == 0 && err != nil {
-				t.Fatalf("clearWorktreeSandbox() error = %v; want nil", err)
-			}
-			for _, want := range tt.wantErr {
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Errorf("clearWorktreeSandbox() error = %v; want it to hold %q", err, want)
-				}
-			}
-			if cleared != tt.wantCleared {
-				t.Errorf("clearWorktreeSandbox() cleared = %v; want %v", cleared, tt.wantCleared)
+			if cleared != tt.wantCleared || (err == nil) != tt.wantCleared {
+				t.Errorf("clearWorktreeSandbox() = %v, %v; want cleared with no error: %v", cleared, err, tt.wantCleared)
 			}
 		})
 	}

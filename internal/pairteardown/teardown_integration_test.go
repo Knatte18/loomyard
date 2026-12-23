@@ -26,10 +26,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -185,6 +187,14 @@ func writeStatus(t *testing.T, l *lymcwd.Location, runID string, status shedengi
 	}
 }
 
+// setLedgerEntry makes entry the push ledger entry of h under key, or removes that entry when keep is false.
+func setLedgerEntry(t *testing.T, h *hubforge.Hub, key pushledger.Key, entry pushledger.Entry, keep bool) {
+	t.Helper()
+	if err := pushledger.Update(h.Path, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) { return entry, keep, nil }); err != nil {
+		t.Fatalf("set the push ledger entry: %v", err)
+	}
+}
+
 // startAndReap starts cmd and reaps it in the background, returning a channel closed once it has exited.
 func startAndReap(t *testing.T, cmd *exec.Cmd) <-chan struct{} {
 	t.Helper()
@@ -286,6 +296,79 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 			}
 			removeFile(t, stray)
 		}},
+		{"ALiveDriverStrandRefusesACallerThatRefusesABusyPair", func(t *testing.T) {
+			_, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true})
+			if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), "driver strand") {
+				t.Fatalf("Run error = %v; want ErrDriverBusy naming the driver strand", err)
+			}
+			p.requireUntouched(t)
+		}},
+		{"EachHeldLockRefusesAParkedPair", func(t *testing.T) {
+			task, err := lymcwd.NamedWorktree(h.Path, p.slug)
+			if err != nil {
+				t.Fatalf("NamedWorktree: %v", err)
+			}
+			// A park marker takes the driver strand out of the reading, so only the held lock is left to refuse.
+			marker := shedrun.ParkMarker(task, shedrun.SelfRunID)
+			writeFile(t, marker, "")
+			realSleep := p.td.SleepForTest()
+			p.td.SetSleepForTest(func(context.Context, time.Duration) error { return nil })
+			t.Cleanup(func() { p.td.SetSleepForTest(realSleep) })
+			// The blocker text shows that the refusal comes from this lock's own reading, not from a later check.
+			requireBusy := func(request pairteardown.Request, lockPath, wantIn string) {
+				t.Helper()
+				_, err := p.td.Run(context.Background(), request)
+				if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), wantIn) {
+					t.Fatalf("Run with %s held, verdict %q: error = %v; want ErrDriverBusy naming %q", lockPath, request.Verdict, err, wantIn)
+				}
+				p.requireUntouched(t)
+			}
+
+			runLock := shedrun.RunLock(task, shedrun.SelfRunID)
+			for _, row := range []struct{ lockPath, blocker string }{
+				{runLock, "the run lock is held"},
+				{shedrun.LoopLock(task, shedrun.SelfRunID), "the loop is live"},
+				{shedrun.DriverLock(task, shedrun.SelfRunID), "the Go driver is live"},
+			} {
+				lockPath := row.lockPath
+				if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+					t.Fatalf("create the lock's directory: %v", err)
+				}
+				held, ok, err := lock.TryAcquireWriteLock(lockPath)
+				if err != nil || !ok {
+					t.Fatalf("take %s: ok = %v, err = %v", lockPath, ok, err)
+				}
+				requireBusy(pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true}, lockPath, row.blocker)
+				if lockPath == runLock {
+					requireBusy(pairteardown.Request{Slug: p.slug, Verdict: fabriclayout.EntryEnded}, lockPath, lockPath)
+				}
+				if err := held.Release(); err != nil {
+					t.Fatalf("release %s: %v", lockPath, err)
+				}
+			}
+			removeFile(t, marker)
+		}},
+		{"AnOwedLandingRefusesEveryVerb", func(t *testing.T) {
+			for _, owed := range []struct {
+				run string
+				key pushledger.Key
+			}{
+				{p.slug, pushledger.LandingKey},
+				{"child", pushledger.RecordsKey(fabricengine.RecordsWorktreePath(h.Location, p.slug))},
+			} {
+				setLedgerEntry(t, h, owed.key, pushledger.Entry{Landings: []pushledger.Landing{{Run: owed.run}}}, true)
+				_, runErr := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, Force: true, Remote: true})
+				_, removeErr := p.td.RemovePair(pairteardown.Request{Slug: p.slug, Force: true})
+				_, cancelErr := p.td.EndForCancel(context.Background(), pairteardown.CancelRequest{Slug: p.slug})
+				for verb, err := range map[string]error{"Run": runErr, "RemovePair": removeErr, "EndForCancel": cancelErr} {
+					if !errors.Is(err, pairteardown.ErrLandingStands) {
+						t.Errorf("%s with a landing of %s owed: error = %v; want ErrLandingStands", verb, owed.run, err)
+					}
+				}
+				p.requireUntouched(t)
+				setLedgerEntry(t, h, owed.key, pushledger.Entry{}, false)
+			}
+		}},
 		{"BusyRefusalsNameThePairsOwnAnchor", func(t *testing.T) {
 			hubforge.ReanchorPair(t, h, p.slug, "sub")
 			task, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(h.Location, p.slug))
@@ -331,6 +414,7 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 		{"EndsTheSessionRemovesThePairAndLeavesAnUnseededRunsClaimDraft", func(t *testing.T) {
 			p := startLivePair(t, h, tmux, hubforge.TemplatePairSlug)
 			board := holdBoardEntry(t, h, p.slug)
+			writeStatus(t, h.Location, p.slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"})
 
 			res, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
 			if err != nil {
@@ -349,10 +433,26 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			if err != nil || !found || task.Status == nil || *task.Status != boardengine.StatusDraft {
 				t.Errorf("board entry after Run = %+v, %v, %v; want it at draft", task, found, err)
 			}
+			if _, err := os.Stat(shedrun.StatusFile(h.Location, p.slug)); err != nil {
+				t.Errorf("the running run's record after Run: %v; want it kept", err)
+			}
 		}},
-		{"WaitsForRetiringDriverThenArchivesTheCommittedReport", func(t *testing.T) {
+		{"WaitsForALandingDriverThenArchivesItsReportAndSettlesItsRecords", func(t *testing.T) {
 			p := addLivePair(t, h, tmux, "pt-wait")
 			p.td.SetIntervalForTest(50 * time.Millisecond)
+			task, err := lymcwd.NamedWorktree(h.Path, p.slug)
+			if err != nil {
+				t.Fatalf("NamedWorktree: %v", err)
+			}
+			board := holdBoardEntry(t, h, p.slug)
+			writeStatus(t, h.Location, p.slug, shedengine.Status{State: shedengine.StateCancelled, CurrentProducer: "Run-Shed"})
+			if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), h.Location, []string{shedrun.RunDirRel(h.Location, p.slug)}, "seed the run record", fabricengine.EnvSyncOptions()); err != nil || !committed {
+				t.Fatalf("commit the run record = %v, %v; want a commit", committed, err)
+			}
+			ledgerKey := pushledger.RecordsKey(fabricengine.RecordsWorktreePath(h.Location, p.slug))
+			setLedgerEntry(t, h, ledgerKey, pushledger.Entry{Slug: p.slug}, true)
+			accountFile := filepath.Join(fabriclayout.ClaudeAccountsDir(h.Path), lymdirs.ClaudeAccountsFileName)
+			writeFile(t, accountFile, `{"rows":{"pt-wait":{"value":"1","account":"1"},"other":{"value":"2","account":"2"}}}`)
 
 			sibling := p.h.PairRecordsSibling(p.slug)
 			rel := "_lym/shed/" + p.slug + "/drive-reports/stop.md"
@@ -365,6 +465,10 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			p.td.SetSleepForTest(func(ctx context.Context, d time.Duration) error {
 				if !marked {
 					marked = true
+					// The run's Finalize ends during the wait, since a run already landed skips the wait.
+					writeStatus(t, task, shedrun.SelfRunID, shedengine.Status{
+						State: shedengine.StateDone, History: []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Done}},
+					})
 					if err := p.eng.MarkRetiring(p.guid, true); err != nil {
 						t.Errorf("MarkRetiring: %v", err)
 					}
@@ -391,6 +495,24 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			}
 			if out != "stopped\n" {
 				t.Errorf("archived report = %q, want %q", out, "stopped\n")
+			}
+
+			entry, found, err := board.GetTask(p.slug)
+			if err != nil || !found || entry.Status == nil || *entry.Status != boardengine.StatusDone {
+				t.Errorf("board entry after Run = %+v, %v, %v; want it done", entry, found, err)
+			}
+			if entry, found, err := pushledger.Read(h.Path, ledgerKey); err != nil || found {
+				t.Errorf("push ledger entry after Run = %+v, %v, %v; want none", entry, found, err)
+			}
+			accounts, err := os.ReadFile(accountFile)
+			if err != nil || strings.Contains(string(accounts), p.slug) || !strings.Contains(string(accounts), `"other"`) {
+				t.Errorf("account rows after Run = %s, %v; want the row of other alone", accounts, err)
+			}
+			if _, err := os.Stat(shedrun.RunDir(h.Location, p.slug)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the cancelled run's directory after Run: stat err = %v; want not-exist", err)
+			}
+			if _, tracked, err := fabricengine.CommittedAnchoredFile(h.Location, shedrun.StatusRel(h.Location, p.slug)); err != nil || tracked {
+				t.Errorf("the records HEAD tracks the cancelled run's record = %v, %v; want its removal committed", tracked, err)
 			}
 		}},
 	})
@@ -473,6 +595,9 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 				t.Fatalf("the run lock after EndSession: ok = %v, err = %v; want it free", ok, err)
 			}
 			_ = held.Release()
+			if rec, _, err := shedverbs.ReadLoopPIDRecord(pidPath); err != nil || rec != (shedverbs.LoopPIDRecord{LoopID: shedverbs.TeardownLoopID}) {
+				t.Errorf("the loop's pid file after EndSession = %+v, %v; want the teardown's mark, which bars a later loop", rec, err)
+			}
 		}},
 		{"HandedOverPairIsRemovedLocallyEndingItsSessionAndLeavingOriginBranches", func(t *testing.T) {
 			const slug = "pt-handed"
@@ -522,7 +647,13 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 				t.Fatalf("launch scripts before Run = %q, %v; want the strand's one", found, err)
 			}
 
-			res, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true})
+			board := holdBoardEntry(t, h, p.slug)
+			if err := shedrun.WriteSeed(h.Location, p.slug, shedrun.Seed{Recipe: "batten", Driver: shedrun.DriverGo}); err != nil {
+				t.Fatalf("write batten's seed: %v", err)
+			}
+			writeStatus(t, h.Location, p.slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"})
+
+			res, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true, DropRunRecord: true})
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
@@ -537,6 +668,13 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			}
 			if _, err := os.Stat(fabricengine.WorktreePath(p.h.Location, p.slug)); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("<hub>/<slug> after Run: stat err = %v, want not-exist", err)
+			}
+			entry, found, err := board.GetTask(p.slug)
+			if err != nil || !found || !boardengine.IsRunStatus(entry.Status) {
+				t.Errorf("board entry after Run = %+v, %v, %v; want the claim of a run that reads running kept", entry, found, err)
+			}
+			if _, err := os.Stat(shedrun.RunDir(h.Location, p.slug)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the run's directory after a removal that drops its record: stat err = %v; want not-exist", err)
 			}
 			// Ending the last session by name kills the hub's server, and its socket file must go with it.
 			socketPath := filepath.Join(os.Getenv("TMUX_TMPDIR"), "tmux-"+strconv.Itoa(os.Getuid()), p.socky)

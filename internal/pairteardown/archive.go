@@ -34,9 +34,6 @@ type archiveSource struct {
 // Each directory holds one timestamped entry per archived teardown.
 type logArchive struct {
 	root string
-	now  func() time.Time
-	// removeAll removes a path and everything under it; os.RemoveAll in production.
-	removeAll func(path string) error
 }
 
 // write copies each source's files into a new entry under root/slug.
@@ -56,7 +53,7 @@ func (a logArchive) write(slug string, sources []archiveSource) (entry string, f
 	if err := os.MkdirAll(slugDir, 0o755); err != nil {
 		return "", 0, fmt.Errorf("create the archive directory of %q: %w", slug, err)
 	}
-	entry, err = createEntry(slugDir, a.now().UTC().Format(archiveStampLayout))
+	entry, err = createEntry(slugDir, time.Now().UTC().Format(archiveStampLayout))
 	if err != nil {
 		return "", 0, err
 	}
@@ -161,12 +158,13 @@ func (a logArchive) pruneSlug(slugDir string) {
 func (a logArchive) expired(name string) bool {
 	stamp, _, _ := strings.Cut(name, "-")
 	at, err := time.Parse(archiveStampLayout, stamp)
-	return err == nil && a.now().Sub(at) > logArchiveRetention
+	return err == nil && time.Since(at) > logArchiveRetention
 }
 
-// remove removes path through removeAll and reports whether it is gone; a failure other than a missing path logs a Warn.
+// remove removes path and everything under it and reports whether it is gone;
+// a failure other than a missing path logs a Warn.
 func (a logArchive) remove(path string) bool {
-	err := a.removeAll(path)
+	err := os.RemoveAll(path)
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return true
 	}
@@ -192,7 +190,7 @@ func (t *Teardown) archivePairLogs(slug string) {
 		return
 	}
 
-	archive := logArchive{root: fabriclayout.LogArchiveDir(t.prime.HubPath), now: time.Now, removeAll: os.RemoveAll}
+	archive := logArchive{root: fabriclayout.LogArchiveDir(t.prime.HubPath)}
 	archive.prune()
 	entry, files, err := archive.write(slug, []archiveSource{{name: "trace", files: traceFiles}, {name: "verify", files: verifyFiles}})
 	if err != nil {

@@ -15,6 +15,8 @@ outcome: >-
   the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
   removed the fakes its deleted tests used,
   while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished;
+  the test cut of `internal/pairteardown` removed `recordingRemover` and `closeRecordingAPI`,
+  while its kept `tier0` tables still use standing fakes;
   the `tier0` test cut of `internal/fabriccli`
   removed the hand-built removal results of its remove-fields test and the marshalled hibernate request,
   while `anchorFake` and the fake seams of `TestRemover` still stand.

@@ -1,4 +1,5 @@
-// awaitrunlock_integration_test.go pins awaitRunLockOrPass's holder, waiting-marker and parent-lock reads over a real task worktree and a hub's pause and parent lock files.
+// awaitrunlock_integration_test.go covers the pre-end run-lock wait.
+// It runs over a real task worktree with a hub's pause and parent lock files.
 
 package pairteardown
 
@@ -6,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -23,39 +24,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAwaitRunLockOrPass holds a pair's run lock and reads whether the pre-end wait passes its holder, the unfinished step's pid, or refuses with the resume form the pause readings pick.
+// TestAwaitRunLockOrPass holds a pair's run lock and reads whether the wait passes its holder, the unfinished step's pid.
+// The pair's agents are at a question throughout, and no row's request reads that as quiet.
 func TestAwaitRunLockOrPass(t *testing.T) {
 	tiergate.Require(t, 1)
-	const retry = "the removal"
 	tests := []struct {
-		name string
-		// holdLock holds the run lock for the whole row.
-		holdLock bool
-		// paused and hubEntry are the readings passed in.
-		paused, hubEntry bool
+		name   string
+		paused bool
 		// parentLock records a live parent lock owned by the slug; waiting writes a waiting marker carrying the holder's pid.
 		parentLock, waiting bool
-		// atQuestion is whether the pair's agents read idle at a question; quietAtQuestion is the request's flag.
-		atQuestion      bool
-		quietAtQuestion bool
-		wantPass        bool
-		wantContains    []string
-		wantNotContains []string
+		wantErr             error
 	}{
-		{
-			name: "HubEntryUnderAParentLockRefusesWithTheNoSlugResume", holdLock: true, paused: true, hubEntry: true, parentLock: true,
-			wantContains:    []string{"lym tender resume` with no slug", "lifts every live entry of the hub"},
-			wantNotContains: []string{"lym tender resume slug"},
-		},
-		{
-			name: "SlugEntryUnderAParentLockRefusesWithTheSlugResume", holdLock: true, paused: true, parentLock: true,
-			wantContains: []string{"lym tender resume slug"},
-		},
-		{name: "WaitingMarkerOfTheHoldersPidPassesUnderAParentLock", holdLock: true, parentLock: true, waiting: true, wantPass: true},
-		{name: "PausedWithNoParentLockPasses", holdLock: true, paused: true, wantPass: true},
-		{name: "UnpausedAgentAtAQuestionPasses", holdLock: true, atQuestion: true, quietAtQuestion: true, wantPass: true},
-		{name: "AgentAtAQuestionIsRefusedWhenItIsNotReadAsQuiet", holdLock: true, atQuestion: true, wantContains: []string{"lym tender pause slug"}},
-		{name: "FreeLockPassesAtOnce", wantPass: true},
+		{name: "APausedHolderUnderAParentLockIsRefused", paused: true, parentLock: true, wantErr: ErrDriverBusy},
+		{name: "AHolderWaitingAtTheNetworkGatePassesUnderAParentLock", parentLock: true, waiting: true},
+		{name: "APausedHolderPasses", paused: true},
+		{name: "AHolderAtAQuestionIsRefusedWhenItIsNotReadAsQuiet", wantErr: ErrDriverBusy},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,11 +60,12 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 				t.Fatalf("create the steps directory: %v", err)
 			}
 			pid := os.Getpid()
-			writeInflight(t, stepsDir, "step", pid, time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC), false)
-			if tt.holdLock {
-				held := mustHoldLock(t, shedrun.RunLock(task, shedrun.SelfRunID))
-				defer func() { _ = held.Release() }()
+			step := fmt.Sprintf(`{"trace_id":"step","pid":%d,"started_at":"2026-09-01T12:00:00Z"}`, pid)
+			if err := os.WriteFile(filepath.Join(stepsDir, "step.inflight.json"), []byte(step), 0o644); err != nil {
+				t.Fatalf("write the in-flight record: %v", err)
 			}
+			held := mustHoldLock(t, shedrun.RunLock(task, shedrun.SelfRunID))
+			t.Cleanup(func() { _ = held.Release() })
 
 			prime := &lymcwd.Location{HubPath: hub, AnchorRel: "."}
 			startTime, _ := proc.StartTime(pid)
@@ -109,38 +93,15 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 					t.Fatalf("write the waiting marker: %v", err)
 				}
 			}
-
-			sleeps := 0
 			td := &Teardown{
 				prime:      prime,
 				goos:       "linux",
-				sleep:      func(context.Context, time.Duration) error { sleeps++; return nil },
-				driverPID:  func(string) (int, bool) { return 0, false },
-				atQuestion: func(string) bool { return tt.atQuestion },
+				sleep:      func(context.Context, time.Duration) error { return nil },
+				atQuestion: func(string) bool { return true },
 			}
-			err = td.awaitRunLockOrPass(context.Background(), "slug", tt.paused, tt.hubEntry, tt.quietAtQuestion, retry)
 
-			if tt.wantPass {
-				if err != nil {
-					t.Fatalf("awaitRunLockOrPass() = %v; want nil", err)
-				}
-				if sleeps != 0 {
-					t.Errorf("sleeps = %d; want none, since a free lock and a holder that passes are both passed at once", sleeps)
-				}
-				return
-			}
-			if !errors.Is(err, ErrDriverBusy) {
-				t.Fatalf("awaitRunLockOrPass() = %v; want one wrapping ErrDriverBusy", err)
-			}
-			for _, want := range tt.wantContains {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("refusal %q lacks %q", err.Error(), want)
-				}
-			}
-			for _, notWant := range tt.wantNotContains {
-				if strings.Contains(err.Error(), notWant) {
-					t.Errorf("refusal %q names %q", err.Error(), notWant)
-				}
+			if err := td.awaitRunLockOrPass(context.Background(), "slug", tt.paused, false, false, "the removal"); !errors.Is(err, tt.wantErr) {
+				t.Errorf("awaitRunLockOrPass() = %v; want %v", err, tt.wantErr)
 			}
 		})
 	}

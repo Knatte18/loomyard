@@ -141,9 +141,8 @@ The rule and its terms are in [PATTERN-test-stand-ins](../../../pattern/PATTERN-
 | --- | --- | --- | --- | --- |
 | `fakeSubstrates` | `teardown_test.go`, `cancel_test.go`, `originseams_test.go` | Processes, locks, strands, session end, removal, pause and parent reads (`runproc`, `reedengine`, `fabricengine`, `pauserecord` and others) | `real` | Production substrates over a hub, as `teardown_integration_test.go`; tier1, tier2 for strands. Unprovokable errors go |
 | `runFakes` | `runread_test.go` | Board, run status, origin reads, machine name and push debt (`boardengine`, `shedengine`, `fabricengine`, `machinename`) | `real` | A hub with an origin, as `runread_integration_test.go`; tier1 |
-| `removeRecorder`, `recordingRemover` | `originseams_test.go`, `removethrough_test.go` | Pair removal (`fabricengine`) | `real` | Wrap the real removal and record the request; tier1 |
-| `closeRecordingAPI` | `teardown_test.go` | Pull request client (`pullrequest`) | `real` | `pullrequest.Client` over the recorded GitHub stand-in |
-| `writeInflight` JSON, `board.json` text, raw and marshalled status, `WaitingMarker` JSON | `teardown_helper_test.go`, `originseams_integration_test.go`, `handover_integration_test.go`, `awaitrunlock_integration_test.go`, `teardown_test.go` | Step records (`shedverbs`), board, status (`shedengine`), pause marker (`pauserecord`) | `real` | Each owner's writer; garbled cases move to the owner |
+| `removeRecorder` | `originseams_test.go` | Pair removal (`fabricengine`) | `real` | Wrap the real removal and record the request; tier1 |
+| In-flight step JSON, `board.json` text, marshalled status, `WaitingMarker` JSON | `originseams_integration_test.go`, `handover_integration_test.go`, `awaitrunlock_integration_test.go` | Step records (`shedverbs`), board, status (`shedengine`), pause marker (`pauserecord`) | `real` | Each owner's writer; garbled cases move to the owner |
 | `shedengine.Takeover` literal in a marshalled status | `handover_integration_test.go` | The takeover entry (`fabricengine` take-over writing `shedengine.Status`) | `real` | `fabricengine`'s take-over |
 
 ## `beamcli`
