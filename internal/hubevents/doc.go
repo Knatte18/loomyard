@@ -21,7 +21,7 @@
 //
 // Important marks the events the operator's digest keeps.
 // It reads each event's kind, class and actor, so no writer sets a mark.
-// Knock-offs, landings, run starts and refused releases are important.
+// Knock-offs, landings, run starts, refused releases and the starts and settlings of board actions are important.
 // So is every stop or action lym or a cold agent settled alone.
 // So is any other call the operator, the orch, an arbiter, a tackler, a piecer or a triage agent made.
 // A settle and a board write are such calls;

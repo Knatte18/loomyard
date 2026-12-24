@@ -10,11 +10,21 @@ import (
 // actionsHeading is the section that holds the actions, outside every project.
 const actionsHeading = "Actions"
 
+// WaitedOnBy returns the entries of tasks that are not done and name slug in depends_on, in the order of tasks.
+func WaitedOnBy(tasks []Task, slug string) []Task {
+	return slices.DeleteFunc(slices.Clone(tasks), func(t Task) bool { return !stillWaitsOn(t, slug) })
+}
+
+// stillWaitsOn reports whether t is not done and names slug in depends_on.
+func stillWaitsOn(t Task, slug string) bool {
+	return !isDone(t) && slices.Contains(t.DependsOn, slug)
+}
+
 // waitedOnBy returns the slugs of the entries of b that are not done and name slug in depends_on, in render order.
 func (b boardView) waitedOnBy(slug string) []string {
 	var waiting []string
 	for _, twl := range b.ordered {
-		if !isDone(twl.Task) && slices.Contains(twl.DependsOn, slug) {
+		if stillWaitsOn(twl.Task, slug) {
 			waiting = append(waiting, twl.Slug)
 		}
 	}

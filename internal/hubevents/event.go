@@ -69,6 +69,10 @@ const (
 	// KindArchiveTagExpiry is an attempt of the dobby's daily expiry of the records store's archive tags on origin.
 	// The line's what names the outcome and how many tags were deleted, kept and refused.
 	KindArchiveTagExpiry = "archive-tag-expiry"
+	// KindActionStart is the start of the run of a board action's script.
+	KindActionStart = "action-start"
+	// KindActionSettle is the end of such a run: the action is done, failed or released again.
+	KindActionSettle = "action-settle"
 )
 
 // KindReleaseRefused is a release whose lym failed the install probe on this machine.

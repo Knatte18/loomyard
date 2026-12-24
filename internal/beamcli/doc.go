@@ -377,7 +377,7 @@
 // Every dobby also runs the run relay of `internal/relayengine`, which `dobbyRelay` builds once.
 // The relay signs as `<shortname>:RELAY` for the prime's dobby and `<shortname>:<slug>:RELAY` for a beam's.
 // The wiring hands it each line the dobby would post to the orch, in place of the post:
-// the run notice, chase, gate-hold, run-watch, report, notice, triage and intake lines.
+// the run notice, chase, gate-hold, run-watch, report, notice, triage, intake and failed-action lines.
 // It also gives the relay a creel client signed as the dobby's autonomy module,
 // so the relay takes over what an older build's module left, and the module's cache to hand its draft offers to.
 // Every dobby builds the autonomy module of `internal/autonomyengine` too, in `dobbyAutonomyModule`.

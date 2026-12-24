@@ -539,16 +539,16 @@ func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester str
 			return ConfirmationStopped, ""
 		}
 		status, err := deps.TenderStatus()
-		landLockHeld := false
+		landLockReason := ""
 		if err == nil {
-			landLockHeld, err = deps.LandLockHeld()
+			landLockReason, err = readLandLock(deps)
 		}
 		if err != nil {
 			logger.Debug("hibernate: a confirmation reading failed", "error", err)
 			withheld, forkOnly = "a confirmation reading failed: "+err.Error(), false
 			continue
 		}
-		ok, hubEntry, onlyForks, reason := confirmed(status, landLockHeld, requester)
+		ok, hubEntry, onlyForks, reason := confirmed(status, landLockReason, requester)
 		switch {
 		case !hubEntry:
 			return ConfirmationLifted, ""
@@ -566,6 +566,18 @@ func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester str
 	return ConfirmationTimedOut, withheld
 }
 
+// readLandLock returns the reason a held land lock withholds the confirmation, empty while the lock is free.
+func readLandLock(deps Deps) (string, error) {
+	held, action, err := deps.LandLockHeld()
+	switch {
+	case err != nil || !held:
+		return "", err
+	case action != "":
+		return fmt.Sprintf("the land lock is held by the script run of the action %s", action), nil
+	}
+	return "the land lock is held", nil
+}
+
 // hubPaused reports whether status shows a live hub entry.
 func hubPaused(status tenderengine.StatusReport) bool {
 	return slices.ContainsFunc(status.Live, func(entry pauserecord.Entry) bool { return entry.Scope == pauserecord.ScopeHub })
@@ -573,7 +585,7 @@ func hubPaused(status tenderengine.StatusReport) bool {
 
 // confirmed reports whether one reading confirms the pause.
 // A live hub entry must stand, and every session must be idle, asking, dead, or busy only on background shells.
-// No network operation may be in flight, and the land lock must be free.
+// No network operation may be in flight, and the land lock must be free, which an empty landLockReason says.
 // A suspend freezes a shell and resumes it on wake, so a shell withholds nothing, while a background fork does.
 // A session whose strand is the requester is left out when the requester parses as the orch;
 // a hub pause does not interrupt the orch.
@@ -582,7 +594,7 @@ func hubPaused(status tenderengine.StatusReport) bool {
 // forkOnly is true when the reading withholds and every reason is a background fork;
 // it is never true when a network operation is in flight, the land lock is held, or any other session is busy.
 // The parent locks in status.Holds are not read, since a paused run keeps its parent lock by design.
-func confirmed(status tenderengine.StatusReport, landLockHeld bool, requester string) (ok bool, hubEntry bool, forkOnly bool, reason string) {
+func confirmed(status tenderengine.StatusReport, landLockReason, requester string) (ok bool, hubEntry bool, forkOnly bool, reason string) {
 	if !hubPaused(status) {
 		return false, false, false, "no hub pause is live"
 	}
@@ -605,8 +617,8 @@ func confirmed(status tenderengine.StatusReport, landLockHeld bool, requester st
 	if len(status.NetOps) > 0 {
 		reasons = append(reasons, fmt.Sprintf("%d network operation(s) in flight", len(status.NetOps)))
 	}
-	if landLockHeld {
-		reasons = append(reasons, "the land lock is held")
+	if landLockReason != "" {
+		reasons = append(reasons, landLockReason)
 	}
 	if len(reasons) == 0 {
 		return true, true, false, ""

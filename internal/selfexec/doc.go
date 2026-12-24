@@ -16,6 +16,7 @@
 // This is because on Linux a replaced binary's /proc/self/exe names a deleted file.
 // A changed identity is acted on only when it is seen on two consecutive checks,
 // so a binary caught mid-write is not exec'd.
+// RunsInstalled compares the two on one reading, for a caller that asks what runs and execs nothing.
 // A failed exec marks that identity as failed, so no later check execs for it again.
 // Reexec execs the recorded path whether it changed or not, for a process that must end its own image.
 // The new image keeps the process's children but none of the goroutines that waited on them,

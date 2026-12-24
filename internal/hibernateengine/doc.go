@@ -74,6 +74,7 @@
 // A pause lifted during its grace cancels the request; a pause error fails it.
 //
 // Confirmation needs a live hub entry, no network operation in flight and the land lock free.
+// Where the script run of a board action holds that lock, the reason that withholds the confirmation names the action.
 // Every session must read idle, asking, dead or busy only on background shells.
 // A session with an outstanding background fork withholds.
 // The orch's own session is left out of the reading when the orch is the requester.

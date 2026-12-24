@@ -674,8 +674,8 @@ type daemon struct {
 	// lastRecurCheck is when the recurring filing last ran, and recurFailures guards that step.
 	lastRecurCheck time.Time
 	recurFailures  logger.Episode
-	// actionSettleFailures and actionStartFailures guard the two parts of the action step.
-	actionSettleFailures, actionStartFailures logger.Episode
+	// actionSettleFailures, actionReportFailures and actionStartFailures guard the parts of the action step.
+	actionSettleFailures, actionReportFailures, actionStartFailures logger.Episode
 	// boltSquash delivers the outcome of the board squash in flight, nil when none is; boltSquashFailures guards its step.
 	boltSquash         <-chan boltSquashOutcome
 	boltSquashFailures logger.Episode
@@ -920,7 +920,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if !scheduling {
 		d.listingKept = false
 	}
-	settled := d.settleActionStep(now, moving)
+	settled := d.settleActionStep(ctx, now, moving)
 	if scheduling {
 		if err := d.drivePasses(ctx, now); err != nil {
 			return err

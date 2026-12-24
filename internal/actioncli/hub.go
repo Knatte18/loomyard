@@ -25,24 +25,56 @@ import (
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 )
 
-// DobbyActions returns what the dobby of prime starts and settles the hub's actions with.
+// DobbyActions returns what the dobby of prime starts, settles and gathers the reports of the hub's actions with.
+// It must be called as the dobby's process starts, since the binary installed then is taken as the one that process runs.
+// The post of a failed action is left for the caller to set.
 func DobbyActions(prime *lymcwd.Location) dobbyengine.ActionDeps {
 	keeper := hubKeeper(prime, func(slug, runID string) error { return launchRunner(prime, slug, runID) })
-	return dobbyengine.ActionDeps{SettleRunning: keeper.SettleRunning, StartNext: keeper.StartNext}
+	return dobbyengine.ActionDeps{
+		SettleRunning: func(now time.Time, reexecFailed bool) (dobbyengine.ActionStep, error) {
+			step, err := keeper.SettleRunning(now, reexecFailed)
+			return dobbyengine.ActionStep(step), err
+		},
+		StartNext: func(now time.Time) (dobbyengine.ActionStep, error) {
+			step, err := keeper.StartNext(now)
+			return dobbyengine.ActionStep(step), err
+		},
+		Reports: func(told func(slug, key string) bool) ([]dobbyengine.ActionReport, error) {
+			reports, err := keeper.Reports(told)
+			converted := make([]dobbyengine.ActionReport, len(reports))
+			for i, report := range reports {
+				converted[i] = dobbyengine.ActionReport(report)
+			}
+			return converted, err
+		},
+	}
 }
 
 // hubKeeper returns the keeper of the actions of prime's hub, which starts each runner through launch.
 func hubKeeper(prime *lymcwd.Location, launch func(slug, runID string) error) *actionengine.Keeper {
+	binary := selfexec.New()
 	return &actionengine.Keeper{
 		HubDir:    prime.HubPath,
 		RunsDir:   runsDir(prime),
 		Read:      func() (actionengine.Reading, error) { return readBoard(prime) },
 		OpenBoard: func() (*boardengine.Board, error) { return boardengine.OpenHub(prime.HubPath) },
 		Launch:    launch,
+		Settings: func(name string) (actionconfig.Script, error) {
+			script, _, err := scriptSettings(prime, name)
+			return script, err
+		},
+		RunsInstalled: binary.RunsInstalled,
+		CanReexec:     binary.CanReexec,
 	}
+}
+
+// jobName returns the name of the job that ties the processes of the run runID of the action slug together on Windows.
+func jobName(slug, runID string) string {
+	return scopeUnitPrefix + slug + "-" + runID
 }
 
 // runsDir returns the directory of all the runs of prime's hub.
@@ -97,7 +129,7 @@ func hubRunner(prime *lymcwd.Location, slug, runID string) actionengine.Runner {
 		},
 		HoldJob: func() error {
 			// The job kills its members when its handle closes, this process included, so only the exit closes it.
-			_, err := proc.HoldNamedJob(scopeUnitPrefix + slug + "-" + runID)
+			_, err := proc.HoldNamedJob(jobName(slug, runID))
 			return err
 		},
 		LandLock:  battencli.HubLock(battencli.LandLock(prime)),
@@ -179,14 +211,20 @@ func readStanding(prime *lymcwd.Location, slug, runID string) (actionengine.Stan
 	return standing, nil
 }
 
-// configuredScript returns the script name of the hub's config, and false when the config names none such.
+// configuredScript returns the script name as a runner runs it, and false when the hub's config names none such.
 func configuredScript(prime *lymcwd.Location, name string) (actionengine.Script, bool, error) {
+	script, configured, err := scriptSettings(prime, name)
+	return actionengine.Script{Command: script.Command, Timeout: time.Duration(script.TimeoutMin) * time.Minute}, configured, err
+}
+
+// scriptSettings returns the settings of the script name in the hub's config, and false when it names none such.
+func scriptSettings(prime *lymcwd.Location, name string) (actionconfig.Script, bool, error) {
 	config, err := actionconfig.LoadConfig(fabricengine.ConfigDirs(prime))
 	if err != nil {
-		return actionengine.Script{}, false, err
+		return actionconfig.Script{}, false, err
 	}
 	script, configured := config.Scripts[name]
-	return actionengine.Script{Command: script.Command, Timeout: time.Duration(script.TimeoutMin) * time.Minute}, configured, nil
+	return script, configured, nil
 }
 
 // sleep waits for d, or until ctx ends.

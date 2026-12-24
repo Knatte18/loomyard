@@ -25,7 +25,7 @@ var coversLinePattern = regexp.MustCompile(`^\*\*Covers:\*\*\s*(.+)$`)
 var excludedModules = []scankit.Entry{
 	{
 		Key: "action",
-		Why: "its one hidden verb is the process the prime's dobby starts for a script only the operator configures, which no sandbox scenario may do; exercised by internal/actioncli's own hubforge test instead",
+		Why: "run is the process the prime's dobby starts for a script only the operator configures and stop ends such a process, and no sandbox scenario may configure a script; exercised by internal/actioncli's own hubforge test instead",
 	},
 	{
 		Key: "ide",

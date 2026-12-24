@@ -176,7 +176,8 @@ func checkActionStatus(before Task, existed bool, now Task) error {
 	}
 	switch {
 	case held == StatusRunning:
-		return fmt.Errorf("action %q is running, and no write changes the status of a running action: way forward: wait until its script has ended, which settles the status", now.Slug)
+		return fmt.Errorf("action %q is running, and no write changes the status of a running action: way forward: wait until its script has ended, which settles the status, "+
+			"or have the operator or an orch end it with `lym action stop %s`", now.Slug, now.Slug)
 	case held == StatusDone:
 		return fmt.Errorf("action %q is done, and a done action never runs again: way forward: file a new action with the same script", now.Slug)
 	case wanted == "", wanted == StatusDraft && held != StatusFailed:
@@ -274,7 +275,8 @@ func (w actionWrite) stamp(now *Task) {
 
 // runningActionGoneRefusal is the refusal of a write that takes the slug of a running action off the board.
 func runningActionGoneRefusal(slug string) error {
-	return fmt.Errorf("action %q is running, and a running action is not removed or renamed: way forward: wait until its script has ended", slug)
+	return fmt.Errorf("action %q is running, and a running action is not removed or renamed: way forward: wait until its script has ended, "+
+		"or have the operator or an orch end it with `lym action stop %s`", slug, slug)
 }
 
 // refuseActionStatusPush refuses a pushed status write on the action selector names, and passes every other entry.
@@ -313,7 +315,8 @@ func checkActionLocks(loaded, after []Task, ownWait func(slug string) bool) erro
 			continue
 		}
 		if isRunningAction(before) {
-			return fmt.Errorf("action %q is running, and its %s and depends_on stand while it runs: way forward: wait until its script has ended", before.Slug, scriptKey)
+			return fmt.Errorf("action %q is running, and its %s and depends_on stand while it runs: way forward: wait until its script has ended, "+
+				"or have the operator or an orch end it with `lym action stop %s`", before.Slug, scriptKey, before.Slug)
 		}
 		return fmt.Errorf("action %q is done, and its %s and depends_on stay as the record of what ran: way forward: file a new action", before.Slug, scriptKey)
 	}

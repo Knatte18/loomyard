@@ -35,6 +35,8 @@ const (
 	// KindNotice is any other line the dobby posts.
 	// Examples are a landing line, an orphan-pair notice, a push summary and the Slack reach warning.
 	KindNotice Kind = "notice"
+	// KindActionFailed is the line about a board action that failed.
+	KindActionFailed Kind = "action-failed"
 )
 
 // Item is one thing the relay takes: a mailbox item or a line the dobby hands on.
@@ -59,6 +61,9 @@ type Item struct {
 	// HandOn is the reason the relay's answerer handed the question on, quoted under it in the forward file.
 	// It is empty for an item no answerer took.
 	HandOn string
+	// OperatorRelease reports that only the operator releases the failed action the line is about.
+	// It is false for every other kind.
+	OperatorRelease bool
 
 	// takenOver marks a question read from the old autonomy module's mailbox, which the relay answers under that name.
 	takenOver bool
@@ -66,10 +71,11 @@ type Item struct {
 
 // verdictOf returns the verdict of an item of kind, read at reading where a settlement row decides the kind.
 // The orch settles every stop of a run it parents, so each item of a run's stops is the orch's at every level.
+// So is a failed action, whose cause the orch finds whoever releases it again.
 // It reports false for a kind that gives the orch no step.
 func verdictOf(kind Kind, reading stopclass.Reading) (stopclass.Verdict, bool) {
 	switch kind {
-	case KindQuestion, KindRunPost, KindRunNotice, KindChase, KindGateHold:
+	case KindQuestion, KindRunPost, KindRunNotice, KindChase, KindGateHold, KindActionFailed:
 		return stopclass.VerdictOrch, true
 	case KindTriage:
 		return stopclass.Decide(stopclass.ActionNoteToTask, reading), true
@@ -85,12 +91,30 @@ const (
 	// The closing rules an instruction may end with.
 	chasePostedStencilName    = "autonomy-chase-posted"
 	questionNarrowStencilName = "autonomy-question-narrow"
+	actionReleaseStencilName  = "autonomy-action-release"
+	// The operator's variant names no release by anyone else.
+	actionOperatorReleaseStencilName = "autonomy-action-operator-release"
 )
 
-// closingStencils maps a kind to the stencil of the rule that ends its instruction; a kind it lacks ends with none.
-var closingStencils = map[Kind]string{
-	KindChase:    chasePostedStencilName,
-	KindQuestion: questionNarrowStencilName,
+// closingStencilOf returns the stencil of the rule that ends the instruction of item, empty for none.
+func closingStencilOf(item Item) string {
+	switch item.Kind {
+	case KindChase:
+		return chasePostedStencilName
+	case KindQuestion:
+		return questionNarrowStencilName
+	case KindActionFailed:
+		if item.OperatorRelease {
+			return actionOperatorReleaseStencilName
+		}
+		return actionReleaseStencilName
+	}
+	return ""
+}
+
+// putsStepToOperator reports whether the rules of item, which the orch settles, may still put a step to the operator.
+func putsStepToOperator(item Item) bool {
+	return item.Kind == KindActionFailed && !item.OperatorRelease
 }
 
 // instruction names what a forward file's instruction is built from.
@@ -103,7 +127,7 @@ type instruction struct {
 	kindStencil string
 	// closingStencil is the stencil whose text ends the frame's rules, empty for none.
 	closingStencil string
-	// reach is the channel the operator frame names for putting the item to the operator, empty for any other frame.
+	// reach is the channel the frame names for putting the item to the operator, empty where its rules never do.
 	reach stopclass.Reach
 }
 

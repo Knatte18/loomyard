@@ -1,0 +1,203 @@
+// actionreports.go tells the orch, and for some scripts the operator, how the board's actions stand.
+// Each settled action and each forgotten draft is told once, and a post that fails is tried again on the next tick.
+
+package dobbyengine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
+)
+
+// actionPrefix opens every line about an action, so the orch can tell it from operator input.
+const actionPrefix = "[dobby action]"
+
+// actionNewsAge is how long after its settling a done action a dobby has not seen yet is still news.
+// An older one was told by the dobby of another machine, or settled before this dobby told of actions.
+// A failed action is always told, since it holds what waits on it until someone acts.
+const actionNewsAge = time.Hour
+
+// ActionReport is the state of one action that the orch must hear of.
+type ActionReport struct {
+	Slug, Handle, Script string
+	// Key names the state: each settling of the action has its own, and every draft state shares one.
+	Key string
+	// Status is the action's status: done, failed or draft.
+	Status string
+	// Settled is when the action ended, zero for a draft.
+	Settled time.Time
+	// Commit is the commit the script ran at, and Failure the step that failed and how.
+	Commit, Failure string
+	// OperatorRelease reports that only the operator releases the action.
+	OperatorRelease bool
+	// RestartOwed reports that the script replaced lym and this dobby still runs another binary.
+	RestartOwed bool
+	// Output is the end of a failed script's output, and LogPath the file that holds the whole.
+	Output, LogPath string
+	// Waiting names the entries that still wait on the action.
+	Waiting []string
+}
+
+// ActionTold is the dobby's memory of what it told about one state of an action.
+type ActionTold struct {
+	// Key names the state.
+	Key string `json:"key"`
+	// Orch and Operator report that nothing about the state is owed to them any more.
+	Orch     bool `json:"orch,omitempty"`
+	Operator bool `json:"operator,omitempty"`
+}
+
+// covers reports whether the state key is told in full.
+func (t ActionTold) covers(key string) bool {
+	return t.Key == key && t.Orch && t.Operator
+}
+
+// reportActions tells what is still untold of the actions that ended and of the drafts only their release holds back.
+// An action that leaves its state is forgotten, so the same state is told again when it comes back.
+func (d *daemon) reportActions(ctx context.Context, now time.Time) error {
+	if d.deps.Actions.Reports == nil {
+		return nil
+	}
+	record, _, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		return fmt.Errorf("read what was told of the actions: %w", err)
+	}
+	memory := record.ActionsTold
+	reports, err := d.deps.Actions.Reports(func(slug, key string) bool { return memory[slug].covers(key) })
+	if err != nil {
+		return err
+	}
+	var failures []error
+	standing := make(map[string]bool, len(reports))
+	for _, report := range reports {
+		standing[report.Slug] = true
+		if memory[report.Slug].covers(report.Key) {
+			continue
+		}
+		told, err := d.tellAction(ctx, now, report, memory[report.Slug])
+		failures = append(failures, err)
+		if told != memory[report.Slug] {
+			failures = append(failures, d.keepActionTold(report.Slug, &told))
+		}
+	}
+	for slug := range memory {
+		if !standing[slug] {
+			failures = append(failures, d.keepActionTold(slug, nil))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// keepActionTold records told as the memory of the action slug, and forgets the action when told is nil.
+func (d *daemon) keepActionTold(slug string, told *ActionTold) error {
+	return UpdateState(d.geom.StatePath, func(s *State) error {
+		if told == nil {
+			delete(s.ActionsTold, slug)
+			return nil
+		}
+		if s.ActionsTold == nil {
+			s.ActionsTold = map[string]ActionTold{}
+		}
+		s.ActionsTold[slug] = *told
+		return nil
+	})
+}
+
+// tellAction posts what told, the memory of the action, still lacks of report, and returns the memory after it.
+func (d *daemon) tellAction(ctx context.Context, now time.Time, report ActionReport, told ActionTold) (ActionTold, error) {
+	if told.Key != report.Key {
+		old := report.Status == boardengine.StatusDone && now.Sub(report.Settled) > actionNewsAge
+		told = ActionTold{Key: report.Key, Orch: old, Operator: old || !report.OperatorRelease || report.Status == boardengine.StatusDone}
+	}
+	var orchErr, operatorErr error
+	if !told.Orch {
+		orchErr = d.tellOrchOfAction(ctx, report)
+		told.Orch = orchErr == nil
+	}
+	if !told.Operator {
+		line := actionKnockOffLine(report)
+		if operatorErr = d.deps.KnockOff.Slack(ctx, line); operatorErr == nil {
+			told.Operator = true
+			d.recordEvent(hubevents.KindKnockOff, report.Slug, eventText(line))
+		}
+	}
+	return told, errors.Join(orchErr, operatorErr)
+}
+
+// tellOrchOfAction hands the orch the line of report: a step to take for a failed action, a notice for any other.
+func (d *daemon) tellOrchOfAction(ctx context.Context, report ActionReport) error {
+	if report.Status == boardengine.StatusFailed {
+		return d.deps.Actions.PostFailed(ctx, failedActionLine(report), report.OperatorRelease)
+	}
+	return d.deps.Notice(ctx, actionNoticeLine(report))
+}
+
+// actionNoticeLine renders the orch's line about a done action or a forgotten draft.
+func actionNoticeLine(report ActionReport) string {
+	if report.Status == boardengine.StatusDone {
+		line := fmt.Sprintf("%s %s is done: its script %s ran at %s", actionPrefix, actionName(report), report.Script, report.Commit)
+		if report.RestartOwed {
+			line += "; the script replaced lym, and this dobby still runs the binary from before it; " +
+				"way forward: restart the dobby from the prime with `lym beam stop`, then `lym beam start`"
+		}
+		return line
+	}
+	release := fmt.Sprintf("way forward: whoever the release-draft row of `lym beam autonomy` names releases it with `%s`", actionReleaseCommand(report.Slug))
+	if report.OperatorRelease {
+		release = "only the operator releases it, and they have been told"
+	}
+	return fmt.Sprintf("%s %s is a draft, and everything it waits on is done: its script %s starts once it is released; waiting on it: %s; %s",
+		actionPrefix, actionName(report), report.Script, actionWaiting(report), release)
+}
+
+// failedActionLine renders the orch's line about a failed action, with the end of the script's output last.
+func failedActionLine(report ActionReport) string {
+	line := fmt.Sprintf("%s %s failed: %s\nscript: %s\ncommit: %s\nwaiting on it: %s",
+		actionPrefix, actionName(report), report.Failure, report.Script, actionCommit(report), actionWaiting(report))
+	if report.LogPath != "" {
+		line += "\nlog: " + report.LogPath
+	}
+	if report.Output != "" {
+		line += "\nthe end of its output:\n" + report.Output
+	}
+	return line
+}
+
+// actionKnockOffLine renders the operator's knock-off about a failed action or a forgotten draft.
+// It never holds any of the script's output, which may hold secrets.
+func actionKnockOffLine(report ActionReport) string {
+	what := "is a draft, and everything it waits on is done"
+	way := "release it"
+	if report.Status == boardengine.StatusFailed {
+		what = fmt.Sprintf("failed at commit %s: %s", actionCommit(report), report.Failure)
+		way = "mend the cause, then release it again"
+	}
+	return fmt.Sprintf("%s %s %s: the action %s %s; script: %s; waiting on it: %s; way forward: %s in the hub view, or with `%s` in a shell outside any lym session",
+		knockOffPrefix, report.Slug, report.Key, actionName(report), what, report.Script, actionWaiting(report), way, actionReleaseCommand(report.Slug))
+}
+
+// actionName returns the action's handle and slug.
+func actionName(report ActionReport) string {
+	return strings.TrimSpace(report.Handle + " " + report.Slug)
+}
+
+// actionCommit returns the commit the action's script ran at, or the word none.
+func actionCommit(report ActionReport) string {
+	return cmp.Or(report.Commit, "none")
+}
+
+// actionWaiting lists the entries that wait on the action, or the word none.
+func actionWaiting(report ActionReport) string {
+	return cmp.Or(strings.Join(report.Waiting, ", "), "none")
+}
+
+// actionReleaseCommand returns the command that releases the action slug.
+func actionReleaseCommand(slug string) string {
+	return fmt.Sprintf(`lym board set-status '{"slug":%q,"status":null}'`, slug)
+}

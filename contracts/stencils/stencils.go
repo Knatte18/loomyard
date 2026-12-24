@@ -1197,6 +1197,21 @@ var AutonomyKindNotice []byte
 //go:embed autonomy/autonomy-kind-draft-offer.md
 var AutonomyKindDraftOffer []byte
 
+// AutonomyKindActionFailed is the rules fragment for the line about a board action that failed.
+//
+//go:embed autonomy/autonomy-kind-action-failed.md
+var AutonomyKindActionFailed []byte
+
+// AutonomyActionRelease is the closing rule of a failed action the orch may release again.
+//
+//go:embed autonomy/autonomy-action-release.md
+var AutonomyActionRelease []byte
+
+// AutonomyActionOperatorRelease is the closing rule of a failed action only the operator releases again.
+//
+//go:embed autonomy/autonomy-action-operator-release.md
+var AutonomyActionOperatorRelease []byte
+
 // AutonomyKindTidy is the rules fragment for the module's line on a board-tidy report and its removals.
 //
 //go:embed autonomy/autonomy-kind-tidy.md
@@ -1448,6 +1463,9 @@ var entries = []registryEntry{
 	{"autonomy-kind-notice", &AutonomyKindNotice},
 	{"autonomy-kind-draft-offer", &AutonomyKindDraftOffer},
 	{"autonomy-kind-tidy", &AutonomyKindTidy},
+	{"autonomy-kind-action-failed", &AutonomyKindActionFailed},
+	{"autonomy-action-release", &AutonomyActionRelease},
+	{"autonomy-action-operator-release", &AutonomyActionOperatorRelease},
 	{"autonomy-reach-board-and-slack", &AutonomyReachBoardAndSlack},
 	{"autonomy-reach-pane", &AutonomyReachPane},
 	{"autonomy-reply", &AutonomyReply},

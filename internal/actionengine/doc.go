@@ -16,8 +16,16 @@
 //   - A recorded outcome settles the action, whether or not the runner still lives.
 //   - A runner that is gone, or that never claimed its run, settles it as failed.
 //     What is left of the script is ended first.
+//   - A stopped run settles as failed, naming who stopped it, unless its script had already succeeded or failed.
+//     One whose runner still lives waits for the runner's end.
 //   - A run started on another machine settles as failed, since its record is not here.
+//   - The success of a script that replaces lym waits until this process runs the installed binary.
+//     It waits no longer than half an hour, and not at all where this process cannot move to that binary by itself.
 //
 // Nothing here starts a failed run again.
 // An action goes back among the released ones only when its script never started.
+//
+// Stop marks the run of an action as stopped in its record and ends the runner with its script.
+// The runner records nothing but the stop once that mark stands.
+// Reports gathers what the orch and the operator are told: the actions that ended and the drafts nobody has released.
 package actionengine

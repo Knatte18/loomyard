@@ -48,6 +48,11 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 			halts: "orch", full: "orch", unread: "orch",
 		},
 		{
+			name:  "FailedAction",
+			item:  &relayengine.Item{Kind: relayengine.KindActionFailed, Sender: "ly:DOBBY", Line: "[dobby action] A1 ship failed"},
+			halts: "orch", full: "orch", unread: "orch",
+		},
+		{
 			name:  "RunWatchNotice",
 			item:  &relayengine.Item{Kind: relayengine.KindRunWatch, Slug: "p", Sender: "ly:DOBBY", Line: "[run watch] p: Plan-Write"},
 			halts: "info", full: "info", unread: "info",

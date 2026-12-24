@@ -1,7 +1,8 @@
 // Package actionconfig owns the hub-wide action.yaml: the scripts an action entry on the board may run.
 //
 // The module's one key, `action.scripts`, maps a script's name to its settings.
-// They are its command, its timeout in minutes and whether only the operator may release an action that names it.
+// They are its command and its timeout in minutes.
+// Two more say whether only the operator may release an action that names it, and whether it installs a new lym binary.
 // The map is empty as shipped, and its entries merge by name.
 // The key is classified executable, so no worktree, machine or local file can set it.
 //

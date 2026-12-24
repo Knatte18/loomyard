@@ -136,6 +136,21 @@ func (w *Watcher) Replaced() bool {
 	return true
 }
 
+// RunsInstalled reports whether the binary at the recorded path is, at this moment, the one the process started from.
+// It reports false where the two cannot be compared.
+func (w *Watcher) RunsInstalled() bool {
+	if !w.hasStart {
+		return false
+	}
+	current, err := w.stat(w.path)
+	return err == nil && current == w.start
+}
+
+// CanReexec reports whether the process can notice a changed binary and replace itself with it.
+func (w *Watcher) CanReexec() bool {
+	return w.hasStart
+}
+
 // changedTwice re-stats the recorded path and updates the previous-identity state.
 // It reports the current identity and whether it differs from the start identity on this call and the one before.
 func (w *Watcher) changedTwice() (identity, bool) {

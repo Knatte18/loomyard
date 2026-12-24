@@ -40,10 +40,11 @@ func TestWatcher_Check(t *testing.T) {
 		execErr  error
 		wantExec int
 		wantWarn int
-		// replaced runs the steps through Replaced; wantAnswers is then one answer per call.
-		replaced    bool
-		wantAnswers []bool
-		wantInfo    int
+		// replaced runs the steps through Replaced, and installed through RunsInstalled.
+		// wantAnswers is then one answer per call.
+		replaced, installed bool
+		wantAnswers         []bool
+		wantInfo            int
 	}{
 		{name: "an unchanged identity never execs", steps: []statStep{idOf(1), idOf(1), idOf(1)}},
 		{name: "a changed identity seen once never execs", steps: []statStep{idOf(1), idOf(2)}},
@@ -58,6 +59,8 @@ func TestWatcher_Check(t *testing.T) {
 		{name: "Replaced answers false when the change flips back", replaced: true, steps: []statStep{idOf(1), idOf(2), idOf(1), idOf(2)}, wantAnswers: []bool{false, false, false}},
 		{name: "Replaced answers false when a failed stat separates two changed reads", replaced: true, steps: []statStep{idOf(1), idOf(2), statFailed, idOf(2)}, wantAnswers: []bool{false, false, false}},
 		{name: "Replaced answers false when the start stat failed", replaced: true, steps: []statStep{statFailed, idOf(2), idOf(2)}, wantAnswers: []bool{false, false}},
+		{name: "RunsInstalled follows each single reading", installed: true, steps: []statStep{idOf(1), idOf(1), idOf(2), statFailed, idOf(1)}, wantAnswers: []bool{true, false, false, true}},
+		{name: "RunsInstalled answers false when the start stat failed", installed: true, steps: []statStep{statFailed, idOf(1)}, wantAnswers: []bool{false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,10 +88,17 @@ func TestWatcher_Check(t *testing.T) {
 					answers = append(answers, w.Replaced())
 					continue
 				}
+				if tt.installed {
+					answers = append(answers, w.RunsInstalled())
+					continue
+				}
 				w.CheckWith(func() { beforeCalls++ }, func(err error) { failedErrs = append(failedErrs, err) })
 			}
 			if !reflect.DeepEqual(answers, tt.wantAnswers) {
-				t.Fatalf("Replaced answers = %v, want %v", answers, tt.wantAnswers)
+				t.Fatalf("answers = %v, want %v", answers, tt.wantAnswers)
+			}
+			if want := tt.steps[0].err == nil; w.CanReexec() != want {
+				t.Errorf("CanReexec() = %t; want %t", w.CanReexec(), want)
 			}
 			if got := strings.Count(buf.String(), "the binary changed on disk"); got != tt.wantInfo+tt.wantExec {
 				t.Errorf("changed-binary Info lines = %d, want %d; log:\n%s", got, tt.wantInfo+tt.wantExec, buf.String())

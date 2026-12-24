@@ -1,5 +1,5 @@
 // actionflow_integration_test.go walks a hub's actions from their release to their settling over one real hub.
-// The runner runs in the test's own process, where the dobby would start it detached.
+// The runner runs in the test's own process, where the dobby would start it detached, bar in the step that stops one.
 
 package actioncli
 
@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -53,7 +56,8 @@ func newActionFlow(t *testing.T) *actionFlow {
 	wait := fmt.Sprintf(`git rev-parse HEAD > '%[1]s/commit' && while [ ! -e '%[1]s/go' ]; do sleep 0.05; done`, f.marks)
 	hubforge.SeedBoltConfig(t, f.hub, map[string]string{"action": "scripts:\n" +
 		"  deploy:\n    command: " + fmt.Sprintf("%q", wait) + "\n" +
-		"  broken:\n    command: exit 3\n" +
+		"  broken:\n    command: echo boom; exit 3\n" +
+		"  install:\n    command: " + fmt.Sprintf("mv '%[1]s/built' '%[1]s/lym'", f.marks) + "\n    replaces_lym: true\n" +
 		"  slow:\n    command: sleep 600\n" +
 		"  commits:\n    command: git commit --quiet --allow-empty -m moved\n"})
 	f.keeper = hubKeeper(f.hub.Location, f.launch)
@@ -95,11 +99,11 @@ func (f *actionFlow) release(script, depStatus string) {
 // start starts the next action and reports whether one started.
 func (f *actionFlow) start() bool {
 	f.t.Helper()
-	line, err := f.keeper.StartNext(time.Now())
+	step, err := f.keeper.StartNext(time.Now())
 	if err != nil {
 		f.t.Fatalf("StartNext() error = %v; want nil", err)
 	}
-	return line != ""
+	return step.Line != ""
 }
 
 // settle waits for the runner in flight, settles its action and returns the action and whether after may start.
@@ -113,7 +117,13 @@ func (f *actionFlow) settle() (action boardengine.Task, afterReady bool) {
 	case <-time.After(flowWait):
 		f.t.Fatal("the runner did not end")
 	}
-	if _, err := f.keeper.SettleRunning(time.Now()); err != nil {
+	return f.settleNow()
+}
+
+// settleNow takes one settling step and returns what entries returns after it.
+func (f *actionFlow) settleNow() (action boardengine.Task, afterReady bool) {
+	f.t.Helper()
+	if _, err := f.keeper.SettleRunning(time.Now(), false); err != nil {
 		f.t.Fatalf("SettleRunning() error = %v; want nil", err)
 	}
 	return f.entries()
@@ -187,6 +197,8 @@ func TestActionFlow_OverOneHub(t *testing.T) {
 		{"AnActionRunsOnceItsWaitIsDoneAndHoldsLandingsMeanwhile", flowRunsToDone},
 		{"APauseOrAFrontTaskDuringTheLockWaitReleasesTheActionAgain", flowGivesWay},
 		{"AScriptLeftByADeadRunnerIsEnded", flowEndsAStrayScript},
+		{"AStopEndsTheScriptAndFreesTheLocks", flowStops},
+		{"AScriptThatReplacesLymIsDoneOnceTheDobbyRunsTheNewBinary", flowReplacesLym},
 		{"AFailedScriptNamesItsStepAndKeepsTheWait", flowFailures},
 	} {
 		if !t.Run(step.name, func(t *testing.T) {
@@ -232,10 +244,7 @@ func flowRunsToDone(t *testing.T, f *actionFlow) {
 	if f.landLockFree() {
 		t.Error("the land lock is free while the script runs; want it held")
 	}
-	if _, err := f.keeper.SettleRunning(time.Now()); err != nil {
-		t.Fatalf("SettleRunning() error = %v; want nil", err)
-	}
-	if action, ready := f.entries(); statusOf(action) != boardengine.StatusRunning || ready {
+	if action, ready := f.settleNow(); statusOf(action) != boardengine.StatusRunning || ready {
 		t.Errorf("while the script runs the action is %q and the waiting task ready = %t; want running and false", statusOf(action), ready)
 	}
 	select {
@@ -404,13 +413,129 @@ func flowEndsAStrayScript(t *testing.T, f *actionFlow) {
 	}
 }
 
+// requireStopRefused fails the test unless strand's stop of the action is refused with an error that holds want.
+func (f *actionFlow) requireStopRefused(strand, want string) {
+	f.t.Helper()
+	if err := stopAction(f.hub.Location, "ship", strand); err == nil || !strings.Contains(err.Error(), want) {
+		f.t.Errorf("the stop by %q = %v; want a refusal that names %q", strand, err, want)
+	}
+}
+
+// flowStops stops an action whose runner is a process of its own, as the stop ends that process.
+func flowStops(t *testing.T, f *actionFlow) {
+	for _, mark := range []string{"commit", "go"} {
+		if err := os.Remove(filepath.Join(f.marks, mark)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	lym := lymbin.Build(t)
+	launch := f.keeper.Launch
+	defer func() { f.keeper.Launch = launch }()
+	var record string
+	f.keeper.Launch = func(slug, runID string) error {
+		record = filepath.Join(runOf(f.hub.Location, slug, runID).Dir, "run.json")
+		runner := execkit.Command(lym, groupName, runnerVerb, slug, runID)
+		runner.Dir = f.hub.Location.AnchorPath()
+		// With no user bus to ask, the runner stays in the scope that caps the test run.
+		runner.Env = append(battencli.CommandEnv(os.Environ()), "DBUS_SESSION_BUS_ADDRESS=", "XDG_RUNTIME_DIR=")
+		proc.Detach(runner)
+		if err := runner.Start(); err != nil {
+			return err
+		}
+		t.Cleanup(func() { _ = runner.Process.Kill() })
+		go func() { _ = runner.Wait(); f.ended <- nil }()
+		return nil
+	}
+	f.release("deploy", `"done"`)
+	if !f.start() {
+		t.Fatal("the action did not start")
+	}
+	f.eventually("the script runs", func() bool {
+		commit, err := os.ReadFile(filepath.Join(f.marks, "commit"))
+		return err == nil && len(commit) > 0
+	})
+	var run actionengine.RunRecord
+	f.eventually("the run's record names the script's process", func() bool {
+		var err error
+		run, _, err = state.ReadJSON[actionengine.RunRecord](record, record+".lock")
+		return err == nil && run.Script.PID != 0
+	})
+	reading, err := readBoard(f.hub.Location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if holder, err := actionengine.LandLockHolder(runsDir(f.hub.Location), reading.Tasks); err != nil || holder != "ship" {
+		t.Errorf("LandLockHolder() = %q, %v; want ship", holder, err)
+	}
+
+	f.requireStopRefused("ly:task:darn", "only the operator and an orch")
+	if err := stopAction(f.hub.Location, "ship", "ly:orch"); err != nil {
+		t.Fatalf("the orch's stop = %v; want nil", err)
+	}
+
+	action, ready := f.settle()
+	if statusOf(action) != boardengine.StatusFailed || action.ActionFailure != "stopped by ly:orch" || ready {
+		t.Errorf("settled as %q (%s), the waiting task ready = %t; want failed, stopped by ly:orch, and false", statusOf(action), action.ActionFailure, ready)
+	}
+	f.eventually("the script's process ends", func() bool { return !proc.IsRunning(run.Script.PID) })
+	if !f.landLockFree() {
+		t.Error("the land lock is still held after the stop")
+	}
+	locks, landing := f.landing()
+	ctx, cancel := context.WithTimeout(context.Background(), flowWait)
+	defer cancel()
+	if _, err := locks.Acquire(ctx, f.branch, landing, parentlock.Waiter{}); err != nil {
+		t.Fatalf("a landing's wait for the parent lock after the stop = %v; want nil", err)
+	}
+	if _, err := locks.Release(f.branch, landing); err != nil {
+		t.Fatalf("release the landing's lock: %v", err)
+	}
+	f.requireStopRefused("", "failed")
+}
+
+// flowReplacesLym runs a script that renames a new file over the binary the dobby started from.
+func flowReplacesLym(t *testing.T, f *actionFlow) {
+	installed := filepath.Join(f.marks, "lym")
+	for _, name := range []string{"lym", "built"} {
+		if err := os.WriteFile(filepath.Join(f.marks, name), []byte(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// startDobby makes the keeper that of a dobby started from the binary installed now.
+	startDobby := func() {
+		started, err := os.Stat(installed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.keeper.CanReexec = func() bool { return true }
+		f.keeper.RunsInstalled = func() bool {
+			now, err := os.Stat(installed)
+			return err == nil && os.SameFile(started, now)
+		}
+	}
+	startDobby()
+	f.release("install", `"done"`)
+	if !f.start() {
+		t.Fatal("the action did not start")
+	}
+
+	if action, ready := f.settle(); statusOf(action) != boardengine.StatusRunning || ready {
+		t.Errorf("with the old binary running the action is %q and the waiting task ready = %t; want running and false", statusOf(action), ready)
+	}
+	f.requireStopRefused("", `outcome "done"`)
+	startDobby()
+	if action, ready := f.settleNow(); statusOf(action) != boardengine.StatusDone || !ready {
+		t.Errorf("with the new binary running the action is %q (%s) and the waiting task ready = %t; want done and true", statusOf(action), action.ActionFailure, ready)
+	}
+}
+
 // flowFailures runs each script that fails.
 // The one that commits comes last, since it leaves the prime ahead of origin.
 func flowFailures(t *testing.T, f *actionFlow) {
-	for _, tt := range []struct{ script, want string }{
-		{"broken", "exited with code 3"},
-		{"slow", "ran past its timeout"},
-		{"commits", "moved the prime's HEAD"},
+	for _, tt := range []struct{ script, want, output string }{
+		{"broken", "exited with code 3", "boom"},
+		{"slow", "ran past its timeout", ""},
+		{"commits", "moved the prime's HEAD", ""},
 	} {
 		f.release(tt.script, `"done"`)
 		if !f.start() {
@@ -424,6 +549,10 @@ func flowFailures(t *testing.T, f *actionFlow) {
 		}
 		if strings.Contains(action.ActionFailure, f.hub.Location.HubPath) {
 			t.Errorf("%s: the reason %q holds the hub's path; want none of this machine's paths", tt.script, action.ActionFailure)
+		}
+		reports, err := f.keeper.Reports(func(string, string) bool { return false })
+		if err != nil || len(reports) != 1 || reports[0].Output != tt.output || reports[0].LogPath == "" || !slices.Equal(reports[0].Waiting, []string{"T2 after"}) {
+			t.Errorf("%s: Reports() = %+v, %v; want one with the output %q, its log and T2 after waiting", tt.script, reports, err, tt.output)
 		}
 		if f.start() {
 			t.Errorf("%s: the failed action started again by itself", tt.script)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/actionengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -30,9 +31,21 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 		record  string
 		machine string
 		// waited is how long after the first look the second one comes.
-		waited                 time.Duration
-		status, commit, reason string
+		waited time.Duration
+		// replacesLym marks a script that installed a binary the keeper's process does not run.
+		// blind leaves that process no way to move to it, and reexecFailed says that it tried in vain.
+		replacesLym, blind, reexecFailed bool
+		status, commit, reason           string
 	}{
+		{name: "FailureWinsOverAStopMark", record: `{` + dead + `,"commit":"c1","result":"failed","reason":"exit 3","stopped_by":"ly:orch"}`, status: "failed", commit: "c1", reason: "exit 3"},
+		{name: "SuccessWinsOverAStopMark", record: `{` + dead + `,"commit":"c1","result":"done","stopped_by":"ly:orch"}`, status: "done", commit: "c1"},
+		{name: "StoppedRunThatNeverStartedFails", record: `{` + dead + `,"result":"not_started","reason":"paused","stopped_by":"ly:orch"}`, status: "failed", reason: "stopped by ly:orch"},
+		{name: "StopMarkWithADeadRunnerFails", record: `{` + dead + `,"commit":"c1","stopped_by":"ly:orch"}`, status: "failed", commit: "c1", reason: "stopped by ly:orch"},
+		{name: "StopMarkWithALiveRunnerSettlesNothingYet", record: `{` + live + `,"stopped_by":"ly:orch"}`, waited: time.Hour, status: "running"},
+		{name: "ReplacedLymWaitsForTheReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 28 * time.Minute, replacesLym: true, status: "running"},
+		{name: "ReplacedLymSettlesAfterHalfAnHour", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 29 * time.Minute, replacesLym: true, status: "done", commit: "c1"},
+		{name: "ReplacedLymSettlesAtOnceWithNoReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, replacesLym: true, blind: true, status: "done", commit: "c1"},
+		{name: "ReplacedLymSettlesAtOnceAfterAFailedReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, replacesLym: true, reexecFailed: true, status: "done", commit: "c1"},
 		{name: "RecordedSuccessWinsOverADeadRunner", record: `{` + dead + `,"commit":"c1","result":"done"}`, status: "done", commit: "c1"},
 		{name: "UnknownKeyIsIgnored", record: `{` + live + `,"commit":"c1","result":"done","added_later":{"x":1}}`, status: "done", commit: "c1"},
 		{name: "FailureKeepsItsReasonWithoutTheHubsPath", record: `{` + dead + `,"commit":"c1","result":"failed","reason":"exit 3; its output is in HUB/x/script.log"}`,
@@ -73,11 +86,16 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 				OpenBoard: func() (*boardengine.Board, error) {
 					return boardengine.New(boardengine.Config{Path: boardDir, Readme: "README.md", DesignPrefix: "design-", SkipGit: true}), nil
 				},
+				Settings: func(string) (actionconfig.Script, error) {
+					return actionconfig.Script{ReplacesLym: tt.replacesLym}, nil
+				},
+				RunsInstalled: func() bool { return !tt.replacesLym },
+				CanReexec:     func() bool { return !tt.blind },
 			}
 
 			start := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 			for _, at := range []time.Time{start, start.Add(tt.waited)} {
-				if _, err := keeper.SettleRunning(at); err != nil {
+				if _, err := keeper.SettleRunning(at, tt.reexecFailed); err != nil {
 					t.Fatalf("SettleRunning(%s) error = %v; want nil", at.Format(time.TimeOnly), err)
 				}
 			}

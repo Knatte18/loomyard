@@ -1,4 +1,4 @@
-// cli.go builds the `lym action` group and its hidden runner verb.
+// cli.go builds the `lym action` group and its hidden runner verb, and resolves the prime both verbs work on.
 
 package actioncli
 
@@ -30,14 +30,14 @@ const runnerWayForward = "; way forward: leave the run to the prime's dobby, whi
 func Command() *cobra.Command {
 	group := &cobra.Command{
 		Use:   groupName,
-		Short: "run the script of a board action (started by the prime's dobby)",
-		Long: `action holds the process that runs the script of a board action in the prime.
-The prime's dobby starts it, one at a time, once an action is released and what it
+		Short: "stop the running script of a board action",
+		Long: `action stops the script of a running board action. The prime's dobby starts
+those scripts in the prime, one at a time, once an action is released and what it
 waits on is done. File, release and follow an action with the lym board verbs; the
 scripts are those of action.scripts.`,
 		RunE: clihelp.GroupRunE,
 	}
-	group.AddCommand(runnerCommand())
+	group.AddCommand(stopCommand(), runnerCommand())
 	return group
 }
 
@@ -65,17 +65,22 @@ the board no longer names ends without its script.`,
 	}
 }
 
-// runRunner runs the run runID of the action slug in this process and returns the exit code.
-func runRunner(ctx context.Context, out io.Writer, slug, runID string) int {
+// hubPrime returns the prime of the hub that holds the working directory of ctx.
+func hubPrime(ctx context.Context) (*lymcwd.Location, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
-		return output.Err(out, err.Error()+runnerWayForward)
+		return nil, err
 	}
 	here, err := lymcwd.ResolveWithin(cwd)
 	if err != nil {
-		return output.Err(out, err.Error()+runnerWayForward)
+		return nil, err
 	}
-	prime, err := hubgeom.PrimeOfHub(here.HubPath)
+	return hubgeom.PrimeOfHub(here.HubPath)
+}
+
+// runRunner runs the run runID of the action slug in this process and returns the exit code.
+func runRunner(ctx context.Context, out io.Writer, slug, runID string) int {
+	prime, err := hubPrime(ctx)
 	if err != nil {
 		return output.Err(out, err.Error()+runnerWayForward)
 	}

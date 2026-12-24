@@ -4,30 +4,47 @@
 package dobbyengine
 
 import (
+	"context"
 	"fmt"
 	"time"
 )
 
 // ActionDeps are the seams of the action step.
-// Each returns a line for the dobby's log, empty when it did nothing.
 type ActionDeps struct {
 	// SettleRunning settles the running action once its script's run has ended.
-	SettleRunning func(now time.Time) (string, error)
+	// reexecFailed reports that the dobby could not re-exec onto a changed binary.
+	SettleRunning func(now time.Time, reexecFailed bool) (ActionStep, error)
 	// StartNext starts the action to run next, unless none is ready or one runs.
 	// It also starts none while a front task is open in the prime or an adopt hold stands.
-	StartNext func(now time.Time) (string, error)
+	StartNext func(now time.Time) (ActionStep, error)
+	// Reports returns every action that is done, has failed or is a draft only its release holds back.
+	// A report whose key told accepts for its slug may hold no more than its slug, key and status.
+	Reports func(told func(slug, key string) bool) ([]ActionReport, error)
+	// PostFailed hands the orch the line of a failed action.
+	// operatorRelease reports that only the operator releases that action again.
+	PostFailed func(ctx context.Context, line string, operatorRelease bool) error
+}
+
+// ActionStep is what one part of the action step did with an action; the zero ActionStep did nothing.
+type ActionStep struct {
+	// Slug is the action's slug, and Line says what was done with it.
+	Slug, Line string
+	// Event is the kind of hub event the step makes, empty for none.
+	Event string
 }
 
 // settleActionStep settles the running action once its run has ended, and reports whether that did not fail.
-// The adopt hold and an anchor change, named by a non-empty moving, leave the action as it is and report true.
-func (d *daemon) settleActionStep(now time.Time, moving string) bool {
+// It then tells the orch and the operator of the actions that ended and of the drafts nobody released.
+// The adopt hold and an anchor change, named by a non-empty moving, leave the actions as they are and report true.
+func (d *daemon) settleActionStep(ctx context.Context, now time.Time, moving string) bool {
 	// Another machine owns the prime under the adopt hold, and the hub's paths move under an anchor change.
 	if d.adoptHolds || moving != "" || d.deps.Actions.SettleRunning == nil {
 		return true
 	}
-	line, err := d.deps.Actions.SettleRunning(now)
-	d.logActionLine(now, line)
+	step, err := d.deps.Actions.SettleRunning(now, d.reexecFailed)
+	d.noteActionStep(now, step)
 	stepFailed(&d.actionSettleFailures, d.geom.WorktreeName, "settle the board's running action", err)
+	stepFailed(&d.actionReportFailures, d.geom.WorktreeName, "report the board's actions", d.reportActions(ctx, now))
 	return err == nil
 }
 
@@ -52,14 +69,17 @@ func (d *daemon) startAction(now time.Time) error {
 	if paused {
 		return nil
 	}
-	line, err := d.deps.Actions.StartNext(now)
-	d.logActionLine(now, line)
+	step, err := d.deps.Actions.StartNext(now)
+	d.noteActionStep(now, step)
 	return err
 }
 
-// logActionLine writes line to the dobby's log unless it is empty.
-func (d *daemon) logActionLine(now time.Time, line string) {
-	if line != "" {
-		d.logLine(now, line)
+// noteActionStep writes the line of step to the dobby's log and records its hub event, each unless it is empty.
+func (d *daemon) noteActionStep(now time.Time, step ActionStep) {
+	if step.Line != "" {
+		d.logLine(now, step.Line)
+	}
+	if step.Event != "" {
+		d.recordEvent(step.Event, step.Slug, step.Line)
 	}
 }

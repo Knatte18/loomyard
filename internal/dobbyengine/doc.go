@@ -852,9 +852,9 @@
 // The action step:
 //
 //   - Only the dobby wired with Deps.Actions, the prime's, runs it.
-//     Each tick settles the running action once its script's run has ended, ahead of the passes,
-//     so an entry that waited on the action can start in the same tick.
-//     Only an adopt hold and an anchor change stop the settling.
+//     Each tick settles the running action once its run has ended, ahead of the passes that may start what waited on it.
+//     It then tells the orch, and the operator of an `operator_release` script, once of each ended action or forgotten draft.
+//     Only an adopt hold and an anchor change stop both.
 //   - A scheduling tick then starts the next ready action, one at a time in release order and at every autonomy level.
 //     A pause of the hub, a replaced binary, an owed catch-up, a standing adopt hold, an anchor change,
 //     an open front task of the prime and a failed settling each hold that start.

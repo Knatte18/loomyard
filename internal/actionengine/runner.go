@@ -113,17 +113,22 @@ func (r Runner) Execute(ctx context.Context) error {
 	if end.result == ResultNotStarted {
 		a.free()
 	}
-	logger.Info("actionengine: an action's run ended", "action", r.Waits.Slug, "run", r.Run.Dir, "result", end.result, "reason", end.reason, "commit", a.commit)
-	return r.Run.update(func(record *RunRecord) error {
-		record.Result, record.Reason = end.result, end.reason
+	err := r.Run.update(func(record *RunRecord) error {
+		// The mark is read under the record's lock, so no other outcome is recorded once a stop has marked the run.
+		if record.StoppedBy != "" {
+			end = failed("%s", stoppedFailure(record.StoppedBy))
+		}
+		record.Result, record.Reason, record.Ended = end.result, end.reason, r.Waits.Now().UTC()
 		return nil
 	})
+	logger.Info("actionengine: an action's run ended", "action", r.Waits.Slug, "run", r.Run.Dir, "result", end.result, "reason", end.reason, "commit", a.commit)
+	return err
 }
 
 // steps takes the run's steps in order and returns the ending of the first that ends it.
 func (a *attempt) steps(ctx context.Context) ending {
 	for _, step := range []func(context.Context) ending{
-		a.holdJob, a.takeLandLock, a.takeParentLock, a.levelPrime, a.confirmStart, a.runScript,
+		a.holdJob, a.heedStop, a.takeLandLock, a.takeParentLock, a.levelPrime, a.confirmStart, a.heedStop, a.runScript,
 	} {
 		if end := step(ctx); end.result != "" {
 			return end
@@ -142,6 +147,18 @@ func (a *attempt) free() {
 	a.held = nil
 }
 
+// heedStop ends a run that has been stopped.
+func (a *attempt) heedStop(context.Context) ending {
+	record, err := a.Run.read()
+	if err != nil {
+		return failed("read the run's stop mark: %s", err.Error())
+	}
+	if record.StoppedBy != "" {
+		return failed("%s", stoppedFailure(record.StoppedBy))
+	}
+	return ending{}
+}
+
 func (a *attempt) holdJob(context.Context) ending {
 	if err := a.HoldJob(); err != nil {
 		return failed("the run's job object was refused: %s", err.Error())
@@ -153,6 +170,9 @@ func (a *attempt) takeLandLock(ctx context.Context) ending {
 	release, reason, paused, err := a.Waits.Lock(ctx, a.LandLock, "land lock", 0)
 	if release != nil {
 		a.held = append(a.held, release)
+		if err := a.Run.update(func(record *RunRecord) error { record.HoldsLandLock = true; return nil }); err != nil {
+			logger.Warn("actionengine: the held land lock was not recorded, so a wait for it cannot name the action", "action", a.Waits.Slug, "error", err)
+		}
 	}
 	return waitEnding(reason, paused, err)
 }

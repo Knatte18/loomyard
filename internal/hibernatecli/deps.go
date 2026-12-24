@@ -11,7 +11,9 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actionengine"
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -117,8 +119,12 @@ func hubDeps(location *lymcwd.Location) (hibernateengine.Deps, error) {
 			return readRunStatus(prime, slug)
 		},
 		RunSlugs: func() ([]string, error) { return shedrun.List(prime) },
-		LandLockHeld: func() (bool, error) {
-			return landLockHeld(shedrun.LandLock(prime))
+		LandLockHeld: func() (bool, string, error) {
+			held, err := landLockHeld(shedrun.LandLock(prime))
+			if err != nil || !held {
+				return false, "", err
+			}
+			return true, actionHoldingLandLock(prime.HubPath), nil
 		},
 		Pause: func(req tenderengine.PauseRequest) (tenderengine.PauseReport, error) {
 			deps, err := tenderDeps()
@@ -175,6 +181,20 @@ func readRunStatus(prime *lymcwd.Location, slug string) (hibernateengine.RunStat
 		return hibernateengine.RunStatus{}, false, err
 	}
 	return hibernateengine.RunStatus{State: status.State, Producer: status.CurrentProducer}, true, nil
+}
+
+// actionHoldingLandLock returns the slug of the action whose script run holds the land lock of the hub at hubPath.
+// It is empty when none does, and when the board or the run's record does not read.
+func actionHoldingLandLock(hubPath string) string {
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
+	action := ""
+	if err == nil {
+		action, err = actionengine.LandLockHolder(fabriclayout.ActionRunsDir(hubPath), tasks)
+	}
+	if err != nil {
+		logger.Debug("hibernate: whether an action holds the land lock does not read", "error", err)
+	}
+	return action
 }
 
 // landLockHeld reports whether one landing or one run of an action's script holds the land lock at path.

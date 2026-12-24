@@ -33,8 +33,8 @@ func TestActionStep_HoldsTheStartButSettles(t *testing.T) {
 			h := newPassHarness(t)
 			settles, starts := 0, 0
 			h.d.deps.Actions = ActionDeps{
-				SettleRunning: func(time.Time) (string, error) { settles++; return "", tt.settleErr },
-				StartNext:     func(time.Time) (string, error) { starts++; return "", nil },
+				SettleRunning: func(time.Time, bool) (ActionStep, error) { settles++; return ActionStep{}, tt.settleErr },
+				StartNext:     func(time.Time) (ActionStep, error) { starts++; return ActionStep{}, nil },
 			}
 			tt.hold(h)
 			h.tick(true)

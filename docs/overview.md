@@ -322,9 +322,9 @@ github.com/Knatte18/loomyard/
 │   ├── spawn/                    the module's process starts, logged through a function lym hands in
 │   ├── sshdest/                  the parser of an SSH destination into its user, host and port
 │   └── tailnet/                  the reader of `tailscale status --json` and the pure decisions over its status: which peers discovery dials and answers
-├── internal/actionconfig/        the hub-wide `action.yaml` config: the scripts an action on the board may run, each with its command, its timeout and whether only the operator may release an action that names it, a leaf
-├── internal/actionengine/        the run of a board action's script: the detached runner with its locks, level prime and run record, and the keeper that starts the next action and settles the running one from that record
-├── internal/actioncli/           the `lym action` group with the hidden runner verb `run`, and the hub wiring of `internal/actionengine` that the prime's dobby and the runner share
+├── internal/actionconfig/        the hub-wide `action.yaml` config: the scripts an action on the board may run, each with its command, its timeout, whether only the operator may release an action that names it and whether it replaces lym, a leaf
+├── internal/actionengine/        the run of a board action's script: the detached runner with its locks, level prime and run record, the keeper that starts the next action, settles the running one from that record and gathers the reports, and the stop of a running one
+├── internal/actioncli/           the `lym action` group with the verb `stop` and the hidden runner verb `run`, and the hub wiring of `internal/actionengine` that the prime's dobby and the runner share
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -601,6 +601,13 @@ User-facing modules each get one `lym <module>` namespace:
   and otherwise `failed` with the step and the reason.
   A pause, an adopt hold or a front task that comes before the script starts leaves the action released.
   A failed action holds what depends on it until someone releases it again, since nothing runs a script twice by itself.
+  `lym action stop <slug>` ends a running action's script on the machine it runs on, and the action settles as `failed`, naming the caller;
+  only the operator and an orch may run it.
+  Set `replaces_lym: true` on a script that installs lym: its action is `done` only once the prime's dobby runs the installed binary,
+  or 30 minutes after the script succeeded, and at once where the dobby cannot re-exec; the report then asks for a restart.
+  The dobby tells the orch once of each action that is done or failed and of each draft whose waits are all met.
+  A failed action comes with the end of the script's output, its log and the entries still waiting.
+  For a script with `operator_release`, a failure and such a draft also go to the operator as a knock-off, without any output.
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,

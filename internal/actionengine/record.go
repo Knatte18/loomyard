@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -43,6 +45,17 @@ type RunRecord struct {
 	Result Result `json:"result,omitempty"`
 	// Reason says why the run did not succeed.
 	Reason string `json:"reason,omitempty"`
+	// Ended is when the result was recorded.
+	Ended time.Time `json:"ended,omitzero"`
+	// HoldsLandLock is true once the run took the land lock, which it keeps until its result is recorded.
+	HoldsLandLock bool `json:"holds_land_lock,omitempty"`
+	// StoppedBy is the stop mark: the caller that stopped the run, empty while none has.
+	StoppedBy string `json:"stopped_by,omitempty"`
+}
+
+// stoppedFailure is the failure of a run that caller stopped.
+func stoppedFailure(caller string) string {
+	return "stopped by " + caller
 }
 
 // Run is the directory of one run.
@@ -113,6 +126,20 @@ func (r Run) observe() (observation, error) {
 	lives := runnerLives(first)
 	record, err = r.read()
 	return observation{RunRecord: record, runnerLives: lives || record.Runner.PID != first.PID}, err
+}
+
+// LandLockHolder returns the slug of the action of tasks whose live runner holds the land lock, empty when none does.
+// runsDir is the directory of all the hub's runs.
+func LandLockHolder(runsDir string, tasks []boardengine.Task) (string, error) {
+	action, running := boardengine.RunningAction(tasks)
+	if !running {
+		return "", nil
+	}
+	seen, err := RunOf(runsDir, action.Slug, action.ActionRun).observe()
+	if err != nil || !seen.HoldsLandLock || seen.Result != "" || !seen.runnerLives {
+		return "", err
+	}
+	return action.Slug, nil
 }
 
 // runnerLives reports whether the process runner still runs, and not a later one under the same id.

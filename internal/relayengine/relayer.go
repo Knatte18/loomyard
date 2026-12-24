@@ -168,9 +168,9 @@ func (m *Relay) dispatch(ctx context.Context, item Item, orch string) error {
 	verdict, asksStep := verdictOf(item.Kind, reading)
 	in := instructionOf(item.Kind, verdict, asksStep && !held)
 	if in.label != infoLabel {
-		in.closingStencil = closingStencils[item.Kind]
+		in.closingStencil = closingStencilOf(item)
 	}
-	if in.label == string(stopclass.VerdictOperator) {
+	if in.label == string(stopclass.VerdictOperator) || putsStepToOperator(item) {
 		in.reach = stopclass.OperatorReach(reading)
 	}
 	return m.send(item, orch, in)

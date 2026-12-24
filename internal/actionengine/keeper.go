@@ -8,13 +8,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// claimBound is how long a started runner has to claim its run before it counts as gone.
-const claimBound = time.Minute
+const (
+	// claimBound is how long a started runner has to claim its run before it counts as gone.
+	claimBound = time.Minute
+	// reexecBound is how long the success of a script that replaces lym waits for this process to run the new binary.
+	reexecBound = 30 * time.Minute
+)
 
 // boardReasonLength caps how many characters of a failure the board keeps.
 const boardReasonLength = 400
@@ -45,33 +51,47 @@ type Keeper struct {
 	OpenBoard func() (*boardengine.Board, error)
 	// Launch starts the detached runner of a run.
 	Launch func(slug, runID string) error
+	// Settings returns the settings of a script, the zero ones for a script the hub's config does not name.
+	Settings func(script string) (actionconfig.Script, error)
+	// RunsInstalled reports whether this process started from the lym binary that is installed now.
+	RunsInstalled func() bool
+	// CanReexec reports whether this process can move to a newly installed binary by itself.
+	CanReexec func() bool
 
 	// unclaimedRun is the running action's run while no runner has claimed it, and unclaimedSince when that was first seen.
 	unclaimedRun   string
 	unclaimedSince time.Time
 }
 
+// Step is what one step did with an action; the zero Step did nothing.
+type Step struct {
+	// Slug is the action's slug, and Line says what was done with it.
+	Slug, Line string
+	// Event is the kind of hub event the step makes, empty for none.
+	Event string
+}
+
 // SettleRunning settles the running action once its run has ended.
-// It returns a line that says what it settled, empty when nothing was.
-func (k *Keeper) SettleRunning(now time.Time) (string, error) {
+// reexecFailed reports that this process tried to move to a new binary and could not.
+func (k *Keeper) SettleRunning(now time.Time, reexecFailed bool) (Step, error) {
 	reading, err := k.Read()
 	if err != nil {
-		return "", err
+		return Step{}, err
 	}
 	action, running := boardengine.RunningAction(reading.Tasks)
 	if !running {
-		return "", nil
+		return Step{}, nil
 	}
-	outcome, ended, err := k.outcomeOf(action, reading, now)
+	outcome, ended, err := k.outcomeOf(action, reading, now, reexecFailed)
 	if err != nil || !ended {
-		return "", err
+		return Step{}, err
 	}
 	return k.settle(action.Slug, action.ActionRun, outcome)
 }
 
 // outcomeOf returns how the run of the running action ended, and false while it goes on.
 // It ends what is left of the script of a dead runner.
-func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Time) (boardengine.ActionOutcome, bool, error) {
+func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Time, reexecFailed bool) (boardengine.ActionOutcome, bool, error) {
 	if !reading.IsHere(action.ActionMachine) {
 		return boardengine.ActionOutcome{
 			Status:  boardengine.StatusFailed,
@@ -82,7 +102,15 @@ func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Ti
 	if err != nil {
 		return boardengine.ActionOutcome{}, false, fmt.Errorf("read the run record of the action %s: %w", action.Slug, err)
 	}
-	outcome, ended := judge(seen, k.unclaimedFor(action.ActionRun, seen, now))
+	facts := runFacts{observation: seen, unclaimed: k.unclaimedFor(action.ActionRun, seen, now), sinceEnd: now.Sub(seen.Ended)}
+	if seen.Result == ResultDone && facts.sinceEnd < reexecBound && !reexecFailed && k.CanReexec() && !k.RunsInstalled() {
+		script, err := k.Settings(action.Script)
+		if err != nil {
+			return boardengine.ActionOutcome{}, false, fmt.Errorf("read whether the script of the action %s replaces lym: %w", action.Slug, err)
+		}
+		facts.awaitsReexec = script.ReplacesLym
+	}
+	outcome, ended := judge(facts)
 	if ended && seen.Result == "" && seen.Script.PID != 0 {
 		killed, err := proc.KillTree(seen.Script)
 		if err != nil {
@@ -106,42 +134,60 @@ func (k *Keeper) unclaimedFor(runID string, seen observation, now time.Time) tim
 	return now.Sub(k.unclaimedSince)
 }
 
-// judge returns how a run ended, and false while it goes on.
-// unclaimed is how long the run has been seen with no runner.
-func judge(seen observation, unclaimed time.Duration) (boardengine.ActionOutcome, bool) {
-	switch seen.Result {
-	case ResultDone:
-		return boardengine.ActionOutcome{Status: boardengine.StatusDone, Commit: seen.Commit}, true
-	case ResultNotStarted:
-		return boardengine.ActionOutcome{}, true
-	case "":
-		if seen.runnerLives || (seen.Runner.PID == 0 && unclaimed < claimBound) {
-			return boardengine.ActionOutcome{}, false
-		}
-		return boardengine.ActionOutcome{Status: boardengine.StatusFailed, Commit: seen.Commit, Failure: "the runner ended without an outcome"}, true
-	default:
-		return boardengine.ActionOutcome{Status: boardengine.StatusFailed, Commit: seen.Commit, Failure: seen.Reason}, true
-	}
+// runFacts are what the end of a run on this machine is judged by.
+type runFacts struct {
+	observation
+	// unclaimed is how long the run has been seen with no runner.
+	unclaimed time.Duration
+	// awaitsReexec reports that the script replaced lym and this process can still move to the new binary.
+	awaitsReexec bool
+	// sinceEnd is how long ago the result was recorded.
+	sinceEnd time.Duration
 }
 
-// settle writes outcome on the action slug while it still runs runID, and returns the line that says so.
-func (k *Keeper) settle(slug, runID string, outcome boardengine.ActionOutcome) (string, error) {
+// judge returns how a run ended, and false while it goes on.
+func judge(run runFacts) (boardengine.ActionOutcome, bool) {
+	failure := run.Reason
+	switch {
+	case run.Result == ResultDone:
+		if run.awaitsReexec && run.sinceEnd < reexecBound {
+			return boardengine.ActionOutcome{}, false
+		}
+		return boardengine.ActionOutcome{Status: boardengine.StatusDone, Commit: run.Commit}, true
+	case run.Result != "" && run.Result != ResultNotStarted:
+	case run.Result == "" && (run.runnerLives || (run.Runner.PID == 0 && run.unclaimed < claimBound)):
+		return boardengine.ActionOutcome{}, false
+	case run.StoppedBy != "":
+		failure = stoppedFailure(run.StoppedBy)
+	case run.Result == ResultNotStarted:
+		return boardengine.ActionOutcome{}, true
+	default:
+		failure = "the runner ended without an outcome"
+	}
+	return boardengine.ActionOutcome{Status: boardengine.StatusFailed, Commit: run.Commit, Failure: failure}, true
+}
+
+// settle writes outcome on the action slug while it still runs runID, and returns the step that says so.
+func (k *Keeper) settle(slug, runID string, outcome boardengine.ActionOutcome) (Step, error) {
 	outcome.Failure = k.boardReason(outcome.Failure)
 	board, err := k.OpenBoard()
 	if err != nil {
-		return "", err
+		return Step{}, err
 	}
 	settled, err := board.SettleAction(slug, runID, outcome)
 	if err != nil || !settled {
-		return "", err
+		return Step{}, err
 	}
+	step := Step{Slug: slug, Event: hubevents.KindActionSettle}
 	switch outcome.Status {
 	case boardengine.StatusDone:
-		return fmt.Sprintf("action %s done at %s", slug, outcome.Commit), nil
+		step.Line = fmt.Sprintf("action %s done at %s", slug, outcome.Commit)
 	case boardengine.StatusFailed:
-		return fmt.Sprintf("action %s failed: %s", slug, outcome.Failure), nil
+		step.Line = fmt.Sprintf("action %s failed: %s", slug, outcome.Failure)
+	default:
+		step.Line = fmt.Sprintf("action %s did not start its script and is released again", slug)
 	}
-	return fmt.Sprintf("action %s did not start its script and is released again", slug), nil
+	return step, nil
 }
 
 // boardReason returns reason as the board keeps it: on one line, with no path of this machine, and of bounded length.
@@ -156,36 +202,35 @@ func (k *Keeper) boardReason(reason string) string {
 }
 
 // StartNext starts the action to run next, unless none is ready or one runs.
-// It returns a line that says what it did with that action, empty when there was none.
-func (k *Keeper) StartNext(now time.Time) (string, error) {
+func (k *Keeper) StartNext(now time.Time) (Step, error) {
 	reading, err := k.Read()
 	if err != nil {
-		return "", err
+		return Step{}, err
 	}
 	// The write picks the action again under the board's lock; this read spares a step with nothing to start that lock.
 	if _, ready := boardengine.NextAction(reading.Tasks, reading.Dependencies); !ready || reading.FrontOpen || reading.AdoptHolds {
-		return "", nil
+		return Step{}, nil
 	}
 	board, err := k.OpenBoard()
 	if err != nil {
-		return "", err
+		return Step{}, err
 	}
 	runID := now.UTC().Format("20060102-150405.000000000")
 	action, written, err := board.StartNextAction(runID, reading.Machine)
 	if err != nil || !written {
-		return "", err
+		return Step{}, err
 	}
 	switch *action.Status {
 	case boardengine.StatusFailed:
-		return fmt.Sprintf("action %s failed: %s", action.Slug, action.ActionFailure), nil
+		return Step{Slug: action.Slug, Event: hubevents.KindActionSettle, Line: fmt.Sprintf("action %s failed: %s", action.Slug, action.ActionFailure)}, nil
 	case boardengine.StatusDraft:
-		return fmt.Sprintf("action %s is a draft again, since only the operator releases its script %s", action.Slug, action.Script), nil
+		return Step{Slug: action.Slug, Line: fmt.Sprintf("action %s is a draft again, since only the operator releases its script %s", action.Slug, action.Script)}, nil
 	}
 	if launchErr := k.Launch(action.Slug, runID); launchErr != nil {
-		line, err := k.settle(action.Slug, runID, boardengine.ActionOutcome{
+		step, err := k.settle(action.Slug, runID, boardengine.ActionOutcome{
 			Status: boardengine.StatusFailed, Failure: "the runner did not start; the lym log of the machine names the cause",
 		})
-		return line, errors.Join(fmt.Errorf("start the runner of the action %s: %w", action.Slug, launchErr), err)
+		return step, errors.Join(fmt.Errorf("start the runner of the action %s: %w", action.Slug, launchErr), err)
 	}
-	return fmt.Sprintf("action %s started as the run %s", action.Slug, runID), nil
+	return Step{Slug: action.Slug, Event: hubevents.KindActionStart, Line: fmt.Sprintf("action %s started the run %s of its script %s", action.Slug, runID, action.Script)}, nil
 }

@@ -360,6 +360,8 @@ func TestImportant(t *testing.T) {
 		{"ALandingIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindLanding}, true},
 		{"AKnockOffPostIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindKnockOff}, true},
 		{"ARunStartIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindRunStart}, true},
+		{"AnActionsStartIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindActionStart}, true},
+		{"AnActionsSettlingIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindActionSettle}, true},
 		{"ASettleIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSettle}, true},
 		{"ATacklersSettleIsImportant", hubevents.Event{Actor: "tackler", Kind: hubevents.KindSettle}, true},
 		{"AGoRuleSettleIsRoutine", hubevents.Event{Actor: "go-rule", Kind: hubevents.KindSettle}, false},

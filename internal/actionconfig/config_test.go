@@ -29,10 +29,10 @@ func TestLoadConfig_ReadsScriptsAndRefusesInvalidOnes(t *testing.T) {
 		{name: "NoFileNamesNoScript", want: map[string]actionconfig.Script{}},
 		{
 			name: "DefaultsFillWhatAnEntryLeavesOut",
-			hub:  "scripts:\n  deploy:\n    command: ./deploy.sh\n  publish:\n    command: ./publish.sh\n    timeout_min: 5\n    operator_release: true\n",
+			hub:  "scripts:\n  deploy:\n    command: ./deploy.sh\n  publish:\n    command: ./publish.sh\n    timeout_min: 5\n    operator_release: true\n    replaces_lym: true\n",
 			want: map[string]actionconfig.Script{
 				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60},
-				"publish": {Command: "./publish.sh", TimeoutMin: 5, OperatorRelease: true},
+				"publish": {Command: "./publish.sh", TimeoutMin: 5, OperatorRelease: true, ReplacesLym: true},
 			},
 		},
 		{name: "NoCommand", hub: "scripts:\n  deploy:\n    timeout_min: 5\n", wantInvalid: `"action.scripts.deploy.command"`},

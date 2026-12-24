@@ -1,6 +1,6 @@
 # PATTERN-action-scripts
 
-Running a script for a board action: only the detached runner of `internal/actionengine`, under the land lock, then the parent lock; it writes its own run record alone, and the prime's dobby settles the entry; only the operator writes the script config.
+Running or stopping an action script: only `internal/actionengine`'s detached runner runs it, under land, then parent lock, writing only its run record; only `lym action stop` ends it; the prime's dobby settles it, reporting each state once; only the operator writes the config.
 
 ## The runner and its locks
 
@@ -26,6 +26,26 @@ Rule: The runner writes only its run record and logs; the prime's dobby writes t
 - A run started on another machine settles as failed, since its record is not on this one.
 - Nothing starts a failed run again by itself: a script may have changed something outside the hub before it failed.
   A run that ended before its script started changed nothing, so its action stays released.
+- The success of a script with `replaces_lym` settles once the dobby runs the installed binary,
+  so what waited for the new version starts from a dobby that runs it.
+  Half an hour bounds that wait, and a dobby that cannot re-exec does not wait at all; its report asks for a restart.
+
+## The stop
+
+Rule: Only `lym action stop` ends a running action: it writes the stop mark into the run record, then ends the runner.
+
+- The mark comes first, and the runner reads it under the record's lock as it records its outcome.
+  A stopped run is thus never on record as a success, an exit code or a run that never started.
+- An outcome already on record stands, and the stop is refused.
+- The stop writes no board: the dobby settles the action as failed, naming the caller.
+- The operator and an orch may stop an action, and a run's agent may not.
+
+## The reports
+
+Rule: The prime's dobby tells of each settled action and each draft that waits only for its release once, through the run relay.
+
+A failed action or a forgotten draft whose script has `operator_release` is a knock-off to the operator too.
+That knock-off holds none of the script's output, which may hold secrets and stays on the machine.
 
 ## The script config
 

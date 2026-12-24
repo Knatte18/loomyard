@@ -336,6 +336,16 @@ func TestSequence(t *testing.T) {
 			}
 			requireNotice(t, w, "The hibernate request failed: a reads busy", "its pause was lifted.")
 		}},
+		{"a land lock an action's script run keeps fails the request with the action named", func(t *testing.T) {
+			w := newFakeWorld(t)
+			w.landLock, w.landLockAction = []bool{true}, "ship"
+
+			got, err := watchNow(t, w)
+
+			if err != nil || got.Phase != PhaseFailed || !strings.Contains(got.Reason, "the action ship") || w.hibernates() != 0 {
+				t.Errorf("got %+v, %v; want failed with a reason naming the action ship", got, err)
+			}
+		}},
 		{"sessions busy only on background shells confirm at the first reading", func(t *testing.T) {
 			w := newFakeWorld(t)
 			w.readings = []statusReading{{sessions: []tenderengine.SessionStatus{sessionReading("a", "", "shell"), sessionReading("b", "", "shell", "shell")}}}

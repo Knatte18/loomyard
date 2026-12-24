@@ -60,6 +60,8 @@ type fakeWorld struct {
 
 	// landLock holds the land lock readings, consumed per call with the last repeated; no reading is not held.
 	landLock []bool
+	// landLockAction is the action named as the holder of a held land lock.
+	landLockAction string
 
 	// stillBusy, refused, resumedDuringGrace and pauseErr are what the fake pause reports;
 	// pauseErr is returned after the entry is added and Added is called.
@@ -196,17 +198,17 @@ func (w *fakeWorld) listRunSlugs() ([]string, error) {
 	return slugs, nil
 }
 
-func (w *fakeWorld) landLockHeld() (bool, error) {
+func (w *fakeWorld) landLockHeld() (bool, string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if len(w.landLock) == 0 {
-		return false, nil
+		return false, "", nil
 	}
 	held := w.landLock[0]
 	if len(w.landLock) > 1 {
 		w.landLock = w.landLock[1:]
 	}
-	return held, nil
+	return held, w.landLockAction, nil
 }
 
 // pause adds an entry with the PauseCaller label unless one of the scope is live, runs onPause, then calls Added.
