@@ -493,11 +493,10 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	unmarkReinterpretation(t, board)
 	const lightDarn = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
 	const lightDarnSolo = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: \"\", reviewer_model: \"opus[medium]\"}}\n"
-	// solid's darn block reads as light's, so the replace below finds it once light's block is made solo.
-	const solidDarn = lightDarn
+	const solidDarn = "  darn:\n    loom: {code: {max_bounces: 2, hard_max_bounces: 3, reviewer_model: \"opus[medium]\"}}\n"
 	const solidDarnBase = "  darn:\n    loom: {code: {max_bounces: 3, hard_max_bounces: 4, reviewer_model: \"opus[medium]\"}}\n"
 	const solidDarnTuned = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 4, reviewer_model: \"opus[medium]\"}}\n"
-	const solidDarnFollowed = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
+	const solidDarnFollowed = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 3, reviewer_model: \"opus[medium]\"}}\n"
 	olderTemplate := strings.Replace(strings.Replace(runprofile.ConfigTemplate(), lightDarn, lightDarnSolo, 1), solidDarn, solidDarnBase, 1)
 	hubProfiles := strings.Replace(olderTemplate, solidDarnBase, solidDarnTuned, 1) +
 		"mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: off}\n    drift: {judge_ask_parent: false}\n"
@@ -649,8 +648,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		configengine.ConfigFile(pair, "beam")+" beam.autonomy: false is retired; it now reads halts",
 		pairBeamLocal+" beam.autonomy: off is retired; it now reads halts",
 		"profiles.yaml removed light.darn.loom.code.reviewer_fan",
-		"profiles.yaml updated solid.darn.loom.code.hard_max_bounces: 4 -> 2",
-		"profiles.yaml kept the hub's solid.darn.loom.code.max_bounces: file 5, template 1",
+		"profiles.yaml updated solid.darn.loom.code.hard_max_bounces: 4 -> 3",
+		"profiles.yaml kept the hub's solid.darn.loom.code.max_bounces: file 5, template 2",
 		"profiles.yaml mine.darn moved loom.code_max_bounces to loom.code.max_bounces",
 	)
 	if moves := linesHolding(board, "moved config keys to their new names"); len(moves) != 1 {

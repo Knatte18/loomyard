@@ -25,7 +25,8 @@
 //
 // The template's starting profiles are a ladder of review rounds per perch, `speed`, `light`, `solid` and `wide`.
 // Each perch's hard cap is its rounds plus one.
-// The Code-Review perch runs at most one round in every starting profile.
+// The Code-Review perch's rounds climb the ladder in a `darn` or `sampler` block, which sets no other review perch.
+// That perch keeps one round in every `tapestry` and `arras` block, where the plan perch gives `solid` more review.
 // `docs` is a darn-only profile for documentation changes and config value edits that write no report.
 // `research` is a darn-only profile for studies, benches and spikes:
 // an Opus writer commits the study's report under `docs/research`.

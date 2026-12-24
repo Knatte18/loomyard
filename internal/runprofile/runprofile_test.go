@@ -151,8 +151,8 @@ func TestTemplateLadder(t *testing.T) {
 	}{
 		{"speed", 0, 0, 1, 0, []string{"tapestry", "arras"}},
 		{"light", 1, 1, 1, 1, nil},
-		{"solid", 2, 2, 1, 1, nil},
-		{"wide", 3, 2, 1, 1, nil},
+		{"solid", 2, 2, 1, 2, nil},
+		{"wide", 3, 2, 1, 3, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {

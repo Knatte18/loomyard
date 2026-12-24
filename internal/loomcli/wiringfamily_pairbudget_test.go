@@ -193,7 +193,7 @@ func wiringPlanReviewSkip(t *testing.T, location *lymcwd.Location) {
 // wiringRiskBudgetFollowsTheChange pins the Code-Review budget a run takes as its committed change grows,
 // and the refusals of a profile block the loom config would not take.
 // The hub's gate.yaml ranks core/ high and Markdown low,
-// and the profiles are the template's: speed's darn block sets 0 and 1 rounds, wide's 1 and 2.
+// and the profiles are the template's: speed's darn block sets 0 and 1 rounds, wide's 3 and 4.
 // It runs over a pair hub copy of its own, whose steps build on each other's commits.
 func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 	hub, location := wiringPairHub(t)
@@ -207,7 +207,8 @@ func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 		).Replace(gateConfigWithTwoTiers()))
 
 	}
-	// A layered budget of 2 rounds under a hard cap of 3, which no profile holds, shows a wiring that kept the run's own one.
+	// The layered budget is 2 rounds under a hard cap of 3, which neither speed nor wide holds.
+	// It shows a wiring that kept the run's own budget.
 	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3"))
 	for _, at := range []*lymcwd.Location{location, hub.Location} {
 		writeConfigFile(t, configengine.LocalFile(at.AnchorPath(), "loom"), "code: {max_bounces: 2, hard_max_bounces: 3}\n")
@@ -237,7 +238,7 @@ func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 	gitkit.Git(t, pair, "merge", "-q", "--no-edit", gitkit.CurrentBranch(t, hub.PrimeWorktree()))
 	gitkit.Git(t, pair, "mv", "core/c.go", "moved.md")
 	gitkit.Git(t, pair, "commit", "-q", "-m", "move core/c.go")
-	want("a file moved out of a high-risk path", location, shedrun.RecipeDarn, 1, 2)
+	want("a file moved out of a high-risk path", location, shedrun.RecipeDarn, 3, 4)
 	want("a profile with no block for the recipe", location, shedrun.RecipePawl, 2, 3)
 	want("a run that records no parent branch", hub.Location, shedrun.RecipeDarn, 2, 3)
 
@@ -270,7 +271,7 @@ func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 // wiringRiskBudgetReachesEveryReader pins that the run reads one budget under gate.risk:
 // the wired Code-Review segment and the circling hard cap each take it.
 // The hub's gate.yaml ranks core/ high and Markdown low,
-// and the profiles are the template's: wide's darn block sets 1 and 2 rounds.
+// and the profiles are the template's: wide's darn block sets 3 and 4 rounds.
 // A layered hard cap no profile holds shows a reader that skips the profile.
 func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
 	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3"))
@@ -288,8 +289,8 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, locatio
 	if err := c.wire(location, location.AnchorPath()); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
 	}
-	if segment := c.env.Segments["Code-Review"]; segment.MaxBounces != 1 || segment.HardMaxBounces != 2 {
-		t.Errorf("Segments[Code-Review] over a high-risk change = %+v; want budget 1 and hard cap 2", segment)
+	if segment := c.env.Segments["Code-Review"]; segment.MaxBounces != 3 || segment.HardMaxBounces != 4 {
+		t.Errorf("Segments[Code-Review] over a high-risk change = %+v; want budget 3 and hard cap 4", segment)
 	}
 
 	// Circling continue refuses a round escalated at the profile's hard cap and names the way forward that raises it.
@@ -302,12 +303,14 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, locatio
 		t.Fatalf("seed the run status: %v", err)
 	}
 	runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
-	writeTestFile(t, filepath.Join(runDir, "round-2-review.md"), "review\n")
-	writeTestFile(t, filepath.Join(runDir, "round-2-escalation.md"), "---\nround: 2\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
+	for round := 1; round <= 4; round++ {
+		writeTestFile(t, filepath.Join(runDir, fmt.Sprintf("round-%d-review.md", round)), "review\n")
+	}
+	writeTestFile(t, filepath.Join(runDir, "round-4-escalation.md"), "---\nround: 4\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
 
 	code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "continue")
 
-	for _, want := range []string{"hard cap 2", "lym config profiles --set wide.darn.loom.code.hard_max_bounces=<n>"} {
+	for _, want := range []string{"hard cap 4", "lym config profiles --set wide.darn.loom.code.hard_max_bounces=<n>"} {
 		if code != 1 || !strings.Contains(envelope.Decode(t, out).Error, want) {
 			t.Errorf("circling continue over a high-risk change = %d, %s; want 1 and an error holding %q", code, out, want)
 		}
