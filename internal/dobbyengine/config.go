@@ -152,8 +152,8 @@ type Config struct {
 	// It is also the minutes of awake time a running verify of a run's tree runs before its stall opens.
 	GateHoldMin int `yaml:"gate_hold_min"`
 	// HaltChaseMin is the minutes a stall stands before the orch is chased about it.
-	// It is also the minutes between that chase and each later one,
-	// and the minutes the second chase stands before the stall is posted to Slack as a knock-off.
+	// It is also the minutes between that chase and each later one.
+	// A silent orch is posted to Slack once its silence is that long and a stall stands that long past its second chase.
 	HaltChaseMin int `yaml:"halt_chase_min"`
 	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby.
 	// It applies where the intake row gives the autonomy module the step.
@@ -301,7 +301,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least %d; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.least, key.name))
 		}
 	}
-	// A hand-back or a chase batched would reach the operator through its chase's knock-off post before the orch saw it.
+	// A batched hand-back or chase would leave its stall standing until the report.
 	batchable := hubevents.BatchableClasses()
 	for _, class := range splitCommaList(cfg.OrchWakeBatched) {
 		if !slices.Contains(batchable, class) {

@@ -84,14 +84,18 @@
 // An answer relayed to the agent drops it, as does an answerer ended with no hand-on.
 //
 // A run post, question or run notice of a halt stamped `settle: operator` holds its run for the operator.
-// The relay posts no knock-off for it.
+// The relay posts nothing to Slack for it.
 // The hold's note names the step of a halt of class operator-step, read from the run's status, and else the halt.
 // Such a halt also gets one user note on the board, filed with `lym board upsert` under the relay's name.
 // The note names the run, the step and the commands that close the note, lift the hold and resume the run.
-// Its slug is built from the run's slug and the halt's key, so it is filed once.
+// A status that names no step gives the note the hand-back's own words instead.
+// A halt taken up with no hand-back gives it the halt's error text.
+// The note's slug is built from the run's slug and the halt's key, so it is filed once.
 // One halt is taken up once.
 // A hold or a note that fails stays owed, and Tick retries it.
 // A hold refused because another machine owns the run is not retried.
+// HoldOperatorStep takes up a halt of class operator-step the same way, from the halt's own error text,
+// so a hand-back that never reached the relay still holds the run.
 // Once the hold succeeded the orch gets a post or notice of the halt for information.
 //
 // Before the relay forwards a review escalation or a run-watch halt line, it reads the run's state again.

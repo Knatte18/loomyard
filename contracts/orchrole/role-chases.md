@@ -18,14 +18,14 @@ Settle it as its way forward says:
 - A pause lym set on its own, such as the pre-push check's: mend what its reason names, then lift it with `lym tender resume <slug>`,
   or hold the run with `lym tender pause <slug> --hold <reason>` to keep it paused.
 
-A stall that still stands is chased again each interval, the line ending with the chase's count and when the first went;
-one that stands past its second chase is posted to the operator as a knock-off.
+A stall that still stands is chased again each interval, the line ending with the chase's count and when the first went.
+lym posts to the operator only when your session is down or leaves its mail unread, once for each such silence.
+So a stall you cannot settle reaches the operator only through you:
+relay it as a knock-off when a text reply of theirs can settle it.
 When a stall waits on something with a known end, answer its chase with `lym beam chase-wait <slug> '<stall-key>' --until <time>`,
 the stall key being the word after the slug in the chase line,
 in single quotes since a gate stall's key holds a `|`, which the shell reads as a pipe:
 the stall stays quiet until then, and is chased again if it still stands.
-A stall already chased twice is also posted as a knock-off on the first tick after its wait ends
-that is an interval past its last chase, so set a new wait before then when it needs longer.
 
 A chase the run relay forwards reaches you as its instruction says.
 When it ends with a cold agent's reason, weigh the reason before you settle it.

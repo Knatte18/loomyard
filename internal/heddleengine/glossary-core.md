@@ -27,4 +27,4 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **run relay**: the core part of each dobby that takes the runs' posts and the dobby's lines to the orch as `<shortname>:RELAY`.
 - **autonomy**: how far a worktree's or a task's orch and autonomy module act without the operator, `halts` or `full`.
   Never: autopilot; for `full`, never unattended mode or overnight mode.
-- **knock-off**: an item that waits for the operator, however long, holding only itself; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
+- **knock-off**: an item that waits for the operator's word, however long, holding only itself; one that needs a step at the machine is a user note instead; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.

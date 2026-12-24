@@ -1141,11 +1141,6 @@ var AutonomyKindRunNotice []byte
 //go:embed autonomy/autonomy-kind-chase.md
 var AutonomyKindChase []byte
 
-// AutonomyChasePosted is the closing rule of a chase whose standing stall is posted as a knock-off without the orch.
-//
-//go:embed autonomy/autonomy-chase-posted.md
-var AutonomyChasePosted []byte
-
 // AutonomyQuestionNarrow is the closing rule of a question the orch answers: it takes the narrower reading.
 //
 //go:embed autonomy/autonomy-question-narrow.md
@@ -1445,7 +1440,6 @@ var entries = []registryEntry{
 	{"autonomy-kind-run-post", &AutonomyKindRunPost},
 	{"autonomy-kind-run-notice", &AutonomyKindRunNotice},
 	{"autonomy-kind-chase", &AutonomyKindChase},
-	{"autonomy-chase-posted", &AutonomyChasePosted},
 	{"autonomy-question-narrow", &AutonomyQuestionNarrow},
 	{"autonomy-kind-gate-hold", &AutonomyKindGateHold},
 	{"autonomy-kind-run-watch", &AutonomyKindRunWatch},

@@ -1,5 +1,5 @@
 // knockoff.go implements what reaches the operator of a run the dobby drives, the same at every autonomy level:
-// the knock-off posts on Slack, the chases to the orch about unsettled stalls,
+// the knock-off posts of halts on Slack, the chases to the orch about unsettled stalls,
 // and the warning to the orch when nothing lym posts can reach the operator.
 
 package dobbyengine
@@ -123,9 +123,17 @@ type KnockOffDeps struct {
 	Orch func(ctx context.Context, slug, line string) error
 	// Reach reads whether the dobby's orch has its slack button on and whether the relay has an operator to mention.
 	Reach func() (SlackReach, error)
+	// OrchReading reads how the orch the lines of Orch go to stands.
+	// A nil OrchReading posts no stall.
+	OrchReading func(ctx context.Context) (OrchReading, error)
 	// Questions reads the open questions the agents of the run slug asked.
 	// A nil Questions reads none.
 	Questions func(ctx context.Context, slug string) ([]QuestionReading, error)
+	// HoldOperatorStep has the run slug held and a user note filed over its halt haltKey.
+	// That halt waits on a step only the operator can take, and errorText is its error text.
+	// A halt already taken up changes nothing.
+	// A nil HoldOperatorStep does nothing.
+	HoldOperatorStep func(ctx context.Context, slug, haltKey, errorText string) error
 	// DecisionAfter reports whether a parent decision was recorded in the decision record of the run slug after since.
 	// A nil DecisionAfter reads none.
 	DecisionAfter func(slug string, since time.Time) (bool, error)
@@ -190,7 +198,7 @@ type KnockOffState struct {
 
 // KnockOffPost is one knock-off post the dobby made.
 type KnockOffPost struct {
-	// Key is the key of the halt or stall the post named.
+	// Key is the key of the halt the post named.
 	Key string `json:"key"`
 	// At is when the post was made.
 	At time.Time `json:"at"`
@@ -244,11 +252,6 @@ type StallState struct {
 	Chases int `json:"chases,omitempty"`
 	// LastChasedAt is when the latest chase after the stall's first was sent, zero before a second.
 	LastChasedAt time.Time `json:"last_chased_at,omitzero"`
-	// PostedAt is when the stall was posted as a knock-off, zero before it was.
-	PostedAt time.Time `json:"posted_at,omitzero"`
-	// OrchSentAt is when the post's line reached the orch, or when a post made with the slack button on needed none.
-	// It is zero while the line is still owed.
-	OrchSentAt time.Time `json:"orch_sent_at,omitzero"`
 	// HeldAt is when a pause first covered the stall, zero while none holds it.
 	// A stall that holds it is neither chased nor posted.
 	HeldAt time.Time `json:"held_at,omitzero"`
@@ -283,7 +286,7 @@ func (d *daemon) knockOffs(ctx context.Context, now time.Time) {
 		return
 	}
 	d.knockOffFailures.Recover("|config", "dobbyengine: the beam config loads again for the knock-off posts")
-	tick := stallTick{config: config, sleeps: current.Sleeps, medians: current.TimingMedians}
+	tick := stallTick{config: config, sleeps: current.Sleeps, medians: current.TimingMedians, silence: d.readOrchSilence(ctx, now, config, current)}
 	tick.holds, tick.holdsRead = d.readStallHolds(config)
 	// watched are the slugs whose stalls this tick chases.
 	var watched []string
@@ -305,19 +308,23 @@ func (d *daemon) knockOffs(ctx context.Context, now time.Time) {
 			d.saveKnockOffs(run.Slug, next)
 		}
 	}
+	if !tick.silence.state.same(current.OrchSilence) {
+		d.saveOrchSilence(tick.silence.state)
+	}
 	d.warnSlackReach(ctx, watched, current.SlackReachWarned)
 }
 
-// knockOffRun returns the memory of run after this tick's knock-off post, chases and stall posts, given recorded.
+// knockOffRun returns the memory of run after this tick's knock-off post and chases, given recorded.
 // A halt whose verdict is operator is posted at once.
+// One that waits on a step no text reply can settle is held and put on the board instead.
 // A stall is chased once it has stood beam.halt_chase_min, an arbiter stall once it has stood the driver start grace,
 // and a gate or verify stall on the tick it opens.
 // A stall still standing beam.halt_chase_min after its last chase is chased again.
 // The lift of a pause over it starts that interval anew.
-// A stall is posted as a knock-off once it stands beam.halt_chase_min past its second chase.
+// A stall that stands beam.halt_chase_min past its second chase gets the one post of a silence of the orch that is due.
 // Every stall but a halt, driver or question stall counts awake time, net of the machine sleeps the state record holds.
 // A stall that a chased stall at its place covers is neither chased nor posted, and nor is one a wait of waits names.
-// A post stays in the memory until its end event: the run leaving the halt, or the stall ending or being held.
+// A halt's post stays in the memory until the run leaves the halt.
 // A stop, a pause record or a liveness that does not read keeps the recorded memory.
 func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, recorded KnockOffState, waits []ChaseWait, tick stallTick) KnockOffState {
 	slug := run.Slug
@@ -370,8 +377,18 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 		next.Nudge = d.carryNudge(ctx, slug, child, recorded.Nudge)
 	}
 
-	next.Posts = openPosts(recorded.Posts, next.Stalls, haltKey)
-	if haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOperator) && !postedKey(next.Posts, haltKey) {
+	operatorHalt := haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOperator)
+	onOperatorStep := child.Halt.Class == string(stopclass.ClassOperatorStep)
+	if operatorHalt && onOperatorStep {
+		d.holdOperatorStep(ctx, slug, haltKey, child.Error)
+	}
+	postable := operatorHalt && !onOperatorStep
+	// A pause keeps the recorded posts, so a halt that is not postable drops them here.
+	next.Posts = nil
+	if postable {
+		next.Posts = openPosts(recorded.Posts, haltKey)
+	}
+	if postable && len(next.Posts) == 0 {
 		if err := d.deps.KnockOff.Slack(ctx, knockOffHaltLine(slug, stop)); err != nil {
 			logger.Warn("dobbyengine: a knock-off was not posted to Slack; the next probe tick tries again", "slug", slug, "halt", haltKey, "error", err)
 		} else {
@@ -384,9 +401,23 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 		if stallSkipped(next.Stalls, i, unasked, unreadKinds, waits, now) {
 			continue
 		}
-		d.chaseStall(ctx, now, slug, stop, stall, &next.Nudge, &next.Posts, chaseAfter, tick.sleeps, pause.Intervals)
+		d.chaseStall(ctx, now, slug, stop, stall, &next.Nudge, tick.silence, chaseAfter, tick.sleeps, pause.Intervals)
 	}
 	return next
+}
+
+// holdOperatorStep has the halt haltKey of slug, whose error text is errorText, held and put on the board.
+// A failure is logged once per episode, and the next probe tick tries again.
+func (d *daemon) holdOperatorStep(ctx context.Context, slug, haltKey, errorText string) {
+	hold := d.deps.KnockOff.HoldOperatorStep
+	if hold == nil {
+		return
+	}
+	if err := hold(ctx, slug, haltKey, errorText); err != nil {
+		d.knockOffFailures.Fail(slug+"|step", "dobbyengine: a halt on the operator's step was not taken up", "slug", slug, "halt", haltKey, "error", err)
+		return
+	}
+	d.knockOffFailures.Recover(slug+"|step", "dobbyengine: a halt on the operator's step is taken up again", "slug", slug)
 }
 
 // coverStall reports whether a chased stall covers stalls[i] at now, and records on it when the cover began or ended.
@@ -413,10 +444,9 @@ func coverStall(stalls []StallState, i int, waits []ChaseWait, now time.Time) bo
 }
 
 // holdKnockOffs returns memory with the run and every stall held since now, unless held already.
-// The held stalls' posts are left out, so their reminders stop.
-// The row sight is kept, since the row clock leaves paused intervals out, and so is the nudge of the row visit.
+// The row sight is kept, since the row clock leaves paused intervals out, and so are the posts and the nudge.
 func holdKnockOffs(memory KnockOffState, now time.Time) KnockOffState {
-	held := KnockOffState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row, Nudge: memory.Nudge}
+	held := KnockOffState{Posts: memory.Posts, HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row, Nudge: memory.Nudge}
 	if held.HeldAt.IsZero() {
 		held.HeldAt = now
 	}
@@ -425,11 +455,6 @@ func holdKnockOffs(memory KnockOffState, now time.Time) KnockOffState {
 			stall.HeldAt = now
 		}
 		held.Stalls = append(held.Stalls, stall)
-	}
-	for _, post := range memory.Posts {
-		if !slices.ContainsFunc(memory.Stalls, func(stall StallState) bool { return stall.Key == post.Key }) {
-			held.Posts = append(held.Posts, post)
-		}
 	}
 	return held
 }
@@ -443,14 +468,11 @@ func liftStall(stall StallState, now time.Time) StallState {
 	return stall
 }
 
-// openPosts returns the recorded posts whose end event has not come.
-// A stall's post stands while the stall is not held.
-// Any other post is of a halt, and stands while the child is at the halt of haltKey.
-func openPosts(recorded []KnockOffPost, stalls []StallState, haltKey string) []KnockOffPost {
+// openPosts returns the recorded posts of the halt haltKey, the one the run stands at.
+func openPosts(recorded []KnockOffPost, haltKey string) []KnockOffPost {
 	var open []KnockOffPost
 	for _, post := range recorded {
-		i := slices.IndexFunc(stalls, func(stall StallState) bool { return stall.Key == post.Key })
-		if (i >= 0 && stalls[i].HeldAt.IsZero()) || (i < 0 && post.Key == haltKey) {
+		if post.Key == haltKey {
 			open = append(open, post)
 		}
 	}
@@ -550,17 +572,14 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // The dobby first nudges the agent holding an idle or row-overrun stall's row, and waits.
 // The stall's line then ends with what came of the nudge.
 // A stall still standing chaseAfter after its last chase is chased to the orch again, its line naming the count.
-// Neither a further chase nor a knock-off post goes while the piecer works on it.
-// A chase that finds no orch strand counts as sent, so the post still follows.
+// Neither a further chase nor a post of silence goes while the piecer works on it.
+// A chase that finds no orch strand counts as sent, so the chases still count up to the post.
 // Such a chase records no chase event, since its line reached no one.
-// It posts the stall as a knock-off once it stands chaseAfter past its second chase.
+// Once the stall stands chaseAfter past its second chase, it posts silence when that is due.
 // A halt, driver or question stall counts wall time, and any other awake time net of sleeps.
-// It appends that post to posts.
-// The line of a post made while the orch's slack button is off or unreadable goes to the orch too.
-// A post made while the button is off is dropped.
 // A send that fails is tried again on the next probe tick.
 // A held stall is left alone.
-func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, stop knockOffStop, stall *StallState, nudge *NudgeState, posts *[]KnockOffPost, chaseAfter time.Duration, sleeps, paused []pauserecord.Interval) {
+func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, stop knockOffStop, stall *StallState, nudge *NudgeState, silence *orchSilence, chaseAfter time.Duration, sleeps, paused []pauserecord.Interval) {
 	child := stop.reading
 	move := nextChaseMove(stop, *stall, now, chaseAfter, sleeps)
 	switch move.step {
@@ -592,11 +611,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, sto
 		return
 	}
 	if move.post {
-		d.postStall(ctx, now, slug, stop, stall, posts)
-	}
-	// The line is rendered as of the post, so a retry sends the very line Slack got.
-	if !stall.PostedAt.IsZero() && stall.OrchSentAt.IsZero() && d.sendOrch(ctx, slug, stallPostLine(stall.PostedAt, slug, stop, *stall)) == nil {
-		stall.OrchSentAt = now
+		d.postOrchSilence(ctx, now, slug, stop, *stall, silence)
 	}
 	if move.again {
 		d.chaseAgain(ctx, now, slug, stop, stall)
@@ -623,30 +638,12 @@ func lastChase(stall StallState) time.Time {
 	return last
 }
 
-// postDue reports whether stall falls due for its knock-off post.
+// postDue reports whether stall has stood long enough to be posted when the orch answers nothing.
 // sinceLast is how long it has stood since its latest chase or a later lift.
 // It falls due once it stands chaseAfter past its second chase; a third chase means that has passed.
 func postDue(stall StallState, sinceLast, chaseAfter time.Duration) bool {
 	count := chaseCount(stall)
 	return count >= 3 || (count == 2 && sinceLast >= chaseAfter)
-}
-
-// postStall posts stall at stop to the hub's Slack program as a knock-off made at now, and appends the post to posts.
-// A post made while the orch's slack button reads on owes the orch no line, since the post is passed on.
-// A post that fails is logged and leaves stall unposted.
-func (d *daemon) postStall(ctx context.Context, now time.Time, slug string, stop knockOffStop, stall *StallState, posts *[]KnockOffPost) {
-	seams := d.deps.KnockOff
-	postLine := stallPostLine(now, slug, stop, *stall)
-	if err := seams.Slack(ctx, postLine); err != nil {
-		logger.Warn("dobbyengine: a stalled knock-off was not posted to Slack; the next probe tick tries again", "slug", slug, "stall", stall.Key, "error", err)
-		return
-	}
-	stall.PostedAt = now
-	d.recordEvent(hubevents.KindKnockOff, slug, eventText(postLine))
-	*posts = append(*posts, KnockOffPost{Key: stall.Key, At: now})
-	if reach, err := seams.Reach(); err == nil && reach.ButtonOn {
-		stall.OrchSentAt = now
-	}
 }
 
 // chaseAgain sends the orch the chase line of stall at stop once more, as the stall still stands after its last chase.
@@ -717,7 +714,7 @@ func (d *daemon) warnSlackReach(ctx context.Context, watched []string, warned bo
 		causes = append(causes, "no operator is configured for the relay to mention")
 		ways = append(ways, "run `lym slack setup --operator <user-id>` from the operator's terminal")
 	}
-	line := fmt.Sprintf("%s: lym chases the stalls of %s and posts them to Slack, but %s, so the knock-offs lym posts reach no one on Slack; way forward: %s, then check with `lym slack status`",
+	line := fmt.Sprintf("%s: lym drives %s and posts to Slack what waits for the operator's word, but %s, so the knock-offs lym posts reach no one on Slack; way forward: %s, then check with `lym slack status`",
 		d.geom.WorktreeName, strings.Join(watched, ", "), strings.Join(causes, " and "), strings.Join(ways, " and "))
 	if err := d.deps.Notice(ctx, line); err != nil {
 		logger.Warn("dobbyengine: the Slack reach warning was not posted; the next probe tick tries again", "error", err)
@@ -755,11 +752,6 @@ func (d *daemon) saveSlackReachWarned(warned bool) {
 	}
 }
 
-// postedKey reports whether posts holds a post of key.
-func postedKey(posts []KnockOffPost, key string) bool {
-	return slices.ContainsFunc(posts, func(post KnockOffPost) bool { return post.Key == key })
-}
-
 // sameKnockOffs reports whether two memories hold the same posts, stalls, row sight and pause times.
 func sameKnockOffs(a, b KnockOffState) bool {
 	samePosts := slices.EqualFunc(a.Posts, b.Posts, func(x, y KnockOffPost) bool { return x.Key == y.Key && x.At.Equal(y.At) })
@@ -773,6 +765,6 @@ func sameStall(x, y StallState) bool {
 	return x.Key == y.Key && x.Kind == y.Kind && x.Row == y.Row && x.Place == y.Place && x.QuestionID == y.QuestionID && x.Asker == y.Asker &&
 		x.Since.Equal(y.Since) && x.StatusModified.Equal(y.StatusModified) && x.ChasedAt.Equal(y.ChasedAt) &&
 		x.Chases == y.Chases && x.LastChasedAt.Equal(y.LastChasedAt) &&
-		x.PostedAt.Equal(y.PostedAt) && x.OrchSentAt.Equal(y.OrchSentAt) && x.HeldAt.Equal(y.HeldAt) && x.LiftedAt.Equal(y.LiftedAt) &&
+		x.HeldAt.Equal(y.HeldAt) && x.LiftedAt.Equal(y.LiftedAt) &&
 		x.CoveredAt.Equal(y.CoveredAt)
 }

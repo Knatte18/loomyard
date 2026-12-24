@@ -337,8 +337,13 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Error("WaitReminders.Post is nil on a dobby; want it set on the prime's and a beam's")
 		}
 		reminders := primeDeps.WaitReminders
-		if want := []string{loomshed.NamePRReview, loomshed.NameSamplerSession}; !slices.Equal(reminders.Rows, want) {
+		if want := []string{loomshed.NamePRReview}; !slices.Equal(reminders.Rows, want) {
 			t.Errorf("Rows = %q; want %q", reminders.Rows, want)
+		}
+		// No orch has started yet, so the prime's stands for every dobby and reads as down.
+		wantOrch := dobbyengine.OrchReading{Worktree: prime.WorktreeName}
+		if reading, err := beamDeps.KnockOff.OrchReading(t.Context()); reading != wantOrch || err != nil {
+			t.Errorf("the beam's OrchReading() = %+v, %v; want %+v, nil", reading, err, wantOrch)
 		}
 		if interval, err := reminders.Interval(); interval != 30*time.Minute || err != nil {
 			t.Errorf("Interval() = %v, %v; want the template's 30m and nil", interval, err)

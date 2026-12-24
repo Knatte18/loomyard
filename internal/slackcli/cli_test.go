@@ -214,6 +214,8 @@ type harness struct {
 	client    *fakeStrandClient
 	clientErr error
 	builtFor  []string
+	// env is the environment the hook verb reads.
+	env map[string]string
 	// redraws records each status-bar redraw the toggle verb asked for.
 	redraws []toggleRedraw
 	// refreshRequests records the hub path of each push of the bars' state the toggle verb asked reed's watchdog for.
@@ -328,6 +330,7 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 			return h.noticeErr
 		},
 		strandName: func() string { return h.strand },
+		getenv:     func(name string) string { return h.env[name] },
 		newStrandClient: func(strand string) (strandClient, error) {
 			h.builtFor = append(h.builtFor, strand)
 			if h.clientErr != nil {

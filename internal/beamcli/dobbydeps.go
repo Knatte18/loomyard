@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -569,6 +568,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Triage:          hubTriageDeps(prime, worktree, geom.Slug, boardDir),
 		FrictionReflect: dobbyFrictionReflectDeps(worktree, dirs),
 	}
+	programs.wireOperatorSteps(&deps)
 	deps.Triage.Post, deps.Module = handLeveledLine(programs.relay, relayengine.KindTriage, ownLiveOrchStrand(worktree)), programs.moduleDeps()
 	deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
 		programs.tick(ctx)
@@ -806,31 +806,6 @@ func endedTeardownResult(slug string, report fabriclayout.OriginReport, reconcil
 	return fmt.Errorf("origin's board does not show %s ended, so the reconcile left its pair; way forward: read lym batten status %s", slug, slug)
 }
 
-// waitReminderDeps fills the wait reminder seams of the dobby of worktree, whose beam slug is slug, over the hub of prime.
-// Only the wait rows that wait on the operator alone get reminders:
-// a row such as Beam-Await also waits on the beam's members, so it gets none.
-// A hub whose Slack geometry does not resolve loses its reminders and never its dobby.
-func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath string, dirs configengine.Dirs) dobbyengine.WaitReminderDeps {
-	return dobbyengine.WaitReminderDeps{
-		Rows: []string{loomshed.NamePRReview, loomshed.NameSamplerSession},
-		LatestResume: func(slug string) (time.Time, error) {
-			record, err := pauserecord.Read(pauseRecordPath)
-			if err != nil {
-				return time.Time{}, err
-			}
-			entry, _ := record.LatestResumed(slug)
-			return entry.ResumedAt, nil
-		},
-		Away: func() (bool, error) { return orchAway(prime, slug) },
-		Interval: func() (time.Duration, error) {
-			config, err := slackengine.LoadConfig(dirs)
-			return time.Duration(config.RemindAfterMin) * time.Minute, err
-		},
-		Post:       slackProgramPost(prime, worktree, slug),
-		RelayPosts: slackProgramPosts(prime, worktree, slug),
-	}
-}
-
 // knockOffDeps fills the seams of the dobby of worktree for its knock-off posts, stall chase and Slack reach warning.
 // slug is that dobby's beam slug, and prime the hub's prime.
 // orch takes each chase line about a run.
@@ -839,6 +814,7 @@ func knockOffDeps(prime, worktree *lymcwd.Location, slug string, orch func(ctx c
 		Slack:         slackProgramPost(prime, worktree, slug),
 		Orch:          orch,
 		Reach:         func() (dobbyengine.SlackReach, error) { return dobbySlackReach(prime, slug) },
+		OrchReading:   dobbyOrchReading(worktree, slug),
 		Questions:     dobbyQuestions(worktree, slug),
 		Nudge:         dobbyNudge(worktree, slug),
 		NudgeReply:    dobbyNudgeReply(worktree, slug),
@@ -852,7 +828,8 @@ func knockOffDeps(prime, worktree *lymcwd.Location, slug string, orch func(ctx c
 		ChildDriverLock: func(run string) (bool, error) { return battencli.ChildDriverLocked(prime, run) },
 		BattenHalt:      func(run string) (dobbyengine.HaltReading, error) { return battencli.BattenRunHalt(prime, run) },
 		// Beam-Await holds a pawl run running while it waits on the beam's members.
-		AwaitRows:    []string{pawlengine.NameBeamAwait},
+		// Sampler-Session holds a run running while the operator works at the machine.
+		AwaitRows:    []string{pawlengine.NameBeamAwait, loomshed.NameSamplerSession},
 		DeclaredWait: func(run, row string) (bool, error) { return battencli.DeclaredWait(prime, run, row) },
 		VerifyMarker: func(run string) (dobbyengine.VerifyReading, bool, error) { return battencli.VerifyRunning(prime, run) },
 		TimingMedians: func(ctx context.Context, since time.Time) (map[string]map[string]dobbyengine.PhaseMedianReading, error) {
@@ -886,18 +863,6 @@ func timingMedians(ctx context.Context, prime *lymcwd.Location, since time.Time)
 		}
 	}
 	return medians, nil
-}
-
-// agentQuestions returns the questions of open that an agent of the run slug asked.
-// An orch strand's question is its own and no agent's.
-func agentQuestions(open []creelengine.OpenQuestion, slug string) []dobbyengine.QuestionReading {
-	var asked []dobbyengine.QuestionReading
-	for _, question := range open {
-		if agentname.TaskSlug(question.From) == slug && !creelengine.IsOrchStrand(question.From) {
-			asked = append(asked, dobbyengine.QuestionReading{ID: question.ID, From: question.From, Asked: question.Posted})
-		}
-	}
-	return asked
 }
 
 // dobbySlackReach reads whether the orch of the beam slug, the hub's own for an empty slug, has its slack button on.

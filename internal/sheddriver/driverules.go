@@ -311,7 +311,7 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 	case stop.DeliberateStop:
 		return driveDecision{Action: driveActionHandBack, Rule: "lym ended the loop on purpose: hand back"}
 	case stop.HandBack && state == string(shedengine.StateBlocked) && facts.LandingRerun:
-		return driveDecision{Action: driveActionLandingRerun, Rule: "a landing halt of a transient kind, the first of its row's visit and short of the row's knock-off: re-run the landing once"}
+		return driveDecision{Action: driveActionLandingRerun, Rule: "a landing halt of a transient kind, the first of its row's visit and short of the row's third halt: re-run the landing once"}
 	case stop.HandBack && state == string(shedengine.StateBlocked):
 		return driveDecision{Action: driveActionHandBack, Rule: "a landing halt: only the orch's resume lifts it"}
 	case budgetExhausted(stop) && facts.LymSettles:

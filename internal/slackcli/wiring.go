@@ -134,6 +134,7 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 		return err
 	}
 	c.strandName = func() string { return os.Getenv(agentname.StrandNameEnv) }
+	c.getenv = os.Getenv
 	c.newStrandClient = func(strand string) (strandClient, error) {
 		client, err := creelcli.NewStrandClient(location, strand)
 		if err != nil {

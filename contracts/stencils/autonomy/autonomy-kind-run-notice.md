@@ -4,15 +4,13 @@ A halt is a knock-off when it is one of these classes, and no other:
 
 1. An owner halt or any takeover of a run onto this machine, where the `adopt` row of the table `lym beam autonomy` prints reads `operator` at the level it prints.
 2. Giving a run up with `lym batten cancel`, where the `cancel` row of that table reads `operator` at that level.
-3. A step only the operator can take outside lym: on GitHub or on the machine.
-4. A repeating stop: a halt at a row of a run whose status history already holds two earlier halts at that row.
-5. A halt you find no settling action for.
-6. A run that cannot finish within its decision record.
+3. A halt you find no settling action for, unless it waits on a step at the machine.
+4. A run that cannot finish within its decision record.
 
-Count class 4 from the run's status history:
-each halt entry, a Stuck at the row with no `routed_to`, counts as one halt plus its `repeats`,
-and a third halt at a row is a knock-off.
-A halt whose notice reads `settle: operator` is already classed as a knock-off and posted to Slack: post no second knock-off line for it.
+A repeating stop, a third or later halt at one row, is yours to settle like any other, and a knock-off only within those classes.
+A step only the operator can take, on GitHub or at the machine, is no knock-off:
+file it as a user note on the board, unless one stands there already, hold the run, and post nothing to Slack.
+lym has already told the operator of a halt whose notice reads `settle: operator`: post and file nothing for it.
 Relay a knock-off you classify yourself with a line opening `[operator] knock-off <slug> <key>:`,
 then the halt, what you tried and the one action you ask for, and hold the run.
 When the hold is refused because another machine owns the run, the relay stands alone.

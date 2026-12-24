@@ -180,6 +180,18 @@ func TestAwayIsEachOrchsOwn(t *testing.T) {
 		t.Errorf("ReadAway(%s).Answered = %d, %v; want 7", primeOrch, away.Answered, err)
 	}
 
+	// A repeat of the away drops a prompt still waiting for its origin and keeps the time.
+	if err := slackengine.MarkUndecided(path, paymentsOrch, "prompt", noon); err != nil {
+		t.Fatalf("MarkUndecided = %v", err)
+	}
+	repeated, changed, err := slackengine.WriteAway(path, paymentsOrch, true, noon.Add(2*time.Hour))
+	if err != nil || changed || repeated.Undecided != "" || !repeated.Since.Equal(noon) {
+		t.Errorf("WriteAway of a repeat = %+v, changed %v, %v; want no undecided prompt, since %s", repeated, changed, err, noon)
+	}
+	if stored, err := slackengine.ReadAway(path, paymentsOrch); err != nil || stored.Undecided != "" {
+		t.Errorf("ReadAway after the repeat = %+v, %v; want no undecided prompt", stored, err)
+	}
+
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatalf("WriteFile = %v", err)
 	}

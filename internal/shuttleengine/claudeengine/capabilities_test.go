@@ -66,7 +66,7 @@ func TestClaude_HookInput(t *testing.T) {
 		{"StopWithTheFlagClear", `{"hook_event_name":"Stop","stop_hook_active":false}`, shuttleengine.HookInput{Event: shuttleengine.HookEventStop}, false},
 		{"StopReplyIsTrimmed", `{"hook_event_name":"Stop","last_assistant_message":"  all done\n"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventStop, Reply: "all done"}, false},
 		{"StopWithoutAReply", `{"hook_event_name":"Stop","last_assistant_message":" \n"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventStop}, false},
-		{"UserPromptSubmitTyped", `{"hook_event_name":"UserPromptSubmit","prompt":"ship it"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt, Prompt: "ship it"}, false},
+		{"UserPromptSubmitTyped", `{"hook_event_name":"UserPromptSubmit","prompt":"ship it","prompt_id":"p1"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt, Prompt: "ship it", PromptID: "p1"}, false},
 		{"UserPromptSubmitSlashCommand", `{"hook_event_name":"UserPromptSubmit","prompt":"/compact keep the plan"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},
 		{"UserPromptSubmitTaskNotification", `{"hook_event_name":"UserPromptSubmit","prompt":"<task-notification>a task ended</task-notification>"}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},
 		{"UserPromptSubmitLaunchPointer", `{"hook_event_name":"UserPromptSubmit","prompt":"Read /run/prompt.md in full first; it is your complete, authoritative instructions."}`, shuttleengine.HookInput{Event: shuttleengine.HookEventPrompt}, false},

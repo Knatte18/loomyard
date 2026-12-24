@@ -6,6 +6,8 @@ package slackcli
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/testkit/promptrec"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -37,6 +40,22 @@ func stopInput(reply string) string {
 	return hookJSON(map[string]any{"hook_event_name": "Stop", "last_assistant_message": reply})
 }
 
+// transcriptMark stands for the session's transcript path in a payload, which the test replaces.
+const transcriptMark = "TRANSCRIPT"
+
+// transcribed adds the session's transcript path, and promptID when it is not empty, to the hook payload.
+func transcribed(payload, promptID string) string {
+	fields := map[string]any{}
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+		panic(err)
+	}
+	fields["transcript_path"] = transcriptMark
+	if promptID != "" {
+		fields["prompt_id"] = promptID
+	}
+	return hookJSON(fields)
+}
+
 // readEntry is the creel log's entry of by reading the message id with subject from the hub's SLACK program.
 func readEntry(id int64, by, subject string) creelengine.LogEntry {
 	return creelengine.LogEntry{Event: "read", ID: id, By: by, From: "hub:SLACK", Subject: subject, At: fixedClock{}.Now()}
@@ -53,6 +72,8 @@ func TestHook(t *testing.T) {
 		presentLine = "operator is present since 2026-11-05 12:00 +00:00"
 		otherOrch   = "hub:other:orch"
 	)
+	remote, typed := promptrec.Remote, promptrec.Typed
+	backNotice := []sentNotice{{receiver: "hub:orch", body: "[slack relay] " + presentLine}}
 	question := readEntry(5, "hub:orch", "how is it going?")
 	tests := []struct {
 		name        string
@@ -67,13 +88,39 @@ func TestHook(t *testing.T) {
 		// log is the hub's creel log, and answered the id of the last Slack message a reply answered.
 		log      []creelengine.LogEntry
 		answered int64
+		// transcript is the session's transcript, and a row that sets it has remote control connected.
+		// undecided is the prompt an earlier hook left for later.
+		transcript string
+		undecided  string
 		// wantLine is the line handed to the session, empty for no output.
-		wantLine     string
-		wantRefusal  []string
-		wantBack     bool
-		wantPosts    []sentPost
-		wantAnswered int64
+		wantLine      string
+		wantRefusal   []string
+		wantBack      bool
+		wantPosts     []sentPost
+		wantAnswered  int64
+		wantUndecided string
+		wantNotices   []sentNotice
 	}{
+		{name: "PromptThroughRemoteControlKeepsTheAway", stdin: transcribed(promptInput("hello"), remote.PromptID),
+			transcript: remote.Line, wantLine: awayLine},
+		{name: "PromptTypedInARemoteControlledSessionEndsTheAway", stdin: transcribed(promptInput("hello"), typed.PromptID),
+			transcript: remote.Line + typed.Line, wantLine: presentLine, wantBack: true},
+		{name: "PromptNotInTheTranscriptYetIsLeftForLater", stdin: transcribed(promptInput("hello"), typed.PromptID),
+			transcript: remote.Line, wantLine: awayLine, wantUndecided: typed.PromptID},
+		{name: "PromptAfterAnUndecidedRemoteMessageKeepsTheAway", stdin: transcribed(promptInput("[creel] mail"), "p3"),
+			transcript: remote.Line, undecided: remote.PromptID, wantLine: awayLine},
+		{name: "PromptAfterAnUndecidedTypedLineEndsTheAway", stdin: transcribed(promptInput("[creel] mail"), "p3"),
+			transcript: typed.Line, undecided: typed.PromptID, wantLine: presentLine, wantBack: true},
+		{name: "PromptFromOutsideTheOrchsPaneLeavesTheUndecidedPrompt", stdin: transcribed(promptInput("[creel] mail"), "p3"),
+			transcript: remote.Line, undecided: typed.PromptID, outsidePane: true, wantLine: awayLine, wantUndecided: typed.PromptID},
+		{name: "StopFromOutsideTheOrchsPaneLeavesTheUndecidedPrompt", stdin: transcribed(stopInput("done"), ""),
+			transcript: remote.Line, undecided: typed.PromptID, outsidePane: true, wantUndecided: typed.PromptID},
+		{name: "StopOfARemoteMessagesTurnKeepsTheAway", stdin: transcribed(stopInput("done"), ""),
+			transcript: remote.Line, undecided: remote.PromptID},
+		{name: "StopOfATypedLinesTurnEndsTheAwayByMail", stdin: transcribed(stopInput("done"), ""),
+			transcript: typed.Line, undecided: typed.PromptID, wantBack: true, wantNotices: backNotice},
+		{name: "StopWithNoRecordOfThePromptEndsTheAwayByMail", stdin: transcribed(stopInput("done"), ""),
+			transcript: remote.Line, undecided: typed.PromptID, wantBack: true, wantNotices: backNotice},
 		{name: "PromptSlashCommandCarriesTheAwayLine", stdin: promptInput("/compact"), wantLine: awayLine},
 		{name: "PromptOfMailCarriesTheAwayLine", stdin: promptInput("[creel] mail"), wantLine: awayLine},
 		{name: "PromptOpeningLymPrefixCarriesTheAwayLine", stdin: promptInput("[lym] Your last turn ended on an API error. Carry on."), wantLine: awayLine},
@@ -140,6 +187,20 @@ func TestHook(t *testing.T) {
 					t.Fatalf("MarkAnswered = %v", err)
 				}
 			}
+			if tt.undecided != "" {
+				if err := slackengine.MarkUndecided(h.geom.AwayPath, h.strand, tt.undecided, fixedClock{}.Now()); err != nil {
+					t.Fatalf("MarkUndecided = %v", err)
+				}
+			}
+			stdin := tt.stdin
+			if tt.transcript != "" {
+				path := filepath.Join(h.dir, "session.jsonl")
+				if err := os.WriteFile(path, []byte(tt.transcript), 0o644); err != nil {
+					t.Fatalf("write the transcript: %v", err)
+				}
+				stdin = strings.Replace(stdin, transcriptMark, path, 1)
+				h.env = map[string]string{"CLAUDE_CODE_BRIDGE_SESSION_ID": "cse_01"}
+			}
 			buttons := tt.buttons
 			if buttons == nil {
 				buttons = []string{"hub:orch"}
@@ -156,7 +217,7 @@ func TestHook(t *testing.T) {
 				engine = "claude"
 			}
 
-			code, out := h.runRaw(tt.stdin, "hook", engine)
+			code, out := h.runRaw(stdin, "hook", engine)
 
 			if tt.wantRefusal != nil {
 				if code != 1 {
@@ -179,11 +240,14 @@ func TestHook(t *testing.T) {
 			if diff := cmp.Diff(wantAway, h.awayOrchs()); diff != "" {
 				t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
 			}
-			if away, err := slackengine.ReadAway(h.geom.AwayPath, h.strand); err != nil || away.Answered != tt.wantAnswered {
-				t.Errorf("answered message = %d, %v; want %d", away.Answered, err, tt.wantAnswered)
+			away, err := slackengine.ReadAway(h.geom.AwayPath, h.strand)
+			if err != nil || away.Answered != tt.wantAnswered || away.Undecided != tt.wantUndecided {
+				t.Errorf("answered message and undecided prompt = %d, %q, %v; want %d, %q",
+					away.Answered, away.Undecided, err, tt.wantAnswered, tt.wantUndecided)
 			}
-			if len(h.notices) != 0 {
-				t.Errorf("notices = %+v; want none, since the orch learns of the change with the text itself", h.notices)
+			// A change at a prompt reaches the orch with the prompt itself, so only a turn end mails one.
+			if diff := cmp.Diff(tt.wantNotices, h.notices, cmp.AllowUnexported(sentNotice{}), cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("notices mismatch (-want +got):\n%s", diff)
 			}
 			if diff := cmp.Diff(tt.wantPosts, h.client.posts, cmp.AllowUnexported(sentPost{}), cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("posts mismatch (-want +got):\n%s", diff)

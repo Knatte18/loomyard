@@ -31,6 +31,9 @@ type State struct {
 	Sleeps []pauserecord.Interval `json:"sleeps,omitempty"`
 	// Runs is the per-run record, keyed by slug.
 	Runs map[string]RunState `json:"runs,omitempty"`
+	// RowNotes is the user note of each run whose child waits at a row for a step at the machine, keyed by slug.
+	// A run keeps its entry after it leaves Runs, until its note is closed.
+	RowNotes map[string]RowNoteState `json:"row_notes,omitempty"`
 	// RelayScanAt is the time from which the next scan of creel's log reads the posts to the hub's Slack program.
 	// It is zero before the first scan.
 	RelayScanAt time.Time `json:"relay_scan_at,omitzero"`
@@ -76,6 +79,8 @@ type State struct {
 	PushPeriod *PushPeriod `json:"push_period,omitempty"`
 	// SlackReachWarned reports whether the current episode's warning that lym's Slack posts reach no operator went out.
 	SlackReachWarned bool `json:"slack_reach_warned,omitempty"`
+	// OrchSilence is the memory of the orch's current silence, zero while the orch answers.
+	OrchSilence OrchSilenceState `json:"orch_silence,omitzero"`
 	// TimingMedians are the phase medians the row-overrun bound was last computed from, nil before the first computation.
 	TimingMedians *TimingMediansState `json:"timing_medians,omitempty"`
 	// DryLanes holds the fast-lane projects whose dry notice went out in their current dry episode.
@@ -156,7 +161,7 @@ type RunState struct {
 	HaltEvent string `json:"halt_event,omitempty"`
 	// Pause is the run's pause episode, nil while no pause covers the run and its lift owes no resume.
 	Pause *PauseEpisode `json:"pause,omitempty"`
-	// KnockOff is what the dobby posted to Slack and chased about the run.
+	// KnockOff is what the dobby posted to Slack of the run's halts and chased about the run.
 	// It also records when a pause last covered and left the run.
 	KnockOff KnockOffState `json:"knock_off,omitzero"`
 	// LegacyKnockOff is the same memory as an earlier build recorded it, under the key severe.

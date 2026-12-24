@@ -23,8 +23,6 @@ const (
 	HeldPhrase = creelengine.HeldPhrase
 	// MergeReadyPhrase names a beam ready to merge.
 	MergeReadyPhrase = creelengine.MergeReadyPhrase
-	// SplitReadyPhrase names a split ready for approval.
-	SplitReadyPhrase = creelengine.SplitReadyPhrase
 )
 
 // KnockOffPrefix opens the first line of every knock-off post.

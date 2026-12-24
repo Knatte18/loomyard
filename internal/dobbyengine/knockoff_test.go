@@ -142,18 +142,12 @@ func TestKnockOffs_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1"), posted("Code-Review/k1")},
 		},
 		{
-			name: "AnOperatorStepsPostNamesItsWholeStepTheNoteCloseTheHoldLiftAndResume",
+			name: "AnOperatorsStepIsNotPosted",
 			act: func(h *passHarness, f *noticeFake, _ *knockOffFake) {
-				f.child.State, f.child.Halt.Class, f.child.Halt.HaltsAtRow = "failed", "operator-step", 1
-				f.child.Error = "way forward: none yet; " + strings.Repeat("x", runNoticeErrorMax) + "; way forward: approve it with `lym claude login A`\nfrom your own terminal"
+				f.child.Halt.Class = "operator-step"
 				h.probeAfter(time.Minute)
+				h.probeAfter(time.Hour)
 			},
-			want: []string{"[operator] knock-off task Code-Review/k1: failed at Code-Review, class operator-step, halt 1 at this row; " +
-				"lym settled what its bounds allow and handed the halt back; " +
-				"waiting: way forward: none yet; " + strings.Repeat("x", runNoticeErrorMax-len("way forward: none yet; ")) + "; " +
-				"way forward: approve it with `lym claude login A` from your own terminal; " +
-				"then close the user note with `lym board set-status '{\"slug\":\"step-task-code-review-k1\",\"status\":\"done\"}'`, " +
-				"lift the run's hold with `lym tender resume task` and resume it with `lym loom resume` in /wt/task"},
 		},
 	}
 	for _, tt := range tests {
@@ -183,8 +177,17 @@ func TestKnockOffs_StallChase(t *testing.T) {
 		questionChase = "[dobby chase] task question-7: the question #7 from ly:task:driver is unanswered for 11 minutes; " +
 			"way forward: answer it with `lym creel post --reply 7 \"<text>\"` when you hold it, else read it with `lym creel log --id 7`"
 	)
-	haltPost := func(t0 time.Time, minutes int) string {
-		return stallPost(t0, "Code-Review/k1", "blocked at Code-Review with settle: orch", minutes)
+	// silencePost returns the post of an orch down since the given time, naming the halt after minutes.
+	silencePost := func(since time.Time, minutes int) string {
+		return stallPost(since, "Code-Review/k1", "blocked at Code-Review with settle: orch", minutes)
+	}
+	// haltPost returns the first post, of an orch seen down at the second of three eleven-minute probes.
+	haltPost := func(t0 time.Time) string { return silencePost(t0.Add(22*time.Minute+20*time.Second), 33) }
+	// chaseThrice drives the halt to the tick its post falls due at.
+	chaseThrice := func(h *passHarness, _ *noticeFake, _ *knockOffFake) {
+		for range 3 {
+			h.probeAfter(11 * time.Minute)
+		}
 	}
 	// again returns line sent again as chase n, the stall standing minutes since it began, after its first chase at first.
 	again := func(line string, minutes, n int, first time.Time) string {
@@ -193,6 +196,10 @@ func TestKnockOffs_StallChase(t *testing.T) {
 	}
 	// chased returns when a stall that began at t0 was first chased by an act that opens with an eleven-minute probe.
 	chased := func(t0 time.Time) time.Time { return t0.Add(11*time.Minute + 10*time.Second) }
+	// thrice returns the chases chaseThrice draws.
+	thrice := func(t0 time.Time) []string {
+		return []string{haltChase, again(haltChase, 22, 2, chased(t0)), again(haltChase, 33, 3, chased(t0))}
+	}
 	// asked makes the child a running one with a live driver and one open question sent now.
 	asked := func(h *passHarness, f *noticeFake, s *knockOffFake) {
 		f.child = ChildReading{State: childStateRunning, CurrentProducer: "Code-Fix", Modified: h.clock.now(), PairDir: "/wt/task"}
@@ -237,60 +244,54 @@ func TestKnockOffs_StallChase(t *testing.T) {
 			},
 		},
 		{
-			name: "TheStallIsChasedAgainAndPostedOneIntervalAfterItsSecondChase",
-			act: func(h *passHarness, _ *noticeFake, _ *knockOffFake) {
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-			},
-			wantOrch: func(t0 time.Time) []string {
-				return []string{haltChase, again(haltChase, 22, 2, chased(t0)), again(haltChase, 33, 3, chased(t0))}
-			},
-			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0, 33)} },
+			name:      "ADownOrchIsPostedOneIntervalAfterTheStallsSecondChase",
+			act:       chaseThrice,
+			wantOrch:  thrice,
+			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0)} },
 		},
 		{
-			name:  "WithTheSlackButtonOffThePostsLineAlsoGoesToTheOrch",
-			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) { s.reach.ButtonOn = false },
-			act: func(h *passHarness, _ *noticeFake, _ *knockOffFake) {
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
+			name: "ALiveOrchThatReadsItsMailIsChasedAndNeverPosted",
+			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) {
+				s.orchReading.Live = true
 			},
-			wantOrch: func(t0 time.Time) []string {
-				return []string{haltChase, again(haltChase, 22, 2, chased(t0)), haltPost(t0, 33), again(haltChase, 33, 3, chased(t0))}
-			},
-			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0, 33)} },
+			act:      chaseThrice,
+			wantOrch: thrice,
 		},
 		{
-			name:  "AnUnreadableReachSendsThePostsLineToTheOrch",
-			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) { s.reachErr = errors.New("unread") },
-			act: func(h *passHarness, _ *noticeFake, _ *knockOffFake) {
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
+			name: "ALiveOrchThatLeavesItsMailUnreadIsPosted",
+			setup: func(h *passHarness, _ *noticeFake, s *knockOffFake) {
+				s.orchReading.Live, s.orchReading.UnreadSince = true, h.clock.now()
 			},
-			wantOrch: func(t0 time.Time) []string {
-				return []string{haltChase, again(haltChase, 22, 2, chased(t0)), haltPost(t0, 33), again(haltChase, 33, 3, chased(t0))}
+			act:      chaseThrice,
+			wantOrch: thrice,
+			wantSlack: func(t0 time.Time) []string {
+				return []string{"[operator] knock-off task Code-Review/k1: blocked at Code-Review with settle: orch for 33 minutes; " +
+					"its chases go unanswered: the orch of prime has left its mail unread since " + t0.UTC().Format(time.RFC3339) +
+					"; way forward: open the orch's pane with `lym reed attach` in the worktree prime and see what holds it"}
 			},
-			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0, 33)} },
 		},
 		{
-			name:  "AFailedLineToTheOrchWithTheButtonOffIsTriedAgain",
-			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) { s.reach.ButtonOn = false },
-			act: func(h *passHarness, _ *noticeFake, s *knockOffFake) {
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				s.orchFails = []error{errors.New("creel down")}
-				h.probeAfter(11 * time.Minute)
-				// A button pressed since the post does not bring back the copy the relay dropped.
-				s.reach.ButtonOn = true
+			name: "AnOrchThatDoesNotReadIsNotPosted",
+			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) {
+				s.orchReadingErr = errors.New("unread")
+			},
+			act:      chaseThrice,
+			wantOrch: thrice,
+		},
+		{
+			name: "ASilenceAfterTheOrchCameBackIsPostedAgain",
+			act: func(h *passHarness, f *noticeFake, s *knockOffFake) {
+				chaseThrice(h, f, s)
+				s.orchReading.Live = true
 				h.probeAfter(time.Minute)
+				s.orchReading.Live = false
 				h.probeAfter(time.Minute)
+				h.probeAfter(11 * time.Minute)
 			},
-			wantOrch: func(t0 time.Time) []string {
-				return []string{haltChase, again(haltChase, 22, 2, chased(t0)), again(haltChase, 33, 3, chased(t0)), haltPost(t0, 33)}
+			wantOrch: func(t0 time.Time) []string { return append(thrice(t0), again(haltChase, 47, 4, chased(t0))) },
+			wantSlack: func(t0 time.Time) []string {
+				return []string{haltPost(t0), silencePost(t0.Add(35*time.Minute+50*time.Second), 47)}
 			},
-			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0, 33)} },
 		},
 		{
 			name:  "AFailedChaseIsTriedOnTheNextProbeTick",
@@ -307,12 +308,8 @@ func TestKnockOffs_StallChase(t *testing.T) {
 			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) {
 				s.orchFails = []error{ErrNoOrchStrand, ErrNoOrchStrand, ErrNoOrchStrand}
 			},
-			act: func(h *passHarness, _ *noticeFake, _ *knockOffFake) {
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-			},
-			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0, 33)} },
+			act:       chaseThrice,
+			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0)} },
 		},
 		{
 			name: "AFailedStallPostIsTriedOnTheNextProbeTick",
@@ -324,10 +321,8 @@ func TestKnockOffs_StallChase(t *testing.T) {
 				h.probeAfter(0)
 				h.probeAfter(time.Minute)
 			},
-			wantOrch: func(t0 time.Time) []string {
-				return []string{haltChase, again(haltChase, 22, 2, chased(t0)), again(haltChase, 33, 3, chased(t0))}
-			},
-			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0, 33)} },
+			wantOrch:  thrice,
+			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0)} },
 		},
 		{
 			name: "ATransitionEndsTheChase",
@@ -515,9 +510,7 @@ func TestKnockOffs_StallChase(t *testing.T) {
 				return []string{questionChase, again(questionChase, 23, 2, chased(t0)), again(questionChase, 83, 3, chased(t0))}
 			},
 			wantSlack: func(t0 time.Time) []string {
-				return []string{fmt.Sprintf("[operator] knock-off task question-7: the question #7 from ly:task:driver is unanswered for 83 minutes; "+
-					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
-					chased(t0).UTC().Format(time.RFC3339))}
+				return []string{stallPost(t0.Add(22*time.Minute+20*time.Second), "question-7", "the question #7 from ly:task:driver is unanswered", 83)}
 			},
 		},
 		{
@@ -702,9 +695,7 @@ func TestKnockOffs_ArbiterStall(t *testing.T) {
 					fmt.Sprintf(rechaseTailFormat, 3, newLoopClock().now().Add(70*time.Second).Format(time.RFC3339)),
 			},
 			wantSlack: func(t0 time.Time) []string {
-				return []string{fmt.Sprintf("[operator] knock-off task arbiter-Code-Review-1: blocked at Code-Review with its arbiter missing for 21 minutes; "+
-					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
-					t0.Add(70*time.Second).UTC().Format(time.RFC3339))}
+				return []string{stallPost(t0.Add(11*time.Minute+20*time.Second), "arbiter-Code-Review-1", "blocked at Code-Review with its arbiter missing", 21)}
 			},
 		},
 		{
@@ -862,9 +853,7 @@ func TestKnockOffs_UnsettledHalt(t *testing.T) {
 					fmt.Sprintf(rechaseTailFormat, 3, newLoopClock().now().Add(10*time.Minute+30*time.Second).Format(time.RFC3339)),
 			},
 			wantSlack: func(t0 time.Time) []string {
-				return []string{fmt.Sprintf("[operator] knock-off task unsettled-Code-Review-4-0: blocked at Code-Review with no settle stamp for 30 minutes; "+
-					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
-					t0.Add(10*time.Minute+30*time.Second).UTC().Format(time.RFC3339))}
+				return []string{stallPost(t0.Add(19*time.Minute+40*time.Second), "unsettled-Code-Review-4-0", "blocked at Code-Review with no settle stamp", 30)}
 			},
 		},
 		{
@@ -1079,7 +1068,8 @@ func TestKnockOffs_ChasePrecedence(t *testing.T) {
 				h.probeAfter(11 * time.Minute)
 			},
 			wantChases: func(t0 time.Time) []string { return []string{idleKey("Plan-Write", t0), "task question-7"} },
-			wantPosts:  func(t0 time.Time) []string { return []string{idleKey("Plan-Write", t0), "task question-7"} },
+			// Both stalls stand unsettled through one silence of the orch, which gets one post.
+			wantPosts: func(t0 time.Time) []string { return []string{idleKey("Plan-Write", t0)} },
 		},
 		{
 			name: "AnIdleChaseCoversNoLaterVerifyStall", quiet: true, wantLines: 6,
@@ -1093,9 +1083,7 @@ func TestKnockOffs_ChasePrecedence(t *testing.T) {
 			wantChases: func(t0 time.Time) []string {
 				return []string{idleKey("Plan-Write", t0), verifyKey(t0.Add(57*time.Minute + 20*time.Second))}
 			},
-			wantPosts: func(t0 time.Time) []string {
-				return []string{idleKey("Plan-Write", t0), verifyKey(t0.Add(57*time.Minute + 20*time.Second))}
-			},
+			wantPosts: func(t0 time.Time) []string { return []string{idleKey("Plan-Write", t0)} },
 		},
 		{
 			name: "AnIdleStallAfterAnEndedArbiterStallIsChased", quiet: true, wantLines: 3,
@@ -1328,11 +1316,10 @@ func driverChase(key string) string {
 	return fmt.Sprintf("[dobby chase] task %s: the driver at Plan-Write is dead past its respawn cap for 11 minutes; way forward: %s", key, loomStartRemedy)
 }
 
-// stallPost returns the knock-off post of a stall that began at t0 and was chased at its first probe tick past eleven minutes.
-func stallPost(t0 time.Time, key, what string, minutes int) string {
-	chased := t0.Add(11*time.Minute + 10*time.Second).UTC().Format(time.RFC3339)
-	return fmt.Sprintf("[operator] knock-off task %s: %s for %d minutes; nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
-		key, what, minutes, chased)
+// stallPost returns the post of the prime's orch down since since, naming the stall key that has stood minutes.
+func stallPost(since time.Time, key, what string, minutes int) string {
+	return fmt.Sprintf("[operator] knock-off task %s: %s for %d minutes; its chases go unanswered: the orch of prime is not running, and has not answered since %s; "+
+		"way forward: start the orch with `lym beam start` in the worktree prime", key, what, minutes, since.UTC().Format(time.RFC3339))
 }
 
 // driverKey returns the key of a dead driver at Plan-Write first read at the harness's first probe tick after t0.
@@ -1376,34 +1363,19 @@ func TestKnockOffs_RemindersStopAtTheEndEvent(t *testing.T) {
 			want: func(time.Time) []string { return []string{reminder("Code-Review/k1", "30")} },
 		},
 		{
-			name: "RemindersOfADeadDriverStallStopOnceItIsRevived",
-			act: func(h *passHarness, f *noticeFake, _ *knockOffFake, _ *reminderFake) {
+			name: "APostedStallIsNotRemindedOf",
+			act: func(h *passHarness, f *noticeFake, s *knockOffFake, _ *reminderFake) {
 				deadDriver(h, f)
 				h.probeAfter(0)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.minutes(31)
-				f.alive = true
-				h.probeAfter(0)
-				h.minutes(40)
+				for range 3 {
+					h.probeAfter(11 * time.Minute)
+				}
+				if len(s.slack) != 1 {
+					h.t.Errorf("Slack posts = %q; want the one of the dead driver", s.slack)
+				}
+				h.minutes(65)
 			},
-			want: func(t0 time.Time) []string { return []string{reminder(driverKey(t0), "30")} },
-		},
-		{
-			name: "RemindersOfAStallStopWhileItsRunIsPaused",
-			act: func(h *passHarness, f *noticeFake, _ *knockOffFake, _ *reminderFake) {
-				deadDriver(h, f)
-				h.probeAfter(0)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.minutes(31)
-				h.listAs(runStatePaused)
-				h.probeAfter(0)
-				h.minutes(40)
-			},
-			want: func(t0 time.Time) []string { return []string{reminder(driverKey(t0), "30")} },
+			want: func(time.Time) []string { return nil },
 		},
 		{
 			name: "AReturnToAwayRemindsAtOnce",
@@ -1533,7 +1505,7 @@ func TestKnockOffs_SlackReachWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		opening    = "prime: lym chases the stalls of task and posts them to Slack, but "
+		opening    = "prime: lym drives task and posts to Slack what waits for the operator's word, but "
 		closing    = ", so the knock-offs lym posts reach no one on Slack; way forward: "
 		check      = ", then check with `lym slack status`"
 		buttonOff  = opening + "the slack button of this worktree's orch is off" + closing + "press the slack button on the orch's status bar" + check

@@ -23,6 +23,17 @@ type ActionDeps struct {
 	// PostFailed hands the orch the line of a failed action.
 	// operatorRelease reports that only the operator releases that action again.
 	PostFailed func(ctx context.Context, line string, operatorRelease bool) error
+	// FileNote files note on the board, unless an entry of its slug stands there.
+	FileNote func(ctx context.Context, note UserNote) error
+	// CloseNote closes the user note slug done; one no longer on the board needs no close.
+	CloseNote func(ctx context.Context, slug string) error
+}
+
+// UserNote is a board note that asks the operator for one step only they can take.
+type UserNote struct {
+	Slug, Title, Body string
+	// Why is the reason the board write carries.
+	Why string
 }
 
 // ActionStep is what one part of the action step did with an action; the zero ActionStep did nothing.

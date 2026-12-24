@@ -41,6 +41,8 @@ const (
 	VerbAwaitsReply = "awaits-reply"
 	// VerbOpenQuestions answers the questions this hub's strands asked that are still open.
 	VerbOpenQuestions = "open-questions"
+	// VerbUnreadSince answers when the oldest mail the strand in From has not read was sent.
+	VerbUnreadSince = "unread-since"
 	// VerbSettleUnanswered lets a program settle unanswered the open question in ID that it holds.
 	VerbSettleUnanswered = "settle-unanswered"
 	// VerbMarkHeld lets a program mark the messages in IDs that it holds as still tended.
@@ -96,7 +98,7 @@ type Request struct {
 	ID int64 `json:"id,omitempty"`
 	// IDs are the messages mark-held marks.
 	IDs []int64 `json:"ids,omitempty"`
-	// From is the sender filter of read and log, and the strand awaits-reply asks about.
+	// From is the sender filter of read and log, and the strand awaits-reply and unread-since ask about.
 	From string `json:"from,omitempty"`
 	// Wait makes the verb wait: post for its reply, inject for its outcome, read for unread mail, hook-wait for a ring.
 	Wait bool `json:"wait,omitempty"`
@@ -174,6 +176,8 @@ type Response struct {
 	AwaitsReply bool `json:"awaits_reply,omitempty"`
 	// OpenQuestions is the answer of open-questions, oldest first.
 	OpenQuestions []OpenQuestion `json:"open_questions,omitempty"`
+	// UnreadSince is the answer of unread-since, zero for a strand that has read all its mail.
+	UnreadSince time.Time `json:"unread_since,omitzero"`
 	// Outcome is how a waited-on thing settled, with the reply or returned message in Message.
 	Outcome OutcomeKind `json:"outcome,omitempty"`
 	Message *Message    `json:"message,omitempty"`

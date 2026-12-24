@@ -9,7 +9,7 @@
 
 This item is yours to settle.{{if .slug}} It concerns `{{.slug}}`.{{end}}
 Take the step yourself with a why on the call, and report it afterwards.
-Do not relay it to the operator, unless the rules below make it a knock-off.
+Do not relay it to the operator, unless the rules below make it a knock-off or a user note.
 
 Rules for this kind of item, which apply only to the steps this instruction gives you:
 

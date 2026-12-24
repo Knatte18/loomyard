@@ -23,16 +23,14 @@ const (
 type verdictRow [3]stopclass.Verdict
 
 var (
-	// retriedOnce is a class lym retries once, then hands to the orch, and that turns a knock-off at the third halt.
-	retriedOnce = verdictRow{lym, orch, operator}
-	// handedOn is a class the orch takes from the first halt and that turns a knock-off at the third halt.
-	handedOn = verdictRow{orch, orch, operator}
+	// retriedOnce is a class lym retries once, then hands to the orch.
+	retriedOnce = verdictRow{lym, orch, orch}
 	// waited is a wait lym settles every time.
 	waited = verdictRow{lym, lym, lym}
-	// orchOnly is a class the orch takes at every halt, with no counted operator case.
+	// orchOnly is a class the orch takes at every halt.
 	orchOnly = verdictRow{orch, orch, orch}
-	// alwaysKnockOff is a class that reaches the operator at every halt.
-	alwaysKnockOff = verdictRow{operator, operator, operator}
+	// operatorOnly is a class that reaches the operator at every halt.
+	operatorOnly = verdictRow{operator, operator, operator}
 )
 
 // TestSettle_TableRows pins each class's verdicts and bound.
@@ -49,19 +47,19 @@ func TestSettle_TableRows(t *testing.T) {
 		{stopclass.ClassBoardClaim, 1, retriedOnce},
 		{stopclass.ClassPause, stopclass.BoundUnlimited, waited},
 		{stopclass.ClassAgentFailure, 1, retriedOnce},
-		{stopclass.ClassStaleBuild, 0, handedOn},
-		{stopclass.ClassReviewEscalation, 0, handedOn},
-		{stopclass.ClassBudgetEscalation, 0, handedOn},
+		{stopclass.ClassStaleBuild, 0, orchOnly},
+		{stopclass.ClassReviewEscalation, 0, orchOnly},
+		{stopclass.ClassBudgetEscalation, 0, orchOnly},
 		{stopclass.ClassBounceBudget, 1, retriedOnce},
 		{stopclass.ClassGateAttempts, 1, retriedOnce},
-		{stopclass.ClassRowDefect, 0, handedOn},
-		{stopclass.ClassLanding, 0, handedOn},
+		{stopclass.ClassRowDefect, 0, orchOnly},
+		{stopclass.ClassLanding, 0, orchOnly},
 		{stopclass.ClassDriverNotParked, stopclass.BoundUnlimited, waited},
 		{stopclass.ClassDeadDriver, 0, orchOnly},
 		{stopclass.ClassRunQuestion, 0, orchOnly},
-		{stopclass.ClassOwnerHalt, 0, alwaysKnockOff},
-		{stopclass.ClassOperatorStep, 0, alwaysKnockOff},
-		{stopclass.ClassUnnamed, 0, handedOn},
+		{stopclass.ClassOwnerHalt, 0, operatorOnly},
+		{stopclass.ClassOperatorStep, 0, operatorOnly},
+		{stopclass.ClassUnnamed, 0, orchOnly},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.class), func(t *testing.T) {
@@ -354,9 +352,9 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 	}
 }
 
-// TestSettle_ReadsOperatorThenLymThenOrch pins the order Settle reads a row in:
-// the operator case before lym's bound, and lym's bound before the orch.
-func TestSettle_ReadsOperatorThenLymThenOrch(t *testing.T) {
+// TestSettle_GivesARepeatingStopToTheOrch pins the order Settle reads a row in:
+// a repeating stop is the orch's before lym's bound, lym's bound comes before the orch, and a wait stays lym's.
+func TestSettle_GivesARepeatingStopToTheOrch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -367,8 +365,8 @@ func TestSettle_ReadsOperatorThenLymThenOrch(t *testing.T) {
 		lymSettles int
 		want       stopclass.Verdict
 	}{
-		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, 3, 0, operator},
-		{"FourthHaltStaysAKnockOff", stopclass.ClassGateAttempts, 4, 3, operator},
+		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, 3, 0, orch},
+		{"FourthHaltOutranksLymBound", stopclass.ClassGateAttempts, 4, 0, orch},
 		{"LymBoundOutranksOrch", stopclass.ClassBoardClaim, 2, 0, lym},
 		{"PastLymBoundGoesToOrch", stopclass.ClassBounceBudget, 1, 1, orch},
 		{"WaitIgnoresHaltCount", stopclass.ClassPause, 5, 5, lym},

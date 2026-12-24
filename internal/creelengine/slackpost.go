@@ -26,14 +26,12 @@ const (
 	HeldPhrase = "held"
 	// MergeReadyPhrase names a beam ready to merge.
 	MergeReadyPhrase = "merge ready"
-	// SplitReadyPhrase names a split ready for approval.
-	SplitReadyPhrase = "split ready"
 	// LegacyKnockOffPhrase is the earlier name of a knock-off, which a header may still use.
 	LegacyKnockOffPhrase = "severe halt"
 )
 
 // slackKindPhraseNames are the kind phrases that follow OperatorMarker before the entry's slug.
-var slackKindPhraseNames = []string{KnockOffPhrase, HeldPhrase, MergeReadyPhrase, SplitReadyPhrase, LegacyKnockOffPhrase}
+var slackKindPhraseNames = []string{KnockOffPhrase, HeldPhrase, MergeReadyPhrase, LegacyKnockOffPhrase}
 
 // slackKindPhrases are slackKindPhraseNames split into words, in the same order.
 var slackKindPhrases = func() [][]string {

@@ -40,8 +40,7 @@ var (
 	// knockOffReminder matches a knock-off reminder line: `<slug>: <kind phrase>[ <key>] open for <N> minutes`.
 	knockOffReminder = regexp.MustCompile(`^(\S+): (` + strings.Join([]string{
 		regexp.QuoteMeta(creelengine.KnockOffPhrase), regexp.QuoteMeta(creelengine.HeldPhrase),
-		regexp.QuoteMeta(creelengine.MergeReadyPhrase), regexp.QuoteMeta(creelengine.SplitReadyPhrase),
-		regexp.QuoteMeta(creelengine.LegacyKnockOffPhrase),
+		regexp.QuoteMeta(creelengine.MergeReadyPhrase), regexp.QuoteMeta(creelengine.LegacyKnockOffPhrase),
 	}, "|") + `)(?: (\S+))? open for (\d+) minutes$`)
 	// waitReminder matches a wait reminder line: `<slug>: waiting at <row> for <N> minutes`.
 	waitReminder = regexp.MustCompile(`^(\S+): waiting at (\S+) for (\d+) minutes$`)

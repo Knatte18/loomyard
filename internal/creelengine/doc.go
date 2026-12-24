@@ -129,6 +129,8 @@
 // open-questions lists the marked messages strands of this hub sent, each with its sender and send time.
 // A listed message is held by a strand, unanswered and not settled unanswered.
 // Only the Go client sends it, and it changes nothing.
+// unread-since answers when the oldest mail a strand holds unread was sent, by which a caller tells a silent strand.
+// Only the Go client sends it, and it changes nothing.
 //
 // forward moves an unread message the caller holds to another receiver.
 // The holder changes, the sender stays, and the caller joins the message's path.

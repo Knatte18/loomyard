@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/hubevents"
 )
 
 // actionPrefix opens every line about an action, so the orch can tell it from operator input.
@@ -51,6 +50,8 @@ type ActionTold struct {
 	// Orch and Operator report that nothing about the state is owed to them any more.
 	Orch     bool `json:"orch,omitempty"`
 	Operator bool `json:"operator,omitempty"`
+	// Note is the slug of the user note that puts the state to the operator, empty when none was needed.
+	Note string `json:"note,omitempty"`
 }
 
 // covers reports whether the state key is told in full.
@@ -59,7 +60,8 @@ func (t ActionTold) covers(key string) bool {
 }
 
 // reportActions tells what is still untold of the actions that ended and of the drafts only their release holds back.
-// An action that leaves its state is forgotten, so the same state is told again when it comes back.
+// An action that leaves its state has its user note closed.
+// It is then forgotten, so the same state is told again when it comes back.
 func (d *daemon) reportActions(ctx context.Context, now time.Time) error {
 	if d.deps.Actions.Reports == nil {
 		return nil
@@ -86,10 +88,15 @@ func (d *daemon) reportActions(ctx context.Context, now time.Time) error {
 			failures = append(failures, d.keepActionTold(report.Slug, &told))
 		}
 	}
-	for slug := range memory {
-		if !standing[slug] {
-			failures = append(failures, d.keepActionTold(slug, nil))
+	for slug, told := range memory {
+		if standing[slug] {
+			continue
 		}
+		if err := d.closeActionNote(ctx, told); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		failures = append(failures, d.keepActionTold(slug, nil))
 	}
 	return errors.Join(failures...)
 }
@@ -109,9 +116,21 @@ func (d *daemon) keepActionTold(slug string, told *ActionTold) error {
 	})
 }
 
-// tellAction posts what told, the memory of the action, still lacks of report, and returns the memory after it.
+// closeActionNote closes the user note told names, once the action has left the state the note is about.
+func (d *daemon) closeActionNote(ctx context.Context, told ActionTold) error {
+	if told.Note == "" {
+		return nil
+	}
+	return d.deps.Actions.CloseNote(ctx, told.Note)
+}
+
+// tellAction tells what told, the memory of the action, still lacks of report, and returns the memory after it.
+// The orch gets a line, and the operator a user note for a release only they can make.
 func (d *daemon) tellAction(ctx context.Context, now time.Time, report ActionReport, told ActionTold) (ActionTold, error) {
 	if told.Key != report.Key {
+		if err := d.closeActionNote(ctx, told); err != nil {
+			return told, err
+		}
 		old := report.Status == boardengine.StatusDone && now.Sub(report.Settled) > actionNewsAge
 		told = ActionTold{Key: report.Key, Orch: old, Operator: old || !report.OperatorRelease || report.Status == boardengine.StatusDone}
 	}
@@ -121,11 +140,16 @@ func (d *daemon) tellAction(ctx context.Context, now time.Time, report ActionRep
 		told.Orch = orchErr == nil
 	}
 	if !told.Operator {
-		line := actionKnockOffLine(report)
-		if operatorErr = d.deps.KnockOff.Slack(ctx, line); operatorErr == nil {
-			told.Operator = true
-			d.recordEvent(hubevents.KindKnockOff, report.Slug, eventText(line))
+		if told.Note == "" {
+			// Every draft state of an action shares one key, and a note an earlier one left done stays done.
+			told.Note = OperatorStepNote(report.Slug, fmt.Sprintf("%s-told-%d", report.Key, now.Unix()))
+			// The slug is recorded before the note is filed, so a later tick files under the same one.
+			if err := d.keepActionTold(report.Slug, &told); err != nil {
+				return told, errors.Join(orchErr, err)
+			}
 		}
+		operatorErr = d.deps.Actions.FileNote(ctx, actionNote(report, told.Note))
+		told.Operator = operatorErr == nil
 	}
 	return told, errors.Join(orchErr, operatorErr)
 }
@@ -150,7 +174,7 @@ func actionNoticeLine(report ActionReport) string {
 	}
 	release := fmt.Sprintf("way forward: whoever the release-draft row of `lym beam autonomy` names releases it with `%s`", actionReleaseCommand(report.Slug))
 	if report.OperatorRelease {
-		release = "only the operator releases it, and they have been told"
+		release = "only the operator releases it, and a user note on the board asks them to"
 	}
 	return fmt.Sprintf("%s %s is a draft, and everything it waits on is done: its script %s starts once it is released; waiting on it: %s; %s",
 		actionPrefix, actionName(report), report.Script, actionWaiting(report), release)
@@ -169,17 +193,25 @@ func failedActionLine(report ActionReport) string {
 	return line
 }
 
-// actionKnockOffLine renders the operator's knock-off about a failed action or a forgotten draft.
+// actionNote renders the user note slug that asks the operator to release a failed action or a forgotten draft.
 // It never holds any of the script's output, which may hold secrets.
-func actionKnockOffLine(report ActionReport) string {
+func actionNote(report ActionReport, slug string) UserNote {
 	what := "is a draft, and everything it waits on is done"
-	way := "release it"
+	step := "release it"
 	if report.Status == boardengine.StatusFailed {
 		what = fmt.Sprintf("failed at commit %s: %s", actionCommit(report), report.Failure)
-		way = "mend the cause, then release it again"
+		step = "once its cause is mended, release it again"
 	}
-	return fmt.Sprintf("%s %s %s: the action %s %s; script: %s; waiting on it: %s; way forward: %s in the hub view, or with `%s` in a shell outside any lym session",
-		knockOffPrefix, report.Slug, report.Key, actionName(report), what, report.Script, actionWaiting(report), way, actionReleaseCommand(report.Slug))
+	return UserNote{
+		Slug:  slug,
+		Title: fmt.Sprintf("Release the action %s", actionName(report)),
+		Body: fmt.Sprintf("The action `%s` %s.\nOnly the operator releases it.\n\n"+
+			"- Script: %s\n- Waiting on it: %s\n\n"+
+			"The step: %s in the hub view, or with `%s` in a shell outside any lym session.\n\n"+
+			"lym closes this note once the action has moved on.\n",
+			actionName(report), what, report.Script, actionWaiting(report), step, actionReleaseCommand(report.Slug)),
+		Why: fmt.Sprintf("the action %s waits for a release only the operator makes", report.Slug),
+	}
 }
 
 // actionName returns the action's handle and slug.

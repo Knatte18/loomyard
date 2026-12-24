@@ -27,7 +27,7 @@ type chaseMove struct {
 	step chaseStep
 	// piecer reports whether a piecer may take the first chase in place of the orch.
 	piecer bool
-	// post reports whether a chased stall is due for its knock-off post.
+	// post reports whether a chased stall has stood long enough to be posted when the orch answers nothing.
 	post bool
 	// again reports whether a chased stall is due for a further chase.
 	again bool
@@ -55,7 +55,7 @@ func nextChaseMove(stop knockOffStop, stall StallState, now time.Time, chaseAfte
 	sinceLast := stallElapsed(stall.Kind, lastChase(stall), now, sleeps)
 	return chaseMove{
 		step:  chaseChased,
-		post:  stall.PostedAt.IsZero() && postDue(stall, sinceLast, chaseAfter),
+		post:  postDue(stall, sinceLast, chaseAfter),
 		again: sinceLast >= chaseAfter,
 	}
 }

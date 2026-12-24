@@ -89,7 +89,6 @@ const (
 	kindStencilPrefix    = "autonomy-kind-"
 	infoLabel            = "info"
 	// The closing rules an instruction may end with.
-	chasePostedStencilName    = "autonomy-chase-posted"
 	questionNarrowStencilName = "autonomy-question-narrow"
 	actionReleaseStencilName  = "autonomy-action-release"
 	// The operator's variant names no release by anyone else.
@@ -99,8 +98,6 @@ const (
 // closingStencilOf returns the stencil of the rule that ends the instruction of item, empty for none.
 func closingStencilOf(item Item) string {
 	switch item.Kind {
-	case KindChase:
-		return chasePostedStencilName
 	case KindQuestion:
 		return questionNarrowStencilName
 	case KindActionFailed:

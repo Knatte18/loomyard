@@ -127,7 +127,10 @@
 // The package reads from transcripts a session's context and token usage, activity, API errors, usage limit,
 // turn progress and interrupts, and prices a message from its model.
 // A usage limit is judged by Claude Code's own classification only, never by an entry's text or the agent's words.
-// It locates finished sessions across every known config directory, carries a transcript to a resume's account,
+// PromptOrigin tells a message sent through Remote Control from a line typed at the machine.
+// Its mark is a transcript entry with `promptSource` "queued" and `queueSkipSlashCommands` true.
+// Both fields are Claude Code's own and may change, and a prompt without the mark reads as typed at the machine.
+// The package locates finished sessions across every known config directory, carries a transcript to a resume's account,
 // and tells which process holds a session and whether it is alive.
 // UserSetupSource gives another provider's session what a Claude session loads from the user's Claude setup.
 // Each run directory also gets a launch manifest of the texts and hooks its launch delivered.

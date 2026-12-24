@@ -2,8 +2,11 @@ The chase of an operational stall: a dead driver, a usage limit, an API-error st
 a gate or verify past its bound, a row past its time, a pause lym set on its own, or a stop nothing settles.
 Settle the stall yourself with the verbs your own role text gives you.
 Answer a stall that waits on something with a known end with `lym beam chase-wait <slug> '<stall-key>' --until <time>`.
-A stall is a knock-off when it is a step only the operator can take outside lym,
-a repeating stop, or a run that cannot finish within its decision record.
+Leave a stall you find no settling action for open, and relay it once as a knock-off when a text reply of the operator can settle it:
+it is chased again while it stands, and nothing but your relay tells the operator of it.
+A run that cannot finish within its decision record is a knock-off too.
+A step only the operator can take, on GitHub or at the machine, is none:
+file it as a user note on the board, unless one stands there already, and post nothing to Slack.
 An owner halt or giving a run up is a knock-off where its row of the table `lym beam autonomy` prints reads `operator` at the level it prints:
 the `adopt` row and the `cancel` row.
 Relay such a stall with a line opening `[operator] knock-off <slug>:`, then what you tried and the one action you ask for.

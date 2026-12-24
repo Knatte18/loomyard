@@ -23,7 +23,6 @@ func TestParseKnockOffHeader(t *testing.T) {
 		{"Held", "[operator] held fix-login: waits for you", KnockOffHeader{Kind: "held", Slug: "fix-login"}, true},
 		{"HeldTakesNoKey", "[operator] held fix-login because of the gate", KnockOffHeader{Kind: "held", Slug: "fix-login"}, true},
 		{"MergeReady", "[operator] merge ready fix-login: https://example/pr/1", KnockOffHeader{Kind: "merge ready", Slug: "fix-login"}, true},
-		{"SplitReady", "[operator] split ready fix-login: attach", KnockOffHeader{Kind: "split ready", Slug: "fix-login"}, true},
 		{"SlugOnFirstLine", "[operator] merge ready fix-login\nsecond line", KnockOffHeader{Kind: "merge ready", Slug: "fix-login"}, true},
 		{"SlackMention", "<@U0OPERATOR> [operator] held fix-login: waits", KnockOffHeader{Kind: "held", Slug: "fix-login"}, true},
 		{"SlackEscapes", "[operator] knock-off fix-login Build/3: a &lt;tag&gt; &amp; more", KnockOffHeader{Kind: "knock-off", Slug: "fix-login", Key: "Build/3"}, true},

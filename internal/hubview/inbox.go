@@ -79,7 +79,7 @@ type InboxItem struct {
 	Detail string
 	// Deadline is a parent ask's deadline, zero for any other kind.
 	Deadline time.Time
-	// ChaseAfter is how long after it began a halt another settler holds is chased to the operator, zero for any other item.
+	// ChaseAfter is how long after it began a halt another settler holds is chased, zero for any other item.
 	ChaseAfter time.Duration
 	// URL is a pull request's web address, empty for any other kind.
 	URL string
@@ -248,7 +248,7 @@ type inboxLine struct {
 	// DueNear marks a deadline under ten minutes away or past.
 	Due     string
 	DueNear bool
-	// Chase is how long after it began a halt another settler holds is chased to the operator.
+	// Chase is how long after it began a halt another settler holds is chased.
 	Chase string
 	URL   string
 	// OwnedBy names the machine that owns the run and how long ago its records were pushed.

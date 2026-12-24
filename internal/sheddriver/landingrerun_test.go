@@ -62,7 +62,13 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 				landingStatus(landingTransientKind, plan, halt, plan, refolded),
 			},
 			wantActions: []string{shedrun.SettleLandingRerun, shedrun.SettleLandingRerun, shedrun.SettleHandBack},
-			wantSettle:  stopclass.VerdictOperator, wantHalts: 3,
+			wantSettle:  stopclass.VerdictOrch, wantHalts: 3,
+		},
+		{
+			name:        "the row's third halt is handed back, also in a visit with no re-run",
+			afters:      []shedengine.Status{landingStatus(landingTransientKind, plan, halt, plan, halt, plan, halt)},
+			wantActions: []string{shedrun.SettleHandBack},
+			wantSettle:  stopclass.VerdictOrch, wantHalts: 3,
 		},
 		{
 			name:   "a goto onto the row starts a new visit",
@@ -72,7 +78,7 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 				landingStatus(landingTransientKind, plan, halt, landingEntry("Build", shedengine.OutcomeGoto, 0), refolded),
 			},
 			wantActions: []string{shedrun.SettleLandingRerun, shedrun.SettleLandingRerun, shedrun.SettleHandBack},
-			wantSettle:  stopclass.VerdictOperator, wantHalts: 3,
+			wantSettle:  stopclass.VerdictOrch, wantHalts: 3,
 		},
 	}
 	for _, tt := range tests {

@@ -1,5 +1,6 @@
 // `awaitsreply_test.go` pins awaits-reply: which questions a strand still waits on, in the store and through the daemon.
 // It also pins open-questions: the hub's questions still open.
+// It also pins unread-since: how long a strand has left its mail unread.
 // It also pins settle-unanswered: a program settling a question it holds.
 
 package creelengine_test
@@ -7,6 +8,7 @@ package creelengine_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -166,6 +168,10 @@ func TestStore_OpenQuestions(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("OpenQuestions() mismatch (-want +got):\n%s", diff)
 	}
+	// The orch has read its mail, though it still owes an answer.
+	if since, err := e.store.UnreadSince(orch); err != nil || !since.IsZero() {
+		t.Errorf("UnreadSince(%q) = %v, %v; want zero after the read", orch, since, err)
+	}
 }
 
 func TestStore_SettleUnanswered(t *testing.T) {
@@ -254,5 +260,13 @@ func TestDaemon_AwaitsReplyAnswersThroughTheProtocol(t *testing.T) {
 	open := mustCall(t, c, creelengine.Request{Verb: creelengine.VerbOpenQuestions}).OpenQuestions
 	if len(open) != 1 || open[0].From != alpha {
 		t.Errorf("open-questions = %+v; want the one question of %q", open, alpha)
+	}
+	for _, tt := range []struct {
+		strand string
+		want   time.Time
+	}{{orch, epoch}, {beta, time.Time{}}} {
+		if got := mustCall(t, c, creelengine.Request{Verb: creelengine.VerbUnreadSince, From: tt.strand}).UnreadSince; !got.Equal(tt.want) {
+			t.Errorf("unread-since for %q = %v; want %v", tt.strand, got, tt.want)
+		}
 	}
 }

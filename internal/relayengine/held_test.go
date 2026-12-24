@@ -265,4 +265,12 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	if board.upserts != 2 {
 		t.Errorf("the relay filed %d user notes after the status read; want 2", board.upserts)
 	}
+
+	// An operator's step the run's status does not name still files a note, with what the hand-back said.
+	status.Halt, status.Error = "Code-Review@10", "the checkout is locked"
+	hand(haltLine("operator-step", "operator", "Code-Review@10"))
+	unnamed, _ := board.notes["step-p-code-review-10"]["body"].(string)
+	if board.upserts != 3 || !strings.Contains(unnamed, "said: p halted\n") {
+		t.Errorf("the relay filed %d user notes, the halt with no step under the body %q; want 3 and the hand-back's words", board.upserts, unnamed)
+	}
 }

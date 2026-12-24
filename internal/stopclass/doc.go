@@ -4,9 +4,10 @@
 //
 // The verdict is read in a fixed order:
 //
-//  1. The operator, when the class's operator case holds: always, or at the third halt at the row and after.
-//  2. lym, while lym's settles of the class at the row are within its bound.
-//  3. The orch otherwise.
+//  1. The operator, for the classes only the operator settles.
+//  2. The orch, at the third halt at the row and after, for every class but a wait lym always settles.
+//  3. lym, while lym's settles of the class at the row are within its bound.
+//  4. The orch otherwise.
 //
 // A bound of one grants lym one settle of its own, such as a fresh start or a re-step, per class at the row.
 // An unlimited bound marks a wait lym always settles, such as a pause that lifts.
@@ -15,9 +16,8 @@
 // or another settler already applies its own rule first and hands on only what it cannot settle.
 // Settle then answers the verdict of the stop that settler handed on.
 //
-// Some cases of the operator column rest on facts no count shows.
-// Examples are a driver still dead after the chase and an agent question showing a run cannot finish within its record.
-// Settle answers the counted cases alone.
+// Some stops reach the operator on facts no count shows, such as a repeating stop the orch finds no way to settle.
+// Settle answers from the class and the counts alone.
 //
 // The table decides actions as well as stop classes.
 // Its action rows cover the steps around a hub's runs: the board, the config, landings and other hubs.

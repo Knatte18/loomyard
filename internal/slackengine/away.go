@@ -30,6 +30,11 @@ type Away struct {
 	Since time.Time `json:"since"`
 	// Answered is the creel id of the operator's latest Slack message that a turn end has taken to answer.
 	Answered int64 `json:"answered"`
+	// Undecided is the provider's id of a prompt that ends the away unless it came through remote control.
+	// It is empty when no prompt waits for its origin.
+	Undecided string `json:"undecided,omitempty"`
+	// UndecidedAt is when the undecided prompt was remembered, zero while none waits.
+	UndecidedAt time.Time `json:"undecided_at,omitzero"`
 }
 
 // Line returns the one line that tells an orch the state.
@@ -84,6 +89,7 @@ func readAwayRecord(path string) (awayRecord, error) {
 // WriteAway records whether the operator is away from the orch with creel name orch, with now as the time of the change.
 // It returns the stored state and reports whether it changed.
 // A repeat keeps the time of the earlier change.
+// A change drops the undecided prompt, and so does a repeat of the operator being away.
 // Every other orch's state stays as it is.
 func WriteAway(path, orch string, on bool, now time.Time) (Away, bool, error) {
 	var stored Away
@@ -91,9 +97,14 @@ func WriteAway(path, orch string, on bool, now time.Time) (Away, bool, error) {
 	err := updateAwayRecord(path, func(record *awayRecord) {
 		stored = record.Orchs[orch]
 		if stored.On == on {
+			// Newer evidence that the operator is away outranks the older prompt.
+			if on && stored.Undecided != "" {
+				stored.Undecided, stored.UndecidedAt = "", time.Time{}
+				record.Orchs[orch] = stored
+			}
 			return
 		}
-		stored.On, stored.Since = on, now
+		stored.On, stored.Since, stored.Undecided, stored.UndecidedAt = on, now, "", time.Time{}
 		record.Orchs[orch] = stored
 		changed = true
 	})
@@ -105,6 +116,20 @@ func MarkAnswered(path, orch string, id int64) error {
 	return updateAwayRecord(path, func(record *awayRecord) {
 		stored := record.Orchs[orch]
 		stored.Answered = id
+		record.Orchs[orch] = stored
+	})
+}
+
+// MarkUndecided records promptID as the prompt to orch whose origin decides whether the away ends.
+// An empty promptID records that none does.
+// now is when the prompt was remembered.
+func MarkUndecided(path, orch, promptID string, now time.Time) error {
+	return updateAwayRecord(path, func(record *awayRecord) {
+		stored := record.Orchs[orch]
+		stored.Undecided, stored.UndecidedAt = promptID, now
+		if promptID == "" {
+			stored.UndecidedAt = time.Time{}
+		}
 		record.Orchs[orch] = stored
 	})
 }

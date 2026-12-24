@@ -263,6 +263,8 @@ type HookInput struct {
 	// It is empty for a slash command and for a line the session's launch submits.
 	// It is also empty for a prompt the provider submits by itself, such as a background task's notice.
 	Prompt string
+	// PromptID is the provider's id of the prompt a prompt input submits, empty when the input names none.
+	PromptID string
 	// Reply is a turn-end input's text of the session's last message, trimmed, and empty when the turn ended with none.
 	Reply string
 }
@@ -283,6 +285,27 @@ type ToolBoundaryContextRenderer interface {
 	HookOutput(event HookEvent, mail, echo string) ([]byte, error)
 	// RewakeOutput returns the standard error and exit code an idle waiter hook uses to wake the session with text.
 	RewakeOutput(text string) (stderr []byte, exitCode int)
+}
+
+// PromptOrigin is where a prompt submitted to a session came from.
+type PromptOrigin string
+
+const (
+	// PromptOriginMachine is a line typed at the machine, or a prompt whose origin the provider does not tell.
+	PromptOriginMachine PromptOrigin = "machine"
+	// PromptOriginRemote is a message sent through the provider's remote control.
+	PromptOriginRemote PromptOrigin = "remote"
+	// PromptOriginPending is a prompt the provider has not recorded yet, so a later read may tell its origin.
+	PromptOriginPending PromptOrigin = "pending"
+)
+
+// PromptOriginReader is an optional capability of an engine:
+// the provider's record of where a submitted prompt came from.
+// Every prompt of an engine without it was typed at the machine.
+type PromptOriginReader interface {
+	// PromptOrigin returns the origin of the prompt promptID, as HookInput carries the id.
+	// The payload is the input of any hook of the prompt's session, and getenv reads that hook's environment.
+	PromptOrigin(payload []byte, promptID string, getenv func(string) string) PromptOrigin
 }
 
 // IdleWaker is an optional capability of an engine, for a provider whose idle session no hook's exit wakes.

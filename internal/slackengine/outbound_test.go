@@ -883,13 +883,12 @@ func TestOutboundRead(t *testing.T) {
 			{
 				name: "OtherOperatorLinesAndRemindersMentionNoOne",
 				steps: []step{
-					{from: primeOrch, body: "[operator] split ready task: attach"},
 					{from: primeOrch, body: "[operator] merge ready beam: url"},
 					{from: primeOrch, body: "[operator] held task: findings open"},
 					{from: program, body: "task: knock-off Plan-Write/1 open for 30 minutes"},
 				},
 				want: []string{
-					"[operator] split ready task: attach", "[operator] merge ready beam: url",
+					"[operator] merge ready beam: url",
 					"[operator] held task: findings open", "task: knock-off Plan-Write/1 open for 30 minutes",
 				},
 			},

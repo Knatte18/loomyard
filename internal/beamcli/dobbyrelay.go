@@ -290,6 +290,12 @@ func (p dobbyPrograms) tick(ctx context.Context) {
 	_ = p.relay.Tick(ctx, time.Now())
 }
 
+// wireOperatorSteps gives deps the seams that hold a run over an operator's step and put a step on the board.
+func (p dobbyPrograms) wireOperatorSteps(deps *dobbyengine.Deps) {
+	deps.KnockOff.HoldOperatorStep = p.relay.HoldOperatorStep
+	deps.WaitReminders.FileNote, deps.WaitReminders.CloseNote = p.relay.FileUserNote, p.relay.CloseUserNote
+}
+
 // moduleDeps returns the dobby's seams of the autonomy module.
 func (p dobbyPrograms) moduleDeps() dobbyengine.ModuleDeps {
 	return dobbyengine.ModuleDeps{Runs: p.module.Runs, Hand: p.module.Hand, Tick: p.module.Tick}

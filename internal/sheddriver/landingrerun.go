@@ -13,7 +13,7 @@ import (
 // stop must be a blocked hand-back.
 // status, read at stop's key, must record a halt kind the told check marks transient.
 // It reports false when records hold a re-run in the row's current visit.
-// It also reports false when the settlement table gives the landing class at the row's halt count to the operator.
+// It also reports false when the row's halt count makes the stop a repeating one.
 // status and found are the status read for the stop's facts, and records the run's settle records.
 func (d *goDriver) landingRerunDue(stop Stop, status shedengine.Status, found bool, records []SettleRecord) bool {
 	key := stop.Key()
@@ -26,8 +26,8 @@ func (d *goDriver) landingRerunDue(stop Stop, status shedengine.Status, found bo
 	if rerunInVisit(status.History, records, key) {
 		return false
 	}
-	halts, lymSettles := CountAtRow(status.History, records, key.CurrentProducer, stopclass.ClassLanding)
-	return stopclass.Settle(stopclass.ClassLanding, halts, lymSettles).Verdict != stopclass.VerdictOperator
+	halts, _ := CountAtRow(status.History, records, key.CurrentProducer, stopclass.ClassLanding)
+	return !stopclass.RepeatingStop(halts)
 }
 
 // rerunInVisit reports whether records hold a landing re-run at key's row in the visit of key's halt entry.

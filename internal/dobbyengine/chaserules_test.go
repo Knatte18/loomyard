@@ -115,11 +115,9 @@ func TestNextChaseMove(t *testing.T) {
 			want:   chaseMove{step: chaseChased, post: true, again: true},
 		},
 		{
-			name: "APostedStallIsChasedAgainAndNotPostedTwice",
-			stalls: []StallState{{
-				Key: "k", Kind: stallKindHalt, Since: ago(44), ChasedAt: ago(33), Chases: 3, LastChasedAt: ago(11), PostedAt: ago(11),
-			}},
-			want: chaseMove{step: chaseChased, again: true},
+			name:   "AStallPastItsThirdChaseStaysDueForThePostBetweenItsChases",
+			stalls: []StallState{{Key: "k", Kind: stallKindHalt, Since: ago(44), ChasedAt: ago(33), Chases: 3, LastChasedAt: ago(1)}},
+			want:   chaseMove{step: chaseChased, post: true},
 		},
 	}
 	for _, tt := range tests {

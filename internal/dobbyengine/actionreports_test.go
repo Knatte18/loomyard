@@ -36,24 +36,25 @@ func TestActionReports_TellEachStateOnce(t *testing.T) {
 		report ActionReport
 		// postErr fails the first post of each kind.
 		postErr error
-		// notice, failed and knockOff are texts of the one line each channel gets, none where it gets no line.
-		notice, failed, knockOff []string
+		// notice, failed and note are texts of the one line or user note each channel gets, none where it gets none.
+		notice, failed, note []string
 	}{
 		{name: "Done", report: report("done", nil), notice: []string{"A1 ship is done", "deploy", "c1"}},
 		{name: "DoneWithARestartOwed", report: report("done", func(r *ActionReport) { r.RestartOwed = true }), notice: []string{"A1 ship is done", "lym beam start"}},
 		{name: "DoneOfAnOperatorsScript", report: report("done", operators), notice: []string{"A1 ship is done"}},
 		{name: "Failed", report: report("failed", nil), failed: []string{"exited with code 3", "c1", output, "/runs/script.log", "T2 after"}},
-		{name: "FailedOfAnOperatorsScriptLongAgoIsStillTold", report: report("failed", func(r *ActionReport) { r.OperatorRelease, r.Settled = true, r.Settled.Add(-2*time.Hour) }), failed: []string{output}, knockOff: []string{"exited with code 3", "T2 after"}},
+		{name: "FailedOfAnOperatorsScriptLongAgoIsStillTold", report: report("failed", func(r *ActionReport) { r.OperatorRelease, r.Settled = true, r.Settled.Add(-2*time.Hour) }), failed: []string{output}, note: []string{"exited with code 3", "T2 after"}},
 		{name: "ForgottenDraft", report: report("draft", nil), notice: []string{"A1 ship is a draft", "lym board set-status"}},
-		{name: "ForgottenDraftOfAnOperatorsScript", report: report("draft", operators), notice: []string{"only the operator"}, knockOff: []string{"is a draft"}},
-		{name: "AFailedPostIsTriedAgain", report: report("failed", operators), postErr: errors.New("no orch"), failed: []string{output}, knockOff: []string{"exited with code 3"}},
+		{name: "ForgottenDraftOfAnOperatorsScript", report: report("draft", operators), notice: []string{"only the operator"}, note: []string{"is a draft"}},
+		{name: "AFailedPostIsTriedAgain", report: report("failed", operators), postErr: errors.New("no orch"), failed: []string{output}, note: []string{"exited with code 3"}},
 		{name: "ADoneActionSettledLongAgoIsNoNews", report: report("done", func(r *ActionReport) { r.Settled = r.Settled.Add(-2 * time.Hour) })},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newPassHarness(t)
-			var failed, knockOffs []string
+			reports := []ActionReport{tt.report}
+			var failed, notes, filed, closed []string
 			failFirst := func(lines *[]string) func(string) error {
 				tries := 0
 				return func(line string) error {
@@ -64,13 +65,27 @@ func TestActionReports_TellEachStateOnce(t *testing.T) {
 					return nil
 				}
 			}
-			postFailed, postKnockOff := failFirst(&failed), failFirst(&knockOffs)
-			h.d.deps.KnockOff.Slack = func(_ context.Context, line string) error { return postKnockOff(line) }
+			postFailed, fileNote := failFirst(&failed), failFirst(&notes)
+			h.d.deps.KnockOff.Slack = func(_ context.Context, line string) error {
+				t.Errorf("Slack got %q; want no post about an action", line)
+				return nil
+			}
 			h.d.deps.Actions = ActionDeps{
 				SettleRunning: func(time.Time, bool) (ActionStep, error) { return ActionStep{}, nil },
 				StartNext:     func(time.Time) (ActionStep, error) { return ActionStep{}, nil },
 				Reports: func(func(slug, key string) bool) ([]ActionReport, error) {
-					return []ActionReport{tt.report}, nil
+					return reports, nil
+				},
+				FileNote: func(_ context.Context, note UserNote) error {
+					if err := fileNote(note.Title + "\n" + note.Body); err != nil {
+						return err
+					}
+					filed = append(filed, note.Slug)
+					return nil
+				},
+				CloseNote: func(_ context.Context, slug string) error {
+					closed = append(closed, slug)
+					return nil
 				},
 				PostFailed: func(_ context.Context, line string, operatorRelease bool) error {
 					if operatorRelease != tt.report.OperatorRelease {
@@ -87,9 +102,17 @@ func TestActionReports_TellEachStateOnce(t *testing.T) {
 
 			requireOneLine(t, "notice", h.fake.notices, tt.notice)
 			requireOneLine(t, "failed-action line", failed, tt.failed)
-			requireOneLine(t, "knock-off", knockOffs, tt.knockOff)
-			if slices.ContainsFunc(knockOffs, func(line string) bool { return strings.Contains(line, output) }) {
-				t.Errorf("the knock-off %q holds the script's output; want none of it", knockOffs)
+			requireOneLine(t, "user note", notes, tt.note)
+			if slices.ContainsFunc(notes, func(note string) bool { return strings.Contains(note, output) }) {
+				t.Errorf("the user note %q holds the script's output; want none of it", notes)
+			}
+			if len(closed) != 0 {
+				t.Errorf("closed notes = %q while the action stands; want none", closed)
+			}
+			reports = nil
+			h.tick(true)
+			if !slices.Equal(closed, filed) {
+				t.Errorf("closed notes = %q once the action left its state; want the filed %q", closed, filed)
 			}
 		})
 	}

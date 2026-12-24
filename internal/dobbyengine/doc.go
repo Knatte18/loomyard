@@ -325,13 +325,14 @@
 // The wait reminders:
 //
 //   - A child running at a row of WaitReminders.Rows with no pause covering it is in a wait.
-//     Beam-Await is not among the rows, since it waits on the beam's members as well as the operator.
+//     The rows are only those a text reply of the operator ends.
+//   - A child running at a row of WaitReminders.NoteRows gets one user note, closed once it leaves the row or listing.
 //   - While WaitReminders.Away reads true, a wait as old as WaitReminders.Interval gets one reminder line
 //     through WaitReminders.Post, and each further interval brings another.
-//   - Each knock-off post the state record holds open is reminded of the same way, without the line prefix the Slack relay
-//     mentions the operator on, until its end event removes it.
+//   - Each halt's knock-off post the state record holds open is reminded of the same way,
+//     without the line prefix the Slack relay mentions the operator on, until its end event removes it.
 //   - So is each knock-off another sender posted to the hub's Slack program about a listed run, such as an orch's
-//     `held`, `split ready` or `merge ready` line, read from creel's log through WaitReminders.RelayPosts.
+//     `held` or `merge ready` line, read from creel's log through WaitReminders.RelayPosts.
 //     It is recorded once per header: kind, slug and a halt's key.
 //     A held line ends once no pause covers its run; any other once its run stands at another stop or row visit.
 //     A run no longer listed ends its posts, and the first scan reads from its own time on.
@@ -347,8 +348,9 @@
 //   - The child read carries the halt facts the hand-back of the child's current halt recorded.
 //     A halt whose verdict is operator is posted once, by its halt key, through KnockOff.Slack to the hub's Slack program,
 //     as one line opening `[operator] knock-off <slug> <key>:`; the post does not depend on a recorded orch strand.
-//     The post of a halt of class operator-step names its step whole, then the commands that close the run's user note,
-//     whose slug OperatorStepNote builds, lift the run's hold and resume the run.
+//     A halt of class operator-step is not posted, since no text reply settles it:
+//     its user note on the board, whose slug OperatorStepNote builds, tells the operator.
+//     KnockOff.HoldOperatorStep files that note on each probe tick, also when no hand-back reached the relay.
 //   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead past its respawn cap,
 //     or a question a run's agent asked in creel, read through KnockOff.Questions, that is neither answered nor settled.
 //     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch;
@@ -358,15 +360,18 @@
 //   - A stall that still stands `beam.halt_chase_min` after its last chase is chased to the orch again,
 //     and again after each further interval; each line sent again ends with its count and the first chase's time.
 //     The first chase may go to a piecer or wait on the dobby's nudge, and none goes while a piecer works on the stall.
-//   - A stall still standing `beam.halt_chase_min` past its second chase is posted as a knock-off,
-//     whatever its kind, idle and row-overrun stalls included.
-//     The line of a post made while the orch's slack button is off or unreadable also goes to the orch, tried until it lands.
-//     A chase that finds no orch strand counts as sent, so the post still follows, but it writes no chase event.
+//   - A stall is posted to Slack only when the orch answers nothing, whatever the stall's kind.
+//     KnockOff.OrchReading reads the orch while a chased stall stands: it is silent while it is down or holds unread mail.
+//     A silence of `beam.halt_chase_min` awake minutes gets one post in all, made for the first stall
+//     that has stood that long past its second chase, naming that stall and how to bring the orch back.
+//     The silence ends once the orch is live and has read its mail, and a later one gets a post of its own.
+//     An orch that reads its chases and leaves the stall standing is chased on, and nothing is posted.
+//     A chase that finds no orch strand counts as sent, but it writes no chase event.
 //   - The orch answers a chase with `lym beam chase-wait <slug> <stall-key> --until <time>`,
 //     which RecordChaseWait keeps in the run's entry of the state record:
 //     the stall is neither chased nor posted until that time, and is chased again once it passes if it still stands.
-//   - Every chase and knock-off post of a batten run's own stop names the batten run as what stands,
-//     and, but for a question's, its way forward names `lym batten run` or `lym batten goto`, whoever settles the halt.
+//   - Every chase and knock-off post of a batten run's own stop names the batten run as what stands.
+//     But for a question's chase and a silence's post, its way forward names `lym batten run` or `lym batten goto`.
 //   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through KnockOff.Arbiters,
 //     has no envelope and recorded no strand or is past its deadline, while no driver holds the stop's driver lock
 //     and no arbiter strand of the run reads live through KnockOff.ArbiterLive.
@@ -377,7 +382,7 @@
 //     `lym loom resume`, a `goto` or a circling verb, or at a batten row `lym batten run` or `lym batten goto`.
 //   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
 //     or KnockOff.AwaitRows, or at a row whose task worktree's records KnockOff.DeclaredWait reads as a wait:
-//     the plan-ahead record's park mark, a raddle split proposal awaiting the operator, or a landing that an action holds.
+//     the plan-ahead record's park mark, a raddle split proposal awaiting its approval, or a landing that an action holds.
 //     A declared wait holds the idle and row-overrun stalls off, and no halt.
 //   - An idle stall opens on the probe tick the quiet run notice's condition holds for the run,
 //     every agent idle for the quiet window with its driver alive and no wait live, in no declared wait.
@@ -413,8 +418,7 @@
 //     the covered stall is recorded as covered, and is neither chased nor posted.
 //     A chased idle or row-overrun stall covers only another idle or row-overrun stall;
 //     one under a wait covers none, since the wait answers that stall alone.
-//     Once nothing covers a stall its chase interval counts anew from that tick,
-//     and its post follows its chase as any other's does.
+//     Once nothing covers a stall its chase interval counts anew from that tick.
 //   - A pause lym set on its own judgment, whose covering entries all carry a lym reason and no hold reason,
 //     is a stall of its own: it opens once the pause has stood the quiet window of awake time,
 //     and is chased `beam.halt_chase_min` of awake time later, naming the reason, `lym tender resume` and `pause --hold`.
@@ -423,8 +427,9 @@
 //     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift,
 //     and one already chased is chased again an interval after the lift if it still stands.
 //   - State.Runs keeps each run's open posts, its stalls with their chases, when a pause last covered and left it,
-//     and the waits the orch set on its chases, so a restarted dobby sends no post or chase twice.
-//     A post ends when the run leaves its halt, or its stall ends or is held.
+//     and the waits the orch set on its chases, and State.OrchSilence the orch's silence and its post,
+//     so a restarted dobby sends no post or chase twice.
+//     A post ends when the run leaves its halt.
 //     A halt stall ends at any transition, a driver stall at a revive and a question stall at its answer or settle.
 //     An arbiter or unsettled-halt stall also ends while a driver holds the lock or an arbiter strand reads live.
 //     The memory outlives a pause, a cancel under way,
@@ -847,7 +852,8 @@
 //
 //   - Only the dobby wired with Deps.Actions, the prime's, runs it.
 //     Each tick settles the running action once its run has ended, ahead of the passes that may start what waited on it.
-//     It then tells the orch, and the operator of an `operator_release` script, once of each ended action or forgotten draft.
+//     It then tells the orch once of each ended action or forgotten draft.
+//     A failed action or forgotten draft of an `operator_release` script also gets a user note, closed once it moves on.
 //     Only an adopt hold and an anchor change stop both.
 //   - A scheduling tick then starts the next ready action, one at a time in release order and at every autonomy level.
 //     A pause of the hub, a replaced binary, an owed catch-up, a standing adopt hold, an anchor change,

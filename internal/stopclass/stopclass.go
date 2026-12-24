@@ -80,7 +80,8 @@ type Reach string
 // The reaches.
 const (
 	// ReachBoardAndSlack puts the item on the board and on Slack, since the operator is not assumed present.
-	// The board gets a user note per entry, and Slack one keyless knock-off line per instruction.
+	// The board gets a user note per entry.
+	// Slack gets one keyless knock-off line per instruction, holding only what a text reply can settle.
 	ReachBoardAndSlack Reach = "board-and-slack"
 	// ReachPane puts the item to the operator in the orch's pane, where the operator at the machine reads it.
 	ReachPane Reach = "pane"
@@ -123,7 +124,7 @@ const (
 	VerdictLym Verdict = "lym"
 	// VerdictOrch hands the stop or action to the orch alone, with a why.
 	VerdictOrch Verdict = "orch"
-	// VerdictOperator makes the stop a knock-off: it waits for the operator.
+	// VerdictOperator makes the stop wait for the operator.
 	// An action on it is taken only on the operator's word, the orch proposing or relaying,
 	// and a verb run on it acts on that word.
 	// At the level full it is no ask: the orch leaves the entry.
@@ -135,8 +136,8 @@ const (
 // BoundUnlimited is the bound of a class lym settles every time: a wait that ends on its own.
 const BoundUnlimited = -1
 
-// knockOffHaltAtRow is the halt count at a row from which a third-halt operator case holds.
-const knockOffHaltAtRow = 3
+// repeatingHaltAtRow is the halt count at a row from which its stop counts as repeating.
+const repeatingHaltAtRow = 3
 
 // Decision is the settlement table's answer for one stop.
 type Decision struct {
@@ -146,42 +147,31 @@ type Decision struct {
 	Bound int
 }
 
-// operatorCase is when a class reaches the operator.
-type operatorCase int
-
-const (
-	// operatorNever is a class whose operator column holds no counted case.
-	operatorNever operatorCase = iota
-	// operatorThirdHalt is a class that reaches the operator at the third halt at its row.
-	operatorThirdHalt
-	// operatorAlways is a class that always reaches the operator.
-	operatorAlways
-)
-
 // settlement is one row of the settlement table.
 type settlement struct {
 	lymBound int
-	operator operatorCase
+	// operatorOnly marks a class that always reaches the operator.
+	operatorOnly bool
 }
 
 // table is the settlement table, one row per class.
 var table = map[Class]settlement{
-	ClassBoardClaim:       {lymBound: 1, operator: operatorThirdHalt},
-	ClassPause:            {lymBound: BoundUnlimited, operator: operatorNever},
-	ClassAgentFailure:     {lymBound: 1, operator: operatorThirdHalt},
-	ClassStaleBuild:       {lymBound: 0, operator: operatorThirdHalt},
-	ClassReviewEscalation: {lymBound: 0, operator: operatorThirdHalt},
-	ClassBudgetEscalation: {lymBound: 0, operator: operatorThirdHalt},
-	ClassBounceBudget:     {lymBound: 1, operator: operatorThirdHalt},
-	ClassGateAttempts:     {lymBound: 1, operator: operatorThirdHalt},
-	ClassRowDefect:        {lymBound: 0, operator: operatorThirdHalt},
-	ClassLanding:          {lymBound: 0, operator: operatorThirdHalt},
-	ClassDriverNotParked:  {lymBound: BoundUnlimited, operator: operatorNever},
-	ClassDeadDriver:       {lymBound: 0, operator: operatorNever},
-	ClassRunQuestion:      {lymBound: 0, operator: operatorNever},
-	ClassOwnerHalt:        {lymBound: 0, operator: operatorAlways},
-	ClassOperatorStep:     {lymBound: 0, operator: operatorAlways},
-	ClassUnnamed:          {lymBound: 0, operator: operatorThirdHalt},
+	ClassBoardClaim:       {lymBound: 1},
+	ClassPause:            {lymBound: BoundUnlimited},
+	ClassAgentFailure:     {lymBound: 1},
+	ClassStaleBuild:       {},
+	ClassReviewEscalation: {},
+	ClassBudgetEscalation: {},
+	ClassBounceBudget:     {lymBound: 1},
+	ClassGateAttempts:     {lymBound: 1},
+	ClassRowDefect:        {},
+	ClassLanding:          {},
+	ClassDriverNotParked:  {lymBound: BoundUnlimited},
+	ClassDeadDriver:       {},
+	ClassRunQuestion:      {},
+	ClassOwnerHalt:        {operatorOnly: true},
+	ClassOperatorStep:     {operatorOnly: true},
+	ClassUnnamed:          {},
 }
 
 // Known reports whether class has a row in the settlement table.
@@ -191,9 +181,15 @@ func Known(class Class) bool {
 	return known
 }
 
+// RepeatingStop reports whether haltsAtRow, a row's halt count with the present halt included, makes its stop repeating.
+func RepeatingStop(haltsAtRow int) bool {
+	return haltsAtRow >= repeatingHaltAtRow
+}
+
 // Settle decides who settles a stop of class, from the row's halt count and lym's settles of the class there.
-// It answers the operator when the class's operator case holds.
-// Otherwise it answers lym while lymSettles is within the class's bound, and the orch after that.
+// It answers the operator for a class only the operator settles, and lym for a wait that ends on its own.
+// A repeating stop of any other class is the orch's.
+// Short of that it answers lym while lymSettles is within the class's bound, and the orch after that.
 // The answer is the same at every autonomy level.
 // It panics on a class outside its constants, which only a caller's own bug produces.
 func Settle(class Class, haltsAtRow, lymSettles int) Decision {
@@ -203,9 +199,9 @@ func Settle(class Class, haltsAtRow, lymSettles int) Decision {
 	}
 	decision := Decision{Verdict: VerdictOrch, Bound: row.lymBound}
 	switch {
-	case row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= knockOffHaltAtRow):
+	case row.operatorOnly:
 		decision.Verdict = VerdictOperator
-	case row.lymBound == BoundUnlimited || lymSettles < row.lymBound:
+	case row.lymBound == BoundUnlimited || (lymSettles < row.lymBound && !RepeatingStop(haltsAtRow)):
 		decision.Verdict = VerdictLym
 	}
 	return decision

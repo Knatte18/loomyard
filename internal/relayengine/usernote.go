@@ -1,9 +1,11 @@
-// usernote.go files the user note that puts a held run's operator-only step on the board.
+// usernote.go files the user note that puts a held run's operator-only step on the board,
+// and the ones a caller hands it.
 // It also holds the board calls every user note of the relay is read, filed and closed with.
 
 package relayengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,18 +27,32 @@ type verbEnvelope struct {
 	Error string `json:"error"`
 }
 
+// FileUserNote files note on the board, unless an entry of its slug stands there.
+func (m *Relay) FileUserNote(ctx context.Context, note dobbyengine.UserNote) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	standing, err := m.userNoteStands(ctx, note.Slug)
+	if err != nil || standing {
+		return err
+	}
+	return m.upsertUserNote(ctx, note.Slug, note.Title, note.Body, note.Why)
+}
+
+// CloseUserNote closes the user note slug done; one no longer on the board needs no close.
+func (m *Relay) CloseUserNote(ctx context.Context, slug string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, err := m.closeUserNote(ctx, slug)
+	return err
+}
+
 // payNote files the user note halt still owes under key, and returns halt with what stays owed.
 // The returned halt also holds the step, where it had none and the run's status names one.
-// The note stays owed while the run's status does not give the step, and is owed no more once the status names none.
+// A halt that still has no step is noted by its own words.
 // A failure is logged and recorded once per episode, and a later tick retries it.
 func (m *Relay) payNote(ctx context.Context, key string, halt heldHalt) heldHalt {
 	if halt.Step == "" {
-		named, read := m.operatorStep(halt.Slug, halt.Halt)
-		if named == "" {
-			halt.NoteOwed = !read
-			return halt
-		}
-		halt.Step = named
+		halt.Step, _ = m.operatorStep(halt.Slug, halt.Halt)
 	}
 	step := "note " + key
 	retried := m.failing[step]
@@ -54,6 +70,7 @@ func (m *Relay) payNote(ctx context.Context, key string, halt heldHalt) heldHalt
 // fileUserNote files the user note of halt, unless one stands.
 // The note's slug is built from the run's slug and the halt's key, so one halt files one note.
 // Its body names the run, the step and the commands that close the note, lift the hold and resume the run.
+// A halt that names no step gives its hand-back's own words instead, and its error text where no hand-back said any.
 func (m *Relay) fileUserNote(ctx context.Context, halt heldHalt) error {
 	note := dobbyengine.OperatorStepNote(halt.Slug, halt.Halt)
 	standing, err := m.userNoteStands(ctx, note)
@@ -64,13 +81,22 @@ func (m *Relay) fileUserNote(ctx context.Context, halt heldHalt) error {
 		m.record(halt.Slug, fmt.Sprintf("filed no user note for %s: %s already stands", halt.Slug, note), userNoteWhy)
 		return nil
 	}
+	step := "The step: " + halt.Step
+	switch {
+	case halt.Step != "":
+	case halt.Said != "":
+		step = "The halt names no step of its own. Its hand-back said: " + halt.Said
+	default:
+		step = "The halt names no step of its own. Its error reads: " + cmp.Or(halt.Error, halt.Note)
+	}
 	body := fmt.Sprintf("Run `%s` halted at %s and waits for a step only the operator can take.\n\n"+
-		"The step: %s\n\n"+
+		"%s\n\n"+
 		"Once it is taken:\n\n"+
 		"- close this note with %s;\n"+
 		"- lift the run's hold with `lym tender resume %s`;\n"+
-		"- resume the run with `lym loom resume` in its worktree.\n",
-		halt.Slug, halt.Halt, halt.Step, dobbyengine.CloseOperatorStepNote(note), halt.Slug)
+		"- resume the run with `lym loom resume` in its worktree, "+
+		"or with `lym batten run %s` from the prime when the batten run itself halted.\n",
+		halt.Slug, halt.Halt, step, dobbyengine.CloseOperatorStepNote(note), halt.Slug, halt.Slug)
 	title := fmt.Sprintf("Operator step for %s at %s", halt.Slug, halt.Halt)
 	why := fmt.Sprintf("run %s halted at %s on a step only the operator can take", halt.Slug, halt.Halt)
 	if err := m.upsertUserNote(ctx, note, title, body, why); err != nil {

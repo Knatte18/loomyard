@@ -93,6 +93,8 @@ type slackCLI struct {
 	postNotice func(receiver, body string) error
 	// strandName returns the name of the strand whose pane the process runs in, empty when it names none.
 	strandName func() string
+	// getenv reads the environment `hook` runs in, which tells whether the session has remote control.
+	getenv func(name string) string
 	// newStrandClient builds the creel client of the strand named strand, which `hook` reads the log and posts as.
 	newStrandClient func(strand string) (strandClient, error)
 	// showToggle redraws the clicking client's status bar, showing message on it first when message is not empty.

@@ -19,8 +19,9 @@ type OperatorHalt struct {
 }
 
 // NewOperatorHalt returns the harness with the child blocked at haltKey on stepError, and the nudge and piecer wired.
-// Each line the dobby has for its orch goes to orch.
-func NewOperatorHalt(t *testing.T, haltKey, stepError string, orch func(ctx context.Context, slug, line string) error) *OperatorHalt {
+// Each line the dobby has for its orch goes to orch, and each halt it has held goes to hold.
+func NewOperatorHalt(t *testing.T, haltKey, stepError string, orch func(ctx context.Context, slug, line string) error,
+	hold func(ctx context.Context, slug, haltKey, errorText string) error) *OperatorHalt {
 	t.Helper()
 	h, notices, posts := newKnockOffHarness(t)
 	wirePiecer(t, h)
@@ -29,6 +30,7 @@ func NewOperatorHalt(t *testing.T, haltKey, stepError string, orch func(ctx cont
 	notices.child.Halt.Class, notices.child.Halt.HaltsAtRow = "operator-step", 1
 	notices.child.Error = stepError
 	h.d.deps.KnockOff.Orch = orch
+	h.d.deps.KnockOff.HoldOperatorStep = hold
 	h.d.deps.KnockOff.Nudge = func(context.Context, string, string, string) (int64, error) {
 		halt.nudges++
 		return 1, nil

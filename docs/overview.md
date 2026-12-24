@@ -609,7 +609,7 @@ User-facing modules each get one `lym <module>` namespace:
   or 30 minutes after the script succeeded, and at once where the dobby cannot re-exec; the report then asks for a restart.
   The dobby tells the orch once of each action that is done or failed and of each draft whose waits are all met.
   A failed action comes with the end of the script's output, its log and the entries still waiting.
-  For a script with `operator_release`, a failure and such a draft also go to the operator as a knock-off, without any output.
+  For a script with `operator_release`, a failure and such a draft also get a user note on the board for the operator, without any output, which lym closes once the action moves on.
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,
@@ -1294,6 +1294,8 @@ User-facing modules each get one `lym <module>` namespace:
   Away is a state of each orch with a status bar, kept in the hub's `.lym/slack/` directory, and it works with no Slack setup:
   the operator is away from an orch or present at it, and a change for one orch neither changes nor tells another.
   The operator's message to an orch in Slack makes them away from it, and a line they type in its pane ends that, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
+  A message sent through Remote Control does not end it, since its sender is not at the machine;
+  the hook reads the message's origin from the session's transcript, at the turn's end when the transcript does not hold it before.
   A slash command typed there does not end it,
   since the hook cannot tell the operator's from one typed by lym or by `lym creel inject`.
   A message written before they came back changes nothing.
@@ -1305,8 +1307,10 @@ User-facing modules each get one `lym <module>` namespace:
   A click on `slack` flips the session orch's button, and one on `away` switches between away and present for that orch.
   `auto` is lit red while the orch's `beam.autonomy` is `full` and unlit while it is `halts`, and a click on it switches to the other level through `lym config beam`.
   A click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
-  While the operator is away from its orch, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
-  It reminds the same way of each knock-off open on its runs, its own and those another sender posted to `SLACK`, such as a `held` line, until the event that settles it.
+  While the operator is away from its orch, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review, every `slack.remind_after_min` minutes of the wait.
+  It reminds the same way of each knock-off open on its runs, its own of a halt and those another sender posted to `SLACK`, such as a `held` line, until the event that settles it.
+  No step the operator must take at the machine is posted or reminded of: it stands as a user note on the board.
+  A run waiting at Sampler-Session gets such a note too, which the dobby closes once the run has left the row.
   A thread reply under a knock-off or a reminder line reaches the orch with that line quoted first, and the relay reads the thread of an open knock-off past a day.
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **gate** — the tier runner:
@@ -2527,7 +2531,9 @@ and reports in its pane each accept over an open BLOCKING finding, a red gate or
 The arbiter, the re-run of a landing halted on transient failures, the stall chain, the knock-off post and the autonomy module's relay
 run at every level too.
 A halt stamped `settle: operator` stays the operator's:
-the module holds the run, naming the step, and the dobby posts the halt to Slack.
+the relay holds the run, and the dobby posts the halt to Slack.
+A halt that waits on a step only the operator can take gets a user note on the board and no post.
+The dobby chases the orch about a stall, and posts one line to Slack only when the orch is down or leaves its mail unread.
 At `halts` the orch moves the start queue and sets the runs' own settings,
 and asks the operator in chat about new directions, hub config, heddle and deploy.
 At `full` the orch decides every action the table at the end of this section gives it,
@@ -2724,8 +2730,8 @@ It decides each item with `stopclass.Decide` at the item's own level:
 on `module` it takes the step through its verbs, on `orch` it mails the orch the item,
 and on `operator` it mails the orch the item with the instruction to put it to the operator.
 Such an instruction names the channel `stopclass.OperatorReach` answers for the item's level:
-at `full` a user note on the board per entry and one keyless knock-off line `[operator] knock-off <slug>:` posted to Slack,
-both naming the exact commands, the orch's chat not counting; at `halts` the orch's pane.
+at `full` a user note on the board per entry, and one keyless knock-off line `[operator] knock-off <slug>:` posted to Slack
+for what a text reply can settle, both naming the exact commands, the orch's chat not counting; at `halts` the orch's pane.
 The run relay's instruction for a triage line names the channel the same way.
 Its intake timer replaces the dobby's own: on a probe tick of the prime's dobby that schedules,
 once each `beam.intake_interval_min` and where the `intake` row reads `module`, it runs `lym board intake start`.
@@ -2756,9 +2762,10 @@ The module reads each draft with `lym board get` just before it mails the offer,
 and drops an offer naming a task no longer in draft; the next tick plans what is left of it.
 The drafts triage makes at `full` reach the orch through the same offers.
 At every level the run relay holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`.
-The hold's reason names the step when the halt waits on one only the operator can take, and the halt's knock-off tells Slack.
+The hold's reason names the step when the halt waits on one only the operator can take.
 For such a step the relay also files one user note on the board, which the board admits from the relay alone.
-The note and the knock-off name the step and the commands that close the note, lift the hold and resume the run.
+The dobby has the relay take up such a halt on each probe tick too, so a hand-back that never reached it files the note.
+The note names the step and the commands that close the note, lift the hold and resume the run.
 The board-tidy agent stays core and removes no note: at every level its report lists, under `## Removals`,
 each note whose whole work a landed task's commit already did, with the note's `revised` time as it read it and the commit.
 At `full` the dobby hands the module the report, and the module reads each listed note again with `lym board get`.
@@ -3006,6 +3013,7 @@ through `reedengine.NewOver`.
 `internal/testkit/ghrec` replays recorded GitHub answers below `pullrequest.Client`,
 through the go-github client its replay hands `pullrequest.NewWithClient`.
 `internal/testkit/kdekit` answers `kwinplace`'s placement checks from a recorded KDE Plasma session.
+`internal/testkit/promptrec` holds recorded Claude Code transcript entries that tell where a prompt came from.
 `internal/testkit/ptykit` opens a pseudo-terminal, on Linux only, for a test whose subject must see a terminal.
 
 The network module holds its own test support under `lymnet/testkit`.

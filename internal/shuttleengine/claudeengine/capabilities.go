@@ -45,7 +45,8 @@ func (c *Claude) ResumeContext(text string) ([]byte, error) {
 // HookInput parses the JSON object Claude Code passes a hook on standard input.
 // PostToolUse maps to the tool-boundary event, Stop to the stop event and UserPromptSubmit to the prompt event;
 // any other event leaves Event empty.
-// A prompt event carries its trimmed prompt, empty for a slash command, a task notification and a line of the launch.
+// A prompt event carries its `prompt_id` and its trimmed prompt.
+// The prompt is empty for a slash command, a task notification and a line of the launch.
 // A stop event carries the trimmed `last_assistant_message` as its reply.
 // A non-empty agent_id marks a subagent or fork;
 // agent_type does not, since the --agent flag sets it for the main thread too.
@@ -58,6 +59,7 @@ func (c *Claude) HookInput(payload []byte) (shuttleengine.HookInput, error) {
 		AgentID              string `json:"agent_id"`
 		StopHookActive       bool   `json:"stop_hook_active"`
 		Prompt               string `json:"prompt"`
+		PromptID             string `json:"prompt_id"`
 		LastAssistantMessage string `json:"last_assistant_message"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil {
@@ -72,6 +74,7 @@ func (c *Claude) HookInput(payload []byte) (shuttleengine.HookInput, error) {
 		input.Reply = strings.TrimSpace(parsed.LastAssistantMessage)
 	case hookEventUserPromptSubmit:
 		input.Event = shuttleengine.HookEventPrompt
+		input.PromptID = parsed.PromptID
 		if !isLaunchLine(parsed.Prompt) {
 			input.Prompt = typedInstruction(parsed.Prompt)
 		}

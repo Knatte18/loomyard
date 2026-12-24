@@ -92,8 +92,8 @@ func TestGoDriver_BoundedRowsSettleOnceThenHandBack(t *testing.T) {
 			steps: 1, wantActions: settledThenHandedBack, wantClass: stopclass.ClassAgentFailure, wantHalts: 2, wantVerdict: stopclass.VerdictOrch,
 		},
 		{
-			name: "a third failed launch at the row is a knock-off", transient: shedengine.TransientAgentStart, seeded: []SettleRecord{earlier("earlier-1"), earlier("earlier-2")},
-			steps: 1, wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleHandBack}, wantClass: stopclass.ClassAgentFailure, wantHalts: 3, wantVerdict: stopclass.VerdictOperator,
+			name: "a third failed launch at the row is the orch's", transient: shedengine.TransientAgentStart, seeded: []SettleRecord{earlier("earlier-1"), earlier("earlier-2")},
+			steps: 1, wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleHandBack}, wantClass: stopclass.ClassAgentFailure, wantHalts: 3, wantVerdict: stopclass.VerdictOrch,
 		},
 		{
 			name: "a failed board sync hands back with no re-step", transient: shedengine.TransientBoardClaim, boardSync: true, syncErr: errors.New("the board diverged"),

@@ -25,6 +25,20 @@ func TestWaitReminders(t *testing.T) {
 		return lines
 	}
 
+	// atMachine puts the child at the row the operator works at the machine.
+	atMachine := func(_ *passHarness, f *noticeFake, _ *reminderFake) { f.child.CurrentProducer = "Sampler-Session" }
+	requireNotes := func(h *passHarness, r *reminderFake, closed bool) {
+		h.t.Helper()
+		want := []string{"step-task-sampler-session-0"}
+		var wantClosed []string
+		if closed {
+			wantClosed = want
+		}
+		if !slices.Equal(r.filed, want) || !slices.Equal(r.closed, wantClosed) {
+			h.t.Errorf("row notes filed %q, closed %q; want %q, %q", r.filed, r.closed, want, wantClosed)
+		}
+	}
+
 	tests := []struct {
 		name string
 		// setup runs before the first check, and act after it.
@@ -42,13 +56,7 @@ func TestWaitReminders(t *testing.T) {
 			want: waited("30", "60"),
 		},
 		{
-			name:  "SamplerSessionIsReminded",
-			setup: func(_ *passHarness, f *noticeFake, _ *reminderFake) { f.child.CurrentProducer = "Sampler-Session" },
-			act:   func(h *passHarness, _ *noticeFake, _ *reminderFake) { h.minutes(30) },
-			want:  []string{"task: waiting at Sampler-Session for 30 minutes"},
-		},
-		{
-			name:  "ARowOutsideTheListIsNot",
+			name:  "ARowOutsideTheListIsNotRemindedOf",
 			setup: func(_ *passHarness, f *noticeFake, _ *reminderFake) { f.child.CurrentProducer = "Beam-Await" },
 			act:   func(h *passHarness, _ *noticeFake, _ *reminderFake) { h.minutes(61) },
 		},
@@ -130,6 +138,29 @@ func TestWaitReminders(t *testing.T) {
 			},
 		},
 		{
+			name:  "ARowWorkedAtTheMachineGetsOneUserNoteClosedOnceTheChildLeavesIt",
+			setup: atMachine,
+			act: func(h *passHarness, f *noticeFake, r *reminderFake) {
+				h.minutes(31)
+				h.restartDobby()
+				h.minutes(2)
+				requireNotes(h, r, false)
+				f.child.CurrentProducer = "Finalize"
+				h.minutes(2)
+				requireNotes(h, r, true)
+			},
+		},
+		{
+			name:  "ARowNoteIsClosedOnceTheRunLeavesTheListing",
+			setup: atMachine,
+			act: func(h *passHarness, _ *noticeFake, r *reminderFake) {
+				h.minutes(2)
+				h.fake.runs = nil
+				h.minutes(2)
+				requireNotes(h, r, true)
+			},
+		},
+		{
 			name: "LeavingTheRowEndsTheWait",
 			act: func(h *passHarness, f *noticeFake, _ *reminderFake) {
 				h.minutes(20)
@@ -143,10 +174,10 @@ func TestWaitReminders(t *testing.T) {
 			name: "MovingToTheOtherRowStartsANewWait",
 			act: func(h *passHarness, f *noticeFake, _ *reminderFake) {
 				h.minutes(20)
-				f.child.CurrentProducer = "Sampler-Session"
+				f.child.CurrentProducer = "Other-Review"
 				h.minutes(31)
 			},
-			want: []string{"task: waiting at Sampler-Session for 30 minutes"},
+			want: []string{"task: waiting at Other-Review for 30 minutes"},
 		},
 		{
 			name: "AChildThatStopsRunningEndsTheWait",

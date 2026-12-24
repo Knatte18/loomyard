@@ -80,6 +80,8 @@ type stallTick struct {
 	holdsRead bool
 	// medians are the timing medians the state record keeps, nil when it keeps none.
 	medians *TimingMediansState
+	// silence is the orch's silence, which a post made for one run settles for the runs after it.
+	silence *orchSilence
 }
 
 // readStallHolds returns the live gate holds by hold key, and whether they read.

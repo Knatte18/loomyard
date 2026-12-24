@@ -29,10 +29,10 @@ func inboxTestRuns() []HubRun {
 			Class: stopclass.ClassOperatorStep, HaltsAtRow: 1, StuckCause: "needs a key", Since: at(time.Hour),
 		}},
 		{Slug: "bravo", State: runfsm.Halted, Row: "Weave", Halt: &Halt{
-			Class: stopclass.ClassRowDefect, HaltsAtRow: 1, Since: at(2 * time.Hour), ChaseAfter: 30 * time.Minute,
+			Class: stopclass.ClassRowDefect, HaltsAtRow: 3, Since: at(2 * time.Hour), ChaseAfter: 30 * time.Minute,
 		}},
 		{Slug: "charlie", State: runfsm.Halted, Row: "Weave", Halt: &Halt{
-			Class: stopclass.ClassRowDefect, HaltsAtRow: 3, Since: at(30 * time.Minute),
+			Class: stopclass.ClassOwnerHalt, HaltsAtRow: 1, Since: at(30 * time.Minute),
 		}},
 		{
 			Slug: "delta", Title: "Delta", State: runfsm.Landing, Row: "PR-Review", RowSince: at(3 * time.Hour),

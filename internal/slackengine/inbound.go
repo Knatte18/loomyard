@@ -770,12 +770,16 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 // awayOnOperatorMessage sets the operator away from orch before their message to it, with timestamp ts, is forwarded:
 // the operator writing in Slack shows they are away.
 // A message written before the operator came back says nothing about where they are now, and changes nothing.
+// So does one written before a prompt that still waits for its origin.
 // The orch is told nothing, since the message itself shows it.
 // A failed read or write is logged once per episode and holds no message.
 func (in *inbound) awayOnOperatorMessage(orch, ts string) {
 	away, err := ReadAway(in.geom.AwayPath, orch)
 	if err == nil {
 		if !away.On && !away.Since.IsZero() && compareTS(ts, slackTimestamp(away.Since)) < 0 {
+			return
+		}
+		if away.Undecided != "" && compareTS(ts, slackTimestamp(away.UndecidedAt)) < 0 {
 			return
 		}
 		_, _, err = WriteAway(in.geom.AwayPath, orch, true, in.clock.Now())

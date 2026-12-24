@@ -23,6 +23,12 @@ const waitCheckInterval = time.Minute
 type WaitReminderDeps struct {
 	// Rows are the child rows that wait on the operator alone.
 	Rows []string
+	// NoteRows maps each child row that waits on a step at the machine to the words that tell the operator the step.
+	NoteRows map[string]string
+	// FileNote files a user note on the board, and CloseNote closes one.
+	// A nil one of them files no note of a row.
+	FileNote  func(ctx context.Context, note UserNote) error
+	CloseNote func(ctx context.Context, slug string) error
 	// LatestResume reads when the latest resumed pause entry covering slug resumed, zero when the record holds none.
 	LatestResume func(slug string) (time.Time, error)
 	// Away reports whether the operator is away from the orch this dobby serves.
@@ -65,6 +71,7 @@ func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	d.waitFailures.Recover("|state", "dobbyengine: the state record reads again for the wait check")
 	waits, unread := d.readWaits(now, current.Runs)
 	d.recordWaits(current.Runs, waits, unread)
+	d.rowNotes(ctx, current.RowNotes)
 	operatorPosts := d.trackOperatorPosts(now, current)
 	d.remindOfWaits(ctx, now, waits, openKnockOffs(current.Runs, operatorPosts))
 }

@@ -5,7 +5,6 @@
 package dobbyengine
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // The ways forward the chase lines name, by the kind of stall.
@@ -45,7 +43,7 @@ const pauseWayForwardFormat = "mend what the pause's reason names, then lift the
 // Lifting the pause leaves that stop standing.
 const battenPauseTail = "; the batten run then goes on with `lym batten run` or `lym batten goto` from the prime"
 
-// postWayForward closes a knock-off post of a child's stop or of a question.
+// postWayForward closes a knock-off post of a halt at a child's stop.
 const postWayForward = "reply here with how to settle it"
 
 // battenPostWayForward closes a knock-off post of a batten run's own stop.
@@ -102,30 +100,6 @@ func OperatorStepNote(slug, key string) string {
 // CloseOperatorStepNote returns the command, in a code span, that closes the user note note done once its step is taken.
 func CloseOperatorStepNote(note string) string {
 	return fmt.Sprintf("`lym board set-status '{\"slug\":\"%s\",\"status\":\"done\"}'`", note)
-}
-
-// operatorStepWay returns the way forward that closes the knock-off post of a halt at stop waiting on an operator's step.
-// It is the step the stop's error names, whole.
-// Then come the commands that close the run's user note, lift the run's hold and resume it.
-// It returns "" for a halt of another class, and for one whose error names no step.
-func operatorStepWay(slug string, stop knockOffStop) string {
-	if stop.reading.Halt.Class != string(stopclass.ClassOperatorStep) {
-		return ""
-	}
-	step, named := OperatorStep(stop.reading.Error)
-	if !named {
-		return ""
-	}
-	resume := "`lym loom resume` in the run's worktree"
-	switch {
-	case stop.battenRun:
-		resume = fmt.Sprintf("`lym batten run %s` from the prime", slug)
-	case stop.reading.PairDir != "":
-		resume = "`lym loom resume` in " + stop.reading.PairDir
-	}
-	note := CloseOperatorStepNote(OperatorStepNote(slug, stop.reading.Halt.Key))
-	return fmt.Sprintf("%s; then close the user note with %s, lift the run's hold with `lym tender resume %s` and resume it with %s",
-		step, note, slug, resume)
 }
 
 // stopWhat names what stands at stop, at row: the child's state there, or the batten run itself at its own stop.
@@ -214,18 +188,8 @@ func (d *daemon) decisionAfter(slug string, since time.Time) bool {
 	return after
 }
 
-// postWay returns the way forward that closes a knock-off post of a stall of kind at stop.
-// A question is settled by its answer, whatever stop it was asked at.
-func postWay(stop knockOffStop, kind string) string {
-	if stop.battenRun && kind != stallKindQuestion {
-		return battenPostWayForward
-	}
-	return postWayForward
-}
-
 // knockOffHaltLine renders the knock-off post of a halt at stop whose verdict is operator:
 // the halt, what lym tried and the one action it asks for.
-// A halt that waits on a step only the operator can take names that step whole, with the commands that follow it.
 func knockOffHaltLine(slug string, stop knockOffStop) string {
 	child := stop.reading
 	var b strings.Builder
@@ -234,12 +198,17 @@ func knockOffHaltLine(slug string, stop knockOffStop) string {
 	if child.Error != "" {
 		fmt.Fprintf(&b, "; waiting: %s", oneLineCut(pairRelative(child.Error, child.PairDir), runNoticeErrorMax))
 	}
-	b.WriteString("; way forward: " + cmp.Or(operatorStepWay(slug, stop), postWay(stop, stallKindHalt)))
+	wayForward := postWayForward
+	if stop.battenRun {
+		wayForward = battenPostWayForward
+	}
+	b.WriteString("; way forward: " + wayForward)
 	return b.String()
 }
 
-// stallPostLine renders the knock-off post, made at now, of a stall at stop left unsettled after its chase.
-func stallPostLine(now time.Time, slug string, stop knockOffStop, stall StallState) string {
+// stallPostLine renders the post, made at now, of a silence of the orch.
+// It names stall at stop, which stands unsettled because of it, and the way to bring the orch back.
+func stallPostLine(now time.Time, slug string, stop knockOffStop, stall StallState, silence orchSilence) string {
 	what := stopWhat(stop, stall.Row) + " with settle: orch"
 	switch stall.Kind {
 	case stallKindDriver:
@@ -267,6 +236,7 @@ func stallPostLine(now time.Time, slug string, stop knockOffStop, stall StallSta
 	if stall.Kind == stallKindIdle || stall.Kind == stallKindPause {
 		lasted = fmt.Sprintf(", stalled for %d minutes", minutes)
 	}
-	return fmt.Sprintf("%s %s %s: %s%s; nothing settled it since its chase fell due at %s; way forward: %s",
-		knockOffPrefix, slug, stall.Key, what, lasted, stall.ChasedAt.UTC().Format(time.RFC3339), postWay(stop, stall.Kind))
+	silent, wayForward := silenceText(silence)
+	return fmt.Sprintf("%s %s %s: %s%s; its chases go unanswered: %s; way forward: %s",
+		knockOffPrefix, slug, stall.Key, what, lasted, silent, wayForward)
 }

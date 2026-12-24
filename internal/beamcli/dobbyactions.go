@@ -12,12 +12,13 @@ import (
 )
 
 // hubActions returns the seams the dobby of prime starts, settles and reports the hub's actions through.
-// relay takes the line of each failed action.
+// relay takes the line of each failed action, and writes the user notes of the releases only the operator makes.
 func hubActions(prime *lymcwd.Location, relay *relayengine.Relay) dobbyengine.ActionDeps {
 	deps := actioncli.DobbyActions(prime)
 	// The item names no slug, since a slug stands for a run there and an action has none.
 	deps.PostFailed = func(ctx context.Context, line string, operatorRelease bool) error {
 		return relay.Hand(ctx, relayengine.Item{Kind: relayengine.KindActionFailed, Line: line, OperatorRelease: operatorRelease})
 	}
+	deps.FileNote, deps.CloseNote = relay.FileUserNote, relay.CloseUserNote
 	return deps
 }

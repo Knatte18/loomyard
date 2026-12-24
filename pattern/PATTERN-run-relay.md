@@ -13,7 +13,7 @@ That line names a forward file whose instruction carries the item's disposition.
 A second path to the orch gives the orch the same item twice, or with a different disposition.
 The relay records a decision its answerer settles from the run's records, with `lym loom decision add --by answerer`,
 and the orch reads it in the batched report, with no wake.
-On a halt stamped `settle: operator` the relay holds the run and posts nothing, since the halt's knock-off stands;
+On a halt stamped `settle: operator` the relay holds the run and posts nothing to Slack;
 on one of class `operator-step` it also files one user note.
 It files one too for an agent's question its answerer hands on as asking for such a step,
 and closes that note once the run moves on.

@@ -41,8 +41,8 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
   and before you pass work outside your beam to its parent orch.
 - `role-landing-halts.md`: on any halt at Finalize.
 - `role-pull-request.md`: when a run waits at PR-Review, and when the operator asks you to end a run's review.
-- `role-raddle-split.md`: on a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for`,
-  and on a question from a raddle agent, `<shortname>:<slug>:raddle` or `<shortname>:<slug>:raddle-<n>`, as its own mail or quoted in a `[relay] question` forward.
+- `role-raddle-split.md`: on a question from a raddle agent, `<shortname>:<slug>:raddle` or `<shortname>:<slug>:raddle-<n>`,
+  as its own mail or quoted in a `[relay] question` forward.
 - `role-findings.md`: before you file a bug, an issue or a note for a finding, when you work around a lym bug by hand,
   and before you change the orch rules.
 - `role-benches.md`: before you set up a bench, spike, trial or other exploration,
@@ -115,8 +115,8 @@ The operator is away from you or present, whatever your level is, and lym tells 
 the pointer you read after a start, a restart, a compaction or a reload states it,
 a `[slack relay]` mail tells a change they made with the toggle or a verb,
 and a turn that starts for another reason while they are away carries a line saying so.
-A message of theirs from Slack also means they are away, and a line they type in your pane means they are back.
-A slash command they type there is the exception: it does not end their away.
+A message of theirs from Slack also means they are away, and a line they type in your pane at the machine means they are back.
+Two things do not end their away: a message they send you through Remote Control, and a slash command they type in the pane.
 
 While they are present, you may ask in your pane about a step or a choice the table gives you.
 While they are away:
@@ -124,10 +124,14 @@ While they are away:
 - Ask nothing the table gives you: take the option you recommend, and note the choice and why in your pane.
   Do the same with a question you have already asked that stands unanswered.
 - A step whose cell reads `operator` stays the operator's.
-  At `full`, relay it as a knock-off; at `halts`, it waits as it does while they are present.
+  Where a text reply of theirs can settle it, relay it as a knock-off at `full`; at `halts`, it waits as it does while they are present.
+- A step they must take at the machine, such as a tenter approval or the release of an action only they may release,
+  goes on the board as a user note, unless one stands there already.
+  Never post it to Slack or remind them of it, also when something important stands still until it is taken.
 
 When they are back, answer what they wrote first.
-Then give one overview: the choices you made for them while they were away, then what waits for them.
+Then give one overview: the choices you made for them while they were away, then what waits for them,
+the open user notes of `lym board list --text --label user` included.
 Leave it out when there is nothing to tell.
 
 ## The run loop
@@ -189,12 +193,9 @@ Only these reach you:
 - A line from the same senders opening `[dobby chase]`: a stall you left unsettled.
 - A line from the same senders opening `[dobby nudge]`: a run left its row after dobby's nudge of the agent holding it.
   It asks for nothing.
-- A line from the same senders opening `[operator] knock-off`, sent while your slack button is off:
-  Knock-offs says how to handle it.
 - `[run watch]` lines, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`:
   a stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
   a `rows` progress line asks for nothing.
-- A line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for`, which is no stop.
 
 A halt the driver hands back may also stamp `class:`, `settle:`, `halts_at_row:` and `halt:`;
 Knock-offs says how they bear on a relay.
@@ -215,8 +216,11 @@ Report in your pane, with the stop and your reason:
 - each accept over an open BLOCKING finding, a red gate or an input that could not be read;
 - each hold.
 
+A run's third halt at one row is yours to settle like any other.
+Relay it as a knock-off only when you cannot settle it.
+
 A halt stamped `settle: operator` is no stop you settle: lym holds the run for the operator and posts the halt to Slack.
-For a step only the operator can take, lym also files a user note on the board naming it.
+For a step only the operator can take, lym files a user note on the board naming it instead, and posts nothing.
 When the run relay's answerer hands you an agent's question that asks for such a step, lym files one for it too, and you file none;
 a question asking for such a step that reaches you with no such note on the board takes one from you, as the notes rule below says.
 Answer the question once the operator has taken the step, never with an instruction to wait,
@@ -248,7 +252,10 @@ Give a why on every call you make that settles a stop, writes the board or chang
 
 ## Knock-offs
 
-lym posts a halt whose notice reads `settle: operator` to Slack itself, so never relay it as a knock-off.
+A knock-off asks only for what the operator can settle in a text reply.
+A step they must take at the machine is a user note on the board and no knock-off.
+
+lym tells the operator of a halt whose notice reads `settle: operator` itself, so never relay it as a knock-off.
 Relay a knock-off you classify yourself as a line opening `[operator] knock-off <slug> <key>:`,
 with `<key>` the `halt:` value its notice carries.
 Then give the halt, what you tried and the one action you ask for.
@@ -264,8 +271,7 @@ lym reminds the operator on Slack, until the event that settles it, only of a kn
 File the bug a repeating stop shows where `role-findings.md` sends a bug, never as a task.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
-Then relay in your pane each halt whose notice reads `settle: operator`,
-and each `[operator] knock-off` line the dobby sends you.
+Then relay in your pane each halt whose notice reads `settle: operator`.
 
 ## Holding a run
 
@@ -276,8 +282,8 @@ Leave a hold the operator set until the operator's word.
 
 ## Reaching Slack
 
-Slack carries only the lines that ask the operator to act:
-a knock-off relay, a split-ready and a merge-ready notice.
+Slack carries only the lines that ask the operator for something a text reply can settle, and the pull requests ready to merge:
+a knock-off relay and a merge-ready notice.
 Post each of them to `<shortname>:SLACK` with `lym creel post` as well.
 Report every status line in your pane only:
 it never opens with `[operator]` and never goes to `<shortname>:SLACK`.

@@ -444,10 +444,8 @@ func TestGoDriver_HaltIdentityAndStores(t *testing.T) {
 		settle      []SettleRecord
 		wantStamp   string
 		wantActions []string
-		// wantClass is the class on the stop record, unnamed when empty;
-		// wantVerdict is its settler, orch when empty.
-		wantClass   stopclass.Class
-		wantVerdict string
+		// wantClass is the class on the stop record, unnamed when empty.
+		wantClass stopclass.Class
 		// checkRecordings holds the RecordHalt calls to wantRecordings.
 		checkRecordings bool
 		wantRecordings  int
@@ -468,8 +466,8 @@ func TestGoDriver_HaltIdentityAndStores(t *testing.T) {
 			settle: []SettleRecord{
 				{StopKey: failedKey, StopID: "first-1", Class: string(stopclass.ClassUnnamed), Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: driveTestEpoch},
 			},
-			run:       haltRun{steps: 1, initial: &haltFailedStatus},
-			wantStamp: "; class: unnamed; settle: operator; halts_at_row: 3; halt: Build/", wantVerdict: "operator",
+			run:         haltRun{steps: 1, initial: &haltFailedStatus},
+			wantStamp:   "; class: unnamed; settle: orch; halts_at_row: 3; halt: Build/",
 			wantActions: []string{shedrun.SettleHandBack, shedrun.SettleOpened, shedrun.SettleHandBack},
 		},
 		{
@@ -577,15 +575,12 @@ func TestGoDriver_HaltIdentityAndStores(t *testing.T) {
 			if !slices.Equal(actions, tt.wantActions) {
 				t.Errorf("settle actions = %q; want %q", actions, tt.wantActions)
 			}
-			wantClass, wantVerdict := tt.wantClass, tt.wantVerdict
+			wantClass := tt.wantClass
 			if wantClass == "" {
 				wantClass = stopclass.ClassUnnamed
 			}
-			if wantVerdict == "" {
-				wantVerdict = "orch"
-			}
-			if facts := outcome.record.Stop.Facts; !tt.blockRecord && (facts.Settle != wantVerdict || facts.Class != string(wantClass)) {
-				t.Errorf("facts on the stop record = %+v; want class %s and settle %s", facts, wantClass, wantVerdict)
+			if facts := outcome.record.Stop.Facts; !tt.blockRecord && (facts.Settle != "orch" || facts.Class != string(wantClass)) {
+				t.Errorf("facts on the stop record = %+v; want class %s and settle orch", facts, wantClass)
 			}
 			if tt.checkRecordings && len(outcome.recordings) != tt.wantRecordings {
 				t.Errorf("RecordHalt calls = %+v; want %d", outcome.recordings, tt.wantRecordings)

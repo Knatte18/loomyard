@@ -232,6 +232,12 @@ func (c *GoClient) OpenQuestions() ([]creelengine.OpenQuestion, error) {
 	return resp.OpenQuestions, err
 }
 
+// UnreadSince returns when the oldest mail strand has not read was sent, zero when it has read all of it.
+func (c *GoClient) UnreadSince(strand string) (time.Time, error) {
+	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbUnreadSince, From: strand}, goCallTimeout, nil)
+	return resp.UnreadSince, err
+}
+
 // AwaitsReplyProbe returns a probe that reports whether a strand of the location's hub awaits a reply.
 // The reply is the answer to a question the strand asked.
 // Each call asks the hub anew.

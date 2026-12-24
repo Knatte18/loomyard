@@ -52,8 +52,9 @@ Rule: Only `lym action stop` ends a running action: it writes the stop mark into
 Rule: The prime's dobby tells of each settled action and each draft that waits only for its release once,
 through the run relay.
 
-A failed action or a forgotten draft whose script has `operator_release` is a knock-off to the operator too.
-That knock-off holds none of the script's output, which may hold secrets and stays on the machine.
+A failed action or a forgotten draft whose script has `operator_release` also gets a user note on the board, and no Slack post.
+The relay files that note, and closes it once the action moves on.
+It holds none of the script's output, which may hold secrets and stays on the machine.
 
 ## The script config
 

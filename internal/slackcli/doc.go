@@ -17,6 +17,11 @@
 // `relay`, `hook` and `toggle` are hidden.
 // `hook` is what an orch session's prompt and turn-end hooks run, and it acts only while the operator is away.
 // On a prompt the operator typed it ends the away, and it tells that line from what lym puts in the pane itself.
+// A message sent through the provider's remote control does not end it, since its sender is not at the machine.
+// A prompt whose origin the provider has not recorded yet is settled at the turn's end or at the next prompt.
+// Only a hook call from the orch's pane settles it.
+// A Slack message the operator writes meanwhile keeps them away and drops that prompt.
+// One whose origin cannot be read ends the away.
 // A slash command does not end it, since the hook cannot tell the operator's from one lym or `lym creel inject` typed.
 // On any other prompt it hands the session one line saying that the operator is away.
 // It never starts a turn, so an idle orch is not woken by it.

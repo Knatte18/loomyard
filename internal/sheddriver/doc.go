@@ -70,7 +70,7 @@
 // A landing re-run leaves a `landing-rerun` settle record.
 // The visit of the row is the run of history entries at it that ends at the halt entry, cut at a goto onto it.
 // A later landing halt in the same visit reads that record and is handed back, across a driver restart too.
-// The halt it re-ran stays in the row's history, so it still counts toward the row's third halt.
+// The halt it re-ran stays in the row's history, so it still counts toward the row's third halt, which is never re-run.
 // A recipe's told `GotoGuard` rejects a tackler verdict whose goto it refuses or cannot decide.
 // An arbiter resume whose outcome carries a board note goes on only once `ArbiterSeam.FileNote` has filed it;
 // a failed filing hands back.

@@ -11,4 +11,4 @@ A `[dobby action]` line about a draft names an action that waits for nothing but
 The `release-draft` row of the table `lym beam autonomy` prints says who releases it.
 Where that row gives you the release, release it with the line's command once nothing in its entry holds it back.
 Where the row or the line leaves the release to the operator, leave it to them.
-Unless the line says they have been told, name the waiting draft in your next report to them.
+Unless the line names a user note on the board, name the waiting draft in your next report to them.

@@ -1,6 +1,7 @@
 // dobbycreel.go fills the dobby's creel seams that read or ask the agents of its runs:
 // their open questions, and the dobby's own nudge and the reading of what came of it.
-// It also fills the seams that post to the hub's Slack program and read the posts other senders left there.
+// It also fills the seam that reads whether the dobby's orch answers its mail,
+// and the ones that post to the hub's Slack program and read the posts other senders left there.
 
 package beamcli
 
@@ -14,6 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 )
 
@@ -88,6 +91,35 @@ func dobbyQuestions(worktree *lymcwd.Location, slug string) func(context.Context
 	}
 }
 
+// dobbyOrchReading returns the read of how the orch stands that takes the mail of the dobby of worktree.
+// It signs with the program name of that dobby, whose beam slug is slug.
+func dobbyOrchReading(worktree *lymcwd.Location, slug string) func(context.Context) (dobbyengine.OrchReading, error) {
+	return func(context.Context) (dobbyengine.OrchReading, error) {
+		destination, err := orchroute.Destination(worktree, orchcli.OrchLive)
+		if err != nil {
+			return dobbyengine.OrchReading{}, err
+		}
+		home, err := orchroute.WorktreeOrPrime(worktree, destination.Worktree)
+		if err != nil {
+			return dobbyengine.OrchReading{}, err
+		}
+		reading := dobbyengine.OrchReading{Worktree: home.WorktreeName}
+		if reading.Live, err = orchcli.OrchLive(home); err != nil || !reading.Live {
+			return reading, err
+		}
+		strand, recorded, err := orchroute.StrandOf(home)
+		if err != nil || !recorded {
+			return reading, err
+		}
+		client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
+		if err != nil {
+			return reading, err
+		}
+		reading.UnreadSince, err = client.UnreadSince(strand)
+		return reading, err
+	}
+}
+
 // dobbyNudge returns the send of the nudge of the dobby of worktree, whose beam slug is slug, to an agent of a run.
 // The nudge is a question tagged with the run.
 func dobbyNudge(worktree *lymcwd.Location, slug string) func(context.Context, string, string, string) (int64, error) {
@@ -125,4 +157,16 @@ func dobbyNudgeReply(worktree *lymcwd.Location, slug string) func(context.Contex
 		}
 		return dobbyengine.NudgeReading{}, nil
 	}
+}
+
+// agentQuestions returns the questions of open that an agent of the run slug asked.
+// An orch strand's question is its own and no agent's.
+func agentQuestions(open []creelengine.OpenQuestion, slug string) []dobbyengine.QuestionReading {
+	var asked []dobbyengine.QuestionReading
+	for _, question := range open {
+		if agentname.TaskSlug(question.From) == slug && !creelengine.IsOrchStrand(question.From) {
+			asked = append(asked, dobbyengine.QuestionReading{ID: question.ID, From: question.From, Asked: question.Posted})
+		}
+	}
+	return asked
 }

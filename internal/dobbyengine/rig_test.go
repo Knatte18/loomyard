@@ -826,9 +826,12 @@ func (f *noticeFake) wireRevive(h *passHarness) {
 
 // knockOffFake is what the knock-off seams of one test read, and what they sent.
 type knockOffFake struct {
-	reach     SlackReach
-	decision  bool
-	questions []QuestionReading
+	reach SlackReach
+	// orchReading and orchReadingErr are what the reading of how the orch stands reports.
+	orchReading    OrchReading
+	orchReadingErr error
+	decision       bool
+	questions      []QuestionReading
 	// attempts and battenAttempts are the arbiter attempts of the run's child and of the batten run itself.
 	attempts, battenAttempts []ArbiterAttemptReading
 	// arbiterLive and childLocked are what the arbiter strand lookup and the child's driver lock read.
@@ -837,8 +840,8 @@ type knockOffFake struct {
 	arbitersErr, arbiterLiveErr error
 	// battenHalt is the halt facts of the batten run's own stop.
 	battenHalt HaltReading
-	// reachErr and questionsErr fail their reads while set.
-	reachErr, questionsErr error
+	// questionsErr fails the open questions' read while set.
+	questionsErr error
 	// slackFails, orchFails and noticeFails are consumed one per call of their send, a nil entry succeeding.
 	slackFails, orchFails, noticeFails []error
 	// slack and orch are the lines sent to the hub's Slack program and to the dobby's orch, in order.
@@ -857,7 +860,7 @@ func failNext(queue *[]error) error {
 
 // newKnockOffHarness returns a notice harness whose dobby runs the knock-off posts with a ten-minute beam.halt_chase_min,
 // and the fakes its seams read.
-// The orch's slack button is on with an operator configured.
+// The orch's slack button is on with an operator configured, and the orch is down.
 func newKnockOffHarness(t *testing.T) (*passHarness, *noticeFake, *knockOffFake) {
 	t.Helper()
 	h, f := newNoticeHarness(t)
@@ -866,7 +869,7 @@ func newKnockOffHarness(t *testing.T) (*passHarness, *noticeFake, *knockOffFake)
 
 // wireKnockOffs gives a harness with the run notice seams the knock-off seams and returns the fake they read.
 func wireKnockOffs(h *passHarness) *knockOffFake {
-	s := &knockOffFake{reach: SlackReach{ButtonOn: true, Operator: true}}
+	s := &knockOffFake{reach: SlackReach{ButtonOn: true, Operator: true}, orchReading: OrchReading{Worktree: "prime"}}
 	load := h.d.deps.LoadConfig
 	h.d.deps.LoadConfig = func() (Config, error) {
 		cfg, err := load()
@@ -895,7 +898,8 @@ func wireKnockOffs(h *passHarness) *knockOffFake {
 			s.orch = append(s.orch, line)
 			return nil
 		},
-		Reach: func() (SlackReach, error) { return s.reach, s.reachErr },
+		Reach:       func() (SlackReach, error) { return s.reach, nil },
+		OrchReading: func(context.Context) (OrchReading, error) { return s.orchReading, s.orchReadingErr },
 		Questions: func(context.Context, string) ([]QuestionReading, error) {
 			return s.questions, s.questionsErr
 		},
@@ -1075,6 +1079,8 @@ type reminderFake struct {
 	resumeErr   error
 	postErr     error
 	posts       []string
+	// filed and closed are the slugs of the user notes of rows filed and closed.
+	filed, closed []string
 }
 
 // newReminderHarness returns a notice harness and the fake its reminder seams read.
@@ -1091,7 +1097,16 @@ func wireReminders(h *passHarness, f *noticeFake) *reminderFake {
 	f.child.CurrentProducer = "PR-Review"
 	r := &reminderFake{away: true}
 	h.d.deps.WaitReminders = WaitReminderDeps{
-		Rows:         []string{"PR-Review", "Sampler-Session"},
+		Rows:     []string{"PR-Review", "Other-Review"},
+		NoteRows: map[string]string{"Sampler-Session": "work the session"},
+		FileNote: func(_ context.Context, note UserNote) error {
+			r.filed = append(r.filed, note.Slug)
+			return nil
+		},
+		CloseNote: func(_ context.Context, slug string) error {
+			r.closed = append(r.closed, slug)
+			return nil
+		},
 		LatestResume: func(string) (time.Time, error) { return r.resumed, r.resumeErr },
 		Away: func() (bool, error) {
 			r.awayReads++

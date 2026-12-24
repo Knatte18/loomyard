@@ -432,6 +432,12 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 			return err
 		}
 		ok.OpenQuestions = open
+	case VerbUnreadSince:
+		since, err := store.UnreadSince(req.From)
+		if err != nil {
+			return err
+		}
+		ok.UnreadSince = since
 	case VerbSettleUnanswered:
 		if err := store.SettleUnanswered(sender, req.ID); err != nil {
 			return err
