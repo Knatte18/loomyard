@@ -23,13 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCallRefusals pins which calls are refused before any slot.
-// A row with args runs the command and wants a refusal holding want and a way forward.
-// A row with words asks whether a run agent's call of them is refused, and a capped row whether its request is capped.
-// Any other row wants the tmux-tier refusal of its request, or none.
-// A run agent's call of the tmux tier that names no package is never capped, since only the in-process run can refuse it.
-// The top-level test is not parallel, since a capped row sets process env.
 func TestCallRefusals(t *testing.T) {
+	// The top-level test is not parallel, since a capped row sets process env.
 	tiergate.Require(t, 0)
 
 	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it"
@@ -85,6 +80,8 @@ func TestCallRefusals(t *testing.T) {
 		{name: "package_target_beside_equals_form", words: []string{"--tier=2", "./internal/reedengine"}},
 		{name: "tier_word_that_is_no_number", words: []string{"--tier", "N"}},
 
+		// A run agent's call of the tmux tier that names no package is never capped,
+		// since only the in-process run can refuse it.
 		{name: "tmux_tier_naming_no_package", capped: true, request: testRequest{runAgent: true, tiers: []int{2}}},
 		// A call naming a package is capped, so the row above cannot pass for want of a cap.
 		{name: "tmux_tier_naming_a_package", capped: true, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}, yes: true},
@@ -113,7 +110,7 @@ func TestCallRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.capped {
-				// The strand name a capped call needs, and no slot of the enclosing gate.
+				// A capped call needs a strand name, and it inherits no slot of the enclosing gate.
 				t.Setenv(agentname.StrandNameEnv, "lym:implementer")
 				t.Setenv(gateslot.InheritEnv, "")
 				if _, got := cappedCall(ctx, tt.request, false, seams); got != tt.yes {

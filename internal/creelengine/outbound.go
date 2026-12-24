@@ -1,6 +1,6 @@
 // outbound.go implements the sending half's delivery of mail across hubs.
-// It runs one worker per receiving hub that delivers the pending outbound messages with retries;
-// it returns a message still undelivered an hour after it was posted, and it settles each outbound message.
+// It delivers each outbound message to its receiving hub, retrying until it is settled.
+// A message still undelivered an hour after it was posted is returned.
 
 package creelengine
 
@@ -17,20 +17,21 @@ import (
 )
 
 const (
-	// outboundRetryBase is the wait before the second delivery attempt; outboundRetryCeiling caps the waits.
+	// outboundRetryBase is the wait before the second delivery attempt.
+	// outboundRetryCeiling caps the waits.
 	outboundRetryBase    = time.Second
 	outboundRetryCeiling = time.Minute
 	// outboundDeadline is how long an outbound message is tried, counted from its journaled post time.
 	outboundDeadline = time.Hour
-	// outboundCallTimeout bounds one deliver call to a receiving hub's daemon, on the scheduler's clock.
+	// outboundCallTimeout bounds one deliver call to another hub, on the clock of the sending side.
 	outboundCallTimeout = 30 * time.Second
-	// maxHubStarts caps how many times the sending daemon starts one hub's daemon before that daemon answers a call.
+	// maxHubStarts caps how many times the sending side starts one hub without it answering a call.
 	maxHubStarts = 3
-	// returnReasonMaxBytes bounds the text of another hub's answer that a return notice quotes.
+	// returnReasonMaxBytes bounds the text of another hub's answer kept as a returned message's reason.
 	returnReasonMaxBytes = 200
 )
 
-// Codes creel writes itself as the reason a message came back undelivered.
+// Codes this package writes itself as the reason a message came back undelivered.
 const (
 	codeConnectFailed = "connect-failed"
 	codeTimeout       = "timeout"
@@ -41,18 +42,19 @@ const (
 
 // deliverOutcome is the result of one delivery attempt, built from the receiving hub's answer.
 type deliverOutcome struct {
-	// delivery is deliveryAccepted or deliveryRefused, and empty for an answer the worker retries.
+	// delivery is accepted or refused, and empty for an answer that is retried.
 	delivery string
 	// remoteID is the id the receiving hub gave an accepted message.
 	remoteID int64
-	// reason is why a refused or retried delivery did not go through: a code creel wrote, or the other hub's text, quoted.
+	// reason is why a refused or retried delivery did not go through:
+	// one of this package's codes, or the other hub's text, quoted.
 	reason string
 }
 
-// quoteAnswer renders text another hub's daemon wrote so it reaches a notice only as quoted data.
-// Control characters, line breaks included, become spaces;
-// the text is cut on a rune boundary to at most returnReasonMaxBytes bytes,
-// and it is wrapped in double quotes with its quote marks and backslashes escaped.
+// quoteAnswer returns the text of another hub's answer as one double-quoted string, so that it reads only as data.
+// Control characters, line breaks included, become spaces.
+// The text is cut to at most returnReasonMaxBytes bytes, on a whole character.
+// Quote marks and backslashes in the result are escaped.
 func quoteAnswer(text string) string {
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -70,8 +72,9 @@ func quoteAnswer(text string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
 }
 
-// SetOutboundHook sets the function called with a receiving hub's path whenever an outbound message to that hub is queued.
-// The hook runs after the verb has released the store's mutex, so it may call back into the store.
+// SetOutboundHook sets the function called with a receiving hub's path.
+// The hook is called whenever an outbound message to that hub is queued.
+// It runs after the verb has released the store's mutex, so it may call back into the store.
 func (s *Store) SetOutboundHook(hook func(hubPath string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,7 +86,7 @@ func (s *Store) wakeOutboundLocked(hubPath string) {
 	s.outboundWakes = append(s.outboundWakes, hubPath)
 }
 
-// hubDirectory returns the seam to the other hubs, nil for a daemon that serves no other hub.
+// hubDirectory returns the directory of the other hubs, or nil when this engine serves no other hub.
 func (s *Store) hubDirectory() HubDirectory {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,8 +123,8 @@ func (s *Store) outboundHubs() []string {
 	return hubs
 }
 
-// settleDelivered journals that the receiving hub's daemon accepted the outbound message id and gave it remoteID.
-// A message that is no longer pending is left alone.
+// settleDelivered journals that the receiving hub accepted the outbound message id and gave it remoteID.
+// It does nothing for a message that is no longer pending.
 func (s *Store) settleDelivered(id, remoteID int64) error {
 	return s.do(func() error {
 		if sent := s.state.outbound[id]; sent == nil || sent.State != outboundPending {
@@ -132,10 +135,11 @@ func (s *Store) settleDelivered(id, remoteID int64) error {
 }
 
 // settleReturned journals that the outbound message id came back undelivered for reason.
-// It answers a wait on its reply and tells its sender in a notice.
-// The strand listing is read before the lock, and a sender no longer listed gets no notice;
-// a notice that fails to store is logged and undoes nothing.
-// A message that is no longer pending is left alone.
+// It also answers the wait on the message's reply and posts its sender a notice.
+// A sender that is no longer a strand gets no notice.
+// A notice that cannot be posted is only logged.
+// The return is not undone.
+// It does nothing for a message that is no longer pending.
 func (s *Store) settleReturned(id int64, reason string) error {
 	listing := s.listStrands()
 	return s.do(func() error {
@@ -156,7 +160,7 @@ func (s *Store) settleReturned(id int64, reason string) error {
 
 // noticeReturnedLocked posts the sender of the message id a notice naming the receiver to and the reason it came back.
 // receivingMachine is the machine of a message to another machine, and empty for a message inside one machine.
-// A message to another machine also gets what clears the reason in its way forward.
+// The notice of a message to another machine also names the step that clears the reason.
 func (s *Store) noticeReturnedLocked(id int64, from, to, receivingMachine, reason string, listing strandListing) error {
 	body := fmt.Sprintf("Message #%d to %s came back undelivered, reason: %s; way forward: lym creel log --id %d shows its path, then post it again or decide without the answer", id, to, reason, id)
 	if receivingMachine != "" {
@@ -166,8 +170,9 @@ func (s *Store) noticeReturnedLocked(id int64, from, to, receivingMachine, reaso
 	return s.postNoticeLocked(from, body, listing)
 }
 
-// postNoticeLocked posts body as a CREEL notice to receiver while the listing shows receiver as a strand.
-// A listing that failed returns its error, and a receiver no longer listed gets no notice.
+// postNoticeLocked posts body as a notice to receiver, if the listing shows receiver as a strand.
+// A listing that failed is returned as its error.
+// A receiver that is no longer a strand gets no notice.
 func (s *Store) postNoticeLocked(receiver, body string, listing strandListing) error {
 	if listing.err != nil {
 		return listing.err
@@ -187,8 +192,9 @@ func (s *Store) postNoticeLocked(receiver, body string, listing strandListing) e
 }
 
 // wakeOutbound starts the worker of the hub at hubPath when the hub has a pending outbound message and no worker runs.
-// A running worker is left alone: it reads the queue afresh before it retires, and a wake never hastens its retry.
-// A daemon told no HubDirectory starts none.
+// A running worker is left alone.
+// A wake never hastens its retry.
+// Without a directory of the other hubs, no worker starts.
 func (s *Scheduler) wakeOutbound(hubPath string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -205,7 +211,6 @@ func (s *Scheduler) wakeOutbound(hubPath string) {
 }
 
 // countHubStart counts one successful start of the daemon of the hub at hubPath.
-// A start that failed to launch is not counted, since it started nothing.
 func (s *Scheduler) countHubStart(hubPath string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -219,7 +224,7 @@ func (s *Scheduler) hubStartsCapped(hubPath string) bool {
 	return s.hubStarts[hubPath] >= maxHubStarts
 }
 
-// hubAnswered resets the start count and the cap warning of the hub at hubPath, since its daemon answered a call.
+// hubAnswered resets the start count and the cap warning of the hub at hubPath, because it has answered a call.
 func (s *Scheduler) hubAnswered(hubPath string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -242,15 +247,14 @@ func (s *Scheduler) firstCapWarning(hubPath string) bool {
 type outboundWorker struct {
 	scheduler *Scheduler
 	hubPath   string
-	// journalWarned is true while the Warn for a failing journal write of the current episode is out.
+	// journalWarned is true from the warning for a failed journal write until a journal write succeeds.
 	journalWarned bool
 }
 
-// run attempts the oldest pending message of its hub and acts on the answer, until nothing is pending.
-// An accepted message is journaled delivered and a refused one returned at once.
-// Any other answer is retried after a wait that starts at outboundRetryBase and doubles to outboundRetryCeiling.
-// The wait is capped at what is left of the message's hour, and a wake during the wait changes nothing.
-// A transient answer at or past the hour returns the message with that answer as its reason.
+// run delivers the pending messages of its hub, oldest first, until none is pending or a shutdown begins.
+// A message the hub accepts is marked delivered.
+// A message the hub refuses, or that is still undelivered at its deadline, is returned with its last answer as the reason.
+// Any other message is tried again.
 func (w *outboundWorker) run() {
 	defer w.scheduler.wg.Done()
 	store, clock := w.scheduler.store, w.scheduler.clock
@@ -289,8 +293,9 @@ func (w *outboundWorker) run() {
 	}
 }
 
-// retire removes the worker once nothing is pending;
-// it reports false when something arrived meanwhile and the worker carries on.
+// retire removes the worker once nothing is pending, or once a shutdown is under way.
+// It reports false when something arrived meanwhile and no shutdown is under way.
+// In that case the worker carries on.
 func (w *outboundWorker) retire() bool {
 	s := w.scheduler
 	s.mu.Lock()
@@ -303,8 +308,8 @@ func (w *outboundWorker) retire() bool {
 }
 
 // conclude journals what answer decides for entry and reports whether the entry is settled.
-// A journal write that fails leaves the entry pending and logs one Warn per episode;
-// it counts as not settled, so the worker waits and tries again.
+// A failed journal write leaves the entry pending.
+// The failure is logged once per episode.
 func (w *outboundWorker) conclude(entry outboundEntry, answer deliverOutcome) bool {
 	store := w.scheduler.store
 	var err error
@@ -327,10 +332,9 @@ func (w *outboundWorker) conclude(entry outboundEntry, answer deliverOutcome) bo
 	return true
 }
 
-// attempt makes one deliver call for entry to the daemon of its receiving hub, with no store lock held;
-// it reads the answer.
-// The call starts that daemon when none answers.
-// It does so at most maxHubStarts times until a daemon answers a call.
+// attempt makes one deliver call for entry to the hub that receives it, and returns the outcome of the answer.
+// If no answer comes, the call may start that hub, up to maxHubStarts times.
+// The caller must not hold the store lock, since attempt takes it itself.
 func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	scheduler := w.scheduler
 	hubs := scheduler.store.hubDirectory()

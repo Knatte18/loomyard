@@ -41,16 +41,16 @@ const (
 	ExitReturnedUndelivered = 5
 )
 
-// realClock is the production creelengine.Clock.
+// realClock is the production clock, which reads the system time.
 type realClock struct{}
 
 func (realClock) Now() time.Time                         { return time.Now() }
 func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
-// clientSeam is the clock, daemon spawn and orch liveness predicate every verb's client is built with.
+// clientSeam holds the clock, daemon spawn, orch liveness predicate and registry directory of the verbs.
 // spawn starts the daemon for a hub with its stderr appended to the log file at logPath.
 // It returns the daemon's pid with a signal that fires when the daemon exits.
-// live reports whether the orch of a worktree is live, which `post --parent` resolves its receiver with.
+// live reports whether the orch of a worktree is live.
 // registryDir answers the per-user state directory the machine record of hubs sits in.
 // A test that replaces it must not run in parallel.
 type clientSeam struct {
@@ -62,7 +62,7 @@ type clientSeam struct {
 
 var seam = clientSeam{clock: realClock{}, spawn: spawnDaemon, live: orchroute.Live, registryDir: standalonestate.UserStateDir}
 
-// Command returns the cobra command for `lym creel`: the bare group, its operator verbs and the hidden daemon.
+// Command returns the cobra command for `lym creel`: the bare group with its verbs, the hidden ones included.
 func Command() *cobra.Command {
 	creel := &cobra.Command{
 		Use:   "creel",
@@ -148,7 +148,7 @@ func writeRefusal(cmd *cobra.Command, done, msg string, fields map[string]any, c
 	}
 }
 
-// writeOk prints fields as one JSON line with ok set to true, and returns the write's error.
+// writeOk prints fields as one JSON line with ok set to true.
 func writeOk(w io.Writer, fields map[string]any) error {
 	fields["ok"] = true
 	data, err := json.Marshal(fields)
@@ -159,8 +159,9 @@ func writeOk(w io.Writer, fields map[string]any) error {
 	return err
 }
 
-// runVerb resolves the hub from the command's cwd, builds the verb's client and runs body, then prints what it returns.
+// runVerb runs body with a client of the hub at the command's cwd, and prints what body returns.
 // A standalone directory is refused: creel needs a hub.
+// A wait that passes timeout is refused with exit `ExitWaitTimeout`.
 // A success envelope that cannot be written records exit 1.
 // It writes one line straight to stderr, naming what the verb already did when result.done says so.
 // No error envelope follows.
@@ -200,7 +201,7 @@ func runVerb(cmd *cobra.Command, timeout time.Duration, body func(client *creele
 	return nil
 }
 
-// hubClient resolves the hub from the cwd ctx carries and builds a client of its daemon, claiming the caller's strand.
+// hubClient returns a client of the daemon of the hub at the cwd ctx carries, claiming the caller's strand.
 // A standalone directory is refused: creel needs a hub.
 func hubClient(ctx context.Context) (*creelengine.Client, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
@@ -223,7 +224,7 @@ func hubClient(ctx context.Context) (*creelengine.Client, error) {
 }
 
 // claimFor states who the caller says it is: its strand name, and the envelope an EXTERNAL caller is shown with.
-// A claim names no program; a program sender comes only through the Go client.
+// A claim names no program.
 func claimFor(cwd string) creelengine.Claim {
 	return creelengine.Claim{
 		StrandName:    os.Getenv(agentname.StrandNameEnv),
@@ -300,7 +301,7 @@ func messageFields(message creelengine.Message) map[string]any {
 	return fields
 }
 
-// trustField is the trust value of a message from another hub or another machine: trusted-orch or untrusted.
+// trustField returns the trust value of a message from another hub or another machine: trusted-orch or untrusted.
 func trustField(message creelengine.Message) string {
 	if message.Trusted {
 		return "trusted-orch"
@@ -308,7 +309,7 @@ func trustField(message creelengine.Message) string {
 	return "untrusted"
 }
 
-// messagesFields renders messages, never nil so an empty read prints an empty list.
+// messagesFields renders messages as a list that is empty, never nil, when there are none.
 func messagesFields(messages []creelengine.Message) []map[string]any {
 	rendered := make([]map[string]any, 0, len(messages))
 	for _, message := range messages {
@@ -317,8 +318,7 @@ func messagesFields(messages []creelengine.Message) []map[string]any {
 	return rendered
 }
 
-// timeoutWhenWaiting returns the timeout a call passes the client when the call waits, and zero otherwise.
-// The client bounds every request by its timeout, so a call that does not wait passes none.
+// timeoutWhenWaiting returns timeout when waiting is true, and zero, which means no timeout, otherwise.
 func timeoutWhenWaiting(waiting bool, timeout time.Duration) time.Duration {
 	if waiting {
 		return timeout
@@ -621,7 +621,7 @@ const readAgeShown = 5 * time.Minute
 // Each message is a header line and then its body, and a blank line separates two messages.
 // The header names the id, the sender and the reply command.
 // It also names the message a reply answers and the receiver a returned message ended unread at.
-// It shows the posting time once the message is older than `readAgeShown` as of `now`.
+// It shows the posting time once the message is more than five minutes old as of `now`.
 // It marks a message that expects a reply.
 func writeMessagesText(out io.Writer, messages []creelengine.Message, now time.Time) error {
 	if len(messages) == 0 {
@@ -923,7 +923,7 @@ Example:
 	}
 }
 
-// daemonCmd returns the hidden `creel daemon` verb, the per-hub daemon that the first verb starts.
+// daemonCmd returns the hidden `creel daemon` verb, the per-hub daemon.
 func daemonCmd() *cobra.Command {
 	var hubPath string
 	cmd := &cobra.Command{

@@ -22,28 +22,26 @@ const (
 	judgeParentSlug   = "my-slug"
 	judgeParentStrand = "orch-strand"
 	judgeParentWait   = 30 * time.Minute
-	// judgeParentJudgement is a judgement.yaml that parses against judgeParentWant.
+	// judgeParentJudgement is a judgement.yaml for spawn-1 with cells c1 and c2 that parses against judgeParentWant.
 	judgeParentJudgement = "spawn_id: spawn-1\ncells:\n  - {id: c1, ruling: matches, reason: fits}\n  - {id: c2, ruling: \"does not match\", reason: off by one}\n"
-	// judgeParentSummary is judgeParentJudgement's rulings as the ask's line summarizes them.
+	// judgeParentSummary is the summary of two cells: c1 matches and c2 does not match.
 	judgeParentSummary = "2 cells, 1 matches and 1 does not match (c2)"
-	// otherRulings is the digest of rulings other than judgeParentJudgement's.
+	// otherRulings is the digest of rulings other than the default rulings of these tests.
 	otherRulings = "digest-of-other-rulings"
 )
 
 var (
 	judgeParentWant = JudgementWant{Mode: DiffLines, SpawnID: "spawn-1", CellIDs: []string{"c1", "c2"}}
-	// judgeParentNow is the clock every gate evaluation reads.
+	// judgeParentNow is the fixed clock reading of these tests.
 	judgeParentNow = time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 )
 
-// judgeParentPost is one line the fixture's Post received.
+// judgeParentPost is one posted line and the strand it was posted to.
 type judgeParentPost struct {
 	strand string
 	line   string
 }
 
-// TestParentAgreementGate table-drives the parent agreement entry over the ask the spawn holds before the evaluation.
-// Each row reads whether the entry passed, what its findings name, the asks recorded and what was posted.
 func TestParentAgreementGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -51,12 +49,12 @@ func TestParentAgreementGate(t *testing.T) {
 	tests := []struct {
 		name string
 		// prior is the spawn's ask recorded before the evaluation, nil for none; a done ask is answered with findings.
-		// It presents the rulings of judgeParentJudgement unless it names a digest of its own.
+		// It presents the default rulings of these tests unless it names a digest of its own.
 		prior    *burlerengine.ParentAsk
 		findings []burlerengine.ParentFinding
-		// judgementText is the judgement file's text, judgeParentJudgement when unset.
+		// judgementText is the judgement file's text, the default judgement of these tests when unset.
 		judgementText string
-		// limited sets the entry's limit to limit past judgeParentNow; unset, the entry has no limit.
+		// limited sets the entry's limit to limit past the fixed time; unset, the entry has no limit.
 		limited bool
 		limit   time.Duration
 		// answerOnNow answers the held ask with findings during the entry's first read of the clock.
@@ -76,7 +74,7 @@ func TestParentAgreementGate(t *testing.T) {
 		wantPosts int
 		// wantRound is the latest ask's round, unchecked when unset.
 		wantRound int
-		// wantDeadline is the posted ask's deadline past judgeParentNow, judgeParentWait when unset.
+		// wantDeadline is how far past the fixed time the posted ask's deadline falls, the full wait when unset.
 		wantDeadline time.Duration
 	}{
 		{
@@ -226,7 +224,7 @@ func TestParentAgreementGate(t *testing.T) {
 	}
 }
 
-// judgeParentDigest returns the digest of the rulings of judgeParentJudgement.
+// judgeParentDigest returns the digest of the rulings of the default judgement of these tests.
 func judgeParentDigest(t *testing.T) string {
 	t.Helper()
 	judgement, err := ParseJudgement([]byte(judgeParentJudgement), judgeParentWant)
@@ -241,7 +239,7 @@ func judgeParentDigest(t *testing.T) string {
 }
 
 // recordJudgeAsk records prior as spawn-1's ask with a strand and an asked-at time, answering it when its state is done.
-// An ask that names no digest presents the rulings of judgeParentJudgement.
+// An ask that names no digest presents the default rulings of these tests.
 func recordJudgeAsk(t *testing.T, files burlerengine.ParentReviewFiles, prior burlerengine.ParentAsk, findings []burlerengine.ParentFinding) {
 	t.Helper()
 	answered := prior.State == burlerengine.ParentAskDone
@@ -266,9 +264,6 @@ func recordJudgeAsk(t *testing.T, files burlerengine.ParentReviewFiles, prior bu
 	}
 }
 
-// TestJudgeAskLine pins the line's exact text: the tag, the slug, the ask number, the judgement file and the summary.
-// It also pins the deadline as a local wall-clock time and the answer verb with its --ask flag in both forms.
-//
 //testtiming:keep pins the drift-judge ask line's literal text, which TestParentAgreementGate builds through JudgeAskLine
 func TestJudgeAskLine(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -285,7 +280,6 @@ func TestJudgeAskLine(t *testing.T) {
 	}
 }
 
-// TestJudgementSummary covers each kind of ruling the summary renders, and a judgement with none.
 func TestJudgementSummary(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

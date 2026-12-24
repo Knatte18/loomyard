@@ -1,5 +1,5 @@
 // renderbody.go shifts the headings of a project's body to sit under its board file's own heading.
-// It reads the body's markdown for ATX headings outside fenced code blocks.
+// Only ATX headings outside fenced code blocks shift.
 
 package boardengine
 
@@ -9,7 +9,7 @@ import "strings"
 // It sits one below the file's own heading.
 const bodyTopHeadingLevel = 2
 
-// projectBodyLines is a project's body as lines of its board file, trailing newlines dropped.
+// projectBodyLines returns a project's body as lines of its board file, with trailing newlines dropped.
 // Its ATX headings shift down together until the shallowest sits at `bodyTopHeadingLevel`.
 // The shift stops at `maxHeadingLevel`, so the body never adds a heading beside the file's own.
 // A body whose headings already sit that deep keeps them.
@@ -63,8 +63,9 @@ func openFenceAfter(openFence, line string) string {
 // A deeper line is an indented code block.
 const markdownMaxIndent = 3
 
-// codeFence reports the run of three or more backticks or tildes that opens line as a code fence.
-// It also returns the text after the run, and both results are empty when line is no fence.
+// codeFence returns the run of three or more backticks or tildes that opens line as a code fence.
+// It also returns the text after the run.
+// Both results are empty when line is no fence.
 func codeFence(line string) (fence, info string) {
 	trimmed := strings.TrimLeft(line, " ")
 	if len(line)-len(trimmed) > markdownMaxIndent || trimmed == "" || (trimmed[0] != '`' && trimmed[0] != '~') {
@@ -78,7 +79,8 @@ func codeFence(line string) (fence, info string) {
 	return fence, info
 }
 
-// atxHeading is the level of line as an ATX heading and the text after its hashes, or level 0 when line is no heading.
+// atxHeading returns the level of line as an ATX heading and the text after its hashes,
+// or level 0 when line is no heading.
 func atxHeading(line string) (level int, rest string) {
 	trimmed := strings.TrimLeft(line, " ")
 	if len(line)-len(trimmed) > markdownMaxIndent {

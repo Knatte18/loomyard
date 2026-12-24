@@ -53,7 +53,7 @@ func farmCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "farm",
 		Short: "serve and throttle the hub's gate farm",
-		// ArbitraryArgs lets a mistyped subcommand reach GroupRunE, which names it.
+		// Arbitrary arguments are accepted, so that a mistyped subcommand is reported by name.
 		Args: cobra.ArbitraryArgs,
 		RunE: clihelp.GroupRunE,
 	}
@@ -113,7 +113,7 @@ func runFarmReplaceListener(ctx context.Context, out io.Writer) int {
 }
 
 // replaceFarmListener brings the farm listener of the hub of location onto the installed lym and config.
-// It returns what it did, which farmcore.ReplaceListener decides.
+// It returns what it did.
 // A started listener must be bound within bound.
 func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmcore.Replace, error) {
 	cfg, err := gateslot.LoadConfig(configDirs(location, true))
@@ -245,7 +245,8 @@ func farmReleaseMachine() (*lymrelease.Machine, error) {
 // farmListenerProgram is the program name the farm listener signs its hub events with.
 const farmListenerProgram = "FARM"
 
-// farmReleaseRecorder returns the listener's record of a refused release in the event record of the hub of location.
+// farmReleaseRecorder returns a function that records a refused release of the listener,
+// described by what, in the event record of the hub of location.
 func farmReleaseRecorder(location *lymcwd.Location) func(what string) {
 	boardDir := fabriclayout.BoardDir(location.HubPath)
 	return func(what string) {
@@ -255,7 +256,7 @@ func farmReleaseRecorder(location *lymcwd.Location) func(what string) {
 				actor = name
 			}
 		}
-		// A failed append is logged where it is made, and fails nothing.
+		// A failed append is only logged.
 		_ = boardengine.RecordEvents(boardDir, hubevents.Draft{Actor: actor, Kind: hubevents.KindReleaseRefused, What: what})
 	}
 }
@@ -463,10 +464,7 @@ func emptyGateConfigFile(dirs configengine.Dirs) (file string, ok bool) {
 // rereadListenerConfig returns the gate config under dirs as it reads now, or last when it cannot be read.
 // An empty or whitespace-only config file counts as unreadable:
 // it is what a file being rewritten in place shows,
-// and the load would fill it from the template, which turns the farm off and drains the listener.
-// The files are checked again after the load, which narrows the window of a file truncated between check and load.
-// A writer that replaces a file whole through a rename leaves no such window;
-// one that truncates in place, such as an editor's save, can still land inside it.
+// and read as a config it takes the template's values, which turn the farm off and drain the listener.
 func rereadListenerConfig(dirs configengine.Dirs, last gateslot.Config) gateslot.Config {
 	keep := func(file string) gateslot.Config {
 		logger.Debug("gate farm listen: a gate config file is empty, so the listener keeps the config it last read", "file", file)
@@ -480,6 +478,9 @@ func rereadListenerConfig(dirs configengine.Dirs, last gateslot.Config) gateslot
 		logger.Debug("gate farm listen: cannot read the gate config again", "err", err)
 		return last
 	}
+	// Checked again, for a file truncated between the first check and the load.
+	// A writer that truncates in place, such as an editor's save, can still slip between the two checks;
+	// one that replaces a file whole through a rename cannot.
 	if file, empty := emptyGateConfigFile(dirs); empty {
 		return keep(file)
 	}
@@ -605,7 +606,7 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 }
 
 // farmPool returns the slot count of farm: the pool of queue, the farm's last queue report.
-// A farm with no report, or one of an earlier build that reports no pool, has the slots its Hello named.
+// A farm with no report, or one of an earlier build that reports no pool, has the slots it named as it connected.
 func farmPool(farm farmlisten.Farm, queue *farmwire.QueueReport) int {
 	if queue != nil && queue.Pool > 0 {
 		return queue.Pool
@@ -613,7 +614,9 @@ func farmPool(farm farmlisten.Farm, queue *farmwire.QueueReport) int {
 	return farm.Slots
 }
 
-// heldFarmsStatus returns the status objects of farms, whose slots are farmPool of queue.
+// heldFarmsStatus returns the status objects of farms.
+// queue is the farms' last queue report, nil for none, and the pool it reports is the slot count of each.
+// With no report, or one of an earlier build that reports no pool, each has the slots it named as it connected.
 func heldFarmsStatus(farms []farmlisten.Farm, queue *farmwire.QueueReport) []map[string]any {
 	var described []map[string]any
 	for _, farm := range farms {

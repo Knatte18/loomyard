@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under testmain.Main,
+// `testmain_test.go` runs the package's tests through the shared test runner,
 // so every temp file and socket lives in the lymtemp run directory.
-// A test binary started as the connecting-peer helper runs its body first and never reaches the tests.
+// A test binary started as the connecting-peer helper never reaches the tests.
 
 package creelengine
 

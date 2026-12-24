@@ -16,13 +16,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newRenameBoard returns a board whose clock reads *now.
-// It holds other, old, waiter, prose, exact, starts, ends, near and grouping in that store order.
-// old carries every field a rename must keep, a kept unknown key included, and mentions its own slug,
-// and it is the one member of the project grouping;
-// waiter is a run-held task depending on other and old;
-// prose, exact, starts and ends mention old as a whole slug mid-text, as the whole text, at its start and at its end.
-// near holds it only beside a hyphen, underscore, letter or digit.
+// newRenameBoard returns a board whose clock reads `*now` and the path of its board directory.
+// `old` carries every field a rename must keep, a kept unknown key included, and mentions its own slug.
+// It is the one member of the project `grouping`.
+// `waiter` is a run-held task depending on `other` and `old`.
+// `prose`, `exact`, `starts` and `ends` mention `old` as a whole slug:
+// mid-text, as the whole text, at its start and at its end.
+// `near` holds `old` only beside a hyphen, underscore, letter or digit, so it does not mention it.
 func newRenameBoard(t *testing.T, now *time.Time) (*boardengine.Board, string) {
 	t.Helper()
 	b, boardPath := newTestBoard(t, func(cfg *boardengine.Config) { cfg.Clock = func() time.Time { return *now } })
@@ -60,10 +60,6 @@ func newRenameBoard(t *testing.T, now *time.Time) (*boardengine.Board, string) {
 	return b, boardPath
 }
 
-// TestRename_KeepsEntryRewritesDependentsAndReportsMentions pins that a rename changes only the entry's slug;
-// the entry keeps its id, position, dates and kept keys.
-// It also pins that the rename rewrites a run-held dependent's depends_on without revising it.
-// The dependent renders under the new slug, and the rename reports the whole-slug mentions.
 func TestRename_KeepsEntryRewritesDependentsAndReportsMentions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -148,7 +144,6 @@ func TestRename_KeepsEntryRewritesDependentsAndReportsMentions(t *testing.T) {
 	}
 }
 
-// TestRename_Refusals pins every refusal of a rename, each leaving the board files as they were.
 func TestRename_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -158,7 +153,8 @@ func TestRename_Refusals(t *testing.T) {
 		to         string
 		wantErrHas string
 		wantLocked bool
-		// build makes the board the rename runs against; a nil build uses newRenameBoard.
+		// build makes the board the rename runs against.
+		// A nil build uses newRenameBoard.
 		build func(t *testing.T) (*boardengine.Board, string)
 	}{
 		{"AbsentSource", "ghost", "fresh", "task not found", false, nil},

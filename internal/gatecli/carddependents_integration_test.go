@@ -1,5 +1,5 @@
 // carddependents_integration_test.go covers what a narrowed call reads of the packages its change reaches:
-// a --card scope's module whose dependent packages cannot be listed, the importers of the change's packages,
+// a card scope's module whose dependent packages cannot be listed, the importers of the change's packages,
 // and the recording tests the guard step runs beside the guard tests.
 // It spawns `go list` in a temp directory, so it is Tier 1.
 
@@ -22,7 +22,7 @@ func TestCardPackageReach(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// guardsOf returns the guard tests scanGuards reads for sc at root.
+	// guardsOf returns the guard tests of sc at root.
 	guardsOf := func(sc scope) func(*testing.T, string, *bytes.Buffer) any {
 		return func(t *testing.T, root string, _ *bytes.Buffer) any {
 			t.Helper()

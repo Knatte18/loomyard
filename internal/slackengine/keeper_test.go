@@ -37,6 +37,7 @@ func newKeeperHarness(t *testing.T) *keeperHarness {
 	return k
 }
 
+// liveHubs returns the geometries of this hub and the second one, or the error that the read is set to fail with.
 func (k *keeperHarness) liveHubs() ([]slackengine.Geometry, error) {
 	k.liveMu.Lock()
 	defer k.liveMu.Unlock()
@@ -46,6 +47,7 @@ func (k *keeperHarness) liveHubs() ([]slackengine.Geometry, error) {
 	return []slackengine.Geometry{k.geom, k.other}, nil
 }
 
+// failLiveHubs makes every later read of the live hubs return err.
 func (k *keeperHarness) failLiveHubs(err error) {
 	k.liveMu.Lock()
 	defer k.liveMu.Unlock()
@@ -86,7 +88,8 @@ func (k *keeperHarness) notices() []string {
 	return bodies
 }
 
-// requireOneNoticeNaming fails the test unless the hub's orch holds exactly one notice, and that notice holds every text.
+// requireOneNoticeNaming fails the test unless the hub's orch holds exactly one notice,
+// and that notice holds every text.
 func (k *keeperHarness) requireOneNoticeNaming(texts ...string) {
 	k.t.Helper()
 	notices := k.notices()
@@ -133,7 +136,6 @@ func (k *keeperHarness) bridgeEntry(id string) slackengine.BridgeEntry {
 	return bridgeMap.Channels[id]
 }
 
-// TestChannelKeeper covers ensuring, adopting, joining, inviting and retiring the channels of a hub's orchs.
 func TestChannelKeeper(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -358,7 +360,8 @@ func TestChannelKeeper(t *testing.T) {
 		rows := []struct {
 			name    string
 			prepare func(k *keeperHarness)
-			// wantNotice holds the texts the notice names; an empty text stands for the second hub's path.
+			// wantNotice holds the texts the notice names;
+			// an empty text stands for the second hub's path.
 			wantNotice []string
 		}{
 			{"ArchivedChannel", func(k *keeperHarness) {

@@ -166,7 +166,7 @@ func TestMoveInQueue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	at := func(seconds int) time.Time { return queueStart.Add(time.Duration(seconds) * time.Second) }
-	// seed files a, b, c and d released at the seconds given, then the draft e, the note n and a released front task.
+	// The board from seed holds the released tasks a to d, the draft e, the note n and the released front task.
 	releases := []struct {
 		slug    string
 		seconds int
@@ -210,7 +210,8 @@ func TestMoveInQueue(t *testing.T) {
 		wantQueue []string
 		// wantStamps holds the release stamp each rewritten task must carry, by slug.
 		wantStamps map[string]time.Time
-		// wantErr is a part of the refusal; a refused or unchanged move writes nothing.
+		// wantErr is a part of the refusal.
+		// A refused or unchanged move writes nothing.
 		wantErr string
 	}{
 		{name: "FirstTakesASecondBeforeTheHead", selector: "d", place: boardengine.QueuePlace{},

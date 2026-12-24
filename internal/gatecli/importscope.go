@@ -23,9 +23,9 @@ type importDerivations struct {
 	diff func(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (importimpact.Scope, error)
 }
 
-// deriveImportScope returns the scope derivation of a kind that narrows through derivations.
+// deriveImportScope returns the scope derivation of a kind that narrows by import closure.
 // A --card call whose plan seeds nothing on the hub's row runs whole and names the reason.
-// An empty seed list would run no test.
+// An empty seed list must not narrow the run, since it would run no test.
 func deriveImportScope(derivations importDerivations) func(ctx context.Context, call scopeCall) (scope, error) {
 	return func(ctx context.Context, call scopeCall) (scope, error) {
 		seeds, whole, err := cardSeeds(call)
@@ -40,12 +40,12 @@ func deriveImportScope(derivations importDerivations) func(ctx context.Context, 
 }
 
 // importScope returns the scope of the computed, --base or --card form under a kind that narrows through derivations.
-// A computed or --base scope groups the listed tiers by base and derives once per base and tier directory;
-// a --card scope derives once per tier directory from seeds, the seeds of the named cards.
-// A derivation that cannot narrow gives its tiers a whole share, naming the reason on request.stderr.
+// A computed or --base scope derives its shares from the diff from each base.
+// A --card scope derives its shares from the seeds of the named cards.
+// A derivation that cannot narrow gives its tiers a whole share, and the reason is written to `request.stderr`.
+// A tier with no base to diff from runs whole.
 // A narrowed share runs the tier once in its directory, over the selected test files relative to it.
 // A derivation that selects no test file gives its tiers a share with no test.
-// A cancelled ctx is returned as the derivation's error.
 func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string,
 	seeds []planparser.Seed, green *greenRun, derivations importDerivations) (scope, error) {
 	if form == scopeCard {
@@ -65,7 +65,7 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	})
 }
 
-// importDiffShare returns the derivation, through diff, of the share of the tiers of one directory from a base's diff.
+// importDiffShare returns the derivation of the share of the tiers of one directory from a base's diff.
 func importDiffShare(diff func(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (importimpact.Scope, error),
 ) func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {
 	return func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error) {

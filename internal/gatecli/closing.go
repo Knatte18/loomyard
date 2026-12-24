@@ -1,7 +1,6 @@
 // closing.go holds the rules that close a `lym gate test` call: which runs failed, the exit code they leave,
-// and the closing lines.
-// Those lines name the failed runs, a halt, a --stop-on-fail stop and an unjudged failure.
-// They also name the tiers a card pass did not run, and count the tests the farm skipped.
+// and the closing lines, which name the failed runs, a halt, a --stop-on-fail stop, an unjudged failure,
+// the tiers a card pass did not run, and count the tests the farm skipped.
 
 package gatecli
 
@@ -15,7 +14,7 @@ import (
 )
 
 // refuseScope writes the error envelope of a call that could not derive its scope or scan its guard tests.
-// The envelope marks the refusal under `gateslot.ScopeRefusedKey`, since the tree's own code can cause it.
+// The envelope marks the refusal as a scope refusal.
 // It returns the call's exit code.
 func refuseScope(out io.Writer, err error) int {
 	return output.ErrFields(out, err.Error(), map[string]any{gateslot.ScopeRefusedKey: true})
@@ -27,7 +26,9 @@ func refuseScope(out io.Writer, err error) int {
 type callFailures struct {
 	// labels are the failed runs' labels, the build's before the first tier it blocked.
 	labels []string
-	// code is the exit code of the first failed run, and firstFailed names that run; both are zero while nothing failed.
+	// code is the exit code of the first failed run,
+	// and firstFailed names that run;
+	// both are zero while nothing failed.
 	code        int
 	firstFailed string
 	buildNamed  bool
@@ -48,7 +49,6 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 	c.farmSkips.unrun += end.farmSkips.unrun
 	if end.blocked {
 		c.unjudged.judged = true
-		// The build is a failed run counted before the first tier it blocked.
 		if !c.buildNamed {
 			c.buildNamed = true
 			c.labels = append(c.labels, fmt.Sprintf("build (exit %d)", end.code))
@@ -109,9 +109,8 @@ func (u *unjudgedRuns) add(label string, end runEnd) {
 }
 
 // closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
-// It is the farm fault line when the farm's own state kept one run from a verdict.
-// Otherwise it is the memory pressure line when one failed run was a pressure stop.
-// Failing that, it is the prebuilt-lost line when one lost its binary, and the runner crash line when every one crashed.
+// Otherwise it is the first applicable of the farm fault, memory pressure, prebuilt-lost and runner crash lines,
+// in that order.
 func (u unjudgedRuns) closingLine() string {
 	switch {
 	case u.judged:
@@ -164,8 +163,8 @@ func (c callFailures) printClosing(stderr io.Writer, halted bool) {
 	}
 }
 
-// line returns the closing line counting the tests the farm skipped and those of them that did not run on this machine.
-// It is "" when the farm skipped none.
+// line returns the closing line counting the tests the farm skipped and those of them that did not run on this machine,
+// or "" when the farm skipped none.
 // A count of tests that ran on neither machine says the call's verdict does not cover them.
 // A test that fails here would otherwise pass unnoticed while the farm skips it.
 func (t farmSkipTally) line() string {
@@ -193,8 +192,7 @@ func stopsCall(end runEnd) bool {
 	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost && !end.farmFault)
 }
 
-// stopOnFailLine returns the stderr line a --stop-on-fail call prints when the failed run stops it.
-// The line names the failed run and every run of skipped.
+// stopOnFailLine returns the stderr line for a --stop-on-fail stop, naming the failed run and every skipped run.
 func stopOnFailLine(failed string, skipped []tierRun) string {
 	labels := make([]string, len(skipped))
 	for i, run := range skipped {
@@ -203,12 +201,12 @@ func stopOnFailLine(failed string, skipped []tierRun) string {
 	return fmt.Sprintf("gate test: --%s ended the call after %s failed, so %s did not run", gateslot.StopOnFailFlag, failed, strings.Join(labels, ", "))
 }
 
-// notRunSuffix closes the line a passing card-scope call prints naming the declared tiers it did not run.
+// notRunSuffix ends the closing line naming the declared tiers a passing card-scope pass did not run.
 const notRunSuffix = " did not run, so this pass is not green for them"
 
-// printNotRunTiers writes to stderr the line naming the tiers in numbers.
+// printNotRunTiers writes the closing line naming the tiers with these numbers that did not run to stderr,
+// and nothing when numbers is empty.
 // The line keeps a card-scope pass from reading as green for tiers it never ran.
-// It writes nothing when numbers is empty.
 func printNotRunTiers(stderr io.Writer, numbers []int) {
 	if len(numbers) == 0 {
 		return
@@ -216,14 +214,11 @@ func printNotRunTiers(stderr io.Writer, numbers []int) {
 	printLine(stderr, "gate test: "+tierNames(numbers)+notRunSuffix)
 }
 
-// failedRunLabel names a run that ran and failed, for the closing line of failed runs.
-// The label carries the run's exit code.
-// A run that hit a resource shortage twice carries the marker and the way forward of re-running once the load drops.
-// A run that crashed its test runner twice carries the signal and says that no test failed.
-// A run the memory guard stopped twice for a memory limit other load filled says it is an infrastructure stop.
-// A run that is a farm fault says it is an infrastructure fault.
-// A run whose output holds a NuGet restore error carries its code and the way forward of a restore.
-// A rerun on the same packages would fail the same way.
+// failedRunLabel returns the label of a run that ran and failed, with the run's exit code.
+// A resource shortage, a runner crash, a memory guard stop, a farm fault and a NuGet restore failure are named,
+// with the way forward where one applies.
+// A restore error would fail the same way on a rerun with the same packages.
+// A cause that needs a second attempt to fail too is named only if that attempt failed.
 func failedRunLabel(run tierRun, end runEnd) string {
 	switch {
 	case end.shortage != "":
@@ -249,7 +244,8 @@ type runEnd struct {
 	halt bool
 	// ran is whether the run's command reached an outcome, not a refusal or a slot wait that ended the call.
 	ran bool
-	// blocked is set when a build step the tier opts into failed, so no command ran; code is then the build's exit code.
+	// blocked is set when a build step the tier opts into failed, so no command ran;
+	// code is then the build's exit code.
 	blocked bool
 	// shortage is the resource-shortage marker when the run and its rerun both failed on one; empty otherwise.
 	shortage string
@@ -259,7 +255,8 @@ type runEnd struct {
 	pressureStop bool
 	// prebuiltLost is set when the run failed and the attempt that failed it lost its prebuilt lym binary.
 	prebuiltLost bool
-	// farmFault is set when the farm's own state failed the run's rerun with no code judged, or no peer took the run.
+	// farmFault is set when the farm's own state failed the run's rerun with no code judged,
+	// or no peer took the run.
 	farmFault bool
 	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
 	restoreError string

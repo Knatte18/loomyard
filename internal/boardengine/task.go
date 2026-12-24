@@ -1,7 +1,5 @@
-// task.go defines the Task record stored in board.json and the NewTask and ApplyPatch functions.
-//
-// Both build or patch a Task from a raw field map through a JSON round-trip.
-// The round-trip validates field types exactly as they are on disk.
+// task.go defines the Task record stored in board.json,
+// with its JSON encoding, its building and patching from raw field maps, and its field rules.
 
 package boardengine
 
@@ -23,25 +21,32 @@ import (
 type Task struct {
 	ID int `json:"id"`
 	// Handle is the entry's short name, a letter and a number such as T4 or B2.
-	// The board assigns it; it stays empty until a load or write assigns it.
-	Handle    string   `json:"handle,omitempty"`
-	Slug      string   `json:"slug"`
-	Title     string   `json:"title"`
-	Kind      string   `json:"kind"`             // KindTask, KindNote, KindProject or KindAction
-	Labels    []string `json:"labels"`           // type and plain labels, validated against the board's Vocabulary
-	Issues    []int    `json:"issues"`           // numbers of the GitHub issues this entry records; a number is not checked against GitHub
-	Recipe    string   `json:"recipe,omitempty"` // recipe name for the task's child worktree; empty takes board.default_recipe. Resolved (and validated against the recipe vocabulary) at the seeding site, not here.
+	// It stays empty until a load or write of the board assigns it.
+	Handle string `json:"handle,omitempty"`
+	Slug   string `json:"slug"`
+	Title  string `json:"title"`
+	// Kind is KindTask, KindNote, KindProject or KindAction.
+	Kind string `json:"kind"`
+	// Labels holds type and plain labels, each from the board's vocabulary.
+	Labels []string `json:"labels"`
+	// Issues holds the numbers of the GitHub issues this entry records; a number is not checked against GitHub.
+	Issues []int `json:"issues"`
+	// Recipe names the recipe of the task's child worktree; empty takes board.default_recipe.
+	// It is checked against the recipe vocabulary only at seeding.
+	Recipe    string   `json:"recipe,omitempty"`
 	Priority  string   `json:"priority,omitempty"`
 	DependsOn []string `json:"depends_on"`
 	// Touches are the repository-relative paths, directories or files, the entry's change is expected to touch;
 	// nil when none are recorded.
-	// The chaining rule compares two tasks by them, and a project carries none.
-	Touches   []string `json:"touches,omitempty"`
-	Isolated  bool     `json:"isolated"`
-	Brief     string   `json:"brief"`
-	Body      string   `json:"body"`
-	Status    *string  `json:"status,omitempty"`     // pointer: nil → field omitted in JSON; non-nil → status value present
-	ShortName string   `json:"short_name,omitempty"` // optional short display label; falls back to Slug via ShortNameOrSlug
+	// A project carries none.
+	Touches  []string `json:"touches,omitempty"`
+	Isolated bool     `json:"isolated"`
+	Brief    string   `json:"brief"`
+	Body     string   `json:"body"`
+	// Status is nil for an entry with no status.
+	Status *string `json:"status,omitempty"`
+	// ShortName is an optional short display label; ShortNameOrSlug falls back to Slug without it.
+	ShortName string `json:"short_name,omitempty"`
 	// Created is when the entry was added and Revised when its scope last changed, both in whole UTC seconds;
 	// zero, stored as no key, means unknown.
 	Created time.Time `json:"created,omitzero"`
@@ -51,8 +56,8 @@ type Task struct {
 	// Only the write critical section and MoveInQueue set it.
 	Released time.Time `json:"released,omitzero"`
 
-	// OriginBranch names a branch origin already holds that the task's run reviews, empty for any other task.
-	// The run's pair is made over that branch, pushes nothing and is removed locally.
+	// OriginBranch names a branch origin already holds that the task's run reviews, pushing nothing;
+	// empty for any other task.
 	// A task that carries it runs the sampler recipe.
 	OriginBranch string `json:"origin_branch,omitempty"`
 	// ReviewPullRequest is the number of the pull request OriginBranch is the head of, zero for none.
@@ -94,7 +99,7 @@ type Task struct {
 	Lane string `json:"lane,omitempty"`
 	// Front marks a task lym filed ahead of its worktree's other starts; only FileFrontTask sets it.
 	Front bool `json:"front,omitempty"`
-	// OnLand is the key of the action the front-task package runs when the front task lands; empty for any other entry.
+	// OnLand is the key of the action that runs when the front task lands; empty for any other entry.
 	OnLand string `json:"on_land,omitempty"`
 	// Discussed marks an entry whose run's Discussion was approved;
 	// lym stored its decision record as decision-<slug>.md.
@@ -105,7 +110,7 @@ type Task struct {
 	// Only a write that stores the record sets it, and a payload naming it is refused as an unknown field.
 	RecordBodySHA256 string `json:"record_body_sha256,omitempty"`
 	// OutsiderText marks an entry holding unvetted text from a GitHub issue an account the hub does not trust wrote to.
-	// An import refuses such an issue until the operator vets it and sets no mark, so only an older build's entry holds one.
+	// Only an older build set the mark.
 	// A merge and a recurring filing carry it over, and no write clears it.
 	// A payload naming it is refused as an unknown field.
 	OutsiderText bool `json:"outsider_text,omitempty"`
@@ -151,7 +156,7 @@ type Task struct {
 	ActionSettled time.Time `json:"action_settled,omitzero"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
-	// Encoding writes them back after the known fields in key order, and no step decodes a value into a Go type.
+	// Encoding writes them back after the known fields in key order.
 	Unknown map[string]json.RawMessage `json:"-"`
 }
 
@@ -219,8 +224,7 @@ func unknownMembers(data []byte, known map[string]bool) map[string]json.RawMessa
 
 // eachMember calls visit with the key and raw value of each member of the JSON object data, in order;
 // it visits nothing when data is not an object.
-// data must already be valid JSON: the walk is a single byte pass that trusts its structure.
-// value aliases data.
+// data must already be valid JSON, and each value aliases data.
 func eachMember(data []byte, visit func(key string, value []byte)) {
 	position := skipSpace(data, 0)
 	if position >= len(data) || data[position] != '{' {
@@ -317,7 +321,7 @@ func skipValue(data []byte, position int) int {
 	return position
 }
 
-// appendUnknown writes the unknown members into the encoded JSON object before its closing brace, in sorted key order.
+// appendUnknown returns the encoded JSON object with the unknown members after its own, in sorted key order.
 // An empty unknown returns object unchanged.
 func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, error) {
 	if len(unknown) == 0 {
@@ -384,6 +388,7 @@ func IsDoneStatus(status *string) bool {
 	return status != nil && *status == StatusDone
 }
 
+// isDone reports whether t's status is StatusDone.
 func isDone(t Task) bool {
 	return IsDoneStatus(t.Status)
 }
@@ -400,7 +405,7 @@ const (
 // a task of the project starts ahead of the rest of the release queue while the project has no run going.
 const LaneFast = "fast"
 
-// CheckAccount refuses an entry account value that is in no form beamsetting.ReadAccount takes.
+// CheckAccount refuses an entry account value that is in no account form.
 // It also refuses an account number above 26, which has no letter.
 // It passes auto, a letter A to Z, and the legacy default and account number from 1 to 26 an older build wrote.
 // The empty value, unset, passes.
@@ -422,17 +427,17 @@ func CheckAccount(value string) error {
 // normalizeTask puts t into its stored form, or refuses it when its fields do not fit its kind.
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
-// A park's reason and a note's triage skip reason are stored trimmed.
+// A park's reason, a note's triage skip reason and a motif reason are stored trimmed.
 // Touches are stored cleaned, each once, and a malformed path is refused.
 // An entry that is not a note holds no triage skip, and one that does not recur holds no recur_filed.
-// The owner and beam color are cleared unless t is a beam project.
+// The owner, beam color and root-driven mark are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
 // A project carries none of depends_on, touches, profile or priority, and a beam project carries no run_settings.
 // A plain project's run_settings hold only the per-task beam keys other than account.
 // No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
-// The review fields fit the entry as checkReviewFields says.
+// The review fields fit the entry and name a review a run could make.
 // An action names a script and carries none of the fields that belong to the other kinds.
 // Only an action names a script or holds landings.
 func normalizeTask(t *Task) error {
@@ -510,7 +515,7 @@ func normalizeTask(t *Task) error {
 
 // checkReviewFields refuses a review of a branch no run could make, naming the field to correct.
 // A project reviews nothing, a pull request needs the branch it comes from, and a review task runs the sampler recipe.
-// A branch name that git could read as an option or that holds whitespace is refused too.
+// A branch name that starts with "-" or holds whitespace is refused too.
 func checkReviewFields(t Task) error {
 	switch {
 	case t.OriginBranch == "" && t.ReviewPullRequest == 0:
@@ -638,8 +643,7 @@ func validateSlugIsFileName(slug string) error {
 }
 
 // ValidateEntrySlug applies the length limit, root reservation and file-name rule every write applies to a new slug.
-// The file-name rule refuses a path separator or "..", whatever the entry's kind.
-// A caller that plans entries checks their slugs with it before a write refuses one.
+// The file-name rule refuses a path separator, a colon or "..", whatever the entry's kind.
 func ValidateEntrySlug(slug string) error {
 	if err := validateSlugLength(slug); err != nil {
 		return err
@@ -651,8 +655,9 @@ func ValidateEntrySlug(slug string) error {
 }
 
 // NewTask builds a Task from a raw field map, assigning nextID.
-// The fields pass through a JSON round-trip, so their types are validated exactly as they are on disk.
-// Unknown fields are not rejected here; the caller validates them.
+// The map must hold a slug, each field's value must have the type it has on disk,
+// and an entry given no kind is a note.
+// Unknown fields are not rejected here; the caller must validate them.
 func NewTask(fields map[string]any, nextID int) (Task, error) {
 	slugVal, hasSlug := fields["slug"]
 	if !hasSlug {
@@ -707,8 +712,8 @@ func NewTask(fields map[string]any, nextID int) (Task, error) {
 }
 
 // ApplyPatch overlays fields onto existing and returns the updated Task, keeping the fields the patch does not name.
-// The existing entry's fields stay raw JSON, so its kept keys come back with their exact digits.
-// Unknown fields are not rejected here; the caller validates them.
+// The existing entry's kept keys come back with their exact digits.
+// Unknown fields are not rejected here; the caller must validate them.
 func ApplyPatch(existing Task, fields map[string]any) (Task, error) {
 	existingJSON, err := json.Marshal(existing)
 	if err != nil {

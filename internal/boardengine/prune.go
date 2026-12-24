@@ -1,4 +1,4 @@
-// prune.go removes the done entries from the store.
+// `prune.go` removes the done entries from the store, except those `Prune` keeps.
 
 package boardengine
 
@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// settledActionKept is how long a prune keeps a done action after it settled, so its row can still be read.
+// settledActionKept is how long a done action is kept after it settled.
 const settledActionKept = 7 * 24 * time.Hour
 
 // Prune removes every done entry except the survivors described here, and returns the removed slugs in store order.

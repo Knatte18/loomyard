@@ -22,7 +22,7 @@ import (
 )
 
 // listenerStartBound is how long a start waits for the started listener to record itself.
-// listenerStartPoll is how often it looks.
+// listenerStartPoll is how often a start reads the started listener's record.
 const (
 	listenerStartBound = 30 * time.Second
 	listenerStartPoll  = 20 * time.Millisecond //lym:one-shot polls one start, which listenerStartBound ends
@@ -39,7 +39,7 @@ const (
 // It starts none when one is live with the hub's token and the hub's live peers.
 // A listener live on another token or other peers is ended first when it records no active run.
 // One with an active run is instead waited for until it has drained, so no run in flight is cut.
-// It fails when the started listener cannot bind, exits or records nothing within bound.
+// It waits at most bound for the started listener to bind.
 func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 	lockPath, err := farmListenerStartLockPath(location)
 	if err != nil {
@@ -63,7 +63,8 @@ func farmListenerStartLockPath(location *lymcwd.Location) (string, error) {
 	return filepath.Join(farmDir, lymdirs.FarmListenerStartLockName), nil
 }
 
-// startFarmListenerUnderStartLock starts the farm listener of the hub of location for a caller that holds its start lock.
+// startFarmListenerUnderStartLock starts the farm listener of the hub of location.
+// The caller must hold the start lock.
 // It starts none when one is live with the hub's token and the hub's live peers.
 // A listener live on another token or other peers is ended first, or waited for while it records an active run.
 // The started listener must be bound within bound.
@@ -101,7 +102,7 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 	defer log.Close()
 	cmd := exec.Command(lym, "gate", "farm", "listen")
 	cmd.Dir = location.AnchorPath()
-	// A refusal is an envelope on stdout, so the log takes both streams.
+	// Both streams go to the log, so a refusal on stdout is kept.
 	cmd.Stdout = log
 	cmd.Stderr = log
 	proc.Detach(cmd)
@@ -109,16 +110,13 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 		return err
 	}
 	logger.Info("gate farm: started the farm listener", "pid", cmd.Process.Pid, "log", paths.Log)
-	// The wait also reaps a listener that exits while the caller still runs.
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	return awaitFarmListener(paths, cmd.Process.Pid, exited, bound)
 }
 
-// awaitListenerDrain says on stderr that it waits, and returns once the listener that wrote record has exited.
-// The listener starts its own drain on a changed token or other live peers, which bounds the wait.
-// It reads the listener's lock on a wait that doubles while the lock stays held, and spawns nothing.
-// A test wait in the environment replaces the wait's first period and its ceiling alike.
+// awaitListenerDrain waits until the listener that wrote record has exited, and says so on stderr.
+// It spawns nothing.
 func awaitListenerDrain(paths farmlisten.Paths, record farmlisten.State) error {
 	printLine(os.Stderr, fmt.Sprintf("gate farm: waiting for the farm listener, pid %d, to end its %d active runs before the new one starts", record.PID, record.ActiveRuns))
 	wait, ceiling := listenerDrainWaitBase, listenerDrainWaitCeiling
@@ -136,7 +134,6 @@ func awaitListenerDrain(paths farmlisten.Paths, record farmlisten.State) error {
 }
 
 // awaitFarmListener waits until the listener with pid records itself in paths, and returns its bind failure, if any.
-// It fails once exited delivers with no such record, or once bound passes.
 func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bound time.Duration) error {
 	expired := time.After(bound)
 	ended := false

@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// validateBody refuses an empty body and one over the cap.
-// The cap bounds only a reply to an EXTERNAL sender, which only a waiting post receives and no claim hands out.
+// validateBody returns nil when the body is not blank and is at most the byte cap.
+// The cap bounds only a reply to an external sender.
 func validateBody(body string) error {
 	if strings.TrimSpace(body) == "" {
 		return errors.New("creel: the message body is empty")
@@ -23,9 +23,8 @@ func validateBody(body string) error {
 }
 
 // LineFits reports whether the line of a message from from with that body fits one claim's byte budget.
-// It measures the widest id an int64 takes and the longer, marked form.
-// The answer then never depends on the id the post gets or on whether it expects a reply.
-// A line within that budget has no more UTF-16 units than a hook field keeps, so a fitting line always arrives whole.
+// The answer holds for any id the message gets and whether or not it expects a reply.
+// A fitting line arrives whole in a hook field.
 func LineFits(from, body string) bool {
 	return len(widestLine(from, body)) <= boundaryClaimBudget
 }
@@ -35,7 +34,7 @@ func widestLine(from, body string) string {
 	return MessageLine(Message{ID: math.MaxInt64, From: from, Body: body, ExpectReply: true})
 }
 
-// validateBodyPresent refuses an empty body.
+// validateBodyPresent returns nil when the body is not blank.
 func validateBodyPresent(body string) error {
 	if strings.TrimSpace(body) == "" {
 		return errors.New("creel: the message body is empty")
@@ -43,12 +42,13 @@ func validateBodyPresent(body string) error {
 	return nil
 }
 
-// lineOverBudget is the refusal of a message whose widest line is over the bytes one hook delivery carries.
+// lineOverBudget returns the error saying the line widest is over one claim's byte budget.
 func lineOverBudget(widest string) error {
 	return fmt.Errorf("creel: the message's line is %d bytes, over the %d-byte limit one hook delivery carries; write it to a file and mail the file's path", len(widest), boundaryClaimBudget)
 }
 
-// validateLine refuses an empty body and one whose line does not fit one hook delivery.
+// validateLine returns nil when the body is not blank,
+// and the line of a message from from fits one claim's byte budget.
 func validateLine(from, body string) error {
 	if err := validateBodyPresent(body); err != nil {
 		return err
@@ -59,8 +59,9 @@ func validateLine(from, body string) error {
 	return lineOverBudget(widestLine(from, body))
 }
 
-// checkHoldRequest refuses a hold of the strand target that sender may not take.
-// A sender without privilege holds only itself, and an orch strand is held by a program only.
+// checkHoldRequest returns nil when sender may hold the strand target.
+// A sender without privilege holds only itself,
+// and an orch strand is held by a program only.
 func checkHoldRequest(sender Sender, target string) error {
 	if !sender.privileged() && sender.Name != target {
 		return fmt.Errorf("creel: %s may not hold another strand; send it mail with `lym creel post`", sender.Name)
@@ -71,8 +72,8 @@ func checkHoldRequest(sender Sender, target string) error {
 	return nil
 }
 
-// refuseUnhookedInterrupt refuses a post's interrupt of a target without creel's hook delivery.
-// Such a target could not be handed the post.
+// refuseUnhookedInterrupt returns nil when creelHooks is true.
+// A target without creelHooks could not be handed the post.
 func refuseUnhookedInterrupt(target string, creelHooks bool) error {
 	if creelHooks {
 		return nil
@@ -80,8 +81,8 @@ func refuseUnhookedInterrupt(target string, creelHooks bool) error {
 	return fmt.Errorf("creel: %s runs no creel hook delivery, so post --interrupt cannot hand it the post; way forward: lym creel inject --interrupt %s <text>, which stops the turn and types the text, or a post without --interrupt, which the receiver gets by its typed notice or reminder", target, target)
 }
 
-// interruptRefusalError words an interrupt refusal for a post to target, by the refusal's kind.
-// cause is the error that carried the refusal, which every wording but a lifted pause's wraps.
+// interruptRefusalError returns the error for an interrupt of target that refusal turned away.
+// The error wraps cause, the error that carried the refusal, except when a pause was lifted.
 func interruptRefusalError(target string, refusal *interruptRefusal, cause error) error {
 	switch refusal.kind {
 	case refusalHold:

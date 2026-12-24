@@ -1,4 +1,4 @@
-// socket.go is the Slack Socket Mode client: the Socket seam the relay is told, and the WebSocket connection behind it.
+// socket.go holds the Slack Socket Mode client: the `Socket` interface and the WebSocket connection that implements it.
 
 package slackengine
 
@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	// HelloTimeout is how long a dial waits for the `hello` Slack sends first on a new connection.
+	// HelloTimeout is how long a dial waits for the `hello` message that opens a new connection.
 	HelloTimeout = 10 * time.Second
 	// socketReadLimit bounds one Socket Mode message, which carries a whole event payload.
 	socketReadLimit = 1 << 20
@@ -28,7 +28,8 @@ const (
 type Socket interface {
 	// Read returns the next envelope, and returns the connection's error once it failed or closed.
 	Read(ctx context.Context) (Envelope, error)
-	// Ack acknowledges the envelope with the id, which Slack sends again when it goes unacknowledged.
+	// Ack acknowledges the envelope with the id.
+	// An envelope left unacknowledged is sent again.
 	Ack(ctx context.Context, envelopeID string) error
 	// Ping sends a WebSocket ping and returns once the pong arrives or ctx ends.
 	Ping(ctx context.Context) error
@@ -36,13 +37,13 @@ type Socket interface {
 	Close() error
 }
 
-// Envelope is one message Slack sends on a Socket Mode connection.
+// Envelope is one message received on a Socket Mode connection.
 type Envelope struct {
 	// Type is `hello`, `events_api` or `disconnect`.
 	Type string
 	// EnvelopeID is the id to acknowledge, empty for a `hello` and a `disconnect`.
 	EnvelopeID string
-	// Reason is why Slack is closing the connection, set for a `disconnect`.
+	// Reason is why the connection is closing, set for a `disconnect`.
 	Reason string
 	// Channel is the channel of an `events_api` envelope's event.
 	Channel string
@@ -54,11 +55,10 @@ type Envelope struct {
 	Subtype string
 }
 
-// Dialer opens a Socket Mode connection and returns it with the id of the Slack app Slack's `hello` names.
-// A refused apps.connections.open is an *APIError, so a caller tells a refused app from a transport failure.
+// Dialer opens a Socket Mode connection and returns it with the app id that its `hello` names.
 type Dialer func(ctx context.Context) (Socket, string, error)
 
-// wireEnvelope is the part of a Socket Mode message the client reads.
+// wireEnvelope is the part of a Socket Mode message that this package keeps.
 type wireEnvelope struct {
 	Type           string `json:"type"`
 	EnvelopeID     string `json:"envelope_id"`
@@ -76,9 +76,8 @@ type wireEnvelope struct {
 	} `json:"payload"`
 }
 
-// NewDialer returns a Dialer that asks Slack for a connection URL with the app-level token over client.
-// It dials that URL and reads the `hello` Slack sends first within helloTimeout.
-// A connection that sends no `hello` in time, or a first message that is not one, is closed and the dial fails.
+// NewDialer returns a Dialer that opens Socket Mode connections with the app-level token.
+// It waits at most helloTimeout for the `hello` of each connection.
 func NewDialer(baseURL, appToken string, client *http.Client, helloTimeout time.Duration) Dialer {
 	api := NewAPI(baseURL, appToken, client)
 	return func(ctx context.Context) (Socket, string, error) {
@@ -127,15 +126,14 @@ func decodeWireEnvelope(data []byte) (wireEnvelope, error) {
 	return wire, nil
 }
 
-// wsSocket is a Socket over a coder/websocket connection.
-// One reader goroutine takes every message off the connection.
-// The library answers a ping's pong only while a read is in progress.
-// Read takes the decoded envelopes from that goroutine.
+// wsSocket is a Socket over a coder/websocket connection that a background goroutine reads.
+// It keeps reading even when no caller waits in Read, because a ping is answered only during a read.
 type wsSocket struct {
 	conn     *websocket.Conn
 	incoming chan Envelope
 	stop     context.CancelFunc
-	// err is why the reader ended; it is written before incoming is closed and read only after.
+	// err is why the reader ended.
+	// It is written before incoming is closed and read only after.
 	err error
 }
 
@@ -147,7 +145,7 @@ func newWebSocket(conn *websocket.Conn) *wsSocket {
 	return s
 }
 
-// readLoop decodes each message of the connection into incoming until the connection fails or ctx ends.
+// readLoop passes each message of the connection on as an Envelope until the connection fails or ctx ends.
 func (s *wsSocket) readLoop(ctx context.Context) {
 	defer close(s.incoming)
 	for {
@@ -180,7 +178,6 @@ func (s *wsSocket) readLoop(ctx context.Context) {
 	}
 }
 
-// Read returns the next envelope, and the connection's error once it failed or closed.
 func (s *wsSocket) Read(ctx context.Context) (Envelope, error) {
 	select {
 	case envelope, open := <-s.incoming:
@@ -193,7 +190,6 @@ func (s *wsSocket) Read(ctx context.Context) (Envelope, error) {
 	}
 }
 
-// Ack writes `{"envelope_id": …}` for the envelope with the id.
 func (s *wsSocket) Ack(ctx context.Context, envelopeID string) error {
 	data, err := json.Marshal(map[string]string{"envelope_id": envelopeID})
 	if err != nil {
@@ -205,7 +201,6 @@ func (s *wsSocket) Ack(ctx context.Context, envelopeID string) error {
 	return nil
 }
 
-// Ping sends a WebSocket ping and returns once the pong arrives or ctx ends.
 func (s *wsSocket) Ping(ctx context.Context) error {
 	if err := s.conn.Ping(ctx); err != nil {
 		return fmt.Errorf("slack: ping the Socket Mode connection: %w", err)

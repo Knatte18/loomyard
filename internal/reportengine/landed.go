@@ -1,6 +1,4 @@
 // landed.go lists the archived runs with the kept records each holds, and extracts one run's records into a directory.
-// The listing reads the archive tags of a snapshot.
-// The extract reads one tag's tree and writes only under the directory it is given.
 
 package reportengine
 
@@ -27,18 +25,18 @@ import (
 )
 
 const (
-	// extractSiblingSuffix names the directory an extract is written into before it is renamed onto its target.
+	// extractSiblingSuffix names the sibling directory an extract is written into, next to its target.
 	extractSiblingSuffix = ".extract"
 
 	// noFinalizeDoneReason is the reason of a tag with no index row whose Finalize never ended Done.
 	noFinalizeDoneReason = "Finalize never ended Done"
 )
 
-// LandedRun is one archive tag as the landed listing shows it.
-// TagCommit and TagTime are the tagged commit and its committer time.
+// LandedRun is one archive tag as `ListLanded` lists it.
+// TagTime is the committer time of the tagged commit, in UTC.
 // Row is the run's index row, nil when the tag holds none or its row does not decode.
-// Derived marks a run with no index row whose Finalize ended Done.
-// Its Commit and Landed come from the landings join, and are empty when no landing joins the tag.
+// Derived marks a run with no index row whose finalizing step ended Done.
+// Commit and Landed are set only for a derived run whose tag a landing commit matches.
 // NotLanded marks a tag that holds no landed run.
 // Reason says why a run has no row or no landing.
 // KeptRecords holds the tree-relative slash path of each file the tag holds in the kept directory.
@@ -57,15 +55,8 @@ type LandedRun struct {
 }
 
 // ListLanded returns one LandedRun per archive tag of src that names a run.
-// A non-empty only limits the listing to the tags of that slug, and no other tag's index row or kept records are read.
-// The landing join of a derived run of that slug also reads the seed and status of each tag from its floor on.
+// A non-empty only limits the listing to the tags of that slug.
 // Runs with an index row come first, then newest tag commit first, then by tag name.
-// A tag whose index row does not decode is listed with that error as its reason, and the listing goes on.
-// A tag with no row is derived when its history holds a Finalize entry that ended Done, and not landed otherwise.
-// The landing join of the derived runs of one slug reads the history only from the earliest commit it can map to them,
-// so a listing of one slug costs what that slug's span of history costs, not what the whole history costs.
-// Within that span it reads the board only as far as the slug's time-join windows and those that may clash with them,
-// and that bound changes no landing the join maps over the slug's span.
 func ListLanded(src Sources, only string) ([]LandedRun, error) {
 	var runs []LandedRun
 	var deriving []int
@@ -106,7 +97,7 @@ func ListLanded(src Sources, only string) ([]LandedRun, error) {
 	}
 
 	if len(deriving) > 0 {
-		// The listing reads only which commit landed each run, so no landing is blamed for its freshness.
+		// A listing blames no landing for its freshness.
 		opts := Options{FreshDays: 1, joinOnly: true, joinSlug: only}
 		if only != "" {
 			for _, index := range deriving {
@@ -156,16 +147,9 @@ func ListLanded(src Sources, only string) ([]LandedRun, error) {
 	return runs, nil
 }
 
-// earliestLanding returns a time before which the landing join maps no commit to run.
-// The time join maps a commit committed after the opening of run's pair.
-// The exact join maps the task commit named by the newest trailer above that opening, or a later commit holding it.
-// So the time is the older of the opening and that task commit's committer time.
-// The bound holds for the task commit, a merge naming it, a later squash of its tree,
-// and a time-join window opened by a checkpoint of the run's own pair.
-// It does not reproduce two mis-joins of the unbounded join itself.
-// One maps an older parent-branch commit with the task commit's tree.
-// The other maps a checkpoint of an earlier untagged pair of the slug.
-// It is zero, the whole history, when the history below the tag ends before the pair's opening.
+// earliestLanding returns a time before which no landing commit maps to run.
+// It returns the zero time when no commit below the tag opens run's pair, leaving the history unbounded.
+// It is not exact: it does not reproduce every mis-join of an unbounded join.
 func earliestLanding(src Sources, run LandedRun) (time.Time, error) {
 	var task string
 	var opened time.Time
@@ -190,7 +174,7 @@ func earliestLanding(src Sources, run LandedRun) (time.Time, error) {
 	return opened, nil
 }
 
-// classifyUnindexedTag decides whether a tag with no index row names a run that ended Done at Finalize.
+// classifyUnindexedTag reports whether a tag with no index row names a run that ended Done at Finalize.
 // It reports derived with an empty reason for such a run, and otherwise the reason the run is not landed.
 func classifyUnindexedTag(src Sources, tag gitrepo.TagRef, slug string) (derived bool, reason string, err error) {
 	_, status, reason, _, err := readLoomRecords(src.Records, tag, slug)
@@ -210,7 +194,7 @@ func classifyUnindexedTag(src Sources, tag gitrepo.TagRef, slug string) (derived
 }
 
 // keptRecordsAtTag returns the sorted slash path of each file the tag's tree holds in the kept directory.
-// Files in its subdirectories are included, at any depth, read in one walk of the tag's tree.
+// Files in its subdirectories are included, at any depth.
 func keptRecordsAtTag(records Reader, tag gitrepo.TagRef) ([]string, error) {
 	kept := filepath.ToSlash(shedrun.KeptDirRel())
 	files, err := records.FilesUnderDirAtRevision(tag.Commit, kept)
@@ -225,7 +209,7 @@ func keptRecordsAtTag(records Reader, tag gitrepo.TagRef) ([]string, error) {
 	return held, nil
 }
 
-// TreeReader is the read set an extract needs over one git repository.
+// TreeReader is the read set over one git repository's tree entries and file contents at a revision.
 type TreeReader interface {
 	TreeEntriesUnderDirAtRevision(rev, dir string) ([]gitrepo.TreeEntry, error)
 	FileAtRevision(rev, relPath string) ([]byte, error)
@@ -239,7 +223,7 @@ type ExtractResult struct {
 	Skipped []string
 }
 
-// extractedSubtrees are the tree-relative slash directories an extract writes, each where the tag holds it.
+// extractedSubtrees returns the tree-relative slash directories an extract writes, each where the tag holds it.
 func extractedSubtrees() []string {
 	return []string{
 		filepath.ToSlash(loomengine.DiscussionDirRel()),
@@ -254,13 +238,9 @@ func extractedSubtrees() []string {
 // ExtractLanded writes run's decision record, plan, reviews, landing, drift and kept records into dir.
 // Each lands at its path relative to the run's tree.
 // It writes regular and executable files only and lists the symlinks and submodules it left out.
-// It refuses dir when it is, or holds, cwd.
-// It also refuses dir when it is a symlink, not a directory, not empty, or has no existing parent.
-// Each refusal names the way forward.
-// It writes into the sibling directory named after dir with an extract suffix and renames that onto dir at the end.
 // A failure leaves dir as it was.
 // The one exception is a failed rename after an empty dir was removed, which leaves dir absent.
-// It reads only tree and writes nothing outside dir and that sibling.
+// It reads only tree and writes nothing outside dir except a temporary sibling of dir.
 func ExtractLanded(tree TreeReader, run LandedRun, dir, cwd string) (ExtractResult, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -303,7 +283,7 @@ func ExtractLanded(tree TreeReader, run LandedRun, dir, cwd string) (ExtractResu
 	return result, nil
 }
 
-// checkExtractTarget applies the refusals on dir, in order, and reports whether dir exists as an empty directory.
+// checkExtractTarget reports whether dir exists as an empty directory.
 // Both arguments are absolute.
 func checkExtractTarget(dir, cwd string) (bool, error) {
 	if relation, err := filepath.Rel(dir, cwd); err == nil && relation != ".." && !strings.HasPrefix(relation, ".."+string(filepath.Separator)) {

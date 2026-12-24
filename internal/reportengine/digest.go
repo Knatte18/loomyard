@@ -1,5 +1,6 @@
 // digest.go builds the hub digest: a span of the hub's event record beside the board's entries, grouped by entry.
-// It sorts each group's events into what landed, what halted, what was chosen and why, and what waits for the operator.
+// It sorts each group's events into what landed, what halted, what was chosen and why,
+// and what waits for the operator.
 
 package reportengine
 
@@ -28,8 +29,9 @@ type DigestEvent struct {
 }
 
 // DigestDelivery counts one event class's events of the span by how they reached the orch.
-// Wakes counts the events that woke the orch at once, and Batched those left for the batched report.
-// Reported counts the batched events that a report flush of the span names.
+// Wakes counts the events that woke the orch at once.
+// Batched counts those left for a later report.
+// Reported counts the batched events that a report in the span names.
 type DigestDelivery struct {
 	Class    string `json:"class"`
 	Wakes    int    `json:"wakes"`
@@ -52,7 +54,7 @@ type DigestRun struct {
 // DigestGroup is the digest of one board entry, or of the events that concern no entry.
 // Handle, Slug and Title are empty for the group of events with no entry.
 // Title is also empty for an entry the board no longer holds.
-// Handle is empty for an entry the board does not hold open, since the board gives a gone entry's handle out again.
+// Handle is empty for an entry the board does not hold open.
 // Run is nil when the board shows no run for the entry.
 // Other counts the span's events of the group that no other part shows.
 type DigestGroup struct {
@@ -69,9 +71,10 @@ type DigestGroup struct {
 
 // Digest is the summary of a span of the hub's event record.
 // RecordStart is the time of the record's earliest event, zero for an empty record.
-// PredatesRecord is true when the span opens before that event, or the record is empty,
-// so the digest shows only what the record still holds.
-// Entries holds one group per entry, in slug order; NoEntry holds the events that concern no entry.
+// PredatesRecord is true when the span opens before that event,
+// or the record is empty, so the digest shows only what the record still holds.
+// Entries holds one group per entry, in slug order;
+// NoEntry holds the events that concern no entry.
 // Deliveries holds one count per event class the span holds, in class order, over every event of the span.
 type Digest struct {
 	Since          time.Time        `json:"since"`
@@ -83,7 +86,7 @@ type Digest struct {
 }
 
 // BoardTasks returns the board's entries at the snapshot's board tip.
-// A tip holding no board holds none, and a board that does not parse is an error.
+// A tip holding no board holds none.
 func BoardTasks(src Sources) ([]boardengine.Task, error) {
 	data, found, err := boardFileAt(src.Board, src.BoardTip)
 	if err != nil || !found {
@@ -96,18 +99,17 @@ func BoardTasks(src Sources) ([]boardengine.Task, error) {
 	return tasks, nil
 }
 
-// ComputeDigest groups span's events, read from since on, by the entry each concerns, beside board's entries.
-// An event's entry is the slug it names, read from the text for a post opening with an operator wait.
-// A slug that a later board write of the span renames is followed to the new one,
-// and a slug that a later merge of the span removes is followed to the entry the merge folded it into.
-// An event naming no slug takes the slug the board gives its handle.
+// ComputeDigest returns the digest of span's events from since on, grouped by the entry each concerns,
+// beside board's entries.
+// An event goes to the entry its slug names, or else to the board entry with its handle,
+// following renames and merges of the span.
 // A group shows its entry's handle only while the board holds the entry open.
 // An entry with a run on the board gets a group even with no event in the span.
-// In each group a landing lands, and a halt or knock-off post halts.
-// A settle, a triage, an event lym settled alone or any other event with a why is a choice.
-// When importantOnly is set, an event hubevents.Important marks routine is left out of the groups;
-// the board's run groups still show, and the delivery counts still cover every event of the span.
-// Deliveries counts each event class's wakes and batched events, and how many batched events a report flush names.
+// A landing goes to Landed.
+// A halt or knock-off post goes to Halted.
+// A settle, a triage, an event lym settled alone or any other event with a why goes to Chosen.
+// When importantOnly is set, only the important events are grouped, though the board's run groups still show;
+// the delivery counts still cover every event of the span.
 // A Slack post opening with an operator wait waits on the operator while its entry stays on the board and is not done.
 // For each wait only the entry's latest such post is kept.
 // It reads no clock.
@@ -121,7 +123,6 @@ func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Tim
 		}
 	}
 
-	// A group is keyed by its entry's slug.
 	groups := map[string]*DigestGroup{}
 	group := func(slug string) *DigestGroup {
 		if existing := groups[slug]; existing != nil {
@@ -212,7 +213,7 @@ func digestDeliveries(events []hubevents.Event) []DigestDelivery {
 // The events come in time order.
 // A merged slug leads to the entry the merge folded it into.
 // The slug is empty for an event naming none.
-// Only a recorded rename or merge links two slugs: a removed entry's handle is given out again, so a handle does not.
+// Only a recorded rename or merge links two slugs, never a handle: a removed entry's handle is given out again.
 func slugsAfterRenamesAndMerges(events []hubevents.Event) []string {
 	slugs := make([]string, len(events))
 	renamedTo := map[string]string{}

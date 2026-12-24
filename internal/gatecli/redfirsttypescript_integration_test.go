@@ -1,10 +1,6 @@
-// redfirsttypescript_integration_test.go drives the typescript path of `lym gate red-first`.
-// It runs over a real export of the base.
-// The rows share a hubforge hub whose prime worktree holds the base's commit.
-// Each row leaves its diff uncommitted on top.
-// Only the tier runs are stood in for, with copies of the vitest recordings under testdata/junit.
-// The hub's build step, where a row sets one, is a real shell command standing in for the install.
-// It is Tier 1: it builds a hub and spawns git and a shell.
+// redfirsttypescript_integration_test.go tests the TypeScript path of `lym gate red-first` over a real export of the base.
+// Its tier runs are fakes that write the recordings under testdata/junit; a row's build step is a real shell command.
+// It is a Tier 1 test: it builds a hub and spawns git and a shell.
 
 package gatecli
 
@@ -37,7 +33,7 @@ const (
 )
 
 // typescriptTierRuns stands in for the tier runs of a typescript call.
-// A run of a tier writes a copy of the recording the test names, and checks the request and the checkout it gets.
+// Every run fails the test unless its request and its checkout are the ones the test expects.
 type typescriptTierRuns struct {
 	t       *testing.T
 	fixture typescriptCallFixture
@@ -51,6 +47,8 @@ type typescriptTierRuns struct {
 	tiers []int
 }
 
+// run records the tier the request asks for and returns the exit code every run has.
+// It writes the recording to the request's JUnit file when there is one, and a line to out.
 func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testRequest) int {
 	r.t.Helper()
 	checkout := request.checkoutRoot

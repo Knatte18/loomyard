@@ -1,8 +1,8 @@
 //go:build linux
 
-// open_linux_integration_test.go drives the built `lym board open` in a hubforge hub:
+// open_linux_integration_test.go drives the built `lym board open` in a copy of a hub:
 // the hub view server's real start, the Board layout it opens on, and its reuse.
-// A stub xdg-open records the launcher path it is handed, so no browser starts.
+// A stub `xdg-open` on PATH records the launcher path it is handed, so no browser starts.
 
 package boardcli_test
 
@@ -36,9 +36,6 @@ const openVerbWait = 2 * time.Minute
 // launcherAddress matches the address a launcher page sends the browser to.
 var launcherAddress = regexp.MustCompile(`location\.replace\((".*")\)`)
 
-// TestBoardOpen_StartsTheServerFromThePrimeAndReusesIt runs open twice against one hub from the pair's worktree.
-// The first open starts the hub view server and hands the opener a launcher that lands on the Board layout;
-// the second, under the hub's orch, reuses the server that runs.
 func TestBoardOpen_StartsTheServerFromThePrimeAndReusesIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

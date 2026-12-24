@@ -30,7 +30,7 @@ import (
 // lockWaitBound is a LockWait only a failing test reaches.
 const lockWaitBound = time.Minute
 
-// runInBackground runs a daemon over opts and ends it at cleanup; the caller reaches it through ended or stop.
+// runInBackground runs a daemon over opts, returns it and ends it at cleanup.
 func runInBackground(t *testing.T, opts creelengine.Options) *running {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -55,7 +55,7 @@ func (d *running) ended(t *testing.T) error {
 	}
 }
 
-// running is one daemon started by a rig.
+// running is one daemon started in the background.
 type running struct {
 	cancel context.CancelFunc
 	done   chan error
@@ -72,19 +72,24 @@ func (d *running) stop() error {
 	return d.err
 }
 
+// externalClaim returns the claim of an external sender: a shell in a terminal.
 func externalClaim() creelengine.Claim {
 	return creelengine.Claim{Terminal: "pts/4", ParentProcess: "bash", WorkingDir: "/home/me/x"}
 }
 
+// strandClaim returns the claim of the strand called name.
 func strandClaim(name string) creelengine.Claim { return creelengine.Claim{StrandName: name} }
 
+// programClaim returns the claim of the program called name.
 func programClaim(name string) creelengine.Claim { return creelengine.Claim{Program: name} }
 
+// callResult is what one client call returned.
 type callResult struct {
 	resp creelengine.Response
 	err  error
 }
 
+// callAsync makes the call req through c in the background and returns a channel that delivers its result.
 func callAsync(c *creelengine.Client, req creelengine.Request, timeout time.Duration) <-chan callResult {
 	results := make(chan callResult, 1)
 	go func() {
@@ -94,7 +99,8 @@ func callAsync(c *creelengine.Client, req creelengine.Request, timeout time.Dura
 	return results
 }
 
-// result waits for an async call; the real-time deadline only bounds a failing test.
+// result waits for an async call;
+// the real-time deadline only bounds a failing test.
 func result(t *testing.T, results <-chan callResult) callResult {
 	t.Helper()
 	select {
@@ -119,7 +125,7 @@ func nextProgress(t *testing.T, progress <-chan creelengine.Response) creelengin
 	}
 }
 
-// expiredLine returns the journal line of the first expired event.
+// expiredLine returns the journal line of the first expired event, or an empty string when the journal holds none.
 func expiredLine(t *testing.T, geom creelengine.Geometry) string {
 	t.Helper()
 	for _, line := range strings.Split(journalText(t, geom), "\n") {
@@ -130,6 +136,7 @@ func expiredLine(t *testing.T, geom creelengine.Geometry) string {
 	return ""
 }
 
+// mustCall makes the call req through c, which must succeed, and returns its response.
 func mustCall(t *testing.T, c *creelengine.Client, req creelengine.Request) creelengine.Response {
 	t.Helper()
 	got := result(t, callAsync(c, req, 0))
@@ -141,7 +148,8 @@ func mustCall(t *testing.T, c *creelengine.Client, req creelengine.Request) cree
 
 // dialHookWait re-scripts alpha as a hook strand with the test process's pane.
 // The rig's default strand is a pane-mail strand, which never rings.
-// It starts the daemon and sends alpha's raw hook-wait request with extraKeys, a JSON fragment of further keys.
+// It starts the daemon and sends alpha's raw hook-wait request with extraKeys,
+// a JSON fragment of further keys, each preceded by a comma.
 // It returns the connection with a reader of the daemon's responses.
 func dialHookWait(t *testing.T, r *rig, extraKeys string) (net.Conn, func() creelengine.Response) {
 	t.Helper()
@@ -180,6 +188,7 @@ func sendHookWait(t *testing.T, r *rig, extraKeys string) (net.Conn, func() cree
 	return conn, next
 }
 
+// journalText returns the text of geom's journal files in name order, or an empty string when there is none.
 func journalText(t *testing.T, geom creelengine.Geometry) string {
 	t.Helper()
 	entries, err := os.ReadDir(geom.JournalDir)
@@ -330,8 +339,8 @@ func TestDaemon_Protocol(t *testing.T) {
 			}
 		}},
 		{"AMarkedHookWaitWhoseClientLeavesAfterTheRingWasQueuedLeavesTheMailUnread", true, func(t *testing.T, r *rig) {
-			// The daemon holds each wait until the ring stands in the waiter's channel and its close watch saw the client leave;
-			// so the select sees both ready and picks at random.
+			// The daemon reaches each wait with the ring already queued and the client already seen to leave,
+			// so it picks either one at random.
 			// Rounds repeat so a missing release on either pick fails the row.
 			const rounds = 8
 			clientConn := make(chan net.Conn, 1)
@@ -916,7 +925,8 @@ func TestDaemon_Lifecycle(t *testing.T) {
 				mode   os.FileMode
 				// lostRace has the spawn fire a lost-race exit at once.
 				lostRace bool
-				// modeDenies marks a row that needs the file mode to deny access; Windows does not generate it, and root skips it.
+				// modeDenies marks a row that needs the file mode to deny access;
+				// Windows does not generate it, and root skips it.
 				modeDenies bool
 				want       []string
 				notWant    []string
@@ -1564,7 +1574,7 @@ func (f *ringingFake) serve(after func(conn net.Conn, reader *bufio.Reader)) {
 }
 
 // linuxOnly returns run on Linux and nil elsewhere.
-// A table loop that passes over a nil run generates no subtest for the row off Linux.
+// A nil run stands for a row that gets no subtest.
 func linuxOnly(run func(*testing.T, *rig)) func(*testing.T, *rig) {
 	if runtime.GOOS != "linux" {
 		return nil

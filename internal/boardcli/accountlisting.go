@@ -1,5 +1,4 @@
 // accountlisting.go reads the account each running task of the `list --text` listing runs on.
-// The result fills the listing's account column.
 
 package boardcli
 
@@ -11,8 +10,8 @@ import (
 )
 
 // listedAccountCells returns the account cell of each task of listed that runs on an account, by slug.
-// Each cell is the one hubgeom.ListedAccounts reads, such as "account A [1]".
-// A task whose account does not read shows as not read, and one warning per listing names every failure.
+// Each cell is text, such as "account A [1]".
+// A task whose account does not read shows as not read.
 func listedAccountCells(location *lymcwd.Location, listed []boardengine.BriefTask) map[string]string {
 	var slugs []string
 	for _, entry := range listed {

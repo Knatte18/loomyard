@@ -1,12 +1,5 @@
-// farmrun_integration_linux_test.go runs `lym gate test` against a real listener and farm server.
-// The listener's life cycle, from its first start to its replacement, has a hub and a farm of its own.
-// The other flows run on two more hubs and farms, side by side, each running its flows in turn.
-// One takes the flows that place, lease and end runs.
-// Among them are the farm's status while a call waits and a stalled client,
-// and its last flows cut the server and lose the listener.
-// The other takes the flows that check a run against the worktree:
-// a run that matches a local one, the worktree's files and the modules a farm lacks.
-// The prime of each hub holds a fixture Go module.
+// farmrun_integration_linux_test.go runs `lym gate test` against a real listener and farm server:
+// the listener's life cycle, the flows that place, lease and end runs, and those that check a run against the worktree.
 // It also holds the rig the package's Linux farm tests build on.
 
 package gatecli
@@ -73,7 +66,7 @@ const (
 )
 
 // farmTestWait is the wait the flows give a listener's drain and a pair's wait for that drain.
-// It stands in place of their production waits, which start at a second and double while nothing changes.
+// It stands in place of their production waits.
 const farmTestWait = "1s"
 
 // farmWaitEnv is the environment entry that gives a listener a call starts, and a pair's wait for a drain, farmTestWait.
@@ -100,7 +93,7 @@ func (d *farmSharedDir) path(t testing.TB) string {
 }
 
 // farmToolchains is the toolchain parent the farm servers of this test binary share,
-// so the toolchain a listener sends a new farm is sent and unpacked once per binary, not once per server.
+// so the toolchain a listener sends a new farm is sent and unpacked once per binary.
 var farmToolchains = &farmSharedDir{pattern: "tc-"}
 
 // farmCaches holds every language's caches for the farm servers of this test binary,
@@ -139,7 +132,7 @@ type farmRig struct {
 	server       *exec.Cmd
 	stopCarrying func()
 	// ownCaches keeps the caches of the rig's farm servers unshared in their RAM roots.
-	// A test that reads what a farm with empty caches lacks sets it.
+	// It must be set to read what a farm with empty caches lacks.
 	ownCaches bool
 	// serverUmask, when set, is the umask in octal the rig's farm servers start under.
 	// The test process keeps its own.
@@ -166,7 +159,8 @@ func newShortHub(t *testing.T) *hubforge.Hub {
 	return h
 }
 
-// newFarmRig builds the binaries and a hub whose gate config declares tier0 over ./pkg.
+// newFarmRig builds the binaries and a hub whose prime holds a fixture Go module
+// and whose gate config declares tier0 over ./pkg.
 func newFarmRig(t *testing.T) *farmRig {
 	t.Helper()
 	holdHeavyTree(t, farmTreeUnits)
@@ -253,8 +247,7 @@ func requireRefusal(t *testing.T, bin, dir, leaf, want string) {
 // farmStatusBound is how long a test waits for the listener's record or status to show what it waits for.
 const farmStatusBound = 30 * time.Second
 
-// waitFarmStatus runs `lym gate status` in dir until its farm object satisfies holds, and returns it.
-// It runs the status again on each change to the state record or socket at paths, and once a second without one.
+// waitFarmStatus returns the farm object of `lym gate status` run in dir once holds reports true of it.
 func waitFarmStatus(t *testing.T, bin, dir string, paths farmlisten.Paths, holds func(farmStatusDoc) bool) farmStatusDoc {
 	t.Helper()
 	var last string
@@ -437,8 +430,8 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	}
 }
 
-// awaitProvisioned waits until the farm the listener holds has met the hub's provisioning or refused it.
-// A refusal fails the test at once, naming the farm's cause,
+// awaitProvisioned waits until the farm the listener holds has met the hub's provisioning,
+// and fails the test if the farm refuses it,
 // so no gate call waits out its timeout on a farm that is down.
 func (r *farmRig) awaitProvisioned(t *testing.T) {
 	t.Helper()
@@ -643,6 +636,7 @@ func (r *farmRig) write(t *testing.T, name, content string) {
 	}
 }
 
+// endListener ends the hub's farm listener.
 func (r *farmRig) endListener(t *testing.T) {
 	t.Helper()
 	if _, err := runproc.EndRole(fabriclayout.RunProcDir(r.hub.Location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
@@ -791,7 +785,7 @@ func (r *farmRig) awaitState(t *testing.T, what string, holds func(farmlisten.St
 }
 
 // awaitListenerState returns the state record of the listener at paths once holds reports true of it.
-// It reads the record again on each rewrite, and fails the test, naming what, once bound passes.
+// It waits at most bound, and what describes the state waited for.
 func awaitListenerState(t *testing.T, what string, paths farmlisten.Paths, bound time.Duration, holds func(farmlisten.State) bool) farmlisten.State {
 	t.Helper()
 	var record farmlisten.State
@@ -809,9 +803,10 @@ func awaitListenerState(t *testing.T, what string, paths farmlisten.Paths, bound
 	return record
 }
 
-// callEnv keeps a call these tests start from reading as an agent's or as one inside an enclosing slot.
-// It also clears every lym variable the test process inherited, so the session that runs the tests steers no call.
-// It gives a listener the call starts the flows' short drain wait.
+// callEnv returns the environment entries that keep a `lym` call
+// from reading as an agent's or as one inside an enclosing slot, followed by extra.
+// They also clear every lym variable the test process inherited, so the session that runs the tests steers no call.
+// They give a listener the call starts the flows' short drain wait.
 func callEnv(extra ...string) []string {
 	env := []string{agentname.StrandNameEnv + "=", gateslot.InheritEnv + "="}
 	for _, entry := range os.Environ() {
@@ -823,7 +818,7 @@ func callEnv(extra ...string) []string {
 }
 
 // gate runs `lym gate test` with args in the prime and returns its output and exit code.
-// It calls no method that must run on the test's goroutine.
+// It is safe to call from a goroutine other than the test's.
 func (r *farmRig) gate(env []string, args ...string) (string, int, error) {
 	// The state home entry follows the call's own entries, whose clearing of every lym variable it must win over.
 	env = append(slices.Clone(env), r.stateHomeEntry())
@@ -847,20 +842,21 @@ func (r *farmRig) records(t *testing.T) []gateslot.RunRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Record files are named by the second and the process id, so two calls within one second list in pid order.
+	// The records of two calls within one second can be read out of the order their waits began.
 	slices.SortStableFunc(records, func(a, b gateslot.RunRecord) int { return a.WaitStart.Compare(b.WaitStart) })
 	return records
 }
 
 // awaitIdleFarm waits until the farm holds no run and queues none.
-// A tier with runs on record goes to the farm only while the farm is no later than this machine,
-// so a holder of an earlier run that has not yet left the farm's queue would send the next call here.
+// It must precede a call that has to run on the farm:
+// a holder of an earlier run that has not yet left the farm's queue can send that call to this machine.
 func (r *farmRig) awaitIdleFarm(t *testing.T) {
 	t.Helper()
 	waitFarmStatus(t, r.lym, r.prime, r.paths, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
 }
 
-// awaitFile waits for a file at path, which a farm run makes once its cold build is done.
+// awaitFile returns the content of the file at path once it is not empty.
+// The wait allows for a farm run that writes the file only after its cold build.
 func awaitFile(t *testing.T, path string) []byte {
 	t.Helper()
 	var data []byte
@@ -883,7 +879,7 @@ type leaseRun struct {
 }
 
 // startLeaseRun leases one slot and runs line on the farm over the prime's tree, writing its output to output.
-// The lease is released once the run ends, so the farm holds its slot no longer.
+// The lease is released once the run ends.
 // The returned channel yields how the run ended.
 func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-chan leaseRun {
 	t.Helper()
@@ -914,6 +910,7 @@ func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-c
 // blockedWriter takes nothing until release is closed, and then fails.
 type blockedWriter struct{ release chan struct{} }
 
+// Write implements io.Writer.
 func (w blockedWriter) Write([]byte) (int, error) {
 	<-w.release
 	return 0, errors.New("the test takes no output")
@@ -926,13 +923,6 @@ type gateCall struct {
 	err  error
 }
 
-// TestFarmListenerLifeCycle follows one hub's listener from its first start to its replacement.
-// On the way concurrent calls start it, it refuses a second farm and it drains.
-// A call over two shared-build tiers builds once on the farm it then connects.
-// A replacing start ends an idle listener of another binary and leaves one with an active run.
-// A farm-first call started while the listener drains for a replaced lym binary runs on the farm of the next listener.
-// The hub's token changes while a run is active.
-//
 //lym:only finalize
 func TestFarmListenerLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -952,8 +942,8 @@ func TestFarmListenerLifeCycle(t *testing.T) {
 
 // runOnTheFarmThroughAListenerRestart replaces the lym binary while a run holds the farm, so the listener drains.
 // A farm-first call started during the drain must wait, start the next listener once the drain ends and run on the farm.
-// The farm server runs from an install of its own, which the replace leaves as it is.
-// The server is killed at the end, so a later flow starts a server of its own.
+// From this call on, the rig's farm servers run from an install of their own, which the replaced binary leaves as it is.
+// It kills the farm server it started.
 func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
 	t.Helper()
 	r.farm = lymbin.InstallFarm(t, r.lym)
@@ -1216,19 +1206,15 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 // durationPattern matches the elapsed times in a test run's output.
 var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
 
-// TestFarmLeaseFlowsOnOneLiveFarm runs, in turn, the flows that place a tier run, lease the farm or end a run on it.
-// They share one hub, listener and farm server, so the toolchain the listener sends a new farm is paid once.
-// The fallback rows that need a listener with no farm run first, before the server connects.
-// Every tier the flows run is declared, and the gate's one local slot set, before the listener starts:
-// the listener can read a config file half rewritten as one with the farm off, and drain.
-// The flows that cut the server and kill the listener run last, the server started again between them.
-//
 //lym:only finalize
 func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	// The flows share one hub, listener and farm server, so the toolchain the listener sends a new farm is paid once.
 	rig := newFarmRig(t)
 	blocked := rig.writeBlockingFixture(t)
+	// Every tier the flows run is declared, and the gate's one local slot set, before the listener starts:
+	// the listener can read a config file half rewritten as one with the farm off, and drain.
 	rig.declareTier(t, "tier8", `command: "go test -json {targets}", all_targets: ./cut`)
 	rig.declareTier(t, "tier9", `command: "go test -json {targets}", all_targets: ./pkg`)
 	// One local slot lets the status flow hold every slot of this machine.
@@ -1236,6 +1222,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	rig.readyListener(t)
 	cases := fallbackCases()
 
+	// The fallback rows that need a listener with no farm run first, before the server connects.
 	t.Run("FallsBackWithNoFarm", func(t *testing.T) {
 		for _, tt := range cases {
 			if tt.noFarm {
@@ -1255,21 +1242,19 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	})
 	t.Run("CancelsAStalledClientAndCarriesAPass", rig.cancelAStalledClientAndCarryAPass)
 	t.Run("StatusShowsAWaitThatMovesToThisMachine", rig.showAWaitThatMovesToThisMachine)
+	// The flows that cut the server and kill the listener run last, the server started again between them.
 	t.Run("RerunsLocallyAfterTheServerIsCut", func(t *testing.T) { rig.rerunLocallyAfterTheServerIsCut(t, blocked) })
 	rig.reconnect(t, peerCapFlags(t, 2)...)
 	t.Run("EndsARunOfALostListener", rig.endARunOfALostListener)
 }
 
-// TestFarmWorktreeFlowsOnOneLiveFarm runs, in turn, the flows that check a run against the worktree on one live farm:
-// runs that match local ones and see the worktree, then runs that get the modules the farm lacks.
-// Every tier the flows run is declared before the listener starts:
-// the listener can read a config file half rewritten as one with the farm off, and drain.
-//
 //lym:only finalize
 func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	rig := newFarmRig(t)
+	// Every tier the flows run is declared before the listener starts:
+	// the listener can read a config file half rewritten as one with the farm off, and drain.
 	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
 	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
 	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)

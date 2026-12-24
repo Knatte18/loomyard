@@ -19,7 +19,7 @@ import (
 )
 
 // JudgeAskParentDefaultReinterpretationID names the change of drift.judge_ask_parent's default to true.
-// It is the hub base file's change and marks the carry of the board entries' run_settings too.
+// It applies to the hub base file and to the board entries' run_settings.
 const JudgeAskParentDefaultReinterpretationID = "drift-judge-ask-parent-default"
 
 // ProfileJudgeAskParentDefaultReinterpretationID names that change for the blocks of the hub's run profiles.
@@ -37,11 +37,11 @@ const askParentDropped = "is dropped, since an explicit false had a meaning only
 const judgeInteractiveMeaning = "which now has every Drift judge rule in a session with the operator in its pane at both autonomy levels, " +
 	"where halts and full had it rule with the run's parent"
 
-// DropJudgeAskParentFalse carries a hub drift.yaml across the change of drift.judge_ask_parent's default to true.
-// A top-level judge_ask_parent: false is removed, other keys and comments kept, and the removal is reported.
-// A judge_interactive: true in the file is flagged, and so is one in a told worktree's local file.
-// A local file that does not read is flagged and never fails the reinterpretation.
-// An absent hub file (nil existing) is read as holding neither key.
+// DropJudgeAskParentFalse removes a top-level `judge_ask_parent: false` from a hub drift.yaml,
+// keeping other keys and comments, and reports each removal.
+// It flags a `judge_interactive: true` in the file and in each told worktree's local file.
+// A local file that cannot be read is only flagged.
+// An absent hub file (nil existing) holds neither key.
 func DropJudgeAskParentFalse(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
@@ -79,7 +79,7 @@ func DropJudgeAskParentFalse(existing []byte, worktrees []configengine.HubWorktr
 // DropProfileJudgeAskParentFalse removes drift.judge_ask_parent: false from each block of a hub profiles.yaml.
 // The value sits in the drift settings of a `<profile>.<recipe>` block.
 // It keeps comments and every other key, and returns one rewrote line per removed value, naming its block.
-// The worktrees argument is unused, as the rewrite judges the file alone.
+// The worktrees argument is unused.
 func DropProfileJudgeAskParentFalse(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
@@ -116,7 +116,8 @@ func DropProfileJudgeAskParentFalse(existing []byte, _ []configengine.HubWorktre
 }
 
 // DropRunSettingsJudgeAskParentFalse removes drift.judge_ask_parent: false from a board entry's run settings.
-// It returns the settings and one line when it removed the value; settings with none come back as they were.
+// It returns the settings and one line when it removed the value;
+// settings with none come back as they were.
 func DropRunSettingsJudgeAskParentFalse(settings map[string]any) (map[string]any, []string) {
 	drift, isMapping := settings[ConfigModule].(map[string]any)
 	if !isMapping || drift[KeyJudgeAskParent] != false {
@@ -132,7 +133,8 @@ func DropRunSettingsJudgeAskParentFalse(settings map[string]any) (map[string]any
 // CarryJudgeAskParentDefault removes drift.judge_ask_parent: false from the local drift files of the told worktrees.
 // The local layer is untracked, so each machine of a hub carries its own.
 // It leaves the prime's local file as it is and flags it with the command that removes the value there.
-// It returns one line per file rewritten, and flags a file it cannot read or rewrite with the way forward.
+// It returns one line per file rewritten.
+// A file that cannot be read or rewritten is only flagged, with the way forward.
 func CarryJudgeAskParentDefault(worktrees []configengine.HubWorktree) (carried, flagged []string) {
 	for _, worktree := range worktrees {
 		path := configengine.LocalFile(worktree.Anchor, ConfigModule)

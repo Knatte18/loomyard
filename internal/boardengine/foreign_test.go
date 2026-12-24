@@ -17,12 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestForeignRecordRefreshed pins what a read of another hub's board records of each entry waited on.
-// It also pins how the board then names that entry.
-// An entry seen done stays done once its board prunes it, and one gone unseen done is marked gone.
-// A plain project whose members all landed is done, and a member filed since then reopens it.
-// A hub whose board does not read keeps the last handle and state, marked unread.
-// The refresh drops the entries no wait names any more.
 func TestForeignRecordRefreshed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -85,12 +79,6 @@ func TestForeignRecordRefreshed(t *testing.T) {
 	}
 }
 
-// TestForeignWaitsOnTheBoard drives a wait on another hub's entry through a board's writes, reads and files.
-// A write takes such a dependency only in the <shortname>:<slug> form and on a hub the hub list holds,
-// and the listing names it by its hub's shortname and handle from that write on.
-// The task waits until the board's record holds the entry done.
-// That survives the loss of the board's `.lym` once the other hub has pruned the entry.
-// A refresh leaves a wait its caller does not name as it was, and one whose render fails is rendered by the next one.
 func TestForeignWaitsOnTheBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	hubPath := t.TempDir()
@@ -149,7 +137,7 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 	refresh()
 	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:T3 (unread)"}, "A")
 
-	// A directory where the overview belongs makes the render fail after the record is saved.
+	// A directory takes the overview's place, so the overview cannot be written.
 	overview := filepath.Join(boardPath, "Home.md")
 	if err := os.Remove(overview); err != nil {
 		t.Fatalf("Remove(%s): %v", overview, err)
@@ -159,7 +147,7 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 	}
 	otherHubErr = nil
 	otherHub[0].Status = stringPtr(boardengine.StatusDone)
-	// The overview is not written on this refresh, which would fail over the directory if it saved anything.
+	// With no wait named, the refresh must not write the overview, which is still a directory.
 	namesNone := func([]boardengine.Task) []string { return nil }
 	if _, err := b.RefreshForeignWaits(read, namesNone); err != nil {
 		t.Errorf("RefreshForeignWaits naming no wait = %v; want nil", err)
@@ -203,8 +191,6 @@ func assertWaiter(t *testing.T, b *boardengine.Board, wantPending, wantAfter []s
 	}
 }
 
-// TestOperatorStep pins the user note:
-// its U handle, its refusal as a task, and the wait it holds until it is closed done.
 func TestOperatorStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	b := boardengine.New(boardengine.Config{Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-",

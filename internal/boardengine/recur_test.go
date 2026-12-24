@@ -1,4 +1,4 @@
-// recur_test.go — tests for the recurring notes: the tasks FileRecurring files and the writes the recur rule refuses.
+// recur_test.go — tests for the recurring notes: the tasks `FileRecurring` files and the writes the recur rule refuses.
 
 package boardengine_test
 
@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// recurringNote is the upsert payload of the recurring note slug with period.
+// recurringNote returns the upsert payload of the recurring note with the given slug and period.
 func recurringNote(slug, period string) map[string]any {
 	return map[string]any{
 		"slug": slug, "title": "Weekly upkeep", "brief": "Upkeep", "body": "Run the upkeep.", "labels": bugLabels,
@@ -20,7 +20,7 @@ func recurringNote(slug, period string) map[string]any {
 	}
 }
 
-// utc parses an RFC 3339 time or fails the test.
+// utc returns the time that text holds, which must be in RFC 3339 format.
 func utc(t *testing.T, text string) time.Time {
 	t.Helper()
 	at, err := time.Parse(time.RFC3339, text)

@@ -8,12 +8,7 @@
 // It is the one way up for their cost baselines and for the tests a package holds past its merge base's.
 // Its verb `timed-host-rule` prints the rule on the `--host` value of the gate calls whose times a run compares.
 //
-// The module is not standalone-capable and does not go through internal/cliwire.
-// It has no target directory, state, plan or stencils to wire, and it resolves hub membership itself.
-//
-// # Fixer rig
-//
-// The cold fixer's runner and reed come from `shuttleengines.Access`.
+// The module is not standalone-capable.
 //
 // # Verb
 //
@@ -37,7 +32,7 @@
 // A tier another listed tier covers is dropped and named as covered on stderr.
 // `--upto N` adds every declared tier numbered 0 through N, skipping a tier marked `manual` unless `--tier` names it.
 // A manual tier runs only when `--tier` names it, so a tier that spends tokens never starts from a range.
-// `--tags` stays a registered flag only to be refused, naming `--tier`; a tier's own command sets its build tags.
+// `--tags` is refused, naming `--tier`; a tier's own command sets its build tags.
 // The words after `--` fill each tier's `{args}`.
 //
 // `--gate <key>` runs the tiers and the scope the `gate.gates` key of that name holds.
@@ -81,7 +76,7 @@
 // A copy is a tier run of its own, never a raw test binary, and the green record carries none.
 //
 // On a hub whose language row takes Go's extras, every tier run prints one started line.
-// `gateslot.FormatStartedLine` builds it, and `gateslot.ParseStartedLines` is its sole parser.
+// Parse it with `gateslot.ParseStartedLines` alone.
 // The line counts Go test binaries, so a hub of another language prints none.
 //
 // Under the `--card` scope form, when no run failed, the verb closes with a stderr line.
@@ -107,7 +102,7 @@
 // It closes with `gateslot.MemoryPressureLine` instead when the guard stopped one of them so twice,
 // and every other failed run crashed or was stopped so too.
 // Either needs no failing test, failed build or lint finding beside those runs;
-// the line lets a site tell a runtime's crash or a full memory limit from a failing test.
+// the line tells a runtime's crash or a full memory limit from a failing test.
 // Bound: one rerun per tier run, and a test that aborts its own runner is reported as a crash, not a failing test.
 // The shared build gets the same one rerun after such a crash, and its rerun's verdict is the build's.
 // The budget re-run of the Package time budget section is a run of its own, after the run whose verdict stands.
@@ -136,22 +131,22 @@
 // Only the go-packages scope kind reads its targets' test files:
 // under any other `{test_targets}` renders every target, and a tier with `prebuilt_lym` always builds.
 //
-// The command runs through a tied child in the run directory, the tier's `dir` or the worktree's anchor.
+// The command runs in the run directory, the tier's `dir` or the worktree's anchor.
 // The environment is this process's, less the strand-name and trace-id variables.
 // An inherited `gateslot.PrebuiltLymEnv` is dropped too.
-// The `env` config module (`internal/envconfig`) then replaces an inherited value.
+// A value of the `env` config module then replaces an inherited value.
 // `proc.BuildServerOffEnv` replaces an env module value, and the tier's `env` replaces an env module value.
 // A tier run first prints and logs one line naming each `env` variable the session sets to another value.
 // It names the tier's value only, never the session's, which may be a secret.
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.
-// The build, and the store that hands back an earlier build of unchanged source, live in `internal/gaterun`.
+// In a hub's worktree the pool keeps those builds, and unchanged source gets an earlier one back.
 // The verb then exports `gateslot.PrebuiltLymEnv`.
 // A failed run whose binary is gone once its commands end prints and logs `gateslot.PrebuiltLostNoticeLine`.
 // Such a run judged no code and stops no `--stop-on-fail` call.
 // A call in which no failed run judged the code closes with `gateslot.PrebuiltLostLine` when one lost its binary so.
 // A farm fault among them closes the call with `gateslot.FarmFaultLine` instead.
 // Failing that, a memory pressure stop among them closes it with its own line.
-// A site reads the prebuilt-lost line as a call that judged no code.
+// The prebuilt-lost line marks a call that judged no code.
 // It builds only when a test it runs may use the binary.
 // A command that takes no targets runs whole, so it always builds.
 // For one that takes targets, that is so when a targeted package's test file imports `internal/testkit/lymbin`.
@@ -159,7 +154,6 @@
 // The whole set's `./...` therefore builds it, and an invocation with no target does too.
 // The Testkit Invariant keeps every other file from importing the kit,
 // so a test reaches the binary through no other route.
-// Inside a hub that store is the pool's.
 //
 // # Scope
 //
@@ -181,7 +175,7 @@
 // A longer one reads as its count and, per directory below the list's common directory, how many lie there,
 // so an agent reading the line over a wide scope pays for a few words, not every target.
 // The budget re-run line keeps every package in the run log, and the tiers' command lines still carry every target.
-// Flag-shape refusals need no config and run before hub resolution:
+// Flag-shape refusals need no config and no hub:
 // `--tags`; a `--tier` word that is no number, whose refusal names the number form; a negative `--upto`;
 // `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
 // more than one scope form; and `--main-packages` without `--card`.
@@ -218,9 +212,9 @@
 // A tier there runs none of the nested modules that the `go` scoper's paragraph below defines.
 // When a whole run or an explicit target reaches one, the call names it on stderr.
 // The line names the `gate.scoper` value that runs it.
-// Under the `go` scoper a computed or `--base` scope is `impactset.DeriveTargets` of the base-to-working-tree diff.
-// It falls back to whole wherever the derivation does, naming the reason on stderr.
-// A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.
+// Under the `go` scoper a computed or `--base` scope is the packages the base-to-working-tree diff impacts.
+// A derivation that falls back gives a whole scope and names the reason on stderr.
+// A `--gate` key of scope `own` takes the changed packages alone instead.
 // A changed embedded file, such as a prompt template, also adds each package whose tests name the variable it fills.
 // Its guard step takes the guard tests of the packages that depend on them, and a key of scope `all` runs those packages.
 // It reads the change from the parent merge base, whether the derivation narrows or widens to whole.
@@ -228,10 +222,10 @@
 // It names the changed tests it leaves unrun, as the steps section states.
 // It takes the edited tier unless the call takes explicit targets,
 // and a `--guards` call over explicit targets names none.
-// A change that touches a path a `gate.risk.high_paths` pattern matches widens such a key to `impactset.DeriveTargets`,
+// A change that touches a path a `gate.risk.high_paths` pattern matches widens such a key to the impacted packages,
 // and the call says so on stderr.
 // A change whose every file a `gate.risk.low_paths` pattern matches narrows a `--gate` key of scope `diff`.
-// That key then takes `impactset.DeriveChangedTargets`, and the call says so on stderr.
+// That key then takes the changed packages alone, and the call says so on stderr.
 // That change is the diff from the merge base with the parent branch to the working tree, untracked files included.
 // Under the `dotnet`, `python` and `none` scopers scope `own` is scope `diff`.
 // A `--card` scope is the cards' packages and, per module, every package whose build or tests reach one of them.
@@ -272,11 +266,11 @@
 // A landing gate that a `--tier0-base` call narrows lacks that cover.
 // So does a tier that sets `gate.tiers.<tier>.diff_only` or that a low-risk change narrows.
 //
-// Under the `dotnet` scoper the forms are derived through `dotnetimpact` over test projects and their classes.
+// Under the `dotnet` scoper the forms are derived over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
-// A `--card` call reads the cards' seeds through `planparser.CardSeeds` for the hub's row.
+// A `--card` call starts from the cards' seeds for the hub's language row.
 // A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
 // When no run of the call reaches a selected project, the call closes with a stderr line per project.
 // The line says the pass is not green for that project; it is output only and changes no exit code or record.
@@ -290,7 +284,7 @@
 // A share of that narrowing by a key of scope `all` may select classes in more than one test project.
 // That change counts as one to a shared type, so its tiers stay whole and the call prints why.
 // A `--diff` call does not apply this rule.
-// Each tier of that narrowing reads its test filter against the selected classes' source, through `dotnetimpact`.
+// Each tier of that narrowing reads its test filter against the selected classes' source.
 // The filter is the call's own `--filter`, else `gate.tiers.<tier>.filter`, read only when the command holds `{filter}`.
 // A tier whose filter selects none of the classes runs no test, bar the build of a `gate.tiers.<tier>.shared_build` tier,
 // and the call prints why.
@@ -302,33 +296,29 @@
 // A landing gate a `--tier0-base` call narrows is not one of them.
 // Nor is a `gate.tiers.<tier>.diff_only` tier or a tier a low-risk change narrows.
 //
-// Under the `python` scoper the forms are derived through `pythonimpact` over pytest test files.
+// Under the `python` scoper the forms are derived over pytest test files.
 // A narrowed share runs each tier once in its `dir`.
 // Its `{targets}` are the selected test files' paths relative to that `dir`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A change that selects no test file runs a tier with `shared_build` only its build, and any other tier whole.
 // A key of scope `all` may narrow a tier, by `gate.tiers.<tier>.diff_only` or a low-risk change.
 // Such a tier runs not at all instead of whole.
-// A `--card` scope starts the import closure from the cards' seeds for the hub's row, `planparser.CardSeeds`:
+// A `--card` scope starts the import closure from the cards' seeds for the hub's language row:
 // a file target seeds that file, and a glyph or `plan:` handle seeds the files of its dotted module.
 // A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
 // The scoper names no farm language, so every tier run stays on this machine.
 //
-// Under the `typescript` scoper the forms are derived through `typescriptimpact` over vitest test files.
+// Under the `typescript` scoper the forms are derived over vitest test files.
 // Its shares, fallbacks and refusals are those of the `python` scoper.
 // A `--card` scope starts the import closure from the files the cards name by path.
 //
-// Under the `rust` scoper the forms are derived through `rustimpact` over the crates of a Cargo workspace.
-// It reads the workspace from `cargo metadata`.
+// Under the `rust` scoper the forms are derived over the crates of the Cargo workspace `cargo metadata` reports.
 // A share holds the members owning a changed file and every member depending on one of them.
 // A narrowed share runs each tier once in its `dir`, its `{targets}` one `--package=<name>@<version>` word per crate.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A `--card` scope starts from the files the cards name by path.
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
-//
-// Each scoper is a row of the language table in `internal/langtable`.
-// Every choice above that differs by scoper reads that row and the code kept here behind the kinds it names.
 //
 // Once the config is loaded, planning refuses these before any slot, naming `lym config gate`:
 // words after `--` for a tier whose command lacks `{args}`;
@@ -349,7 +339,7 @@
 // and a runner such as `go vet ./...` fails there.
 // A tier whose command takes targets then runs no command and no shared build, a tier with `carry: false` included.
 // It passes with a stderr line that says so.
-// `langtable.Row.IsCodeFile` tells a code file by the row's extensions, and a row with no source extension never applies.
+// A code file is told by the extensions of the hub's language row, and a row with no source extension never applies.
 // Both the working tree, untracked files included, and the commit the change starts from must hold none.
 // That commit is `--base`'s, else the merge base with the parent branch, else HEAD.
 // So the call that tests the removal of the last code file still runs its tiers, and fails where the runner does.
@@ -367,11 +357,11 @@
 //
 // # Inert paths
 //
-// A hub's `gate.inert_paths` lists the patterns of files no test reads, and `gateslot.Config.Inert` is the one matcher.
+// A hub's `gate.inert_paths` lists the patterns of files no test reads.
 // Under the `go` and `none` scopers a computed or `--base` scope gets the empty scope when its diff is inert-only.
 // A diff is inert-only when it matches only inert paths, untracked files included;
 // an empty diff is not inert-only, and a read error holds the diff not inert.
-// Under `dotnet` and `python` the derivation drops inert paths itself.
+// Under `dotnet` and `python` the derived scope leaves inert paths out.
 // Under every scoper a `--gate` key of scope `all` checks the diff from the merge base with the parent branch,
 // so the Finalize gate of an inert-only change runs no tier.
 // A `--card` scope is not narrowed by `gate.inert_paths`.
@@ -436,19 +426,17 @@
 // The record names every hub on this machine that reaches it, and `lym gate farm throttle` acts on it.
 // Nothing on this machine does a step on the farm machine that needs root: its own `lym peer start` prints those.
 // Nor does any key of this machine reach the farm machine's farm user.
-// A gate call chooses the hub's peer once, through `farmcore.ChoosePeer` over this machine's peer record.
-// The listener holds every live peer the hub may use, and a call weighs each connected one for its runs.
-// The machines' peer services carry each farm connection and hand the peer the hub's token.
-// They name the hub's language row too, its `gate.scoper`, which a peer that keeps that row off itself refuses.
+// A gate call chooses the hub's peer once.
+// A call weighs for its runs each connected live peer the hub may use.
+// A peer that keeps the hub's language row, its `gate.scoper`, off itself refuses that row.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
 // A machine that has not joined, or may not send, has no chosen peer.
 // A peer that blocks this machine, or that said it runs no tier run for it, is never chosen.
 // The cause then names the step on that peer.
 //
-// The farm machine's peer service starts, stops and updates its farm server.
 // When the machine lacks a package the hub names, `lym peer start` there prints the peer setup script that installs it.
 // A package the hub added later reaches the farm machine over the peer link.
-// The farm's slot count is its machine's pool, which the server reads at every lease,
+// The farm's slot count is its machine's pool,
 // so `lym peer slots` there changes it with no restart.
 //
 // The farm listener provisions no toolchain of the hub's farm language while this machine's cannot be read.
@@ -467,9 +455,9 @@
 //
 // # Hub resolution
 //
-// The directory is resolved with lymcwd.ResolveWorktree from any directory inside a worktree, a nested module included.
+// A call may be made from any directory inside a worktree, a nested module included.
 // Every verb acts on code, so a directory in a records worktree resolves to the code worktree it pairs with.
-// Inside a hub the config is `gateslot.LoadConfig` over the hub, this machine's override included.
+// Inside a hub the config is the hub's, this machine's override included.
 // An absent gate.yaml, an invalid one and a hub with no tier are refused with a way forward.
 // A present config that does not load also closes the call's stderr with `gateslot.ConfigRefusalLine`,
 // so a site reads the call as one that ran no test.
@@ -479,20 +467,12 @@
 // Elsewhere outside every hub, in a git worktree whose hub carries no board, the run is unslotted on its own gate.yaml.
 // With none, or in no git worktree, the call is refused naming `lym config gate`.
 //
-// # Executor
-//
-// Each local attempt of a tier run inside its slots goes through an executor.
-// The executor takes the tier run and returns its result.
-// The local form runs the attempt in the call's own process tree.
-// The build step, the slots, the green record, the run records and the rerun stay above that seam.
-// A farm attempt does not go through it: it takes a farm lease of its own in place of the local slots.
-// Its one local rerun runs outside `retryTier`, on a local lease of its own.
-// The green record and the run records stay above the seam for that rerun too.
-//
 // # Slots
 //
-// A tier first takes the slots it asks for through `gateslot.Pool.AcquireSlots`, with a holder that names the tier.
+// A tier first takes the slots it asks for, under a holder that names the tier.
 // It releases them before the next tier.
+// A farm attempt takes a farm lease of its own in place of the local slots,
+// and its one local rerun takes a local lease of its own.
 // The wait of a call that runs in this process has no cap and ends when the slots free.
 // An interrupt cancels the wait and exits 128 plus the signal number.
 // A tier with `slots: all` holds every slot and waits behind the pool's drain.
@@ -549,7 +529,7 @@
 // A changed command, env, targets, counter, filter, build or inert list therefore never carries.
 //
 // A pass also carries to a tree that the format step made from the pass's tree.
-// `internal/sourceformat`'s formatted-trees record in the same gate directory names such trees, over any number of steps.
+// A formatted-trees record in the same gate directory names such trees, over any number of steps.
 // A formatter keeps behaviour, so no tier runs again over the formatting.
 // A removal of unused imports keeps it too once the hub's build has passed without them.
 // The record names the tree of such a removal as well.
@@ -557,7 +537,7 @@
 // so a call of Finalize's gate key takes a pass that ran on the earlier tree.
 // Bound: a test that reads source text, such as a line cap, is not rerun when only formatting changes that text.
 //
-// A worktree dirty at the call's start, as `verifytree.DirtyPaths` judges it, neither reads nor writes the record.
+// A worktree dirty at the call's start neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:
 // a whole entry covers every target, and under the `go` scoper a package entry covers its packages.
 // Under every other scoper only a whole entry carries.
@@ -603,22 +583,20 @@
 // The tree is the shell's process group and every process that carries the shell's marker in its environment.
 // The bound counts only the time the host was awake.
 // A tier the host suspended or hibernated through therefore keeps the time left on it.
-// The time passed is read at short polls,
-// and a reading that ran more than one poll past the wait before it spans a suspend and counts only that wait;
-// the build's `gate.build.timeout_min` counts the same way.
+// The build's `gate.build.timeout_min` counts the same way.
 // The work before the first tier is bounded by a ceiling;
 // a step that outlives it fails naming the step, and the way forward is to run the same command again.
 //
 // # Stray files
 //
-// The listing of the worktree's files and the line naming the stray ones live in `internal/gaterun`.
 // A file new after a tier run fails the run with exit 1, a failing run keeping its own code.
+// A line names the stray files.
 // A `--copies` run is listed once around all its copies.
 //
 // # Lint steps
 //
-// A `--gate` key's `lints` run in order after an uncancelled call's tier, vet and guard runs, untracked files included:
-// `comments` through `commentlint.Lint`, `pattern` through `patternlint.Lint` and `tiers` through `tierlint.Lint`.
+// A `--gate` key's `lints` run in order after an uncancelled call's tier, vet and guard runs, untracked files included.
+// The lints are `comments`, `pattern` and `tiers`.
 // `comments` reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
 // On any other hub a key listing it prints a line saying it read no file.
 // `comments` and `pattern` lint from the darn gate's base.
@@ -688,9 +666,8 @@
 //
 // # Child lifetime
 //
-// The tied child lives in `internal/gaterun`.
-// A tier's shell runs through `internal/proc`'s tied child, which ends the tree when the verb dies, a hard kill included.
-// On a terminating signal, including one sent to the verb's own group, the verb kills that tree.
+// A tier's shell ends when the verb dies, a hard kill included.
+// On a terminating signal, including one sent to the verb's own group, the verb kills the shell's whole tree.
 // It releases its slots and exits with 128 plus the signal number.
 // Bound: the parent-death signal reaches the shell alone,
 // so a command the shell forks rather than replaces outlives a hard kill of the verb;
@@ -717,7 +694,7 @@
 // The verb itself keeps its own priority.
 // A nice value orders processes only against the others of their own cgroup.
 // Sibling cgroups share a busy CPU by their `cpu.weight`, whatever the nice values inside them.
-// So on Linux a tier's or the build's shell also runs in a transient scope of its own, through `proc.RunScopedVia`.
+// So on Linux a tier's or the build's shell also runs in a transient scope of its own.
 // The scope's `cpu.weight` is 1 against the default of 100.
 // A program in another cgroup, such as a desktop application, then wins the CPU over the run.
 // The build's shell has no cap of its own, and neither has a tier's shell with no `gate.tiers.<tier>.memory_mb`.
@@ -731,19 +708,17 @@
 // So it does when the verb's cgroup sets no `memory.max` and no scope starts with the shell's environment.
 // Bound: the `go build` of a prebuilt `lym` and the `go list` that expands a tier's pattern stay in the verb's cgroup.
 // Bound: the other `go list` runs of a call, such as those that derive its scope, keep the verb's priority.
-// On Unix `internal/gaterun` starts every shell under a soft core file size limit of 1 byte, or a lower hard limit.
+// On Unix every shell starts under a soft core file size limit of 1 byte, or a lower hard limit.
 // Under the 1-byte limit no child, even one a test ends with SIGABRT, leaves a core dump or wakes a crash handler.
 // The hard limit stays, so a child may still raise its soft limit up to it.
 // Bound: a process that leaves its process group before the verb lowers the priority keeps its own.
 //
 // # CPU watchdog
 //
-// The CPU watchdog lives in `internal/gaterun`.
-// The verb runs it over each tier's command unless `gaterun.WatchdogApplies` turns it off.
+// The verb runs a CPU watchdog over each tier's command unless `gaterun.WatchdogApplies` turns it off.
 //
 // # Memory guard
 //
-// The memory guard and the memory cap of a tier's scope live in `internal/gaterun`.
 // The tier's log and failure report carry the line of each kill.
 // A tier whose only stops were slice-pressure kills, and that failed nothing else, is rerun once;
 // after any other guard kill the tier is never rerun.
@@ -752,8 +727,8 @@
 //
 // # Process cap
 //
-// The process cap lives in `internal/gaterun`.
-// A tier it tripped fails with a line naming the cap and the way forward, and is never rerun as a resource shortage.
+// A tier that trips the process cap fails with a line naming the cap and the way forward,
+// and is never rerun as a resource shortage.
 //
 // # Detached run
 //
@@ -765,11 +740,11 @@
 // Before it runs anything, the runner refuses a directory with no live lease or a missing or malformed request.
 // It also refuses a verb it does not run and a claimed run.
 // Each refusal names `lym gate test` and `lym gate card-verify` as the way forward.
-// The claim is an exclusive create of `process.json`.
+// One runner alone claims a run, in `process.json`.
 // Bound: a direct call reaches only a directory a front made and refuses one its runner claimed,
 // so a hand-written lease lets one run start, which ends at that lease.
 //
-// The runner runs the request in-process through a fresh gate tree, as a `--wait` call does,
+// The runner runs the request as a `--wait` call does,
 // and reports the tier it waits for or runs to `phase.json`.
 // It cancels the call once the lease lapses or a terminating signal arrives.
 // It kills its tiers and releases its slots as a signal does, and its records carry the abandoned mark.
@@ -779,7 +754,7 @@
 //
 // Each capped call that starts or joins a run records its own wait under the run directory:
 // its strand, its start, its deadline and, once it returns, its end.
-// `CallWaitsIn` reads one strand's waits, so a session time limit can leave out the time spent waiting on gate calls.
+// `CallWaitsIn` reads one strand's waits, the time it spent waiting on gate calls.
 // A wait with no end runs until the earlier of now and the call's deadline.
 //
 // # Capped call
@@ -791,27 +766,26 @@
 // A call is also not capped when its directory is in no git worktree or the resolver's cap is zero.
 // A call inside a slot an enclosing gate run holds is not capped either.
 // An uncapped call runs in this process; `RunGate` and every call a verify or card-verify line makes are among them.
-// The cap is the answer of `shuttleengines.KeepWarm` for the strand.
 // Bound: the strand is read from the caller's environment,
 // so a forged or absent strand chooses only how long a call blocks, never what runs or its verdict.
 //
 // A call's key is a hash of the verb, the resolved run directory and the call's words.
-// A call from a fixer strand, a role `gatefixer.IsFixerRole` matches, adds its strand name to the hashed words,
+// A call from a fixer strand adds its strand name to the hashed words,
 // so a fixer's own gate call never joins the run waiting on it and two fixer strands never share one.
-// Under the key directory's lock the front joins the key's current run when `joinable` holds, else starts a fresh one.
+// The front joins the key's current run when it is joinable, else starts a fresh one.
 // A run is joinable while its lease holds, no front printed its result, and it ended unabandoned or has a live runner.
 // A running run whose `tree.json` differs from HEAD's tree and the sorted dirty paths is joined, so no edit drops it:
 // the going answer carries `tree_changed: true` and names `--restart`, and the replay prints a stderr line saying so.
 // An ended run is joined only over the tree its `tree.json` records, so a call over a changed tree starts a fresh one.
 // `--restart` supersedes such a run alone; a fresh run expires its lease, so a live runner of it ends at its next read.
 // The front launches `lym gate run-detached <run dir>` detached with the strand name dropped.
-// Inside a hub it registers the runner with `runproc.RoleGate` so the pair's teardown ends it.
+// The teardown of a pair ends a runner started in that pair.
 // A launch that fails, or a runner that ends or does not claim in time, is a failed start:
 // the front exits 1 with a way forward of running the same command again, then with `--wait`.
 // A signal ends the front alone with 128 plus the signal number while the runner goes on.
 //
 // A result without the abandoned mark is printed: `stdout`, then `stderr`.
-// A `stdout` past `replayStdoutBytes` is named on stderr with its size.
+// A `stdout` past the replay's size bound is named on stderr with its size.
 // Its last line is printed when it is a JSON envelope, so the answer reads as one tool result.
 // The call exits with the recorded code; a recorded 75 exits 1 after a stderr line saying the code was a test's own.
 // A passed cap, and a result with the abandoned mark, answer ok with `done: false` and the phase from `phase.json`.
@@ -821,25 +795,25 @@
 // The exit code is SlotBusyExit.
 //
 // A call with `--gate <key>` may wait one long call in place of many short ones:
-// with the resolver's break-even, `chooseCap` raises the cap to the resolver's long cap;
-// it does so when the median wall time of the key's latest full calls exceeds the cap times the break-even.
+// the cap is raised to the resolver's long cap,
+// which happens when the median wall time of the key's latest full calls exceeds the cap times the resolver's break-even.
 // A call counts toward a host's median only when every tier it ran to a verdict ran on that host.
 // Its attempts with no verdict are left out, and the longer of the two hosts' medians decides.
 // Bound: an estimate from a few earlier calls can mis-pick, which costs cache money only, never a verdict.
 // Bound: the join compares the tree and the dirty paths, not the dirty files' content,
 // so an edit to an already-dirty file between two calls with the same words joins with no `tree_changed`.
-// Bound: the plan lives under `_lym`, which neither the join nor `verifytree.DirtyPaths` reads.
+// Bound: the plan lives under `_lym`, which neither the join nor the dirty check reads.
 // So after a plan edit a `--card` call with the same words joins the run of the old plan while its lease holds.
 //
 // # Card fixer
 //
 // A red `lym gate test --gate <key>` agent call hands its failure to a cold fixer when the key's `fixer` is set.
 // The call answers with the re-run's result.
-// Config load allows `fixer` on the `card` key alone, so only the card gate hands off;
+// `fixer` is allowed on the `card` key alone, so only the card gate hands off;
 // only a capped call reaches a runner;
 // an operator's call, a `--wait` call and a call inside an enclosing slot never do.
 // A call outside a hub, with no slug, or for a key or role that does not hand off ends as it does without a fixer.
-// A kit that cannot be built ends the same way, after the runner logs why.
+// A fixer that cannot be set up ends the same way, after the runner logs why.
 //
 // Before the gate runs, a live fixer an earlier run left is waited on, and its files are formatted as described below.
 //
@@ -870,7 +844,7 @@
 // # Report
 //
 // `lym gate report [--slug <slug>] [--since <YYYY-MM-DD>]` prints one row per slug, gate key and host.
-// It reads this machine's run records through `gateslot.ReadRunRecords`.
+// It reads this machine's run records.
 // The host is the machine a record names, or this machine's name for a record that names none,
 // so the timings of two machines never mix.
 // A record from before `--gate` has no key and groups under its tier list and scope form, such as `tiers 0,1 all`.
@@ -922,8 +896,8 @@
 //
 // # Card verify
 //
-// `lym gate card-verify [--restart] <card id>` runs a card's `**Verify:**` line through `internal/cardverify`'s `Runner`.
-// It carries the role audience annotation because the implementer's prompt names it.
+// `lym gate card-verify [--restart] <card id>` runs a card's `**Verify:**` line.
+// It carries the role audience annotation.
 // An id is a card's number or its `N-slug`, read from the plan at the anchor's plan directory;
 // an unknown id and a worktree with no plan are refused.
 // A card with no `**Verify:**` line passes with a message saying so.
@@ -946,7 +920,7 @@
 // # In-process run
 //
 // `RunGate(ctx, dir, gate, out, stderr, observer)` runs the gate key `gate` in `dir`.
-// It runs through the same path as `lym gate test --wait --gate <gate>`, with the CLI's defaults.
+// It runs as `lym gate test --wait --gate <gate>` does, with the CLI's defaults.
 // It gets the call's exit code, the envelope on `out` and the summary lines on `stderr`.
 // A `TierObserver` hears each tier of the run through `Started` and `Ended`, and a nil func is skipped.
 // A tier carried as already green ends with no start, and a tier blocked by a failed build ends with its blocked record.

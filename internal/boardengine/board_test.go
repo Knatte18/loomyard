@@ -1,4 +1,4 @@
-// board_test.go unit-tests the Board facade in board.go against a temp board with git skipped.
+// board_test.go unit-tests the Board facade against a temp board with git skipped.
 
 package boardengine_test
 
@@ -22,8 +22,6 @@ var (
 	bugLabels  = []string{"bug"}
 )
 
-// TestUpsertTaskUnconfiguredOutputsFailsBeforeWriting checks the fail-fast guard in boardCriticalSection:
-// a Board built without output filenames, as with the --board-path flag, must reject a write before touching disk.
 func TestUpsertTaskUnconfiguredOutputsFailsBeforeWriting(t *testing.T) {
 	tiergate.Require(t, 0)
 	boardPath := t.TempDir()
@@ -42,8 +40,6 @@ func TestUpsertTaskUnconfiguredOutputsFailsBeforeWriting(t *testing.T) {
 	}
 }
 
-// TestPrimeOwnerReadAndRendered pins Board.PrimeOwner for an absent board directory and a recorded owner,
-// and that the README a write renders states the recorded prime owner.
 func TestPrimeOwnerReadAndRendered(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -78,10 +74,6 @@ func TestPrimeOwnerReadAndRendered(t *testing.T) {
 	}
 }
 
-// TestRenderFailureAfterTheSaveKeepsTheWrite asserts that a write whose board files cannot be written still succeeds:
-// board.json already holds the write when the render runs, so the write returns its entry and the entry stays saved.
-// The write's result carries a render warning naming the rerender, and a write whose render succeeds carries none.
-// A rerender changes nothing, so the same failed render fails it.
 func TestRenderFailureAfterTheSaveKeepsTheWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -91,7 +83,8 @@ func TestRenderFailureAfterTheSaveKeepsTheWrite(t *testing.T) {
 	if err != nil || rendered.RenderWarning != "" {
 		t.Fatalf("UpsertTaskReporting() on a renderable board = render warning %q, error %v; want no warning and no error", rendered.RenderWarning, err)
 	}
-	// A directory where the README goes fails the render's file write, and no check before the save reads the disk.
+	// A directory where the README goes fails the render's file write,
+	// and no check before the save reads the disk.
 	readme := filepath.Join(boardPath, "Home.md")
 	if err := os.Remove(readme); err != nil {
 		t.Fatalf("remove the rendered README: %v", err)
@@ -119,10 +112,6 @@ func TestRenderFailureAfterTheSaveKeepsTheWrite(t *testing.T) {
 	}
 }
 
-// TestStoredSlugNamingAPathOutsideTheBoard pins how the board treats a stored entry whose slug the slug rule refuses.
-// Such a slug's file names reach outside the board directory.
-// Removing the entry leaves the file its decision record path names outside the board.
-// A write whose render that slug fails saves nothing, and a rename of the entry to an admitted slug lands.
 func TestStoredSlugNamingAPathOutsideTheBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -168,14 +157,11 @@ func TestStoredSlugNamingAPathOutsideTheBoard(t *testing.T) {
 	})
 }
 
-// TestHealthCheck asserts HealthCheck passes while a store file is readable, whatever its content;
-// it fails for an absent board dir or no store file.
 func TestHealthCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name string
-		// boardDirAbsent points the board at a directory that does not exist.
+		name           string
 		boardDirAbsent bool
 		// upsert writes a task through the facade, which creates board.json.
 		upsert  bool
@@ -234,6 +220,7 @@ func dataFiles(t *testing.T, dir string) map[string]string {
 	return files
 }
 
+// assertSameFiles marks t failed when after differs from before in its files or their contents.
 func assertSameFiles(t *testing.T, before, after map[string]string) {
 	t.Helper()
 	if len(before) != len(after) {
@@ -246,9 +233,6 @@ func assertSameFiles(t *testing.T, before, after map[string]string) {
 	}
 }
 
-// TestBoardRefusesUnconfiguredLabel checks that a config-built Board validates labels on every write;
-// a status write is validated too.
-//
 //testtiming:keep pins that a refused label write names the label and board.yaml and creates no board.json, and that a status write over a label that left board.yaml is refused
 func TestBoardRefusesUnconfiguredLabel(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -273,8 +257,6 @@ func TestBoardRefusesUnconfiguredLabel(t *testing.T) {
 	}
 }
 
-// TestFilterLabelValidation checks that a config-built Board refuses an unconfigured filter label carried by no entry;
-// it accepts one removed from config that an entry still carries, and a path-only Board filters without validating.
 func TestFilterLabelValidation(t *testing.T) {
 	tiergate.Require(t, 0)
 	boardPath := t.TempDir()
@@ -290,7 +272,7 @@ func TestFilterLabelValidation(t *testing.T) {
 		}
 	}
 
-	// "retired" is configured only while the entry is written; the narrowed config does not list it.
+	// "retired" is configured only while the entry is written.
 	cfg.Labels = []boardengine.Label{{Name: "undecided"}}
 	narrowed := boardengine.New(cfg)
 
@@ -329,8 +311,6 @@ func TestFilterLabelValidation(t *testing.T) {
 	})
 }
 
-// TestSetRunStatus pins the skip in SetRunStatus: an entry with no status is set.
-// A done entry, an entry already carrying the status and an absent slug are left alone.
 func TestSetRunStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -389,6 +369,7 @@ func TestSetRunStatus(t *testing.T) {
 }
 
 // aheadSeed returns a board.json holding one task x with the given status and, when not empty, the ahead_of slugs.
+// aheadOf is the inside of a JSON array of strings, such as `"a","b"`.
 // Its keys stand in an order the board never writes, so any rewrite of the file changes its bytes.
 func aheadSeed(status, aheadOf string) string {
 	ahead := ""
@@ -398,7 +379,8 @@ func aheadSeed(status, aheadOf string) string {
 	return `{"version":1,"entries":[{"slug":"x","id":0,"title":"X","kind":"task","labels":["bug"],"issues":[],"depends_on":[],"status":"` + status + `"` + ahead + `}]}`
 }
 
-// newAheadBoard returns a board over a temp directory that holds seed as its board.json, with git skipped.
+// newAheadBoard returns a board over a temp directory that holds seed as its board.json, with git skipped,
+// and that directory's path.
 func newAheadBoard(t *testing.T, seed string) (*boardengine.Board, string) {
 	t.Helper()
 	w, boardPath := newTestBoard(t)
@@ -408,9 +390,6 @@ func newAheadBoard(t *testing.T, seed string) (*boardengine.Board, string) {
 	return w, boardPath
 }
 
-// TestAheadOfFollowsRunStatus pins that ahead_of lives and dies with the run status.
-// A status that is not a run status clears it, through a status write or an upsert of a null status.
-// Another run status and a rewrite by another writer keep it, and an upsert naming it is refused.
 func TestAheadOfFollowsRunStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -458,7 +437,6 @@ func TestAheadOfFollowsRunStatus(t *testing.T) {
 	}
 }
 
-// TestAheadOfFollowsItsSlugs pins that the writers that rename, remove or reshape an entry carry ahead_of with it.
 func TestAheadOfFollowsItsSlugs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -505,9 +483,6 @@ func TestAheadOfFollowsItsSlugs(t *testing.T) {
 	}
 }
 
-// TestSetAheadOf pins Board.SetAheadOf over a board with git skipped:
-// the list is stored sorted and without duplicates, a nil list clears it, and an unchanged list rewrites nothing.
-// An absent entry and a non-empty list on an entry with no run status are refused.
 func TestSetAheadOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -560,10 +535,6 @@ func TestSetAheadOf(t *testing.T) {
 	}
 }
 
-// TestPriorityRoundTrip pins that every Board write path keeps a note's priority.
-// It also pins that board.json names the priority only on a high or low note.
-// It also pins that a write giving a task a priority is refused and that a promote clears the priority.
-//
 //testtiming:keep pins the priority field across every facade write path and its omitempty storage on disk, which no other test asserts
 func TestPriorityRoundTrip(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -647,12 +618,6 @@ func TestPriorityRoundTrip(t *testing.T) {
 	}
 }
 
-// TestEntryDates pins how every write stamps an entry's dates from the configured clock:
-// a new entry gets both; a status change or a promote revises nothing;
-// a scope change revises (an upsert flipping a note to a task included);
-// an upsert's own dates are kept even on a run-held entry;
-// and a merge keeps the oldest creation date of the entries it joins.
-//
 //testtiming:keep pins the created and revised stamps of each write path, which the tests covering its blocks never read
 func TestEntryDates(t *testing.T) {
 	tiergate.Require(t, 0)

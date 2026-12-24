@@ -1,6 +1,6 @@
 // pushreplayflow_test.go drives the board's pushes and the replays they rest on:
 // a status written and pushed, a rejected or parked push, and a Bolt pull of a board both machines moved.
-// Its table holds the status writes; the pair-push and Bolt-pull rows it runs are functions of other files.
+// The pair-push and Bolt-pull rows are defined in other files.
 
 package boardengine_test
 
@@ -19,17 +19,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPushReplayFlow runs the status, pair and Bolt pushes and pulls against an origin another machine writes.
-// How a replay merges entries is tested over in-memory boards.
-//
-// Not parallel: its last rows replace the process-wide board replayer and logger and set the environment.
 func TestPushReplayFlow(t *testing.T) {
+	// Not parallel: its last rows replace the process-wide board replayer and logger and set the environment.
 	tiergate.Require(t, 1)
 
 	const slug = "alpha"
-	// statusBoard is one row's board of a writerHub copy, with the reads of its own and origin's status of slug.
-	// The board is opened under its own config and the skip variables of the environment.
-	// Its push backoff delays are appended to delays.
+	// statusBoard returns a fresh copy of the registered hub and a board on it.
+	// local reads the status of slug on that board, and origin reads it on origin.
+	// Each push backoff delay is appended to delays.
 	statusBoard := func(t *testing.T, delays *[]time.Duration) (h *hubforge.Hub, board *boardengine.Board, local, origin func() string) {
 		t.Helper()
 		h = hubforge.CopyRegistered(t, &writerHub)
@@ -74,7 +71,8 @@ func TestPushReplayFlow(t *testing.T) {
 		changed = append(changed, strings.Fields(gitkit.Git(t, dir, "ls-files", "--others", "--exclude-standard"))...)
 		return slices.DeleteFunc(changed, func(path string) bool { return !(boardengine.FabricReplay{}).Claims(path) })
 	}
-	// doneMarkLands runs before over the board, moves origin, then requires the done mark on origin with no backoff.
+	// doneMarkLands returns a test that sets the done mark after before has changed the board.
+	// The test requires the mark to land on origin, which another machine has moved, with no backoff.
 	doneMarkLands := func(before func(t *testing.T, dir string, board *boardengine.Board)) func(t *testing.T) {
 		return func(t *testing.T) {
 			var delays []time.Duration
@@ -151,7 +149,7 @@ func TestPushReplayFlow(t *testing.T) {
 				t.Errorf("commit subjects after SetRunStatus = %q; want one %q", subjects, "board write")
 			}
 		})},
-		// A board.json left uncommitted, as by a write that ended before its commit, is committed by the done mark's pull.
+		// A board.json left uncommitted by a write that ended before its commit still lands on origin with the done mark.
 		{"ADoneMarkAfterAWriteLeftUncommittedLandsOnAMovedOrigin", doneMarkLands(func(t *testing.T, dir string, _ *boardengine.Board) {
 			store := boardengine.NewStore(dir)
 			if err := store.Load(); err != nil {

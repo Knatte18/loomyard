@@ -1,4 +1,4 @@
-// redfirstdotnet.go runs `lym gate red-first` under the dotnet scoper.
+// redfirstdotnet.go serves `lym gate red-first` for C# diffs.
 // It runs the C# test methods the diff adds or changes, by fully qualified name, in a checkout of the diff's base.
 // In that checkout the changed files of the tests' projects keep their working-tree text.
 
@@ -26,7 +26,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
-// csharpCompileError matches an MSBuild line that reports a C# compile error, capturing its file and its text.
+// csharpCompileError matches an MSBuild line that reports a C# compile error.
+// Group 1 is the file, and group 2 the error's code and text.
 // The line reads `<file>.cs(<line>,<column>): error CS<number>: <text>`, often followed by ` [<project>]`.
 var csharpCompileError = regexp.MustCompile(`^\s*(.+?\.cs)\(\d+,\d+\): error (CS\d+: .*?)(?:\s+\[[^\]]*\])?\s*$`)
 
@@ -44,11 +45,9 @@ type dotnetRedFirstCall struct {
 	changed []string
 	// baseTree reads the files of the base commit.
 	baseTree sourceTree
-	// exportBase writes every file of the base commit under its directory.
-	// A test replaces it to stand in for the git read.
+	// exportBase writes every file of the base commit under dest.
 	exportBase func(dest string) error
 	// runTiers runs one test project's tests through the tiers and returns the exit code.
-	// A test replaces it to stand in for the real tier runs.
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
 }
 
@@ -161,7 +160,7 @@ func redFirstCannotJudge(out io.Writer, reason string) int {
 
 // noTestRanReason says why the tier run of project, which exited with exitCode, discovered no test.
 // An exit code 0 means the filter terms selected none; any other means a restore or build failure ended the run.
-// An exit code that reports a crash signal names the signal, since a crashed toolchain says nothing of the tests.
+// The reason names the crash signal when exitCode reports one.
 func noTestRanReason(project string, terms []string, exitCode int) string {
 	if exitCode == 0 {
 		return fmt.Sprintf("the filter of %s (%s) selected no test", project, strings.Join(terms, ", "))
@@ -215,7 +214,7 @@ func (c dotnetRedFirstCall) targetTiers() []int {
 }
 
 // byProject groups tests by the test project that holds each one's file, in the order of each project's first test.
-// The reason is non-empty when a test file's project cannot be told.
+// The second result is the reason the grouping failed, and is empty when it succeeded.
 func (c dotnetRedFirstCall) byProject(tests []dotnetimpact.ChangedTest) ([]projectTests, string) {
 	var groups []projectTests
 	for _, test := range tests {
@@ -279,27 +278,26 @@ func keepWorkingTreeText(root, checkout, rel string) error {
 // dotnetVerdict is the judgement of a run of one test project's changed tests on the base.
 type dotnetVerdict struct {
 	outcome redFirstOutcome
-	// red are the changed tests that failed on the base; set for redFirstRed.
+	// red are the changed tests that failed on the base or did not build there; set only when the outcome is red.
 	red []dotnetimpact.ChangedTest
 	// buildError is the first compile error of the project's files when its tests did not build on the base.
 	buildError string
-	// noTestRan is set for an unjudged run whose tiers discovered no test.
-	// A run whose tiers timed out, crashed their runner or stopped for memory pressure never sets it.
-	// An exit code 0 means the filter selected none, any other that a restore or build failure ended the run.
+	// noTestRan is set for an unjudged run whose tiers discovered no test, unless a tier timed out,
+	// crashed its runner, was stopped for memory pressure or got no farm verdict.
 	noTestRan bool
 }
 
-// judgeDotnetRedFirst judges a tier run of one test project's tests on the base from its exit code and captured output.
-// projectDir is the absolute directory of the project in the base's checkout.
-// An exit code 0 is green, unless the tier summary lines report no test discovered: the filter selected none.
-// Otherwise a test is red when the failure report names it as failed under a tier run.
-// A failed name matches the test when it is the test's method, or ends with `.` and the method.
-// The name's argument list is left out of that comparison.
-// With no such name, every test is red when the output reports a C# compile error in a file under projectDir:
-// a test that reads a member only the change adds does not build on the base.
-// A failing run that makes no test red judged none of them.
-// It ran no test when the tier summary lines report none discovered or the output holds none.
-// The exception is a tier that timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
+// judgeDotnetRedFirst judges the tier run of one test project's tests on the base.
+// projectDir is the absolute directory of that project in the base's checkout.
+// An exit code 0 is green, unless the output reports no test discovered, so the filter selected none.
+// A test is red when the tier run's output names it as failed.
+// A failed name matches when it is the test's method, or ends with `.` and the method, ignoring any argument list.
+// With no test named as failed, every test is red if the output reports a C# compile error in a file under projectDir,
+// and the verdict carries the first such error as its build error.
+// A test that reads a member only the change adds does not build on the base.
+// A failing run that makes no test red judges none of them.
+// It reports noTestRan when the output reports no test discovered or holds no such report,
+// unless the run timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
 // Such a tier may have started tests before it ended.
 func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.ChangedTest, projectDir string) dotnetVerdict {
 	discovered, summarized := gateslot.TierDiscovered(captured)

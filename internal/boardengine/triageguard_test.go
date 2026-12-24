@@ -1,5 +1,4 @@
-// triageguard_test.go covers the triage strand's board guard, driven through the Board facade.
-// The triage record is read through Config.TriageListing, which each test answers from a fixed record.
+// triageguard_test.go covers the triage strand's board guard under the triage record each test sets.
 
 package boardengine_test
 
@@ -16,18 +15,13 @@ import (
 )
 
 // triageStrand is the agent name the triage strand writes under in these tests.
-// It carries a slug, so the task-creation guard reads it as a run agent's.
+// The name carries a slug, as a run agent's name does.
 const triageStrand = "ly:some-beam:triage"
 
-// newTriageBoard seeds a board as the operator and returns a config that writes as the triage strand reading record.
-// A nil record reads as no record standing.
-// The board holds the project proj, whose order names the listed note folded.
-// The listed notes are plain, kept, urgent with priority high, folded with issue 7 in proj, and member in proj.
-// So are outsider with outsider text, the parked parked-note, and skipped with a triage skip.
-// So is dependent, with depends_on naming the task waiting, and note-dependent, with depends_on naming the note unlisted.
-// So are doc-note, labelled docs, and the draft tasks made and made-feature, labelled feature.
-// The strand made both of those tasks from notes of its listing.
-// The unlisted entries are the note unlisted, the draft task waiting and the draft task proj-task in proj.
+// newTriageBoard seeds a new board in a temporary directory.
+// It returns a config that writes as the triage strand, and the path of the board.json it seeds.
+// The config's triage listing reports record, or no record when record is nil.
+// The board holds the project proj, whose order names folded, and the notes and tasks below.
 func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine.Config, string) {
 	t.Helper()
 	boardPath := t.TempDir()
@@ -75,10 +69,6 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 	return config, filepath.Join(boardPath, "board.json")
 }
 
-// TestTriageStrandGuard pins which writes the triage strand may make while its record names it.
-// It also pins that the strand makes none after, and that the strand the record names may create a task.
-// A passing row reads the entries the write leaves.
-// A refused row leaves board.json byte-identical and names its way forward.
 func TestTriageStrandGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -107,7 +97,7 @@ func TestTriageStrandGuard(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// record is the triage record; nil reads the record listing the seeded notes and naming the strand.
+		// nil stands for a record that names the strand and lists some of the seeded notes.
 		record *boardengine.TriageRecord
 		// noRecord reads as no record standing.
 		noRecord bool
@@ -269,7 +259,7 @@ func TestTriageStrandGuard(t *testing.T) {
 	}
 }
 
-// wantDraftTask fails t unless entries holds slug as a draft darn task in project.
+// wantDraftTask checks that entries holds slug as a draft darn task in project.
 func wantDraftTask(t *testing.T, entries map[string]boardengine.Task, slug, project string) {
 	t.Helper()
 	task, held := entries[slug]

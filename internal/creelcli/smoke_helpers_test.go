@@ -30,9 +30,9 @@ import (
 )
 
 const (
-	// smokePaneWindow is how long a smoke test waits for a pane to show a line before it reads it as absent.
+	// smokePaneWindow is the longest time a pane may take to show a line before the line counts as absent.
 	smokePaneWindow = 60 * time.Second
-	// smokePollTick is the interval at which a smoke test polls a file or a pane that has no event to wait on.
+	// smokePollTick is the interval between checks of a pane, which has no event to wait on.
 	smokePollTick = 200 * time.Millisecond
 )
 
@@ -44,8 +44,8 @@ type smokeHub struct {
 	geometry creelengine.Geometry
 }
 
-// newSmokeHub builds a hub, boots its reed session on a hermetic tmux server and tears both down when the test ends.
-// It sets the strand name in the environment to empty, so every creel verb the test runs is EXTERNAL.
+// newSmokeHub returns a hub whose reed session is up on a hermetic tmux server, and tears both down when the test ends.
+// It empties the strand name in the environment, so every creel verb the test runs is EXTERNAL.
 func newSmokeHub(t *testing.T) *smokeHub {
 	t.Helper()
 	tmuxPath, err := exec.LookPath("tmux")
@@ -88,14 +88,14 @@ func newSmokeHub(t *testing.T) *smokeHub {
 	return smoke
 }
 
-// addStrand adds a strand running command with no provider tag, as `lym reed add --cmd <command> --role <role>` does.
+// addStrand adds a strand that runs command, with no provider tag.
 // It returns the strand's name and guid.
 func (s *smokeHub) addStrand(t *testing.T, role, command string) (name, guid string) {
 	t.Helper()
 	return s.addProviderStrand(t, role, command, "")
 }
 
-// addProviderStrand adds a strand running command through the smoke hub's reed engine, with the provider tag set.
+// addProviderStrand adds a strand that runs command, tagged with provider.
 // It returns the strand's name and guid.
 func (s *smokeHub) addProviderStrand(t *testing.T, role, command, provider string) (name, guid string) {
 	t.Helper()
@@ -107,7 +107,7 @@ func (s *smokeHub) addProviderStrand(t *testing.T, role, command, provider strin
 }
 
 // startDaemon runs the creel daemon in process on the hub's real socket and stops it when the test ends.
-// The hub delivery takes its engines from enginesFor.
+// It returns once the daemon listens, and enginesFor supplies the engines for the hub.
 func (s *smokeHub) startDaemon(t *testing.T, enginesFor func(shuttleengine.Config, configengine.Dirs) (shuttleengine.EngineSet, error)) {
 	t.Helper()
 	ready := make(chan struct{})
@@ -143,7 +143,7 @@ func (s *smokeHub) creel(args ...string) (int, string) {
 	return code, out.String()
 }
 
-// lastPane returns the strand's pane as it reads now, for a failure message.
+// lastPane returns the strand's pane as it reads now.
 func (s *smokeHub) lastPane(t *testing.T, guid string) string {
 	t.Helper()
 	capture, err := s.reed.CapturePane(guid)
@@ -153,9 +153,8 @@ func (s *smokeHub) lastPane(t *testing.T, guid string) string {
 	return capture
 }
 
-// awaitPane polls the strand's pane every smokePollTick until it shows want or smokePaneWindow passes.
-// It returns the last capture.
-// The pane has no event to wait on, so it polls on a tick under a real-time deadline.
+// awaitPane returns the strand's last capture and reports whether it shows want before the pane window passes.
+// Its deadline runs on real time, not a fake clock.
 func (s *smokeHub) awaitPane(t *testing.T, guid, want string) (string, bool) {
 	t.Helper()
 	deadline := time.Now().Add(smokePaneWindow)

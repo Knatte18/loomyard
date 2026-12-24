@@ -17,7 +17,6 @@ type BridgeMap struct {
 
 // BridgeEntry is the bridge channel of one pair of orchs and how far the relay has read it.
 type BridgeEntry struct {
-	// Name is the channel's name.
 	Name string `json:"name"`
 	// LocalOrch is the creel name of this hub's orch of the pair.
 	LocalOrch string `json:"local_orch"`
@@ -36,13 +35,11 @@ type BridgeEntry struct {
 	// ThreadFloor is the timestamp before which a thread with no cursor has nothing left to read.
 	ThreadFloor string `json:"thread_floor"`
 	// Renamed reports whether the channel carries the dated name a retiring channel takes before its archive.
-	Renamed bool `json:"renamed,omitempty"`
-	// Archived reports whether the channel is archived.
+	Renamed  bool `json:"renamed,omitempty"`
 	Archived bool `json:"archived"`
 }
 
 // ReadBridgeMap reads the bridge map at path, and reads a missing file as an empty map.
-// A file that does not decode is an error that names it and wraps state.ErrDecode.
 func ReadBridgeMap(path string) (BridgeMap, error) {
 	bridgeMap, _, err := state.ReadJSON[BridgeMap](path, recordLockPath(path))
 	if err != nil {
@@ -51,10 +48,9 @@ func ReadBridgeMap(path string) (BridgeMap, error) {
 	return bridgeMap, nil
 }
 
-// UpdateBridgeMap is the one writer of the bridge map at path.
-// It reads the map, calls mutate on it and writes the result, all under the map's lock,
-// so a key an older binary does not know survives and two updates never lose one another's.
-// mutate makes no Slack call, since the lock is held while it runs.
+// UpdateBridgeMap is the only writer of the bridge map at path: it applies mutate and saves the result.
+// Two updates never lose one another's changes, and a key an older binary does not know survives.
+// mutate must make no Slack call, because the map's lock is held while it runs.
 func UpdateBridgeMap(path string, mutate func(*BridgeMap) error) error {
 	err := state.UpdateJSON(path, recordLockPath(path), func(current BridgeMap, _ bool) (BridgeMap, error) {
 		if current.Channels == nil {
@@ -71,7 +67,8 @@ func UpdateBridgeMap(path string, mutate func(*BridgeMap) error) error {
 	return nil
 }
 
-// OpenChannelIDs returns the ids, sorted, of the open channels whose entry keep accepts; a nil keep accepts every entry.
+// OpenChannelIDs returns the ids, sorted, of the open channels whose entry keep accepts.
+// A nil keep accepts every entry.
 func (m BridgeMap) OpenChannelIDs(keep func(BridgeEntry) bool) []string {
 	ids := make([]string, 0, len(m.Channels))
 	for id, entry := range m.Channels {

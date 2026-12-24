@@ -1,4 +1,5 @@
-// detachfront_test.go covers the join decision, the start, the lock and the replay of a capped call's front.
+// detachfront_test.go covers a capped call's front: the cap it takes, its key directory, the join decision,
+// the start, the lock, the answer while a run is going, the replay and the pruning of old runs.
 // It needs no process and no hub.
 
 package gatecli
@@ -305,7 +306,8 @@ func buildFirstCalls(key string, begin time.Time, count int, wall time.Duration)
 	return records
 }
 
-// blockedCalls returns count calls of wall time whose build failed and whose tier records carry the failed build as their blocker.
+// blockedCalls returns count calls of wall time
+// whose build failed and whose tier records carry the failed build as their blocker.
 func blockedCalls(key string, begin time.Time, count int, wall time.Duration) []gateslot.RunRecord {
 	var records []gateslot.RunRecord
 	for i := range count {
@@ -423,6 +425,7 @@ func withoutReruns(call frontCall) frontCall {
 // failingWriter is a writer whose every write fails.
 type failingWriter struct{}
 
+// Write implements io.Writer.
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed pipe") }
 
 func TestFrontReplay_DeliveredMark(t *testing.T) {

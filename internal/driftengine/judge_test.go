@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestJudgementGate covers the entry passing a valid file and failing a missing file.
-// It also covers a file carrying another spawn id, and the findings the judge is re-prompted with.
 func TestJudgementGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

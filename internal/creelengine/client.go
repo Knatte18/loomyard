@@ -28,11 +28,11 @@ const (
 	maxResponseBytes = 64 << 20
 )
 
-// Spawn describes a daemon that a client's spawn function started.
+// Spawn describes a daemon that was started.
 type Spawn struct {
-	// PID is the pid of the started daemon.
 	PID int
-	// Exited receives a value once when that process exits; it is nil when the spawn gives no exit signal.
+	// Exited receives a value once when that process exits;
+	// it is nil when the spawn gives no exit signal.
 	Exited <-chan SpawnExit
 }
 
@@ -43,11 +43,10 @@ type SpawnExit struct {
 }
 
 // Client talks to the daemon of one hub.
-// Its clock measures the waits between connects and a waiting call's timeout.
 type Client struct {
 	geom  Geometry
 	claim Claim
-	// spawn starts the daemon detached; the client calls it at most once per connect.
+	// spawn starts the daemon detached, at most once per connection attempt.
 	spawn func() (Spawn, error)
 	clock Clock
 }
@@ -56,21 +55,22 @@ type Client struct {
 // claim states who the caller says it is.
 // spawn starts the daemon when none answers.
 // It returns the pid it started, with the signal of that daemon's exit; a nil spawn starts nothing.
-// A client that gives up connecting after a spawn quotes that pid's lines from geom.DaemonLogPath.
+// A connect that gives up after a spawn reports the daemon log's lines for that daemon.
 func NewClient(geom Geometry, claim Claim, spawn func() (Spawn, error), clock Clock) *Client {
 	return &Client{geom: geom, claim: claim, spawn: spawn, clock: clock}
 }
 
-// ErrAckUnsent marks a failed write of the acknowledgement line:
-// the daemon never received it, so it journaled nothing of what it handed out.
-// A confirmation the daemon refused or that was lost never matches it, since the acknowledgement was written.
+// ErrAckUnsent marks a failed write of the acknowledgement line: the daemon never got it and journaled nothing.
+// A failure after that write, such as a refused or lost confirmation, never matches it.
 var ErrAckUnsent = errors.New("creel: the acknowledgement could not be sent, so the daemon journaled nothing")
 
 // connLostError marks a connection that dropped, or never came up, as opposed to a refusal by the daemon.
 type connLostError struct{ err error }
 
+// Error implements error.
 func (e *connLostError) Error() string { return e.err.Error() }
 
+// Unwrap returns the wrapped error.
 func (e *connLostError) Unwrap() error { return e.err }
 
 // daemonRefusal marks a refusal the daemon answered, not a dropped connection or an unreadable answer.
@@ -78,8 +78,10 @@ func (e *connLostError) Unwrap() error { return e.err }
 // A refusal that carried a code also matches that code's sentinel under errors.Is.
 type daemonRefusal struct{ err error }
 
+// Error implements error.
 func (e *daemonRefusal) Error() string { return e.err.Error() }
 
+// Unwrap returns the wrapped error.
 func (e *daemonRefusal) Unwrap() error { return e.err }
 
 // Is makes every refusal the daemon answered match ErrDaemonRefusal under errors.Is.
@@ -89,15 +91,14 @@ func (e *daemonRefusal) Is(target error) bool { return target == ErrDaemonRefusa
 var ErrDaemonRefusal = errors.New("creel: the daemon refused the request")
 
 // IsDaemonRefusal reports whether err is or wraps a refusal the daemon answered.
-// A dropped connection or an unreadable answer is none, so a caller tells an answered request from a lost one.
+// A dropped connection or an unreadable answer is none.
 func IsDaemonRefusal(err error) bool { return errors.Is(err, ErrDaemonRefusal) }
 
-// connect dials the daemon's socket.
-// When nothing answers it starts the daemon once and retries up to ConnectAttempts times.
-// It sleeps on the client's clock between tries, the wait starting at one second and doubling up to a ceiling.
-// A spawned daemon that exits other than by a lost start race ends the wait after one last connect;
-// a lost race keeps the backoff, since the winner may not answer yet.
-// When it gives up, its error names the socket and the daemon log and quotes the log's lines from that start.
+// connect returns a connection to the daemon's socket.
+// When nothing answers, it starts a daemon and connects up to `ConnectAttempts` times after that,
+// if the client has a spawn function.
+// If that daemon exits before answering, the wait ends after one last connect,
+// unless the exit was a lost start race, since the daemon that won may not answer yet.
 func (c *Client) connect() (net.Conn, error) {
 	conn, err := DialSocket(c.geom.SocketPath)
 	if err == nil {
@@ -155,16 +156,15 @@ type waitState struct {
 }
 
 // Call sends the request as the client's claim and returns the final response.
+// When no daemon answers, it starts one if the client has a spawn function.
 // A refusal by the daemon comes back as an error carrying its message.
 // One that carries a code also matches that code's sentinel under errors.Is.
-// The timeout is measured on the client's clock over the whole request, waiting or not; zero means none.
-// Its expiry returns ErrWaitTimeout.
-// A waiting call whose connection drops reconnects up to MaxReconnects times.
-// It starts the daemon if needed and resumes the same wait.
-// A hook-wait resumes only until a ring reaches handle.
-// A connection lost after that ends the call, since the daemon may already have journaled the mail the ring carried.
+// The timeout is measured on the client's clock over the whole request, waiting or not;
+// zero means none, and its expiry returns ErrWaitTimeout.
+// A waiting call resumes the same wait after a dropped connection, up to `MaxReconnects` reconnects.
+// A hook-wait resumes only until a ring reaches handle;
+// a connection lost after that ends the call, since the mail the ring carried may already be journaled.
 // A read's response is handed to handle and acknowledged only when handle returns nil.
-// A handle that fails leaves the messages unread.
 func (c *Client) Call(req Request, timeout time.Duration, handle func(Response) error) (Response, error) {
 	return c.CallWatching(req, timeout, handle, nil)
 }
@@ -212,7 +212,7 @@ func (c *Client) CallWatching(req Request, timeout time.Duration, handle func(Re
 }
 
 // resume builds the request that continues a waiting call on a new connection.
-// A read and a hook-wait resume by sending the same request again, since neither waits on an id.
+// A read and a hook-wait continue as the same request, since neither waits on an id.
 // A hook-wait whose ring reached the handler is never resumed.
 func (c *Client) resume(req Request, state *waitState) (Request, error) {
 	resumed := Request{Claim: c.claim, ID: state.id, Wait: true}
@@ -231,12 +231,13 @@ func (c *Client) resume(req Request, state *waitState) (Request, error) {
 	return resumed, nil
 }
 
+// lineResult holds one line read from a connection, or the error that ended the reading.
 type lineResult struct {
 	data []byte
 	err  error
 }
 
-// exchange sends req on conn and reads responses until the final one, handing each progress response to progress.
+// exchange sends req on conn and returns the final response, handing each progress response to progress.
 func (c *Client) exchange(conn net.Conn, req Request, timer <-chan time.Time, state *waitState, handle func(Response) error, progress func(Response)) (Response, error) {
 	defer conn.Close()
 	line, err := encodeLine(req)
@@ -317,7 +318,7 @@ func (c *Client) exchange(conn net.Conn, req Request, timer <-chan time.Time, st
 	}
 }
 
-// awaitAckConfirmation waits for the daemon's line saying it journaled the acknowledged read.
+// awaitAckConfirmation returns nil once the daemon confirms the acknowledged read was journaled.
 func (c *Client) awaitAckConfirmation(lines <-chan lineResult, timer <-chan time.Time) error {
 	select {
 	case <-timer:

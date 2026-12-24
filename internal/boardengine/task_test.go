@@ -1,6 +1,6 @@
-// task_test.go holds unit tests for Task construction in task.go.
+// `task_test.go` holds unit tests for `Task` construction in `task.go`.
 //
-// It covers NewTask's defaults and kind validation, and ApplyPatch's field overlay.
+// It covers the defaults and kind validation of `NewTask`, and the field overlay of `ApplyPatch`.
 
 package boardengine_test
 
@@ -371,8 +371,6 @@ func TestNewTask_PlainProjectRunSettings(t *testing.T) {
 	}
 }
 
-// TestCheckAccount pins which entry account values pass and which are refused.
-// A number above 26 is refused naming the hub's letter list, and any other bad value names the forms.
 func TestCheckAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

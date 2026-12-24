@@ -29,12 +29,14 @@ type FreshCounts struct {
 	NoPreImage int `json:"no_pre_image"`
 }
 
-// share is fresh over fresh plus aged, nil when neither is counted.
+// share returns the fraction of fresh and aged landings that are fresh, nil when neither is counted.
 func (c FreshCounts) share() *float64 {
 	return ratio(c.Fresh, c.Fresh+c.Aged)
 }
 
-// SegmentWeek is the review rounds of one segment over a week: the mean over the runs holding it, how many do and do not, and the count per outcome.
+// SegmentWeek is the review rounds of one segment over a week.
+// Mean averages the rounds over the runs holding the segment, nil when none does.
+// Runs and Lacking count the runs that do and do not hold it, and Outcomes counts the runs per outcome.
 type SegmentWeek struct {
 	Mean     *float64       `json:"mean"`
 	Runs     int            `json:"runs"`
@@ -43,7 +45,8 @@ type SegmentWeek struct {
 }
 
 // Week is the figures of one ISO week.
-// Recipes counts the week's runs per recipe; Lacking counts the runs lacking each source.
+// Recipes counts the week's runs per recipe.
+// Lacking counts the runs lacking each source.
 // WakeRuns counts the runs the wake mean covers.
 type Week struct {
 	Week    string         `json:"week"`
@@ -99,8 +102,8 @@ func absentCounts(runs []RunRow) map[string]int {
 	return absent
 }
 
-// computeWeeks buckets runs and partial runs by their week and landings by their commit's week.
-// It returns one Week per week holding any, ascending.
+// computeWeeks returns one Week per week holding any run, partial run or landing, ascending.
+// Runs and partial runs belong to their week, and landings to their commit's week.
 func computeWeeks(report Report) []Week {
 	runs := map[string][]RunRow{}
 	labels := map[string]bool{}
@@ -141,7 +144,8 @@ func computeWeeks(report Report) []Week {
 	return weeks
 }
 
-// fillWakes sums the wakes, automatic steps and paused changes, and takes the mean over the runs holding every wake source.
+// fillWakes sums the wakes, automatic steps and paused changes of the runs.
+// It takes the wake mean over the runs holding every wake source.
 func (w *Week) fillWakes(runs []RunRow) {
 	var total, counted int
 	for _, run := range runs {

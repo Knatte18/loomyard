@@ -19,17 +19,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// formerRecord is the decision record the seeded entries of these tests store.
+// formerRecord is the decision record stored in a seeded entry.
 const formerRecord = "former record\n"
 
-// sha256Hex returns the hex sha256 of body, the stamp a write of a decision record leaves on its entry.
+// sha256Hex returns the lowercase hex SHA-256 digest of body, the stamp a record write leaves on its entry.
 func sha256Hex(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])
 }
 
 // newRecordUpsertBoards returns two boards over one directory, and the directory.
-// seeder acts as the operator; actor carries strandName and pairExists.
+// The actor board carries strandName and pairExists; the seeder board carries neither.
 func newRecordUpsertBoards(t *testing.T, strandName string, pairExists func(slug string) bool) (seeder, actor *Board, boardPath string) {
 	t.Helper()
 	boardPath = t.TempDir()
@@ -40,7 +40,7 @@ func newRecordUpsertBoards(t *testing.T, strandName string, pairExists func(slug
 	return seeder, New(config), boardPath
 }
 
-// seedDiscussedEntry files the entry slug of kind with labels, body "former body" and a stored record of formerRecord.
+// seedDiscussedEntry files the entry slug of kind with labels, body "former body" and a stored decision record.
 func seedDiscussedEntry(t *testing.T, b *Board, slug, kind string, labels []string) {
 	t.Helper()
 	upsertForRaddle(t, b, map[string]any{"slug": slug, "title": "Former title", "kind": kind, "labels": labels, "body": "former body"})
@@ -61,7 +61,7 @@ func seedDiscussedTask(t *testing.T, b *Board, slug string) {
 	seedDiscussedEntry(t, b, slug, KindTask, []string{"bug", "board"})
 }
 
-// probeNeverCalled returns a weftLive that fails t when it is called.
+// probeNeverCalled returns a probe that fails t when it is called.
 func probeNeverCalled(t *testing.T) func(string) (bool, error) {
 	t.Helper()
 	return func(slug string) (bool, error) {
@@ -70,8 +70,6 @@ func probeNeverCalled(t *testing.T) func(string) (bool, error) {
 	}
 }
 
-// TestUpsertTaskWithRecord_Refusals pins each refusal of UpsertTaskWithRecord:
-// the message names a way forward and the command or step it points at, and nothing is written.
 func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -88,7 +86,7 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 		// slug is the entry the payload names; empty means "idea".
 		slug  string
 		setup func(t *testing.T, b *Board, boardPath string)
-		// weftLive is the probe; nil means the refusal comes before the probe, which then fails the test when called.
+		// weftLive is the probe; nil means the case is refused without calling it, and a call fails the test.
 		weftLive func(slug string) (bool, error)
 		wantErr  []string
 	}{
@@ -204,10 +202,6 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 	}
 }
 
-// TestUpsertTaskWithRecord_ReplacesRecordWithPayload pins the one write:
-// the payload lands on the entry, the record file holds the new bytes, and the stamp is the digest of the body left.
-// It also pins that the hub's event record names each change of the stored record.
-// A change that leaves the entry as it was is named too.
 func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -241,7 +235,7 @@ func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 		t.Errorf("entry record_body_sha256 = %q; want %q, the digest of the new body", entry.RecordBodySHA256, want)
 	}
 
-	// The record alone changes, and the second of these writes leaves even the record as it was.
+	// A record-only change is still named; a repeat of the stored record is not.
 	for range 2 {
 		if _, _, err := actor.UpsertTaskWithRecord(map[string]any{"slug": "idea"}, []byte("newest record\n"), weftLive); err != nil {
 			t.Fatalf("UpsertTaskWithRecord() with a new record alone error = %v; want nil", err)
@@ -266,8 +260,6 @@ func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 	}
 }
 
-// TestUpsertTaskWithRecord_RefusedPayloadKeepsFormerRecord pins that a refused payload leaves the record as it was.
-// One payload is refused before the record file is written, the other after it, which then restores the former bytes.
 func TestUpsertTaskWithRecord_RefusedPayloadKeepsFormerRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

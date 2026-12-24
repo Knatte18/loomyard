@@ -1,4 +1,4 @@
-// build.go runs the hub's shared build step for `lym gate test`, once per call.
+// build.go runs the hub's shared build step for the test gate, once per call.
 // The build runs inside the slots of the first tier that opts into it,
 // and it reports the tiers that a failed build blocks.
 
@@ -36,20 +36,17 @@ type buildAttempt struct {
 	log    []byte
 }
 
-// runBuild runs the hub's build command in the build's dir, as a tied child of the platform shell.
-// It runs inside the tier holds of run, with env followed by the build's own env, and no word the call gave after `--`.
-// Its output passes to the call's stdout and into its log,
-// and each run of the build is bounded by its own gate.build.timeout_min counted from its start.
-// It writes the build's run record, scope form build, for the tier it precedes, and prints its summary line.
-// A kernel kill at the session's memory cap adds a line to stderr and the log, and leaves the exit code to decide.
-// A build that exits 128 plus a crash signal's number crashed its toolchain, which judges no code:
-// its record names the signal as its runner crash, and the build runs once more after the call's rerun delay.
-// That rerun's record is marked a rerun, and its result is the build's.
+// runBuild runs the hub's shared build command for the tier run, with env followed by the build's own env.
+// The command gets no word the call gave after `--`, and runs in the build's directory.
+// Each run of it is bounded by `gate.build.timeout_min`, counted from its start.
+// Its output goes to the call's output and to the build's log.
+// Each run is recorded and summarized.
 // A build whose shell started is marked done, so no later tier runs it again.
-// ok is false when the tier must not run its command.
-// The result then holds a refusal when the shell could not start,
-// and the build stays undone, so the next tier that opts into it runs it.
-// It marks the tier blocked when the build failed or timed out, and records the log path and exit code.
+// A build the toolchain crashes runs once more after the call's rerun delay, and that rerun's result is the build's.
+// ok is true when the build passed, so run may run its command.
+// When ok is false, result holds the outcome for the tier.
+// A build that failed or timed out blocks the tiers that opt into it, and records its log path and exit code.
+// A build that never started stays undone for the next tier that opts into it.
 func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok bool) {
 	attempt, refusal := e.attemptBuild(run, env, nil)
 	if refusal != "" {
@@ -80,10 +77,10 @@ func (e *execution) buildCrash(record gateslot.RunRecord) string {
 	return crashSignalOf(record.ExitCode)
 }
 
-// rerunCrashedBuild runs the build before run once more after the call's rerun delay, since its run of crashed crashed.
+// rerunCrashedBuild runs the build before run once more, after the call's rerun delay.
 // The line announcing the rerun goes to stderr and opens the rerun's log.
 // The rerun's record is marked a rerun, and names its own crash signal when it crashed too.
-// It reports false, having run nothing, when the call ends during the delay or the rerun's shell could not start.
+// It reports whether the rerun ran; when it did not, the crash stands.
 func (e *execution) rerunCrashedBuild(run tierRun, env []string, crashed gateslot.RunRecord) (buildAttempt, bool) {
 	line := fmt.Sprintf("gate test: the build before %s crashed (exit %d, %s), which judges no code; running it once more in %s",
 		tierName(run.number), crashed.ExitCode, crashed.RunnerCrash, e.request.rerunDelay)
@@ -115,7 +112,7 @@ func (e *execution) recordBuild(attempt buildAttempt) string {
 }
 
 // attemptBuild runs the hub's build command once before run, with preface opening its log, and returns how it ended.
-// It returns a refusal instead when the build's shell could not start or could not take the memory cap.
+// A refusal is returned in place of the outcome.
 func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (buildAttempt, string) {
 	step := e.cfg.Build
 	dir := resolveRunDir(e.request.root, step.Dir)

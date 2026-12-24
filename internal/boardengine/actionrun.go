@@ -1,4 +1,4 @@
-// actionrun.go holds the writes lym itself makes for the run of an action's script: the start and the settling.
+// actionrun.go holds the board writes of an action's script run, made with no strand: its start and its settling.
 // It also holds which action starts next and how a settled run shows on the board.
 
 package boardengine
@@ -104,7 +104,7 @@ func (b *Board) StartNextAction(runID, machine string) (Task, bool, error) {
 	return result.(Task), written, nil
 }
 
-// ScriptGoneFailure is the failure of an action whose script the hub's config no longer names.
+// ScriptGoneFailure returns the failure of an action whose script the hub's config no longer names.
 func ScriptGoneFailure(script string) string {
 	return fmt.Sprintf("%s no longer names the script %q", configengine.KeyName(actionconfig.ModuleName, actionconfig.ScriptsKey), script)
 }
@@ -134,7 +134,7 @@ func (b *Board) SettleAction(slug, runID string, outcome ActionOutcome) (bool, e
 	return settled && err == nil, err
 }
 
-// actionRunWriter returns a copy of b that writes as lym itself, whatever session b writes for.
+// actionRunWriter returns a copy of b that writes with no strand, whatever session b writes for.
 // Its writes give an action the statuses of a run, and they count as no release.
 func (b *Board) actionRunWriter() *Board {
 	own := *b
@@ -149,7 +149,7 @@ func clearActionRun(t *Task) {
 	t.ActionSettled = time.Time{}
 }
 
-// actionSettledText is what a row shows of how the last run of t ended: its commit, its time and its failure.
+// actionSettledText returns what a row shows of how the last run of t ended: its commit, its time and its failure.
 // It is empty for an action no run has settled since its last release, and for every other entry.
 func actionSettledText(t Task) string {
 	if t.ActionSettled.IsZero() {

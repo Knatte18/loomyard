@@ -55,8 +55,6 @@ func TestComputeDigest(t *testing.T) {
 	alphaRun, gammaRun := &DigestRun{State: "halted", Row: "Darn-Write"}, &DigestRun{State: "running", Row: "Weave"}
 	noDeliveries := []DigestDelivery{}
 
-	// The delivery events are a landing that woke the orch, one that was batched and then reported, and a chase.
-	// An action lym settled alone and the report flush that names the batched landing follow.
 	landingWake := hubevents.Event{ID: "e1", Time: at(11, 0), Actor: "ly:DOBBY", Entry: beta, Kind: hubevents.KindLanding, What: "landed on main", Class: hubevents.ClassLanding, Delivery: hubevents.DeliveryWake}
 	landingBatched := hubevents.Event{ID: "e2", Time: at(11, 5), Actor: "ly:DOBBY", Entry: beta, Kind: hubevents.KindLanding, What: "landed again", Class: hubevents.ClassLanding, Delivery: hubevents.DeliveryBatched}
 	chase := hubevents.Event{ID: "e3", Time: at(11, 10), Actor: "ly:DOBBY", Entry: alpha, Kind: hubevents.KindChase, What: "chased the orch", Class: hubevents.ClassChase, Delivery: hubevents.DeliveryWake}

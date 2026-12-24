@@ -1,5 +1,4 @@
 // recordfile.go reads an upsert's --record-file, a decision record.
-// The record must pass the record's format checks before anything is written.
 
 package boardcli
 
@@ -11,9 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 )
 
-// readRecordFile returns the decision record in the file at path.
-// It refuses a file it cannot read, naming the path,
-// and a record that fails the section check or the decision-id and acceptance check, listing every finding.
+// readRecordFile returns the decision record in the file at path, once it passes the record's format checks.
 func readRecordFile(path string) ([]byte, error) {
 	record, err := os.ReadFile(path)
 	if err != nil {

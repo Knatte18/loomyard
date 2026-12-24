@@ -13,13 +13,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The units of heavy process trees this binary's tests hold at once, and what each kind of test takes.
-// A test that starts `lym gate test` processes, whose tiers may build and test Go code, takes gateTreeUnits.
-// One that runs a farm server, whose runs build and test Go code beside the calls that reach it, takes farmTreeUnits.
-// A rig or test whose own steps build nothing may take lightTreeUnits:
-// the detached-run rigs and runner tests over stand-in tier commands, the fallback rows over a scripted farm,
-// and the tests of farm servers that take no run.
-// A farm server test may still compile the farm server under that weight, since a binary compiles it once.
+// Weights, in units, of the heavy process trees that this binary's tests hold at once.
+// heavyTreeUnits is the most units the tests hold together.
+// lightTreeUnits weighs a tree whose steps build nothing.
+// A farm server test may still compile the farm server under it, since a binary compiles it once.
+// gateTreeUnits weighs a tree whose tiers may build and test Go code.
+// farmTreeUnits weighs a tree that serves runs which build and test Go code.
 const (
 	heavyTreeUnits = 12
 	lightTreeUnits = 1
@@ -33,8 +32,9 @@ const heavyTreeWaitShown = time.Second
 // heavyTrees is the binary's one bound on heavy process trees.
 var heavyTrees = newTreeBound(heavyTreeUnits)
 
-// treeBound hands out units of heavy process trees to tests in the order they ask, all of one test's units at once.
-// Without that order a test that asks for two units would wait while tests that ask for one keep taking each freed unit.
+// treeBound is a bound on the units of heavy process trees that tests hold at once.
+// It serves asks in the order they were made, so a test asking for many units is not starved by tests asking for few.
+// A test takes all of its units together.
 // It is safe for concurrent use.
 type treeBound struct {
 	mu      sync.Mutex

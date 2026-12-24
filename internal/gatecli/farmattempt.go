@@ -1,6 +1,4 @@
 // farmattempt.go runs one attempt of a tier on the farm from the caller's end.
-// The caller renders the commands and sends them with the worktree's tree, the farm runs them,
-// and the caller's counter reads their raw output into the record.
 
 package gatecli
 
@@ -68,13 +66,12 @@ type farmTree interface {
 	// Dependencies returns the stream of the dependency cache files of missing, which are of language;
 	// an empty language is the run's own.
 	// This machine's dependency cache of that language holds them, or for Go `go mod download` fetches them into it.
-	// It returns an error when one of them can be neither.
 	Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error)
 	// Toolchain returns this machine's toolchain as it resolves for the worktree, which the farm's run must use.
 	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 }
 
-// treeDelta is the worktree as the tree of its commit, which the farm checks out of its store, and the files that differ.
+// treeDelta is the worktree as the tree of its commit and the files that differ.
 // The zero treeDelta sends every file of the worktree instead.
 type treeDelta struct {
 	// base is the tree of the worktree's commit.
@@ -273,27 +270,20 @@ type farmBuildStep struct {
 
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
 // env is the call's environment, and treeDir is the directory on the farm that the worktree is unpacked into.
-// A build with a command runs first, in its dir, and its timeout adds to the tier's.
-// The request names the build's key, under which the farm keeps the tree the build left and reuses it.
-// Its env is the call's own value of each variable the tier's env sets and of GOFLAGS, then the build's own env,
-// so it builds as a local build does, which sees neither the tier's env nor its test cache flag.
-// A variable the call's environment lacks keeps the tier's value, since a sent entry cannot unset a variable.
-// It returns the request and the commands as rendered for the caller, which a run record names.
-// In the request, a run directory and an env value under the worktree are rewritten under treeDir.
-// The sent env carries every variable the gate sets for the call, by name, whatever the session holds,
-// and the last entry of a name wins, as it does for a local command.
-// Of the other entries it leaves out those the session's environment holds unchanged.
-// No command gets a variable that reaches a user session bus.
-// A tier with `results: junit` puts its counter kind's results words at the front of its command's {args}.
-// They name the file as `"$LYM_JUNIT_FILE"`, as pytest's `--junit-xml="$LYM_JUNIT_FILE"` does.
-// A kind whose runner reads the file's path from a config file alone names that config file instead.
-// Its words name it as `"$LYM_RESULTS_CONFIG_FILE"`, and the request carries the config file for the farm to write.
-// An invocation of a narrowed share takes its kind's share words after them.
-// The words sit outside the quoting, so the farm's shell expands the variable the farm sets.
-// The request names the tier's results format, which asks for that file.
-// The build's line never carries them.
+// It returns the request and the commands as rendered for the caller.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
+// A build with a command runs first, in its dir, and its timeout adds to the tier's.
+// The farm keeps the tree the build left under the build's key and reuses it.
+// The build gets the call's own value of each variable the tier's env sets and of GOFLAGS, then the build's own env,
+// so, like a local build, it sees neither the tier's env nor its test cache flag.
+// A variable the call's environment lacks keeps the tier's value, since a sent entry cannot unset a variable.
+// In the request, a run directory and an env value under the worktree are rewritten under treeDir.
+// No command gets a variable that reaches a user session bus.
+// The commands of a tier with `results: junit` name the results file as `"$LYM_JUNIT_FILE"`,
+// or, for a runner that reads the file's path from a config file alone,
+// name that config file as `"$LYM_RESULTS_CONFIG_FILE"`, and the request carries it for the farm to write.
+// The farm's shell expands either variable, and the build's line names neither.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
 	sentEnv := farmEnv(commandEnv, gateSetEnvNames(request.hubEnv.Entries(), renderTierEnv(run.tier)), request.sessionEnv, request.root, treeDir)
@@ -406,7 +396,7 @@ const goMaxProcsEnv = "GOMAXPROCS"
 
 // farmTierRun returns run with the tier settings a farm runs it under, so the farm's size, not this machine's, bounds it.
 // machine names the farm machine the run goes to, and threads is that machine's thread count.
-// The farm's count is throttleParallel while throttled says the farm machine is throttled.
+// The farm's count is the fixed throttle count while throttled says the farm machine is throttled.
 // Otherwise it is the tier's entry for machine in farm, or else threads.
 // The count becomes the tier's parallel, which its {parallel} renders.
 // It also replaces a GOMAXPROCS the tier's env sets; a tier that sets none keeps Go's default, the farm's thread count.
@@ -511,28 +501,27 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 
 // runFarmAttempt runs run once on the farm under lease, with the worktree that tree sends.
 // env is the call's environment, and the output goes to out and the result's log as a local run's does.
+// The caller releases the lease.
 // A build with a command runs on the farm before the tier's commands, in the same run.
 // A farm that keeps the build of its key starts the run from the tree that build left instead, and the log says so.
-// The attempt is bounded by the tier's timeout and the build's.
-// Twice request.farmGrace and request.farmSetup add to that bound.
-// That bound counts from when the tree has been sent.
+// The attempt is bounded by the tier's timeout and the build's, plus request.farmSetup and twice request.farmGrace,
+// counted from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
 // A worktree toolchain the farm neither holds nor is provisioned with gives such a result before anything is sent.
-// A result with refusal set carries no record either, and the tier runs on neither machine.
-// A NuGet package that the farm needs and this machine lacks gives such a result.
-// Gathering the dependencies the farm lacks is bounded by request.farmDependencies,
-// so a stalled fetch never holds the lease, and an attempt that passes the bound falls back.
+// So does gathering the dependencies the farm lacks for longer than request.farmDependencies,
+// a bound that keeps a stalled fetch from holding the lease.
 // A missing dependency of another language than the run's that this machine cannot send is left out with a warning,
 // so the run goes ahead without it.
+// A result with refusal set carries no record either, and the tier runs on neither machine.
+// A NuGet package that the farm needs and this machine lacks gives such a result.
 // A result with noVerdict set judged no code.
 // Its run gave no result in time, ran short of free space or could not run on the farm.
 // Or a build step read a damaged file of the farm's build cache, or a Go toolchain program crashed.
-// A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file.
-// A whole file is at most farmwire.MaxResultsFileBytes long.
-// A whole file goes to the tier's counter kind with the farm's exit code, and the code it judges is the run's.
+// A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file,
+// and a file over the farm's size cap is not whole.
+// With a whole file, the run's exit code is the one judged from that file and the farm's exit code.
 // The files the run's commands wrote in the farm's tree are copied into the worktree, as a run here leaves them.
 // A line names those the farm dropped.
-// The caller releases the lease.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
 	answer := lease.Answer()
@@ -832,8 +821,7 @@ var toolchainFrames = []string{"cmd/compile/internal/", "cmd/link/internal/", "c
 
 // toolchainCrash returns the fault marker of a run that failed because a Go toolchain program crashed.
 // Such a run failed without timing out and failed no test,
-// and its log holds one of goFaultMarkers whose own trace holds a stack frame of the compiler, linker or assembler.
-// A trace ends at the next package header or package result line.
+// and its log holds a Go runtime fault line whose own trace holds a stack frame of the compiler, linker or assembler.
 // A fault there is one of the machine or its toolchain, never of the code under test.
 // It returns "" for any other result, a test binary's own fault included.
 func toolchainCrash(result tierResult) string {
@@ -895,7 +883,7 @@ func failedOfItsOwn(result farmwire.RunResult, log []byte) bool {
 		len(result.GuardKills) == 0 && result.ProcessCap == "" && result.MemoryCap == ""
 }
 
-// noVerdictResult is the result of a farm attempt of run that judged no code, for the cause given.
+// noVerdictResult returns the result of a farm attempt of run that judged no code, for the cause given.
 // Its record holds no test count and no failed test, and its exit code is 1, so it never reads as a pass.
 // granted is when the attempt's lease was granted, and logBuffer holds the output so far.
 func noVerdictResult(run tierRun, request testRequest, counter counter, commands []string, granted time.Time, cause string, logBuffer *bytes.Buffer) tierResult {

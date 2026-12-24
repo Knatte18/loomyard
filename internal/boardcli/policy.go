@@ -25,7 +25,7 @@ type boardPolicyTopic struct {
 	spec string
 }
 
-// boardPolicyTopics lists the board policy's topics, in the order the group's help lists them.
+// boardPolicyTopics lists the board policy's topics, one verb each, in the order the group's help lists them.
 var boardPolicyTopics = []boardPolicyTopic{
 	{"notes", "filing, writing and curating a note, and what any entry's labels, waits and body hold", specs.BoardPolicyNotesSpecName},
 	{"tasks", "making, promoting, bundling and releasing a task", specs.BoardPolicyTasksSpecName},
@@ -35,7 +35,7 @@ var boardPolicyTopics = []boardPolicyTopic{
 }
 
 // policyCommand builds the `policy` verb group.
-// location returns nil under --board-path, where every verb of the group is refused.
+// `location` may return nil under --board-path.
 func policyCommand(location func() *lymcwd.Location) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "policy",
@@ -59,7 +59,7 @@ Example:
 }
 
 // withIntakeRules adds the `rules` verb, which prints the intake rule set, to the intake group and returns the group.
-// location returns nil under --board-path, where the verb is refused.
+// `location` may return nil under --board-path.
 func withIntakeRules(intake *cobra.Command, location func() *lymcwd.Location) *cobra.Command {
 	intake.AddCommand(specverb.Command("rules",
 		"print which issues intake takes in, who runs it, and how an untrusted account's issue is vetted",
@@ -76,7 +76,7 @@ Example:
 }
 
 // specHubOf returns the hub resolver of a verb that prints a spec: the hub of the worktree location returns.
-// The resolver refuses under --board-path, where location returns nil.
+// `location` may return nil under --board-path.
 func specHubOf(location func() *lymcwd.Location) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
 		resolved := location()

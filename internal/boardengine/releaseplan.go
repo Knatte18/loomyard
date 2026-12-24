@@ -1,5 +1,5 @@
-// releaseplan.go plans the releases of draft tasks the autonomy module offers the orch:
-// which drafts could go and what each would wait on, as `lym board release-offers` prints it.
+// releaseplan.go plans which draft tasks and projects could be released,
+// and what each would wait on.
 
 package boardengine
 
@@ -20,10 +20,12 @@ type ReleaseOffer struct {
 	Project bool `json:"project,omitempty"`
 	// Tasks are the draft tasks the release would release, in store order.
 	Tasks []string `json:"tasks"`
-	// DependsOn maps a task of Tasks to its depends_on, and a task with none is absent.
+	// DependsOn maps a task of Tasks to its depends_on,
+	// and a task with none is absent.
 	DependsOn map[string][]string `json:"depends_on,omitempty"`
-	// Waits maps a task of Tasks to the tasks that run or stand released and overlap it by ExpectedOverlap.
-	// It holds only those its depends_on lacks, and a task with none is absent.
+	// Waits maps a task of Tasks to the tasks that run or stand released and are expected to overlap it by `ExpectedOverlap`.
+	// It leaves out those its depends_on names and those that already wait on it,
+	// and a task with none is absent.
 	Waits map[string][]string `json:"waits,omitempty"`
 	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
 	Revised map[string]time.Time `json:"revised"`
@@ -40,14 +42,13 @@ type ReleasePlan struct {
 }
 
 // PlanReleases reads board and plans the releases of the draft tasks beam drives that the orch is offered.
-// config is the board's config: its path holds the raddle store, and it names the label vocabulary.
-// It also names the project bundled fixes go to.
-// level reads the autonomy reading of an entry's slug.
-// A task qualifies where the release-draft row gives the orch the release at the task's level.
+// config, the board's config, names the label vocabulary and the project bundled fixes go to,
+// and locates the raddle store.
+// level gives the autonomy reading of an entry's slug.
+// A task qualifies when the reading of its slug gives the orch a draft release.
 // A draft task labelled feature also needs the feature-note row to give the orch that release.
-// A draft task the raddle store lists as filed is not offered:
-// a raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
-// A board or raddle store that does not read is an error.
+// A draft task under a park, or one the raddle store lists as filed, is not offered.
+// A raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
 func PlanReleases(board *Board, config Config, beam string, level func(slug string) stopclass.Reading) (ReleasePlan, error) {
 	tasks, err := board.ListTasksFull()
 	if err != nil {

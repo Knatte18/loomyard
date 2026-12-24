@@ -22,9 +22,9 @@ func addAutonomyPage(files map[string]string, modes *BeamModes) {
 	}
 }
 
-// renderAutonomyPage renders the root's resolved autonomy table.
-// It lists the overrides read as unset and the places that did not read, each with its way forward.
-// It says where an override is set and where a beam's own overrides show.
+// renderAutonomyPage renders the root's resolved autonomy table as Markdown.
+// Below the table, it lists each refused and each unread entry with its way forward.
+// modes must not be nil.
 func renderAutonomyPage(modes *BeamModes) string {
 	lines := []string{
 		"# Autonomy",

@@ -18,8 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// Handle is an entry's short name, a letter and a number such as T4 or B2.
-// A selector accepts it beside the entry's slug and numeric id.
+// Handle is an entry's short name, a letter and a number such as T4 or B2, or empty when the entry has none.
 type Handle string
 
 // taskHandleLetter is the letter of every task's handle.
@@ -31,15 +30,15 @@ const projectHandleLetter = "P"
 // actionHandleLetter is the letter of every action's handle.
 const actionHandleLetter = "A"
 
-// typeHandleLetter is the handle letter of a note carrying the type label typeLabel: the label's first letter, upper-cased.
+// typeHandleLetter returns the handle letter of a note carrying the type label typeLabel:
+// the label's first letter, upper-cased.
 func typeHandleLetter(typeLabel string) string {
 	first, _ := utf8.DecodeRuneInString(typeLabel)
 	return string(unicode.ToUpper(first))
 }
 
-// validateTypeLetters refuses type labels that would give two kinds of entry one handle letter:
-// a label not starting with a letter, two labels sharing a first letter,
-// or a label taking the letter of tasks, projects or actions.
+// validateTypeLetters returns nil when every type label begins with a letter and gives its notes a handle letter
+// that no other type takes, nor the letter of tasks, projects or actions.
 func validateTypeLetters(types []Label) error {
 	owner := map[string]string{taskHandleLetter: "tasks", projectHandleLetter: "projects", actionHandleLetter: "actions"}
 	for _, typeLabel := range types {
@@ -100,11 +99,11 @@ func handleLetter(t Task, vocab *Vocabulary) (string, bool) {
 
 // assignHandles gives a new handle to each entry of tasks that needs one.
 // An entry needs one when its handle is missing, of another letter, or held by an entry of lower id.
-// It gives the entry the lowest number of its letter not in use, in id order, and it changes tasks in place.
-// Every other handle stays, so adding or removing an entry changes no other entry's handle,
-// and a removed entry's number is given out again.
-// An entry whose letter cannot be decided keeps its stored handle, which still counts as in use.
-// The handle is cleared instead when an entry of lower id already holds it.
+// It changes tasks in place. The entries that need one are taken in id order,
+// and each gets the lowest number of its letter that no other entry holds.
+// Every other entry keeps its handle, except that an entry whose letter cannot be decided
+// loses its handle when an entry of lower id already holds it.
+// The stored handle of an entry whose letter cannot be decided still counts as in use.
 func assignHandles(tasks []Task, vocab *Vocabulary) {
 	order := make([]int, len(tasks))
 	for i := range order {
@@ -152,9 +151,9 @@ func assignHandles(tasks []Task, vocab *Vocabulary) {
 const handleTitleSeparator = ": "
 
 // TitleWithHandle returns name prefixed with the handle of the entry with slug on the board in boardDir.
-// The result reads `<handle>: <name>`, so a window named for a run shows the handle the operator calls the run by.
-// It returns name alone if the board holds no entry with slug, that entry has no handle, or the board cannot be read.
-// An unreadable board is logged at Warn, since a title never fails its caller.
+// The result reads `<handle>: <name>`.
+// It returns name alone if the board holds no entry with slug, or that entry has no handle.
+// An unreadable board is only logged as a warning, and name alone is returned.
 func TitleWithHandle(boardDir, slug, name string) string {
 	tasks, err := ReadTasks(boardDir)
 	if err != nil {
@@ -170,10 +169,9 @@ func TitleWithHandle(boardDir, slug, name string) string {
 }
 
 // WorkspaceFolderNames returns the hub workspace folder name of each entry that belongs to a project, keyed by slug.
-// The name reads `<P#>: <slug>`, the project's handle read from the board of the hub at hubPath at the call,
-// so the operator sees which project a pair's folder belongs to.
+// The name reads `<P#>: <slug>`, the project's handle read from the board of the hub at hubPath at the call.
 // An entry with no project, or whose project the board does not hold with a handle, is left out.
-// An unreadable board is logged at Warn and names no entry, since a folder name never fails its caller.
+// An unreadable board is only logged as a warning, and names no entry.
 func WorkspaceFolderNames(hubPath string) map[string]string {
 	tasks, err := ReadTasks(fabriclayout.BoardDir(hubPath))
 	if err != nil {
@@ -193,28 +191,26 @@ func WorkspaceFolderNames(hubPath string) map[string]string {
 	return names
 }
 
-// ConsoleWindowTitle returns the title of a console window on the worktree slug.
+// ConsoleWindowTitle returns the console window title of the worktree slug in the hub at hubPath.
 // The window is a VS Code window or a desktop terminal window.
-// The worktree is in the hub at hubPath, whose prime is named primeName.
-// A task's reads `<T#> [<shortname>:<P#>] <slug>`.
-// The orch runs in the prime or a beam, so their windows are the orch's and open with `ORCH`.
-// The prime's names the root project, `ORCH [<shortname>:P0] root`.
-// A beam's reads `ORCH [<shortname>:<P#>] <slug>`.
-// The shortname is the hub's recorded one, and the handles are read from the board at the call:
+// primeName is the slug of the hub's prime.
+// The windows of the prime and of a beam open with `ORCH`: the prime's reads `ORCH [<shortname>:P0] root`,
+// and a beam's reads `ORCH [<shortname>:<P#>] <slug>`.
+// A task's title reads `<T#> [<shortname>:<P#>] <slug>`.
+// The shortname is the hub's recorded one, and the handles are those the board holds at the call:
 // <P#> is the handle of the nearest open beam above the entry, else of its project, else the root project's `P0`.
 // A part the hub or board does not give is left out.
-// An unreadable board is logged at Warn and titles every worktree but the prime by its slug alone, after the shortname.
+// A board that cannot be read is only logged;
+// every worktree but the prime is then titled by its slug alone, after the shortname.
 func ConsoleWindowTitle(hubPath, primeName, slug string) string {
 	return worktreeWindowTitle(hubPath, primeName, slug, slug, consoletitle.OrchLead)
 }
 
-// RecipeWindowTitle returns the title of the status window a run of recipe opens.
-// The worktree is slug, in the hub at hubPath.
-// The title is its console title with recipe where the slug stands and no lead for a beam.
-// A task's reads `<T#> [<shortname>:<P#>] <recipe>`, and a beam's reads `[<shortname>:<P#>] <recipe>`.
-// The shortname is the hub's recorded one, and the handles are read from the board at the call.
+// RecipeWindowTitle returns the status window title for a run of recipe on the worktree slug in the hub at hubPath.
+// A task's title reads `<T#> [<shortname>:<P#>] <recipe>`, and a beam's reads `[<shortname>:<P#>] <recipe>`.
+// The shortname is the hub's recorded one, and the handles are those the board holds at the call.
 // A part the hub or board does not give is left out.
-// An unreadable board is logged at Warn and leaves out every handle.
+// A board that cannot be read is only logged, and the title then has no handles.
 func RecipeWindowTitle(hubPath, slug, recipe string) string {
 	return worktreeWindowTitle(hubPath, "", slug, recipe, "")
 }

@@ -1,4 +1,4 @@
-// recordsguard_test.go — tier 0 tests for the records guard, over the in-memory commitStore.
+// recordsguard_test.go — tier 0 tests for the records guard, over an in-memory commit store.
 
 package driftengine
 
@@ -13,17 +13,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// setFull is a records change that records scope full and one stored ruling.
+// setFull sets the scope record to full and stores one ruling in the judged record.
 func setFull(scope *ScopeRecord, judged *JudgedRecord) error {
 	scope.Scope = ScopeFull
 	judged.Tuples = []JudgedTuple{{Case: "a.txt", Ruling: RulingMatches, Reason: "fits"}}
 	return nil
 }
 
-// TestRecords covers the guard: a write's single commit and its digest, and a read of the committed copies.
-// It also covers a hand edit setting Mismatch and a restore.
-// It also covers an unguarded read before the first commit.
-// It also covers an extra trailer and an unknown key surviving a write.
 func TestRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

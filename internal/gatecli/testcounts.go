@@ -26,7 +26,8 @@ type testCount struct {
 }
 
 // TestCountRises returns the packages of location's working tree that declare more tests than their budget allows.
-// They come sorted by import path, and only packages whose test files the change touches are counted.
+// They come sorted by import path,
+// and only packages whose test files the change touches are counted.
 // A hub with no gate config has none, nor has one whose language takes no Go gate extras.
 // A tree with no Go module has none, nor has a worktree with no parent branch.
 // It runs no test.
@@ -41,7 +42,8 @@ func TestCountRises(ctx context.Context, location *lymcwd.Location) ([]gateslot.
 	return testCountRises(ctx, location, cfg.WithDefaultDir(location.AnchorRel), hubgeom.GateDir(location), time.Now())
 }
 
-// testCountRises returns what TestCountRises does under cfg, with the stated rises gateDir's baselines hold at now.
+// testCountRises returns the test count rises of location's worktree under cfg,
+// judging the stated rises in gateDir's baselines as they hold at now.
 func testCountRises(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, gateDir string, now time.Time) ([]gateslot.TestCountRise, error) {
 	counts, err := readTestCounts(ctx, location, cfg, location.WorktreePath())
 	if errors.Is(err, errNoGoModule) || (err == nil && len(counts) == 0) {
@@ -79,7 +81,7 @@ func countRise(pkg string, count testCount, baselines gateslot.PackageBaselines,
 // A package whose rise the call's own task stated, and which still holds, is none.
 // On a batch's chain commit, whose tree carries other tasks' tests, any task's holding rise passes its package.
 // A package of a call that leaves its test counts to a later one passes with a notice line on stderr.
-// It judges what the cost ratchet judges, bar a guard run, and writes the findings into the result's record.
+// It judges nothing on a guard run or when the cost check is off, and writes the findings into the result's record.
 // The result then fails as a budget-only result when nothing else failed it, and each finding's line joins its causes.
 func (e *execution) checkTestCounts(run tierRun, result tierResult) tierResult {
 	if !e.ratchet.on || run.guardStep {
@@ -115,10 +117,9 @@ func (e *execution) checkTestCounts(run tierRun, result tierResult) tierResult {
 }
 
 // leavesTestCounts reports whether a later call judges the test counts in place of this one.
-// It does for a card gate call over uncommitted work that does not name the plan's last card:
+// It does for a card gate call over uncommitted work that names cards, but not the plan's last one:
 // a later card may still delete the tests that bring a count down.
-// A call over a committed tree judges them, as the call over a whole batch's cards does.
-// A plan that cannot be read is logged and reports false.
+// Any other call judges them.
 func (e *execution) leavesTestCounts() bool {
 	if e.request.gate != gateslot.CardGateKey || !e.uncommitted || len(e.request.cards) == 0 {
 		return false
@@ -133,8 +134,7 @@ func (e *execution) leavesTestCounts() bool {
 }
 
 // onChainCommit reports whether location's worktree holds a batch's chain commit:
-// a detached HEAD that the detach marker says lym made.
-// A state that cannot be read is logged and reports false.
+// a detached HEAD that the detach marker records as made by lym.
 func onChainCommit(location *lymcwd.Location) bool {
 	detached, marked, err := fabricengine.ReadHeadDetached(location)
 	if err != nil {
@@ -145,9 +145,8 @@ func onChainCommit(location *lymcwd.Location) bool {
 }
 
 // packageTestCounts returns, by import path, the test counts of the packages whose test files the change touches.
-// It reads them once per call.
 // The change is the diff from the merge base with the parent branch, so a call with no parent branch counts none.
-// A count that cannot be read is logged and counts none, so no package is judged.
+// Later calls in the same execution return the same counts.
 func (e *execution) packageTestCounts() map[string]testCount {
 	if e.ratchet.testCounts != nil {
 		return e.ratchet.testCounts
@@ -195,7 +194,6 @@ func readTestCounts(ctx context.Context, location *lymcwd.Location, cfg gateslot
 	if err != nil {
 		return nil, err
 	}
-	// Each renamed test file, with its text at the merge base, under its new path.
 	moved := testreach.FileSet{}
 	for newPath, oldPath := range renames {
 		for _, files := range baseFiles {

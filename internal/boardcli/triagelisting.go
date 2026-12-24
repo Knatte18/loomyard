@@ -13,7 +13,7 @@ import (
 )
 
 // triageStrandSlug reports whether strandName is a session of the triage agent's role.
-// It returns the slug of the worktree whose dobby started the strand, empty for the prime's.
+// It returns the worktree slug that strandName carries, empty for the prime's.
 func triageStrandSlug(strandName string) (string, bool) {
 	name, err := agentname.Parse(strandName)
 	if err != nil || !agentname.MatchesRole(name.Role, agentname.RoleTriage) {
@@ -24,7 +24,7 @@ func triageStrandSlug(strandName string) (string, bool) {
 
 // triageListing returns the reader of the triage record a triage-role session's board judges its writes by,
 // or nil when strandName is no triage-role session.
-// The reader fails when location is nil, since only a hub worktree locates the record.
+// The reader needs a non-nil location: only a hub worktree locates the record.
 func triageListing(strandName string, location *lymcwd.Location) func() (boardengine.TriageRecord, bool, error) {
 	slug, isTriage := triageStrandSlug(strandName)
 	if !isTriage {

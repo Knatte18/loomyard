@@ -1,7 +1,6 @@
 // knockoffmention.go declares the words that open a post meant for the operator.
 // It also decides which outbound posts mention the configured operator.
-// A knock-off post mentions them, so Slack notifies their phone;
-// a repeat of the same knock-off within the window does not.
+// A knock-off post mentions the operator, except a repeat of the same knock-off within the window.
 
 package slackengine
 
@@ -28,7 +27,7 @@ const (
 	SplitReadyPhrase = creelengine.SplitReadyPhrase
 )
 
-// KnockOffPrefix opens the first line of every knock-off post, lym's and an orch's alike.
+// KnockOffPrefix opens the first line of every knock-off post.
 // The slug follows it, then the stop's key when the stop has one, then a colon.
 const KnockOffPrefix = OperatorPostPrefix + KnockOffPhrase + " "
 
@@ -50,7 +49,8 @@ type operatorMentions struct {
 	windowRead logger.Episode
 }
 
-// mentionKey is the memory's key of a knock-off: its slug and key, so a keyless post meets only an earlier keyless one.
+// mentionKey returns the memory key of a knock-off with slug and key,
+// so a keyless post matches only an earlier keyless one.
 func mentionKey(slug, key string) string {
 	return slug + "\x00" + key
 }
@@ -80,9 +80,9 @@ func (m *operatorMentions) record(slug, key string, now time.Time, window time.D
 	m.last[mentionKey(slug, key)] = now
 }
 
-// window reads the dedup window through read, `slack.remind_after_min`.
-// A nil read or a failed one reads as no window, so every knock-off post mentions the operator;
-// a failure is logged once per episode.
+// window returns the dedup window that read gives, the `slack.remind_after_min` setting, or zero when read is nil.
+// Zero means every knock-off post mentions the operator, also when a read fails;
+// that failure is only logged, once per episode.
 func (m *operatorMentions) window(read func() (time.Duration, error)) time.Duration {
 	if read == nil {
 		return 0

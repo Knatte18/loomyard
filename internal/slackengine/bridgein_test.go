@@ -1,7 +1,6 @@
-// bridgein_test.go covers the relay's receiving half of the bridge.
-// It covers the read of the bridge channels, the delivery to creel, and the operator's text in them.
-// It also covers the resync that finds the channels the bridge map lacks.
-// The poll round that runs both is covered too.
+// bridgein_test.go covers the relay's receiving half of the bridge: the read of the bridge channels,
+// the delivery to creel, the operator's text in them, the resync that finds the channels the bridge map lacks,
+// and the poll round that runs both the read and the resync.
 
 package slackengine_test
 
@@ -21,7 +20,7 @@ import (
 )
 
 const (
-	// bridgeChannelID is the id of the bridge channel the receive harness records for primeOrch and the peer's prime orch.
+	// bridgeChannelID is the id of the recorded bridge channel of primeOrch and the peer's prime orch.
 	bridgeChannelID = "CB1"
 	// foundChannelID is the id of a bridge channel the bridge map lacks.
 	foundChannelID = "CN"
@@ -37,6 +36,7 @@ const (
 )
 
 // bridgeText returns the text of a bridge message from one address to another.
+// A replyTo of zero leaves the reply-to out.
 func bridgeText(from, to string, id, replyTo int64, body string) string {
 	line := fmt.Sprintf("[lym-bridge] from=%s to=%s id=%d", from, to, id)
 	if replyTo != 0 {
@@ -70,6 +70,7 @@ type receiveRun struct {
 }
 
 // newReceiveRun returns a run whose reader's machine is named machine in its geometry.
+// Its hub holds the bridge channel, and the peer machine osl is approved.
 func newReceiveRun(t *testing.T, machine string) *receiveRun {
 	t.Helper()
 	h := newHarness(t)
@@ -112,12 +113,14 @@ func (r *receiveRun) operatorSays(ts, text string) {
 	r.sayIn(bridgeChannelID, ts, text)
 }
 
+// read reads the bridge channels once and reports whether anything was delivered or handled, with the read's error.
 func (r *receiveRun) read() (bool, error) {
 	r.t.Helper()
 	return r.reader.Read(context.Background())
 }
 
-// mustRead reads and fails the test on an error.
+// mustRead reads the bridge channels once and fails the test on an error.
+// It reports whether anything was delivered or handled.
 func (r *receiveRun) mustRead() bool {
 	r.t.Helper()
 	progressed, err := r.read()
@@ -230,7 +233,8 @@ func (r *receiveRun) minutesAgo(minutes int) string {
 	return r.ago(time.Duration(minutes) * time.Minute)
 }
 
-// wantNotices fails the test unless the relay posted exactly n notices in the bridge channel.
+// wantNotices returns the notices the relay posted in the bridge channel,
+// and fails the test unless there are exactly n.
 func (r *receiveRun) wantNotices(n int) []string {
 	r.t.Helper()
 	notices := r.noticesIn(bridgeChannelID)

@@ -1,5 +1,4 @@
-// hookread.go implements the hidden `hook-read` verb, which a strand's tool-boundary and Stop hooks run.
-// It takes the strand's unread mail into the session.
+// hookread.go implements the hidden `hook-read` verb, which takes the strand's unread mail into the session.
 
 package creelcli
 
@@ -17,18 +16,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// hookReadVerb is the hidden verb's name, which the hooks of a strand's engine spell.
+// hookReadVerb is the name of the hidden `hook-read` verb.
 const hookReadVerb = "hook-read"
 
-// hookReadTimeout bounds the verb's call to the daemon.
-// The provider holds the session at the tool boundary until its hook ends.
+// hookReadTimeout bounds the time one claim of the caller's mail may take.
 const hookReadTimeout = 10 * time.Second
 
-// hookReadCmd builds the `hook-read` subcommand, hidden because only a strand's hooks run it.
-// Its standard output is the named engine's hook output for the event, or nothing when nothing was claimed;
-// a refusal goes to standard error and leaves standard output empty;
-// the provider parses standard output as the hook's JSON.
-// The exit code is 0 after a tool-boundary call that raised no error and, on a Stop, exactly when mail was written.
+// hookReadCmd builds the hidden `hook-read` subcommand.
+// Its standard output is the named engine's hook output for the event, or nothing when nothing was claimed.
+// Errors go to standard error, never to standard output, which must hold only the hook's JSON.
 func hookReadCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         hookReadVerb + " <engine>",
@@ -75,14 +71,12 @@ error with exit 1.`,
 	}
 }
 
-// hookReadExit decides the exit code of hook-read and whether its error is printed.
-// It reads the event the input carried, whether mail was written, and the error the call ended with.
-// A Stop exits 0 exactly when mail was written, whatever followed the write.
-// Exit 0 tells the merged turn-end command that mail reached the session;
-// the session continues the turn, so no turn end is recorded.
-// An echo-only Stop exits 1, so the merged command records the turn end and keeps the printed echo as the hook's output.
-// Any other call exits 1 on an error.
-// An error is always printed, so a failed acknowledgement after the write still reaches standard error.
+// hookReadExit returns the exit code of hook-read and whether its error is printed,
+// given the event of the hook input, whether mail was written and the error the call ended with.
+// A Stop exits 0 exactly when mail was written, even if the call also ended with an error,
+// and 1 otherwise, an echo alone included.
+// Any other event exits 1 when the call ended with an error and 0 when it did not.
+// The error is printed whenever there is one.
 func hookReadExit(event shuttleengine.HookEvent, wrote bool, err error) (exitCode int, printErr bool) {
 	printErr = err != nil
 	switch {
@@ -94,12 +88,13 @@ func hookReadExit(event shuttleengine.HookEvent, wrote bool, err error) (exitCod
 	return 0, false
 }
 
-// hookRead parses the hook input on the command's standard input.
-// For the main thread's tool-boundary or Stop event, it claims the caller's mail through the daemon.
-// It writes the mail as the engine's hook output before the client acknowledges it.
-// It returns the event the input carried and whether mail was written, beside the error the call ended with;
-// an echo written alone leaves it false.
-// A claim that hands out an echo prints it as the system message under creelengine.EchoHeading, ahead of any mail.
+// hookRead parses the hook input of the named engine on the command's standard input.
+// It returns the event that input carried, whether mail was written, and the call's error.
+// An echo alone does not count as written mail.
+// Only a tool-boundary or Stop event from the main thread claims the caller's mail;
+// a subagent's input claims nothing.
+// Mail is marked read only once it is written as the engine's hook output.
+// An echo is passed to the hook output under a heading of its own, beside the mail.
 func hookRead(cmd *cobra.Command, engine string) (event shuttleengine.HookEvent, wrote bool, err error) {
 	renderer, ok := shuttleengines.ToolBoundaryRenderer(engine)
 	if !ok {

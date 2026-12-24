@@ -1,7 +1,6 @@
 //go:build !windows
 
 // capture_test.go — tier 1 tests for the main and current captures.
-// They drive fake sh commands against a temp gate-slot pool.
 
 package driftengine
 
@@ -27,17 +26,17 @@ import (
 type captureCase struct {
 	name    string
 	command string
-	// current drives CaptureCurrent in place of RunCapture.
+	// When set, the row runs the current capture instead of the main one.
 	current bool
 	// setup changes the fixture before the capture.
 	setup func(t *testing.T, f *captureFixture)
-	// check reads the result of RunCapture's record, or of CaptureCurrent's when current is set.
+	// check reads the result of the main capture's record, or of the current capture's when current is set.
 	check func(t *testing.T, f *captureFixture, rec CaptureRecord, got CurrentCapture, err error)
 	// play, when set, makes the calls itself in place of the single one.
 	play func(t *testing.T, f *captureFixture)
 }
 
-// outcomeCase is a RunCapture row whose record ends in wantState.
+// outcomeCase returns a row of the main capture whose record ends in wantState.
 // wantEnds is the exact end of its reason, where "{dir}" stands for the directory the command ran in.
 func outcomeCase(name, command, wantState, wantReason, wantEnds string, wroteNoFile bool) captureCase {
 	return captureCase{
@@ -106,9 +105,6 @@ func atAnchorSubdir(t *testing.T, f *captureFixture) {
 	}
 }
 
-// TestRunCapture is the flow over the main capture, and over the current capture where a row names it.
-// It covers success, failure, a timeout's tree kill, a held capture lock and a held slot,
-// and each way the capture wires its directories and its refusals.
 func TestRunCapture(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

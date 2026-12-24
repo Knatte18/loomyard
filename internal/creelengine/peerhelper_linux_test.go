@@ -15,9 +15,8 @@ import (
 // The test binary acts as the helper only when it is set.
 const HelperSocketEnv = "CREEL_HELPER_SOCKET"
 
-// runPeerHelperWhenAsked makes this process the helper when HelperSocketEnv is set, and ends it; otherwise it returns.
-// The helper connects to that socket.
-// It sends the connection's descriptor over the socket pair it inherited as descriptor 3.
+// runPeerHelperWhenAsked makes this process the helper when the environment variable for the helper socket is set, and ends it.
+// Otherwise it returns.
 func runPeerHelperWhenAsked() {
 	path := os.Getenv(HelperSocketEnv)
 	if path == "" {
@@ -30,7 +29,7 @@ func runPeerHelperWhenAsked() {
 	os.Exit(0)
 }
 
-// connectAndHandOver dials the socket at path and sends the connection's descriptor over descriptor 3.
+// connectAndHandOver passes a connection to the socket at path to the process that started this one, on descriptor 3.
 func connectAndHandOver(path string) error {
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {

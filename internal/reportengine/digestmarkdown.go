@@ -48,7 +48,8 @@ func joinLines(text string) string {
 	return strings.Join(lines, " ")
 }
 
-// writeDigestGroup writes one group's section under heading; a group with nothing to show writes nothing.
+// writeDigestGroup writes one group's section under heading.
+// A group with nothing to show writes nothing.
 func writeDigestGroup(b *strings.Builder, heading string, g DigestGroup) {
 	if g.Run == nil && len(g.Landed)+len(g.Halted)+len(g.Chosen)+len(g.Waiting) == 0 && g.Other == 0 {
 		return

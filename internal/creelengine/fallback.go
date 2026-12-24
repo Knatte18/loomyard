@@ -1,5 +1,6 @@
 // fallback.go implements the hold mark and the fallback sweep:
-// a program marks the mail it tends, and mail a program stops tending moves to the strand it would have reached.
+// a program marks the mail it tends,
+// and mail a program stops tending moves to the strand it would have reached.
 
 package creelengine
 
@@ -19,16 +20,14 @@ const (
 	eventFellBack = "fell-back"
 )
 
-// markRefreshDivisor divides the fallback bound into the age under which a mark stands and MarkHeld journals no new one.
+// markRefreshDivisor divides the fallback bound into the age under which a mark stands and no new mark is recorded.
 const markRefreshDivisor = 4
 
 // MarkHeld records that the program sender still tends each message in ids that it holds.
-// A mark postpones the fallback sweep's move of the message by the sweep's bound.
+// The sender must be a program.
+// A mark postpones the move of the message to its fallback strand by the fallback bound.
 // A message whose last mark is younger than a quarter of the bound keeps it.
-// So a program that marks on every tick adds no record each time.
-// It refuses a sender that is no program.
 // An id the sender does not hold is skipped with no error.
-// A message may have moved or settled since the sender listed it.
 func (s *Store) MarkHeld(sender Sender, ids []int64) error {
 	if sender.Kind != KindProgram {
 		return fmt.Errorf("creel: %s may not mark held mail, since only a program marks the mail it holds; way forward: a strand reads its mail with lym creel read", sender.Name)
@@ -52,7 +51,7 @@ func (s *Store) MarkHeld(sender Sender, ids []int64) error {
 }
 
 // SetFallbackAfter sets how long a program may leave a message that carries a fallback untended.
-// The sweep moves the message once that time has passed.
+// Once that time has passed, the message moves to its fallback strand.
 // Zero, the default, moves nothing.
 func (s *Store) SetFallbackAfter(after time.Duration) {
 	s.mu.Lock()
@@ -66,7 +65,7 @@ func isFallbackCandidate(msg *Message) bool {
 	return msg.Fallback != "" && isProgramMailbox(msg.Holder) && (msg.Status == StatusUnread || isOpenQuestion(msg))
 }
 
-// fallbackPending reports whether a fallback candidate stands while the sweep moves any.
+// fallbackPending reports whether a fallback bound is set and a fallback candidate stands.
 func (s *Store) fallbackPending() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -81,7 +80,8 @@ func (s *Store) fallbackPending() bool {
 	return false
 }
 
-// fallBack moves what fallBackLocked moves at now, under the store's mutex, and reports whether it moved any message.
+// fallBack moves each message due by now to its fallback strand under the store's mutex,
+// and reports whether it moved any message.
 func (s *Store) fallBack(now time.Time) bool {
 	moved := false
 	_ = s.do(func() error {
@@ -94,9 +94,9 @@ func (s *Store) fallBack(now time.Time) bool {
 // fallBackLocked moves each fallback candidate whose last mark is the fallback bound or more before now.
 // A candidate with no mark counts from its arrival.
 // The message goes unread to its fallback strand, with the program a step on its path.
-// The strand is woken as for forwarded mail.
+// The fallback strand is woken.
 // It reports whether it moved any message.
-// A journal failure is logged and ends the pass.
+// A journal failure is only logged, and the pass stops there.
 func (s *Store) fallBackLocked(now time.Time) bool {
 	if s.fallbackAfter <= 0 {
 		return false
@@ -129,7 +129,7 @@ func (s *Store) fallBackLocked(now time.Time) bool {
 	return moved
 }
 
-// applyMarked folds a mark: the message's last mark is the record's time.
+// applyMarked folds a mark: the message's last mark is the mark's time.
 func (p *pool) applyMarked(rec record) {
 	if msg := p.messages[rec.ID]; msg != nil {
 		msg.Marked = rec.At
@@ -137,7 +137,8 @@ func (p *pool) applyMarked(rec record) {
 }
 
 // applyFellBack folds a move to the fallback strand.
-// The strand holds the message unread, and the program is a step on its path.
+// The strand holds the message unread,
+// and the program is a step on its path.
 func (p *pool) applyFellBack(rec record) {
 	if msg := p.messages[rec.ID]; msg != nil {
 		msg.Path = append(msg.Path, rec.By)

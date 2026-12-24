@@ -156,7 +156,8 @@ func requireGoing(t *testing.T, g *runningGate, phase string) goingAnswer {
 	return answer
 }
 
-// requireBothHolders fails unless answer says no slot is free and names the two holders acquireAll took.
+// requireBothHolders fails unless answer says no slot is free
+// and names the two holders, at the sites "holder one" and "holder two".
 func requireBothHolders(t *testing.T, answer goingAnswer) {
 	t.Helper()
 
@@ -255,7 +256,6 @@ func killTier(record standInRecord) {
 
 // settleRunners ends every runner whose run directory lies under anchor's gate directory.
 // It then settles the stand-ins that observed recorded, and waits for them.
-// A runner ends at its next lease read once the lease is expired, killing its tier's tree as a passed lease does.
 func settleRunners(t *testing.T, anchor string, observed *runningGate) {
 	t.Helper()
 
@@ -311,10 +311,6 @@ func readPIDFile(t *testing.T, path string) int {
 	return pid
 }
 
-// TestGateTest_DetachedRun_FrontLifeCycle drives the live parts of a capped front over one hub.
-// It runs one subtest after another.
-// The steps share the hub's slots, stand-in record and key directories, so none runs in parallel.
-// The last one drives a worktree of its own outside every hub.
 func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -327,6 +323,7 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		}
 	}
 
+	// The steps share the hub's slots, stand-in record and key directories, so none runs in parallel.
 	rig.step("a held run is joined and its lease renewed, then its exit is replayed once it is released", func(t *testing.T) {
 		path, release := newRelease(t)
 		releasable := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=7"}
@@ -616,11 +613,8 @@ func heapAllocBytes() uint64 {
 	return stats.HeapAlloc
 }
 
-// TestFrontRun_HoldsNoPackIndexWhileItWaits runs a front in the test process over a repository with a large pack.
-// The runner is a stand-in that reads a packed commit, as a call's reads before its wait do, and claims the run.
-// The front must drop what that read loaded while it still waits for the run.
-// It measures the whole process's heap, so it calls no t.Parallel.
 func TestFrontRun_HoldsNoPackIndexWhileItWaits(t *testing.T) {
+	// The test measures the whole process's heap, so it calls no t.Parallel.
 	tiergate.Require(t, 1)
 
 	const (
@@ -648,6 +642,7 @@ func TestFrontRun_HoldsNoPackIndexWhileItWaits(t *testing.T) {
 	gitrepo.ReleaseObjectMemory()
 	before := heapAllocBytes()
 	launched := make(chan string, 1)
+	// The stand-in runner reads a packed commit, as a call's reads before its wait do.
 	f, stdout, _ := newFrontOver(t, detachSeams{claimBound: time.Minute, launch: func(spawn runnerSpawn) (int, error) {
 		if _, err := gitrepo.New(dir).CommitParents(head); err != nil {
 			return 0, err

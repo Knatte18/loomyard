@@ -1,7 +1,4 @@
-// view.go builds the board's view projection, the data behind board-data.js and the hub view's Board panel.
-// BoardView is the projection.
-// buildView computes it from the same boardView the README renders from.
-// EntryRevision is the revision a page's write is checked against.
+// view.go defines the projection of a whole board, the function that builds it, and the revision of an entry.
 
 package boardengine
 
@@ -15,16 +12,16 @@ import (
 	"time"
 )
 
-// BoardDataFile is the name of the render output that holds the view projection as a script.
+// BoardDataFile is the name of the file that holds the view projection as a script.
 const BoardDataFile = "board-data.js"
 
-// boardDataPrefix and boardDataSuffix wrap the projection's JSON into the script a page loads.
+// boardDataPrefix and boardDataSuffix wrap the projection's JSON into a script that assigns it to window.BOARD.
 const (
 	boardDataPrefix = "window.BOARD = "
 	boardDataSuffix = ";\n"
 )
 
-// doneHeading is the section of a viewer that holds the done entries, which no markdown board file lists.
+// doneHeading is the name of the section that holds the done entries.
 const doneHeading = "Done"
 
 // BoardView is the projection of the whole board a viewer reads.
@@ -33,16 +30,16 @@ const doneHeading = "Done"
 // An open task or note in a done project stands under that project, which the README leaves out.
 // It also holds the done entries, which the README leaves out, under a Done section of their own.
 type BoardView struct {
-	// Rendered is the render time in RFC 3339 UTC.
+	// Rendered is the time the view was built, in RFC 3339 UTC.
 	Rendered   string `json:"rendered"`
 	PrimeOwner string `json:"prime_owner"`
-	// Types and Areas are the configured type and area labels in board.yaml order.
+	// Types and Areas are the configured type and area labels, in the order the configuration lists them.
 	Types []string `json:"types"`
 	Areas []string `json:"areas"`
-	// Sections are the section names the entries occupy, in README order with Done last.
+	// Sections are the section names the entries occupy, in a fixed order with Done last.
 	Sections []string `json:"sections"`
 	// Projects are the root and every open project, each after the project it stands under, then every done project.
-	// A done project stays listed until it is pruned, so its members stand under it and not under the root.
+	// A done project's entries and done projects stand under it, but an open project in it stands under the root.
 	Projects []ViewProject `json:"projects"`
 	// Entries are every task and note, done ones included, in render order.
 	Entries []ViewEntry `json:"entries"`
@@ -59,7 +56,7 @@ type ViewProject struct {
 	Parent string `json:"parent"`
 	// DesignFile is the name of the project's design file, empty when it has none.
 	DesignFile string `json:"design_file"`
-	// Done reports whether the project is done, so a page can keep it out of the choices of a project to write.
+	// Done reports whether the project is done.
 	Done bool `json:"done"`
 	// Owner is the project's effective owner, the prime owner for the root.
 	Owner   string `json:"owner"`
@@ -85,7 +82,7 @@ type ViewEntry struct {
 	Status string `json:"status"`
 	// Project is the handle of the entry's project, the root's for none, and empty for an action, which stands under none.
 	Project string `json:"project"`
-	// Section is the section an open entry stands under in its project's board file, and Done for a done one.
+	// Section is the section an open entry stands under, and Done for a done one.
 	// Every action, done or not, stands under Actions.
 	Section string `json:"section"`
 	// WaitsOn lists the handles of the entry's unmet dependencies, the slug for one the board holds no handle for.
@@ -98,8 +95,8 @@ type ViewEntry struct {
 	Owner string `json:"owner"`
 	// Recipe is a task's recipe with the default applied, empty for a note.
 	Recipe string `json:"recipe"`
-	// Account is the account a running task runs on, as the README's account column shows it in plain text, such as A [1].
-	// It is empty for an entry the render read no such account for.
+	// Account is the account a running task runs on, in plain text, such as A [1].
+	// It is empty for every other entry, and when the view was built with no account settings.
 	Account string `json:"account"`
 	Created string `json:"created"`
 	Revised string `json:"revised"`
@@ -112,7 +109,7 @@ type ViewEntry struct {
 	Priority string `json:"priority"`
 	// Profile is the task's run profile, empty for none.
 	Profile string `json:"profile"`
-	// At is where the run of an entry in the Running section stands, as the README's at column shows it in plain text.
+	// At is where the run of an entry in the Running section stands, in plain text.
 	// It is empty for every other entry.
 	At string `json:"at"`
 	// Parked is the reason of the park the entry stands under, empty when none holds it or the entry is done.
@@ -137,8 +134,7 @@ type ViewEntry struct {
 }
 
 // EntryRevision returns the revision of t: the lowercase hex SHA-256 of its JSON encoding.
-// The encoding holds every stored field, status and the unknown keys included,
-// so any change to the stored entry changes the revision.
+// The encoding holds every stored field and the unknown keys, so any change to the stored entry changes the revision.
 func EntryRevision(t Task) string {
 	// A Task always encodes, so the error is unreachable.
 	data, _ := json.Marshal(t)
@@ -146,9 +142,9 @@ func EntryRevision(t Task) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// buildView projects the board for a viewer.
+// buildView projects the board.
 // Every entry's revision is taken over its stored copy in stored, while its decision file follows the copy in rendered.
-// modes are the settings the render read, which give each entry's account; nil leaves each its own account field.
+// modes holds the settings that give each running task's account; nil leaves every entry's account empty.
 func buildView(stored, rendered []Task, primeOwner string, out Outputs, now time.Time, modes *BeamModes) (BoardView, error) {
 	ordered, err := RenderOrder(rendered, out.Foreign)
 	if err != nil {
@@ -185,8 +181,8 @@ func buildView(stored, rendered []Task, primeOwner string, out Outputs, now time
 	}, nil
 }
 
-// boardDataScript returns the script a page loads to read view: an assignment of its JSON to window.BOARD.
-// The JSON keeps Go's HTML escaping, so a body holding a closing script tag cannot end the script.
+// boardDataScript returns the script that assigns view as JSON to window.BOARD.
+// The JSON keeps Go's HTML escaping, so a closing script tag in a body cannot end the script early.
 func boardDataScript(view BoardView) (string, error) {
 	data, err := json.Marshal(view)
 	if err != nil {
@@ -195,7 +191,7 @@ func boardDataScript(view BoardView) (string, error) {
 	return boardDataPrefix + string(data) + boardDataSuffix, nil
 }
 
-// nonNil returns values, or an empty slice for nil, so the projection encodes a list as [] and never null.
+// nonNil returns values, or an empty slice when values is nil, so a list encodes as [] and never null.
 func nonNil(values []string) []string {
 	if values == nil {
 		return []string{}
@@ -203,9 +199,9 @@ func nonNil(values []string) []string {
 	return values
 }
 
-// viewProjects lists the root, then every open project in README order, then every done project in render order.
-// Each carries the handle it stands under: an open one its README section's parent,
-// and a done one the project it belongs to.
+// viewProjects lists the root, then every open project in tree order, then every done project in board order.
+// Every project but the root carries the handle of the project it stands under.
+// That is the project it belongs to, but the root for an open project that belongs to a done one.
 func (b boardView) viewProjects() []ViewProject {
 	projects := []ViewProject{{
 		Handle: rootProject.Handle, Slug: RootSubject, Title: rootProject.Title, Labels: []string{}, Owner: b.primeOwner,
@@ -358,7 +354,7 @@ func timeText(t time.Time) string {
 }
 
 // sectionOf is the name of the section twl stands under:
-// Actions for an action, Done for any other done entry, else its board file section.
+// Actions for an action, Done for any other done entry, else the section of its layer or note type.
 func (b boardView) sectionOf(twl TaskWithLayer) string {
 	switch {
 	case twl.Kind == KindAction:
@@ -383,7 +379,7 @@ func noteSectionName(typeLabel string) string {
 	return typeHeading(typeLabel)
 }
 
-// sectionsOccupiedBy lists the section names entries stand under, in the README's order with Done last:
+// sectionsOccupiedBy lists the section names entries stand under, in the order below.
 // Actions, Running, Ready, the dependency layers, Independent, Draft, the note sections, Done.
 func (b boardView) sectionsOccupiedBy(entries []ViewEntry) []string {
 	order := []string{actionsHeading, runningHeading, readyHeading}

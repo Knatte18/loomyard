@@ -1,6 +1,6 @@
 // haltfindings.go words the findings of a Stuck over judge rulings.
 // It groups the rulings that share a case, key, kind and reason, and caps the text the halt carries.
-// It writes every finding to the findings file the halt names.
+// It writes every finding to the findings file and returns its path.
 
 package driftengine
 
@@ -42,10 +42,11 @@ type rulingGroupKey struct {
 	reason   string
 }
 
-// groupRuledCells words the ruled cells as one finding per group of cells that share a case, key, kind and reason.
+// groupRuledCells words the ruled cells as findings, grouping the cells that share a case, key, kind and reason.
 // Groups come in the order of their first cell.
-// A group of one cell is worded as that cell.
-// A larger group names its row range, its row count and the old and new values of its first and last rows.
+// A group of one cell is worded as that cell, and each cell of an added or removed case gets a finding of its own.
+// Any other group is one finding, which names its row range, its row count
+// and the old and new values of its first and last rows.
 // The rows of a keyed group are the key's occurrences, and those of an unkeyed group are its line positions.
 // The first and last rows are the lowest and the highest, whatever order the cells come in.
 func groupRuledCells(ruled []ruledCell) []string {
@@ -95,7 +96,7 @@ func omittedFindingsNote(count int) string {
 	return fmt.Sprintf("and %d more", count)
 }
 
-// cappedFindings joins findings for a halt reason, keeping whole findings so the text stays within haltFindingsLimit.
+// cappedFindings joins findings for a halt reason, keeping whole findings so the text stays within the length limit.
 // The separators and the note of how many findings it left out count toward the limit.
 // It keeps the first finding always, cut to the limit with an ellipsis when it alone passes it.
 func cappedFindings(findings []string) string {

@@ -1,4 +1,5 @@
-// farmroute_test.go covers which tier runs may go to the farm and which farm results are rerun for slice pressure.
+// farmroute_test.go covers which tier runs may go to the farm, and which farm results are rerun or failed.
+// It also covers what a follow-up lease answers.
 // Nothing is spawned.
 
 package gatecli
@@ -31,7 +32,6 @@ func TestFarmBar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() error = %v; want nil", err)
 	}
-	// unpairedRow names the one row whose hub holds no farm token.
 	const unpairedRow = "a hub with no farm token stays local"
 	farmOn := gateslot.FarmConfig{Enabled: true}
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
@@ -45,17 +45,16 @@ func TestFarmBar(t *testing.T) {
 	farmHost := beamsetting.GateHostFarm
 	none := farmcore.PeerChoice{}
 
-	// Each row pins that farmBar reads a fact from the call, the tier, the hub's config or the worktree and prints its cause.
-	// The order in which the facts bar a run is the farm's placement rules' own, which their package's rows cover.
+	// Each row sets facts of the call, the tier, the hub, the worktree or the chosen peer,
+	// and the cause `farmBar` returns for them.
 	tests := []struct {
 		name     string
 		cfg      gateslot.Config
 		args     []string
 		checkout string
 		// plain says the call runs in a plain git worktree of the hub's repository.
-		plain bool
-		tier  gateslot.Tier
-		// invocations is the number of invocations the tier run has.
+		plain       bool
+		tier        gateslot.Tier
 		invocations int
 		// buildOnly says the run builds only, since its scope selected no test class.
 		buildOnly bool
@@ -185,13 +184,13 @@ func TestGateHost_AnUpkeepCallWithNoHostGoesToTheFarm(t *testing.T) {
 	}
 }
 
-// answeringLease is a farmLease that gives answer as its grant.
+// answeringLease is a lease whose `Answer` returns `answer`.
 type answeringLease struct {
 	farmLease
 	answer farmwire.LeaseAnswer
 }
 
-// Answer implements farmLease.
+// Answer implements farmLease, returning the answer the lease holds.
 func (l answeringLease) Answer() farmwire.LeaseAnswer { return l.answer }
 
 func TestFollowUpLeaseAnswersWhatTheEarlierRunLeftOnTheFarm(t *testing.T) {

@@ -3,293 +3,135 @@
 
 // # Farm
 //
-// `lym gate farm` is the group of the hub's gate farm, a second machine that runs this hub's tier runs.
-// The peer services of the two machines carry every farm connection over the link between them.
-// The farm machine's peer service starts, stops and updates its farm server.
-// A bare call prints help.
-//
-// A gate call in a hub's own worktree with the farm on and a chosen peer readies this machine's side.
-// It makes the hub's farm token when the hub holds none, and a hub that holds one is paired.
-// It records the farm machine for the throttle, and it starts the listener.
-// A token that cannot be made prints one line with its cause, and the call's runs stay on this machine.
-// There is one record per farm machine, in a directory under the per-user lym state directory.
-// That directory is named by the farm machine's machine name.
-// An earlier build named it by the SSH host and port, and the first write under the machine name moves it.
-// The record holds the farm machine's SSH destination and the path of each hub on this machine that reaches it.
-// A gate call writes it for each live peer with a destination, unless it already lists the hub there,
-// and a write drops each hub whose path no longer exists.
-// A write that fails is logged and stops no call.
-// The hub's token never travels on a login: the peer services pass it over their encrypted link.
-// The farm machine's own `lym peer start` writes its root steps, which the operator runs there.
-// A package the hub added later reaches that machine over the peer link,
-// and the peer setup script that `lym peer start` writes and prints there installs it.
-// A farm that holds a release swaps to another only by update.
-// The farm's lym changes by a signed release a connected caller pushes.
-// It changes too by a run of that peer setup script, which installs the operator's own lym.
-// A farm server serves every peer, and its slots are the farm machine's pool, which no hub's config names.
-//
-// `lym gate farm listen` listens on a unix socket in the hub's farm directory, and opens no TCP port.
-// This machine's peer service connects a farm there, over the link it holds to that farm's machine.
-// It holds one farm for each live peer of the hub, the chosen peer's first, or one farm of any machine with none live.
-// Every linked peer that runs tier runs for this machine is live, in the order of their machine names.
-// A gate call weighs the farm of every connected live peer for its runs.
-// Each farm must prove it holds the hub's token.
-// It refuses a second farm of a peer while that peer's farm is connected.
-// With live peers it closes a farm that names another peer.
-// It holds a farm that names none, as one of an earlier build does, to update it, and gate calls give it no run.
-// It makes the hub's farm token when the hub holds none.
-// It refuses before it listens in each of these cases:
-// it runs outside every hub;
-// `gate.farm.enabled` is false;
-// the token file cannot be read or made, or holds no farm token.
-// The way forward of a file that holds none is to remove it, after which the next gate call makes a new token.
-// It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
-// It reads `go env GOVERSION GOROOT` once at start.
-// It sends each held farm that lacks that Go version its Go distribution, and the packages of `gate.farm.packages`.
-// Bound: every connection must pass the token proof before it is told anything.
-// It relays gate calls' runs over another unix socket in the hub's farm directory.
-// It drains before it exits, and refuses new leases meanwhile.
-// It ends once no run is active and no release install is under way.
-// A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
-// So does a change of the hub's farm token.
-// So does a change of the hub's live peers, in names or order.
-// A hub with no live peer drains nothing for them.
-// So does the hub's anchor worktree's toolchain resolving to another version than the one the listener provisions.
-// A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
-//
-// The `farm` object of `lym gate status` holds whether the listener is `live`, and its `farms`.
-// Each farm has its `machine`, `slots` and `build_id`.
-// A listener that could not listen for farms adds `bind_cause`.
-// One that could not listen for gate calls adds `socket_cause`, and each names its way forward.
-// The object's `up` says whether the farm takes runs.
-// A farm that is not up adds `reason`, which names the way forward.
-// The reason is the bind or socket cause when there is one.
-// Otherwise it is no live listener, no connected farm, a farm of another protocol version,
-// or a farm that takes no run of this hub, with the cause the farm gave or the release cause the listener set.
-// A draining listener is a reason too, given with its cause.
-// A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.
-// A farm that is up adds its `slots` and its `holders` from the farm's queue report.
-// It also adds `queue`, the count of queued requests, and `hold` while the farm holds new runs back for a trim.
-// Each holder has its `host`, the farm's machine, its `worktree`, `tier`, `started` and `expected_seconds`.
-// The fields above but `farms` are the first peer's, and `farms` lists every connected farm.
-// A listener of more than one peer adds `others`, one entry per further peer.
-// Each entry has its `peer`, `up` and `reason`.
+// `lym gate farm` is the command group of the gate farm, a second machine that runs this hub's tier runs.
+// A bare `lym gate farm` prints help.
+// The farm connects over the link between the two machines.
+// A farm server serves every peer, and its slots form the farm machine's pool, which no hub's config names.
 //
 // The farm is on when the hub sets `gate.farm.enabled` and holds a farm token.
-// With the farm on, a `lym gate test` call in a hub starts the listener unless one is live, draining or not.
-// A start that fails prints its cause, and the call goes on.
-// Such a call may send a tier run that takes its own slots, runs no `--copies` and holds no `-overlay` flag to the farm.
-// Its tier must count with `go-json`, `vstest`, `pytest`, `vitest` or `nextest`.
-// A `vstest` tier asks for no TRX file and runs one invocation at most.
-// A `pytest`, `vitest` or `nextest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
-// A `nextest` run's request carries the tool config file that names that JUnit file, which the farm writes.
-// The files a farm run's commands write in its tree, new or changed and not ignored, come back to the worktree.
-// A run on this machine leaves them there too, and a stderr line names those whose content or executable bits changed.
-// A file the farm drops, such as one past `farmwire.MaxWrittenBytes`, goes in a stderr line that is a cause too.
-// So is a path through a `.git` entry, and one where the worktree holds something other than a regular file.
-// The line counts the files the run deleted and the entries it wrote that are no regular file.
-// A run whose written files the farm could not list gets a line of its own.
-// Each such line's way forward is tests that write outside the tree, or those files made in the worktree.
-// Bound: a farm run's write to a git-ignored path neither comes back nor is named.
-// That covers a tracked file that an ignore pattern matches.
-// A run on this machine leaves such a write in the worktree.
-// The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
-// The hub's `gate.scoper` names the language of its farm runs through its row of the language table:
-// Go, .NET, Python, TypeScript or Rust.
-// A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm,
-// or the call runs the `gateslot.UpkeepGateKey` key with no `--host`.
-// A run on a temp checkout stays local too, as does a call in a plain git worktree of the hub's repository.
-// So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
-// Such a run waits on whichever slots `gateslot.ChooseMachine` expects to finish it first.
-// Those are this machine's and each connected peer's.
-// The peers weigh in the order of their machine names, which breaks a tie inside the move margin.
-// `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
-// auto weighs every candidate, and local never asks the farm nor starts its listener.
-// farm waits on the connected peers alone.
-// With none connected or expected, it fails, naming each peer's cause and the way forward.
-// Its farm attempt that ran nothing, or that the farm failed, is placed on a connected peer again, never here.
-// A call whose first runs need no peer waits for a peer before them, and fails before it queues for a slot.
-// It does so when a later run needs a peer and none can take it.
-// A `gateslot.ReleaseGateKey` call runs here instead while every live peer lacks only a release of the installed lym.
-// Its pass lets the deploy install and sign a newer lym, whose release the listeners it restarts carry to the peers.
-// A call of any other key waits for that release instead while a production deploy installs and signs on this machine.
-// It waits up to `farmcore.ReleaseWait` from when the peer's cause was set.
-// Past that bound it fails, naming the deploy stuck short of signing.
-// With no deploy installing and signing, the lack has only the redial grace, and the failure says so.
-// farm-first sends a tier run, tier0 included, to the first peer with free slots for it, with no weighing.
-// Its queue report then shows those slots free, no hold and no request queued ahead of the run.
-// Otherwise farm-first weighs the candidates as auto does.
-// A run it keeps here records as its cause that no peer had free slots, with the figures it compared.
-// A farm-first run waiting here moves to a peer at the first weighing that finds such free slots.
-// A farm-first run also waits for a peer expected to take it, as a farm call does.
-// Its waits for peers add up to at most `farmcore.FarmFirstWait`, and time queued for slots does not count.
-// So a listener's restart after a replaced lym binary, or a farm's update to a deployed build, sends no run here.
-// The run starts the listener again once a drain has ended.
-// One whose lease a draining listener withdrew is placed once more, and so waits for the new listener.
-// A peer that cannot take a run, its request failing, leaves the run to the next connected peer before this machine.
-// A call of the `gateslot.UpkeepGateKey` key with no `--host` places as farm does, whatever `beam.gate_host` says,
-// so the upkeep checks leave this machine to the hub's working runs.
-// A tier run of such a call still runs here while no farm is up, or when a bar or a failed farm attempt keeps it here.
+// With the farm enabled and a chosen peer, a gate call in a hub's own worktree readies this machine's side:
+// it makes the hub's farm token when the hub has none, and it records the farm machine for the throttle.
+// Each farm machine has one record in the per-user lym state directory.
+// It holds the farm machine's SSH destination and the path of each hub that reaches it.
+// A token file that holds no farm token is repaired by removing it: the next gate call makes a new token.
+// The farm token never travels at login; it crosses only the encrypted link between the two machines.
+// With the farm on, `lym gate test` starts the listener unless one is live, draining or not.
 //
-// A call of the `gateslot.FinalizeGateKey` key with no `--host` never falls back to this machine.
-// That holds while `beam.gate_host` is not local, and such a call places its tier runs as farm does.
-// A farm attempt of it that ran nothing is placed on another connected peer, and fails with none left.
-// So is one that ended with no verdict or a failure the farm caused.
-// A budget re-run that cannot run on the farm leaves the budget unconfirmed.
-// Some work of such a call still runs here.
-// That is a run a bar keeps here, on a hub with the farm off or no peer too, and a run that cannot be sent to any farm.
-// So are the skipped tests of a passing farm run, and the tests the farm is expected to skip.
+// `lym gate farm listen` serves the farm over a unix socket in the hub's farm directory and opens no TCP port.
+// It starts only in a hub with `gate.farm.enabled` on.
+// It serves one farm for each live peer of the hub, the chosen peer's first.
+// A linked peer is live when it runs tier runs for this machine;
+// live peers are taken in the order of their machine names.
+// With no live peer, it serves one farm of any machine.
+// A farm that names no peer, as one of an earlier build does, is held only to be updated and gets no run.
+// Each connection must prove the hub's farm token before it is told anything.
+// A second farm of a peer is refused while that peer's farm is connected.
+// While live peers exist, a farm that names another peer is closed.
+// A connected farm that lacks the toolchain of the hub's farm language, as the anchor worktree resolves it,
+// is sent this machine's distribution of it, and the packages of `gate.farm.packages`.
+// The listener runs until SIGINT or SIGTERM.
+// It drains before it exits: it refuses new runs, and it ends once no run is active and no release install
+// is under way.
+// A drain starts when the listener's binary is replaced, when `gate.farm.enabled` turns false,
+// when the farm token changes, when the live peers change in names or order,
+// or when the anchor worktree's toolchain resolves to another version than the listener provisions.
+// A hub with no live peer drains nothing for them.
+// A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
+// A farm's `lym` changes only by a signed release a connected caller pushes, or by the peer setup script
+// run on the farm machine.
 //
-// A hub whose language row this machine keeps off itself, as `lym peer keep-off` records, weighs its peers alone.
-// Such a run waits for a connected peer, and for one the listener expects within its first-dial or redial grace.
-// A listener that drains, or is not yet running, counts as such a peer.
-// The run starts the listener again once the drain has ended.
-// A peer whose refusal cause has stood longer than `farmlisten.RedialGrace` counts as unable to take it.
-// An update's or a deploy's cause has `farmcore.ReleaseWait` instead.
-// So has a lack of only the release of this machine's own lym while a deploy here installs and signs.
-// In a release gate call the former has `farmcore.FarmFirstWait`, and the latter the redial grace.
-// So a short stop of serving holds the run and fails none.
-// A request that fails while its peer is expected to connect marks no peer failed.
-// Nor does one that fails once the peer holds a newer connection or reports a refusal.
-// With no peer left it fails, naming each peer's cause and the way forward.
-// That is a wait until a linked peer takes runs, or the operator's step on a peer or `lym peer keep-off --remove` here.
-// Once a peer has granted its lease, no step of the run takes local slots.
-// A farm attempt that ran nothing, or that ended with no verdict, is placed on another connected peer.
-// A budget re-run that cannot run on the farm leaves the budget unconfirmed.
-// Two cases still run here, since their work cannot leave this machine.
-// One is a run that cannot be sent to any farm.
-// Its worktree toolchain or dependencies cannot be sent, or its request is over the frame cap.
-// The other is the tests of a passing farm run that skipped for a program or host capability the farm lacks.
-// The tests the farm is expected to skip run here too.
-// A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here.
-// A setting that does not read prints its cause, and the call weighs the two machines as auto does.
-// It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
-// Each weighing reads the pool's holders and queue tickets and the farm's last queue report from the listener's state.
-// When the other machine's expected finish gets a tenth ahead, the wait moves there:
-// it cancels the request it leaves, prints one line naming both finishes, and keeps a grant that arrived meanwhile.
+// `lym gate status` reports the farm in its `farm` object: whether the listener is `live`, and its `farms`.
+// Each farm has its `machine` and `build_id`.
+// A farm that is up adds its `slots`, its `holders` and its `queue`.
+// Each holder names its `host`, the farm's machine, `worktree`, `tier`, `started` and `expected_seconds`.
+// `queue` counts the queued requests, and `hold` is set while new runs are held back for a trim.
+// `up` says whether a farm takes runs, and a farm that is not up adds `reason` with the way forward.
+// `bind_cause` and `socket_cause` say why the listener cannot take farms or gate calls;
+// each names its way forward.
+// `refused` names a second farm the listener turned away, by its `machine`, `at` and `way_forward`.
+// With more than one peer, `others` holds one entry per further peer, with its `peer`, `up` and `reason`.
+// The top-level fields describe the first peer, and `farms` lists every connected farm.
+//
+// A tier goes to the farm only when it counts with `go-json`, `vstest`, `pytest`, `vitest` or `nextest`.
+// Its run takes no `--copies` and no `-overlay` flag, and the tier does not set `gate.tiers.<tier>.memory_mb`.
+// `vstest`, `pytest`, `vitest` and `nextest` tiers run one invocation at most.
+// A `vstest` tier requests no TRX file.
+// `pytest`, `vitest` and `nextest` tiers get their JUnit XML file back from the farm.
+// Files that a farm run writes in its tree, new or changed and not git-ignored, come back to the worktree.
+// Writes to git-ignored paths, tracked files an ignore pattern matches included, neither come back nor get named.
+// A local run leaves such writes in the worktree.
+// A tier with `gate.tiers.<tier>.farm` false stays here, unless `--host` names the farm
+// or the call is an upkeep call with no `--host`.
+// A run on a temporary checkout stays here too, as does a call in a plain git worktree of the hub's repository.
+// Red-first runs never go to the farm, because their files exist on this machine alone.
+// A `shared_build` run of the build alone stays here.
+//
+// `gate.scoper` names the language of a hub's farm runs: Go, .NET, Python, TypeScript or Rust.
+// Each farm run gets the dependencies its worktree names that the farm lacks; this machine fetches and sends them.
+// The languages in `gate.farm.toolchains` are sent the same way.
+// A language this machine cannot read or send goes without, with a warning.
+// While the farm machine is throttled, the tier runs with the throttle's parallel.
+// Otherwise it runs with its `gate.farm.tier_parallel` entry for the farm machine, or else the farm's own thread count.
+// The farm run gets the environment the call builds for its tier.
+//
+// `--host` or the hub's `beam.gate_host` setting chooses the placement: `auto`, `local`, `farm` or `farm-first`.
+// `auto` weighs this machine and every connected peer.
+// A waiting run moves to another machine when that machine's expected finish is a tenth ahead.
 // A run that holds its slots never moves.
-// A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
-// A run the machine choice keeps here prints the figures it compared, or that the farm went down while it waited.
-// A barred run prints why only under `--host farm`, a farm `beam.gate_host`, or an upkeep or finalize call.
-// The last two count only with no `--host`.
-// Each placement is traced and recorded.
-// A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to connect again, so it is not yet down.
-// A connected farm may take no run of this hub for another build or a cause of its own, such as an update it takes.
-// It then reads as a refusal dated from when that cause was set.
-// So however old the connection is, a run that waits for peers waits out a young cause.
-// Such a run is a farm-first run or one with no local candidate.
-// A cause is young up to `farmlisten.RedialGrace`, and an update's or a deploy's up to `farmcore.FarmFirstWait`.
-// To a run with no local candidate an update's or a deploy's is young up to `farmcore.ReleaseWait`.
-// So is a lack of only the release of this machine's own lym while a deploy here installs and signs.
-// Neither longer bound holds for a release gate call.
-// A call that expects the farm also expects a connection in one more case.
-// A `--host` of farm expects it, and so does a `beam.gate_host` of farm or farm-first.
-// An upkeep or finalize key expects it too.
-// The case is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:
-// a farm whose earlier listener ended, as a replaced lym binary ends it, is connected to the new one within a backoff.
-// A call that does not expect the farm finds no farm then, and its tier runs here at once.
-// So does an upkeep call with no `--host`, which asks for the farm yet leaves this machine a candidate.
-// A run with no local candidate, or a farm-first run, that finds a connection expected before it waits prints one line.
-// So does one whose farm request fails while a connection is expected.
-// It then reads the farm once a second until the farm is up or no connection is expected any more.
-// Only then does it weigh the machines.
-// A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
-// While the farm is so, a run waiting on it keeps its weighing and one waiting on this machine stays here.
-// A farm-first run waiting on a peer whose listener drains keeps that wait too.
-// A run sent to the farm carries the environment the call builds for its tier.
-// Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
-// the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
-// Any other entry goes only when the session does not hold it unchanged.
-// The tier runs on the farm with the farm's parallel.
-// It is the tier's `gate.farm.tier_parallel` entry for the farm's machine, else the farm's own thread count.
-// That count renders the tier's `{parallel}` for the commands and the prebuild alike.
-// It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
-// A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
-// A farm request names the dependencies of the hub's language that the worktree names:
-// Go's module versions of the go.sum of each module of the worktree, .NET's NuGet packages of its lock and assets files,
-// or the registry packages of a Python hub's uv.lock that an install reaches.
-// This machine fetches a Python package's wheels and checks them against the lock's SHA-256.
-// It keeps them in the uv-lock kind's directory of the hub's fetch root, `fetched` in the farm directory.
-// Before it fetches it removes the fetch root's old place, `wheels` there, whose wheels it so fetches again once.
-// A TypeScript hub's request names the registry tarballs of its package-lock.json that an install on the farm takes.
-// This machine fetches a tarball the farm lacks into the npm-lock kind's directory of the fetch root.
-// It checks the tarball against the lock's SHA-512.
-// A Rust hub's request names the crates.io crates of its Cargo.lock.
-// This machine fetches a crate the farm lacks from crates.io and checks it against the lock's SHA-256.
-// It unpacks the crate in the cargo-lock kind's directory of the fetch root.
-// It also names those the worktree names in each other language of `gate.farm.toolchains`.
-// When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
-// The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
-// For Go it first runs `go mod download` for the modules the cache lacks.
-// Gathering them, fetches and toolchain programs included, has a deadline of its own,
-// so a registry that stalls never holds the farm's slots; an attempt that passes it runs the tier here.
-// A .NET hub's package that the farm needs and the global packages folder lacks refuses the call, naming the package.
-// The refusal's way forward is `dotnet restore`.
-// For a package that a restore does not fetch, it is removing the `obj` directory that still names the package.
-// A .NET project with no lock file and no assets file as new as itself keeps the tier local.
-// So does a Python hub's uv.lock that cannot be read, that is of a lock version other than 1,
-// or that reaches a package from git or a URL, or one with no wheel that fits the farm.
-// So does a TypeScript hub's package-lock.json that cannot be read or is of version 1,
-// or that takes an entry with no https registry source or no SHA-512 integrity.
-// So does a Rust hub's Cargo.lock that cannot be read or that names a package from git or another registry.
-// So does one that names a crates.io package with no checksum.
-// A registry that refuses a tarball's fetch as unauthorized or forbidden runs the tier here.
-// Its line names the lock entry and the registry's host.
-// An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
-// A request whose dependency list passes the farm's frame cap stays local.
-// Any other failure to send the run to the farm prints one line naming the cause and runs the tier on local slots.
-// A Go module that this machine can neither find nor download is such a failure.
-// A farm attempt judges no code when a Go toolchain program, such as the compiler, crashed in it with no failing test.
-// Its line names the farm machine, and its record carries `toolchain_crash`.
-// It judges none either when a build step of it read a damaged file of the farm's build cache.
-// The farm tries to drop the damaged entries before the attempt ends.
-// A farm attempt with no verdict keeps its own record and is rerun once on local slots.
-// So is one that failed on a shortage, a runner crash or slice pressure.
-// The rerun of a call that never falls back to this machine goes to a connected peer.
-// A rerun is a farm fault when it ends with no farm verdict either, as a slice-pressure stop on the farm,
-// or on a farm's shortage with no failed test and no failed build the shortage leaves unexplained.
-// It is none when its command failed of its own on the farm and sent back no whole results file:
-// a crash signal, a resource shortage and a guard or cap stop are no such failure.
-// A run that no peer could take is a farm fault too.
-// A call in which no failed run judged the code closes with `gateslot.FarmFaultLine` when one was a farm fault.
-// A site reads that line as a call that judged no code, and spawns no fixer for it.
-// A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
-// The skipped tests alone run on local slots, narrowed to their packages and selected by name, a subtest alone.
-// Those the farm machine is expected to skip start beside the farm attempt, once the worktree has been sent.
-// A budget re-run on the farm sends the worktree again, which may be while they still run.
-// They are the tests it skipped, per package, in its newest passing run of the tier.
-// A top-level test that run held back with the gate's own skip comes from the newest such run that did not.
-// Such a run's record lists the skipped tests in `farm_skips`, and the held ones in `held_tests`.
-// A call with a test filter after `--`, a guard step and a tier whose shared build has not run here start none so.
-// A farm attempt that does not pass ends that local run, and a wait for its slots never holds up the farm.
-// A skipped test it did not run runs once the farm attempt has passed and released its slots.
-// A test both machines ran fails the tier when it failed on either, and counts the runs of one machine alone.
-// A line names every test so moved.
-// The tier fails when one of them fails, cannot run on this machine or never runs here.
-// The tier's record counts the moved tests in its test counts.
-// Its `skipped_rerun` holds the tests and test binaries those local runs started, so their cost reads apart.
-// It also holds when the first of them started.
-// A tier whose counter kind cannot select tests is rerun whole instead.
-// So is one whose command takes no targets or no `{args}`.
-// On a machine that keeps the run's row off, that whole rerun goes to a connected peer,
-// and the tier fails when tests skip there too.
-// The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.
-// A call whose farm attempts skipped tests so closes with a line of its own counting them.
-// The line also counts those that did not run on this machine either, which the call's verdict does not cover.
-// It fails when a test skipped for a program the farm run had on PATH:
-// the program of the hub's language, or of another language whose toolchain the farm's run result names the run got.
-// A language `gate.farm.toolchains` names counts only when the listener gave the run its toolchain.
-// A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
-// A host capability is missing when the reason names Landlock or the user bus.
-// It is missing too when the reason says the host has no systemd user manager to cap a scope's memory.
-// So it is when the reason says the host has no uv-managed CPython, or that a host name does not resolve there.
-// So it is when the reason says the host refuses an unprivileged PID namespace.
-// So it is when the reason says the user manager does not hand the cpu controller to a scope.
-// So it is when the reason says the host lists no memory.events or no cgroup v2 path for a process.
-// So it is when the reason says the kernel does not list a process's children in /proc,
-// or that the host keeps no dpkg status.
-// So it is when the reason says the host's git is below a version a test needs or cannot create a reftable repository.
-// So it is when the reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
-// So it is when the reason says the test was skipped inside a farm run.
-// That rerun is the tier's one rerun in the call.
+// A move prints one line saying where the wait goes and why.
+// `local` never uses the farm and never starts its listener.
+// `farm` waits on connected peers alone, and fails when none is connected or expected.
+// `farm-first` sends a tier run, tier0 included, to the first peer with free slots,
+// and otherwise weighs the machines as `auto` does.
+// A `farm-first` run waiting here moves to a peer once one has free slots.
+// A language this machine is kept off weighs only its peers.
+// An upkeep call with no `--host` places its runs as `farm` does, whatever `beam.gate_host` says.
+// An upkeep tier run still runs here while no farm is up.
+// A finalize call with no `--host` never falls back to this machine while `beam.gate_host` is not local;
+// it places its tier runs as `farm` does.
+// When `--host` or `beam.gate_host` chose `farm`, for a finalize call placed as `farm`
+// and for a language this machine is kept off,
+// a farm attempt that ran nothing, gave no verdict or failed on the farm moves to another connected peer.
+// A release gate call runs here when every live peer lacks only a release of the installed `lym`,
+// so the deploy can install and sign a newer one.
+// Another call that waits on peers alone waits for that release
+// while a production deploy installs and signs on this machine.
+// A call that waits on peers alone, or a `farm-first` call, also waits for a farm connecting to a new listener.
+// For a language this machine is kept off, once a peer grants a run, only the tests the farm skips take local slots.
+// A tier run that is barred from the farm, such as one whose dependencies cannot be sent,
+// runs on this machine's slots;
+// it prints why only when the call asks for the farm or the worktree resolves no toolchain of the farm language.
+// A granted run that cannot be sent to any farm, such as one whose request is over the frame cap,
+// runs here and prints the cause.
+// A .NET run whose global packages folder lacks a package the farm needs is refused.
+// Any other failure to send a run prints its cause, and the run goes here unless its call never falls back here.
+// A run the weighing keeps here prints the figures it compared;
+// a farm-first run records that no peer had free slots.
+// Each placement is recorded.
+//
+// A farm attempt with no verdict, or one that failed on a shortage, a runner crash or slice pressure,
+// is rerun once on local slots.
+// A call that never falls back here reruns it on a connected peer instead.
+// A rerun with no farm verdict is a farm fault, except when its command failed on its own on the farm
+// and sent back no whole results file.
+// A run no peer could take is a farm fault too.
+// A farm fault is no verdict on the code.
+// A call in which no failed run judged the code ends with a line saying so when one was a farm fault.
+// A Go toolchain crash on the farm, with no failing test, judges no code; its record carries `toolchain_crash`.
+// So does a build step that read a damaged file of the farm's build cache.
+//
+// A passing farm run whose tests skipped for a capability the farm host lacks,
+// such as Landlock or the user bus, stands for its other tests.
+// The skipped tests run on this machine, narrowed to their packages.
+// Tests the farm is expected to skip run here alongside the farm attempt.
+// An upkeep call with no `--host` runs neither: its pass stands on the farm, with the skips named.
+// A test that both machines ran fails the tier if it failed on either.
+// A line names each test moved this way.
+// The tier's record counts moved tests in its test counts,
+// and `skipped_rerun` holds the tests of the local runs, so their cost reads apart.
+// A tier whose counter kind cannot select tests, or whose command takes no targets or `{args}`, is rerun whole.
+// A test that skipped for a program the farm run had on PATH fails the call when the program is
+// the hub's language's, or a `gate.farm.toolchains` language's whose toolchain the listener gave the run.
+// A call whose farm attempts skipped tests ends with a line counting them,
+// including those that did not run on this machine, which the call's verdict does not cover.
 package gatecli

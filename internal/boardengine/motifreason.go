@@ -1,4 +1,4 @@
-// motifreason.go holds the board's check of the stated reason a bug or enhancement task runs the motif recipe.
+// `motifreason.go` holds the board's check of the stated reason a bug or enhancement task runs the motif recipe.
 
 package boardengine
 
@@ -9,15 +9,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// MotifReasonKey is the board.json and upsert payload key of Task.MotifReason.
+// MotifReasonKey is the JSON key of Task.MotifReason, in `board.json` and in the JSON payloads that set it.
 const MotifReasonKey = "motif_reason"
 
-// checkMotifReasons refuses a write that leaves a bug or enhancement task on the motif recipe with no stated reason,
-// and a write from a run's agent session strandName that sets, changes or clears a stated reason.
-// An entry counts only where the write changed what the check reads,
-// so a task an older build left on the motif recipe with no reason still takes other writes.
+// checkMotifReasons returns the first refusal, in after's order, of the write from strandName
+// that turns loaded into after, and nil when the write may go through.
+// It refuses a bug or enhancement task on the motif recipe with no stated reason,
+// and any change to a stated reason in a write from a run's agent session.
+// A bug or enhancement task already on the motif recipe with no reason before the write is not refused for lacking one.
 // recipeOf returns the recipe a task runs, the board's default for a task that names none.
-// It returns the first refusal in after's order.
 func checkMotifReasons(strandName string, loaded, after []Task, recipeOf func(Task) string) error {
 	before := make(map[string]Task, len(loaded))
 	for _, task := range loaded {

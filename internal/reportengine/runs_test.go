@@ -26,18 +26,20 @@ type wantRun struct {
 	snapshots []int
 }
 
-// expectation is what a row expects of a report; a finding is compared by tag and file.
+// expectation is what a row expects of a report;
+// a finding is compared by tag and file.
 type expectation struct {
 	runs     []wantRun
 	partial  []string
 	findings []Finding
 }
 
+// tagName returns the archive tag name made from slug and sha.
 func tagName(slug, sha string) string {
 	return fabriclayout.ArchiveTagPrefix + slug + "/" + sha
 }
 
-// selectionCases are the Compute rows of which tags become runs, partial runs and findings.
+// Returns the report computation cases that say which tags become runs, partial runs and findings.
 func selectionCases() []computeCase {
 	create, runShed, land := battenrecipe.NameWorktreeCreate, battenrecipe.NameRunShed, battenrecipe.NameLand
 
@@ -228,7 +230,7 @@ func selectionCases() []computeCase {
 }
 
 // readCase is one row of the reads a report makes.
-// Its world builds the row's world and returns the row's check, which computes the report and reads the fakes' counters.
+// Its `world` fills the given world and returns the check that computes the report and reads the fakes' counters.
 type readCase struct {
 	name  string
 	world func(w *world) func(t *testing.T)
@@ -274,7 +276,7 @@ func TestReportReads(t *testing.T) {
 
 // battenReadExpectation is what a row expects of the one run in the window.
 // snapshots holds the history length of each batten snapshot, and reads the reads per commit of slug's status file.
-// walks holds the Since of each walk of the records branch for status files, in order.
+// walks holds the lower time bound of each walk of the records branch for status files, in order.
 // A zero time is a walk of the whole history.
 type battenReadExpectation struct {
 	slug      string
@@ -283,11 +285,11 @@ type battenReadExpectation struct {
 	walks     []time.Time
 }
 
-// battenReadCases pin the bound of the batten source's read:
-// a run's status file is read once at each commit of its span and at the commit before its seed.
-// It is read nowhere else, however far back the walk of the records branch has to reach for the seed.
-// The walks double their lookback and stop at the run's earlier tag or seed stamp.
-// None walks the whole history unless the run offers no stop.
+// Returns the cases that pin the bound of the batten source's read.
+// A run's status file is read once at each commit of its span and at the commit before its seed.
+// It is read nowhere else, however far back the walk of the records branch reaches for the seed.
+// A walk stops at the run's earlier tag or, with none, a margin before its seed stamp;
+// only a run with neither can walk the whole history.
 func battenReadCases() []readCase {
 	create, runShed, land := battenrecipe.NameWorktreeCreate, battenrecipe.NameRunShed, battenrecipe.NameLand
 

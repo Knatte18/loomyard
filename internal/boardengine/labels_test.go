@@ -15,10 +15,13 @@ func TestValidateLabels(t *testing.T) {
 	vocab := Vocabulary{Types: []string{"bug", "enhancement", SketchType}, Labels: []string{"undecided", "area"}}
 
 	tests := []struct {
-		name    string
-		task    Task
-		prior   *Task    // the snapshot's entry of the same slug; nil for a new entry
-		wantErr []string // substrings the message must contain; nil means valid
+		name string
+		task Task
+		// The snapshot's entry of the same slug, or nil for a new entry.
+		prior *Task
+		// Substrings the message must contain.
+		// Nil means valid.
+		wantErr []string
 	}{
 		{
 			name: "sketch label on a raddle task",

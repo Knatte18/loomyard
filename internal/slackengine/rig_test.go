@@ -1,5 +1,5 @@
 // rig_test.go is the shared rig of the relay's loop tests.
-// It holds the in-memory stand-ins, the geometry of a temp hub and the harness that the per-loop builders build on.
+// It holds the in-memory stand-ins, the geometry of a temp hub and the harness.
 
 package slackengine_test
 
@@ -38,7 +38,8 @@ const (
 	paymentsChannelName = "neve-ly-p1-payments"
 )
 
-// awaitTimeout bounds every wait of a row on a running loop; a correct loop never reaches it.
+// awaitTimeout bounds every wait of a row on a running loop;
+// a correct loop never reaches it.
 const awaitTimeout = 10 * time.Second
 
 // errPingBlocks is the scripted ping answer that makes a ping wait until its context ends.
@@ -53,6 +54,7 @@ type fakeClock struct {
 	onWait func(d time.Duration)
 }
 
+// newFakeClock returns a fakeClock set to 12:00 UTC on 5 November 2026.
 func newFakeClock() *fakeClock {
 	return &fakeClock{now: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 }
@@ -63,6 +65,7 @@ func (c *fakeClock) Now() time.Time {
 	return c.now
 }
 
+// Advance moves the time forward by d.
 func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -100,7 +103,8 @@ type mail struct {
 
 // readStep scripts one answer of the fake mailbox's ReadAll or ReadWait.
 type readStep struct {
-	// messages is what the handler is handed; a step with none and no runHandler runs no handler.
+	// messages is what the handler is handed;
+	// a step with none and no runHandler runs no handler.
 	messages []creelengine.Message
 	// runHandler runs the handler even with no messages.
 	runHandler bool
@@ -117,13 +121,15 @@ type fakeMailbox struct {
 	mu sync.Mutex
 	// posts are the accepted posts, in order.
 	posts []mail
-	// postErr fails every post when set; postErrFor fails the posts to one receiver.
+	// postErr fails every post when set;
+	// postErrFor fails the posts to one receiver.
 	postErr    error
 	postErrFor map[string]error
 	// onPost runs at the start of every Post, before it is accepted or refused.
 	onPost func(receiver string)
 	nextID int64
-	// readAllSteps and readWaitSteps are consumed one per call; an empty script reads as no mail.
+	// readAllSteps and readWaitSteps are consumed one per call;
+	// an empty script reads as no mail.
 	readAllSteps  []readStep
 	readWaitSteps []readStep
 	// blockReadWait, when set, makes ReadWait block until it is closed, as a long poll with no mail does.
@@ -140,7 +146,8 @@ type fakeMailbox struct {
 	readWaitCalls int
 	// releases counts handlers that returned an error and so released their read.
 	releases int
-	// pending are the machine messages creel holds: TakeMachine answers every one, and a settle creel answers drops it.
+	// pending are the machine messages creel holds: TakeMachine answers every one,
+	// and a settle creel answers drops it.
 	pending []creelengine.MachineOutbound
 	// takeErr fails TakeMachine when set.
 	takeErr error
@@ -153,14 +160,16 @@ type fakeMailbox struct {
 }
 
 // machineCall is one report, settle or deliver call the fake mailbox received.
-// Verb is Report, SettleDelivered, SettleReturned or Deliver; Arg is the reason, the Slack timestamp or the sender.
+// Verb is Report, SettleDelivered, SettleReturned or Deliver;
+// Arg is the reason, the Slack timestamp or the sender.
 type machineCall struct {
 	Verb string
 	ID   int64
 	Arg  string
 }
 
-// machineVerb records the call and returns the next error queued for its verb; the caller holds the lock.
+// machineVerb records the call and returns the next error queued for its verb;
+// the caller holds the lock.
 func (m *fakeMailbox) machineVerb(call machineCall) error {
 	m.machineCalls = append(m.machineCalls, call)
 	queue := m.machineFailures[call.Verb]
@@ -171,7 +180,8 @@ func (m *fakeMailbox) machineVerb(call machineCall) error {
 	return queue[0]
 }
 
-// dropPending removes message id from the held ones; the caller holds the lock.
+// dropPending removes message id from the held ones;
+// the caller holds the lock.
 func (m *fakeMailbox) dropPending(id int64) {
 	kept := m.pending[:0:0]
 	for _, message := range m.pending {
@@ -340,18 +350,22 @@ func (m *fakeMailbox) ReadWait(_ time.Duration, handle func([]creelengine.Messag
 	return nil
 }
 
+// setPostErr makes every later post fail with err;
+// a nil err ends the failure.
 func (m *fakeMailbox) setPostErr(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.postErr = err
 }
 
+// scriptReadWait queues the answers of the next ReadWait calls, one per call.
 func (m *fakeMailbox) scriptReadWait(steps ...readStep) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.readWaitSteps = append(m.readWaitSteps, steps...)
 }
 
+// scriptReadAll queues the answers of the next ReadAll calls, one per call.
 func (m *fakeMailbox) scriptReadAll(steps ...readStep) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -372,6 +386,7 @@ func (m *fakeMailbox) acknowledged() [][]int64 {
 	return append([][]int64(nil), m.acks...)
 }
 
+// messageIDs returns the ids of messages, in order.
 func messageIDs(messages []creelengine.Message) []int64 {
 	ids := make([]int64, 0, len(messages))
 	for _, message := range messages {
@@ -461,6 +476,7 @@ func (s *fakeSlack) begin(call slackCall) error {
 	return err
 }
 
+// newFakeSlack returns a fakeSlack with no channels and no bots.
 func newFakeSlack() *fakeSlack {
 	return &fakeSlack{
 		channels: map[string][]slackengine.Message{}, invited: map[string][]string{},
@@ -468,7 +484,8 @@ func newFakeSlack() *fakeSlack {
 	}
 }
 
-// add appends message to channel, which a test does in timestamp order.
+// add appends message to channel.
+// The caller adds a channel's messages in timestamp order.
 func (s *fakeSlack) add(channel string, message slackengine.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -734,7 +751,8 @@ func (s *fakeSlack) PostThreadReply(_ context.Context, channel, _, text string) 
 	return err
 }
 
-// indexByName returns the directory index of the channel called name, or -1; the caller holds the lock.
+// indexByName returns the directory index of the channel called name, or -1;
+// the caller holds the lock.
 func (s *fakeSlack) indexByName(name string) int {
 	for i, info := range s.directory {
 		if info.Name == name {
@@ -744,7 +762,8 @@ func (s *fakeSlack) indexByName(name string) int {
 	return -1
 }
 
-// indexByID returns the directory index of the channel with id, or -1; the caller holds the lock.
+// indexByID returns the directory index of the channel with id, or -1;
+// the caller holds the lock.
 func (s *fakeSlack) indexByID(id string) int {
 	for i, info := range s.directory {
 		if info.ID == id {
@@ -765,13 +784,16 @@ func (s *fakeSlack) freshID() string {
 	}
 }
 
+// setHistoryErr makes every later History call fail with err;
+// a nil err ends the failure.
 func (s *fakeSlack) setHistoryErr(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.historyErr = err
 }
 
-// failChannel makes the reads of channel fail with err; a nil err ends the failure.
+// failChannel makes the reads of channel fail with err;
+// a nil err ends the failure.
 func (s *fakeSlack) failChannel(channel string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -814,6 +836,7 @@ func (s *fakeSlack) texts() []string {
 	return texts
 }
 
+// callCount returns the number of calls received.
 func (s *fakeSlack) callCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -836,7 +859,8 @@ type fakeHub struct {
 	beamsErr  error
 	paused    map[string]bool
 	pausedErr error
-	// projects maps a beam slug to the project the board names for it; a slug it lacks runs project P1 of its own slug.
+	// projects maps a beam slug to the project the board names for it;
+	// a slug it lacks runs project P1 of its own slug.
 	projects   map[string]projectName
 	projectErr error
 	// mentionWindow is the window within which a repeat of one knock-off mentions the operator no more.
@@ -852,6 +876,7 @@ type projectName struct {
 	handle, slug string
 }
 
+// hub returns a Hub backed by the fake.
 func (h *fakeHub) hub() slackengine.Hub {
 	return slackengine.Hub{
 		Beams: func() ([]string, error) {
@@ -892,6 +917,7 @@ func (h *fakeHub) hub() slackengine.Hub {
 	}
 }
 
+// set applies update to the fake, safe for use while its Hub is being read.
 func (h *fakeHub) set(update func(h *fakeHub)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -945,7 +971,8 @@ type harness struct {
 
 // newBareHarness returns a harness whose hub has the tokens and the setup for testOperator and an empty channel map.
 // The slack buttons of primeOrch and paymentsOrch are on.
-// So the keeper makes their channels, and their mail reaches Slack.
+// So the keeper makes their channels,
+// and their mail reaches Slack.
 func newBareHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, geom: newGeometry(t), clock: newFakeClock(), mailbox: &fakeMailbox{}, slack: newFakeSlack(), hub: &fakeHub{paused: map[string]bool{}}}
@@ -1071,6 +1098,7 @@ func (h *harness) hint(name string) {
 	}
 }
 
+// drain drains the harness's inbound read and returns whether there was activity.
 func (h *harness) drain() (bool, error) {
 	h.t.Helper()
 	return h.in.Drain(context.Background())
@@ -1106,6 +1134,7 @@ func (h *harness) retry() bool {
 	return h.in.RetryOwed(context.Background())
 }
 
+// wantCursorTS fails the test unless the prime entry's cursor is want.
 func (h *harness) wantCursorTS(want string) {
 	h.t.Helper()
 	if got := h.entryOf(primeOrch).Cursor; got != want {
@@ -1113,6 +1142,7 @@ func (h *harness) wantCursorTS(want string) {
 	}
 }
 
+// wantPosts fails the test unless the mailbox accepted exactly the posts of want, in order.
 func (h *harness) wantPosts(want ...mail) {
 	h.t.Helper()
 	if got := h.mailbox.accepted(); !cmp.Equal(got, append([]mail(nil), want...)) && !(len(got) == 0 && len(want) == 0) {
@@ -1120,6 +1150,7 @@ func (h *harness) wantPosts(want ...mail) {
 	}
 }
 
+// wantAnswers fails the test unless Slack accepted exactly the texts of want, in order.
 func (h *harness) wantAnswers(want ...string) {
 	h.t.Helper()
 	if got := h.slack.texts(); !cmp.Equal(got, append([]string(nil), want...)) && !(len(got) == 0 && len(want) == 0) {
@@ -1169,6 +1200,7 @@ type manualWait struct {
 	delivered chan time.Time
 }
 
+// newManualClock returns a manualClock set to 12:00 UTC on 5 November 2026.
 func newManualClock() *manualClock {
 	return &manualClock{now: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC), changed: make(chan struct{})}
 }
@@ -1216,7 +1248,8 @@ func (c *manualClock) pending() []time.Duration {
 	return durations
 }
 
-// signalChange wakes the rows waiting on a change of the pending waits; the caller holds the lock.
+// signalChange wakes the rows waiting on a change of the pending waits;
+// the caller holds the lock.
 func (c *manualClock) signalChange() {
 	close(c.changed)
 	c.changed = make(chan struct{})
@@ -1264,6 +1297,7 @@ type fakeSocket struct {
 	pingScript []error
 }
 
+// newFakeSocket returns an open fakeSocket that reports its failures to t.
 func newFakeSocket(t *testing.T) *fakeSocket {
 	return &fakeSocket{
 		t:        t,
@@ -1337,6 +1371,7 @@ func (s *fakeSocket) scriptPings(answers ...error) {
 	s.pingScript = append(s.pingScript, answers...)
 }
 
+// deliver delivers event to the holder's reader.
 func (s *fakeSocket) deliver(event socketEvent) {
 	s.t.Helper()
 	select {
@@ -1365,6 +1400,7 @@ func (s *fakeSocket) sendEventAndAwaitAck(envelope slackengine.Envelope) {
 	s.awaitAck(envelope.EnvelopeID)
 }
 
+// awaitAck blocks until the envelope with id is acknowledged.
 func (s *fakeSocket) awaitAck(id string) {
 	s.t.Helper()
 	select {
@@ -1384,6 +1420,7 @@ func (s *fakeSocket) isAcked(id string) bool {
 	}
 }
 
+// awaitPing blocks until there is a ping that no earlier call has taken.
 func (s *fakeSocket) awaitPing() {
 	s.t.Helper()
 	select {
@@ -1417,6 +1454,7 @@ func (d *fakeDialer) fail(err error) <-chan struct{} {
 	return d.script(dialStep{err: err})
 }
 
+// script scripts a dial that answers with step, and returns a channel closed when that dial happens.
 func (d *fakeDialer) script(step dialStep) <-chan struct{} {
 	step.dialed = make(chan struct{})
 	d.mu.Lock()
@@ -1425,6 +1463,8 @@ func (d *fakeDialer) script(step dialStep) <-chan struct{} {
 	return step.dialed
 }
 
+// dial answers with the next scripted step, giving the app id A1 with a socket.
+// Once the script is used up, it blocks until ctx ends.
 func (d *fakeDialer) dial(ctx context.Context) (slackengine.Socket, string, error) {
 	d.mu.Lock()
 	if len(d.steps) == 0 {
@@ -1443,6 +1483,7 @@ func (d *fakeDialer) dial(ctx context.Context) (slackengine.Socket, string, erro
 	return step.socket, "A1", nil
 }
 
+// count returns the number of scripted dials made.
 func (d *fakeDialer) count() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -1457,6 +1498,7 @@ type fakeLive struct {
 	block chan struct{}
 }
 
+// list returns a copy of the hubs and the error, after any block on the call is released.
 func (l *fakeLive) list() ([]slackengine.Geometry, error) {
 	l.mu.Lock()
 	hubs, err, block := append([]slackengine.Geometry(nil), l.hubs...), l.err, l.block
@@ -1467,12 +1509,15 @@ func (l *fakeLive) list() ([]slackengine.Geometry, error) {
 	return hubs, err
 }
 
+// setErr makes every later call return err;
+// a nil err ends the failure.
 func (l *fakeLive) setErr(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.err = err
 }
 
+// setHubs makes every later call return hubs.
 func (l *fakeLive) setHubs(hubs ...slackengine.Geometry) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

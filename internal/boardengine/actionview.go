@@ -16,12 +16,13 @@ func WaitedOnBy(tasks []Task, action Task) []Task {
 	return slices.DeleteFunc(slices.Clone(tasks), func(t Task) bool { return !stillWaitsOn(t, action) })
 }
 
-// stillWaitsOn reports whether t is not done and names action in depends_on, or is an open task whose landing it holds.
+// stillWaitsOn reports whether t still waits on action.
+// It holds when t is not done and names action in depends_on, or is an open task whose landing it holds.
 func stillWaitsOn(t, action Task) bool {
 	return !isDone(t) && slices.Contains(t.DependsOn, action.Slug) || isOpenTask(t) && holdsLanding(action, t.Slug)
 }
 
-// heldMark returns the mark that follows the name of the entry slug where the entries waiting on action are listed.
+// heldMark returns the mark that follows the name of the entry slug.
 // It is empty for an entry whose landing action does not hold.
 func heldMark(action Task, slug string) string {
 	if holdsLanding(action, slug) {

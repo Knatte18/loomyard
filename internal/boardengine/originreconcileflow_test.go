@@ -1,9 +1,6 @@
 // originreconcileflow_test.go covers the origin reconcile's flows that rest on the board:
 // which runs origin's board has ended, to a Bolt pull and to a reconcile, and which entries it gives to another machine.
-// Its hubs are hubforge hubs, and the other machine is a second clone of a hub's bare repositories.
-// Cases that read independent entries share one hub and one reconcile, since a pair added per test is its main cost.
-// The rules that judge a run ended are tier0 rows of the fabric core;
-// a case here gets a pair only to show the engine reads the facts those rules take, or for a family of teardown effects.
+// Add a pair, the main cost, only to show the engine reads a run's end facts, or for a family of teardown effects.
 
 package boardengine_test
 
@@ -33,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOriginReconcileFlow drives the Bolt pull and the origin reconcile over runs origin's board ended or gave away.
 func TestOriginReconcileFlow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -55,20 +51,18 @@ func TestOriginReconcileFlow(t *testing.T) {
 }
 
 // endedSetRows drives Bolt pulls of a board whose local commit re-adds a run origin pruned.
-// The rows run one after another on one hub, each on a run slug of its own;
-// a row starts from the board the previous pull left level with origin.
-// Each row names the engine read it alone guards.
 func endedSetRows(t *testing.T) {
 	const stamp = `,"created":"2026-01-02T03:04:05Z"`
+	// Each row says what shows its run as ended.
 	tests := []struct {
 		name string
 		slug string
 		// added are the extra fields of the run's entry as origin first holds it.
 		added string
 	}{
-		// The ended set is read from origin's ref: the local tip holds the run live.
+		// Only origin's ref ends the run: the local tip holds it live.
 		{"AnEntryPrunedOnOriginIsEndedEvenAfterLocalBoltFastForwardedPastTheRemoval", "a", stamp},
-		// The run is found only by walking the ledger's history.
+		// Only the ledger's history names the run.
 		{"AnEntryDoneAndThenPrunedOnOriginIsEnded", "c", stamp + `,"status":"done"`},
 	}
 
@@ -76,11 +70,14 @@ func endedSetRows(t *testing.T) {
 	boardkit.InstallReplay(t)
 	board := h.BoardDir()
 	branch := gitkit.CurrentBranch(t, board)
+	// onOrigin commits a board of entries on origin with message.
 	onOrigin := func(t *testing.T, message string, entries ...string) {
 		t.Helper()
 		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entries...), message)
 	}
 	var madeTags []string
+	// The rows are not parallel: they share one hub, and each starts from the board the previous pull left level with origin.
+	// Each row needs a run slug of its own.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			onOrigin(t, "add the run", entryJSON(tt.slug, tt.added), entryJSON("b", ""))
@@ -166,6 +163,7 @@ func (r *teardownRecorder) seams(tb testing.TB, h *hubforge.Hub) fabricengine.Or
 	return seams
 }
 
+// slugsCalled returns the slug of each recorded teardown request, in call order.
 func (r *teardownRecorder) slugsCalled() []string {
 	var slugs []string
 	for _, call := range r.calls {
@@ -189,13 +187,14 @@ func (r *teardownRecorder) callFor(t *testing.T, slug string) fabriclayout.Ended
 // endedRunRows covers which runs the origin reconcile reads as ended on origin's board.
 // It also covers which of their pairs the reconcile tears down, in a hub scope and in a run scope.
 // It covers what the reconcile sets aside on the Bolt and which failed-push records it drops.
-// One hub holds a pair for each hub-scope case and one reconcile reads them all.
 func endedRunRows(t *testing.T) {
 	const done = `,"status":"done"`
+	// originBoard commits a board of entries on h's origin and returns the commit.
 	originBoard := func(t *testing.T, h *hubforge.Hub, entries ...string) string {
 		t.Helper()
 		return gitkit.CommitOnBare(t, h.RecordsBare, gitkit.CurrentBranch(t, h.BoardDir()), boardengine.BoardFileRel(), boardkit.BoardFile(entries...), "origin board")
 	}
+	// pairStatus writes the run status of slug in its pair's code worktree.
 	pairStatus := func(t *testing.T, h *hubforge.Hub, slug, producer string, history ...string) {
 		t.Helper()
 		location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
@@ -205,12 +204,15 @@ func endedRunRows(t *testing.T) {
 		writeRunStatus(t, location, slug, producer, history...)
 	}
 
+	// endedRow is what a reconcile is expected to give for the entry of slug.
 	type endedRow struct {
-		slug         string
-		wantState    fabriclayout.EntryState
+		slug      string
+		wantState fabriclayout.EntryState
+		// wantRemoved is checked only when wantState is fabriclayout.EntryEnded.
 		wantRemoved  bool
 		wantTeardown int
-		wantHow      string
+		// An empty wantHow is not checked.
+		wantHow string
 	}
 	// requireEnded checks each row's entry in report and the teardown calls recorder holds for it.
 	requireEnded := func(t *testing.T, report fabriclayout.OriginReport, recorder *teardownRecorder, rows []endedRow) {
@@ -269,7 +271,7 @@ func endedRunRows(t *testing.T) {
 		gitkit.Git(t, h.PrimeRecords(), "tag", "-a", "-m", "snapshot", "set-aside/removed/abc123")
 		gitkit.Git(t, h.CodeBare, "branch", "-D", gitkit.CurrentBranch(t, h.PairCodeWorktree("stopped")))
 		recorder := &teardownRecorder{}
-		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
+		// CallHook may run on several goroutines at once, so the counter is atomic.
 		var lsRemotes atomic.Int32
 
 		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{CallHook: func(args []string) {
@@ -426,7 +428,6 @@ func endedRunRows(t *testing.T) {
 		}
 	})
 
-	// The judge-only reconcile and the moving one after it each read the Bolt and the failed-push records.
 	t.Run("A Bolt replay sets aside the local status of an entry origin ended, and only a moving reconcile drops a failed push of a branch gone", func(t *testing.T) {
 		t.Parallel()
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -473,7 +474,7 @@ func endedRunRows(t *testing.T) {
 		}
 		requireFailedPushes(t, "judge-only", primeBranch, "vanished")
 
-		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
+		// CallHook may run on several goroutines at once, so the counter is atomic.
 		var lsRemotes atomic.Int32
 		report, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: func(args []string) {
 			if args[0] == "ls-remote" {
@@ -513,17 +514,18 @@ func endedRunRows(t *testing.T) {
 // ownedElsewhereRows covers the entries origin's board gives to another machine.
 // It also covers what a Bolt that origin moved does to them, and how a run scope reads a run whose pair is absent.
 func ownedElsewhereRows(t *testing.T) {
-	// ownedByRoot is a board whose prime owner is another machine, which every root entry reads.
+	// ownedByRoot returns a board of entries whose prime owner is another machine, which every root entry reads.
 	ownedByRoot := func(entries ...string) string {
 		return strings.Replace(boardkit.BoardFile(entries...), `{`, `{"prime_owner":"other-machine",`, 1)
 	}
-	// ownerOf is the real owner reader as the machine this-machine, naming each entry's parent as h records it.
+	// ownerOf returns the real owner reader as the machine this-machine, naming each entry's parent as h records it.
 	ownerOf := func(h *hubforge.Hub) fabricengine.OwnerReader {
 		return pairteardown.OwnerReader(
 			func() (machinename.Identity, error) { return machinename.Identity{Name: "this-machine"}, nil },
 			func(_, slug string) (string, error) { return hubgeom.ParentOf(h.Location, slug) },
 		)
 	}
+	// reconcile runs the origin reconcile over h with default options, failing the test on error.
 	reconcile := func(t *testing.T, h *hubforge.Hub, scope fabriclayout.ReconcileScope, seams fabricengine.OriginSeams) fabriclayout.OriginReport {
 		t.Helper()
 		return reconcileHub(t, h, scope, seams, fabricengine.ReconcileOptions{})

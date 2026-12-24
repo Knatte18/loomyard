@@ -27,20 +27,19 @@ type RaddleSelection struct {
 }
 
 // RaddleRow is one Sketch a raddle run filed.
-// PredictedUSD is the approved proposal's expected cost and is nil when the proposal states none.
-// ActualUSD is the summed session cost of the filed parts' runs and is nil when no session cost is known.
-// ActualPartial reports whether a run of a filed part holds a session of unknown cost or no session at all.
-// An unreadable usage directory also sets it.
-// Sessions of unknown cost are left out of ActualUSD.
-// Unlanded lists the filed parts with no archive tag among the store's own runs.
-// ProposalChanged reports whether the approved proposal's hash differs from the cold proposal's.
 type RaddleRow struct {
-	Sketch          string   `json:"sketch"`
-	PredictedUSD    *float64 `json:"predicted_usd"`
-	ActualUSD       *float64 `json:"actual_usd"`
-	ActualPartial   bool     `json:"actual_partial"`
-	Unlanded        []string `json:"unlanded"`
-	ProposalChanged bool     `json:"proposal_changed"`
+	Sketch string `json:"sketch"`
+	// PredictedUSD is the approved proposal's expected cost, nil when the proposal states none.
+	PredictedUSD *float64 `json:"predicted_usd"`
+	// ActualUSD is the summed cost of the filed parts' sessions with a known cost, nil when none has one.
+	ActualUSD *float64 `json:"actual_usd"`
+	// ActualPartial reports whether a run of a filed part holds a session of unknown cost or no session at all.
+	// It is also set when a run's usage directory cannot be read.
+	ActualPartial bool `json:"actual_partial"`
+	// Unlanded lists the filed parts with no archive tag among the store's own runs.
+	Unlanded []string `json:"unlanded"`
+	// ProposalChanged reports whether the approved proposal's hash differs from the cold proposal's.
+	ProposalChanged bool `json:"proposal_changed"`
 }
 
 // RaddleReport holds one raddle run: the selection it was computed over and one row per filed Sketch.
@@ -137,7 +136,7 @@ func ComputeRaddle(src Sources) (RaddleReport, error) {
 	return report, nil
 }
 
-// listStoredSketches returns the store directories at the board tip and those a board commit's prune removed.
+// listStoredSketches returns the store directories at the board tip and the removed ones.
 // They are in Sketch slug order, a Sketch's store at the tip first and then its removed stores newest first.
 // A removed store is one whose store.json a first-parent commit deleted, read at that commit's first parent.
 // Each store carries the time of the first-parent commit that added its store.json;
@@ -149,7 +148,7 @@ func listStoredSketches(src Sources) ([]storedSketch, error) {
 		return nil, fmt.Errorf("reportengine: list the raddle store at %s: %w", src.BoardTip, err)
 	}
 	stores := make([]storedSketch, 0, len(atTip))
-	// unfiled maps a Sketch to the index of its store whose adding commit the walk, newest first, has yet to meet.
+	// unfiled maps a Sketch to the index of its store whose adding commit is not yet found, newest commits first.
 	unfiled := make(map[string]int, len(atTip))
 	for _, sketch := range atTip {
 		unfiled[sketch] = len(stores)
@@ -193,8 +192,7 @@ func listStoredSketches(src Sources) ([]storedSketch, error) {
 }
 
 // readStoreEntry decodes the store.json of the stored Sketch at the store's board commit.
-// found is false for a store directory that holds nothing.
-// It is also false for a store.json that does not decode, which yields a finding.
+// found reports whether the store holds a store.json that decodes.
 func readStoreEntry(src Sources, store storedSketch) (entry boardengine.RaddleStoreEntry, finding *Finding, found bool, err error) {
 	recordRel := boardengine.RaddleStoreRecordRel(store.sketch)
 	stored, found, err := raddleFileAt(src, store.revision, recordRel)
@@ -211,7 +209,7 @@ func readStoreEntry(src Sources, store storedSketch) (entry boardengine.RaddleSt
 
 // raddleRow builds the row of the stored Sketch from its store files at the store's board commit.
 // filedByPart holds, per part slug, the filing time of every store that filed the part.
-// kept is false for a Sketch whose proposal files are missing or do not decode, which also yields a finding.
+// kept reports whether the Sketch gets a row.
 func raddleRow(src Sources, record storeRecord, tagsBySlug map[string][]gitrepo.TagRef, filedByPart map[string][]time.Time) (row RaddleRow, findings []Finding, kept bool, err error) {
 	store, entry := record.store, record.entry
 	sketch := store.sketch
@@ -281,12 +279,11 @@ func raddleRow(src Sources, record storeRecord, tagsBySlug map[string][]gitrepo.
 	return row, findings, true, nil
 }
 
-// runsOfStore returns the tags of a part that belong to the store filed at filed.
-// filed is the time of the board commit that added the store's store.json.
-// stamps are the filing times of every store that filed the part.
-// The next store's filing time is the first stamp after filed.
-// A tag belongs to the store when it is committed no earlier than filed and before the next store's filing time.
-// A zero filing time is earlier than every other.
+// runsOfStore returns the tags of a part that belong to the store filed at filed, the time its store.json was added.
+// A tag belongs to the store when it is committed at or after filed and before the part's next filing.
+// stamps holds the filing time of every store that filed the part.
+// The next filing is the earliest of those after filed; without one, the store owns every later tag.
+// A zero filed time has no lower bound.
 func runsOfStore(tags []gitrepo.TagRef, filed time.Time, stamps []time.Time) []gitrepo.TagRef {
 	var nextFiled time.Time
 	for _, stamp := range stamps {
@@ -308,7 +305,7 @@ func runsOfStore(tags []gitrepo.TagRef, filed time.Time, stamps []time.Time) []g
 }
 
 // raddleFileAt reads the raddle store file rel at the board commit revision.
-// found is false for a path the commit's tree lacks.
+// found reports whether the commit's tree holds the path.
 func raddleFileAt(src Sources, revision, rel string) (data []byte, found bool, err error) {
 	data, err = src.Board.FileAtRevision(revision, rel)
 	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
@@ -320,7 +317,7 @@ func raddleFileAt(src Sources, revision, rel string) (data []byte, found bool, e
 	return data, true, nil
 }
 
-// raddleFinding is the finding of a store file of the Sketch sketch that is missing or does not decode.
+// raddleFinding returns the Finding that reports message against file, a store file of the Sketch sketch.
 func raddleFinding(sketch, file, message string) Finding {
 	return Finding{File: file, Error: fmt.Sprintf("Sketch %q: %s", sketch, message)}
 }

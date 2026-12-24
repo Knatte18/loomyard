@@ -1,5 +1,5 @@
 // cardverify.go implements `lym gate card-verify <card id>`, which runs one plan card's `**Verify:**` line.
-// The line runs in this process, or in the detached runner an agent's capped call starts or joins.
+// The line runs in this process, or in a detached run that may outlive the command.
 
 package gatecli
 
@@ -30,7 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// cardVerifyCmd builds `lym gate card-verify <card id>` over seams, the bounds and launcher of a capped call's front.
+// cardVerifyCmd builds `lym gate card-verify <card id>`, which runs one plan card's `**Verify:**` line with the given seams.
 func cardVerifyCmd(seams detachSeams) *cobra.Command {
 	var restart bool
 	verifyCmd := &cobra.Command{
@@ -81,7 +81,7 @@ type cardTarget struct {
 }
 
 // findCard reads the plan of the worktree ctx's directory belongs to and returns the card that id names.
-// A call that cannot name one returns the refusal's text with its way forward, and a zero target.
+// It returns the target with an empty refusal, or a zero target with the refusal's text.
 func findCard(ctx context.Context, id string) (target cardTarget, refusal string) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -138,15 +138,16 @@ func (t cardTarget) runner() cardverify.Runner {
 	return runner
 }
 
-// runNoLine answers that the card has no line to run.
+// runNoLine writes the message that the card has no line to run, and returns the verb's exit code.
 func (t cardTarget) runNoLine(out io.Writer) int {
 	return output.Ok(out, map[string]any{"message": fmt.Sprintf("card %s has no **Verify:** line; nothing to run", t.card.ID())})
 }
 
-// runCardVerify runs the card named id and returns the verb's exit code:
-// the line's own, 1 for a refusal or a line that did not exit, and 0 for a pass.
-// A capped call, which gives the verb no wait, starts or joins a detached runner of the line.
-// It then answers as a front does, and with restart it abandons the card's run over a changed tree instead of joining it.
+// runCardVerify runs the card named id and returns the verb's exit code.
+// A pass returns 0, a line that exits returns its own exit code, and any other outcome returns 1.
+// A capped call, which gives the verb no wait, returns the front's exit code,
+// and the line may keep running after it returns.
+// With restart, a run over a changed tree is abandoned instead of joined.
 func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, restart bool, seams detachSeams) int {
 	target, refusal := findCard(ctx, id)
 	if refusal != "" {
@@ -165,7 +166,7 @@ func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, restar
 
 // runCardLine closes a card-verify run whose line ended as how says, empty for a pass.
 // It prints `gate card-verify: card <id> verify <line> <how>` for a failure.
-// It returns the line's own exit code, 1 for a failure without one, and 0 for a pass.
+// It returns 0 for a pass, the line's own exit code when it has one, and 1 otherwise.
 func runCardLine(out io.Writer, card planparser.Card, how string) int {
 	if how == "" {
 		return 0
@@ -175,12 +176,11 @@ func runCardLine(out io.Writer, card planparser.Card, how string) int {
 }
 
 // runCard runs the card-verify request in the run directory d and returns the verb's exit code.
-// Its answers go to stdout and stderr as the in-process verb gives them.
-// It reads the plan again in the request's directory.
-// A plan that no longer parses or holds the card is refused, with the refusal in stderr.
-// Any other edit since the front's read is accepted, and the line the plan holds now is the one that runs.
-// The line runs under ctx, which the run's lease and a terminating signal cancel;
-// its phase goes to the run's phase file and its process tree to lineFile.
+// Its output goes to stdout and stderr.
+// It reads the card from the plan in the request's directory.
+// The line that runs is the one that plan holds at that time, even after an edit made since the request.
+// The line stops when ctx is cancelled.
+// Its phase and process tree are recorded in the run directory d.
 func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, stderr io.Writer) int {
 	target, refusal := findCard(ctx, request.Args[0])
 	if refusal != "" {
@@ -192,7 +192,7 @@ func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, s
 		return target.runNoLine(stdout)
 	}
 
-	// The job holds the whole tree of the line, so the runner's death ends it where no parent-death signal exists.
+	// Without a parent-death signal, this job is what ends the line's tree when the runner dies.
 	release, err := proc.HoldNamedJob("lym-gate-" + filepath.Base(d.dir))
 	if err != nil {
 		logger.Warn("gate run-detached: could not hold the run's job, so the line is not tied to the runner", "dir", d.dir, "cause", err)
@@ -216,8 +216,8 @@ func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, s
 }
 
 // removeLine removes the record of the run's line once the line ended.
+// A failure is only logged.
 // The line's group id is free once its members are gone, so a record left behind could name a later process's group.
-// It logs a failure, as writeLine does.
 func (d detachRun) removeLine() {
 	if err := os.Remove(d.path(lineFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("gate run-detached: could not remove the ended line's process tree", "dir", d.dir, "cause", err)
@@ -225,7 +225,7 @@ func (d detachRun) removeLine() {
 }
 
 // writeLine records the process tree of the run's line.
-// It logs a failure, since the record only serves a later front's cleanup.
+// A failure is only logged, since the record only serves a later front's cleanup.
 func (d detachRun) writeLine(tree proc.TreeRecord) {
 	data, err := json.Marshal(tree)
 	if err == nil {

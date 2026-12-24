@@ -1,4 +1,4 @@
-// config_test.go holds the unit tests for boardengine.LoadConfig.
+// config_test.go holds the unit tests for boardengine.LoadConfig, Config.Vocabulary and Config.Outputs.
 
 package boardengine_test
 
@@ -16,12 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig_ScalarKeysAndTemplateDefaults checks two things:
-// that LoadConfig reads the scalar keys and the board.intake_trusted_logins list,
-// and that it resolves absent board.types and board.labels keys to the template defaults.
-// A path: key of any shape is ignored, because Config.Path is tagged yaml:"-".
-// The board data dir is owned by fabriclayout.BoltDir, with no relative-path resolution and no env override.
-// It sets an environment variable, so it runs serially.
 func TestLoadConfig_ScalarKeysAndTemplateDefaults(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Setenv("TEST_BOARD_PATH", t.TempDir())
@@ -69,9 +63,6 @@ func TestLoadConfig_ScalarKeysAndTemplateDefaults(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_NotInitialized checks the not-initialized error for two cases:
-// an absent _lym/, and an absent board.yaml under a present _lym/config/.
-// Both return the board-specific error, which names the file and the way forward.
 func TestLoadConfig_NotInitialized(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -109,7 +100,7 @@ func TestLoadConfig_NotInitialized(t *testing.T) {
 	}
 }
 
-// writeBoardConfig writes content as the board config file under a fresh base dir and returns it.
+// writeBoardConfig returns a fresh base dir whose board config file holds content.
 func writeBoardConfig(t *testing.T, content string) string {
 	t.Helper()
 	tmpDir := t.TempDir()
@@ -125,8 +116,6 @@ func writeBoardConfig(t *testing.T, content string) string {
 	return tmpDir
 }
 
-// TestLoadConfig_DefaultRecipe asserts board.default_recipe resolves to the template's darn when absent;
-// when set, it resolves to the hub's own value, the arras recipe's former name read as arras.
 func TestLoadConfig_DefaultRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -156,8 +145,6 @@ func TestLoadConfig_DefaultRecipe(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_DesignPrefixRefused asserts a board.design_prefix naming a design file decision-<slug>.md is refused.
-// The error gives the way forward, and an ordinary prefix loads.
 func TestLoadConfig_DesignPrefixRefused(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -190,7 +177,6 @@ func TestLoadConfig_DesignPrefixRefused(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_LabelMaps asserts both label maps resolve in file order with their descriptions.
 func TestLoadConfig_LabelMaps(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := writeBoardConfig(t, `readme: Home.md
@@ -217,7 +203,6 @@ labels:
 	}
 }
 
-// TestLoadConfig_LabelLists asserts the read-only list shape loads with empty descriptions.
 func TestLoadConfig_LabelLists(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := writeBoardConfig(t, `readme: Home.md
@@ -240,9 +225,6 @@ labels: [urgent, later]
 	}
 }
 
-// TestLoadConfig_LabelsRefused asserts that a scalar key and a non-scalar description are refused.
-// Each such refusal names board.yaml and the key or label at fault.
-// Type labels that share a handle letter, with each other or with tasks, or that have none, are refused too.
 func TestLoadConfig_LabelsRefused(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -294,8 +276,7 @@ func TestLoadConfig_LabelsRefused(t *testing.T) {
 	})
 }
 
-// sketchLabel returns the first of types, failing t unless it is the built-in sketch type label with a description.
-// LoadConfig puts that label ahead of the types board.yaml lists.
+// sketchLabel returns the first of types, the built-in sketch type label with its description.
 func sketchLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
 	t.Helper()
 	if len(types) == 0 || types[0].Name != boardengine.SketchType || types[0].Description == "" {
@@ -304,8 +285,7 @@ func sketchLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
 	return types[0]
 }
 
-// userLabel returns the last of types, failing t unless it is the built-in user type label with a description.
-// LoadConfig puts that label after the types board.yaml lists.
+// userLabel returns the last of types, the built-in user type label with its description.
 func userLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
 	t.Helper()
 	if len(types) == 0 || types[len(types)-1].Name != boardengine.UserType || types[len(types)-1].Description == "" {
@@ -314,8 +294,6 @@ func userLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
 	return types[len(types)-1]
 }
 
-// TestLoadConfig_SketchListedInBoardYAML asserts that a listed sketch type label keeps its position and description.
-// The load adds no second sketch label.
 func TestLoadConfig_SketchListedInBoardYAML(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := writeBoardConfig(t, "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  bug: Broken\n  sketch: Approved, awaiting triage\n")
@@ -329,9 +307,6 @@ func TestLoadConfig_SketchListedInBoardYAML(t *testing.T) {
 	}
 }
 
-// TestVocabulary asserts IsType and Known for a type, a plain label and an unknown label.
-// It also asserts that a path-only Config has an empty vocabulary that answers false to both.
-//
 //testtiming:keep pins the IsType and Known answers for a type, a plain label, an unknown label and the empty vocabulary, which its covering test never asserts
 func TestVocabulary(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -359,8 +334,6 @@ func TestVocabulary(t *testing.T) {
 	}
 }
 
-// TestOutputs asserts Outputs carries the readme name, the design prefix and the type names in the map's file order.
-//
 //testtiming:keep pins the readme name, design prefix and type order that Outputs carries, which its covering test does not assert
 func TestOutputs(t *testing.T) {
 	tiergate.Require(t, 0)

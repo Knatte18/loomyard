@@ -31,11 +31,12 @@ const (
 	remoteMachineOrch = "osl::zz:orch"
 )
 
-// testClock is a Clock that stands still until a test moves it.
+// testClock is a clock that stands still until a test moves it.
 type testClock struct{ now time.Time }
 
 func (c *testClock) Now() time.Time { return c.now }
 
+// After returns a channel that is ready at once, whatever the duration, and delivers the time the clock stands at.
 func (c *testClock) After(time.Duration) <-chan time.Time {
 	ch := make(chan time.Time, 1)
 	ch <- c.now
@@ -45,6 +46,7 @@ func (c *testClock) After(time.Duration) <-chan time.Time {
 var journalEpoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 // recordLine renders rec as one journal line.
+// A rec with a zero At is rendered at the tests' epoch.
 func recordLine(t *testing.T, rec record) string {
 	t.Helper()
 	if rec.At.IsZero() {
@@ -65,6 +67,7 @@ type messageShape struct {
 	EndedUnreadBy string
 }
 
+// shapesOf returns the shape of every message in p, keyed by message id.
 func shapesOf(p *pool) map[int64]messageShape {
 	shapes := map[int64]messageShape{}
 	for id, msg := range p.messages {
@@ -95,13 +98,15 @@ func TestJournal_Fold(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// files maps a day file name to its raw content; a nil map leaves the journal directory missing.
+		// files maps a day file name to its raw content;
+		// a nil map leaves the journal directory missing.
 		files    map[string]string
 		wantErr  []string
 		wantWarn int
 		check    func(t *testing.T, p *pool)
 		// wantNewest, when set, is the newest day file's content after the journal opens over the folded pool.
-		// wantCutBytes is the byte count the repair's warning names; it is zero for a repair that cuts nothing.
+		// wantCutBytes is the byte count the repair's warning names;
+		// it is zero for a repair that cuts nothing.
 		wantNewest   *string
 		wantCutBytes int
 	}{
@@ -584,10 +589,12 @@ func TestJournal_Fold(t *testing.T) {
 	}
 }
 
-// checkRepairedTail opens the journal over the folded pool.
-// It pins the newest day file's content and the repair's warning.
-// It then appends one record, which only an empty file gets behind a high-water record,
-// and it pins that the directory folds again cleanly.
+// checkRepairedTail opens the journal in dir over p, the pool folded from files, and checks the repair.
+// The newest day file must then hold wantNewest,
+// and the repair's warning must name wantCutBytes, where zero means no cut.
+// A record appended afterwards must end that file, behind a high-water record only when the file was empty,
+// and the directory must then fold again cleanly.
+// line renders a record as one journal line.
 func checkRepairedTail(t *testing.T, dir string, p *pool, buf *logcapture.Buffer, files map[string]string, wantNewest string, wantCutBytes int, line func(record) string) {
 	t.Helper()
 	newest := ""
@@ -641,7 +648,6 @@ func checkRepairedTail(t *testing.T, dir string, p *pool, buf *logcapture.Buffer
 	}
 }
 
-// TestLinePrefix_OpensTheLinesCreelComposes pins that the mail line, the bell and the echo heading open with LinePrefix.
 func TestLinePrefix_OpensTheLinesCreelComposes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -984,7 +990,8 @@ func TestJournal_Retention(t *testing.T) {
 	})
 }
 
-// carriedEntries returns the carried entries of the log for id, oldest first; id 0 selects the entries of holds.
+// carriedEntries returns the carried entries of the log for id, oldest first;
+// id 0 selects the entries of holds.
 func carriedEntries(p *pool, id int64) []LogEntry {
 	var carried []LogEntry
 	for _, entry := range p.events {

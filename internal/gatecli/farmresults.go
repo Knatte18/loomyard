@@ -1,5 +1,5 @@
-// farmresults.go holds the JUnit XML file and the written files a farm attempt receives from the farm in chunks.
-// It also holds the output that takes the run's console output and those chunks.
+// `farmresults.go` holds the JUnit XML file and the written files a farm attempt receives from the farm in chunks.
+// It also holds `farmRunOutput`, which takes the run's console output and those chunks.
 // It copies the written files into the worktree.
 
 package gatecli
@@ -21,25 +21,25 @@ import (
 )
 
 // farmResultsFile is the JUnit XML file of one farm attempt, written from the chunks the farm sends.
-// The file is incomplete once a chunk does not start where the earlier ones ended.
-// It is incomplete too once a chunk takes the file past farmwire.MaxResultsFileBytes.
+// It is incomplete once a chunk does not start where the earlier ones ended,
+// or once a chunk would take it past the maximum size of a results file.
 // That chunk and every later one are dropped.
 // It is not safe for concurrent use.
 type farmResultsFile struct {
-	// path is where the file is written.
 	path string
-	// dir is the temp directory the file lies in, which discard removes; empty when the caller named the file.
+	// dir is the temp directory the file lies in, removed when the file is discarded.
+	// It is empty when a path was given at creation.
 	dir  string
 	file *os.File
 	// written is the number of bytes the file holds so far.
 	written    int64
 	incomplete bool
-	// ended says the chunk marked Last was written.
+	// ended says the chunk flagged as the last one was written.
 	ended bool
 }
 
 // newFarmResultsFile returns a farmResultsFile that writes callerFile.
-// When callerFile is empty it writes gate.xml in a fresh temp directory.
+// When callerFile is empty it writes `gate.xml` in a fresh temp directory.
 func newFarmResultsFile(callerFile string) (*farmResultsFile, error) {
 	if callerFile != "" {
 		return &farmResultsFile{path: callerFile}, nil
@@ -51,9 +51,8 @@ func newFarmResultsFile(callerFile string) (*farmResultsFile, error) {
 	return &farmResultsFile{path: filepath.Join(dir, junitFileName), dir: dir}, nil
 }
 
-// ReceiveResults implements farmlisten.FarmResultsReceiver by writing chunk at the end of the file.
-// A chunk that leaves the file incomplete is dropped and gives no error, so the run still finishes with its result.
-// It returns an error only when writing the file fails.
+// ReceiveResults writes chunk at the end of the file.
+// A chunk that leaves the file incomplete is dropped without an error.
 func (f *farmResultsFile) ReceiveResults(chunk farmwire.ResultsChunk) error {
 	if f.incomplete || f.ended {
 		return nil
@@ -80,7 +79,8 @@ func (f *farmResultsFile) ReceiveResults(chunk farmwire.ResultsChunk) error {
 	return nil
 }
 
-// complete reports whether the chunks made the whole file: in order from offset 0, ending in the one marked Last.
+// complete reports whether the chunks made the whole file:
+// in order from offset 0, ending with a chunk flagged as the last one.
 // It closes the file.
 func (f *farmResultsFile) complete() bool {
 	if err := f.closeFile(); err != nil {
@@ -100,7 +100,8 @@ func (f *farmResultsFile) closeFile() error {
 	return err
 }
 
-// discard closes the file and removes the temp directory made for it; a file the caller named stays.
+// discard closes the file and removes the temp directory made for it, if any.
+// A file whose path was given at creation stays.
 func (f *farmResultsFile) discard() {
 	_ = f.closeFile()
 	if f.dir == "" {
@@ -111,10 +112,11 @@ func (f *farmResultsFile) discard() {
 	}
 }
 
-// farmWrittenFiles is the files a farm run's commands wrote in its tree, joined from the chunks the farm sends.
+// farmWrittenFiles holds the files a farm run's commands wrote in its tree, joined from the chunks the farm sends.
 // A file is dropped once a chunk of it does not start where its earlier ones ended.
-// It is dropped too once its chunks would take the files past farmwire.MaxWrittenBytes together.
-// The zero value is ready to use. It is not safe for concurrent use.
+// A file is also dropped once its chunks would take all the files together past the maximum size of written files.
+// The zero value is ready to use.
+// It is not safe for concurrent use.
 type farmWrittenFiles struct {
 	// files holds each file by the slash path its chunks name.
 	files map[string]*farmWrittenFile
@@ -122,16 +124,17 @@ type farmWrittenFiles struct {
 	received int64
 }
 
-// farmWrittenFile is one file of farmWrittenFiles.
+// farmWrittenFile is a file a farm run wrote, holding the bytes received for it so far.
 type farmWrittenFile struct {
 	data []byte
 	mode fs.FileMode
-	// ended says the chunk marked Last arrived, and broken that the file is dropped.
+	// ended says the chunk flagged as the last one arrived.
+	// broken says the file is dropped.
 	ended, broken bool
 }
 
-// ReceiveWritten implements farmlisten.FarmWrittenReceiver by joining chunk to the file it names.
-// A chunk that breaks its file is dropped and gives no error, so the run still finishes with its result.
+// ReceiveWritten joins chunk to the file it names.
+// A chunk that breaks its file is dropped without an error.
 func (w *farmWrittenFiles) ReceiveWritten(chunk farmwire.WrittenChunk) error {
 	if w.files == nil {
 		w.files = map[string]*farmWrittenFile{}
@@ -157,9 +160,11 @@ func (w *farmWrittenFiles) ReceiveWritten(chunk farmwire.WrittenChunk) error {
 // copyBack writes each file of names, slash paths below root, that the chunks made whole into the worktree at root.
 // A file the worktree already holds with the same content and executable bits is left as it is.
 // It returns the names whose content or executable bits it changed, and those it dropped.
-// A dropped file is one the chunks did not make whole, one whose path goes through a `.git` entry or one not written.
-// A path where the worktree holds something other than a regular file is among those not written.
-// The last two kinds are logged.
+// A file is dropped when the chunks did not make it whole, or when it cannot be written:
+// for example a path holding something other than a regular file.
+// Paths going through a `.git` entry are never written:
+// the files come from another machine, and a write into a `.git` entry could run that machine's code here.
+// Refused paths and failed writes are logged.
 // No write leaves root, whatever links the worktree holds.
 func (w *farmWrittenFiles) copyBack(root string, names []string) (copied, dropped []string) {
 	worktree, err := os.OpenRoot(root)
@@ -195,7 +200,7 @@ func (w *farmWrittenFiles) copyBack(root string, names []string) (copied, droppe
 
 // writeBackFile brings the file at path in worktree to the content and executable bits of file.
 // It reports whether either changed.
-// It returns an error for a path that holds something other than a regular file.
+// A path holding something other than a regular file is not written.
 // It does not open such a path, since opening a FIFO would wait for its other end.
 func writeBackFile(worktree *os.Root, path string, file *farmWrittenFile) (bool, error) {
 	changed := true
@@ -303,7 +308,7 @@ type farmRunOutput struct {
 	written *farmWrittenFiles
 }
 
-// ReceiveResults implements farmlisten.FarmResultsReceiver.
+// ReceiveResults passes chunk to the results file, or drops it when there is none.
 func (o farmRunOutput) ReceiveResults(chunk farmwire.ResultsChunk) error {
 	if o.results == nil {
 		return nil
@@ -311,7 +316,7 @@ func (o farmRunOutput) ReceiveResults(chunk farmwire.ResultsChunk) error {
 	return o.results.ReceiveResults(chunk)
 }
 
-// ReceiveWritten implements farmlisten.FarmWrittenReceiver.
+// ReceiveWritten passes chunk to the written files.
 func (o farmRunOutput) ReceiveWritten(chunk farmwire.WrittenChunk) error {
 	return o.written.ReceiveWritten(chunk)
 }

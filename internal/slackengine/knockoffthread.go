@@ -16,11 +16,11 @@ import (
 // threadParentPrefix opens the line that quotes the post a forwarded thread reply answers.
 const threadParentPrefix = "> in reply to: "
 
-// OpenKnockOff is a knock-off the hub's dobbies hold open until its end event.
+// OpenKnockOff is a knock-off that stays open until its end event.
 type OpenKnockOff struct {
 	// Kind is the knock-off's kind phrase, Slug the board entry it concerns and Key a halt's key, empty for none.
 	Kind, Slug, Key string
-	// Posted is when the knock-off was posted to the relay's program.
+	// Posted is when the knock-off was posted.
 	Posted time.Time
 }
 
@@ -48,7 +48,7 @@ var (
 )
 
 // FormatKnockOffReminder renders the reminder line of a knock-off of kind and key about slug, open for open.
-// It opens with no knock-off header, so the relay mentions no one on it.
+// It opens with no knock-off header, so no one is mentioned on it.
 func FormatKnockOffReminder(slug, kind, key string, open time.Duration) string {
 	named := kind
 	if key != "" {
@@ -87,7 +87,6 @@ func threadParentLine(parentText string) string {
 }
 
 // namesOpenKnockOff reports whether a post's text names a knock-off of open, by its header or by its reminder line.
-// The earlier knock-off phrase names the same knock-off as the current one.
 func namesOpenKnockOff(text string, open []OpenKnockOff) bool {
 	line := creelengine.SlackPostFirstLine(text)
 	var kind, slug, key string

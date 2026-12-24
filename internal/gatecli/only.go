@@ -24,12 +24,9 @@ import (
 const scopeMarked = "marked"
 
 // withOnlyTests returns request with held and marked filled from the `//lym:only` tests of the module the call scans.
-// That module is the -C directory of explicit targets, else tier0's dir.
-// A call without --gate, a call under a scoper without Go's extras and a directory with no go.mod hold nothing back.
-// Neither does a call whose words after `--` carry a filter flag.
-// A marker naming a key the config does not hold refuses the call, as does a marker the scan rejects.
-// A module whose packages cannot be listed holds nothing back, naming why on stderr, so the tiers report the break;
-// a key of scope marked, which would then run nothing, is refused instead.
+// That module is the -C directory of the explicit targets, else the tier 0 directory.
+// A call without a gate, a call under a scoper without Go's extras and a directory with no go.mod hold nothing back.
+// Neither does a call whose test arguments carry a filter flag.
 // ctx bounds the package listing.
 func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest) (testRequest, error) {
 	if request.gate == "" || !cfg.GoExtras() {
@@ -72,16 +69,13 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 	return request, nil
 }
 
-// markedScope returns the scope of a key whose scope is gateslot.ScopeMarked: no listed tier runs a package,
-// and the guard step runs the tests marked for the key, each under its file's tier.
+// markedScope returns the scope of a key whose scope is marked: no listed tier runs a package,
+// and the tests marked for the key run, each under its file's tier.
 // Explicit targets narrow those tests to the packages the targets name.
-// A narrowed call names on request.stderr the tests it keeps and the targets that name no package holding one.
-// It also says there that a `-run` among the words after `--` is replaced.
+// A narrowed call names on stderr the tests it keeps and the targets that name no package holding one.
+// It also says there that a `-run` among the test arguments is replaced.
 // The key's listed tiers limit only the marked tests of a manual tier:
 // every other marked test runs whatever the key lists, so a hub never sets them to reach a higher tier.
-// It refuses a marked test of a manual tier that the key neither lists nor covers through a listed tier.
-// It also refuses a module with no test marked for the key, and targets that name no package holding one.
-// A scoper without Go's extras is refused, since the scan is Go's.
 func markedScope(cfg gateslot.Config, request testRequest) (scope, error) {
 	if refusal := gatecore.MarkedScoperRefusal(cfg.GoExtras(), request.gate, keyName(scoperKey), cfg.Scoper); refusal != "" {
 		return scope{}, configRefusal("%s", refusal)
@@ -150,7 +144,7 @@ func narrowedLine(request testRequest) string {
 }
 
 // withoutHeld returns guards with the held test names removed, dropping a directory or tier left with none.
-// A nil guards stays nil, so a scope that has not scanned still reads as unscanned.
+// A nil guards stays nil, since nil marks a scope that has not been scanned.
 func withoutHeld(guards map[int]map[string][]string, held []string) map[int]map[string][]string {
 	if guards == nil || len(held) == 0 {
 		return guards

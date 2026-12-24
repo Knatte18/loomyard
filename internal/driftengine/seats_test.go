@@ -1,6 +1,6 @@
 // seats_test.go — tier 0 tests for the expect and judge seat tables.
 // They run over a seeded stencils directory and a model registry of the built-in aliases,
-// and they check the prompts the seat engine composes without starting anything.
+// and they check the prompts composed from each table without starting anything.
 
 package driftengine
 
@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seatRegistry loads an empty-directory model registry, which still resolves the built-in aliases.
+// seatRegistry returns a model registry that resolves the built-in aliases.
 func seatRegistry(t *testing.T) modelspec.Registry {
 	t.Helper()
 	reg, err := modelspec.LoadRegistry(configengine.Dirs{Anchor: t.TempDir()})
@@ -29,14 +29,14 @@ func seatRegistry(t *testing.T) modelspec.Registry {
 	return reg
 }
 
-// seatPrompt returns the prompt of table's lead composed over stencilsDir with a parent named.
+// seatPrompt returns the prompt of table's lead, composed from stencilsDir for a parent named the-parent.
 func seatPrompt(t *testing.T, stencilsDir, worktreeRoot, slug string, table seatengine.Table) string {
 	t.Helper()
 	prompts, err := seatengine.Prompts(seatengine.Geometry{
 		WorktreeRoot: worktreeRoot,
 		AnchorPath:   worktreeRoot,
 		StencilsDir:  stencilsDir,
-		// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
+		// A seat that names no engine needs this default.
 		DefaultEngine: "claude",
 		ParentName:    "the-parent",
 		Shortname:     "ly",
@@ -48,9 +48,6 @@ func seatPrompt(t *testing.T, stencilsDir, worktreeRoot, slug string, table seat
 	return prompts[""]
 }
 
-// TestSeatTables covers the two builders.
-// It checks each missing required input is refused by name, and the lead's model, role, output, skills and timeout.
-// It also checks the markers each prompt renders and the handling of an unparsable model.
 func TestSeatTables(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

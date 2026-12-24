@@ -47,9 +47,6 @@ func newGuardedBoard(t *testing.T, listing *boardengine.IntakeListing) (boardeng
 	return config, filepath.Join(boardPath, "board.json")
 }
 
-// TestIntakeStrandGuard pins which writes the intake strand may make while its record names it.
-// It also pins that the strand makes none after.
-// A refused row leaves board.json byte-identical and names its way forward.
 func TestIntakeStrandGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -145,9 +142,6 @@ func TestIntakeStrandGuard(t *testing.T) {
 	}
 }
 
-// TestOutsiderTextMark pins that no intake write sets the outsider mark:
-// neither the import of a vetted issue nor a strand's write beside an issue that waits for vetting.
-// A merge carries it to the kept entry when a merged entry holds it, and no payload sets it.
 func TestOutsiderTextMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -210,7 +204,7 @@ func TestOutsiderTextMark(t *testing.T) {
 	}
 }
 
-// mustImport imports req through b and fails the test on an error.
+// mustImport imports req through b for a test that expects the import to succeed.
 func mustImport(t *testing.T, b *boardengine.Board, req boardengine.ImportRequest) {
 	t.Helper()
 	if _, err := b.ImportIssue(req); err != nil {

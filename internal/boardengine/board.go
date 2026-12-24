@@ -1,4 +1,4 @@
-// board.go implements Board, the facade that callers use over a board directory.
+// board.go implements Board, the facade over a board directory.
 
 package boardengine
 
@@ -36,13 +36,12 @@ type Board struct {
 	// pushLockWait bounds the background pusher's wait for the board's push lock; zero is the default wait.
 	pushLockWait time.Duration
 	parentOf     func(slug string) (string, error)
-	// pairExists is copied onto every store the board builds.
-	pairExists func(slug string) bool
+	pairExists   func(slug string) bool
 	// validateSlug is applied to the task and project slugs a write makes.
 	validateSlug func(slug string) error
-	// strandName is the writing session's agent name, which the write's task-creation check judges.
+	// strandName is the writing session's agent name.
 	strandName string
-	// hubShortname is the shortname of the board's hub, which the stamp of a run agent's note judges strandName against.
+	// hubShortname is the shortname of the board's hub.
 	hubShortname string
 	// sandboxOwnerRun reports whether the session is a run of a hub that owns this one as a sandbox; nil reports false.
 	sandboxOwnerRun func() (bool, error)
@@ -60,9 +59,9 @@ type Board struct {
 	runPaths func(task Task) []string
 	// actionScripts reads the hub's scripts, which a write to an action is checked against; nil reads none.
 	actionScripts func() (actionconfig.Config, error)
-	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
+	// expected is the entry revision the write section checks, nil for a board that expects none.
 	expected *expectedRevision
-	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
+	// why is the reason the hub's event record keeps beside each write.
 	why string
 	// noEvent keeps the write section's writes out of the hub's event record, as a run's own status writes are.
 	noEvent bool
@@ -105,7 +104,7 @@ func New(cfg Config) *Board {
 }
 
 // SandboxOwnerRun reports whether the writing session is a run of another hub that owns this board's hub as a sandbox.
-// A caller judging a write the board itself does not guard asks it to lift a run session's refusal there.
+// True lifts a run session's refusal of a write the board itself does not guard.
 // A board built with no such check reports false.
 func (b *Board) SandboxOwnerRun() (bool, error) {
 	if b.sandboxOwnerRun == nil {
@@ -127,14 +126,15 @@ type noWrite struct{ result any }
 // so a failed render fails that write: with nothing changed, a retry meets no saved entry.
 type rerenderOnly struct{}
 
-// promoted is returned as a mutation's result when it turns a note into a task;
-// the write unwraps it, and the promotion keeps the note's dates.
+// promoted is returned as a mutation's result when it turns a note into a task,
+// and the promotion keeps the note's dates.
 type promoted struct{ task Task }
 
 // renderFailedWarning names a render that failed after the write's save, and the command that writes the files again.
 const renderFailedWarning = "the write is saved, but writing the board files failed; `lym board rerender` writes them again"
 
-// boardCriticalSection runs the locked write of boardCriticalSectionRollingBack with no rollback.
+// boardCriticalSection runs fn as one locked write of the board, with no rollback when afterSave fails.
+// It returns the write's result and the warning of a render that failed after the save.
 func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSave func() error) (any, string, error) {
 	return b.boardCriticalSectionRollingBack(fn, afterSave, nil)
 }
@@ -179,7 +179,6 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // it is returned last, with the write saved and the mutation's result.
 // A fn returning a noWrite skips every step after the mutation.
 func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, error), afterSave, rollback func() error) (any, string, error) {
-	// Guard before any disk mutation.
 	// A Board built without output filenames, the --board-path shape, carries only the data dir;
 	// it can sync and read but must not write.
 	// Otherwise the store would be saved and then the render would fail on an empty filename;
@@ -398,8 +397,8 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 const boardWriteCommitMessage = "board write"
 
 // commitBoardFiles commits every file of the board that holds an uncommitted change.
-// Its caller is a write that holds the board write lock.
 // Those are the files the write saved, moved, removed or rendered, and any an earlier write left uncommitted.
+// The caller must hold the board write lock.
 // A failed commit is logged and fails no write, since board.json already holds it;
 // the next board write or sync commits the files.
 func (b *Board) commitBoardFiles() {
@@ -431,15 +430,15 @@ func checkRenders(tasks []Task, primeOwner string, holds []Hold, out Outputs, no
 	return nil
 }
 
-// UpsertTask creates or updates the task identified by fields["slug"] under the write lock;
-// field validation (allowlist, slug shape) is the store's job.
+// UpsertTask creates or updates the task identified by fields["slug"] under the write lock.
+// fields must hold only allowlisted fields and a well-shaped slug.
 func (b *Board) UpsertTask(fields map[string]any) (Task, error) {
 	result, err := b.UpsertTaskReporting(fields)
 	return result.Task, err
 }
 
-// SetStatus sets or clears the status field of the task identified by idOrSlug.
-// It acquires the write lock, mutates the store, and triggers a render.
+// SetStatus sets or clears the status field of the task identified by idOrSlug under the write lock,
+// and renders the outputs.
 func (b *Board) SetStatus(idOrSlug any, status *string) error {
 	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		return nil, store.SetStatus(idOrSlug, status)
@@ -448,8 +447,8 @@ func (b *Board) SetStatus(idOrSlug any, status *string) error {
 }
 
 // SetStatusPushed sets or clears the status of the task slug names and pushes the change before it returns.
-// It brings the Bolt up to date with origin first, then commits the write and waits for the push, and it spawns no sync.
-// A landing's done mark takes this path, since the run acts on a status only once origin holds it.
+// It brings the Bolt up to date with origin first, then commits the write.
+// It is for a status a run acts on only once origin holds it, such as a landing's done mark.
 // An entry the board does not hold returns an error wrapping ErrTaskNotFound, and an action is refused.
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
@@ -466,8 +465,8 @@ func (b *Board) SetStatusPushed(ctx context.Context, slug string, status *string
 // SetAheadOf sets the ahead_of list of the entry slug to the slugs in aheadOf, stored sorted and without duplicates.
 // A nil or empty list clears it.
 // It is the only writer of the field.
-// The field is a run fact, committed and pushed before the call returns, like a landing's done mark.
-// It brings the Bolt up to date with origin first, commits the write and waits for the push, and it spawns no sync.
+// The field is a run fact, so the change is pushed before the call returns.
+// It brings the Bolt up to date with origin first, then commits the write.
 // It writes and commits nothing when the entry already holds exactly that list.
 // It refuses an absent entry, and a non-empty list on an entry whose status is not a run status.
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
@@ -533,7 +532,7 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 
 // SetRunStatus sets status on the entry slug under the write lock.
 // It writes nothing when the entry is absent, done, or already carries status.
-// A run's own status write makes no event in the hub's event record.
+// It makes no event in the hub's event record.
 func (b *Board) SetRunStatus(slug, status string) error {
 	silent := *b
 	silent.noEvent = true
@@ -565,7 +564,6 @@ func (b *Board) RemoveTaskReporting(idOrSlug any) (string, error) {
 
 // RemoveCommand returns the `lym board remove` command line that removes the entry slug names.
 // The JSON payload is single-quoted for a shell.
-// A way forward names this command with its JSON payload spelled out.
 func RemoveCommand(slug string) string {
 	payload, _ := json.Marshal(map[string]string{"slug": slug})
 	return "lym board remove '" + string(payload) + "'"
@@ -574,7 +572,7 @@ func RemoveCommand(slug string) string {
 // MergeTasks atomically removes slugs, upserts one task, and optionally applies a status update.
 // setStatus carries the pre-resolved task selector and status value;
 // pass nil to skip the status step.
-// A status update that targets a missing task fails the entire merge, and the in-memory mutation is discarded.
+// A status update that targets a missing task fails the entire merge.
 // A merge that would leave a decision id of a removed raddle part in no part's record is refused.
 // It also returns the merge's report: the siblings it created and the steps warning of the task it upserted.
 // The report also carries the warning of a render that failed after the save.
@@ -626,8 +624,8 @@ func (b *Board) Rerender() error {
 	return err
 }
 
-// Sync backs up pending local changes to the remote (commit and push), looping until nothing is left.
-// It forces a synchronous backup.
+// Sync backs up every pending local change to the remote (commit and push) before it returns.
+// With pushes off it only commits, and with git off it does nothing.
 func (b *Board) Sync() error {
 	return Sync(context.Background(), b.boardPath, b.skipGit, b.skipPush)
 }
@@ -642,8 +640,9 @@ func (b *Board) HealthCheck() error {
 	return err
 }
 
-// loadStore loads the store for a read and persists nothing.
-// It wires in the board's vocabulary, parent lookup and pair check, and this machine's unread marks of other hubs.
+// loadStore returns the store loaded for a read, with the board's vocabulary, parent lookup and pair check,
+// and this machine's unread marks of other hubs.
+// It persists nothing.
 func (b *Board) loadStore() (*Store, error) {
 	store := NewStore(b.boardPath)
 	store.vocab = &b.vocab

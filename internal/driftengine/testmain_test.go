@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
-// Together they keep tests that spawn git away from the operator's gitconfig,
-// and they put every temp file in the process run directory.
+// testmain_test.go sets the hermetic git environment, so tests that spawn git ignore the operator's gitconfig,
+// and runs the package's tests through the shared test runner,
+// which puts every temp file in the process run directory.
 
 package driftengine
 

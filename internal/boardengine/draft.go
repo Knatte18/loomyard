@@ -1,4 +1,4 @@
-// draft.go — the draft status, and the rule that gives it to new tasks inside the write critical section.
+// `draft.go` holds the draft status, and the rule that gives it to new tasks inside the write critical section.
 
 package boardengine
 
@@ -10,7 +10,6 @@ import "slices"
 const StatusDraft = "draft"
 
 // StatusAbandoned is the status of a task given up for good.
-// Its run sends no more mail.
 const StatusAbandoned = "abandoned"
 
 // IsEmptyStatus reports whether status is nil or the empty string, the two forms of an empty status.
@@ -23,10 +22,11 @@ func isDraft(t Task) bool {
 	return t.Status != nil && *t.Status == StatusDraft
 }
 
-// applyDraftRule sets StatusDraft on each task and action in after whose status is empty.
+// applyDraftRule sets the draft status on each task and action in after whose status is empty.
 // An entry that was of the same kind in loaded keeps an empty status if the write leaves it unchanged.
-// So a new task, a note or project made a task, and a task the write emptied from a non-empty status all read draft.
-// A nil status is the release, which the rule never drafts.
+// So a new task, a note or project made a task,
+// and a task whose status the write changed from a non-empty one to the empty string all read draft.
+// On an entry of the same kind in loaded, a nil status is the release, which the rule never drafts.
 // released lists the slugs of the tasks the write leaves with an empty status, which the rule skips:
 // a released task is startable in the write that makes it.
 func applyDraftRule(loaded, after []Task, released []string) {

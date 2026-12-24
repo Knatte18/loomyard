@@ -67,12 +67,13 @@ type ratchetPolicy struct {
 	// baselines is the record as the call read it, nil until a judgment reads it.
 	baselines *gateslot.PackageBaselines
 	// testCounts maps the import path of each package whose test files the change touches to its test counts.
-	// It is nil until the test count check reads them.
+	// It is nil until the test counts are read.
 	testCounts map[string]testCount
 }
 
 // newRatchetPolicy returns the cost ratchet of a call of request under cfg at now.
-// hubGateDir is the hub's gate directory; an empty one, for a call outside a hub, judges nothing.
+// hubGateDir is the hub's gate directory;
+// an empty one, for a call outside a hub, judges nothing.
 func newRatchetPolicy(cfg gateslot.Config, request testRequest, hubGateDir string, now time.Time) ratchetPolicy {
 	covering := map[int][]int{}
 	for key, tier := range cfg.Tiers {
@@ -117,7 +118,7 @@ func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg strin
 // Nor is one with no baseline in tier or in a tier that covers it.
 // A count is past its baseline when it exceeds the baseline by more than both the margin's share and its floor.
 // The CPU time is judged only against the baseline of the same host, and only while cpuFactor is set;
-// it is past it when it exceeds the baseline times the factor plus gateslot.CPUSlackSeconds.
+// it is past it when it exceeds the baseline times the factor plus a fixed slack of CPU seconds.
 // The list comes sorted by package.
 func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, host string, times map[string]packageTime) []gateslot.CostOverrun {
 	var overruns []gateslot.CostOverrun
@@ -219,11 +220,13 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 	return overrun, loaded
 }
 
-// checkCosts reports judged, what judgeCosts read of result, the run of run.
-// It writes each costed package's cost into the result's record, with the findings and notices.
+// checkCosts returns result with each costed package's cost recorded in its record,
+// and with the findings and notices of run.
+// judged is what the ratchet read of result before any re-run.
 // A package the change under test touches is a cost finding for its measures past their allowance in the run.
 // A measure that rerun could measure again stays only when it is past its allowance there too.
-// The finding's line joins the run's causes, and it fails the run as a budget-only failure when nothing else failed it.
+// The finding's line joins the run's causes,
+// and it fails the run as a budget-only failure when nothing else failed it.
 // An untouched one past its baseline passes with a notice line on stderr.
 // So does a CPU time that rerun repeats on a loaded host, which the record keeps apart as unconfirmed.
 // A finalize call's run that then passes adds its packages' costs to the call's measurements.
@@ -306,7 +309,8 @@ func (e *execution) addMeasurement(run tierRun, result tierResult, host string, 
 }
 
 // keepMeasurements keeps the call's measurements as its task's pending ones, for a call whose exit code is code.
-// A failed call keeps none, and a failed write is logged.
+// A failed call keeps none.
+// A failed write is only logged.
 func (e *execution) keepMeasurements(code int) {
 	if code != 0 || len(e.measured) == 0 {
 		return
@@ -317,7 +321,8 @@ func (e *execution) keepMeasurements(code int) {
 }
 
 // costBaselines returns the hub's cost baseline record, read once per call.
-// A record that cannot be read is logged and judges no package.
+// A failure to read it is only logged,
+// and no package is then judged against a baseline.
 func (e *execution) costBaselines() gateslot.PackageBaselines {
 	if e.ratchet.baselines == nil {
 		read, err := gateslot.ReadBaselines(e.ratchet.path)
@@ -396,10 +401,9 @@ func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gatesl
 }
 
 // lacksCommit reports whether the parent branch holds commit and HEAD of the worktree under test lacks it.
-// A merge that is not yet committed leaves HEAD lacking the commit.
 // A worktree with no parent branch lacks nothing.
-// A failed read is logged and counts as held, so the finding keeps its own way forward.
-// Each commit is read once per call.
+// A failed read is only logged,
+// and the commit counts as held, so the finding keeps its own way forward.
 func (e *execution) lacksCommit(commit string) bool {
 	if lacked, read := e.commitsLacked[commit]; read {
 		return lacked
@@ -416,7 +420,7 @@ func (e *execution) lacksCommit(commit string) bool {
 	return lacked
 }
 
-// readLackedCommit reads what lacksCommit reports of commit, false beside any error.
+// readLackedCommit reports whether the parent branch holds commit while HEAD lacks it, and is false with any error.
 func (e *execution) readLackedCommit(commit string) (bool, error) {
 	worktree := e.location.WorktreePath()
 	held, err := fabricengine.HeadContains(worktree, commit)

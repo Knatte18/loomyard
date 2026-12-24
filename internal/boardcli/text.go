@@ -22,23 +22,22 @@ const sketchesHeading = "sketches:"
 // RenderCompact renders the entries as a compact listing, one line per entry, in the order given.
 // Each line holds the handle, kind, priority, age, time since last revision, slug and title;
 // the labels follow, joined by commas.
-// An entry under a project then shows "project" and the project's slug, a column left out when no entry has a project.
-// A project in a lane then shows "lane" and its lane, a column left out when no entry has a lane.
-// A beam project then shows whether it is root-driven or self-driven, a column left out when no entry is a beam.
-// An entry that waits on a dependency not yet met then shows "after" and those dependencies' slugs, joined by commas;
-// the column is left out when no entry waits.
-// A released task then shows "q" and its place in its release queue, a column left out when no entry is queued.
-// An entry that has a cell in accounts, by slug, then shows it in an account column after the labels;
-// the column is left out when accounts holds no cell for any entry, and nil holds none.
-// Each column is padded to its widest value, and a line ends with "[<status>]" when the entry's status is set.
+// Each column is padded to its widest value.
+// Each column except kind, slug, title and labels is left out when no entry fills it.
+// An entry under a project then shows "project" and the project's slug.
+// A project in a lane then shows "lane" and its lane.
+// A beam project then shows whether it is root-driven or self-driven.
+// An entry that waits on a dependency not yet met then shows "after" and those dependencies' slugs, joined by commas.
+// A released task then shows "q" and its place in its release queue.
+// An entry that has a cell in accounts, by slug, then shows it in an account column after the labels.
+// A nil accounts map holds no cell.
+// A line shows "[<status>]" after its columns when the entry's status is set.
 // An entry under its own park then ends with "parked:" and the park's reason.
 // An entry under its project's park ends with "parked by" and the project's slug instead.
 // An action's line ends with "script" and the name of its script.
 // The Sketches follow every other entry, in the order given, under a sketches: line.
-// The handle column is left out when no entry has a handle.
-// The priority column holds high or low and is blank for a normal entry,
-// and it is left out when every entry is normal.
-// The ages are as of now, blank for an unknown date, and each age column is left out when no entry has that date.
+// The priority column holds high or low and is blank for a normal entry.
+// The ages are as of now, blank for an unknown date.
 // Empty input renders as the empty string.
 func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, now time.Time) string {
 	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, projectWidth, laneWidth, drivenWidth, accountWidth, afterWidth, queueWidth int
@@ -138,7 +137,8 @@ func projectText(t boardengine.BriefTask) string {
 	return "project " + t.Project
 }
 
-// laneText returns the listing's lane cell of t: "lane" and its lane, or "" when it is in no lane.
+// laneText returns the listing's lane cell of t:
+// "lane" and its lane, or "" when it is in no lane.
 func laneText(t boardengine.BriefTask) string {
 	if t.Lane == "" {
 		return ""
@@ -156,7 +156,8 @@ func afterText(t boardengine.BriefTask) string {
 	return "after " + strings.Join(t.After, ",")
 }
 
-// queueText returns the listing's queue cell of t: "q" and its place in its release queue, or "" when it is not queued.
+// queueText returns the listing's queue cell of t:
+// "q" and its place in its release queue, or "" when it is not queued.
 func queueText(t boardengine.BriefTask) string {
 	if t.Queue == 0 {
 		return ""
@@ -165,7 +166,7 @@ func queueText(t boardengine.BriefTask) string {
 }
 
 // primeOwnerLine returns the line that opens the `list --text` listing, naming the machine that owns the hub's prime.
-// The line says none when the board records no owner.
+// The line says none when primeOwner is empty.
 func primeOwnerLine(primeOwner string) string {
 	if primeOwner == "" {
 		primeOwner = "none"

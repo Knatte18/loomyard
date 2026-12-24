@@ -1,4 +1,5 @@
-// runparentlock.go finds the task slug of the pair a gate call runs in, and whether that run holds a live parent lock.
+// runparentlock.go finds the task slug of a pair,
+// and whether a run of that slug holds a live parent lock.
 
 package gatecli
 
@@ -25,7 +26,8 @@ func originSlug(location *lymcwd.Location) string {
 }
 
 // holdsParentLock reports whether the run of slug holds a live parent lock of location's hub.
-// A slug of "" holds none, and a lock store that cannot be read is logged and reads as held by none.
+// A slug of "" holds none;
+// a lock store that cannot be read is only logged and reads as held by none.
 func holdsParentLock(location *lymcwd.Location, slug string) bool {
 	if slug == "" {
 		return false

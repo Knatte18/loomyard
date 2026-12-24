@@ -1,7 +1,6 @@
 // tierrun_memorycap_linux_test.go covers a tier run under its memory_mb where the user manager caps a scope's memory.
 // The kernel kills the runaway command, and the tier reports a kill at its cap.
-// It also covers the low-CPU-weight scope of a tier's and the build's shell with no cap of its own:
-// the cap it keeps, a kill at that cap and a scope that cannot start.
+// It also covers uncapped tier and build shells: a low-CPU-weight scope, the kept session cap, and their kill or refusal.
 
 package gatecli
 
@@ -51,9 +50,6 @@ func TestRunTierMemoryCapThatCannotBeSetRefusesWithItsWayForward(t *testing.T) {
 	}
 }
 
-// TestUncappedTierAndBuildShellsRunInALowCPUWeightScopeThatKeepsTheSessionsCap pins where such a shell runs.
-// It runs in a scope of its own, not in this process's cgroup,
-// and that scope holds this process's cgroup's memory.max and a cpu.weight of 1.
 func TestUncappedTierAndBuildShellsRunInALowCPUWeightScopeThatKeepsTheSessionsCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -75,7 +71,6 @@ func TestUncappedTierAndBuildShellsRunInALowCPUWeightScopeThatKeepsTheSessionsCa
 			t.Parallel()
 			dir := t.TempDir()
 			cgroupFile := filepath.Join(dir, "cgroup")
-			// The shell writes its cgroup, that cgroup's memory.max and, where the cpu controller reaches it, its cpu.weight.
 			command := `while IFS= read -r l; do case $l in 0::*) c=${l#0::};; esac; done < /proc/self/cgroup; ` +
 				`{ echo "$c"; cat "/sys/fs/cgroup$c/memory.max"; cat "/sys/fs/cgroup$c/cpu.weight" 2>/dev/null || echo none; } > "` + cgroupFile + `"`
 
@@ -112,10 +107,9 @@ func TestAKillAtTheCarriedSessionCapFailsTheShellAndIsReported(t *testing.T) {
 	}
 
 	tests := []struct {
-		name     string
-		run      shellRunner
-		wantLine []string
-		// wantStopped is set for a shell whose result marks the run as stopped, so it is never rerun.
+		name        string
+		run         shellRunner
+		wantLine    []string
 		wantStopped bool
 	}{
 		{"ATiersShell", runTierShell, []string{"gate test: tier1 had a process killed by the kernel at the memory cap of the session", "set gate.tiers.tier1.memory_mb"}, true},
@@ -129,7 +123,7 @@ func TestAKillAtTheCarriedSessionCapFailsTheShellAndIsReported(t *testing.T) {
 			}
 			var stderr bytes.Buffer
 
-			// head stops at 512 MB, so a cap that does not hold fails the test and never the machine.
+			// The bound in the command makes a cap that does not hold fail the test, not the machine.
 			result, passed := tt.run(t, t.TempDir(), "head -c 536870912 /dev/zero | tail", os.Environ(), &stderr)
 
 			if passed || result.refusal != "" {
@@ -197,10 +191,10 @@ func TestAShellWhoseScopeCannotStartIsRefusedOnlyUnderACarriedCap(t *testing.T) 
 }
 
 // shellRunner runs command in dir as a tier's or the build's shell with no cap of its own.
-// passed reports a shell that ran and exited 0.
+// passed reports whether the shell ran and exited 0.
 type shellRunner func(t *testing.T, dir, command string, env []string, stderr io.Writer) (result tierResult, passed bool)
 
-// inScopeEnv names, in a test process inScope started, the test it was started for.
+// inScopeEnv names, in a process run in a scope, the test that scope was started for.
 const inScopeEnv = "GATECLI_TEST_IN_SCOPE"
 
 // inScope reports whether this process runs the calling test inside a scope inScope started for it.
@@ -253,8 +247,8 @@ func TestRunTierMemoryCapKillsARunawayCommandAndNamesTheCap(t *testing.T) {
 	var stderr bytes.Buffer
 	request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
 	// tail keeps a line with no newline in memory, and the zero bytes hold none, so it grows past the cap.
-	// They reach it through a pipe, as tail seeks past a device file it can size.
-	// head stops them at a fixed 256 MB, so a cap that does not hold fails the test and never the machine.
+	// A pipe keeps tail from seeking past a device file it can size.
+	// The bound in the command makes a cap that does not hold fail the test, not the machine.
 	run := tierRun{
 		number: 1,
 		tier: gateslot.Tier{

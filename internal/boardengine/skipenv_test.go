@@ -1,6 +1,4 @@
 // skipenv_test.go — unit tests for ApplySkipEnv.
-//
-// Tests the resolution that folds BOARD_SKIP_* environment variables into a Config.
 
 package boardengine
 

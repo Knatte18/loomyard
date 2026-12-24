@@ -1,5 +1,4 @@
-// expectation.go parses `_lym/drift/expected.yaml`, the expectation the expect agent writes.
-// It is the only parser of that file and models which cells the expectation covers.
+// expectation.go parses `_lym/drift/expected.yaml` into an `Expectation` and models the cells it covers.
 
 package driftengine
 
@@ -17,8 +16,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Expectation is the changes the expect agent expects a task to make to the captures.
-// The zero Expectation is the empty expectation, which is valid and covers nothing.
+// Expectation is the changes a task is expected to make to the captures.
+// The zero Expectation is valid and covers nothing.
 type Expectation struct {
 	// Cases maps a case name to what is expected of it.
 	Cases map[string]ExpectedCase
@@ -32,42 +31,39 @@ type Expectation struct {
 }
 
 // ExpectedCase is what is expected of one case.
-// Under DiffLines it holds Keys and Lines and no Why; under DiffCommand it holds a Why and nothing else.
+// Under DiffLines it holds Keys and Lines and no Why.
+// Under DiffCommand it holds a Why and nothing else.
 type ExpectedCase struct {
 	// Keys are the keyed values expected to change.
 	Keys []KeyEntry
 	// Lines are the unkeyed line ranges expected to change.
 	Lines []LineEntry
-	// Why is why the case's compare is expected to differ, under DiffCommand only.
+	// Under DiffCommand only, the reason the case's compare is expected to differ.
 	Why string
 }
 
 // KeyEntry expects a keyed value to change.
 type KeyEntry struct {
-	// Key is the key of the value.
 	Key string
-	// N is the occurrence of the key among the file's lines holding it, counted from 1; zero covers every occurrence.
+	// N is the occurrence of the key among the file's lines holding it, counted from 1.
+	// Zero covers every occurrence.
 	N int
 	// Added marks a key the baseline does not hold, which the expectation expects the current capture to add.
 	Added bool
-	// Why is why the change is expected.
-	Why string
+	Why   string
 }
 
 // LineEntry expects unkeyed lines to change.
 type LineEntry struct {
 	// Range is `12`, `12-20` or the open `12-`, positions among the file's unkeyed lines counted from 1.
 	Range string `yaml:"range"`
-	// Why is why the change is expected.
-	Why string `yaml:"why"`
+	Why   string `yaml:"why"`
 }
 
 // CaseEntry expects a whole case to appear or disappear.
 type CaseEntry struct {
-	// Case is the case's name.
 	Case string `yaml:"case"`
-	// Why is why the case is expected to appear or disappear.
-	Why string `yaml:"why"`
+	Why  string `yaml:"why"`
 }
 
 // Coverage is what covers a cell: the covering entry's why, and whether that entry is an open range.
@@ -76,7 +72,8 @@ type Coverage struct {
 	Open bool
 }
 
-// rawKeyEntry is a key entry as expected.yaml spells it; N is a pointer so an absent `n` reads apart from `n: 0`.
+// rawKeyEntry is a key entry as expected.yaml spells it.
+// N is a pointer so an absent `n` reads apart from `n: 0`.
 type rawKeyEntry struct {
 	Key   string `yaml:"key"`
 	N     *int   `yaml:"n"`
@@ -99,7 +96,8 @@ type rawExpectation struct {
 	Metadata Volatile           `yaml:"metadata"`
 }
 
-// lineRange is a parsed range of unkeyed line positions; an open range has no upper bound.
+// lineRange is a parsed range of unkeyed line positions.
+// An open range has no upper bound.
 type lineRange struct {
 	low, high int
 	open      bool
@@ -130,21 +128,19 @@ func (r lineRange) holds(position int) bool {
 	return position >= r.low && (r.open || position <= r.high)
 }
 
-// ParseExpectation parses expected.yaml's bytes under mode, DiffLines or DiffCommand.
-// It checks them against the baseline's case listings.
-// The file is agent-written, so an unknown key is refused.
-// An empty file and an empty document parse as the empty expectation.
-//
-// Under DiffLines it refuses a case in neither baseline nor `added`, and a `removed` case absent from baseline.
-// Under DiffLines it also refuses a key entry the baseline's case listing lacks unless it carries `added: true`.
-// Under DiffLines it also refuses a range that is not `N`, `N-M` or `N-`, and a case-level `why`.
-// Under DiffCommand it refuses a `keys` or `lines` entry and checks no case name against baseline.
-// Under both it refuses a blank `why`, an `n` below 1 and an unknown key.
-// It refuses a blank `metadata` entry and a `metadata.files` entry that is no valid glob.
-// Under DiffLines a `metadata.files` glob must match a case of the baseline,
-// and a `metadata.keys` entry must be a key of one.
-// Under DiffCommand it refuses `metadata.keys`, since the compare keys no line.
-// Each refusal names the entry and the rule.
+// ParseExpectation returns the expectation that data states under mode, checked against baseline's case listings.
+// data is expected.yaml: it holds only known keys.
+// Empty data and an empty document give the empty expectation.
+// mode is DiffLines or DiffCommand; every why is not blank, and every n present is at least 1.
+// A lines range is `N`, `N-M` or the open `N-`, with N at least 1 and N at most M.
+// Every added and removed entry names a case, and every metadata entry is not blank.
+// Each metadata.files entry is a valid glob.
+// Under DiffLines each case is a baseline case or listed under added, and each removed case is a baseline case.
+// Under DiffLines a keys entry not marked `added: true` names a key of its baseline case,
+// at an occurrence that case holds.
+// Under DiffLines no case holds a case-level why, each metadata.files glob matches a baseline case,
+// and each metadata.keys entry is a key of one.
+// Under DiffCommand each case holds only a why, no case is checked against baseline, and metadata.keys is empty.
 func ParseExpectation(data []byte, mode string, baseline []CaseListing) (Expectation, error) {
 	if mode != DiffLines && mode != DiffCommand {
 		return Expectation{}, fmt.Errorf("expected.yaml: mode %q is neither %q nor %q", mode, DiffLines, DiffCommand)
@@ -227,7 +223,6 @@ func checkMetadata(marks Volatile, mode string, baseline []CaseListing) error {
 }
 
 // checkCaseEntries checks each entry of an `added` or `removed` list and returns the case names it holds.
-// Its errors name the list.
 // When against is not nil, every named case must be one of its listings.
 func checkCaseEntries(list string, entries []CaseEntry, against map[string]CaseListing) (map[string]bool, error) {
 	names := make(map[string]bool, len(entries))
@@ -248,7 +243,7 @@ func checkCaseEntries(list string, entries []CaseEntry, against map[string]CaseL
 	return names, nil
 }
 
-// checkCase validates one expected case and returns it as the model.
+// checkCase validates one expected case and returns it as an ExpectedCase.
 func checkCase(name string, raw rawCase, mode string, listings map[string]CaseListing, added map[string]bool) (ExpectedCase, error) {
 	if mode == DiffCommand {
 		if len(raw.Keys) > 0 || len(raw.Lines) > 0 {
@@ -294,7 +289,8 @@ func checkCase(name string, raw rawCase, mode string, listings map[string]CaseLi
 	return parsed, nil
 }
 
-// checkKeyEntry validates one key entry of caseName against the key counts of its baseline listing.
+// checkKeyEntry validates one key entry of caseName against the key counts of its baseline listing,
+// and returns it as a KeyEntry.
 func checkKeyEntry(caseName string, entry rawKeyEntry, occurrences map[string]int) (KeyEntry, error) {
 	label := fmt.Sprintf("case %q keys entry %q", caseName, entry.Key)
 	if entry.Key == "" {
@@ -320,8 +316,8 @@ func checkKeyEntry(caseName string, entry rawKeyEntry, occurrences map[string]in
 }
 
 // Merge returns the receiver's entries followed by more's.
-// It lets containment read the sealed file and every amendment as one expectation.
-// A case in both keeps the receiver's why when it has one, and the metadata marks are joined.
+// A case in both keeps the receiver's why when it has one,
+// and the metadata marks are joined.
 func (e Expectation) Merge(more Expectation) Expectation {
 	merged := Expectation{
 		Added:    append(append([]CaseEntry(nil), e.Added...), more.Added...),
@@ -350,8 +346,9 @@ func coversKey(caseName string, entry KeyEntry, cell Cell) bool {
 	return cell.Case == caseName && cell.Identity.Key == entry.Key && (entry.N == 0 || entry.N == cell.Identity.N)
 }
 
-// coversLine reports whether a line entry of caseName covers the unkeyed cell.
-// An entry whose range does not parse covers nothing.
+// coversLine reports whether a line entry of caseName covers the unkeyed cell,
+// and whether the entry's range is open when it does.
+// Only a range of the form `N`, `N-M` or `N-` covers a cell.
 func coversLine(caseName string, entry LineEntry, cell Cell) (covers, open bool) {
 	if cell.Case != caseName || cell.Identity.Key != "" || cell.Identity.Line < 1 {
 		return false, false

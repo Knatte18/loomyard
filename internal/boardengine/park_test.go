@@ -1,5 +1,6 @@
-// park_test.go covers the park in park.go through the Board facade:
-// which sessions may park an entry or lift a park, the refusal of a release under a park, and the park a listing carries.
+// park_test.go covers the park in `park.go` through the exported methods of the board:
+// which sessions may park an entry or lift a park, the refusal of a release under a park,
+// and the park a listing carries.
 
 package boardengine_test
 
@@ -34,10 +35,6 @@ func newParkBoard(t *testing.T, strandName string) (*boardengine.Board, string) 
 	return b, boardPath
 }
 
-// TestParkGuards pins who may park an entry or lift a park, and that no write releases a task under a park.
-// The operator and an orch thread may.
-// A run's agent may only edit a parked entry, carry its park through a merge and prune a done parked entry.
-// A refused row leaves board.json byte-identical.
 func TestParkGuards(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -52,7 +49,8 @@ func TestParkGuards(t *testing.T) {
 		name       string
 		strandName string
 		act        func(b *boardengine.Board) error
-		// refusal lists the texts the refusal holds; nil means the write passes.
+		// refusal lists the texts the refusal holds.
+		// nil means the write passes.
 		refusal []string
 		// wantParks maps a slug to the park the passing write leaves on it.
 		wantParks map[string]string
@@ -176,8 +174,6 @@ func TestParkGuards(t *testing.T) {
 	}
 }
 
-// TestListTasksBrief_CarriesPark pins the park each listed entry stands under and the entry carrying it.
-// A member of a parked project stands under its park, a front task included.
 func TestListTasksBrief_CarriesPark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

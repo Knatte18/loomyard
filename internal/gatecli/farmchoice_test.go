@@ -233,7 +233,7 @@ func (droppedLease) Answer() farmwire.LeaseAnswer { return farmwire.LeaseAnswer{
 // placementArrange sets up one placement row's execution, counting the lease requests of its first and second leaser.
 type placementArrange func(t *testing.T, e *execution, requests *[2]atomic.Int32)
 
-// upFarm reads as the live farm on machine, with one slot.
+// upFarm returns a farm script that reads as the live farm on machine, with one slot.
 func upFarm(machine string) func() (farmView, error) {
 	return func() (farmView, error) {
 		return farmView{machine: machine, queue: farmwire.QueueReport{Slots: 1}}, nil

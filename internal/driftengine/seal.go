@@ -1,5 +1,5 @@
 // seal.go — the expectation's seal and the baseline's digest:
-// the two checks every drift check runs first, over the commits that hold their trailers.
+// the two checks that compare them with the commits that hold their trailers.
 
 package driftengine
 
@@ -17,16 +17,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// The commit trailers that hold the seal and the baseline digest.
-// The prefix that marks a halt only `lym drift defer` settles.
+// The commit trailer keys and the defer halt prefix.
 const (
-	// SealTrailerKey carries the sha256 of expected.yaml as Drift-Expect sealed it.
+	// SealTrailerKey carries the sha256 of the expectation file as it was sealed.
 	SealTrailerKey = "Drift-Seal"
 	// BaselineTrailerKey carries the digest of the baseline directory as it was when its capture counted.
 	BaselineTrailerKey = "Drift-Baseline"
-	// DeferHaltPrefix marks a Stuck reason whose way forward is `lym drift defer`;
-	// it follows the decision halt prefix that a row's Stuck opens with,
-	// so the verb tells such a halt from another on the same row.
+	// DeferHaltPrefix marks a halt reason whose way forward is `lym drift defer`.
 	DeferHaltPrefix = "drift defer halt: "
 )
 
@@ -43,9 +40,8 @@ func PastRow(rows []string, current, row string) bool {
 	return currentIndex >= 0 && rowIndex >= 0 && currentIndex > rowIndex
 }
 
-// BaselineDigest hashes the baseline directory's tree with sha256:
-// every regular file's slash-separated relative path and content, in path order.
-// A missing directory is an error wrapping fs.ErrNotExist.
+// BaselineDigest returns the hex sha256 of the regular files under dir.
+// The hash covers each file's slash-separated relative path and its content, in path order.
 func BaselineDigest(dir string) (string, error) {
 	var names []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -85,16 +81,16 @@ type BaselineState struct {
 	// Fault is the reason the baseline cannot be trusted, or empty when the baseline holds.
 	// It opens with the defer halt prefix and names `lym drift defer` as the way forward.
 	Fault string
-	// Unguarded is true when no commit carries the Drift-Baseline trailer: a capture with no recorded digest.
-	// Only the digest compare is skipped.
+	// Unguarded is true when no commit recorded a digest,
+	// so only the digest compare is skipped.
 	Unguarded bool
 }
 
-// CheckBaseline recomputes the digest of the baseline directory.
-// It compares the digest with the one the oldest commit carrying the Drift-Baseline trailer recorded,
-// so an edit of the baseline after its capture counted is found.
-// A missing directory is a Fault whether or not a commit carries the trailer.
-// With no such commit it is Unguarded and only the compare is skipped.
+// CheckBaseline returns the state of the baseline directory.
+// Fault is set when the directory is missing, whether or not a digest was recorded,
+// or when it differs from the digest the oldest commit that recorded one holds.
+// Unguarded is set when no commit recorded a digest,
+// and then only the compare is skipped.
 func CheckBaseline(d Deps) (BaselineState, error) {
 	if err := requireSeams("the baseline check", seam{"TrailerCommit", d.TrailerCommit != nil}); err != nil {
 		return BaselineState{}, err
@@ -117,15 +113,14 @@ func CheckBaseline(d Deps) (BaselineState, error) {
 	return state, nil
 }
 
-// sealDigest returns the sha256 of an expectation file's bytes, as the seal trailer carries it.
+// sealDigest returns the hex sha256 of an expectation file's bytes, in the form the seal trailer carries.
 func sealDigest(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// SealExpectation reads expected.yaml, hashes it and commits it alone.
-// The commit carries `Drift-Seal: <sha256>` followed by the extra trailers.
-// An extra trailer is, for example, the baseline digest of a counted capture that has none yet.
+// SealExpectation commits the expectation file alone.
+// The commit carries the seal trailer with the file's sha256, then the extra trailers, for example `Drift-Baseline`.
 func SealExpectation(d Deps, extra ...fabriclayout.Trailer) error {
 	if err := requireSeams("the seal", seam{"CommitWithTrailers", d.CommitWithTrailers != nil}); err != nil {
 		return err
@@ -147,22 +142,21 @@ func SealExpectation(d Deps, extra ...fabriclayout.Trailer) error {
 type SealState struct {
 	// Sealed is the expectation's bytes as the seal commit holds them.
 	Sealed []byte
-	// Empty is true when containment reads the empty expectation:
-	// nothing was written, the parent discarded it, or the run passed Drift-Expect unsealed.
+	// Empty is true when no expectation exists:
+	// nothing was written, it was discarded,
+	// or the run passed the expectation row unsealed.
 	Empty bool
-	// NotYet is true when the run has not reached Drift-Expect's end, so no expectation exists to check.
+	// NotYet is true when the run has not yet passed the expectation row, so no expectation exists to check.
 	NotYet bool
-	// Fault names the failed check and its way forward; a gate or verb that only reports checks against Sealed regardless.
+	// Fault names the failed check and its way forward.
 	Fault string
 }
 
-// CheckSeal decides the expectation containment reads, in this order:
-// a `discard` amendment in rec, or an Unsealed record, is Empty with no check;
-// a status row not past Drift-Expect is NotYet;
-// with no seal commit, a missing file is Empty and a present one is a Fault naming `--discard`;
-// otherwise the oldest commit carrying the Drift-Seal trailer is the seal;
-// its copy must hash to the trailer's value and its code head must equal baselineHead, else a Fault naming `--discard`;
-// the current file must hash to the trailer's value, else a Fault naming `--restore` with Sealed still the seal's copy.
+// CheckSeal returns the state of the expectation's seal.
+// The seal must have been made at `baselineHead`, the code head of the baseline.
+// The state is `Empty` when no expectation exists, `NotYet` when the run has not yet passed the expectation row,
+// `Sealed` when the expectation still matches its seal, and `Fault` otherwise.
+// After the expectation changes following its seal, `Sealed` still holds the seal's copy.
 func CheckSeal(d Deps, rec Records, baselineHead string) (SealState, error) {
 	if err := requireSeams("the seal check", seam{"Status", d.Status != nil}, seam{"TrailerCommit", d.TrailerCommit != nil}, seam{"FileAt", d.FileAt != nil}); err != nil {
 		return SealState{}, err

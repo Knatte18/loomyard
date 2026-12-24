@@ -12,12 +12,10 @@ import (
 )
 
 // chooseCap returns how long the call waits for its run.
-// It is the call's long cap when the call names a gate key and the resolver gave a break-even,
-// and this machine's earlier runs of the key outlast that break-even.
-// Otherwise it is the call's cap.
-// A call with no gate key or no break-even gets its cap without a read.
-// A read error keeps the cap.
-// Bound: an estimate from a few earlier calls can mis-pick, which costs cache money only, never a verdict.
+// It returns the call's long cap when the call names a gate key and allows reruns,
+// and the earlier runs of that key outlast its cap times its reruns.
+// Otherwise it returns the call's cap, including when the run records cannot be read.
+// An estimate from a few earlier calls can pick wrong, but a wrong pick costs only cache money, never a verdict.
 func chooseCap(call frontCall, readRecords func(dir string) ([]gateslot.RunRecord, error)) time.Duration {
 	if call.gateKey == "" || call.maxReruns <= 0 {
 		return call.cap
@@ -36,22 +34,22 @@ func chooseCap(call frontCall, readRecords func(dir string) ([]gateslot.RunRecor
 // longWaitCalls is how many of a key's latest full calls longWait weighs.
 const longWaitCalls = 5
 
-// longWaitMinCalls is how many full calls longWait needs to answer true.
+// longWaitMinCalls is how many full calls a host needs before its calls are weighed.
 const longWaitMinCalls = 3
 
 // longWait reports whether the runs of the gate key outlast the break-even of capWait times maxReruns.
 // The break-even means one long wait costs less than as many short ones.
-// It weighs the records of the key by call and leaves out records without a call id and attempts with no verdict.
-// It weighs a call only when it ran every tier it listed to an outcome:
-// each listed tier has a non-build record, and no record of the call is carried or abandoned.
-// No record may be of an empty scope: a non-build, non-carried record with neither a command nor a blocking build.
-// A tier a failed build blocked carries the build as its blocker, so a call whose build failed counts.
-// A call counts toward a host's figure only when every tier record of it names that host.
-// A record that names none reads as this machine's.
+// Only a full call counts: each tier it lists has a record that is not a build,
+// and no record of the call is carried, abandoned or of an empty scope.
+// An empty scope is a record that is neither a build nor carried, and has neither a command nor a blocking build.
+// A tier a failed build blocked names that build as its blocker, so a call whose build failed still counts.
+// Records without a call id, or with no verdict, are left out.
+// A call whose tiers ran on more than one host is left out, and a record that names no host is this machine's.
 // A call's wall time runs from its earliest start to its latest end.
-// A record's start is its wait start, or its start where there is no wait start.
-// Per host it takes the latest longWaitCalls full calls by start, and needs at least longWaitMinCalls of them.
-// It answers true when the longer of the hosts' median wall times exceeds capWait times maxReruns.
+// A record starts at its wait start, or at its start when it has none.
+// Per host, the latest `longWaitCalls` full calls by start are weighed,
+// and a host needs at least `longWaitMinCalls` of them.
+// The answer is true when the longer of the hosts' median wall times exceeds capWait times maxReruns.
 func longWait(records []gateslot.RunRecord, key string, capWait time.Duration, maxReruns int) bool {
 	byCall := map[string][]gateslot.RunRecord{}
 	for _, record := range records {
@@ -100,7 +98,7 @@ func longWait(records []gateslot.RunRecord, key string, capWait time.Duration, m
 
 // callHost returns the host every tier record of one call names, "" standing for this machine.
 // It returns false when the call's tiers ran on more than one host.
-// The build step's record names no host and is left out, since only the tiers move between machines.
+// The build step's record names no host and is left out.
 func callHost(call []gateslot.RunRecord) (string, bool) {
 	host, seen := "", false
 	for _, record := range call {
@@ -116,7 +114,7 @@ func callHost(call []gateslot.RunRecord) (string, bool) {
 }
 
 // ranEveryListedTier reports whether the records of one call show every tier its tier list names ran to an outcome.
-// longWait counts a full call only when this holds.
+// A call counts as full only when this holds.
 func ranEveryListedTier(call []gateslot.RunRecord) bool {
 	ran := map[int]bool{}
 	for _, record := range call {

@@ -25,7 +25,7 @@ func eventsEnvelope(id, channel, ts string) slackengine.Envelope {
 	return slackengine.Envelope{Type: "events_api", EnvelopeID: id, Channel: channel, TS: ts}
 }
 
-// hintWriter is the holder's hint writer with a failure and a block a row can switch on for one hub.
+// hintWriter stands in for the holder's hint writer, and can fail or block the writes for one hub.
 type hintWriter struct {
 	mu         sync.Mutex
 	failures   map[string]error
@@ -33,6 +33,8 @@ type hintWriter struct {
 	blockedHub string
 }
 
+// write writes name as a hint into the hub's inbox, or returns the error set for that hub.
+// When the hub is blocked, write returns only after the block is released.
 func (w *hintWriter) write(geom slackengine.Geometry, name string) error {
 	w.mu.Lock()
 	failure, block, blockedHub := w.failures[geom.HubPath], w.block, w.blockedHub
@@ -46,7 +48,8 @@ func (w *hintWriter) write(geom slackengine.Geometry, name string) error {
 	return slackengine.WriteHint(geom, name)
 }
 
-// failFor makes the writes into the hub's inbox fail with err; a nil err makes them stand again.
+// failFor makes the writes into the hub's inbox fail with err.
+// A nil err makes them stand again.
 func (w *hintWriter) failFor(geom slackengine.Geometry, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -57,7 +60,7 @@ func (w *hintWriter) failFor(geom slackengine.Geometry, err error) {
 }
 
 // blockFor makes the writes into the hub's inbox wait until the returned release runs.
-// The test's cleanup also runs the release.
+// The release also runs when the test ends.
 func (w *hintWriter) blockFor(t *testing.T, geom slackengine.Geometry) (release func()) {
 	t.Helper()
 	block := make(chan struct{})
@@ -77,7 +80,7 @@ type runningHolder struct {
 	done   chan struct{}
 }
 
-// stop ends the holder's context and waits for Run to return.
+// stop ends the holder and waits for it to stop.
 func (r *runningHolder) stop() {
 	r.cancel()
 	select {
@@ -126,7 +129,8 @@ func (r *holderRig) mapPrimeChannel(geom slackengine.Geometry, id string) {
 	}
 }
 
-// holder builds a holder for the hub over the dialer; a nil write keeps the holder's own hint writer.
+// holder builds a holder for the hub over the dialer.
+// A nil write keeps the holder's own hint writer.
 func (r *holderRig) holder(geom slackengine.Geometry, dialer *fakeDialer, writer *hintWriter) *slackengine.SocketHolder {
 	var write func(slackengine.Geometry, string) error
 	if writer != nil {
@@ -135,7 +139,8 @@ func (r *holderRig) holder(geom slackengine.Geometry, dialer *fakeDialer, writer
 	return slackengine.NewSocketHolder(geom, dialer.dial, r.live.list, r.mailbox, r.slack, r.clock, write)
 }
 
-// start runs the holder in a goroutine and stops it when the test ends.
+// start runs the holder and returns it as a runningHolder.
+// The holder stops when the test ends.
 func (r *holderRig) start(holder *slackengine.SocketHolder) *runningHolder {
 	r.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -173,7 +178,7 @@ func (r *holderRig) awaitResyncHints() {
 	awaitHint(r.t, r.b, slackengine.ResyncHint)
 }
 
-// removeResyncHints removes the resync hint from both hubs' inboxes, so a row sees it written again.
+// removeResyncHints removes the resync hint from both hubs' inboxes.
 func (r *holderRig) removeResyncHints() {
 	r.t.Helper()
 	for _, geom := range []slackengine.Geometry{r.a, r.b} {
@@ -183,7 +188,7 @@ func (r *holderRig) removeResyncHints() {
 	}
 }
 
-// eventually polls condition on a short tick until it holds, and fails the test at awaitTimeout.
+// eventually blocks until condition returns true.
 func eventually(t *testing.T, what string, condition func() bool) {
 	t.Helper()
 	if !pollkit.Until(awaitTimeout, 2*time.Millisecond, condition) {
@@ -219,8 +224,6 @@ func awaitHint(t *testing.T, geom slackengine.Geometry, name string) {
 	})
 }
 
-// TestSocketHolder covers the lock and the routing of events into hints.
-// It also covers the owed resyncs, the notices and the reconnect waits.
 func TestSocketHolder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

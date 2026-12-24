@@ -23,14 +23,14 @@ type junitResults struct {
 }
 
 // junitFile is the part of a JUnit XML results file the gate reads.
-// The root is a testsuites element holding testsuite elements, or in older pytest a testsuite element itself.
+// The root is a testsuites element holding testsuite elements, or a testsuite element itself.
 type junitFile struct {
 	Suites []junitSuite    `xml:"testsuite"`
 	Cases  []junitTestCase `xml:"testcase"`
 }
 
 // junitSuite is one testsuite element of a JUnit XML results file.
-// vitest names a suite by its test file's path, and counts in it a failure of the file that no test case records.
+// A suite named by its test file's path can count a failure of the file that no test case records.
 type junitSuite struct {
 	Name     string          `xml:"name,attr"`
 	Failures int             `xml:"failures,attr"`
@@ -53,14 +53,15 @@ type junitProblem struct {
 	Text    string `xml:",chardata"`
 }
 
-// readJUnitResults decodes the JUnit XML file at path and counts its test cases.
+// readJUnitResults returns what the JUnit XML results file at path reports: the test counts, the failed tests,
+// the names of the test cases that were not skipped, and the names of the suites that record a failure or an error.
 // A test case holding a failure or error element counts as failed, one holding a skipped element as skipped,
 // and any other as passed.
-// A failed test is named by its node, `<classname>.<name>`.
+// A failed test is named `<classname>.<name>`.
 // When the classname is empty, as pytest writes a collection error, the name is `<name>` alone.
 // vitest's classname is the test file's path and its name the test's full title.
-// It keeps the first failureKeptLines non-empty lines of the element's message and text, and counts the rest.
-// It returns an error for a file that cannot be read or decoded.
+// Each failure keeps the first failureKeptLines non-empty lines of the element's message and text,
+// and counts the rest as dropped.
 func readJUnitResults(path string) (junitResults, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -7,15 +7,14 @@ import (
 	"time"
 )
 
-// stampSequence hands out run record stamps, each at least a second past the one before.
-// A run record's file name carries its stamp in whole seconds, so two records of one process never share a name.
+// stampSequence hands out run record stamps, each at least a second past the one before,
+// since a record's name has whole-second resolution.
 type stampSequence struct {
 	mu   sync.Mutex
 	last time.Time
 }
 
 // runRecordStamps stamps every run record this process writes, across all its calls.
-// One process can run many calls, as red-first does once per package.
 var runRecordStamps stampSequence
 
 // next returns now, or a second past the previous stamp when now is not later than that.

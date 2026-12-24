@@ -1,5 +1,5 @@
 // starttree.go reads the tree a `lym gate test` call starts on, once per call:
-// HEAD's tree and commit and the worktree's dirty paths, which the green record and the `lym` prebuild read.
+// HEAD's tree and commit and the worktree's dirty paths.
 
 package gatecli
 
@@ -20,9 +20,8 @@ type startTree struct {
 }
 
 // readStartTree reads the tree a call at root starts on.
-// frontTree is the identity the front of a detached run read before it started the runner, nil for any other call.
-// When its tree is HEAD's tree it gives the dirty paths, so this read runs no `git status`.
-// The boolean is false when HEAD or the dirty paths cannot be read; the failure is logged.
+// frontTree may be nil; when its tree is HEAD's, it supplies the dirty paths.
+// The boolean is false when the start tree could not be read; a failure is only logged.
 func readStartTree(root string, frontTree *treeRecord) (startTree, bool) {
 	tree, commit, err := headIdentity(root)
 	if err != nil {
@@ -40,8 +39,8 @@ func readStartTree(root string, frontTree *treeRecord) (startTree, bool) {
 	return startTree{root: root, tree: tree, commit: commit, dirty: dirty}, true
 }
 
-// lymStamp returns the VCS identity a `lym` built from the tree carries, as gaterun.BuildStamp renders it:
-// HEAD's commit, and whether `git status` reports a change, as the Go toolchain stamps them.
+// lymStamp returns the VCS identity a `lym` built from the tree carries:
+// HEAD's commit, and whether the worktree has changes.
 func (s startTree) lymStamp() string {
 	return gaterun.BuildStamp(s.commit, len(s.dirty) > 0)
 }

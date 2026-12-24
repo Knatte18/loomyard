@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoosenedTrailerLines asserts which Loosened-Check lines the messages of a range yield.
-// Only the last paragraph of each message counts, and the lines come out trimmed, sorted and without duplicates.
 func TestLoosenedTrailerLines(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

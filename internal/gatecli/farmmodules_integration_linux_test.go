@@ -1,4 +1,4 @@
-// farmmodules_integration_linux_test.go runs `lym gate test` on a farm that lacks the modules of the fixture's go.sum.
+// farmmodules_integration_linux_test.go runs `lym gate test` on a farm that lacks the modules of the fixture's `go.sum`.
 // The modules come from a module proxy the test lays out in a directory.
 
 package gatecli
@@ -21,11 +21,11 @@ import (
 // proxyVersion is the one version of each module the test's proxy serves.
 const proxyVersion = "v1.0.0"
 
-// moduleCacheDir returns a new module cache directory, removed with the test once its read-only modules are opened.
+// moduleCacheDir returns a new module cache directory, which is removed when the test ends.
 func moduleCacheDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	// Registered after TempDir, so it runs before TempDir's removal.
+	// Registered after `t.TempDir`, so it runs before the directory is removed.
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			if err == nil && entry.IsDir() {
@@ -37,10 +37,12 @@ func moduleCacheDir(t *testing.T) string {
 	return dir
 }
 
-// getTheModulesItLacks runs tier0 on the rig's live farm over a fixture that requires modules from the test's proxy.
-// It checks that a module this machine can get is sent to the farm, and that one it cannot get keeps the run here.
-// It checks too that the modules of a nested module the fixture replaces are sent.
-// Once it ends, the fixture's module requires nothing and holds no nested module,
+// getTheModulesItLacks runs `lym gate test --tier 0` on the rig's live farm
+// over a fixture that requires modules from a proxy the test lays out in a directory.
+// A module this machine can get is sent to the farm,
+// and a module it cannot get keeps the run on this machine.
+// The modules of a nested module the fixture replaces are sent too.
+// When the test ends, the fixture's module requires nothing and holds no nested module,
 // and its one package's one test passes again.
 func getTheModulesItLacks(t *testing.T, rig *farmRig) {
 	t.Helper()
@@ -56,7 +58,7 @@ func getTheModulesItLacks(t *testing.T, rig *farmRig) {
 	})
 	proxy := t.TempDir()
 	oneSums, twoSums := writeProxyModule(t, proxy, "example.com/one", "one"), writeProxyModule(t, proxy, "example.com/two", "two")
-	// usingTest is a test file of package pkg whose one test depends on the module example.com/<name>.
+	// usingTest returns the source of a test file of package pkg whose one test depends on the module example.com/<name>.
 	usingTest := func(pkg, name string) string {
 		return `package ` + pkg + `
 
@@ -73,7 +75,7 @@ func TestUses(t *testing.T) {
 }
 `
 	}
-	// uses makes the fixture's one test depend on the module example.com/<name>, whose go.sum lines are sums.
+	// uses makes the fixture's one test depend on the module example.com/<name>, with sums as its `go.sum`.
 	uses := func(name, sums string) {
 		rig.write(t, "go.mod", farmFixtureModule+"\nrequire example.com/"+name+" "+proxyVersion+"\n")
 		rig.write(t, "go.sum", sums)
@@ -133,7 +135,7 @@ func TestUses(t *testing.T) {
 
 	t.Run("AModuleTheCallerCannotGetRunsTheTierHere", func(t *testing.T) {
 		farmkit.SkipInsideFarmRun(t, "the farm run's module settings and offline sandbox replace the caller's module setup this case models")
-		// The go.sum names a version the proxy does not serve, which the build itself never needs.
+		// The `go.sum` names a version the proxy does not serve, which the build itself never needs.
 		uses("two", oneSums+twoSums+"example.com/ghost "+proxyVersion+"/go.mod h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n")
 		cache := moduleCacheDir(t)
 

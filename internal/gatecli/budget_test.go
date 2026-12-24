@@ -36,7 +36,7 @@ func budgetTestEvent(pkg, test, action string, elapsed float64) string {
 	return string(line)
 }
 
-// measuredTimes returns the package times a go-json counter measures over lines.
+// measuredTimes returns the package times measured over lines of `go test -json` output.
 func measuredTimes(t *testing.T, lines ...string) map[string]packageTime {
 	t.Helper()
 	counter, err := newCounter(counterGoJSON, io.Discard)
@@ -76,6 +76,8 @@ func TestBudgetJudgment(t *testing.T) {
 	}
 	// Package a is the one the change touches.
 	touched := map[string]bool{filepath.Join(root, "a"): true}
+	// slowA returns the lines of a passing run of package a that took seconds,
+	// with TestSlow and its subtest taking test seconds each and TestFast 0.01.
 	slowA := func(seconds, test float64) []string {
 		return []string{
 			goPackageEvent(pkgA, "start", "", 0, 0),
@@ -85,19 +87,21 @@ func TestBudgetJudgment(t *testing.T) {
 			goPackageEvent(pkgA, "pass", "", 0, seconds),
 		}
 	}
+	// slowestA returns the slowest tests of package a in a run whose TestSlow took test seconds.
 	slowestA := func(test float64) []gateslot.TestTime {
 		return []gateslot.TestTime{{Test: "TestSlow", Seconds: test}, {Test: "TestFast", Seconds: 0.01}}
 	}
-	// costed is a passing run of pkg within its time budget whose test binary printed a cost line:
+	// costed returns the lines of a passing run of pkg within its time budget whose test binary printed a cost line:
 	// 40 processes, gitCalls git calls and cpu CPU seconds.
 	costed := func(pkg string, gitCalls int, cpu float64) []string {
 		line := fmt.Sprintf(`lym test cost: {"processes":40,"git_calls":%d,"tmux_servers":0,"sleep_seconds":0,"user_seconds":%g,"system_seconds":0}`+"\n", gitCalls, cpu)
 		return []string{goPackageEvent(pkg, "start", "", 0, 0), goPackageEvent(pkg, "output", line, 0, 0), goPackageEvent(pkg, "pass", "", 0, 0.5)}
 	}
+	// costOf returns the cost of 40 processes, gitCalls git calls and cpu CPU seconds.
 	costOf := func(gitCalls int, cpu float64) testcost.Cost {
 		return testcost.Cost{Counts: testcost.Counts{Processes: 40, GitCalls: gitCalls}, UserSeconds: cpu}
 	}
-	// rerunCosted is a re-run whose output is lines.
+	// rerunCosted returns a re-run whose output is lines.
 	rerunCosted := func(lines []string) func(*testing.T) (tierResult, string) {
 		return func(t *testing.T) (tierResult, string) {
 			return tierResult{packageTimes: measuredTimes(t, lines...)}, ""
@@ -115,8 +119,6 @@ func TestBudgetJudgment(t *testing.T) {
 		// later is how long after the other seeds the measurement landed; every seed is measured at the same time.
 		later time.Duration
 	}
-	// Package a's baseline is 30 git calls, 4 CPU seconds on neve and 6 on septim.
-	// Package b's is 30 git calls and 4 CPU seconds on neve.
 	seedsA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}, {host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6}}
 	// climbedA is package a's baseline set at one landing on neve.
 	// A later landing there cost more, and a still later one ran on septim.
@@ -554,6 +556,7 @@ func TestBudgetRerunOnLocalSlots_ARefusedBuildLeavesTheBuildToTheNextSharedBuild
 		runLogDir: t.TempDir(),
 		callID:    "refused-build",
 	}
+	// sharedBuildRun returns a run of shared-build tier number whose command exits 0.
 	sharedBuildRun := func(number int) tierRun {
 		return tierRun{
 			number:      number,

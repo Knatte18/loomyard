@@ -1,91 +1,80 @@
-// Package creelcli builds the `lym creel` group over internal/creelengine:
-// `post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`.
-// The hidden verbs are `daemon`, `hook-read` and `hook-wait`.
-// The design, the protocol and the delivery rules are documented in internal/creelengine;
-// this package wires them to the hub, its worktrees and their agent panes.
+// Package creelcli builds the `lym creel` command group over the engine package.
+// The engine package documents the design, the protocol and the delivery rules.
+// This package connects them to a hub, its worktrees and their agent panes.
+// `lym creel --help` lists the group's visible verbs; the hidden ones are `daemon`, `hook-read` and `hook-wait`.
 //
-// Every operator verb resolves the mode from its cwd and refuses a standalone directory, since creel needs a hub.
-// Every creel command skips the root pre-run's stencil-seed pass, so a verb's stderr carries only creel's own lines.
-// The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
-// `PeerMail` is the peer service's machine mail over the daemons of this machine's live hubs.
-// It signs as each hub's `<shortname>:PEER` program and calls only a daemon that runs, starting none.
-// With each letter it delivers it hands on whether this machine trusts the sending machine's orch.
-// Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
+// Operator verbs need a hub, so they work only from inside one.
+// The first verb of a hub starts its daemon detached; `daemon` is what that spawn runs.
+// Every creel verb's stderr carries only creel's own lines.
 //
-// `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.
-// The flag is not named `--json`, which would shadow the root's global `--json` help flag.
-// `read` acknowledges its messages only once its output was written; output that cannot be written leaves them unread.
-// A refusal whose JSON envelope cannot be written to stdout writes the error to stderr with the same exit code.
-// A success envelope that cannot be written exits 1.
-// Every refusal is one `creel: ` line on stderr.
+// `PeerMail` carries the machine mail of the peer service to this machine's live hubs.
+// It signs as each hub's `<shortname>:PEER` program, and it starts no daemon.
+// Each letter it delivers carries whether this machine trusts the sending machine's orch.
+// Under `go test` the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
+//
+// `read` prints plain text by default, and one JSON envelope line with `--envelope`, for programs.
+// The flag is not `--json`, which would shadow the root's global `--json` help flag.
+// `read` acknowledges its messages only once its output was written.
 //
 // `post` stores the message even when the receiver is not live, and prints one `creel: warning: ` line.
 // A `post --wait-reply` whose message creel recorded unanswered prints its envelope with `outcome: unanswered`.
 // It then exits 1 with a note whose way forward is `lym creel log --id <id>`.
-// `post --interrupt` stops the receiver's running turn before posting; with `--reply` it is refused before any call.
-// A receiver a pause covers is claimed into the pause and interrupted;
-// an unreadable pause record and another sender's hold refuse it with nothing interrupted or posted.
-// `post --expect-reply` and `--wait-reply` mark the post as expecting a reply; with `--reply` they are refused.
+// `post --interrupt` stops the receiver's running turn before posting.
+// `--reply` cannot be combined with `--interrupt`, `--expect-reply`, `--wait-reply` or `--parent`.
+// A receiver a pause covers is claimed into the pause and interrupted.
+// `post --expect-reply` and `--wait-reply` mark the post as expecting a reply.
 // A receiver of `post` may be a strand of another hub by its full name.
-// `post --interrupt`, `inject`, `interrupt`, `hold` and `release` refuse such a name, naming `lym creel post`.
-// `forward` hands a message from another hub only to a strand of this hub.
+// `post --interrupt`, `inject`, `interrupt`, `hold` and `release` do not accept such a name.
+// For such a name, use `lym creel post`.
+// `forward` delivers a message from another hub only to a strand of this hub.
 // `post --parent <text>` takes no receiver and posts to the caller's parent orch.
-// The orch is resolved at post time from the caller's worktree;
-// it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
+// The orch is resolved at post time from the caller's worktree.
 // A post from a run goes to the run relay of the run's dobby while the relay tends the run's posts.
-// The orch is the post's fallback, and the answer's `receiver` names the relay.
+// The orch is the post's fallback.
+// The answer's `receiver` names the relay.
 // `inbox` prints the caller's unread counts as `inbox.senders`, a list of `{from, unread}`, and no other key.
 //
-// `hook-read <engine>` is what a strand's tool-boundary and Stop hooks run.
-// It claims the caller's mail through the daemon and prints it as the engine's hook output for the input's event.
-// The mail goes to the model as additional context; it is acknowledged only once its output was written.
-// A call from a subagent or fork claims and prints nothing, so the mail stays for the main thread's next boundary.
-// Stdout stays empty on every refusal, because the provider parses the hook's stdout as its JSON.
-// After a tool call it exits 0.
+// `hook-read <engine>` prints the caller's mail as the engine's hook output for the input's event.
+// The mail goes to the model as additional context.
+// It is acknowledged only once its output was written.
+// A call from a subagent or fork prints nothing, so the mail stays for the main thread's next boundary.
+// Nothing but the hook's JSON may reach stdout, because the provider parses stdout as JSON.
+// After a tool call it exits 0, and 1 when the call ended with an error.
 // On a Stop it exits 0 exactly when it wrote mail, and 1 otherwise, an echo alone included.
 //
-// `hook-wait <engine>` is the idle waiter a strand's hook holds open; the hook entry's timeout bounds it.
-// It writes the claimed mail's lines to stderr as the engine's wake output and exits with the engine's wake code.
-// It exits 0 when no lines were written, including a superseded wait, an unreachable daemon and any refusal.
-// Any other end after the lines were written exits with the wake code, a refused or lost confirmation included.
-// A write of the lines that fails leaves the mail unread and the ring unanswered.
+// `hook-wait <engine>` waits while a strand is idle.
+// The hook entry's timeout bounds the wait.
+// It writes the mail's lines to stderr as the engine's wake output,
+// or hands them to an engine that no hook exit wakes.
+// It exits with the engine's wake code once it has written the lines and sent the acknowledgement,
+// and 0 otherwise.
 //
-// The daemon creates the creel root and its hub's socket directory, each 0700 and refused unless private to the user.
+// The daemon creates the creel root and its hub's socket directory, each private to the user with mode 0700.
 // It records its hub's shortname, socket path and repository name in the machine record.
-// `hubs` and every client connect to a socket through creelengine.DialSocket, which follows no link there.
+// On Linux, `hubs` and every client connect to the socket without following a link there.
 //
 // `hubs` prints `{"hubs":[{shortname, hub_path, repository, daemon_answers, trusted}]}`.
-// The list comes from the machine record in the hub directory under the per-user state directory.
 // It starts no daemon and writes no record.
 // A hub with no GitHub repository carries `no_repository` in its place and is never trusted.
-// The `creel.trusted_hubs` list is read at each call, so a changed list applies with no daemon restart.
-// A corrupt record, an invalid creel.yaml and an unreadable per-user state directory each refuse with a way forward.
+// A changed `creel.trusted_hubs` list applies at the next call, with no daemon restart.
 //
-// GoClient is the one Go-side caller of creel, so no other module builds a creel request by hand.
-// NewProgramClient signs as `<shortname>:<PROGRAM>` and claims no strand.
-// NewStrandClient claims a strand and no program; the daemon's identity rules still decide who the caller is.
-// A strand claim from a process in no strand pane is refused with `creelengine.ErrStrandClaimOutsidePane`.
-// WaitInject waits for the outcome of an inject the client queued, a command inject included.
-// PendingCommand answers the command inject to a strand that has no outcome yet.
-// HubPathOf answers the path of the hub on this machine that recorded a shortname.
-// HubTrusts reports whether one hub's `creel.trusted_hubs` lists another's repository, on Linux.
-// AwaitsReplyProbe asks whether a strand awaits the reply to a question it asked.
+// `GoClient` is the Go client of creel, so build no creel request by hand.
+// `NewProgramClient` returns a client that signs as `<shortname>:<PROGRAM>` and claims no strand.
+// `NewStrandClient` returns a client that claims a strand and no program.
+// On Linux, a claim of a listed strand made outside any strand pane is refused;
+// the refusal is `creelengine.ErrStrandClaimOutsidePane` when every strand's pane is known.
+// `WaitInject` returns the outcome of an inject the client queued, a command inject included, once it is known.
+// `PendingCommand` returns the command inject to a strand that has no outcome yet.
+// `HubPathOf` returns the path of the hub on this machine that recorded a shortname.
+// `HubTrusts` reports whether one hub's `creel.trusted_hubs` lists another's repository, on Linux.
+// `AwaitsReplyProbe` reports whether a strand awaits the reply to a question it asked.
 // It signs as the caller's own non-orch strand when run in that strand's pane, and as a program otherwise.
-// Ask posts a question that expects a reply.
-// Reply answers a message as its holder.
-// SettleUnanswered settles unanswered an open question the calling program holds.
-// MarkHeld marks posts the calling program holds as still tended, which postpones creel's fallback move of them.
-// ReadWait acknowledges the mail only when the handler returns nil.
-// A connection lost before or after the handler ran sends the read again,
-// so the handler can run a second time for mail it already saw.
+// `Ask` posts a question that expects a reply.
+// `Reply` answers a message as its holder.
+// `SettleUnanswered` settles an open question the calling program holds as unanswered.
+// `MarkHeld` marks the posts the calling program holds as still tended, which postpones creel's fallback move of them.
+// `ReadWait` acknowledges the mail only when the handler returns nil.
+// A handler must tolerate a second run for mail it already saw, because a lost connection repeats the read.
 //
-// The hub delivery implements the engine's delivery seam.
-// NewHubDelivery builds it with the reed outside each worktree's reed reaches,
-// so a test of another package runs creel's daemon over a hub's real strand listing and a recorded tmux.
-// Shuttle's busy and not-confirmed answers map onto the engine's ErrBusy and ErrNotLanded.
-// ErrBusy means nothing was typed, so a requeue types the line again.
-// Bound: an inject left beside a draft is not retyped; a foreign-text or recordless one is lost rather than typed twice.
-// The strand listing reads every strand's liveness from one listing of the hub's tmux server.
-// It lists no server when no worktree persists a strand.
-// The strand listing skips a worktree that no longer resolves, so its strands get no delivery until it does.
+// `NewHubDelivery` returns the delivery for a hub's strands.
 package creelcli

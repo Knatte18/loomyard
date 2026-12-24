@@ -20,13 +20,12 @@ import (
 const nestedAllTargets = "./..."
 
 // nestedModuleDirs maps each declared tier's dir to the worktree-relative directories of the modules nested in it.
-// A dir with none has no entry.
-// Under a scoper with Go's extras the tiers run those modules, so they are nested, and unrun is empty.
-// Under a scope kind that names unrun nested modules they are unrun, and nested is empty,
+// A dir with none has no entry, and so does one whose go.mod cannot be read or parsed.
+// Under a scoper with Go's extras, nested holds those directories and unrun is empty.
+// Under a scoper with Go's extras, a dir whose go.mod cannot be read or parsed also gets a line on stderr.
+// Under a scope kind that names unrun nested modules, unrun holds them and nested is empty,
 // so a run that reaches one can say it stays untested.
-// Under any other scoper both are empty and no go.mod is read.
-// A go.mod that cannot be read or parsed gives its dir none.
-// Under a scoper with Go's extras a line on stderr says so, and the tier's own `go` command then reports the broken file.
+// Under any other scoper, both are empty.
 func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (nested, unrun map[string][]string) {
 	nested, unrun = map[string][]string{}, map[string][]string{}
 	var found map[string][]string
@@ -62,9 +61,8 @@ func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (neste
 
 // unrunNestedLine returns the line that names the unrun nested modules a run of the tier numbered number reaches.
 // It returns "" when the run reaches none.
-// share.unrunNested holds the modules nested in the tier's module that the scoper runs none of.
-// The run reaches those its invocations would cover under a scoper that ran them:
-// every one on a whole run, and the one an explicit target lies at or under.
+// When the tier's command takes {targets}, a whole run reaches every one of those modules,
+// and an explicit target given without -C reaches the one it lies at or under.
 func unrunNestedLine(cfg gateslot.Config, number int, tier gateslot.Tier, request testRequest, share scope) string {
 	unrun := share.unrunNested[tier.Dir]
 	if len(unrun) == 0 {
@@ -91,8 +89,9 @@ func unrunNestedLine(cfg gateslot.Config, number int, tier gateslot.Tier, reques
 // It may be spelled from tierDir, from root or as an absolute path.
 // It is returned relative to the module's directory, with a trailing `/...` kept.
 // The deepest such directory takes it.
-// own are the other targets as typed, and modules follow the order of nested, leaving out one with no target.
-// It reads no file, so a path that names nothing is placed by its spelling alone.
+// own are the other targets as typed,
+// and modules follow the order of nested, leaving out one with no target.
+// A target is placed by its spelling alone, so a path that names nothing is still placed.
 func splitNestedTargets(root, tierDir string, nested, targets []string) (own []string, modules []moduleTargets) {
 	if len(nested) == 0 {
 		return targets, nil
@@ -126,7 +125,8 @@ func splitNestedTargets(root, tierDir string, nested, targets []string) (own []s
 
 // holdingModule returns the deepest directory of modules that one of spellings lies at or under.
 // It also returns that spelling relative to the directory.
-// The first spelling that any directory holds decides, and module is empty when none does.
+// The first spelling that any directory holds decides;
+// module is empty when none does.
 func holdingModule(modules, spellings []string) (module, relative string) {
 	for _, spelling := range spellings {
 		for _, dir := range modules {

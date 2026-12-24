@@ -1,5 +1,4 @@
 // restoreerror.go recognises the NuGet restore errors in a tier run's output.
-// Such an error ends a .NET run before any test runs, and a rerun on the same packages ends the same way.
 
 package gatecli
 

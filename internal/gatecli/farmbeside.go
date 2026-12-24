@@ -1,5 +1,5 @@
 // farmbeside.go runs, on this machine and beside a farm attempt, the tests that farm is expected to skip.
-// The expected tests come from the run records of the same farm machine.
+// The expected tests are those the same farm machine skipped in its earlier passing runs.
 
 package gatecli
 
@@ -20,7 +20,7 @@ import (
 )
 
 // besideRun is a run on this machine beside a farm attempt, of the tests the farm is expected to skip.
-// It begins at the first start, and never when none comes before wait.
+// It begins at the first `start`, and never after `wait` has been called.
 // It is safe for concurrent use.
 type besideRun struct {
 	// cancel ends the run, and one that waits for its slots.
@@ -56,6 +56,8 @@ func (b *besideRun) start() {
 }
 
 // wait returns the run's result once it has ended, and whether the tests ran.
+// A run that never began gives false.
+// Once `wait` has been called, `start` never begins the run.
 func (b *besideRun) wait() (tierResult, bool) {
 	b.mu.Lock()
 	b.closed = true
@@ -75,7 +77,7 @@ func (b *besideRun) stop() {
 }
 
 // passOutput writes what the run printed to out and stderr, either of which may be nil.
-// The caller has waited for the run.
+// Call it only after `wait` has returned.
 func (b *besideRun) passOutput(out, stderr io.Writer) {
 	for _, printed := range []struct {
 		to   io.Writer
@@ -96,7 +98,7 @@ type announcedTree struct {
 	sent func()
 }
 
-// Write implements farmTree.
+// Write writes the tree to w for delta, and calls `sent` once the write has succeeded.
 func (t announcedTree) Write(w io.Writer, delta treeDelta) error {
 	if err := t.farmTree.Write(w, delta); err != nil {
 		return err
@@ -136,7 +138,7 @@ func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
 
 // runExpectedSkips runs the tests of expected that run still holds in slots of its own.
 // machine names the farm machine that is expected to skip them.
-// It reports false when none is left or they could not run.
+// It reports whether the tests ran.
 func (e *execution) runExpectedSkips(run tierRun, machine string, expected []toolSkip) (tierResult, bool) {
 	modules := runModules(run, e.request.root)
 	expected = slices.DeleteFunc(expected, func(skip toolSkip) bool {
@@ -160,15 +162,14 @@ func (e *execution) runExpectedSkips(run tierRun, machine string, expected []too
 	return result, true
 }
 
-// listsFarmSkips reports whether a farm attempt of run tells which tests the farm skips of the run's whole packages,
-// so that a later run can start them by name.
+// listsFarmSkips reports whether a farm attempt of run tells which tests the farm skips of the run's whole packages.
 // args are the call's own words after `--`.
 func listsFarmSkips(run tierRun, args []string) bool {
 	return !run.vetStep && counterKindOf(run.tier).selectTests != nil && !slices.ContainsFunc(args, isFilterFlag) &&
 		!slices.ContainsFunc(run.args, func(arg string) bool { return testFlagName(arg) == "run" })
 }
 
-// farmSkipsOf returns skips as a run record keeps them, never nil.
+// farmSkipsOf returns one entry per skip, as a run record keeps them, never nil.
 func farmSkipsOf(skips []toolSkip) []gateslot.SkippedTest {
 	kept := make([]gateslot.SkippedTest, len(skips))
 	for i, skip := range skips {

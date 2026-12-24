@@ -1,6 +1,6 @@
 // fixers.go declares the fixer report's options and result types.
-// It also declares ComputeFixers, which tallies the row gate fixers each archived run kept.
-// It declares ComputeSlugFixers too, which tallies those of the runs of named slugs per slug and row.
+// Its tallies count the row gate fixers that archived runs kept, per row,
+// and the ones that runs of named slugs kept, per slug and row.
 
 package reportengine
 
@@ -19,7 +19,6 @@ import (
 )
 
 // FixerOptions shapes a fixer report.
-// The engine runs no process and reads no clock, so the caller supplies every input.
 type FixerOptions struct {
 	// Since is the UTC date the window opens at: a run enters when its archive tag is committed on or after it.
 	Since time.Time
@@ -43,7 +42,8 @@ type FixerTally struct {
 	// Done counts the fixers that replied, and Dead those that ended without a reply.
 	Done int `json:"done"`
 	Dead int `json:"dead"`
-	// Timeouts and Interrupted count the dead fixers whose timeout passed and those a machine stop or killed pane ended.
+	// Timeouts counts the dead fixers whose timeout passed.
+	// Interrupted counts those a machine stop or a killed pane ended.
 	Timeouts    int `json:"timeouts"`
 	Interrupted int `json:"interrupted"`
 	// Passed counts the episodes the gate passed over afterwards.
@@ -67,7 +67,7 @@ type FixerRun struct {
 	FixerTally
 }
 
-// FixerReport is the result of ComputeFixers.
+// FixerReport is a fixer report: what it was computed over, the tallies of its runs and the findings.
 // Total sums the tallies of every run.
 type FixerReport struct {
 	Selection FixerSelection `json:"selection"`
@@ -78,12 +78,8 @@ type FixerReport struct {
 
 // ComputeFixers tallies the row gate fixers of every archive tag committed on or after opts.Since, whatever its recipe.
 // A run's fixers are the records files its tag holds in the kept row gate fixer directory.
-// There is one per gate entry under each row visit's directory, read through gatefixer.ParseRecords.
-// Runs lists one tally per tag and row that holds a record, in tag order and then row order.
-// A tag whose slug does not parse is a finding, and so is a visit directory gatefixer.VisitRow does not read.
-// A records file that does not decode is a finding too.
-// The rest of the tag still counts.
-// An error is a failed read of the repositories themselves.
+// There is at most one per gate entry under each row visit's directory.
+// Runs lists one tally per tag and row that has a records file that decodes, in tag order and then row order.
 func ComputeFixers(src Sources, opts FixerOptions) (FixerReport, error) {
 	since := opts.Since.UTC()
 	report := FixerReport{
@@ -126,14 +122,11 @@ type SlugFixers struct {
 }
 
 // ComputeSlugFixers tallies the row gate fixers the runs of slugs kept, per slug and row, sorted in that order.
-// It reads them at each archive tag of tags and at each pair records branch of branches whose slug slugs names.
-// A pair records branch is one whose name fabriclayout.RecordsBranchName forms from a slug.
+// Only the archive tags in tags and the pair records branches in branches whose slug is one of slugs count.
+// A pair records branch is one whose name parses to a slug.
 // An episode kept at several of those refs counts once, by its strand, as the last ref read holds it:
 // the tags in their given order, then the branches.
 // An episode whose spawn time reads before since is dropped; a zero since drops none.
-// A records file that does not decode, or a visit directory that names no row, is a finding naming its ref,
-// and the rest of the ref still counts.
-// An error is a failed read of the repository itself.
 func ComputeSlugFixers(records Reader, tags []gitrepo.TagRef, branches []gitrepo.BranchRef, slugs []string, since time.Time) ([]SlugFixers, []Finding, error) {
 	wanted := map[string]bool{}
 	for _, slug := range slugs {
@@ -203,7 +196,7 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // readKeptFixers reads the fixer records the commit of the ref named ref holds, per row.
-// A visit directory that names no row and a records file that does not decode come back as findings naming ref.
+// It returns a finding naming ref for each visit directory that names no row and each records file that does not decode.
 func readKeptFixers(records Reader, ref, commit string) (map[string][]gatefixer.Record, []Finding, error) {
 	dir := filepath.ToSlash(shedrun.KeptGateFixerDirRel())
 	visits, err := records.SubdirsAtRevision(commit, dir)
@@ -244,7 +237,8 @@ func readKeptFixers(records Reader, ref, commit string) (map[string][]gatefixer.
 }
 
 // add counts rec into the tally.
-// A record whose spawn or end stamp is absent, not RFC 3339, or ends before its spawn adds no time.
+// The record adds to Seconds and Timed only when both its stamps are RFC 3339 times
+// and its end is not before its spawn.
 func (t *FixerTally) add(rec gatefixer.Record) {
 	t.Episodes++
 	switch rec.Status {

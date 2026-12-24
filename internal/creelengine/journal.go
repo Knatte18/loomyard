@@ -1,4 +1,5 @@
-// journal.go holds the append-only journal: the record shape, the day files, the writer with its fsync and the retention that carries live state forward.
+// journal.go holds the append-only journal: the record shape, the day files,
+// the writer that syncs each line to disk, and the retention that carries live state forward.
 
 package creelengine
 
@@ -35,27 +36,31 @@ const (
 	// eventStalled marks a receiver whose delivery waits on a stall reason that changed.
 	eventStalled = "stalled"
 	eventHeld    = "held"
-	// eventRenewed marks the same owner extending its live hold; it carries the new expiry and is not logged as an event.
+	// eventRenewed marks the same owner extending its live hold.
+	// It carries the new expiry and is not logged as an event.
 	eventRenewed  = "renewed"
 	eventReleased = "released"
 	// eventCarried is written by retention: a snapshot of an entry whose original lines are about to be deleted.
 	eventCarried = "carried"
 	// eventHighWater opens every day file with the largest id issued so far.
 	eventHighWater = "high-water"
-	// eventOutbound records a message a strand of this hub posted to a strand of another hub; it is held in the outbound map and never in the mail pool.
+	// eventOutbound records a message a strand of this hub posted to a strand of another hub.
+	// It is held in the outbound map and never in the mail pool.
 	eventOutbound = "outbound"
 	// eventRemoteDelivered records that the receiving hub's daemon accepted an outbound message, with the id it gave it.
 	eventRemoteDelivered = "remote-delivered"
 	// eventOutboundReturned records that an outbound message ended undelivered, with the reason.
 	eventOutboundReturned = "outbound-returned"
-	// eventInbound records mail from a strand of another hub, which the pool holds as unread mail stamped with its sending hub.
+	// eventInbound records mail from a strand of another hub,
+	// which the pool holds as unread mail stamped with its sending hub.
 	eventInbound = "inbound"
 	// eventDropped records mail from another hub that was dropped, never delivered to any agent.
 	eventDropped = "dropped"
 	// eventMachineOutbound records a message an orch of this hub posted to an orch of another machine;
 	// it is held in the machine-outbound map and never in the mail pool.
 	eventMachineOutbound = "machine-outbound"
-	// eventMachineHeld records the reason the Slack relay holds a machine-outbound message, written when the reason changes.
+	// eventMachineHeld records the reason the Slack relay holds a machine-outbound message,
+	// written when the reason changes.
 	eventMachineHeld = "machine-held"
 	// eventMachineDelivered records that the relay posted a machine-outbound message to Slack.
 	// It carries the post's Slack timestamp.
@@ -81,6 +86,7 @@ const (
 	journalSuffix    = ".jsonl"
 )
 
+// journalFileName matches a day file name: four, two and two digits joined by dashes, then the journal suffix.
 var journalFileName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}\.jsonl$`)
 
 // record is one journal line.
@@ -88,7 +94,8 @@ var journalFileName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}\.jsonl$`)
 type record struct {
 	Event string    `json:"event"`
 	At    time.Time `json:"at"`
-	// ID is a message or inject id; a high-water record carries the largest id issued.
+	// ID is a message or inject id.
+	// A high-water record carries the largest id issued.
 	ID int64 `json:"id,omitempty"`
 	// From is the sender of a posted record.
 	From string `json:"from,omitempty"`
@@ -101,14 +108,16 @@ type record struct {
 	Kind string `json:"kind,omitempty"`
 	// Body is a message body or an inject's text.
 	Body string `json:"body,omitempty"`
-	// Command and Argument are a command inject's command and its argument; a record without them is a text inject.
+	// Command and Argument are a command inject's command and its argument.
+	// A record without them is a text inject.
 	Command  CommandName `json:"command,omitempty"`
 	Argument string      `json:"argument,omitempty"`
 	ReplyTo  int64       `json:"reply_to,omitempty"`
 	Path     []string    `json:"path,omitempty"`
 	// ExpectReply marks a posted record, or a carried snapshot of one, whose message expects a reply.
 	ExpectReply bool `json:"expect_reply,omitempty"`
-	// Chase is the chase number of a chase's posted record and of a chased record; on a carried snapshot it is the chase count of the message.
+	// Chase is the chase number of a chase's posted record and of a chased record.
+	// On a carried snapshot it is the chase count of the message.
 	Chase int `json:"chase,omitempty"`
 	// Chased is the id of the message a chase's posted record chases, and the same on a carried snapshot of a chase.
 	Chased int64 `json:"chased,omitempty"`
@@ -117,7 +126,8 @@ type record struct {
 	MarkSeconds int64     `json:"mark_s,omitempty"`
 	// Receiver is the receiver that ended a returned message unread.
 	Receiver string `json:"receiver,omitempty"`
-	// TTLSeconds is an inject's time to live, and ConsumedSeconds the part of it already used, or a message's chase clock on a chase-aged record, a chase's posted record and a carried snapshot.
+	// TTLSeconds is an inject's time to live, and ConsumedSeconds the part of it already used,
+	// or a message's chase clock on a chase-aged record, a chase's posted record and a carried snapshot.
 	TTLSeconds      int64 `json:"ttl_s,omitempty"`
 	ConsumedSeconds int64 `json:"consumed_s,omitempty"`
 	// Head marks an inject queued at the head of its receiver's queue.
@@ -135,10 +145,12 @@ type record struct {
 	// OrigAt is the time a carried entry was first recorded, and ReceiverAt the time its returned message ended unread.
 	OrigAt     time.Time `json:"orig_at,omitzero"`
 	ReceiverAt time.Time `json:"receiver_at,omitzero"`
-	// SendingHub is the path of the hub that sent an inbound or dropped message, and SendingShortname the shortname it claimed.
+	// SendingHub is the path of the hub that sent an inbound or dropped message,
+	// and SendingShortname the shortname it claimed.
 	SendingHub       string `json:"sending_hub,omitempty"`
 	SendingShortname string `json:"sending_shortname,omitempty"`
-	// SendingRepository is the repository name, owner/repo, of the hub that sent an inbound message, empty when it had none.
+	// SendingRepository is the repository name, owner/repo, of the hub that sent an inbound message,
+	// empty when it had none.
 	SendingRepository string `json:"sending_repository,omitempty"`
 	// SendingID is the id the sending hub gave an inbound message.
 	SendingID int64 `json:"sending_id,omitempty"`
@@ -150,7 +162,8 @@ type record struct {
 	Trusted bool `json:"trusted,omitempty"`
 	// RemotePosted is when the sending hub posted an inbound message.
 	RemotePosted time.Time `json:"remote_posted,omitzero"`
-	// DeliveredTo is the receiver the delivery of an inbound message named; it never changes.
+	// DeliveredTo is the receiver the delivery of an inbound message named.
+	// It never changes.
 	// A reply to an inbound message from a strand it was forwarded to sets it to that message's receiver.
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	// Answers is the id of the local message an outbound reply answers.
@@ -174,7 +187,8 @@ type record struct {
 // journalDay returns the UTC day t falls on, as YYYY-MM-DD, the stem of a journal file name.
 func journalDay(t time.Time) string { return t.UTC().Format(dayLayout) }
 
-// listJournalFiles returns the day-file names in dir in ascending day order; a missing directory has none.
+// listJournalFiles returns the day-file names in dir in ascending day order.
+// A missing directory has none.
 func listJournalFiles(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -197,14 +211,15 @@ func listJournalFiles(dir string) ([]string, error) {
 func dayOf(fileName string) string { return strings.TrimSuffix(fileName, journalSuffix) }
 
 // journalWriter appends records to the current day's file and folds each into the pool it was opened over.
-// It is not safe for concurrent use: the store serializes every call under its mutex.
+// It is not safe for concurrent use, so every call must be serialized.
 type journalWriter struct {
 	dir   string
 	clock Clock
 	pool  *pool
 	day   string
 	file  *os.File
-	// appended counts the records append folded into the pool, so a caller tells whether a change of its own reached the pool.
+	// appended counts the records append folded into the pool,
+	// so a comparison of it before and after a write shows whether that write reached the pool.
 	appended uint64
 	// failed, once set, refuses every later write and day roll: a failed write is still on the day file's tail.
 	failed error
@@ -236,7 +251,7 @@ func openJournal(dir string, clock Clock, state *pool) (*journalWriter, error) {
 // repairTail leaves the file ending on a clean line.
 // A complete last line that lacks its newline gets one.
 // A torn last non-blank line, with or without its newline, is cut off together with any blank lines after it.
-// It is the same line the fold skips as torn, so no record a fold applies is removed.
+// Only a line that fails to parse is cut, so no complete record is lost.
 func repairTail(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -264,6 +279,7 @@ func repairTail(path string) error {
 	return nil
 }
 
+// appendBytes appends data to the existing file at path and syncs it to disk.
 func appendBytes(path string, data []byte) error {
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -280,9 +296,9 @@ func appendBytes(path string, data []byte) error {
 	return file.Close()
 }
 
-// append writes rec as one line, syncs it to disk and then folds it into the pool.
-// A record with no time gets the clock's now.
-// At a UTC day change it first opens the new day file and runs retention.
+// append writes rec as one line to the current day file, synced to disk, and folds it into the pool.
+// A record without a time gets the clock's now.
+// When the UTC day changes, the new day file opens and retention runs before the write.
 func (w *journalWriter) append(rec record) error {
 	now := w.clock.Now().UTC()
 	if rec.At.IsZero() {
@@ -301,6 +317,7 @@ func (w *journalWriter) append(rec record) error {
 	return nil
 }
 
+// close closes the open day file, if there is one, leaves none open, and returns the error from closing it.
 func (w *journalWriter) close() error {
 	if w.file == nil {
 		return nil
@@ -311,10 +328,10 @@ func (w *journalWriter) close() error {
 }
 
 // writeLine appends rec as one synced line to the day file.
-// A write or sync that fails is cut back off the file.
-// Partial bytes would otherwise merge with the next append into a line the fold refuses,
+// A write or sync that fails leaves no partial line behind.
+// Partial bytes would merge with the next append into a line the fold refuses,
 // and a written but unsynced line would come back after a restart as a record the pool never applied.
-// A cut that fails stops every later write.
+// If the cut cannot be made, every later write is refused.
 func (w *journalWriter) writeLine(rec record) error {
 	if w.failed != nil {
 		return w.failed
@@ -356,7 +373,7 @@ func (w *journalWriter) writeAndSync(line []byte) error {
 
 // rotate switches the writer to day's file, creating it if needed.
 // An empty file opens with a high-water record, which carries the largest ID seen so far.
-// Then it applies retention.
+// It also applies retention.
 func (w *journalWriter) rotate(now time.Time, day string) error {
 	// A newer day file would leave a torn tail mid-journal, where it stops the load.
 	if w.failed != nil {
@@ -386,11 +403,11 @@ func (w *journalWriter) rotate(now time.Time, day string) error {
 	return w.retain(now)
 }
 
-// retain carries the live state of every day file past retention into the open day file, then deletes those files.
+// retain carries the live state of every day file past retention into the open day file, and deletes those files.
 // Each unread message, queued inject and live hold is carried.
-// The carried records are synced before any deletion,
-// so a crash in between leaves both copies, and the fold collapses them by id.
-// Each carried record is also folded into the pool, so the log lists the carry at once.
+// The carried records are synced before any deletion.
+// A crash in between leaves both copies, and a load counts each id once.
+// Each carried record is also applied in memory, so the log lists the carry at once.
 func (w *journalWriter) retain(now time.Time) error {
 	names, err := listJournalFiles(w.dir)
 	if err != nil {

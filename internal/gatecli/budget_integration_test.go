@@ -1,10 +1,7 @@
-// budget_integration_test.go drives `lym gate test` with a real go test tier over a hubforge hub with a task pair.
-// It covers the package time budget:
-// the re-run of a touched package over its budget, its finding and the notice of an untouched one.
-// It also covers which cost findings name a landing the branch lacks, over a hub's real branches,
+// budget_integration_test.go checks the package time budget of `lym gate test`, its findings, notices and re-runs,
+// the cost findings that name a landing the branch lacks, over a hub with a task pair,
 // and the test count finding of a branch that adds a test, which a stated rise lifts.
 // A card gate call with later cards to come leaves that finding to the call over the committed cards.
-// It spawns git, `go list` and `go test`.
 
 package gatecli
 
@@ -62,12 +59,16 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		number: 0, tier: gateslot.Tier{Command: "go test -json {targets} {args}", Counter: counterGoJSON, TestCache: true},
 		invocations: []invocation{{dir: root, targets: []string{"./..."}}},
 	}
+	// costOf returns a cost with gitCalls git calls and cpu user seconds.
 	costOf := func(gitCalls int, cpu float64) testcost.Cost {
 		return testcost.Cost{Counts: testcost.Counts{GitCalls: gitCalls}, UserSeconds: cpu}
 	}
 
-	// judge runs the ratchet over a run of gitCalls and cpu against a baseline of 30 git calls and 4 CPU seconds.
-	// The landing countsBy lowered that baseline's counts, and the landing cpuBy lowered its CPU time.
+	// judge returns the commit a cost finding lacks for a run of gitCalls and cpu,
+	// and the packages whose baseline is behind.
+	// The baseline is 30 git calls and 4 CPU seconds.
+	// countsBy is a landing that lowers the baseline's git calls,
+	// and cpuBy one that lowers its CPU time.
 	judge := func(t *testing.T, countsBy, cpuBy string, gitCalls int, cpu float64) (lacked string, behind []string) {
 		t.Helper()
 		gateDir, now := t.TempDir(), time.Now()
@@ -132,7 +133,7 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		})
 	}
 
-	// The parent branch gains the package with one test that runs a table, which the merge takes into the branch.
+	// TestOne counts as two tests: the function and its one subtest call, however many rows its table holds.
 	const oneTest = "package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {\n" +
 		"\tfor _, row := range []string{\"x\", \"y\"} {\n\t\tt.Run(row, func(t *testing.T) {})\n\t}\n}\n"
 	gitkit.CommitFile(t, prime, "go.mod", "module example.com/m\n", "a Go module")
@@ -143,6 +144,8 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 	}
 
 	gateDir := t.TempDir()
+	// countFindings returns the test count findings and the exit code of a check of pkg on the pair,
+	// after each shape changes the execution.
 	countFindings := func(t *testing.T, pkg string, shape ...func(*execution)) ([]gateslot.TestCountRise, int) {
 		t.Helper()
 		request := testRequest{root: pair, stderr: io.Discard, hostLoad: func(context.Context) float64 { return 0 }}
@@ -213,6 +216,7 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 			t.Errorf("a card gate call over %s: stderr = %q; want a notice of the count: %v", call.name, stderr.String(), !call.wantFinding)
 		}
 	}
+	// raise records a stated rise of pkg's test count baseline for the task slug.
 	raise := func(slug string) {
 		t.Helper()
 		if err := gateslot.RaiseBaselines(gateslot.BaselinesPath(gateDir), []string{pkg}, slug, "a broad test of a new area", time.Now()); err != nil {
@@ -252,10 +256,13 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		untouched = module + "slowuntouched"
 		exempt    = module + "exempt"
 	)
-	// The budget is the smallest the config allows, 1 s, and the sleeps sit just past it:
+	// The budget is 1 s,
+	// and the sleeps sit just past it:
 	// load only moves a time further past the bound it is judged against.
 	// The exempt test stays well under its 600 s ceiling.
-	// The finding and notice corners are rows of TestBudgetJudgment; this flow proves what a real go test run records.
+	// The finding and notice corners are rows of TestBudgetJudgment;
+	// this flow proves what a real go test run records.
+	// slowTest returns the source of package name, with one test, TestSlow, that sleeps 1.1 s.
 	slowTest := func(name string) string {
 		return "package " + name + "\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(1100 * time.Millisecond) }\n"
 	}
@@ -278,7 +285,7 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		"slowuntouched/s.go":      "package slowuntouched\n",
 		"slowuntouched/s_test.go": slowTest("slowuntouched"),
 		"exempt/e.go":             "package exempt\n",
-		// The call's key holds TestHeld back, so the gate adds a -skip of its own, which keeps the run a whole one.
+		// TestHeld runs only under the upkeep gate, so the probe call leaves it out and the run stays whole.
 		"exempt/e_test.go": "package exempt\n\nimport \"testing\"\n\nfunc TestFast(t *testing.T) {}\n\n//lym:only upkeep\nfunc TestHeld(t *testing.T) {}\n",
 	})
 	gitkit.Git(t, f.prime, "add", "slowtouched", "slowuntouched", "exempt")
@@ -294,6 +301,7 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		t.Errorf("exit code = %d, output %q; want 1, the touched package over its budget", g.exit, output)
 	}
 	lines := strings.Split(output, "\n")
+	// linesWith returns the lines of output that contain every one of parts.
 	linesWith := func(parts ...string) []string {
 		var found []string
 	next:
@@ -330,7 +338,7 @@ func TestGateTest_PackageBudget(t *testing.T) {
 			t.Errorf("budget re-run launch = %+v; want %s alone", launch, touched)
 		}
 	}
-	// The re-run's launches stay out of Launches, so a report sums the first run alone.
+	// The re-run's launches stay out of Launches, which holds the first run alone.
 	launched := map[string]int{}
 	for _, launch := range record.Launches {
 		launched[launch.Package]++

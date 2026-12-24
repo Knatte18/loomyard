@@ -35,7 +35,6 @@ func loosenedTrailerLines(messages []string) []string {
 }
 
 // fileRulingKey returns the sha256, in hex, of a file's diff, a NUL and the trailer lines joined by newlines.
-// A stored file ruling is reused only while its key is unchanged.
 func fileRulingKey(diff string, trailerLines []string) string {
 	sum := sha256.Sum256([]byte(diff + "\x00" + strings.Join(trailerLines, "\n")))
 	return hex.EncodeToString(sum[:])
@@ -43,7 +42,6 @@ func fileRulingKey(diff string, trailerLines []string) string {
 
 // rangeRulingKey returns the sha256, in hex, of the range's full diff.
 // That diff covers every file the range adds, modifies or deletes.
-// The key tells whether a ruling that depends on other files of the range still stands.
 func rangeRulingKey(rangeDiff string) string {
 	sum := sha256.Sum256([]byte(rangeDiff))
 	return hex.EncodeToString(sum[:])
@@ -73,8 +71,9 @@ type listedFiles struct {
 	rangeKey string
 }
 
-// listFiles reads the review range's changed files, commit messages and full diff.
-// It splits the changed files by their stored rulings.
+// listFiles returns the changed files of the review range that no stored ruling covers,
+// the stored rulings that cover the others,
+// and the range's commit messages and the key of its full diff.
 // A stored ruling covers a file while its key is unchanged.
 // One that holds an uncaused check or names a carrying file also requires an unchanged range key.
 // A run whose review base is not told has no review range and lists no file.
@@ -116,12 +115,12 @@ func (p *DriftVerify) listFiles(rec Records) (listedFiles, error) {
 	return listed, nil
 }
 
-// judgeFileID is the id the judge rules on the unruled file at index in the request.
+// judgeFileID is the id of the unruled file at index.
 func judgeFileID(index int) string {
 	return fmt.Sprintf("f%d", index+1)
 }
 
-// judgeFiles returns the unruled files as a judge request lists them.
+// judgeFiles returns the unruled files as `JudgeFile` values.
 func (l listedFiles) judgeFiles() []JudgeFile {
 	var files []JudgeFile
 	for i, file := range l.unruled {
@@ -139,7 +138,7 @@ func loosenedChecksOf(path string, rulings []LoosenedRuling) []LoosenedCheck {
 	return checks
 }
 
-// newRulings returns the judge's rulings on the unruled files and the loosened checks those rulings hold.
+// newRulings returns the rulings in `judgement` on the unruled files and the loosened checks those rulings hold.
 // Each ruling carries the key of what it judged and the range's key.
 func (l listedFiles) newRulings(judgement Judgement, strand, at string) ([]JudgedFile, []LoosenedCheck) {
 	byID := make(map[string]listedFile, len(l.unruled))
@@ -179,7 +178,7 @@ func uncausedChecks(checks []LoosenedCheck) []LoosenedCheck {
 	return slices.DeleteFunc(slices.Clone(checks), func(check LoosenedCheck) bool { return check.Ruling != RulingUncaused })
 }
 
-// uncausedReason words the Stuck over loosened checks with no measured cause.
+// uncausedReason words the halt over loosened checks with no measured cause.
 // It names each check and the three ways forward:
 // a trailer naming the cause, a revert of the loosening, or a commit that adds the dropped checks to a test.
 // A commit that changes a file of the range has the judge rule on the uncaused files again.
@@ -205,7 +204,7 @@ func haltReasons(noMatch string, uncaused []LoosenedCheck) string {
 	return strings.Join(reasons, "; ")
 }
 
-// loosenedLines renders each loosened check with its ruling and cause, for the regression check section.
+// loosenedLines renders each loosened check with its ruling and cause.
 func loosenedLines(checks []LoosenedCheck) []string {
 	if len(checks) == 0 {
 		return nil

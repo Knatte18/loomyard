@@ -74,8 +74,8 @@ func TestRunTierCopies(t *testing.T) {
 			dir := t.TempDir()
 			command := "exit 0"
 			if tt.oneRed {
-				// A noclobber redirect creates the file with O_EXCL, so exactly one of the concurrent copies wins;
-				// the mkdir of a coreutils rewrite can succeed for two callers at once.
+				// Do not replace the noclobber redirect with mkdir:
+				// mkdir from a coreutils rewrite can succeed for two concurrent copies at once, and the test needs exactly one red.
 				command = fmt.Sprintf("if (set -C; : > %q) 2>/dev/null; then exit 1; fi", filepath.Join(dir, "first"))
 			}
 			pool := &gateslot.Pool{
@@ -214,10 +214,9 @@ func TestMergeCopies(t *testing.T) {
 	}
 }
 
-// TestTierRun_PrebuildsLymOnceAndNotesItsLoss is not parallel, and neither are its subtests:
-// each writes and then executes a stand-in go binary.
-// A fork in a parallel test could hold the script's write handle open.
 func TestTierRun_PrebuildsLymOnceAndNotesItsLoss(t *testing.T) {
+	// Do not make this test or its subtests parallel:
+	// a fork in a parallel test could hold the stand-in go binary's write handle open while the test runs it.
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" {
 		t.Skip("the tier command and the stand-in go binary are POSIX shell scripts")

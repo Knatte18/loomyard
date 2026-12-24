@@ -1,7 +1,6 @@
 // smoke_llm_test.go proves creel's delivery into real Claude sessions.
-// The fake provider of the tmux tier cannot reach them.
-// It covers a strand added by hand with its typed lines;
-// it also covers sessions started by shuttle's own launch with creel's hook delivery.
+// It covers a strand added by hand, with its typed lines,
+// and sessions started by shuttle's own launch with creel's hook delivery.
 
 package creelcli
 
@@ -25,9 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSmokeCreelClaudeStrand adds a strand running claude to a hub and drives creel into it.
-// The adapter reads the booted session as idle.
-// A posted message's carried line and an inject are typed at idle, and the agent's pane shows both.
 func TestSmokeCreelClaudeStrand(t *testing.T) {
 	tiergate.Require(t, 3)
 	claudePath := llmkit.Claude(t, "LYM_REED_CLAUDE")
@@ -51,8 +47,6 @@ func TestSmokeCreelClaudeStrand(t *testing.T) {
 		t.Fatalf("Strands() = %+v; want the claude strand %s live", strands, guid)
 	}
 	// A fresh temp hub shows claude's folder-trust gate, which covers the input box.
-	// The pane has no event to wait on, so the test polls it on a tick under a real-time deadline.
-	// It stops once the gate is accepted or the box shows.
 	// Accepting the gate adds the temp hub's path to the operator's Claude trust list.
 	deadline := time.Now().Add(smokePaneWindow)
 	for {
@@ -77,7 +71,6 @@ func TestSmokeCreelClaudeStrand(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	// The booted session emits no event to wait on.
-	// So awaitIdle polls the adapter's idle answer on a tick under a real-time deadline.
 	awaitIdle := func() {
 		t.Helper()
 		deadline := time.Now().Add(smokePaneWindow)
@@ -112,7 +105,6 @@ func TestSmokeCreelClaudeStrand(t *testing.T) {
 		t.Fatalf("the agent's pane does not show the injected line; pane:\n%s", capture)
 	}
 
-	// Each command either lands or is typed without a confirmed landing, so any other error fails the test.
 	for _, command := range []creelengine.Command{
 		{Name: creelengine.CommandReloadPlugins},
 		{Name: creelengine.CommandLoadSkills, Argument: "scribe:prose"},
@@ -132,13 +124,12 @@ func TestSmokeCreelClaudeStrand(t *testing.T) {
 	}
 }
 
-// smokeTurnWindow bounds how long a Claude scenario waits for a turn, a delivery or a file before it fails.
+// smokeTurnWindow is the longest a Claude scenario waits for a turn, a delivery or a file.
 const smokeTurnWindow = 4 * time.Minute
 
-// startClaudeRun starts a Claude session through a shuttle runner over the hub's reed engine.
-// The `claudeengine` package is told the hub's config directories, so the settings carry the creel hooks.
-// The settings and the strand's CreelHooks mark are the ones production renders.
-// It stops the run when the test ends and returns the strand's name and guid and the run's events file.
+// startClaudeRun starts the Claude session that spec describes.
+// It returns the strand's name, its guid and the run's events file path.
+// The run is stopped when the test ends.
 func (s *smokeHub) startClaudeRun(t *testing.T, spec shuttleengine.Spec) (name, guid, eventsPath string) {
 	t.Helper()
 	ops, err := wireShuttle(s.hub.Location, shuttleengines.New, reedengine.Outside{})
@@ -164,7 +155,7 @@ type claudeScenario struct {
 }
 
 // newClaudeScenario starts an interactive Claude session on prompt, in fork mode when fork is set.
-// The prompt names files under the scenario's directory, given as {dir}; the file method returns their paths.
+// The prompt names files under the scenario's directory, given as {dir}.
 func newClaudeScenario(t *testing.T, smoke *smokeHub, prompt string, fork bool) *claudeScenario {
 	t.Helper()
 	dir := t.TempDir()
@@ -188,8 +179,7 @@ func (c *claudeScenario) fail(format string, args ...any) {
 	c.t.Fatalf("%s\npane:\n%s\nevents file %s:\n%s", fmt.Sprintf(format, args...), c.smoke.lastPane(c.t, c.guid), c.events, events)
 }
 
-// await polls cond once a second until it holds or smokeTurnWindow passes.
-// A session has no event to wait on, so it polls on a tick under a real-time deadline.
+// await waits until cond holds, for at most smokeTurnWindow.
 func (c *claudeScenario) await(what string, cond func() bool) {
 	c.t.Helper()
 	deadline := time.Now().Add(smokeTurnWindow)
@@ -218,7 +208,7 @@ func (c *claudeScenario) awaitShown(text string) {
 	}
 }
 
-// post runs `lym creel post` with args as EXTERNAL, and fails the scenario unless it exits zero.
+// post sends a message as EXTERNAL, and takes the arguments of `lym creel post`.
 func (c *claudeScenario) post(args ...string) {
 	c.t.Helper()
 	if code, out := c.smoke.creel(append([]string{"post"}, args...)...); code != 0 {
@@ -226,7 +216,7 @@ func (c *claudeScenario) post(args ...string) {
 	}
 }
 
-// eventRecords reads the events file as one map per line, skipping a line that is not a JSON object.
+// eventRecords returns the events file's lines that are JSON objects, each as a map.
 func (c *claudeScenario) eventRecords() []map[string]any {
 	data, err := os.ReadFile(c.events)
 	if err != nil {
@@ -282,7 +272,7 @@ func (c *claudeScenario) promptsContaining(text string) int {
 	return count
 }
 
-// requireNoPanePath fails when a notice or a reminder was typed as a prompt, which only a pane-mail strand gets.
+// requireNoPanePath checks that no prompt holds a notice or a reminder, which only a pane-mail strand gets.
 func (c *claudeScenario) requireNoPanePath() {
 	c.t.Helper()
 	for _, typed := range []string{"[creel] #", " unread: #"} {
@@ -322,8 +312,8 @@ func (c *claudeScenario) transcriptCount(text string) int {
 	return strings.Count(string(data), text)
 }
 
-// requireTranscriptLacks fails when the main transcript holds any of texts.
-// The texts stand for the hook command text and the error label a block would leave there.
+// requireTranscriptLacks checks that the main transcript holds none of the texts:
+// the hook command text and the error label a block would leave.
 func (c *claudeScenario) requireTranscriptLacks(texts ...string) {
 	c.t.Helper()
 	for _, text := range texts {
@@ -333,12 +323,12 @@ func (c *claudeScenario) requireTranscriptLacks(texts ...string) {
 	}
 }
 
-// requireWakeShown checks the session's wake-th idle wake once the model has acted on its mail.
-// The wakes before it count as delivered.
-// The token is in the transcript, and no turn end is recorded since the earlier wake ended.
-// A turn that ran without the mail would have left such a turn end.
-// After the woken turn ends, the pane shows one `creel mail` row per wake so far.
-// It also shows the echo under `creelengine.EchoHeading`, with the token under it once.
+// requireWakeShown checks that the session's wake-th idle wake shows token, the text its mail carries.
+// wake is a whole number above zero.
+// The tokens of earlier wakes are not checked again.
+// When token reaches the transcript, the events hold exactly wake turn ends.
+// A turn that ran without the mail would leave an extra turn end.
+// After the woken turn ends, the pane shows one `creel mail` row per wake so far, and token once under the echo heading.
 func (c *claudeScenario) requireWakeShown(token string, wake int) {
 	c.t.Helper()
 	c.await("the transcript to hold "+token, func() bool { return c.transcriptCount(token) > 0 })
@@ -357,7 +347,7 @@ func (c *claudeScenario) requireWakeShown(token string, wake int) {
 }
 
 // paneEchoCount counts the echoes of token in pane:
-// the lines of `creelengine.EchoHeading` whose next non-empty line holds token.
+// the lines holding `creelengine.EchoHeading` whose next non-empty line holds token.
 func paneEchoCount(pane, token string) int {
 	lines := strings.Split(pane, "\n")
 	count := 0
@@ -378,10 +368,10 @@ func paneEchoCount(pane, token string) int {
 	return count
 }
 
-// requireHeadShownOnce checks the pane's stop-hook summary of a Stop claim of many lines.
-// The first token appears once in the Stop hook feedback lines.
-// The pane shows exactly one `Stop hook feedback:` row, and no `Stop says:` line carries any token.
-// The model's own reply and tool calls may quote a token, so only those summary lines are read.
+// requireHeadShownOnce checks that the first token shows once in the pane's Stop hook feedback lines,
+// and that the pane holds exactly one `Stop hook feedback:` row.
+// No `Stop says:` line may carry any of the tokens.
+// The model's own reply and tool calls may quote a token, so only the summary lines count.
 func (c *claudeScenario) requireHeadShownOnce(first string, tokens []string) {
 	c.t.Helper()
 	lines := strings.Split(c.smoke.lastPane(c.t, c.guid), "\n")
@@ -412,14 +402,10 @@ func (c *claudeScenario) requireHeadShownOnce(first string, tokens []string) {
 	}
 }
 
-// TestSmokeCreelHookDelivery proves creel's hook delivery into real Claude sessions started by shuttle's own launch.
-// Their settings and launch line are the ones production renders.
-// The test process posts as EXTERNAL.
-// It needs a `lym` built from this tree on PATH.
-// The sessions' hooks run `lym creel hook-read` and `lym creel hook-wait`.
 func TestSmokeCreelHookDelivery(t *testing.T) {
 	tiergate.Require(t, 3)
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
+	// The sessions' hooks run lym, so it must be built from this tree.
 	if _, err := exec.LookPath("lym"); err != nil {
 		t.Skip("lym is not on PATH, and the sessions' hooks run it")
 	}
@@ -554,8 +540,7 @@ func TestSmokeCreelHookDelivery(t *testing.T) {
 		if got := c.promptsContaining(creelengine.BellLine); got != 1 {
 			c.fail("%d prompts contain the bell line; want exactly one, the bell that started the turn", got)
 		}
-		// A second bell for the same set would arrive within a few probe ceilings,
-		// so the count is watched on a tick for a short while.
+		// A second bell for the same set would arrive within a few probe ceilings.
 		watchUntil := time.Now().Add(20 * time.Second)
 		for time.Now().Before(watchUntil) {
 			if got := c.promptsContaining(creelengine.BellLine); got != 1 {

@@ -66,8 +66,6 @@ func pathAsPackageRefusal(pkg string) string {
 
 // runBaselineRaise states a rise of packages' cost with reason at now.
 // The rise is the task's of the worktree that holds ctx's directory.
-// It refuses an empty reason and a directory in no hub, since the baselines live in a hub's gate directory.
-// It refuses a package named by a path, which is no import path, and a task record that does not read.
 func runBaselineRaise(ctx context.Context, out io.Writer, packages []string, reason string, now time.Time) int {
 	if strings.TrimSpace(reason) == "" {
 		return output.Err(out, "gate baseline raise: --reason is empty; way forward: pass the cause of the rise, such as the broad test the change adds, then re-run the same command")

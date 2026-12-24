@@ -1,5 +1,4 @@
 // account_test.go tests an entry's account field on the upsert and promote verbs.
-// The step runs from TestCLI in cli_test.go.
 
 package boardcli_test
 
@@ -29,14 +28,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// stepAccount pins the account field on upsert and promote --account.
-// default, auto, a letter and a legacy number, as text or a JSON number, are stored as text.
-// A malformed value and a beam project's value are refused with their ways forward.
-// So is a letter, or a legacy number, whose account the owner machine does not register;
-// it sets HOME and XDG_STATE_HOME for the registry.
-// Another machine's write of that number is stored.
-// run_settings and a run profile refuse beam.account naming the account field, and a task session's change is refused.
-// A change on an entry a run holds returns the notice naming lym claude account set.
+// stepAccount checks the account field that upsert and promote --account store, and the refusals of bad values.
 func stepAccount(t *testing.T, f *cliFixture) {
 	boardDir := fabriclayout.BoardDir(filepath.Dir(f.cwd))
 	// The accounts are registered under HOME and XDG_STATE_HOME, which stay set for every subtest of the step.

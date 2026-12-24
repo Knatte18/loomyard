@@ -18,17 +18,17 @@ import (
 )
 
 const (
-	// resyncHint is the name of the hint that asks a hub's relay to read every channel of its map.
+	// resyncHint is the name of the hint that asks a hub to read every channel of its map.
 	resyncHint = "resync"
 	// pingInterval is how often the holder pings the connection.
 	pingInterval = 30 * time.Second
 	// pongTimeout is how long a ping may wait for its pong before the connection counts as dead.
 	pongTimeout = 10 * time.Second
-	// envelopeLimit is how long routing one event may take before the event is acknowledged and its hub owed a resync.
+	// envelopeLimit is how long routing one event may take before the event is acknowledged regardless.
 	envelopeLimit = 10 * time.Second
 	// reconnectFloor is the shortest wait before the holder dials again.
 	reconnectFloor = time.Second
-	// stableConnection is how long a connection must serve to reset the reconnect wait and end a notice episode.
+	// stableConnection is how long a connection must serve to count as stable.
 	stableConnection = time.Minute
 	// hintTempPattern is the name pattern of the temp file a hint is written through.
 	hintTempPattern = ".hint-*"
@@ -45,7 +45,7 @@ const (
 // errPongTimeout is why a connection ends when a ping gets no pong in time.
 var errPongTimeout = errors.New("slack: no pong arrived within the pong timeout")
 
-// socketHolder holds the machine's one Socket Mode connection on behalf of the relay that took the machine's socket lock.
+// socketHolder holds the machine's one Socket Mode connection under the machine's socket lock.
 // It is safe for concurrent use by its own goroutines only.
 type socketHolder struct {
 	geom     Geometry
@@ -56,7 +56,7 @@ type socketHolder struct {
 	clock    Clock
 	// write writes one hint into a hub's inbox; tests replace it.
 	write func(geom Geometry, name string) error
-	// ctx is the run's context, which the goroutines off the serving loop use.
+	// ctx is the context the holder runs under.
 	ctx      context.Context
 	wg       sync.WaitGroup
 	episodes logger.EpisodeSet
@@ -100,10 +100,11 @@ func newSocketHolder(geom Geometry, dial Dialer, liveHubs LiveHubs, mailbox Mail
 }
 
 // run holds the machine's socket lock and serves Socket Mode connections until ctx ends.
-// The lock wait blocks without waking until the holder of the lock ends.
-// A ctx that ends during the wait returns at once, and the lock is released as soon as it is taken.
-// A connection that fails is dialed again after a wait that starts at one second and doubles to waitCeiling;
-// a connection that served at least stableConnection resets the wait.
+// While another holder has the lock, run waits for that holder to end.
+// A ctx that ends during that wait makes run return without the lock,
+// and a lock taken after that is released.
+// A connection that fails is dialed again after a wait that starts at one second and doubles up to a ceiling.
+// A connection that served for at least a minute resets the wait to one second.
 // A refused app, or a disconnect that says the link is disabled, mails the hub's orch one notice per episode.
 func (h *socketHolder) run(ctx context.Context) {
 	h.ctx = ctx
@@ -151,6 +152,7 @@ func (h *socketHolder) run(ctx context.Context) {
 }
 
 // takeSocketLock takes the machine's socket lock and reports whether the holder holds it.
+// It waits for a lock another holder has until ctx ends.
 // A free lock is taken in the caller's goroutine,
 // so no acquisition outlives a holder that never had to wait.
 func (h *socketHolder) takeSocketLock(ctx context.Context) (*lock.FileLock, bool) {
@@ -167,6 +169,7 @@ func (h *socketHolder) takeSocketLock(ctx context.Context) (*lock.FileLock, bool
 	if took {
 		return free, true
 	}
+	// acquisition is the outcome of one background acquisition of the socket lock.
 	type acquisition struct {
 		held *lock.FileLock
 		err  error
@@ -211,9 +214,7 @@ func (h *socketHolder) dialFailed(ctx context.Context, err error) {
 }
 
 // serve serves one connection until it fails, a disconnect arrives or ctx ends, and returns why.
-// One goroutine reads the envelopes; the loop waits on them, on the ping interval and on ctx.
-// A new connection owes every live hub a resync hint, which the upkeep goroutine writes.
-// Each pong stamps the relay's last-healthy time, and each ping starts the upkeep goroutine again.
+// A new connection owes every live hub a resync hint.
 func (h *socketHolder) serve(ctx context.Context, socket Socket) error {
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -269,7 +270,7 @@ func (h *socketHolder) serve(ctx context.Context, socket Socket) error {
 	}
 }
 
-// ping pings the connection and races the pong against the clock's pong timeout.
+// ping pings the connection and returns nil once a pong arrives in time.
 // A pong stamps the relay's last-healthy time.
 func (h *socketHolder) ping(ctx context.Context, socket Socket) error {
 	answered := make(chan error, 1)
@@ -297,10 +298,9 @@ func (h *socketHolder) ping(ctx context.Context, socket Socket) error {
 	return nil
 }
 
-// handleEnvelope routes one event off the serving loop and acknowledges it.
-// The route runs in a goroutine of its own.
-// When it has not answered within the clock's envelopeLimit, the event is acknowledged.
-// The hub the route found, or every hub of the last live-hub read, is then owed a resync hint.
+// handleEnvelope routes one event and acknowledges it.
+// When the route has not answered within a time limit, the event is acknowledged.
+// The hub the route found, or every hub of the last live-hub read when it found none, is then owed a resync hint.
 // A late answer of the stalled route is dropped.
 // A route that answers false leaves the event unacknowledged, so Slack sends it again.
 func (h *socketHolder) handleEnvelope(ctx context.Context, socket Socket, envelope Envelope) {
@@ -327,10 +327,11 @@ func (h *socketHolder) handleEnvelope(ctx context.Context, socket Socket, envelo
 // route writes the hint of an `events_api` envelope into the inbox of a hub.
 // That hub is the one whose channel map or bridge map holds the event's channel.
 // It reports whether the event may be acknowledged.
-// A failed hint write acknowledges the event and owes the hub a resync hint.
-// An event no map holds is acknowledged while every live map reads.
-// A bridge resync hint is first written into the inbox of each live hub that has had none within bridgePollBase.
-// While any live map cannot be read, or the live-hub list fails, the event is left unacknowledged for Slack's retry.
+// The event is acknowledged even when its hint does not write, and that hub is then owed a resync hint.
+// While the live-hub list cannot be read, the event is left unacknowledged for Slack's retry.
+// An event no map holds is acknowledged once the live-hub list and every live map read.
+// Before that, a bridge resync hint is written into the inbox of each live hub
+// that has had none within five seconds.
 func (h *socketHolder) route(envelope Envelope) bool {
 	live, ok := h.readLive(h.ctx)
 	if !ok {
@@ -372,7 +373,7 @@ func (h *socketHolder) route(envelope Envelope) bool {
 }
 
 // hintBridgeResync writes the bridge resync hint into the inbox of each hub that has had none within bridgePollBase.
-// An event in a channel no map holds may be a bridge channel the hubs lack, which the relay's resync finds.
+// An event in a channel no map holds may be a bridge channel that a hub lacks.
 func (h *socketHolder) hintBridgeResync(live []Geometry) {
 	now := h.clock.Now()
 	for _, geom := range live {
@@ -411,7 +412,7 @@ func (h *socketHolder) oweStalled(envelopeID string) {
 }
 
 // hint writes the named hint into the hub's inbox.
-// A failed write mails the holder hub's orch one notice per episode and owes the hub a resync hint.
+// A hub whose write fails is owed a resync hint.
 func (h *socketHolder) hint(geom Geometry, name string) {
 	if err := h.write(geom, name); err != nil {
 		h.hintFailed(geom, err)
@@ -436,9 +437,12 @@ func hintNoticeKey(geom Geometry) string {
 }
 
 // readLive reads the live-hub list and reports whether the read stood.
-// A failed read mails the holder hub's orch one notice per episode carrying the seam's error as it is.
-// A read that stands ends the episode and owes every hub it names a resync hint;
-// so does each hub a read names that the previous one did not.
+// A read that does not stand mails the holder hub's orch one notice per episode.
+// A read that stands ends the episode.
+// The read after a read that did not stand owes a resync hint to every hub it names.
+// Otherwise it owes one to each hub it names that the last read that stood did not name,
+// and the first read owes none.
+// A hub that a read does not name is no longer owed.
 func (h *socketHolder) readLive(ctx context.Context) ([]Geometry, bool) {
 	live, err := h.liveHubs()
 	if err != nil {
@@ -474,9 +478,9 @@ func (h *socketHolder) readLive(ctx context.Context) ([]Geometry, bool) {
 	return live, true
 }
 
-// requestUpkeep asks for one run of the upkeep goroutine, which reads the live hubs and pays owed hints.
-// A request made while the goroutine runs makes it run again, so none is lost.
-// resync owes every live hub a resync hint, as a new connection does.
+// requestUpkeep asks for a run that pays the owed hints and does not wait for it.
+// A request made during a run starts another run after it, so none is lost.
+// When resync is true, every live hub is owed a resync hint first.
 func (h *socketHolder) requestUpkeep(resync bool) {
 	h.mu.Lock()
 	h.upkeepWanted = true
@@ -519,7 +523,7 @@ func (h *socketHolder) upkeep(resyncAll bool) {
 }
 
 // payOwed writes a resync hint into the inbox of each hub owed one, and stops owing a hub once its write stands.
-// A write that fails stays owed for the next ping.
+// A hub whose write fails stays owed for a later run.
 func (h *socketHolder) payOwed() {
 	h.mu.Lock()
 	targets := make([]Geometry, 0, len(h.owed))
@@ -542,9 +546,8 @@ func (h *socketHolder) payOwed() {
 	}
 }
 
-// notice mails the holder hub's orch one `[slack relay]` notice with line for the episode key.
-// The notice is first posted to the hub's prime channel when the hub's map reads and holds it.
-// Until endNotice ends the episode, a later notice of the same key does nothing.
+// notice mails the holder hub's orch a `[slack relay]` notice carrying line, at most once per episode of key.
+// The notice is also posted to the hub's prime channel, if its channel map holds that channel open.
 func (h *socketHolder) notice(ctx context.Context, key, line string) {
 	h.mu.Lock()
 	if h.noticed[key] {
@@ -567,9 +570,9 @@ func (h *socketHolder) notice(ctx context.Context, key, line string) {
 	}
 }
 
-// postToPrimeChannel posts line to the hub's prime channel.
-// It posts only when the hub's channel map reads and holds an open entry for that channel.
-// A post Slack refuses is logged and nothing more.
+// postToPrimeChannel posts line to the hub's prime channel,
+// if the hub's channel map reads and holds that channel open.
+// A failed post is only logged.
 func (h *socketHolder) postToPrimeChannel(ctx context.Context, primeOrch, line string) {
 	channelMap, err := ReadChannelMap(h.geom.ChannelMapPath)
 	if err != nil {
@@ -592,8 +595,8 @@ func (h *socketHolder) endNotice(key string) {
 }
 
 // writeHint creates an empty file called name in the hub's inbox, creating the inbox when it is missing.
-// The file is made in the hub's Slack directory, outside the inbox, and renamed into it,
-// so a hint appears whole or not at all and a reader never sees a half-made one.
+// It is made outside the inbox and renamed into it,
+// so the file appears in the inbox whole or not at all and a reader never sees a half-made one.
 func writeHint(geom Geometry, name string) error {
 	if err := os.MkdirAll(geom.InboxDir, privateDirMode); err != nil {
 		return fmt.Errorf("slack: create the inbox %s: %w", geom.InboxDir, err)

@@ -1,5 +1,5 @@
-// triagestart_integration_test.go pins `lym board triage start` over a hubforge hub.
-// The hub's board, settings and owners are real; the agent's window is a fake shuttle.
+// triagestart_integration_test.go tests `boardcli.TriageStart` over a copied hub.
+// The hub's board, settings and owners are real; the agent's window is the fake `triageShuttleFake`.
 
 package boardcli_test
 
@@ -36,32 +36,28 @@ type triageShuttleFake struct {
 	live    bool
 }
 
+// EngineName returns a fixed engine name and no error, whatever the model choice.
 func (f *triageShuttleFake) EngineName(shuttleengine.ModelChoice) (string, error) {
 	return "claude", nil
 }
 
+// StartNamed appends spec to the started specs and returns fixed strand and window names with no error.
 func (f *triageShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
 	f.started = append(f.started, spec)
 	return "strand-1", "ly:triage", nil
 }
 
+// StopStrand does nothing and returns no error.
 func (f *triageShuttleFake) StopStrand(string) error { return nil }
 
+// StrandLive reports whether the strand is live, as the test sets it, and returns no error.
 func (f *triageShuttleFake) StrandLive(string, string) (bool, error) { return f.live, nil }
 
-// TestTriageStart drives the verb in the prime of one hub, in the order below, since the triage record it writes stands.
-// It refuses a run agent's session and a payload listing a slug twice.
-// It refuses a prime whose own level gives the autonomy module no note-to-task step.
-// At full it leaves out a note whose own level does so, a note titled as a decision and a slug the board lacks.
-// It refuses no-note when nothing is left.
-// It starts the agent over the rest, writes the triage record and names the notes it left out.
-// It then refuses while the record stands: agent-live while the strand lives.
-// It refuses agent-ended once the record marks the strand ended.
-// It refuses on a machine that does not own the prime.
 func TestTriageStart(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The subtests share one hub and run in order: the triage record one subtest writes stands for the ones after it.
 	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	prime := h.Location

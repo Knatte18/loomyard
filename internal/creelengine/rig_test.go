@@ -40,14 +40,18 @@ type envSetup struct {
 	seed    []string
 }
 
+// envOption changes what a caller asks of the store.
 type envOption func(*envSetup)
 
-// withFlagDir gives the store a flag directory, reconciled once as the daemon does at start.
+// withFlagDir gives the store a flag directory, reconciled once before the env is returned.
 // seed names flag files that stand in the directory before the store opens.
 func withFlagDir(seed ...string) envOption {
 	return func(s *envSetup) { s.flagged, s.seed = true, seed }
 }
 
+// newEnv returns an env whose store is open over a fake delivery with live strands and a fake clock.
+// The store keeps its state in a temporary directory and closes when the test ends.
+// A flag directory from the options is reconciled before the env is returned.
 func newEnv(t *testing.T, opts ...envOption) *env {
 	t.Helper()
 	var setup envSetup
@@ -86,10 +90,11 @@ func newEnv(t *testing.T, opts ...envOption) *env {
 	return &env{store: store, del: del, clock: clock, geom: geom}
 }
 
-// zzHub is the path of the other hub the fake Hubs of withHubs knows under the shortname zz.
+// zzHub is the path of the other hub, which the fake directory knows under the shortname zz.
 const zzHub = "/hubs/zz"
 
-// withHubs tells the env's store a fake directory that knows the hub zz, and returns it; the platform is linux.
+// withHubs tells the env's store a fake directory that knows the hub zz, and returns it.
+// The platform is linux.
 func (e *env) withHubs() *creelfake.Hubs {
 	hubs := creelfake.NewHubs()
 	hubs.Add("zz", creelengine.Geometry{HubPath: zzHub, Shortname: "zz"})
@@ -97,14 +102,14 @@ func (e *env) withHubs() *creelfake.Hubs {
 	return hubs
 }
 
-// withBridge tells the env's store the fake bridge to the Slack relay's machine, and returns the env.
+// withBridge tells the env's store the fake bridge to another machine, and returns the env.
 func (e *env) withBridge(bridge *creelfake.Bridge) *env {
 	e.store.SetMachineBridge(bridge)
 	return e
 }
 
-// withJournal writes lines as the journal of the epoch's day and replaces the env's store with one folded over them.
-// The store is reopened as a restarted daemon would open it, over mail from another hub.
+// withJournal writes lines as the journal of the epoch's day and replaces the env's store with one that reads them.
+// The store is reopened on the same geometry, delivery and clock.
 func (e *env) withJournal(t *testing.T, lines ...string) {
 	t.Helper()
 	if err := os.MkdirAll(e.geom.JournalDir, 0o755); err != nil {
@@ -121,7 +126,7 @@ func (e *env) withJournal(t *testing.T, lines ...string) {
 	e.store = store
 }
 
-// rig is one hub's geometry, a fake delivery and a fake daemon clock; a test starts daemons over it.
+// rig is one hub's geometry, a fake delivery and fake daemon clocks.
 type rig struct {
 	t     *testing.T
 	geom  creelengine.Geometry
@@ -135,17 +140,20 @@ type rig struct {
 	// serving is closed when the first daemon of the rig listens.
 	serving     chan struct{}
 	servingOnce sync.Once
-	// beforeOutcomeWait, when set before start, runs in the daemon ahead of each waiting verb's select.
+	// beforeOutcomeWait, when set before start, runs in the daemon for each verb that waits,
+	// after its pending response and before it waits for the outcome.
 	beforeOutcomeWait func(outcomeQueued, clientLeft func() bool)
-	// hubs, when set before start, is the daemon's seam to the other hubs; nil leaves a daemon that serves no other hub.
+	// hubs, when set before start, is the daemon's seam to the other hubs;
+	// nil leaves a daemon that serves no other hub.
 	hubs *creelfake.Hubs
 	// goos, when set before start, is the platform the daemon runs on in place of the host's.
 	goos string
 }
 
-// newRig returns a rig over a socket in the process run directory.
-// With asStrand the test process is the pane process of alpha, so its calls resolve to that strand;
-// otherwise no strand's pane holds it and its calls are EXTERNAL.
+// newRig returns a rig over a socket in a temporary directory.
+// With asStrand the test process is the pane process of alpha, so its calls resolve to that strand.
+// Otherwise no strand's pane holds it,
+// and its calls are EXTERNAL.
 func newRig(t *testing.T, asStrand bool) *rig {
 	t.Helper()
 	dir, err := lymtemp.MkdirTemp("c")
@@ -174,6 +182,9 @@ func newRig(t *testing.T, asStrand bool) *rig {
 	return r
 }
 
+// options returns the daemon options over the rig's geometry, delivery and fake clocks.
+// ready, when not nil, runs as the daemon listens.
+// The options also carry the rig's replaced flag and, when set, its hubs, goos and beforeOutcomeWait.
 func (r *rig) options(ready func()) creelengine.Options {
 	opts := creelengine.Options{
 		Geometry: r.geom, Delivery: r.del, Clock: r.clock, PollClock: r.pollClock, ParentPID: proc.ParentPID, GOOS: runtime.GOOS,
@@ -199,7 +210,7 @@ func (r *rig) options(ready func()) creelengine.Options {
 }
 
 // optionsOn returns the rig's options with the socket at socket and the lock wait set to wait.
-// Its poll never reports the binary replaced, so a daemon over it outlives the rig's own replaced flag.
+// Replaced is nil in the returned options, so a daemon over it outlives the rig's own replaced flag.
 func (r *rig) optionsOn(socket string, wait time.Duration, ready func()) creelengine.Options {
 	opts := r.options(ready)
 	opts.Geometry.SocketPath = socket
@@ -327,16 +338,16 @@ func (r *rig) sweepLast() {
 // hubPair is two hubs with their daemons not yet started.
 // The sending hub is ly, in whose strand alpha the test process sits.
 // The receiving hub is lyt, in whose strand rcvAlpha the test process sits.
-// Each rig's Hubs knows both hubs.
+// Each rig's hub directory knows both hubs.
 type hubPair struct {
 	t                        *testing.T
 	sending, receiving       *rig
 	sendingRun, receivingRun *running
 }
 
-// newHubPair builds the two rigs and starts nothing.
-// The sending rig's Hubs fails the receiving hub's geometry, which parks an outbound worker on its retry wait.
-// A row's hand-sent deliver then never races that worker, and unpark clears the failure.
+// newHubPair returns two hubs with no daemon started.
+// The sending rig's hub directory reports an error for the receiving hub, so outbound sends to it wait to retry.
+// A row's hand-sent delivery then never races those sends, and `unpark` clears the error.
 func newHubPair(t *testing.T) *hubPair {
 	t.Helper()
 	sending, receiving := newRig(t, true), newRig(t, false)

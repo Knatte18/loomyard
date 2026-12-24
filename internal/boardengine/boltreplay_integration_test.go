@@ -1,9 +1,5 @@
-// boltreplay_integration_test.go holds the rows of a Bolt pull of a board both machines moved.
-// The pull replays the local commits by entry through the board's replayer.
-// A commit that also changes heddle.json goes through heddle's replayer too.
-// It also drives a Bolt push over an event record both machines appended to, which the record's replayer merges.
-// Its hubs are hubforge hubs, and the other machine writes on the hub's records origin or through a plain clone of it.
-// Scenarios that can start from the board an earlier one left share a hub and run one after another.
+// boltreplay_integration_test.go holds the integration tests of Bolt pulls and pushes of a board two machines moved.
+// They cover commits that also change heddle.json, and event record appends that both machines made.
 
 package boardengine_test
 
@@ -43,10 +39,12 @@ func pulledEntry(slug string, options ...func(*boardengine.Task)) boardengine.Ta
 	return task
 }
 
+// titled returns an option that sets an entry's title to title.
 func titled(title string) func(*boardengine.Task) {
 	return func(task *boardengine.Task) { task.Title = title }
 }
 
+// inStatus returns an option that sets an entry's status to status.
 func inStatus(status string) func(*boardengine.Task) {
 	return func(task *boardengine.Task) { task.Status = &status }
 }
@@ -80,7 +78,7 @@ func decodePulled(t *testing.T, data []byte) []boardengine.Task {
 }
 
 // replayedHub is a hub whose board branch the test moves on both sides.
-// Its t is the test that currently drives it, which a shared hub's steps hand on one by one.
+// Its t is the test that currently drives it, which the steps of `runInOrder` hand on one by one.
 type replayedHub struct {
 	t      *testing.T
 	hub    *hubforge.Hub
@@ -96,14 +94,14 @@ func replayedOn(t *testing.T, h *hubforge.Hub) *replayedHub {
 	return &replayedHub{t: t, hub: h, board: h.BoardDir(), branch: gitkit.CurrentBranch(t, h.BoardDir())}
 }
 
-// replayStep is one scenario of a hub that several scenarios share.
+// replayStep is one named scenario and the function that runs it.
 type replayStep struct {
 	name string
 	run  func(t *testing.T)
 }
 
 // runInOrder runs the steps one after another on f, each as a serial subtest that drives f.
-// It stops at the first failed step, since a later step starts from the board that step left.
+// A failed step ends the run, since a later step starts from the board that step left.
 func (f *replayedHub) runInOrder(t *testing.T, steps ...replayStep) {
 	t.Helper()
 	for _, step := range steps {
@@ -130,6 +128,7 @@ func (f *replayedHub) commit(message string, files map[string]string) string {
 	return gitkit.RevParse(f.t, f.board, "HEAD")
 }
 
+// commitBoard commits entries as the board file, returning the commit.
 func (f *replayedHub) commitBoard(message string, entries ...boardengine.Task) string {
 	f.t.Helper()
 	return f.commit(message, map[string]string{boardengine.BoardFileRel(): pulledBoard(f.t, entries...)})
@@ -142,6 +141,7 @@ func (f *replayedHub) share(files map[string]string) {
 	gitkit.Git(f.t, f.board, "push", "origin", f.branch)
 }
 
+// shareBoard commits entries as the board file and pushes them, so both sides hold them as the merge base.
 func (f *replayedHub) shareBoard(entries ...boardengine.Task) {
 	f.t.Helper()
 	f.share(map[string]string{boardengine.BoardFileRel(): pulledBoard(f.t, entries...)})
@@ -153,12 +153,13 @@ func (f *replayedHub) onOrigin(rel, content, message string) string {
 	return gitkit.CommitOnBare(f.t, f.hub.RecordsBare, f.branch, rel, content, message)
 }
 
+// boardOnOrigin commits entries as the board file on origin's board branch, returning the new tip.
 func (f *replayedHub) boardOnOrigin(message string, entries ...boardengine.Task) string {
 	f.t.Helper()
 	return f.onOrigin(boardengine.BoardFileRel(), pulledBoard(f.t, entries...), message)
 }
 
-// pull pulls the board, requiring that it was brought up to date, and returns what the pull recorded.
+// pull pulls the board, which must come out up to date, and returns what the pull recorded.
 func (f *replayedHub) pull() []fabriclayout.Mutation {
 	f.t.Helper()
 	rec := fabricengine.NewMutations(f.hub.Path)
@@ -169,6 +170,7 @@ func (f *replayedHub) pull() []fabriclayout.Mutation {
 	return rec.Snapshot().Entries()
 }
 
+// titles returns each board entry's title by slug.
 func (f *replayedHub) titles() map[string]string {
 	f.t.Helper()
 	data, err := os.ReadFile(filepath.Join(f.board, boardengine.BoardFileRel()))
@@ -182,6 +184,7 @@ func (f *replayedHub) titles() map[string]string {
 	return titles
 }
 
+// setAsideTags returns the set-aside tags the board holds.
 func (f *replayedHub) setAsideTags() []string {
 	f.t.Helper()
 	return strings.Fields(gitkit.Git(f.t, f.board, "tag", "--list", "set-aside/*"))
@@ -198,6 +201,7 @@ func (f *replayedHub) logLinesSince(logs *logcapture.Buffer, from int) string {
 	return strings.Join(lines, "\n")
 }
 
+// requireClean checks that the board's working tree is clean.
 func (f *replayedHub) requireClean() {
 	f.t.Helper()
 	if status := gitkit.GitStatusPorcelain(f.t, f.board); strings.TrimSpace(status) != "" {
@@ -205,6 +209,7 @@ func (f *replayedHub) requireClean() {
 	}
 }
 
+// heddleStore returns the text of each heddle store entry in the board, by slug.
 func heddleStore(t *testing.T, board string) map[string]string {
 	t.Helper()
 	store, err := heddleengine.Load(board)
@@ -218,7 +223,7 @@ func heddleStore(t *testing.T, board string) map[string]string {
 	return texts
 }
 
-// heddleBytes is the content heddle's own writer gives a store holding one entry x of text.
+// heddleBytes returns a store file's bytes, as the store writes them, for one entry with slug x and the given text.
 func heddleBytes(t *testing.T, text string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -240,6 +245,8 @@ type scribbleThenFailReplay struct {
 	boardDir string
 }
 
+// Apply returns the result of the replay it embeds for every board but the one it is set for.
+// For that one board it writes an uncommitted board file and returns an error.
 func (r scribbleThenFailReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	if req.Dir != r.boardDir {
 		return r.FabricReplay.Apply(req)
@@ -257,6 +264,8 @@ type emptyEntryLedger struct {
 	boardDir string
 }
 
+// Apply returns the result of the replay it embeds for every board but the one it is set for.
+// For that one board it returns an empty result with one lost finding that names no entry.
 func (r emptyEntryLedger) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	if req.Dir != r.boardDir {
 		return r.FabricReplay.Apply(req)
@@ -264,12 +273,11 @@ func (r emptyEntryLedger) Apply(req fabriclayout.ReplayRequest) (fabriclayout.Re
 	return fabriclayout.ReplayResult{Empty: true, Lost: []fabriclayout.ReplayFinding{{Reason: "origin changed it too"}}}, nil
 }
 
-// replacedBoardReplayerRows drives pulls of one hub's board, two under stand-in board replayers.
-// The first replayer fails its apply after writing, so the restore is refused; the second reports a loss naming no entry.
-// A third pull runs under the real replayer once the stand-ins are restored, and its log lines are read.
-//
-// Its caller runs it serially: each stand-in replaces the board's replayer under its own name for the whole process,
-// and the log capture points the process-wide logger at a buffer.
+// replacedBoardReplayerRows checks the set-aside tags and the refused restore
+// of pulls whose board replay fails after writing or reports a loss that names no entry,
+// and the logged lines of a later pull under the real replay, once the stand-ins are restored.
+// Run it serially, never with t.Parallel: each stand-in replaces the board's replayer under its own name
+// for the whole process until its restore runs, and the log capture points the process-wide logger at a buffer.
 func replacedBoardReplayerRows(t *testing.T) {
 	f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
 	logs := logcapture.Capture(t)
@@ -352,11 +360,10 @@ func replacedBoardReplayerRows(t *testing.T) {
 	)
 }
 
-// boltReplayByEntryRows drives the pulls and pushes of a fabricengine.Bolt over files both machines moved.
-// Each row names what a registered replayer or the run ledger makes fabric do.
+// boltReplayByEntryRows drives the pulls and pushes over board files and an event record that both sides moved.
 // Rows that can start from the board an earlier row left share a hub and run in order.
 func boltReplayByEntryRows(t *testing.T) {
-	// Pulls of board files alone: each step shares a new base on top of the board the step before left.
+	// Pulls of board files alone: each step starts from the board the step before left.
 	t.Run("BoardPullsOfDifferentEntriesBothMachinesChanged", func(t *testing.T) {
 		t.Parallel()
 		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
@@ -407,7 +414,7 @@ func boltReplayByEntryRows(t *testing.T) {
 		)
 	})
 
-	// Pulls of a commit that also changes heddle.json: each step shares a new base on top of the step before.
+	// Pulls of a commit that also changes heddle.json: each step starts from the board the step before left.
 	t.Run("PullsOfCommitsThatAlsoChangeTheHeddleStore", func(t *testing.T) {
 		t.Parallel()
 		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
@@ -502,8 +509,8 @@ func boltReplayByEntryRows(t *testing.T) {
 	t.Run("AFailedApplyRestoresTheStartingTipAndKeepsTheSetAsideTag", func(t *testing.T) {
 		t.Parallel()
 		f := replayedOn(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
-		// The merge base's entry has a mistyped title, which the entry replay cannot parse.
-		// Every tip the pull reads the run ledger at holds a well-typed one.
+		// The merge base's entry has a mistyped title, which makes the apply fail.
+		// Every tip the pull reads the run ledger at has a well-typed neve entry.
 		boardOf := func(neveTitle, otherTitle, neveStatus string) string {
 			return `{"version":1,"entries":[{"slug":"neve","title":"` + neveTitle + `"` + neveStatus + `},{"slug":"other","title":` + otherTitle + `}]}`
 		}

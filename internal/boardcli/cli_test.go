@@ -1,16 +1,5 @@
-// cli_test.go — tests for the board CLI (cli.go).
-//
-// Drives the board command through clihelp.Execute in-process.
-// It asserts the JSON envelope and exit code of each subcommand.
-// The envelope carries ok=true or ok=false; success exits 0 and error exits 1.
-// Each verb's distinctive field (task, tasks[], Home.md written) is checked too.
-//
-// TestCLI seeds one git repo (git init) as its cwd, so PersistentPreRunE can call lymcwd.Resolve without error.
-// The board data dir is then the Bolt checkout under Hub, where Hub = filepath.Dir(cwd).
-// This is the production code path; no --board-path injection is used for operational tests.
-//
-// seedCwd spawns "git init", and every runCLI call spawns "git rev-parse" via lymcwd.Resolve,
-// so this file is integration-tagged per the Test Tier Purity Invariant.
+// cli_test.go tests the board CLI's subcommands in a git repository: JSON envelope, exit code and each verb's result.
+// It spawns git, so it is integration-tagged per the Test Tier Purity Invariant.
 // Spawn-free CLI tests live in cli_unit_test.go.
 
 package boardcli_test
@@ -34,15 +23,14 @@ import (
 const defaultHubBoardConfig = "readme: Home.md\ndesign_prefix: proposal-\n"
 
 // seedCwd creates a temp directory, seeds the default hub board.yaml, and initialises a git repo there.
-// The git repo lets lymcwd.Resolve succeed, and seedCwd changes into the directory and returns its path.
-// The board data dir is the Bolt checkout under Hub, where Hub = filepath.Dir(cwd).
-// Callers can compute it as fabriclayout.BoardDir(filepath.Dir(cwd)).
+// It changes into the directory and returns its path.
+// The board data dir is the Bolt checkout under the hub, which is the directory's parent.
 func seedCwd(t *testing.T) string {
 	t.Helper()
 
 	cwd := t.TempDir()
 
-	// Initialise a git repo so PersistentPreRunE can call lymcwd.Resolve without error.
+	// Without --board-path, a verb that reads or writes the board runs only inside a git repository.
 	if out, err := exec.Command("git", "-C", cwd, "init").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
@@ -53,8 +41,8 @@ func seedCwd(t *testing.T) string {
 	return cwd
 }
 
-// seedHubBoardConfig writes content as the board.yaml in the hub's board dir, the one file every board reader loads.
-// It also writes the default fabric.yaml beside it, which the slug rule of a write reads.
+// seedHubBoardConfig writes content as the board.yaml in the hub's board dir, the only board config that counts.
+// It also writes the default fabric.yaml beside it, which a write needs for its slug rule.
 func seedHubBoardConfig(t *testing.T, hub, content string) {
 	t.Helper()
 	boardDir := fabriclayout.BoardDir(hub)
@@ -81,7 +69,7 @@ func seedBoardFile(t *testing.T, cwd, body string) {
 	}
 }
 
-// cliFixture is the one seeded repository the steps of TestCLI share.
+// cliFixture is the one seeded repository the steps share.
 type cliFixture struct {
 	cwd string
 }
@@ -101,16 +89,15 @@ func (f *cliFixture) reset(t *testing.T) string {
 	return f.cwd
 }
 
-// TestCLI runs every board CLI contract against one seeded repository, in the order below.
-// Each step starts from an empty board with the default board.yaml, so a step relies on no earlier step's state;
-// the fixed order only lets a failing step stop the run.
-// It calls no t.Parallel.
-// Neither does a step, because t.Setenv, t.Chdir and the os.Stdin swap of pipeStdin are process-global state.
 func TestCLI(t *testing.T) {
+	// Neither this test nor a step calls t.Parallel,
+	// because t.Setenv, t.Chdir and a swap of os.Stdin are process-global state.
 	tiergate.Require(t, 1)
 	t.Setenv("BOARD_SKIP_GIT", "1")
 	fixture := &cliFixture{cwd: seedCwd(t)}
 
+	// Each step starts from an empty board with the default board.yaml, so a step relies on no earlier step's state;
+	// the fixed order only lets a failing step stop the run.
 	steps := []struct {
 		name string
 		run  func(t *testing.T, f *cliFixture)
@@ -262,7 +249,6 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 
 // stepRenderFailureWarning tests each reporting write verb whose save lands while its board files fail to write.
 // The verb exits 0 and carries the render warning, naming `lym board rerender`, under the envelope's "warning".
-// The verbs run in order on one board whose render always fails, so each finds what the verbs before it saved.
 func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 	mustUpsertBatch(t,
 		`{"slug":"D","title":"D","kind":"task","labels":["bug"]}`,
@@ -277,6 +263,7 @@ func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 		t.Fatalf("make the README path a directory: %v", err)
 	}
 
+	// The verbs run in order on one board whose render always fails, so each finds what the verbs before it saved.
 	tests := []struct {
 		name    string
 		args    []string
@@ -306,20 +293,20 @@ func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepContract tests the JSON envelope shape and exit code behavior for each happy-path verb:
-// upsert, list, get, set-status, rerender.
+// stepContract tests the JSON envelope and exit code of upsert, list, get, set-status and rerender when they succeed.
 // Each case asserts exit 0 + ok=true + the verb's distinctive field.
 func stepContract(t *testing.T, f *cliFixture) {
 
 	tests := []struct {
-		name              string
-		setup             func(*testing.T) string // returns cwd
+		name string
+		// setup returns the cwd.
+		setup             func(*testing.T) string
 		verb              string
 		payload           string
 		wantExitCode      int
 		wantOK            bool
-		wantFieldExist    string                                   // field that must exist in result
-		assertFieldExists func(*testing.T, map[string]any, string) // custom assertion
+		wantFieldExist    string
+		assertFieldExists func(*testing.T, map[string]any, string)
 	}{
 		{
 			name: "TestCLIUpsertTask",
@@ -398,8 +385,7 @@ func stepContract(t *testing.T, f *cliFixture) {
 			wantOK:         true,
 			wantFieldExist: "ok",
 			assertFieldExists: func(t *testing.T, result map[string]any, cwd string) {
-				// The fixture initialised a git repo at cwd, so Hub is filepath.Dir(cwd);
-				// lymcwd.Resolve derives Hub from the git root, so board renders in the Bolt checkout under Hub.
+				// The hub is the parent of the git repo at cwd, and the board renders in the Bolt checkout under the hub.
 				homePath := filepath.Join(fabriclayout.BoardDir(filepath.Dir(cwd)), "Home.md")
 				if _, err := os.Stat(homePath); err != nil {
 					t.Fatalf("Home.md not created at %q: %v", homePath, err)
@@ -454,7 +440,8 @@ func stepErrorAndEdgeCases(t *testing.T, f *cliFixture) {
 		payload      string
 		wantExitCode int
 		wantOK       bool
-		wantError    string // if non-empty, error must contain this substring
+		// wantError, if non-empty, is a substring the error must contain.
+		wantError    string
 		assertResult func(*testing.T, map[string]any)
 	}{
 		{
@@ -467,7 +454,7 @@ func stepErrorAndEdgeCases(t *testing.T, f *cliFixture) {
 			wantExitCode: 0,
 			wantOK:       true,
 			assertResult: func(t *testing.T, result map[string]any) {
-				// A valid-but-absent target returns ok=true with task:null (not an error).
+				// A valid-but-absent target returns ok=true with task:null.
 				if task, exists := result["task"]; !exists || task != nil {
 					t.Fatalf("expected null task, got %v", result)
 				}
@@ -482,7 +469,8 @@ func stepErrorAndEdgeCases(t *testing.T, f *cliFixture) {
 			payload:      `{"slug":"nonexistent"}`,
 			wantExitCode: 1,
 			wantOK:       false,
-			wantError:    "", // any error is fine
+			// Any error is fine.
+			wantError: "",
 		},
 	}
 
@@ -539,7 +527,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 		wantError    string
 		assertResult func(*testing.T, map[string]any)
 	}{
-		// set-deps: unknown key errors
 		{
 			name: "set_deps_unknown_key_errors",
 			setup: func(t *testing.T) {
@@ -552,7 +539,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "unknown field",
 		},
-		// set-deps: absent depends_on key errors
 		{
 			name: "set_deps_absent_depends_on_errors",
 			setup: func(t *testing.T) {
@@ -565,7 +551,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "missing required field: depends_on",
 		},
-		// set-deps: explicit [] clears the list
 		{
 			name: "set_deps_empty_array_clears",
 			setup: func(t *testing.T) {
@@ -591,7 +576,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 				}
 			},
 		},
-		// upsert-batch: typo'd wrapper key errors
 		{
 			name: "upsert_batch_typo_wrapper_errors",
 			setup: func(t *testing.T) {
@@ -603,7 +587,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "unknown field",
 		},
-		// upsert-batch: absent tasks key errors
 		{
 			name: "upsert_batch_absent_tasks_errors",
 			setup: func(t *testing.T) {
@@ -615,7 +598,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "missing required field: tasks",
 		},
-		// upsert-batch: empty tasks array errors
 		{
 			name: "upsert_batch_empty_tasks_errors",
 			setup: func(t *testing.T) {
@@ -627,7 +609,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "tasks array must not be empty",
 		},
-		// merge: stale top-level set_phase errors
 		{
 			name: "merge_stale_set_phase_errors",
 			setup: func(t *testing.T) {
@@ -639,7 +620,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "unknown field",
 		},
-		// merge: inner set_status with unknown key (phase) errors
 		{
 			name: "merge_set_status_unknown_inner_key_errors",
 			setup: func(t *testing.T) {
@@ -651,7 +631,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "unknown field",
 		},
-		// merge: inner set_status missing status key errors
 		{
 			name: "merge_set_status_missing_status_key_errors",
 			setup: func(t *testing.T) {
@@ -663,7 +642,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			wantOK:       false,
 			wantError:    "missing required field: status",
 		},
-		// merge: happy path with set_status succeeds
 		{
 			name: "merge_with_set_status_succeeds",
 			setup: func(t *testing.T) {
@@ -689,7 +667,6 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 				}
 			},
 		},
-		// merge: set_status selects its target by handle
 		{
 			name: "merge_set_status_by_handle_succeeds",
 			setup: func(t *testing.T) {
@@ -830,12 +807,13 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 
 	tests := []struct {
 		name         string
-		setup        func(*testing.T) // seeds cwd + board state
+		setup        func(*testing.T)
 		verb         string
 		payload      string
 		wantExitCode int
 		wantOK       bool
-		wantError    string // substring; empty means any error message is fine
+		// wantError is a substring of the error; empty means any error message is fine.
+		wantError    string
 		assertResult func(*testing.T, map[string]any)
 		// assertStdout receives the raw stdout, for a check the runner's float64 decode would blur.
 		assertStdout func(*testing.T, string)
@@ -907,7 +885,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 			wantExitCode: 0,
 			wantOK:       true,
 			assertResult: func(t *testing.T, result map[string]any) {
-				// Verify status was actually cleared by doing a get.
 				_, getOut := runCLI(t, "get", `{"slug":"task-a"}`)
 				var getResult map[string]any
 				if err := json.Unmarshal([]byte(getOut), &getResult); err != nil {
@@ -924,7 +901,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 			},
 		},
 		// A stray key such as "phase" in a set-status payload must error.
-		// resolveLookup allows only {slug, id, status} and rejects all others.
 		{
 			name: "set_status_stray_phase_errors",
 			setup: func(t *testing.T) {
@@ -1125,21 +1101,16 @@ func stepLoadsHubBoardConfig(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepBoardPathResolution verifies the two board data dir resolution paths in PersistentPreRunE.
-// Without --board-path, the CLI uses fabriclayout.BoardDir(hub), derived from lymcwd.Resolve.
+// stepBoardPathResolution verifies which board data dir the CLI uses.
+// Without --board-path, it is the board dir of the hub above the cwd.
 // With --board-path, the supplied path takes precedence.
-// The fixture's real git repo lets lymcwd.Resolve succeed.
 func stepBoardPathResolution(t *testing.T, f *cliFixture) {
 	// The fixture's repository is the worktree, and its parent is the hub.
-	// lymcwd.Resolve(worktree) derives Hub = topDir.
-	// fabriclayout.BoardDir(Hub) is therefore filepath.Join(topDir, fabriclayout.BoltDirName).
 	topDir := filepath.Dir(f.cwd)
 
 	expectedBoardDir := fabriclayout.BoardDir(topDir)
 
 	t.Run("no_board_path_resolves_via_paths", func(t *testing.T) {
-		// PersistentPreRunE calls lymcwd.Resolve and derives cfg.Path = fabriclayout.BoardDir(topDir).
-		// Upsert writes board.json inside that derived board dir.
 		exitCode, stdout := runCLI(t, "upsert", `{"slug":"path-test","title":"Path Test","labels":["bug"]}`)
 		if exitCode != 0 {
 			t.Fatalf("upsert exit %d; stdout: %s", exitCode, stdout)
@@ -1151,10 +1122,7 @@ func stepBoardPathResolution(t *testing.T, f *cliFixture) {
 	})
 
 	t.Run("board_path_flag_overrides_resolution", func(t *testing.T) {
-		// --board-path bypasses lymcwd.Resolve and uses the supplied path directly.
-		// list is a read-only operation that works under --board-path (no render step),
-		// so this subtest verifies redirection by comparing task counts.
-		// absOverride is a fresh empty dir with 0 tasks.
+		// list is a read-only operation that works under --board-path (no render step).
 		// expectedBoardDir already holds the "path-test" task from the first subtest, so it holds 1 task.
 		absOverride := t.TempDir()
 
@@ -1172,7 +1140,6 @@ func stepBoardPathResolution(t *testing.T, f *cliFixture) {
 				len(overrideTasks), absOverride)
 		}
 
-		// list without --board-path resolves the board through git.
 		exitDefault, outDefault := runCLI(t, "list")
 		if exitDefault != 0 {
 			t.Fatalf("list (default path) exit %d; stdout: %s", exitDefault, outDefault)
@@ -1199,7 +1166,7 @@ func stepBoardPathResolution(t *testing.T, f *cliFixture) {
 
 	t.Run("intake_resolves_the_hub_repository_through_its_binding_then_origin", func(t *testing.T) {
 		// The fixture hub records no binding and its repository has no origin remote,
-		// so the refusal comes from HubRepoURL and names the missing origin remote.
+		// so the refusal names the missing origin remote.
 		exitCode, stdout := runCLI(t, "intake", "list")
 		if exitCode != 1 || !strings.Contains(stdout, "no usable origin remote") {
 			t.Errorf("intake list exit %d, stdout %s; want exit 1 naming the missing origin remote", exitCode, stdout)

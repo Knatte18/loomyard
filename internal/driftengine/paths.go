@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// JudgeSnapshotDir returns the directory the judge snapshot of the worktree worktreeName is kept in.
+// JudgeSnapshotDir returns the directory the snapshot of the worktree worktreeName is kept in.
 // hubScratch is the hub's scratch directory.
 func JudgeSnapshotDir(hubScratch, worktreeName string) string {
 	return filepath.Join(hubScratch, lymdirs.DriftJudgeDirName, worktreeName)
@@ -18,10 +18,10 @@ func JudgeSnapshotDir(hubScratch, worktreeName string) string {
 // driftDirName is the directory segment both the durable and the ephemeral drift directory carry.
 const driftDirName = "drift"
 
-// logsDirName is the directory segment of the durable drift logs, which the judge guard leaves out.
+// logsDirName is the directory segment of the durable drift logs.
 const logsDirName = "logs"
 
-// The names of the durable files the records guard, the seal and the judge read.
+// The names of the durable files.
 // findingsFileName is the findings file, which lies under the logs directory.
 const (
 	scopeFileName     = "scope.json"
@@ -32,21 +32,21 @@ const (
 )
 
 // Paths holds every path the drift module reads or writes, joined onto one anchor root.
-// The durable files lie under _lym/drift and are fabric-synced;
-// the ephemeral files lie under .lym/drift and are never tracked.
+// The durable files lie under `_lym/drift` and are fabric-synced;
+// the ephemeral files lie under `.lym/drift` and are never tracked.
 type Paths struct {
 	// Scope is the durable scope record.
 	Scope string
-	// Judged is the durable record of the judge's stored rulings; the records guard covers it with the scope record.
+	// Judged is the durable record of the stored rulings.
 	Judged string
-	// Expected is the expectation the expect agent writes, which Drift-Expect seals.
+	// Expected is the expectation, which is sealed once written.
 	Expected string
-	// Judgement is the file the judge writes its rulings to, outside the records guard;
-	// Drift-Verify removes it once the rulings are stored.
+	// Judgement is the file the rulings are written to;
+	// it is removed once the rulings are stored.
 	Judgement string
 	// LogsDir holds the log of every capture, compare and child run.
 	LogsDir string
-	// Findings is the file under LogsDir a Stuck over judge rulings writes every finding to; the halt names it.
+	// Findings is the file under `LogsDir` that every finding is written to on a halt over the rulings.
 	Findings string
 	// Capture is the ephemeral capture record.
 	Capture string
@@ -56,9 +56,9 @@ type Paths struct {
 	CaptureMarker string
 	// CompareMarker is the lock a running compare holds.
 	CompareMarker string
-	// Listing is the ephemeral identity listing of the baseline's cases, which Drift-Expect writes for the expect agent to read.
+	// Listing is the ephemeral identity listing of the baseline's cases.
 	Listing string
-	// JudgeRequest is the ephemeral request Drift-Verify writes before each judge spawn.
+	// JudgeRequest is the ephemeral request written before each ruling.
 	JudgeRequest string
 	// BaselineDir is the directory the capture writes its profile files to.
 	BaselineDir string
@@ -93,13 +93,13 @@ func NewPaths(anchorRoot string) Paths {
 	}
 }
 
-// metaDirFor returns the metadata directory of the capture directory dir: a sibling, so no capture lists its files.
+// metaDirFor returns the metadata directory of the capture directory dir: a sibling of it, so no capture lists its files.
 func metaDirFor(dir string) string {
 	return dir + ".meta"
 }
 
 // DirRel returns the durable drift directory relative to the anchor root, always forward-slashed.
-// It is `_lym/drift`, the form a commit pathspec takes.
+// It is `_lym/drift`.
 func DirRel() string {
 	return path.Join(lymdirs.LymDirName, driftDirName)
 }

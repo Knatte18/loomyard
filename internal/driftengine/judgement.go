@@ -1,4 +1,4 @@
-// judgement.go holds the sole parser of `_lym/drift/judgement.yaml`, the rulings the judge writes, and its model.
+// judgement.go parses `_lym/drift/judgement.yaml`, which holds the rulings on a diff, and defines the types for them.
 
 package driftengine
 
@@ -15,7 +15,7 @@ import (
 // Ruling is the judge's ruling on one cell or one case.
 type Ruling string
 
-// The rulings the judge gives.
+// The rulings a diff can receive.
 const (
 	// RulingMatches says the change fits the entry that expects it.
 	RulingMatches Ruling = "matches"
@@ -34,15 +34,15 @@ const (
 	RulingUncaused Ruling = "uncaused"
 )
 
-// Judgement is the rulings one judge spawn wrote.
+// Judgement is the set of rulings for one diff.
 // Under DiffLines it holds Cells and OpenRanges, and under DiffCommand Cases.
 // Under either mode it holds Files.
 type Judgement struct {
-	// SpawnID names the spawn the judge was handed these cells or cases in.
+	// SpawnID is the id of the judge spawn these rulings answer.
 	SpawnID string `yaml:"spawn_id"`
 	// Cells are the rulings on the judged cells, one per cell id.
 	Cells []CellRuling `yaml:"cells"`
-	// OpenRanges notes what the judge checked for each open range covering a judged cell.
+	// OpenRanges notes what was checked for each open range covering a judged cell.
 	OpenRanges []OpenRangeNote `yaml:"open_ranges"`
 	// Cases are the rulings on the failing compare, one per case.
 	Cases []CaseRuling `yaml:"cases"`
@@ -50,13 +50,13 @@ type Judgement struct {
 	Files []FileRuling `yaml:"files"`
 }
 
-// FileRuling is the judge's ruling on one listed file.
+// FileRuling is the ruling on one listed file.
 type FileRuling struct {
-	// ID is the file id the spawn handed the judge.
+	// ID is the id of the file this ruling covers.
 	ID string `yaml:"id"`
 	// Ruling is RulingNone or RulingLoosened.
 	Ruling Ruling `yaml:"ruling"`
-	// Reason is why the judge ruled so.
+	// Reason is why this ruling was given.
 	Reason string `yaml:"reason"`
 	// Checks are the loosened checks of the file, one per loosened assertion, and empty under RulingNone.
 	Checks []LoosenedRuling `yaml:"checks"`
@@ -64,7 +64,7 @@ type FileRuling struct {
 	CarriedBy []string `yaml:"carried_by"`
 }
 
-// LoosenedRuling is the judge's ruling on one loosened check of a file.
+// LoosenedRuling is the ruling on one loosened check of a file.
 type LoosenedRuling struct {
 	// Test names the test holding the check.
 	Test string `yaml:"test"`
@@ -74,45 +74,45 @@ type LoosenedRuling struct {
 	Ruling Ruling `yaml:"ruling"`
 	// Cause is the measured cause a Loosened-Check trailer names, and empty under RulingUncaused.
 	Cause string `yaml:"cause"`
-	// Reason is why the judge ruled so.
+	// Reason is why this ruling was given.
 	Reason string `yaml:"reason"`
 }
 
-// CellRuling is the judge's ruling on one cell.
+// CellRuling is the ruling on one cell.
 type CellRuling struct {
-	// ID is the cell id the spawn handed the judge.
+	// ID is the id of the cell this ruling covers.
 	ID string `yaml:"id"`
 	// Ruling is RulingMatches or RulingNoMatch.
 	Ruling Ruling `yaml:"ruling"`
-	// Reason is why the judge ruled so.
+	// Reason is why this ruling was given.
 	Reason string `yaml:"reason"`
 }
 
-// CaseRuling is the judge's ruling on one case of a failing compare.
+// CaseRuling is the ruling on one case of a failing compare.
 type CaseRuling struct {
 	// Case is the case's name.
 	Case string `yaml:"case"`
 	// Ruling is RulingMatches, RulingNoMatch or RulingUnexpected.
 	Ruling Ruling `yaml:"ruling"`
-	// Reason is why the judge ruled so.
+	// Reason is why this ruling was given.
 	Reason string `yaml:"reason"`
 }
 
-// OpenRangeNote records that the judge checked what an open range covers.
+// OpenRangeNote records what was checked about one open range.
 type OpenRangeNote struct {
 	// Case is the case holding the range.
 	Case string `yaml:"case"`
 	// Range is the range as the expectation spells it.
 	Range string `yaml:"range"`
-	// Checked is what the judge looked at to see the open range covers only intended changes.
+	// Checked is what was looked at to see the open range covers only intended changes.
 	Checked string `yaml:"checked"`
 }
 
-// JudgementWant is what a spawn handed the judge, which the judgement must answer in full.
+// JudgementWant is what a judgement must answer in full.
 type JudgementWant struct {
 	// Mode is DiffLines or DiffCommand.
 	Mode string
-	// SpawnID is the spawn's id.
+	// SpawnID is the id of the judge spawn the judgement must answer.
 	SpawnID string
 	// CellIDs are the ids of the cells the judge must rule on, under DiffLines.
 	CellIDs []string
@@ -124,22 +124,10 @@ type JudgementWant struct {
 	FileIDs []string
 }
 
-// ParseJudgement parses judgement.yaml's bytes against what the spawn handed the judge.
-// The file is agent-written, so an unknown field is refused.
-//
-// It refuses a spawn_id other than want's.
-// Under DiffLines it refuses a missing, duplicate or unknown cell id, and a ruling outside matches and does not match.
-// It also refuses an empty reason and a cases list.
-// It also refuses an open range covering a judged cell that open_ranges does not list.
-// Under DiffCommand it refuses a ruling outside the three rulings, an empty reason or a repeated case;
-// it also refuses no case at all when the compare failed, and a cells or open_ranges list.
-// Under either mode it refuses a missing, duplicate or unknown file id.
-// It also refuses a file ruling outside none and loosened, and an empty file reason.
-// It also refuses a none file carrying checks and a loosened file carrying none.
-// It also refuses a check with an empty test, loosened text or reason.
-// It also refuses a check ruling outside caused and uncaused, and a caused check with an empty cause.
-// The error lists every finding, one per line, each naming its entry.
-// The judge's gate hands that error back as the findings to fix.
+// ParseJudgement returns the judgement that data, the bytes of judgement.yaml, holds.
+// The returned judgement answers want in full.
+// The file is agent-written, so the data must use only the fields these types declare.
+// want.Mode must be DiffLines or DiffCommand.
 func ParseJudgement(data []byte, want JudgementWant) (Judgement, error) {
 	if want.Mode != DiffLines && want.Mode != DiffCommand {
 		return Judgement{}, fmt.Errorf("judgement.yaml: mode %q is neither %q nor %q", want.Mode, DiffLines, DiffCommand)

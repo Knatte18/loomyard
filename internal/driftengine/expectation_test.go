@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParseExpectation covers the shapes both modes accept and each refusal, naming the rule it must state.
 func TestParseExpectation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -116,8 +115,6 @@ func TestParseExpectation(t *testing.T) {
 	}
 }
 
-// TestExpectationCover covers which entry covers each kind of cell.
-// It also covers the merge of an amendment and the entries that cover no cell.
 func TestExpectationCover(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

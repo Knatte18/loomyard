@@ -30,13 +30,13 @@ func withoutCode(cfg gateslot.Config, location *lymcwd.Location, request testReq
 // lacksCode reports whether neither the working tree nor the commit the change starts from holds a code file of row.
 // Untracked files count as the working tree's, and ignored ones do not.
 // So a change that removes the last code file reports false.
-// A row that names no source extension, and a listing that cannot be read, report false too.
+// A row that names no source extension reports false.
+// A listing whose failure is only logged reports false too.
 func lacksCode(row langtable.Row, location *lymcwd.Location, request testRequest) bool {
 	if len(row.Files.SourceExtensions) == 0 {
 		return false
 	}
 	repo := gitrepo.New(request.root)
-	// The tracked files alone settle nearly every repository, so the untracked ones are listed second.
 	for _, query := range []gitrepo.FileQuery{{Tracked: true}, {Untracked: true}} {
 		paths, err := repo.Files(query)
 		if err != nil {

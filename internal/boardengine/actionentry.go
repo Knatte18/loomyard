@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// The board.json keys of Task.Script and Task.OperatorRelease; an upsert payload carries the first alone.
+// The board.json keys of the script and the operator release of an entry.
 const (
 	scriptKey          = "script"
 	operatorReleaseKey = "operator_release"
@@ -17,7 +17,8 @@ const (
 const (
 	// StatusRunning is the status of an action whose script runs.
 	StatusRunning = "running"
-	// StatusFailed is the status of an action whose script ended without success; a new release tries it again.
+	// StatusFailed is the status of an action whose script ended without success,
+	// or whose script the hub's config no longer names.
 	StatusFailed = "failed"
 )
 
@@ -34,8 +35,8 @@ func isRunningAction(t Task) bool {
 	return t.Kind == KindAction && statusText(t.Status) == StatusRunning
 }
 
-// checkActionFields refuses an action that names no script or carries a field only another kind carries.
-// It also refuses a script or a hold on any other kind.
+// checkActionFields returns nil when t fits its kind, and an error otherwise.
+// Only an action names a script or holds landings, and it must name one.
 func checkActionFields(t Task) error {
 	if t.Kind != KindAction {
 		if len(t.Holds) > 0 {
@@ -78,7 +79,7 @@ func checkActionFields(t Task) error {
 		}
 		wayForward := "drop the " + c.field + " field"
 		if c.field == "issues" {
-			// A merge fills the field from the entries it removes, so the payload may hold none to drop.
+			// A merge fills the issues from the entries it removes, so the payload may hold none to drop.
 			wayForward += ", or, in a merge, fold the entry that records the issues into a task or a note instead"
 		}
 		return fmt.Errorf("action %q has %s, and an action carries only a slug, title, brief, body, %s, depends_on, %s, parked and status: %s",
@@ -90,7 +91,8 @@ func checkActionFields(t Task) error {
 	return nil
 }
 
-// checkActionKind refuses a write that takes the entry slug from kind before to kind now when one of the two is action.
+// checkActionKind returns nil when entry slug keeps its kind,
+// or neither kind before nor kind now is action, and an error otherwise.
 func checkActionKind(slug, before, now string) error {
 	if before == now || (before != KindAction && now != KindAction) {
 		return nil
@@ -99,7 +101,7 @@ func checkActionKind(slug, before, now string) error {
 		slug, before, now, now)
 }
 
-// refusePromotion refuses to make a project or an action a task.
+// refusePromotion returns nil when entry may be made a task, and an error otherwise.
 func refusePromotion(entry Task) error {
 	switch entry.Kind {
 	case KindProject:
@@ -111,7 +113,8 @@ func refusePromotion(entry Task) error {
 }
 
 // frontWaits returns the open front tasks of the prime, the slugs every action that is not done counts as waiting for.
-// A draft front task counts, and a done or abandoned one does not.
+// A draft front task counts,
+// and a done or abandoned one does not.
 // It returns none when entries holds no such action.
 func frontWaits(entries []Task) []string {
 	hasOpenAction := false
@@ -131,7 +134,8 @@ func frontWaits(entries []Task) []string {
 }
 
 // outermostOpenBeam returns the slug of the highest open beam above the entry slug, empty when none stands above it.
-// The entry itself is never the answer, and a chain of projects that loops back ends the walk.
+// The entry itself is never the answer,
+// and a loop among projects cannot make the search run forever.
 func outermostOpenBeam(bySlug map[string]Task, slug string) string {
 	outermost := ""
 	visited := map[string]bool{slug: true}

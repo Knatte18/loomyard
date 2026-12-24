@@ -67,8 +67,7 @@ func (s *Store) firstRemovedProject(removeSlugs []string) string {
 }
 
 // checkRemovedProjectsUnnamed refuses a merge that removes a project while a surviving entry still names it in project.
-// The upserted entry counts as surviving under its own slug,
-// and the error lists the entries that still name the project.
+// The upserted entry counts as surviving under its own slug.
 func (s *Store) checkRemovedProjectsUnnamed(projected []Task, incoming Task, removeSlugs []string) error {
 	for _, slug := range removeSlugs {
 		removed, held := s.GetTask(slug)

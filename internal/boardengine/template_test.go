@@ -1,7 +1,4 @@
-// template_test.go holds tests for the boardengine ConfigTemplate generator.
-//
-// It checks that ConfigTemplate parses as YAML and resolves to the correct defaults.
-// It also checks that every required key is present when the environment is empty.
+// template_test.go checks that the template from ConfigTemplate resolves to its defaults with an empty environment.
 
 package boardengine
 
@@ -14,7 +11,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestConfigTemplate_ResolvesToDefaults asserts the template resolves to correct defaults with an empty environment.
 func TestConfigTemplate_ResolvesToDefaults(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -26,12 +26,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 )
 
-// SlotBusyExit is the exit code of a capped `lym gate test` call whose run goes on past the caller's keep-warm cap.
-// It is EX_TEMPFAIL, not a failure.
-// The caller runs the same command again and can tell a run still going from a failing test run.
+// SlotBusyExit is the exit code of a capped `lym gate test` call whose run goes on past its keep-warm cap.
+// It is EX_TEMPFAIL, not a test failure.
+// It tells a run still going apart from a failing test run.
 const SlotBusyExit = 75
 
-// defaultGoBinary is the go command `lym gate test` builds `lym` with.
+// defaultGoBinary is the go command that builds `lym`.
 const defaultGoBinary = "go"
 
 // defaultPipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
@@ -47,33 +47,31 @@ const defaultSamplePeriod = gaterun.DefaultSamplePeriod
 const defaultPreTierCeiling = 10 * time.Minute
 
 // defaultRerunDelay is how long a tier waits before its one rerun.
-// The tier failed on a resource shortage or crashed its test runner.
 // The delay is long enough for a burst of short-lived processes elsewhere to end.
 const defaultRerunDelay = 10 * time.Second
 
 // defaultFarmGrace is how much longer than a tier's timeout the farm waits before it ends a run.
 const defaultFarmGrace = 30 * time.Second
 
-// defaultFarmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
+// defaultFarmSetup is the time a farm attempt's deadline allows the farm to set up its repository.
 const defaultFarmSetup = 2 * time.Minute
 
 // defaultFarmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks.
-// The bound covers its fetches and toolchain programs.
 const defaultFarmDependencies = 10 * time.Minute
 
-// Command builds the cobra command tree for the gate module.
+// Command returns the command tree of the gate module.
 func Command() *cobra.Command {
 	return newCommand(defaultGoBinary, defaultSamplePeriod, defaultPreTierCeiling, time.Minute, defaultRerunDelay, defaultPipeWaitDelay, defaultDetachSeams())
 }
 
-// newCommand builds the gate command tree from its parameters.
-// goBinary is the go command a prebuilding tier builds `lym` with;
-// samplePeriod is how often the CPU watchdog samples a tier's process tree;
-// preTierCeiling bounds the work before the first tier;
-// timeoutUnit is the length of one `gate.tiers.<tier>.timeout_min` minute;
-// rerunDelay is how long a tier waits before its one rerun after a resource shortage or a crashed test runner;
-// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits;
-// seams holds the bounds and launcher of a capped call's front, and the slot poll and load probe of a `test` call.
+// newCommand returns the gate command tree that the given values configure.
+// The go command is the one a prebuilding tier builds `lym` with.
+// The sample period sets how often the CPU watchdog samples a tier's process tree,
+// and the pre-tier ceiling bounds the work before the first tier.
+// The timeout unit is the length of one minute of a tier's configured timeout.
+// The rerun delay is how long a tier waits before its one rerun after a resource shortage or a crashed test runner,
+// and the pipe wait delay is how long a tier's or the build's output is still read after its shell exits.
+// The seams hold the bounds and launcher of a capped call's front, and the slot poll and load probe of a `test` call.
 func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rerunDelay, pipeWaitDelay time.Duration, seams detachSeams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gate",
@@ -175,8 +173,7 @@ Examples:
 }
 
 // tierFlagValue is the value of the repeatable --tier flag: the tier numbers in the order typed.
-// Each comma-separated word is a number, such as 2, or a tier's name as the gate prints it, such as tier2;
-// any other word is refused with both forms as its way forward.
+// Each comma-separated word is a number, such as 2, or a tier's name as the gate prints it, such as tier2.
 type tierFlagValue struct {
 	numbers *[]int
 }
@@ -197,7 +194,7 @@ func (v *tierFlagValue) Set(value string) error {
 	return nil
 }
 
-// String implements pflag.Value.
+// String implements pflag.Value and returns the tier numbers as a bracketed, comma-separated list.
 func (v *tierFlagValue) String() string {
 	words := make([]string, len(*v.numbers))
 	for i, number := range *v.numbers {
@@ -206,14 +203,14 @@ func (v *tierFlagValue) String() string {
 	return "[" + strings.Join(words, ",") + "]"
 }
 
-// Type implements pflag.Value.
+// Type implements pflag.Value and returns `intSlice`.
 func (v *tierFlagValue) Type() string {
 	return "intSlice"
 }
 
 // RefusesRunAgentCall reports whether cfg's gate refuses a run agent's `lym gate test` call of words.
 // Such a call is refused for starting every tmux test of its scope.
-// words are the call's words after `test`, flags and targets as typed;
+// words are the call's words after `test`, flags and targets as typed.
 // words that do not parse as the verb's flags refuse nothing.
 func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
 	testCmd, _, err := Command().Find([]string{"test"})
@@ -233,7 +230,7 @@ func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
 	return tmuxTierRefusal(cfg, request) != ""
 }
 
-// tierNumberRefusal is the refusal for a --tier word that is neither a tier number nor a tier's name.
+// tierNumberRefusal returns the refusal for a --tier word that is neither a tier number nor a tier's name.
 func tierNumberRefusal(word string) string {
 	return fmt.Sprintf("--tier takes a tier number or a tier's name, and %q is neither; way forward: pass one of them, as in --tier 0 or --tier %s, then re-run the same command", word, tierName(0))
 }
@@ -248,33 +245,38 @@ type testRequest struct {
 	preTierCeiling time.Duration
 	// timeoutUnit is the length of one `gate.tiers.<tier>.timeout_min` minute.
 	timeoutUnit time.Duration
-	// rerunDelay is how long a tier waits before its one rerun after a resource shortage or a crashed test runner.
+	// rerunDelay is how long a tier waits before its one rerun.
 	rerunDelay time.Duration
-	// hostLoad reads the busy share of this machine's CPU time that a budget re-run on it is judged against;
-	// nil reads none, so no re-run counts as loaded.
+	// hostLoad reads the busy share of this machine's CPU time that a budget re-run on it is judged against.
+	// A nil hostLoad reads none, so no re-run counts as loaded.
 	hostLoad hostLoadProbe
 	// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
 	pipeWaitDelay time.Duration
 	// farmGrace is how much longer than a tier's timeout the farm waits before it ends a run.
 	farmGrace time.Duration
-	// farmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
+	// farmSetup is the time a farm attempt's deadline allows the farm to set up its repository.
 	farmSetup time.Duration
-	// farmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks;
-	// zero takes defaultFarmDependencies.
+	// farmDependencies bounds a farm attempt's gathering of the dependencies the farm lacks.
+	// Zero takes defaultFarmDependencies.
 	farmDependencies time.Duration
-	// slotPoll is the pause between slot acquire attempts while every slot is held; zero takes the pool's own.
+	// slotPoll is the pause between slot acquire attempts while every slot is held.
+	// Zero takes the pool's own.
 	slotPoll time.Duration
-	// niceness is the nice value of a tier's or the build's shell on Unix; 0 is the default.
+	// niceness is the nice value of a tier's or the build's shell on Unix.
+	// 0 is the default.
 	niceness int
 	// stderr receives the verb's lines beside its output:
 	// the CPU watchdog's quit, the memory guard's kills, a tier's timeout or memory cap, and each tier's summary.
 	stderr io.Writer
-	// dir is the -C value as typed; empty means the tier's own dir.
+	// dir is the -C value as typed.
+	// Empty means the tier's own dir.
 	dir  string
 	tags string
-	// gate is the --gate key: its tiers run and its scope form applies; empty for a call with manual flags.
+	// gate is the --gate key: its tiers run and its scope form applies.
+	// It is empty for a call with manual flags.
 	gate string
-	// tiers are the --tier values as typed; empty means tier0 unless uptoGiven.
+	// tiers are the --tier values as typed.
+	// Empty means tier0 unless uptoGiven.
 	tiers []int
 	// upto is the --upto value, read only when uptoGiven.
 	upto      int
@@ -298,7 +300,8 @@ type testRequest struct {
 	// tier0Base is the --tier0-base revision.
 	// A --gate key of scope all then runs tier0 over the diff from it, and its other tiers whole.
 	tier0Base string
-	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
+	// copies is the --copies value: how many copies of the gate key's one tier run side by side.
+	// 0 is off.
 	copies int
 	// host is the --host value: auto, local, farm or farm-first.
 	// In the hub's own worktree with the farm on, empty places an upkeep call as farm and reads beam.gate_host for any other.
@@ -311,8 +314,9 @@ type testRequest struct {
 	// runsLive is set for a call whose every run, guard steps included, must start its tests:
 	// a --no-carry call, a --copies call and one whose gate key sets `gate.gates.<key>.reuse` to false.
 	runsLive bool
-	// copiesRun is how many copies the tier run in progress runs; 0 runs the tier once.
-	// runWithSlots sets it once the lease is held.
+	// copiesRun is how many copies the tier run in progress runs.
+	// 0 runs the tier once.
+	// It is set once the lease is held.
 	copiesRun int
 	// runAgent is true when the call comes from a run agent's session, which the strand name in its environment shows.
 	// Only the verb's flag parsing sets it.
@@ -323,32 +327,35 @@ type testRequest struct {
 	siteNote string
 	// args are the arguments after `--`, which fill each tier's {args}.
 	args []string
-	// terms are the class filter terms each invocation of explicit targets runs under; only `lym gate red-first` sets them.
+	// terms are the class filter terms each invocation of explicit targets runs under.
 	terms []string
 	// checkoutRoot, when set, replaces the worktree root that the tiers' dirs and the build's dir resolve against.
-	// `lym gate red-first` sets it to a checkout of the base, so the hub's tiers build and run that code.
 	checkoutRoot string
-	// junitFile, when set, is the JUnit XML file a `results: junit` tier writes, and it stays after counting.
-	// `lym gate red-first` sets it for a call of one tier and one invocation, and judges the tests from the file.
+	// junitFile, when set, is the JUnit XML file a `results: junit` tier writes,
+	// and it stays after counting.
 	junitFile string
 
-	// The fields below are filled by runTest once the hub is resolved and the config loaded, and read by the tier runs.
+	// The fields below are filled once the hub is resolved and the config loaded,
+	// except the observer, the phase, the front tree and the two production seams at the end.
 
-	// hubEnv is the hub's env.yaml variables, which the call's children run with.
+	// hubEnv is the hub's env.yaml variables.
 	hubEnv envconfig.Config
-	// sessionEnv is the environment of the session that started the call, against which each tier's env is compared.
+	// sessionEnv is the environment of the session that started the call.
 	sessionEnv []string
 	// root is the worktree root the tiers' dirs and a prebuild are relative to.
 	root string
-	// prebuiltStore is the hub's store of prebuilt `lym` binaries; empty outside a hub.
+	// prebuiltStore is the hub's store of prebuilt `lym` binaries.
+	// It is empty outside a hub.
 	prebuiltStore string
-	// lymStamp names the VCS identity a `lym` built from root carries, as gaterun.BuildStamp renders it.
+	// lymStamp names the VCS identity a `lym` built from root carries.
 	// It is empty when the call did not read the tree it starts on, so every prebuild builds.
 	lymStamp string
 	// tierTestsUnread is set when the scope kind of the hub's language row reads no Go test files of a tier run's targets.
-	// Its {test_targets} then takes every target, and a tier asking for a prebuilt `lym` always builds it.
+	// Its {test_targets} then takes every target,
+	// and a tier asking for a prebuilt `lym` always builds it.
 	tierTestsUnread bool
-	// busyQuit is the CPU watchdog's busy window; 0 turns it off.
+	// busyQuit is the CPU watchdog's busy window.
+	// 0 turns it off.
 	busyQuit time.Duration
 	// watching is whether the CPU watchdog applies to this run.
 	watching bool
@@ -360,28 +367,31 @@ type testRequest struct {
 	// Only then does a tier run log and print its `-trimpath` line, and print its started line.
 	goNotices bool
 	// held are the sorted names of the `//lym:only` tests whose marker does not name the call's --gate key.
-	// Every listed tier run skips them and the guard step leaves them out; empty without --gate or under another scoper.
+	// Every listed tier run skips them,
+	// and the guard step leaves them out.
+	// Empty without --gate or under another scoper.
 	held []string
 	// marked holds the `//lym:only` tests whose marker names the call's --gate key.
-	// It groups them by their file's tier, then by package directory relative to the scanned module;
-	// a key of scope marked runs them in its guard step.
+	// It groups them by their file's tier, then by package directory relative to the scanned module.
+	// A key of scope marked runs them in its guard step.
 	marked map[int]map[string][]string
-	// observer hears each tier start and end; its zero value observes nothing.
+	// observer hears each tier start and end.
+	// Its zero value observes nothing.
 	observer TierObserver
-	// phase, when set, hears where the call stands as each tier waits for slots and runs; only a detached runner sets it.
+	// phase, when set, hears where the call stands as each tier waits for slots and runs.
 	phase func(runPhase)
-	// frontTree is the tree identity the front of a detached run read before it started the runner; nil for any other call.
+	// frontTree is the tree identity of a detached run, read before its runner started.
+	// Nil for any other call.
 	frontTree *treeRecord
-	// processCapFor runs the process cap over a tier run's marker; nil means the production cap.
-	// A test replaces it so the cap trips without a runaway.
+	// processCapFor runs the process cap over a tier run's marker.
+	// Nil means the production cap.
 	processCapFor func(ctx context.Context, marker string) string
-	// memoryGuardFor runs the memory guard over a tier run's command; nil means the production guard.
-	// A test replaces it so the guard kills without a runaway.
+	// memoryGuardFor runs the memory guard over a tier run's command.
+	// Nil means the production guard.
 	memoryGuardFor func(ctx context.Context, pid int) []gaterun.GuardKill
 }
 
 // absoluteDir returns the directory a request runs in: dir made absolute against cwd, or cwd when dir is empty.
-// It fails when a named directory does not exist or is not a directory.
 func absoluteDir(cwd, dir string) (string, error) {
 	if dir == "" {
 		return cwd, nil
@@ -396,9 +406,7 @@ func absoluteDir(cwd, dir string) (string, error) {
 	return dir, nil
 }
 
-// guardScanRefusal is the refusal text for a failed module guard scan of moduleDir.
-// A guard-scan error names its file, and its line when it has one, with the way forward its kind gives;
-// any other error names the module directory.
+// guardScanRefusal returns the refusal text for a failed module guard scan of moduleDir.
 func guardScanRefusal(moduleDir string, err error) string {
 	facts := gatecore.ScanFacts{Kind: gatecore.ScanFailed, Message: err.Error(), ModuleDir: moduleDir}
 	var scanErr *impactset.GuardScanError

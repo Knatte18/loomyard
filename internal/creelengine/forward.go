@@ -1,13 +1,14 @@
-// forward.go implements the forward verb, which moves an unread message its holder has not read to another receiver.
+// forward.go implements the forward verb, which moves an unread message to another receiver.
 
 package creelengine
 
 import "fmt"
 
 // Forward moves an unread message the caller holds to receiver.
-// The holder changes, From stays, and the caller joins the message's path.
+// The holder changes, From stays,
+// and the caller joins the message's path.
 // A message from another hub or machine is forwarded only to a strand of this hub.
-// A receiver that is a name of another machine is refused.
+// The receiver must not be a name of another machine.
 func (s *Store) Forward(sender Sender, id int64, receiver string) error {
 	if err := refuseMachineAddress(receiver, "forward"); err != nil {
 		return err

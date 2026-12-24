@@ -28,14 +28,13 @@ const (
 
 // BridgeEnvelope is the first line of a bridge message: who wrote it, to whom, and under which ids.
 type BridgeEnvelope struct {
-	// From is the orch that wrote the message and To the orch it is for.
 	From, To agentname.MachineAddress
 	// ID is the id the sending machine gave the message.
 	ID int64
 	// ReplyTo is the id the receiving machine gave the message this one answers, 0 for mail.
 	ReplyTo int64
 	// DeliveredTo is the name, on the sending machine, of the orch the answered message was delivered to.
-	// Only a reply from an orch that message was forwarded to sets it, so the receiving machine accepts that reply.
+	// Only a reply from an orch that message was forwarded to sets it.
 	DeliveredTo string
 }
 
@@ -43,7 +42,7 @@ type BridgeEnvelope struct {
 // The line reads `[lym-bridge] from=<machine>::<name> to=<machine>::<name> id=<id>`.
 // When ReplyTo is set, ` reply-to=<id>` follows the id.
 // When DeliveredTo is set as well, ` delivered-to=<name>` follows the reply-to.
-// The caller escapes body for Slack.
+// The caller must escape body for Slack.
 func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 	line := strings.Join([]string{
 		bridgeEnvelopePrefix,
@@ -65,12 +64,13 @@ func formatBridgeAddress(address agentname.MachineAddress) string {
 	return agentname.FormatMachineAddress(address.Machine, address.Name.String())
 }
 
-// ParseBridgeMessage reads text, a message as Slack delivers it.
-// It answers the envelope, the body after the first line and true.
-// It answers false for a first line that is not exactly the envelope FormatBridgeMessage writes:
+// ParseBridgeMessage reads text, a bridge message as Slack delivers it,
+// and returns its envelope and the body after the first line.
+// It reports whether the first line is a bridge envelope in exactly this form:
 // the prefix, then `from=`, `to=` and `id=` in that order, and an optional `reply-to=`.
 // An optional `delivered-to=` may follow a reply-to and no other field.
-// Each id is a positive integer, and each address parses as a cross-machine address under the machine name rule.
+// Each id is a positive integer,
+// and each address parses as a cross-machine address with a valid machine name.
 // A delivered-to name parses as an agent name.
 // It judges no machine as this one's.
 func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
@@ -109,7 +109,8 @@ func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 	return envelope, body, true
 }
 
-// parseBridgeAddress reads a `<key><machine>::<name>` field.
+// parseBridgeAddress returns the address that follows key in field,
+// and reports whether field is key followed by a cross-machine address in the `<machine>::<name>` form.
 func parseBridgeAddress(field, key string) (agentname.MachineAddress, bool) {
 	value, found := strings.CutPrefix(field, key)
 	if !found {
@@ -119,7 +120,8 @@ func parseBridgeAddress(field, key string) (agentname.MachineAddress, bool) {
 	return address, err == nil
 }
 
-// parseBridgeID reads a `<key><id>` field whose id is a positive integer written without sign or leading zero.
+// parseBridgeID returns the id that follows key in field,
+// and reports whether field is key followed by a positive integer written without sign or leading zero.
 func parseBridgeID(field, key string) (int64, bool) {
 	value, found := strings.CutPrefix(field, key)
 	if !found {
@@ -133,8 +135,8 @@ func parseBridgeID(field, key string) (int64, bool) {
 }
 
 // BridgeChannelName returns the name of the bridge channel of the pair of orchs one and other, lower-cased.
-// The name reads `bridge-<end>--<end>`, each end being the machine, `-` and the creel name with `:` turned to `-`.
-// The two ends are sorted, so both machines compute one name for a pair.
+// The name reads `bridge-<end>--<end>`, each end being the machine, `-` and the agent name with `:` turned to `-`.
+// The name is the same whichever of the two orchs comes first.
 // A name over Slack's length limit is cut and ends in a hash of the whole name.
 func BridgeChannelName(one, other agentname.MachineAddress) string {
 	ends := []string{bridgeChannelEnd(one), bridgeChannelEnd(other)}

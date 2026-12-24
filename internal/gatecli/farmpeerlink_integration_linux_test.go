@@ -1,5 +1,5 @@
 // farmpeerlink_integration_linux_test.go checks, on one live farm, which gate runs reach it under the peer link.
-// The sender's linked peers, the hub's farm switch and the server's policy decide where each call's tier run goes.
+// Its cases vary the sender's linked peers, the hub's farm switch and the server's policy.
 // It also checks that an own-user runner, a built farm server in own-user mode, takes a sender's run.
 
 package gatecli
@@ -36,7 +36,7 @@ import (
 const (
 	// peerLinkFarmSSH is the destination the sender's record gives the rig's farm peer.
 	peerLinkFarmSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41001"
-	// peerLinkOtherSSH is the destination of peerLinkOtherPeer.
+	// peerLinkOtherSSH is the destination of the second linked peer.
 	peerLinkOtherSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41002"
 	// peerLinkOtherOrigin is a hub origin the server's policy accepts in place of the hub's own.
 	peerLinkOtherOrigin = "https://example.invalid/other.git"
@@ -46,23 +46,23 @@ const (
 	peerLinkHoldTier = 1
 )
 
-// peerLink is the farm rig of the acceptance test with the files it rewrites between gate calls.
+// peerLink is a farm rig with the files it rewrites between gate calls.
 type peerLink struct {
 	rig *farmRig
-	// policyPath is the policy file the farm server rereads at every lease and recheck.
+	// policyPath is the file that holds the farm server's policy.
 	policyPath string
-	// holdMarker is the file the holding fixture writes once its run holds the farm.
+	// holdMarker is the file a held run writes once it holds the farm.
 	holdMarker string
 	// holdRelease is the file whose presence ends that run.
 	holdRelease string
-	// serverFlags are the flags every farm server of the test starts with.
+	// serverFlags are the flags every farm server of this rig starts with.
 	serverFlags []string
 }
 
 // linkRunnerName is the machine name the sender's record gives the own-user runner.
 const linkRunnerName = "osl46"
 
-// requireSubordinateIDs skips the test, naming what the host lacks, where this process can map no subordinate id.
+// requireSubordinateIDs skips the test where this process can map no subordinate id.
 func requireSubordinateIDs(t *testing.T) {
 	t.Helper()
 	account, err := user.Current()
@@ -82,18 +82,6 @@ func requireSubordinateIDs(t *testing.T) {
 	}
 }
 
-// TestPeerLinkFlows drives the peer link over two farm rigs, one per subtest.
-//
-// PeerLinkDecidesWhichRunsReachAFarm drives one hub's gate calls through the peer link.
-// The call that needs no farm runs first, since a farm turned off would drain a live listener.
-// Then one farm is started, and each step rewrites the sender's record or the server's policy in place.
-// A step names where its call's tier run went and, for a server refusal, what the listener recorded of it.
-//
-// AnOwnUserRunnerTakesRunsOverThePeerLink drives a sender's hub and an own-user runner through the peer link.
-// The sender's first gate call makes its token and starts its listener.
-// The kit carries the runner's farm connection as the two peer services do.
-// A tier run sent to the runner then passes there.
-//
 //lym:only finalize
 func TestPeerLinkFlows(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -105,6 +93,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		link := &peerLink{rig: rig}
 		link.writeHoldingFixture(t)
 
+		// The call that needs no farm runs first, since a farm turned off would drain a live listener.
 		link.stayWithNoFarm(t)
 		link.startFarm(t)
 		link.reachFarmOfTheLinkedPeer(t)
@@ -123,7 +112,6 @@ func TestPeerLinkFlows(t *testing.T) {
 		requireSubordinateIDs(t)
 		rig := newFarmRig(t)
 
-		// The sender's record holds the runner as an own-user server.
 		rig.enableFarm(t)
 		writeSenderRecord(t, rig.stateHome, peerengine.Peer{Name: linkRunnerName, Mode: peerengine.ModeOwnUser})
 
@@ -132,7 +120,8 @@ func TestPeerLinkFlows(t *testing.T) {
 			t.Fatal(err)
 		}
 		origin = peerengine.StripOriginCredentials(origin)
-		// The runner's server takes farm connections on a socket below its state directory, so that path is short.
+		// The OS caps a unix socket's path length, and the runner's socket sits below its state directory,
+		// so the state home stays short.
 		runnerHome, runnerStateHome := t.TempDir(), farmkit.ShortDir(t)
 		runnerState := filepath.Join(runnerStateHome, "lym")
 		farmkit.WriteSenderRecord(t, runnerState, peerengine.Peer{
@@ -141,7 +130,8 @@ func TestPeerLinkFlows(t *testing.T) {
 		})
 		installDir := filepath.Join(runnerState, lymdirs.OwnFarmInstallDirName)
 		stores := filepath.Join(installDir, lymdirs.OwnFarmStoresDirName)
-		// The caches belong to a subordinate id, so a test that fails before the server removes them leaves them to this.
+		// The caches belong to a subordinate id, which this user cannot remove,
+		// so this cleanup takes them when a test fails before the server removes them.
 		t.Cleanup(func() {
 			if out, err := execkit.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores).CombinedOutput(); err != nil {
 				t.Errorf("remove the peers' caches: %v: %s", err, out)
@@ -195,15 +185,14 @@ func farmPeer(name, destination string) peerengine.Peer {
 	return peerengine.Peer{Name: name, SSH: destination, Mode: peerengine.ModeFarmUser}
 }
 
-// stays asks for the farm and requires the run to stay on this machine with each of causes in the call's output.
+// stays requires a call for the farm to stay on this machine, naming each of causes in its output.
 func (l *peerLink) stays(t *testing.T, causes ...string) {
 	t.Helper()
 	output, machine := l.callOn(t, "0", "--"+hostFlag, beamsetting.GateHostFarm)
 	l.requireStayed(t, output, machine, causes)
 }
 
-// staysAuto runs a call that names no host and requires the run to stay on this machine.
-// Each of causes must appear in the call's output.
+// staysAuto requires a call that names no host to stay on this machine, naming each of causes in its output.
 func (l *peerLink) staysAuto(t *testing.T, causes ...string) {
 	t.Helper()
 	output, machine := l.callOn(t, "0")
@@ -223,7 +212,7 @@ func (l *peerLink) requireStayed(t *testing.T, output, machine string, causes []
 	}
 }
 
-// reaches asks for the farm and requires the run to go to the rig's farm.
+// reaches requires a call for the farm to go to the rig's farm.
 func (l *peerLink) reaches(t *testing.T) {
 	t.Helper()
 	l.rig.awaitIdleFarm(t)
@@ -243,7 +232,7 @@ func (l *peerLink) stayWithNoFarm(t *testing.T) {
 	})
 }
 
-// peerPolicy returns the policy of a pool of slots that accepts the kit's peer for origin.
+// peerPolicy returns a policy with the given number of slots that accepts one peer for origin.
 func peerPolicy(origin string, slots int) peerengine.Policy {
 	return peerengine.Policy{Slots: slots, Peers: []peerengine.PolicyPeer{{
 		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: origin}},
@@ -281,7 +270,8 @@ func (l *peerLink) reachFarmOfTheLinkedPeer(t *testing.T) {
 	}
 }
 
-// startHeldRun starts a call whose run holds the farm's slot, and returns once the run holds it.
+// startHeldRun starts a gate call whose run holds the farm's slot and returns once the run holds it.
+// It returns a channel that delivers the call's result when the call ends.
 func (l *peerLink) startHeldRun(t *testing.T) <-chan gateCall {
 	t.Helper()
 	for _, path := range []string{l.holdMarker, l.holdRelease} {
@@ -299,7 +289,7 @@ func (l *peerLink) startHeldRun(t *testing.T) <-chan gateCall {
 	return called
 }
 
-// endHeldRun releases the run startHeldRun started and requires it to have finished on the farm.
+// endHeldRun releases the held run whose result called delivers and requires it to have finished on the farm.
 func (l *peerLink) endHeldRun(t *testing.T, called <-chan gateCall) {
 	t.Helper()
 	if err := os.WriteFile(l.holdRelease, nil, 0o644); err != nil {
@@ -324,7 +314,6 @@ func (l *peerLink) endHeldRun(t *testing.T, called <-chan gateCall) {
 // stayWhenPeerIsAtItsCap checks that a call stays here while the pool's one slot is held,
 // and that a call pinned to the farm queues there.
 // It also checks that both runs finish on the farm.
-// An earlier hour-long run of the holding tier on the farm makes the machine choice expect the farm's slot to stay held.
 func (l *peerLink) stayWhenPeerIsAtItsCap(t *testing.T) {
 	t.Helper()
 	earlier := gateslot.RunRecord{
@@ -356,8 +345,8 @@ func (l *peerLink) stayWhenPeerIsAtItsCap(t *testing.T) {
 	}
 }
 
-// stayWhenAnotherPeerIsLinked checks that the connected farm takes no run once another peer is linked in its place:
-// the replaced listener turns it away, and takes it again once its peer is the linked one.
+// stayWhenAnotherPeerIsLinked checks that the connected farm takes no run once another peer is linked in its place,
+// and that it takes runs again once its peer is the linked one.
 func (l *peerLink) stayWhenAnotherPeerIsLinked(t *testing.T) {
 	t.Helper()
 	record, err := peerengine.ReadRecord(peerengine.Dirs{State: filepath.Join(l.rig.stateHome, "lym")})
@@ -381,7 +370,7 @@ func (l *peerLink) stayWhenAnotherPeerIsLinked(t *testing.T) {
 
 // stayUnderOriginAndPeerRefusals checks the refusals that two policies give:
 // one that accepts another origin and one that names no peer.
-// Two calls under the origin refusal read the same time of its first report.
+// Calls under the origin refusal keep the time of its first report.
 func (l *peerLink) stayUnderOriginAndPeerRefusals(t *testing.T) {
 	t.Helper()
 	l.setPolicy(t, peerPolicy(peerLinkOtherOrigin, 1))
@@ -409,8 +398,8 @@ func peerlessPolicy() peerengine.Policy {
 	return peerengine.Policy{Peers: []peerengine.PolicyPeer{}}
 }
 
-// stayWhileServingIsOff checks that a dropped farm role turns a call away while a run already on the farm finishes.
-// The role taken again sends the next run to the farm once the listener's refusal has cleared.
+// stayWhileServingIsOff checks that a dropped farm role turns a call away while a run already on the farm finishes,
+// and that taking the role again sends the next run to the farm.
 func (l *peerLink) stayWhileServingIsOff(t *testing.T) {
 	t.Helper()
 	called := l.startHeldRun(t)

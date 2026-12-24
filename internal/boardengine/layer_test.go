@@ -161,7 +161,8 @@ func TestComputeLayers(t *testing.T) {
 			wantError: true,
 		},
 		{
-			// Ready and the 25 letters A..Y hold a chain of 26; a 27th entry exceeds the cap.
+			// Ready and the 25 letters A..Y hold a chain of 26.
+			// A 27th entry exceeds the cap.
 			name: "depth exceeds A..Y cap",
 			tasks: func() []boardengine.Task {
 				var tasks []boardengine.Task
@@ -207,10 +208,6 @@ func TestComputeLayers(t *testing.T) {
 	}
 }
 
-// TestRenderOrder asserts the bucket order of RenderOrder, with tasks before notes and done entries last.
-// It also asserts the priority order within a task layer, among open notes and among done entries;
-// and the ID order within a bucket.
-//
 //testtiming:keep pins the bucket order, the task-before-note order and the ID sort within a bucket, which no other test asserts
 func TestRenderOrder(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -343,6 +340,7 @@ func TestRenderOrder(t *testing.T) {
 	}
 }
 
+// stringPtr returns a pointer to a new string with the value s.
 func stringPtr(s string) *string {
 	return &s
 }

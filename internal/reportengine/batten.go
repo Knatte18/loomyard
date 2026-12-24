@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	// firstBattenLookback is how far before the report's window the first walk of the records branch reaches;
-	// each widening of the walk doubles it.
+	// firstBattenLookback is how far before the report's window the first walk of the records branch reaches.
+	// Each widening of the walk doubles it.
 	firstBattenLookback = 7 * 24 * time.Hour
 
 	// battenSeedMargin is how long before a run's loom seed stamp its batten seed may lie.
@@ -40,9 +40,9 @@ func (r battenStatusRead) opensRun() bool {
 }
 
 // battenIndex lists the records commits that touched each slug's status file, oldest first.
-// They come from one walk of the records branch's first-parent line, from floor to the tip.
-// A zero floor walks the whole history.
-// The walk opens firstBattenLookback before windowStart and widens only when a run's fresh seed lies before it.
+// The commits lie on the records branch's first-parent line, from floor to the tip.
+// A zero floor means the index covers the whole history.
+// Its floor moves back only when a run's fresh seed may lie before it.
 type battenIndex struct {
 	records     Reader
 	tip         string
@@ -55,9 +55,9 @@ type battenIndex struct {
 	touching map[string][]gitrepo.LogCommit
 }
 
-// newBattenIndex walks the records branch for the commits touching a run's directory.
-// The walk starts firstBattenLookback before windowStart.
-// A zero windowStart walks the whole history.
+// newBattenIndex returns an index of the records commits touching each slug's status file.
+// The index covers commits from the first lookback before windowStart onward.
+// A zero windowStart covers the whole history.
 func newBattenIndex(src Sources, windowStart time.Time) (*battenIndex, error) {
 	index := &battenIndex{records: src.Records, tip: src.RecordsTip, windowStart: windowStart, lookback: firstBattenLookback}
 	if !windowStart.IsZero() {
@@ -69,9 +69,7 @@ func newBattenIndex(src Sources, windowStart time.Time) (*battenIndex, error) {
 	return index, nil
 }
 
-// walk reads the commits touching the run-records root from floor to the tip.
-// It follows the first-parent line, which stops at the first commit older than floor.
-// It groups the commits by slug, oldest first.
+// walk replaces the index's commits with those touching each slug's status file, oldest first.
 func (b *battenIndex) walk() error {
 	root := filepath.ToSlash(shedrun.RunsRootRel())
 	commits, err := b.records.Log(b.tip, gitrepo.LogQuery{FirstParent: true, PathPrefix: root, Since: b.floor})
@@ -91,11 +89,10 @@ func (b *battenIndex) walk() error {
 	return nil
 }
 
-// widen doubles the lookback and walks again, and reports false when the walk cannot reach further back:
-// it already covers the whole history, or its floor is at or before bound.
-// A non-zero bound caps the doubled floor, so the widening ends there.
-// With a zero bound, a doubled walk that finds no commit the last one lacked gives way to a walk of the whole history,
-// so a run with no fresh seed at all ends the widening in one more walk.
+// widen extends the index further back and reports whether it did.
+// It does not when the index already covers the whole history or its floor is at or before bound.
+// A non-zero bound is the furthest back the floor moves.
+// With a zero bound, a widening that adds no commit leaves the index covering the whole history.
 func (b *battenIndex) widen(bound time.Time) (bool, error) {
 	if b.floor.IsZero() || (!bound.IsZero() && !b.floor.After(bound)) {
 		return false, nil
@@ -165,8 +162,7 @@ func (r *battenStatusReader) at(sha string) (battenStatusRead, error) {
 
 // isFreshSeed reports whether commits[k] opens a run:
 // its status opens with worktree-create, and the status before it is absent, does not decode or holds a longer history.
-// The status before the walk's oldest commit is read at that commit's first parent,
-// and a commit with nothing before it in a whole-history walk is a seed.
+// The oldest commit has no status before it when the index covers the whole history or it has no parent.
 func (b *battenIndex) isFreshSeed(commits []gitrepo.LogCommit, k int, reader *battenStatusReader) (bool, error) {
 	read, err := reader.at(commits[k].SHA)
 	if err != nil || !read.opensRun() {
@@ -187,9 +183,8 @@ func (b *battenIndex) isFreshSeed(commits []gitrepo.LogCommit, k int, reader *ba
 	return !prior.holds || len(prior.status.History) > len(read.status.History), nil
 }
 
-// newestSeed returns the index in commits of the newest fresh seed.
+// newestSeed returns the index in commits of the newest fresh seed, or -1 when there is none.
 // The seed is committed after earlier, when there is one, and at or before until.
-// It returns -1 when the walked commits hold none.
 func (b *battenIndex) newestSeed(commits []gitrepo.LogCommit, reader *battenStatusReader, earlier *time.Time, until time.Time) (int, error) {
 	for k := len(commits) - 1; k >= 0; k-- {
 		committed := commits[k].Committed

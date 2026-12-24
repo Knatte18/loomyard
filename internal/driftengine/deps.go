@@ -1,4 +1,4 @@
-// deps.go — the told seams the Drift producers share, and the portable config of one Drift row.
+// deps.go declares the Deps seams and Row, the portable config of one Drift row.
 
 package driftengine
 
@@ -15,8 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// Deps holds the seams the Drift producers read, so a test substitutes each one.
-// A producer fails loudly, naming the field, when a seam it reads is nil.
+// Deps holds the seams the Drift producers read.
+// A producer reports a nil seam by its field name.
 type Deps struct {
 	// Paths are the drift paths of the task's anchor root.
 	Paths Paths
@@ -26,14 +26,14 @@ type Deps struct {
 	Config func() (Config, error)
 	// Status reads the run's status.
 	Status func() (shedengine.Status, error)
-	// Rows is the run's recipe row order, which the past-row check reads against the status row.
+	// Rows is the run's recipe row order.
 	Rows []string
 	// Head, BranchPoint and DirtyPaths read the code checkout's HEAD, its branch point and its tracked dirty paths.
 	Head        func() (string, error)
 	BranchPoint func() (string, error)
 	DirtyPaths  func() ([]string, error)
 	// ReviewBase reads the review base the task's review range starts from: the merge base with the last merged parent tip.
-	// Nil lists no file, since a standalone run records no parent branch and has no review range.
+	// Nil lists no file, since there is then no review range.
 	ReviewBase func() (string, error)
 	// ChangedFiles lists the files that exist at base and that the commits from base to HEAD change, each with its diff.
 	ChangedFiles func(base string) ([]fabriclayout.FileDiff, error)
@@ -50,19 +50,19 @@ type Deps struct {
 	TrailerCommit func(key string, newest bool) (fabriclayout.TrailerCommit, bool, error)
 	// FileAt reads an anchor-relative file as stored in the records commit rev; found is false when the commit lacks it.
 	FileAt func(rev, relPath string) ([]byte, bool, error)
-	// Seats and Now are the seat runner and the clock the registry entry fills from the recipe's environment.
+	// Seats and Now are the seat runner and the clock.
 	Seats shedadapters.SeatRunner
 	Now   func() time.Time
-	// CommitsSince lists the code commits after base, which Drift-Expect names when the code moved after the baseline was captured.
+	// CommitsSince lists the code commits after base.
 	CommitsSince func(base string) ([]string, error)
-	// ExpectTable builds the Drift-Expect agent's table over the listing file the producer wrote.
+	// ExpectTable builds the table over a listing file.
 	ExpectTable func(listing string) (seatengine.Table, error)
-	// JudgeTable builds the judge's table over the request file Drift-Verify wrote before the spawn.
+	// JudgeTable builds the judge's table over a request file.
 	JudgeTable func(request string) (seatengine.Table, error)
-	// JudgeParent is the judge's seat for asking the run's parent orch to agree with its rulings.
-	// It asks under drift.judge_ask_parent.
+	// JudgeParent is the judge's seat for asking the run's parent orchestrator to agree with its rulings.
+	// It asks under `drift.judge_ask_parent`.
 	// Nil asks the parent nothing.
-	// Its Files also locate the kept ask copies the judge guard exempts; nil, or Files with no Kept directory, exempts none.
+	// Its Files locate the kept ask copies; nil, or Files with no Kept directory, locates none.
 	JudgeParent *JudgeParentSeat
 	// Checkouts reads the state of the code checkout and of the records checkout.
 	Checkouts func() (code, records fabriclayout.CheckoutState, err error)
@@ -75,19 +75,17 @@ type Deps struct {
 	RecordsFileAt func(rev, relPath string) (data []byte, found bool, err error)
 	// EndRoles ends every live strand of this worktree whose role is exactly one of the told roles, and none of any other role.
 	EndRoles func(roles []string) error
-	// JudgeSnapshotDir is the directory the snapshot of both checkouts taken before the judge runs is kept in.
+	// JudgeSnapshotDir is the directory the snapshot of both checkouts is kept in.
 	JudgeSnapshotDir string
-	// LoomRecordsDirs are the records paths loom itself writes during a row, relative to the records checkout's root:
+	// LoomRecordsDirs are the records paths the run itself writes during a row, relative to the records checkout's root:
 	// each a directory or, ending in `-`, a path prefix.
 	LoomRecordsDirs []string
 	// DecisionRecord is the task's decision record in the worktree.
-	// The parent may append entries to it while a judge runs.
-	// A committed change made only of such entries, with every entry and carry-over block it held kept, is no judge's edit.
+	// A committed change made only of appended entries, with every entry and carry-over block it held kept, is no judge's edit.
 	// Empty exempts no change of it.
 	DecisionRecord string
-	// LockDecisionRecord takes the run's decision lock, which every `lym loom decision` verb holds through its commit.
+	// LockDecisionRecord takes the run's decision lock.
 	// It waits while another holder has the lock, and returns its release.
-	// The judge snapshot holds it while it reads the decision record, so it never reads a verb's write half-done.
 	// Nil takes no lock.
 	LockDecisionRecord func() (release func() error, err error)
 	// ReplacedDecisionRecord reads the decision record as the newest `lym loom decision replace` commit of it wrote it.
@@ -102,7 +100,7 @@ type Deps struct {
 	// CaptureCurrent runs the capture command into a fresh scratch directory of the current code.
 	// It waits for the capture lock and returns how the capture ended.
 	CaptureCurrent func(ctx context.Context) (CurrentCapture, error)
-	// Sleep waits d or until ctx ends; it is the clock of the capture wait.
+	// Sleep waits d or until ctx ends.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Compare runs the mechanical compare against the baseline and returns how it ended.
 	Compare func(ctx context.Context) (CompareResult, error)
@@ -124,9 +122,8 @@ type Row struct {
 	Subject string
 }
 
-// commitOnExit commits relPaths through commit after a producer pass and returns the pass's result.
-// A failed commit is returned beside the pass's own error.
-// It replaces the outcome, since the drift records must reach git.
+// commitOnExit returns the given outcome, pointer and error after committing relPaths through commit.
+// A failed commit replaces the outcome, since the drift records must reach git, and joins its error with the given error.
 func commitOnExit(name string, commit func([]string) error, relPaths []string, outcome shedengine.Outcome, pointer shedengine.OutputPointer, err error) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if commitErr := commit(relPaths); commitErr != nil {
 		return "", shedengine.OutputPointer{}, errors.Join(err, fmt.Errorf("drift: %s: commit the drift records: %w", name, commitErr))
@@ -135,9 +132,8 @@ func commitOnExit(name string, commit func([]string) error, relPaths []string, o
 }
 
 // passWhenSwitchedOff returns a Done naming the switch, and stop true, when the hub's drift config has enabled off.
-// The entry gate reads drift.enabled only when the run first enters a row,
-// so this check lets a resume pass a row the run already entered once the switch went off, in any layer.
-// A config that fails to load is a Stuck naming its error and lym loom resume.
+// A row the run already entered passes once the switch goes off, in any layer.
+// When the config does not load, it returns Stuck, naming its error and lym loom resume.
 func passWhenSwitchedOff(config func() (Config, error)) (outcome shedengine.Outcome, pointer shedengine.OutputPointer, stop bool) {
 	cfg, err := config()
 	if err != nil {
@@ -149,7 +145,7 @@ func passWhenSwitchedOff(config func() (Config, error)) (outcome shedengine.Outc
 	return "", shedengine.OutputPointer{}, false
 }
 
-// seam names one Deps field and whether the producer was told it.
+// seam names one Deps field and whether it is set.
 type seam struct {
 	name string
 	set  bool

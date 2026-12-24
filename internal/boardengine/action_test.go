@@ -1,4 +1,4 @@
-// action_test.go holds the rows on actions that the upsert verb table runs:
+// action_test.go holds the rows on actions:
 // which writes an action takes, from whom, the stamp of the operator's release and its place in the rendered board.
 
 package boardengine_test
@@ -16,7 +16,8 @@ import (
 )
 
 // actionRow is one write over a board whose hub configures two scripts.
-// The script deploy leaves its release to the operator and lets its actions hold landings, and publish does neither.
+// The script deploy leaves its release to the operator and lets its actions hold landings,
+// and publish does neither.
 type actionRow struct {
 	name string
 	// seed holds the board.json entries the write starts from.
@@ -30,7 +31,8 @@ type actionRow struct {
 	status, stamp, script string
 	// holds are the slugs whose landing the action holds after that write, joined by commas.
 	holds string
-	// run and commit are the facts of the action's last run after that write, and failure is text of its failure.
+	// run and commit are the facts of the action's last run after that write,
+	// and failure is text of its failure.
 	run, commit, failure string
 }
 
@@ -50,7 +52,8 @@ func otherActionEntry(status, extra string) string {
 	return strings.NewReplacer(`"id":1`, `"id":2`, `"A1"`, `"A2"`, `"slug":"a"`, `"slug":"b"`).Replace(actionEntry(status, extra))
 }
 
-// publishEntry is actionEntry for an action that names the script publish.
+// publishEntry is the board.json entry of the action a at status, which names the script publish,
+// with further members in extra.
 func publishEntry(status, extra string) string {
 	return strings.Replace(actionEntry(status, extra), `"script":"deploy"`, `"script":"publish"`, 1)
 }
@@ -133,7 +136,8 @@ func actionVerbRows() []verbRow {
 	return append(verbs, verbRow{name: "action/shows outside every project", facade: checkActionRender})
 }
 
-// newActionBoard returns a board holding the entries seed that writes as strand.
+// newActionBoard returns a board holding the entries seed that writes as strand,
+// and the directory the board is kept in.
 func newActionBoard(t *testing.T, strand string, seed ...string) (*boardengine.Board, string) {
 	t.Helper()
 	b, boardPath := newTestBoard(t, func(cfg *boardengine.Config) {
@@ -149,7 +153,7 @@ func newActionBoard(t *testing.T, strand string, seed ...string) (*boardengine.B
 	return b, boardPath
 }
 
-// actionPayloadRows are the rows on what an action carries and who writes one.
+// actionPayloadRows returns the rows on what an action carries and who writes one.
 func actionPayloadRows() []actionRow {
 	note := `{"id":1,"slug":"a","title":"N","kind":"note","labels":["bug"],"issues":[]}`
 	newAction := map[string]any{"kind": "action", "title": "Ship it", "script": "deploy"}
@@ -186,7 +190,7 @@ func actionPayloadRows() []actionRow {
 	return rows
 }
 
-// actionStatusRows are the rows on the status of an action and on what a running and a done one refuse.
+// actionStatusRows returns the rows on the status of an action and on what a running and a done one refuse.
 func actionStatusRows() []actionRow {
 	running, done := []string{actionEntry(`"running"`, "")}, []string{actionEntry(`"done"`, "")}
 	return []actionRow{
@@ -219,7 +223,7 @@ func actionStatusRows() []actionRow {
 	}
 }
 
-// actionReleaseRows are the rows on the release of an action and the stamp of the operator's release.
+// actionReleaseRows returns the rows on the release of an action and the stamp of the operator's release.
 func actionReleaseRows() []actionRow {
 	stamped := `,"operator_release":"deploy"`
 	lastRun := `,"action_run":"r0","action_machine":"m","action_commit":"c0","action_failure":"exit code 1","action_settled":"2026-01-01T00:00:00Z"`
@@ -243,7 +247,7 @@ func actionReleaseRows() []actionRow {
 	}
 }
 
-// actionWaitRows are the rows on what an action may wait on.
+// actionWaitRows returns the rows on what an action may wait on.
 func actionWaitRows() []actionRow {
 	return []actionRow{
 		{name: "a wait inside a beam is refused naming the outermost beam", seed: []string{
@@ -265,7 +269,7 @@ func actionWaitRows() []actionRow {
 	}
 }
 
-// actionHoldRows are the rows on the tasks whose landing an action holds.
+// actionHoldRows returns the rows on the tasks whose landing an action holds.
 func actionHoldRows() []actionRow {
 	const stamped = `,"operator_release":"deploy"`
 	const holding = `,"holds":["t"]`
@@ -306,7 +310,7 @@ func actionHoldRows() []actionRow {
 	}
 }
 
-// actionRunRows are the rows on the writes of an action's own run, made from a session that may write no action.
+// actionRunRows returns the rows on the writes of an action's own run, made from a session that may write no action.
 func actionRunRows() []actionRow {
 	stamped := `,"operator_release":"deploy"`
 	running := `,"action_run":"r1","action_machine":"m"`

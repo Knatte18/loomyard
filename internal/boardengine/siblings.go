@@ -22,20 +22,15 @@ type Sibling struct {
 	Unpathed []string `json:"unpathed,omitempty"`
 }
 
-// addedSiblings returns the siblings one write creates.
-// before holds the entries as loaded and after the entries as the mutation left them.
-// A task X in after that is not done has the dependencies its depends_on gained over its baseline.
-// Dependencies that are already met are left out.
-// X's baseline is the depends_on that X and every before task absent from after held as tasks in before,
-// so a merge warns only on dependencies none of the merged tasks had,
-// and a promoted note's own dependencies count as added.
-// Another task in after is a sibling of X when it is neither done nor abandoned.
-// It must wait on an entry an added dependency waits on.
-// Its expected changes must also overlap X's by ExpectedOverlap.
-// The overlap reads the paths pathsOf gives and the module labels v leaves.
-// A dependency on a project waits on the project and on each of its landing members not yet done.
-// A pair found from both sides is reported once, in the first orientation in after order, with both sides' dependencies.
-// A write that adds no dependency returns nil.
+// addedSiblings returns the sibling pairs one write creates, or nil when it adds no dependency.
+// before holds the entries as loaded and after the entries as the write left them.
+// A dependency counts as added to a task in after that is not done when that task did not hold it as a task before the write,
+// and no task the write removed held it; a dependency that is already met is left out.
+// Another task in after, neither done nor abandoned, is a sibling of that task
+// when it waits on an entry an added dependency waits on and their expected changes overlap.
+// Expected changes are the paths pathsOf gives and the module labels each task has under v.
+// A dependency on a project waits on the project and each of its landing members not yet done.
+// A pair is reported once, in the order of after, and lists the added dependencies found from either side.
 func addedSiblings(before, after []Task, v Vocabulary, pathsOf func(Task) []string) []Sibling {
 	dependencies := NewDependencies(after)
 	afterSlugs := make(map[string]Task, len(after))
@@ -120,16 +115,14 @@ func addedSiblings(before, after []Task, v Vocabulary, pathsOf func(Task) []stri
 
 // WriteReport is what a board write reports beside its result.
 type WriteReport struct {
-	// Siblings are the siblings the write created.
 	Siblings []Sibling
-	// StepsWarning names, one line per kind and task, the steps a run's session is refused that a task's body names,
-	// and the `lym gate test` calls it asks of its run that the hub's gate refuses a run's agents.
-	// A task gets its lines when the write leaves it naming such steps or calls,
-	// and it is new, its body changed or it did not warn of that kind before.
-	// A steps line names those steps as the operator's or the hub orch's.
-	// A gate-call line gives two ways forward.
-	// One is to name the package or the one test that is the proof.
-	// The other is to move the call into the steps the operator or the hub orch takes.
+	// StepsWarning names, one line per kind and task, the steps a run's session is refused and the `lym gate test` calls
+	// the hub's gate refuses a run's agents, that a task's body names.
+	// A task gets its lines when the write leaves it naming such steps or calls, and it is new,
+	// its body changed or it did not warn of that kind before.
+	// A steps line names those steps as the operator's or the hub orchestrator's.
+	// A gate-call line gives two ways forward: name the package or the one test that is the proof,
+	// or move the call into the steps the operator or the hub orchestrator takes.
 	StepsWarning string
 	// RenderWarning is set when the write is saved but writing the board files failed;
 	// it names the cause and `lym board rerender`.
@@ -142,11 +135,9 @@ func (b *Board) report(before, after []Task) WriteReport {
 }
 
 // writeReporting runs fn as a board write under the write lock.
-// It returns fn's result with the write's report.
-// The report is computed inside the locked mutation from the entries as loaded and as fn left them,
-// so it describes the board the write saves.
+// It returns fn's result with the write's report, which describes the board the write saves.
 // The report also carries the warning of a render that failed after the save.
-// A refused write returns its error and an empty report; the report's checks themselves never refuse.
+// A refused write returns its error and an empty report; no warning in a report refuses a write.
 func (b *Board) writeReporting(fn func(store *Store) (any, error)) (any, WriteReport, error) {
 	var report WriteReport
 	result, renderWarning, err := b.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
@@ -186,17 +177,17 @@ type UpsertResult struct {
 	RenderWarning string
 }
 
-// UpsertTaskReporting creates or updates the task identified by fields["slug"] under the write lock.
+// UpsertTaskReporting creates or updates the task whose slug fields holds, under the write lock.
 // It returns the task with the siblings the write created beside it.
-// It also returns a warning when the write changed the body of an open entry whose decision record is stored:
+// Its RecordWarning is set when the write changed the body of an open entry whose decision record is stored,
+// and the record was not stored against the new body:
 // a run of such an entry reads the record and never the body, so the edit does not reach the run.
-// It warns the same way when the write corrected the body of a beam project whose run holds its project record.
-// It also warns when the task's body names a step a run's session is refused,
+// The RecordWarning is also set when the write corrected the body of a beam project whose run holds its project record.
+// Its StepsWarning is set when the task's body names a step a run's session is refused,
 // and the task is new, its body changed or it did not warn before.
 // Such a step, cloning a hub for one, belongs among the steps taken before the run starts.
-// It also warns when the write is saved but writing the board files failed.
+// Its RenderWarning is set when the write is saved but writing the board files failed.
 // No warning refuses the write.
-// Field validation (allowlist, slug shape) is the store's job.
 func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error) {
 	var warning string
 	result, report, err := b.writeReporting(func(store *Store) (any, error) {

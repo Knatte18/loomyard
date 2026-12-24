@@ -11,7 +11,7 @@ import (
 )
 
 // CommandName names one command of the closed set a command inject carries.
-// The engine knows only the neutral name; the delivery implementation knows how the provider spells it.
+// It is a neutral name, not a provider's spelling.
 type CommandName string
 
 const (
@@ -36,7 +36,10 @@ type Command struct {
 // IsZero reports whether the command is unset, which marks a text inject.
 func (c Command) IsZero() bool { return c.Name == "" }
 
-// validate refuses a name outside the closed set and an argument the name does not take.
+// validate returns nil when c names a command of the closed set with the argument that command takes.
+// clear and reload-plugins take none;
+// compact and remote-control take a non-empty line without control characters;
+// load-skills takes a non-empty value.
 func (c Command) validate() error {
 	switch c.Name {
 	case CommandClear, CommandReloadPlugins:

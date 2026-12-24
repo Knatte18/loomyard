@@ -23,8 +23,7 @@ import (
 // SourceBatten is the name of the source holding a run's batten status snapshots.
 const SourceBatten = "batten"
 
-// runRecipes are the recipes whose seeded runs a report selects:
-// each writes the tapestry run directory, status and Finalize row that the selection reads.
+// runRecipes are the recipes whose seeded runs a report selects.
 var runRecipes = []string{shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeDarn, shedrun.RecipeHardener}
 
 // RunRow is one full run, the row a report makes for one archive tag.
@@ -42,36 +41,44 @@ type RunRow struct {
 	// Wakes maps each wake source to its wakes, nil for a source the run lacks.
 	Wakes map[string]*WakeSource `json:"wakes"`
 
-	// Automatic counts batten's automatic steps by kind, and Paused its paused changes;
-	// both are nil without the batten source.
+	// Automatic counts batten's automatic steps by kind.
+	// Paused counts batten's paused changes.
+	// Both are nil without the batten source.
 	Automatic map[string]int `json:"automatic"`
 	Paused    *int           `json:"paused"`
 
-	// ParentReviewPings sums the keep-alives of every parent-review round, counted beside the wakes and never as a wake;
-	// nil without the parent-review source.
+	// ParentReviewPings sums the keep-alives of every parent-review round, counted beside the wakes and never as a wake.
+	// It is nil without the parent-review source.
 	ParentReviewPings *int `json:"parent_review_pings"`
 
-	// Alignment counts the alignment attempts per point and verdict word; nil without the alignment source.
+	// Alignment counts the alignment attempts per point and verdict word.
+	// It is nil without the alignment source.
 	Alignment []AlignmentOutcome `json:"alignment"`
 
-	// Stops lists the run's halts and Failures counts their failure classes; both are nil without the halt-note source.
+	// Stops lists the run's halts.
+	// Failures counts their failure classes.
+	// Both are nil without the halt-note source.
 	Stops    []Stop         `json:"stops"`
 	Failures map[string]int `json:"failures"`
 
-	// Arbiter counts the arbiter attempts per verdict word; nil without the arbiter directory.
+	// Arbiter counts the arbiter attempts per verdict word.
+	// It is nil without the arbiter directory.
 	Arbiter []ArbiterOutcome `json:"arbiter"`
 
-	// LLMSteps counts the steps an LLM took by hand per source; a source the run lacks has no key.
+	// LLMSteps counts the steps an LLM took by hand per source.
+	// A source the run lacks has no key.
 	LLMSteps map[string]int `json:"llm_steps"`
 
-	// DriveReports is the number of driver attempts reported; nil without the drive-reports directory.
+	// DriveReports is the number of driver attempts reported.
+	// It is nil without the drive-reports directory.
 	DriveReports *int `json:"drive_reports"`
 
-	// Segments maps each review segment, and the parent review, to its rounds;
-	// a segment the run lacks but another selected run holds is nil.
+	// Segments maps each review segment, and the parent review, to its rounds.
+	// A segment the run lacks but another selected run holds is nil.
 	Segments map[string]*SegmentRounds `json:"segments"`
 
-	// Decisions counts the entries added after the discussion per author; nil without the decision record.
+	// Decisions counts the entries added after the discussion per author.
+	// It is nil without the decision record.
 	Decisions map[string]int `json:"decisions"`
 
 	// battenSnapshots are the batten status files in the run's span, oldest first, the last being the run's batten record.
@@ -80,12 +87,12 @@ type RunRow struct {
 	// battenCommit is the records commit holding the run's batten record, empty without one.
 	battenCommit string
 
-	// childSettles and battenSettles are the settle records read from the tapestry run's file and from batten's;
-	// both keep file order, and only readSettles fills them.
+	// childSettles and battenSettles are the settle records read from the tapestry run's file and from batten's.
+	// Both keep file order.
 	childSettles  []shedrun.SettleRecord
 	battenSettles []shedrun.SettleRecord
 
-	// landingWaits are the waits of known kinds the run's landing wait record holds; only readLandingWaits fills them.
+	// landingWaits are the waits of known kinds the run's landing wait record holds.
 	landingWaits []landingwait.Wait
 
 	// childHistory is the loom history at the run's archive tag, or at the branch tip for a run in flight.
@@ -101,8 +108,7 @@ type RunRow struct {
 	finished        bool
 	currentProducer string
 
-	// batchWaits are the stretches a batch of the run's implementer waited on the run's parent;
-	// only readBatchWaits fills them.
+	// batchWaits are the stretches a batch of the run's implementer waited on the run's parent.
 	batchWaits []batchWait
 
 	// changes are the child state changes batten recorded.
@@ -111,10 +117,11 @@ type RunRow struct {
 	automaticSteps []battenshed.AutomaticStep
 	accountedChild []int
 
-	// Landing is the parent-branch commit that landed the run, nil when no join maps one.
+	// Landing is the parent-branch commit that landed the run, nil when no commit is mapped to this run alone.
 	Landing *Landing `json:"landing"`
 
-	// parentRounds are the parent-review rounds that decoded, and arbiterRecords the arbiter attempts that did.
+	// parentRounds are the parent-review rounds that decoded.
+	// arbiterRecords are the arbiter attempts that decoded.
 	parentRounds   []parentReviewRound
 	arbiterRecords []loomengine.ArbiterRecord
 
@@ -131,7 +138,7 @@ type PartialRun struct {
 	Reason string `json:"reason"`
 }
 
-// isoWeekLabel spells the ISO week of at, with Monday as its first day, as 2026-W41.
+// isoWeekLabel returns the ISO week of at, with Monday as its first day, in the form 2026-W41.
 func isoWeekLabel(at time.Time) string {
 	year, week := at.UTC().ISOWeek()
 	return fmt.Sprintf("%d-W%02d", year, week)
@@ -139,7 +146,7 @@ func isoWeekLabel(at time.Time) string {
 
 // selectRuns adds a run, a partial run or a finding to report for each archive tag of src.
 // A tag committed before opts.Since is skipped.
-// Each run's batten source comes from batten, which is nil under Options.joinOnly, where no run's sources are read.
+// Each run's batten source comes from batten, which is nil under Options.joinOnly.
 func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) error {
 	previousTag := map[string]gitrepo.TagRef{}
 	for _, tag := range src.Tags {
@@ -212,7 +219,7 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 
 // readSources reads the run's batten snapshots from batten, and its wakes, stops, settles and rounds from the tag.
 // earlier is the commit time of the slug's previous archive tag, nil for its first.
-// It returns the findings of the records that do not decode.
+// It returns the findings of the records it reads.
 func (row *RunRow) readSources(records Reader, tag gitrepo.TagRef, batten *battenIndex, earlier *time.Time) ([]Finding, error) {
 	snapshots, recordCommit, findings, err := batten.snapshotsOfRun(row.Slug, tag.Name, earlier, row.startedAt, tag.Committed)
 	if err != nil {
@@ -231,13 +238,13 @@ func (row *RunRow) readSources(records Reader, tag gitrepo.TagRef, batten *batte
 	return findings, nil
 }
 
-// noFinalizeReason is the reason of a partial run whose loom history holds no Finalize entry.
+// noFinalizeReason returns the reason of a partial run whose loom history holds no Finalize entry.
 func noFinalizeReason() string {
 	return fmt.Sprintf("the loom history holds no %s entry", loomshed.NameFinalize)
 }
 
-// selectedTag is an archive tag the selection read, kept for the landing join.
-// run is the index of the tag's run in the report's runs, or -1 for a partial tag;
+// selectedTag is an archive tag a report selected.
+// run is the index of the tag's run in the report's runs, or -1 for a partial tag.
 // finalizeDone is meaningful for a full run, noFinalize for a partial one.
 type selectedTag struct {
 	tag          gitrepo.TagRef
@@ -248,20 +255,16 @@ type selectedTag struct {
 	noFinalize   bool
 }
 
-// landingInputs are what run selection hands the landing join:
-// the tags it read and each slug's newest archive tag time.
+// landingInputs are the archive tags a report read, and each slug's newest archive tag time.
 type landingInputs struct {
 	selected  []selectedTag
 	newestTag map[string]time.Time
 }
 
-// readLoomRecords reads the seed and status of the tapestry run directory at the tag's commit;
-// it goes through the shared record parsers and returns both.
-// A non-empty reason means the tag is not a full run:
-// its seed names a recipe a report does not select;
-// a record is absent or does not decode;
-// or the history holds no Finalize entry.
-// A record that exists but does not decode is also a finding.
+// readLoomRecords returns the seed and status of the run directory at the tag's commit.
+// The reason is empty for a full run: its seed and status decode, its seed names a selected recipe,
+// and its history holds a Finalize entry.
+// Otherwise it names why the tag is not one, and the seed and status are zero.
 func readLoomRecords(records Reader, tag gitrepo.TagRef, slug string) (seed shedrun.Seed, status shedengine.Status, reason string, findings []Finding, err error) {
 	rels, relErr := shedrun.TreeRunRels(slug)
 	if relErr != nil {

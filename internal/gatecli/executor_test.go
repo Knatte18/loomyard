@@ -1,4 +1,4 @@
-// executor_test.go covers that a tier attempt runs through the executor an execution holds.
+// `executor_test.go` covers that a tier attempt runs through the executor an execution holds.
 
 package gatecli
 

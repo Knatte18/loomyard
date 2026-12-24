@@ -28,8 +28,6 @@ func bodyDigest(body string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestStoreDecisionRecord pins what StoreDecisionRecord writes and when it writes nothing.
-// It also pins what StoreDecisionRecord refuses, and whether DecisionRecord finds the record.
 func TestStoreDecisionRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -228,9 +226,6 @@ func TestStoreDecisionRecord(t *testing.T) {
 	}
 }
 
-// TestDiscussedPayload pins the discussed payload rule on the upsert, batch and merge paths.
-// The entry under test is one that StoreDecisionRecord flagged.
-// Every path shares each row's payload map, and each leaves it unchanged.
 func TestDiscussedPayload(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -303,8 +298,6 @@ func TestDiscussedPayload(t *testing.T) {
 	})
 }
 
-// TestDecisionRecordFollowsEntry pins that the record file moves with a renamed entry.
-// It also pins that a removed entry takes its record file with it, and which writes keep the file.
 func TestDecisionRecordFollowsEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

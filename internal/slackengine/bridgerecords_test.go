@@ -1,4 +1,4 @@
-// bridgerecords_test.go covers the peers record and the bridge map over t.TempDir paths.
+// bridgerecords_test.go covers the peers record and the bridge map.
 
 package slackengine_test
 

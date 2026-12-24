@@ -1,6 +1,6 @@
 // farmthrottle_test.go covers the farm machine throttle.
-// It covers which farm machine a name or a hub picks, and the throttle a hub's runs are under as the records hold it.
-// It also covers the one slot a throttled machine gives this machine and the farm field of reed's status bar.
+// It covers which farm machine a name or a hub picks, the throttle a hub's runs are under,
+// the one slot a throttled machine gives this machine, and the farm field of reed's status bar.
 
 package gatecli
 
@@ -19,7 +19,7 @@ import (
 )
 
 // writeFarmMachineRecord writes the record of the farm machine name under stateDir that lists hubs as paired.
-// The record names destination, and none when it is empty, as an earlier build wrote it.
+// The record's SSH field is destination, which may be empty.
 func writeFarmMachineRecord(t *testing.T, stateDir, name, destination string, hubs ...string) pairedFarmMachine {
 	t.Helper()
 	dir := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
@@ -65,8 +65,6 @@ func TestPickFarmMachine(t *testing.T) {
 	}
 }
 
-// TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub lists the farm machines of a temp state directory.
-// A machine whose record does not read is listed with its cause.
 func TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -95,9 +93,6 @@ func TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub(t *testing.T) {
 	}
 }
 
-// TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine sets, lists and ends a throttle.
-// It reads and writes the records under a temp state directory.
-// A hub is under its own farm machine's throttle alone, and a throttle past its end holds no more.
 func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -142,7 +137,6 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 		t.Errorf("hubThrottle(a) after off = %+v, %v; want none", got, err)
 	}
 
-	// An unreadable record is listed with its cause and hides no other machine's throttle, and `off` rewrites it.
 	broken := writeFarmMachineRecord(t, stateDir, "0broken", brokenAt, "/hubs/a")
 	if err := os.WriteFile(gateslot.FarmThrottlePath(broken.dir), []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
@@ -168,8 +162,6 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	}
 }
 
-// TestHoldThrottleSlot_GivesThisMachineOneRunAtATime holds the slot once and waits a second hold out.
-// A wait whose throttle ends takes no slot, nor does one whose directory is gone, and a released slot is taken again.
 func TestHoldThrottleSlot_GivesThisMachineOneRunAtATime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// slackpost_test.go pins the knock-off header a post to the operator opens with, and the slug a Slack post's event names.
+// `slackpost_test.go` pins the knock-off header a post to the operator opens with, and the slug a Slack post's event names.
 
 package creelengine
 

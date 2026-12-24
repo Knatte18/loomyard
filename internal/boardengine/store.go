@@ -81,13 +81,13 @@ type loadedStoreFile struct {
 	Unknown      map[string]json.RawMessage `json:"-"`
 }
 
-// taskFields is Task without its methods, so decoding it fills the known fields alone and never runs Task.UnmarshalJSON.
+// taskFields is Task without its methods: it is no json.Unmarshaler, so decoding it fills the known fields alone.
 type taskFields Task
 
-// UnmarshalJSON decodes the known fields in one json pass.
-// It then walks the raw bytes once to keep every other key, top-level and per entry, in Unknown.
-// The entries decode through taskFields, not Task.
-// No json call is nested per entry, so the load stays as cheap as one decode.
+// UnmarshalJSON implements json.Unmarshaler.
+// It keeps every key it does not know, top-level and per entry, in the Unknown of the file or the entry,
+// and it reads an entry's former recipe name as the current one.
+// The load stays as cheap as one decode.
 func (f *loadedStoreFile) UnmarshalJSON(data []byte) error {
 	var decoded struct {
 		Version      int                     `json:"version"`
@@ -143,21 +143,19 @@ type Store struct {
 	unknown  map[string]json.RawMessage
 	boardDir string
 	// vocab is the label vocabulary that writes check labels against.
-	// The board sets it on every store it builds; a bare NewStore store has none, and nil skips the label check.
+	// A bare NewStore store has none, and nil skips the label check.
 	vocab *Vocabulary
 	// parentOf gives the slug of an entry's parent pair, "" for the prime; nil reads every parent as the prime.
 	// The board sets it on every store it builds.
 	parentOf func(slug string) (string, error)
 	// pairExists reports whether an entry's pair exists on this machine; nil reads every pair as absent.
-	// The board sets it on every store it builds.
 	pairExists func(slug string) bool
 	// foreign is the board.json record of the other hubs' entries that the board's entries wait on.
-	// A list read adds this machine's unread marks to it.
+	// It can also hold this machine's unread marks.
 	foreign ForeignRecord
 }
 
-// NewStore creates an empty, unloaded Store over boardDir.
-// Call Load to populate from disk.
+// NewStore creates an empty Store over boardDir, which Load populates from disk.
 // An empty boardDir gives a purely in-memory store that Load leaves empty.
 func NewStore(boardDir string) *Store {
 	return &Store{
@@ -299,6 +297,7 @@ func (s *Store) Tasks() []Task {
 	return result
 }
 
+// slugIndex returns the store's entries by slug, each as a pointer to the entry in the store.
 func (s *Store) slugIndex() map[string]*Task {
 	index := make(map[string]*Task)
 	for i := range s.tasks {
@@ -307,12 +306,12 @@ func (s *Store) slugIndex() map[string]*Task {
 	return index
 }
 
+// nextID returns the ID for a task appended to the store.
 func (s *Store) nextID() int {
 	return nextIDIn(s.tasks)
 }
 
-// nextIDIn returns the ID for a task appended to tasks.
-// Projection-based operations use it so they assign the same IDs as sequential upserts would.
+// nextIDIn returns the ID for a task appended to tasks, as sequential upserts would assign it.
 func nextIDIn(tasks []Task) int {
 	if len(tasks) == 0 {
 		return 0
@@ -390,7 +389,7 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 	return nil
 }
 
-// MergeStatusUpdate carries the resolved set_status step for a MergeTasks call.
+// MergeStatusUpdate carries the resolved set_status step of a merge.
 // Selector identifies the task: a Go string for a slug, a float64 for a numeric id, or a Handle for a handle.
 // JSON numbers decode as float64, so a numeric id arrives in that type.
 // Status is nil to clear the status field.
@@ -411,7 +410,7 @@ type MergeStatusUpdate struct {
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: a merge and a recurring filing carry it over from an entry that holds it.
 // "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
-// "parked" and "motif_reason" are accepted; the write critical section limits which sessions change each.
+// "parked" and "motif_reason" are accepted, and which sessions may change each is limited.
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
@@ -423,7 +422,7 @@ func UpsertPayloadKeys() (required, optional []string) {
 	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey}
 }
 
-// upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
+// upsertAllowedKeys is the set of field names every upsert path accepts.
 var upsertAllowedKeys = func() map[string]bool {
 	required, optional := UpsertPayloadKeys()
 	allowed := map[string]bool{}
@@ -433,7 +432,7 @@ var upsertAllowedKeys = func() map[string]bool {
 	return allowed
 }()
 
-// validateUpsertFields reports an error for any field not in upsertAllowedKeys.
+// validateUpsertFields returns an error for a field name that no upsert path accepts.
 // For a few retired or board-assigned field names, the error adds a hint.
 func validateUpsertFields(fields map[string]any) error {
 	for k := range fields {
@@ -468,8 +467,8 @@ func validateUpsertFields(fields map[string]any) error {
 }
 
 // UpsertTask creates or updates the task identified by fields["slug"].
-// Unknown fields are rejected before any other processing.
-// An owner_machine key equal to the entry's effective owner is dropped as a no-op, and any other value is refused.
+// fields must name a non-empty string slug and only keys that UpsertPayloadKeys returns.
+// An owner_machine key must equal the entry's effective owner, and it changes nothing.
 // The caller's fields map is never changed, so callers may share one payload across concurrent writes.
 func (s *Store) UpsertTask(fields map[string]any) (Task, error) {
 	fields = maps.Clone(fields)
@@ -516,7 +515,7 @@ func (s *Store) UpsertTask(fields map[string]any) (Task, error) {
 		return Task{}, err
 	}
 
-	// Replace an existing entry in place, which keeps its position in the store; otherwise append.
+	// An existing entry keeps its position in the store.
 	if _, exists := index[slugStr]; exists {
 		for i := range s.tasks {
 			if s.tasks[i].Slug == slugStr {
@@ -573,14 +572,14 @@ func (s *Store) GetTask(selector any) (Task, bool) {
 
 // RemoveTask deletes the entry that selector identifies: a slug string, a numeric id or a Handle.
 // It strips the entry's slug from the depends_on, holds and ahead_of of every remaining entry.
-// It returns an error when no entry matches.
+// The selector must match an entry.
 func (s *Store) RemoveTask(selector any) error {
 	return s.removeEntry(selector, true)
 }
 
 // removeEntry deletes the entry that selector identifies.
 // When stripDependencies is set, it also strips that slug from every remaining entry's depends_on, holds and ahead_of.
-// A caller that puts an entry of the same slug back in the same write passes false, so its dependents keep waiting.
+// Pass false when the same write puts an entry of that slug back, so its dependents keep waiting.
 func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	i, found := s.index(selector)
 	if !found {
@@ -620,8 +619,8 @@ func (s *Store) SetStatus(selector any, status *string) error {
 // The selector is a slug string, a numeric id or a Handle.
 // The list is stored sorted and without duplicates, and a nil or empty list clears it.
 // It changes nothing when the entry already holds exactly that list, nil and empty being equal.
-// It returns an error when no entry matches.
-// It also returns one for a non-empty list on an entry whose status is not a run status.
+// The selector must match an entry.
+// To change the list to a non-empty one, the entry's status must be a run status.
 func (s *Store) SetAheadOf(selector any, aheadOf []string) (changed bool, err error) {
 	i, found := s.index(selector)
 	if !found {
@@ -641,7 +640,7 @@ func (s *Store) SetAheadOf(selector any, aheadOf []string) (changed bool, err er
 
 // SetDeps replaces the depends_on list of the entry that selector identifies.
 // The selector is a slug string, a numeric id or a Handle.
-// It runs full validation before the write, and it returns an error when no entry matches.
+// The selector must match an entry, and the entry with its new list must pass full validation.
 func (s *Store) SetDeps(selector any, dependsOn []string) error {
 	i, found := s.index(selector)
 	if !found {
@@ -686,15 +685,15 @@ func (s *Store) anyEntryCarries(label string) bool {
 func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 	layerMap, err := ComputeLayers(s.tasks, s.foreign)
 	if err != nil {
-		// If layer computation fails, assign empty string
+		// A list never fails on layers it cannot compute: every layer is then empty.
 		layerMap = make(map[string]string)
 		for _, t := range s.tasks {
 			layerMap[t.Slug] = ""
 		}
 	}
 
-	// Use README order so list, find and --text agree with the rendered board;
-	// fall back to store order when RenderOrder fails.
+	// list, find and --text agree with the rendered board, which is in README order.
+	// A list never fails on an order it cannot compute: it then keeps the store order.
 	ordered := s.tasks
 	if ro, err := RenderOrder(s.tasks, s.foreign); err == nil {
 		ordered = make([]Task, len(ro))
@@ -769,7 +768,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 // The task keeps the note's depends_on, and a non-nil dependsOn replaces it in the same write,
 // so a write that also releases the task never lets a run start ahead of them.
 // An entry that is already a task takes no write,
-// so a non-nil dependsOn that differs from its depends_on, or an account other than its own, is refused.
+// so for one dependsOn must be nil or equal its depends_on, and account must be empty or its own.
 // A discussed note takes recipe raddle when recipe is empty and its record is stored, or it carries the sketch label.
 // Raddle is the one recipe such a note may take.
 // With recipe raddle, a note whose record is stored keeps its record and flag,
@@ -855,8 +854,8 @@ func (s *Store) ListTasksFull() []Task {
 	return result
 }
 
-// UpsertTasksBatch applies multiple upserts atomically: it validates all of them first, then applies all or none.
-// Each task's field map is checked against the upsert field allowlist before projection.
+// UpsertTasksBatch applies multiple upserts atomically: all or none.
+// Each map in tasks must name a non-empty string slug and only keys that UpsertPayloadKeys returns.
 // The caller's field maps are never changed, so callers may share one payload across concurrent writes.
 func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 	payloads := make([]map[string]any, len(tasks))
@@ -936,11 +935,12 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 }
 
 // MergeTasks removes the removeSlugs entries, upserts one entry, and optionally sets a status.
+// upsert must name a non-empty string slug and only keys that UpsertPayloadKeys returns.
 // The upserted entry's issues are its own, then those of each removed entry; a merge never loses a recorded issue.
 // Its creation time is the oldest known among the upserted and removed entries.
 // An upserted entry with no project of its own takes the project of the first removed entry the store holds.
 // Every order that names a removed slug names the upserted slug once, in its place.
-// A merge that removes a project another surviving entry names in project is refused.
+// A merge may remove a project only when no surviving entry names it in project.
 // A removed entry the merge upserts again keeps its park unless the upsert names parked.
 // A nil setStatus skips the status update.
 // If setStatus targets a missing task, MergeTasks returns an error after it has changed the store in memory,

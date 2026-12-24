@@ -27,7 +27,7 @@ func parentOfBoxed(slug string) (string, error) {
 	return "", nil
 }
 
-// seededOwnerStore is an in-memory store with primeOwner as its prime owner.
+// seededOwnerStore returns an in-memory store with primeOwner as its prime owner.
 // It holds alpha and beta, root tasks;
 // boxed, a beam project owned by box and coloured #7d2d6b, with away and held, run-held, as its members.
 // It also holds grouping, a project; beamer, an unowned beam project; and accounted, a project holding an account.
@@ -79,7 +79,7 @@ func addBeam(t *testing.T, store *Store, slug, owner string, done bool) {
 	}
 }
 
-// storeOwners is the Owners a re-read of store's board gives.
+// storeOwners returns the Owners a re-read of store's board gives.
 func storeOwners(store *Store) Owners {
 	owners := ownersOf(store.primeOwner, store.tasks)
 	owners.Registry, owners.Holds = store.machines, store.holds
@@ -96,8 +96,6 @@ func entryOfStore(t *testing.T, store *Store, slug string) Task {
 	return task
 }
 
-// TestOwnerWritePlan judges owner writes over the seeded store and settles them against the store as written.
-// Each row names what the write records, what another owner keeps, and the owners, prime, statuses and registry left.
 func TestOwnerWritePlan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -121,7 +119,8 @@ func TestOwnerWritePlan(t *testing.T) {
 		// wantStatus maps a slug to its status afterwards, "" meaning none.
 		wantStatus   map[string]string
 		wantRegistry Registry
-		// wantErr lists texts the refusal holds; a row with any leaves beamer and accounted as seeded.
+		// wantErr lists texts the refusal holds;
+		// a row with any leaves beamer and accounted as seeded.
 		wantErr []string
 	}{
 		{
@@ -359,8 +358,6 @@ func TestOwnerWritePlan(t *testing.T) {
 	})
 }
 
-// TestOwnerAndHoldWrites_RefuseABadRequestBeforeTheBoard pins the request checks that refuse before the board is read.
-// Each refusal leaves the board directory untouched.
 func TestOwnerAndHoldWrites_RefuseABadRequestBeforeTheBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -415,8 +412,6 @@ func TestOwnerAndHoldWrites_RefuseABadRequestBeforeTheBoard(t *testing.T) {
 	}
 }
 
-// TestBoardWrite_PullAndPushOutcomes pins the error a board write gives for a pull that skipped and for a push's outcome.
-// It also pins when a push left ahead of origin is retried, refused or left to the board's pusher.
 func TestBoardWrite_PullAndPushOutcomes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -427,7 +422,8 @@ func TestBoardWrite_PullAndPushOutcomes(t *testing.T) {
 			name            string
 			skipped         fabriclayout.BoltSkip
 			wantUnreachable bool
-			// wantErr is the error's text; empty requires no error.
+			// wantErr is the error's text;
+			// empty requires no error.
 			wantErr string
 		}{
 			{name: "NoSkipIsNoError"},
@@ -518,7 +514,7 @@ func TestBoardWrite_PullAndPushOutcomes(t *testing.T) {
 	})
 }
 
-// errorText is err's text, "" for nil.
+// errorText returns err's text, "" for nil.
 func errorText(err error) string {
 	if err == nil {
 		return ""
@@ -529,7 +525,7 @@ func errorText(err error) string {
 // holdAt is the time every hold of the hold tests is written at.
 var holdAt = time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 
-// heldBy is an adopt hold of machine over subjects, each with prior owner old.
+// heldBy returns an adopt hold of machine over subjects, each with prior owner old.
 func heldBy(machine string, subjects ...string) Hold {
 	hold := Hold{Kind: HoldKindAdopt, Machine: machine, At: holdAt}
 	for _, subject := range subjects {
@@ -538,8 +534,6 @@ func heldBy(machine string, subjects ...string) Hold {
 	return hold
 }
 
-// TestAdoptPlan judges adopts over the seeded store with the holds each row leaves standing.
-// A passing adopt is settled against the store as written.
 func TestAdoptPlan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -561,7 +555,8 @@ func TestAdoptPlan(t *testing.T) {
 		holds    []Hold
 		registry Registry
 		req      AdoptRequest
-		// wantErr lists texts the refusal holds; a refusal leaves the holds as they stood.
+		// wantErr lists texts the refusal holds;
+		// a refusal leaves the holds as they stood.
 		wantErr     []string
 		wantMachine string
 		// wantNotErr is a text the refusal must not hold.
@@ -671,8 +666,6 @@ func TestAdoptPlan(t *testing.T) {
 	}
 }
 
-// TestHoldSetterPlans judges the fix-hold write and the clear.
-// Each row names the holds standing before the write.
 func TestHoldSetterPlans(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -685,7 +678,8 @@ func TestHoldSetterPlans(t *testing.T) {
 		tests := []struct {
 			name  string
 			holds []Hold
-			// wantErr is a text the refusal holds; empty requires the rewrite.
+			// wantErr is a text the refusal holds;
+			// empty requires the rewrite.
 			wantErr     string
 			wantMachine string
 		}{
@@ -752,8 +746,6 @@ func TestHoldSetterPlans(t *testing.T) {
 	})
 }
 
-// TestHoldSettles judges what an adopt, a fix-hold write and a clear find on the board re-read after their push.
-// A replay that lost the write, a take-hold that won, and an owner another machine pushed are refused.
 func TestHoldSettles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

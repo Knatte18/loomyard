@@ -1,6 +1,6 @@
-// junit_integration_test.go pins the recordings the JUnit reader is tested on to a real pytest's and vitest's output.
+// junit_integration_test.go pins the recordings the JUnit reader is tested on to real pytest and vitest output.
 // It runs each real runner over a copy of its fixture suite.
-// It also runs a real cargo-nextest with the gate's words and reads the JUnit file it writes.
+// It also runs a real `cargo nextest` with the gate's words and reads the JUnit file it writes.
 
 package gatecli
 
@@ -21,10 +21,11 @@ import (
 )
 
 // recordJUnit makes each JUnit contract test write its fresh files over its recordings instead of comparing.
-// A test rewrites its own lines of sources.txt too, keeping the lines of other runners' recordings.
+// The pytest and vitest tests also rewrite their own lines of `sources.txt`,
+// keeping the lines of other runners' recordings.
 var recordJUnit = flag.Bool("record-junit", false, "rewrite the JUnit recordings and their sources from real test runs")
 
-// junitSourcesMutex orders the rewrites of sources.txt by tests that record in parallel.
+// junitSourcesMutex orders the rewrites of `sources.txt` by tests that record in parallel.
 var junitSourcesMutex sync.Mutex
 
 const (
@@ -32,11 +33,12 @@ const (
 	junitSourcesFile   = "sources.txt"
 	pytestSuiteDir     = "testdata/pytestsuite"
 	vitestSuiteDir     = "testdata/vitestsuite"
-	// junitSourceSeparator splits the fields of one line of sources.txt.
+	// junitSourceSeparator splits the fields of one line of `sources.txt`.
 	junitSourceSeparator = " | "
 )
 
-// pytestRecordings are the JUnit recordings: the file each is kept in and the pytest arguments that produce it.
+// pytestRecordings are the JUnit recordings:
+// the file each is kept in and the `python3 -m pytest` arguments that produce it.
 var pytestRecordings = []struct {
 	file string
 	args []string
@@ -45,11 +47,13 @@ var pytestRecordings = []struct {
 	{"failed.xml", []string{"test_failing.py"}},
 	{"collection-error.xml", []string{"test_broken.py"}},
 	{"no-tests.xml", []string{"test_passing.py", "-k", "nothing_matches"}},
-	// app holds its own pytest.ini, so it is the rootdir, and its two modules hold a Test class of one name.
+	// app holds its own `pytest.ini`, so it is the rootdir,
+	// and its two modules hold a `Test` class of one name.
 	{"class-parametrized.xml", []string{"app/tests"}},
 }
 
-// vitestRecordings are vitest's JUnit recordings: each one's file and the `vitest run` arguments that produce it.
+// vitestRecordings are the JUnit recordings:
+// the file each is kept in and the `vitest run` arguments that produce it.
 var vitestRecordings = []struct {
 	file string
 	args []string
@@ -57,15 +61,10 @@ var vitestRecordings = []struct {
 	{"vitest-passed.xml", []string{"src/passing.test.ts"}},
 	{"vitest-failed.xml", []string{"src/failing.test.ts"}},
 	{"vitest-load-error.xml", []string{"src/broken.test.ts"}},
-	// src/halve.ts matches no include glob, so the run finds no test.
+	// `src/halve.ts` matches no include glob, so the run finds no test.
 	{"vitest-no-tests.xml", []string{"src/halve.ts", "--passWithNoTests"}},
 }
 
-// TestPytestJUnitContract runs a real pytest over the fixture suite.
-// It compares what the JUnit reader reads from pytest's files with what it reads from the recordings,
-// and the exit codes with the ones sources.txt names.
-// With -record-junit it rewrites the recordings and sources.txt instead.
-// It skips when python3 or its pytest module is missing.
 func TestPytestJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -105,11 +104,6 @@ func TestPytestJUnitContract(t *testing.T) {
 	}
 }
 
-// TestVitestJUnitContract runs a real vitest over the fixture suite.
-// It compares what the JUnit reader reads from vitest's files with what it reads from the recordings,
-// and the exit codes with the ones sources.txt names.
-// With -record-junit it rewrites the recordings and sources.txt instead.
-// It skips when Node's tools are missing or the suite's vitest cannot be installed from npm's local cache.
 func TestVitestJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -160,10 +154,6 @@ func TestVitestJUnitContract(t *testing.T) {
 	}
 }
 
-// TestNextestJUnitContract runs a real cargo-nextest over a crate of one passing and one failing test.
-// The run takes the tool config file and words the nextest counter kind gives an invocation.
-// It pins that cargo-nextest writes its JUnit file at the gate's path, and that the reader counts that file.
-// It skips when cargo or cargo-nextest is missing.
 func TestNextestJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -211,7 +201,7 @@ func TestNextestJUnitContract(t *testing.T) {
 	}
 }
 
-// recordJUnitFile writes freshFile over the recording named file and returns the recording's line of sources.txt.
+// recordJUnitFile writes freshFile over the recording named file and returns the recording's line of `sources.txt`.
 func recordJUnitFile(t *testing.T, file, freshFile, command string, exit int, version string) string {
 	t.Helper()
 	data, err := os.ReadFile(freshFile)
@@ -249,7 +239,7 @@ func compareWithRecording(t *testing.T, file, freshFile string, exit, wantExit i
 	}
 }
 
-// rewriteJUnitSources replaces, in sources.txt, the line of each recording that lines names.
+// rewriteJUnitSources replaces, in `sources.txt`, the line of each recording that lines names.
 // It appends the lines of new recordings.
 func rewriteJUnitSources(t *testing.T, lines []string) {
 	t.Helper()
@@ -284,7 +274,7 @@ func failedTestNames(results junitResults) []string {
 	return names
 }
 
-// recordedExitCodes reads, per recording file, the exit code sources.txt names.
+// recordedExitCodes reads, per recording file, the exit code `sources.txt` names.
 func recordedExitCodes(t *testing.T) map[string]int {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(junitRecordingsDir, junitSourcesFile))
@@ -306,7 +296,7 @@ func recordedExitCodes(t *testing.T) map[string]int {
 	return codes
 }
 
-// copySuite copies the fixture suite at source into dir, so its runner leaves nothing in the tree.
+// copySuite copies the fixture suite at source into dir, so the suite at source is never written to.
 func copySuite(t *testing.T, source, dir string) {
 	t.Helper()
 	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {

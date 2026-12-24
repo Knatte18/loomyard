@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// floatPtr returns a pointer to a new float64 holding f.
 func floatPtr(f float64) *float64 { return &f }
 
 // weekOf returns the week labelled label of report.
@@ -34,12 +35,12 @@ func weekOf(t *testing.T, report Report, label string) Week {
 	return Week{}
 }
 
-// crashNote is a halt note of class crash that no batten change matches.
+// crashNote returns the files of a halt note of class crash that no batten change matches.
 func crashNote(name string) map[string]string {
 	return haltNoteFiles("", name, haltnote.Note{Producer: "Land", State: "failed", Anomaly: "crash", Reason: "died"})
 }
 
-// weekCases are the Compute rows of the per-week aggregates, the absent counts and the JSON envelope.
+// weekCases returns the cases that check the per-week aggregates, the absent counts and the JSON envelope.
 func weekCases() []computeCase {
 	running, awaiting := shedengine.StateRunning, shedengine.StateAwaiting
 	awaitingAtWrite := battenStatusOf(awaiting, "", stateChange(running, awaiting, "Plan-Write", 2))
@@ -233,7 +234,8 @@ func weekCases() []computeCase {
 				classless := handBack("", 1, at(10))
 				byTackler := settleRecord("Plan-Write", 1, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep)
 				byTackler.Class = "gate-red"
-				// A step's call began well before its verdict was recorded; the settle ends at the start.
+				// A step's call began well before its verdict was recorded;
+				// the settle ends at the start.
 				began := func(entry shedengine.HistoryEntry, started time.Time) shedengine.HistoryEntry {
 					entry.StartedAt = started.Format(time.RFC3339)
 					return entry
@@ -330,6 +332,7 @@ func sectionRows(markdown, heading, week string) [][]string {
 	return rows
 }
 
+// cellFloat returns the table cell for value: `no data` when value is nil, otherwise value with two decimals.
 func cellFloat(value *float64) string {
 	if value == nil {
 		return "no data"

@@ -1,5 +1,4 @@
-// timingstops.go lists a run's stops for the timing report and names who settled each:
-// it reads the Go driver's settle records, joins them to the stops and falls back to the caller labels of the history.
+// `timingstops.go` lists a run's stops for the timing report and names who settled each.
 
 package reportengine
 
@@ -17,15 +16,16 @@ import (
 
 // The kinds of stop a run is counted under.
 const (
-	// StopKindStop is a halt or awaiting stop as the convergence report lists it.
+	// StopKindStop is a halt or awaiting stop.
 	StopKindStop = "stop"
-	// StopKindBounce is a loom stuck entry that an `OnStuck` edge bounced.
+	// StopKindBounce is a loom stuck entry that was routed onward.
 	StopKindBounce = "bounce"
 	// StopKindBattenHalt is a halt of one of batten's own rows.
 	StopKindBattenHalt = "batten-halt"
 )
 
-// The settlers a stop is credited to; a stop moved on by a caller the history labels takes that label instead.
+// The settlers a stop is credited to.
+// A stop moved on by a caller the history labels takes that label instead.
 const (
 	SettledByJudge     = "judge"
 	SettledByShed      = "shed"
@@ -54,10 +54,11 @@ type TimingStop struct {
 	position int
 }
 
-// readSettles reads the run's two settle-record files through shedrun.ParseSettleRecords:
-// the tapestry run's at tag, and batten's at the commit holding the run's batten record.
-// An absent file holds no record, and a line that does not decode is a finding naming the file and the line.
-// A record that opens a stop's identity settles nothing, so it is left out.
+// readSettles sets `childSettles` on row to the settle records at the commit of tag,
+// and sets `battenSettles` to those at `battenCommit` when it is set.
+// An absent file holds no records.
+// It returns a finding, naming the file and the line, for each line that does not decode,
+// and leaves out records that only open a stop.
 func (row *RunRow) readSettles(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	rels, err := shedrun.TreeRunRels(row.Slug)
 	if err != nil {
@@ -100,13 +101,9 @@ func stampPointer(entry shedengine.HistoryEntry) *time.Time {
 	return &stamp
 }
 
-// runStops lists the run's stops and sets each one's settler.
-// StopKindStop holds the halts the convergence report lists, so it is absent without the halt-note source:
-// the k-th stop with a change takes the time of the k-th batten change into blocked, failed or awaiting,
-// and a note-only stop has no time.
-// StopKindBounce is a loom stuck entry that an `OnStuck` edge bounced.
-// StopKindBattenHalt is a halt of a batten row as battenRowHalts finds it.
-// A settle record that matches no stop is a finding, except for the loom file when StopKindStop is absent.
+// runStops lists the run's stops, each with the settler that settled it.
+// Stops of kind `stop` are absent when row.Stops is nil.
+// The findings name each settle record that matches no stop, except the loom file's when row.Stops is nil.
 func runStops(row RunRow, rows []timedRow) ([]TimingStop, []Finding) {
 	var stops []TimingStop
 	if row.Stops != nil {
@@ -267,8 +264,8 @@ func matchBattenRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleR
 	return matched, unmatchedRecords(row, row.battenSettles, taken, "in batten's copy: ")
 }
 
-// unmatchedRecords returns a finding for each record taken has not marked.
-// The finding names the settle-record file and the record's key.
+// unmatchedRecords returns a finding for each record that `taken` does not mark.
+// The finding names the settle-record file and the record's key, and its message starts with `label`.
 func unmatchedRecords(row RunRow, records []shedrun.SettleRecord, taken []bool, label string) []Finding {
 	file := ""
 	if rels, err := shedrun.TreeRunRels(row.Slug); err == nil {
@@ -284,15 +281,17 @@ func unmatchedRecords(row RunRow, records []shedrun.SettleRecord, taken []bool, 
 	return findings
 }
 
-// settlerOf names who settled the stop, by the first of these that holds:
-// a bounce was settled by the judge;
-// a batten automatic step accounting for the stop makes it the shed's;
-// a go-rule restep or landing-rerun record, or a past run's verify-retry record, makes it the shed's;
-// a tackler restep record makes it the tackler's;
-// an applied arbiter attempt spawned after the stop makes it the arbiter's;
-// a parent-review alignment verdict spawned after the stop makes it alignment's;
-// otherwise the by label of the first history entry that moved it on;
-// that label is unknown when the entry has none, and open when no entry follows in a run in flight.
+// settlerOf returns who settled the stop.
+// Where more than one case applies, the case named first decides.
+// A bounce is settled by the judge.
+// A batten automatic step accounting for the stop, a go-rule restep or landing-rerun record,
+// or a go-rule verify-retry record from a past run gives the stop to the shed.
+// A tackler restep record gives the stop to the tackler.
+// An applied arbiter attempt spawned after the stop gives it to the arbiter,
+// and an applied parent-review alignment verdict spawned after the stop gives it to alignment.
+// Otherwise the stop takes the label of the first history entry that moved it on,
+// or `unknown` when that entry has none.
+// When no entry moved it on, the settler is `open` for a run in flight and `unknown` otherwise.
 // A record of any other settler or action settles nothing by itself.
 func settlerOf(stop TimingStop, record *shedrun.SettleRecord, row RunRow, rows []timedRow) string {
 	if stop.Kind == StopKindBounce {
@@ -330,8 +329,9 @@ func settlerOf(stop TimingStop, record *shedrun.SettleRecord, row RunRow, rows [
 
 // movedOnBy returns the caller label of the history entry that moved the stop on,
 // or the SettledBy value that applies when no label does.
-// A batten-row halt reads batten's history, and any other stop reads the run's child history.
-// Batten's Run-Shed entries record state changes and never move a halt on, so they are skipped.
+// A batten-row halt reads batten's history,
+// and any other stop reads the run's child history.
+// Batten's entries from the run-shed producer record state changes and never move a halt on, so they are skipped.
 func movedOnBy(stop TimingStop, row RunRow, rows []timedRow) string {
 	var mover *shedengine.HistoryEntry
 	switch {
@@ -366,7 +366,8 @@ func movedOnBy(stop TimingStop, row RunRow, rows []timedRow) string {
 }
 
 // settlersInWindow counts the stops of runs by kind and settler for one bucket window.
-// A stop counts in the bucket its time falls in, and a stop with no time is placed at its run's end.
+// A stop counts in the bucket its time falls in,
+// and a stop with no time is placed at its run's end.
 // last reports whether window is the report's final bucket, which also holds a time equal to its close.
 func settlersInWindow(runs []TimingRun, window Interval, last bool) map[string]map[string]int {
 	settlers := map[string]map[string]int{}

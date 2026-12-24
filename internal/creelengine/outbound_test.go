@@ -38,9 +38,11 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// notCallTimeout keeps the waits of a retrying worker and leaves out the timer of a deliver call in flight.
+// notCallTimeout reports whether to keep wait:
+// it keeps the waits of a retrying worker and leaves out the timer of a deliver call in flight.
 func notCallTimeout(wait time.Duration) bool { return wait != callTimeout }
 
+// anyWait reports whether to keep wait: it keeps every wait.
 func anyWait(time.Duration) bool { return true }
 
 // driveClock advances the rig's daemon clock by every wait that keep accepts and that the daemon arms.
@@ -63,14 +65,16 @@ func driveClock(t *testing.T, r *rig, keep func(time.Duration) bool) (stop func(
 	return stop
 }
 
-// hold lets a hubFake's answer wait until the row releases it.
+// hold is a gate that lets a fake hub's answer wait until the row releases it.
 type hold struct {
 	ch   chan struct{}
 	once sync.Once
 }
 
+// newHold returns a hold that is not yet released.
 func newHold() *hold { return &hold{ch: make(chan struct{})} }
 
+// release lets every answer waiting on the hold go on; a second call does nothing.
 func (h *hold) release() { h.once.Do(func() { close(h.ch) }) }
 
 // events returns the log entries of the rig's daemon that carry event, oldest first.
@@ -96,7 +100,7 @@ func (p *hubPair) awaitEvents(r *rig, event string, n int) []creelengine.LogEntr
 	return matching
 }
 
-// pendingLine is the journal line of an outbound message from alpha to rcvAlpha, posted at the given RFC 3339 time.
+// pendingLine returns the journal line of an outbound message from alpha to rcvAlpha, posted at the given RFC 3339 time.
 func (p *hubPair) pendingLine(id int, at string) string {
 	return fmt.Sprintf(`{"event":"outbound","at":%q,"id":%d,"from":%q,"to":%q,"receiving_hub":%q,"kind":"mail","body":"b"}`, at, id, alpha, rcvAlpha, p.receiving.geom.HubPath)
 }
@@ -117,16 +121,17 @@ func (p *hubPair) noticeLines(n int) []string {
 	return lines
 }
 
-// hubAnswer is the script of a hubFake: the response, or a raw line written in its place.
+// hubAnswer is the script of a fake hub: the response, or a raw line written in its place.
 type hubAnswer = func(creelengine.Request) (creelengine.Response, string)
 
+// accepted returns a script that answers every request as accepted, with the given id.
 func accepted(id int64) hubAnswer {
 	return func(creelengine.Request) (creelengine.Response, string) {
 		return creelengine.Response{OK: true, Delivery: "accepted", ID: id}, ""
 	}
 }
 
-// exitsAtOnce is a spawn whose daemon exits as soon as it started, which the client reads as a start that failed.
+// exitsAtOnce returns a spawn whose daemon exits as soon as it started, which is read as a start that failed.
 func exitsAtOnce(string) (creelengine.Spawn, error) {
 	exited := make(chan creelengine.SpawnExit, 1)
 	exited <- creelengine.SpawnExit{}
@@ -647,6 +652,7 @@ func TestScheduler_Outbound(t *testing.T) {
 	}
 }
 
+// equalWaits reports whether got and want hold the same waits in the same order.
 func equalWaits(got, want []time.Duration) bool {
 	if len(got) != len(want) {
 		return false

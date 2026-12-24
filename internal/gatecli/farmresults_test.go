@@ -1,4 +1,4 @@
-// farmresults_test.go covers how a farm attempt joins the chunks of the farm's results file and written files.
+// `farmresults_test.go` covers how a farm attempt joins the chunks of the farm's results file and written files.
 // It also covers how the attempt copies the written files into the worktree and reports those it could not.
 
 package gatecli

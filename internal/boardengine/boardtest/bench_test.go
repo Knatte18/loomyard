@@ -1,8 +1,6 @@
-// bench_test.go holds the offline (tier 0) benchmarks for the core board commands.
-// It benchmarks the pure Render and the Board facade (Board.UpsertTask) across board sizes of 10/100/1000 tasks.
-// Git is skipped (BOARD_SKIP_GIT=1).
-// They measure board logic and file I/O only and stay in the default offline loop.
-// The CLI-driven upsert, get and list benchmarks need a real git repo, so they live in bench_cli_test.go.
+// `bench_test.go` holds the offline benchmarks of `Render` and `Board.UpsertTask`.
+// They measure board logic and file I/O only, with git skipped.
+// The CLI-driven benchmarks live in `bench_cli_test.go` and spawn git.
 
 package boardtest
 
@@ -17,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// BenchmarkRender measures the pure Render function (tasks → markdown content), no I/O.
-// A quarter of the tasks have a body so proposal-*.md generation is exercised.
-// Render runs once inside every write (`boardCriticalSection`).
 func BenchmarkRender(b *testing.B) {
 	tiergate.Require(b, 0)
 	for _, n := range benchSizes {
@@ -53,12 +48,6 @@ func BenchmarkRender(b *testing.B) {
 	}
 }
 
-// The CLI-driven command benchmarks (Upsert/Get/List) live in the integration-tagged bench_cli_test.go.
-// They drive the board command through clihelp.Execute, whose config resolution requires a real git repo.
-// So they spawn git and belong in Tier 2.
-
-// BenchmarkUpsertFacade measures Board.UpsertTask directly, bypassing the CLI's flag parsing and JSON (un)marshalling.
-// The difference from the CLI-driven benchmark is the per-command CLI overhead.
 func BenchmarkUpsertFacade(b *testing.B) {
 	tiergate.Require(b, 0)
 	for _, n := range benchSizes {

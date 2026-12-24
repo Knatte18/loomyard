@@ -13,8 +13,7 @@ import (
 )
 
 // OrchSettle is the tally of one stop class over the stops handed back to the orch that a later history entry moved on.
-// Settled counts those stops, and OverChase counts those that took longer than the chase threshold to settle.
-// MedianSeconds is the median settle time in whole seconds.
+// OverChase counts those that took longer than the chase threshold to settle.
 type OrchSettle struct {
 	Class         string `json:"class"`
 	Settled       int    `json:"settled"`
@@ -22,10 +21,12 @@ type OrchSettle struct {
 	MedianSeconds *int64 `json:"median_seconds"`
 }
 
-// computeOrchSettles tallies the hand-back records to the parent of rows by stop class, sorted by class.
-// A record with no class, and a record whose stop no later history entry moved on, is left out.
+// computeOrchSettles returns, per stop class, the tally of hand-back records to the parent in rows, sorted by class.
+// A record with no class,
+// and a record whose stop no later history entry moved on, is left out.
 // Of several records for one stop, the one with the latest time counts alone.
-// A settle time over haltChaseMin minutes counts as over chase; a haltChaseMin of zero counts none.
+// A settle time over haltChaseMin minutes counts as over chase.
+// A haltChaseMin of zero counts none.
 // The result is never nil.
 func computeOrchSettles(rows []RunRow, haltChaseMin int) []OrchSettle {
 	threshold := time.Duration(haltChaseMin) * time.Minute
@@ -99,7 +100,7 @@ func settleTimeOf(record shedrun.SettleRecord, index int, history []shedengine.H
 }
 
 // movedOnAt returns the UTC time the step recorded by entry began, and whether it is readable.
-// An entry no producer call wrote has no start, so its recorded time stands in.
+// An entry with no start uses its recorded time instead.
 func movedOnAt(entry shedengine.HistoryEntry) (time.Time, bool) {
 	text := entry.At
 	if entry.StartedAt != "" {

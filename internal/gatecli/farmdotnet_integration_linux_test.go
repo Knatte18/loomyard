@@ -1,6 +1,4 @@
-// farmdotnet_integration_linux_test.go runs a vstest tier of a C# fixture on a farm started under umask 077.
-// The fixture's own NuGet packages come from the folder feed under testdata/nugetfeed,
-// and its test packages from this machine's global packages folder.
+// farmdotnet_integration_linux_test.go runs a vstest tier of the C# fixture on a farm started under umask 077.
 
 package gatecli
 
@@ -26,14 +24,11 @@ const farmDotnetDir = "dotnet"
 // farmDotnetTestProject is the fixture's test project, relative to farmDotnetDir.
 const farmDotnetTestProject = "Library.Tests/Library.Tests.csproj"
 
-// farmProvisionBound bounds the wait for a farm to meet the hub's provisioning, which sends it the hub's .NET SDK.
+// farmProvisionBound bounds the wait for a farm to be provisioned with the hub's .NET SDK.
 const farmProvisionBound = 3 * time.Minute
 
-// farmDotnetFixture returns the files of the C# fixture by slash path under farmDotnetDir.
-// A library project references the feed's Fixture.Greeting, which depends on Fixture.Words, and Fixture.Numbers;
-// an NUnit test project references the library and holds two passing tests.
-// Every project writes a packages.lock.json at its restore and builds with no compiler server.
-// The one package source nuget.config names is absent, the path absentFeed, so a restore that needs a feed fails.
+// farmDotnetFixture returns the files of the C# fixture, keyed by slash path under farmDotnetDir.
+// framework is the target framework of every project, and absentFeed is the path of the only package source, which must not exist.
 func farmDotnetFixture(framework, absentFeed string) map[string]string {
 	return map[string]string{
 		".gitignore": "bin/\nobj/\n",
@@ -98,8 +93,7 @@ public class GreeterTests
 	}
 }
 
-// farmDotnetPackages are the packages a restore of the fixture resolves, each lower-case `<id>@<version>`, sorted:
-// the feed's three and the closure of the test packages dotnetPackageReferences names.
+// farmDotnetPackages are the packages a restore of the fixture resolves, each lower-case `<id>@<version>`, sorted.
 // A restore may fetch more into its global packages folder, such as a lower version it read while resolving.
 var farmDotnetPackages = []string{
 	"fixture.greeting@1.0.0",
@@ -120,8 +114,9 @@ var farmDotnetPackages = []string{
 	"nunit@4.3.2",
 }
 
-// cachedPackages returns the packages the NuGet global packages folder at dir holds.
-// Each is a lower-case `<id>@<version>`, and the result is sorted.
+// cachedPackages returns the packages the NuGet global packages folder at dir holds,
+// each as a lower-case `<id>@<version>`, sorted.
+// dir holds one directory per package id, and one directory per version inside it.
 func cachedPackages(t *testing.T, dir string) []string {
 	t.Helper()
 	ids, err := os.ReadDir(dir)
@@ -154,11 +149,11 @@ func lowerSorted(names []string) []string {
 
 // farmRunOf returns the record of the farm attempt among call, one gate call's run records,
 // and the record that holds the tier's verdict.
+// call must hold an attempt on the farm,
+// and, after an attempt that crashed its test runner, a rerun as its last record.
 // The verdict is the farm attempt's, unless that attempt crashed its test runner with no failing test.
-// Such an attempt judges no code, so the gate ran the tier once more,
-// and that rerun's record holds the verdict.
-// The crash is logged rather than failed: the .NET runtime crashes now and then under load, on a farm or off it.
-// It fails the test, naming out, the call's output, when the call made no farm attempt or a crashed attempt had no rerun.
+// Such an attempt judges no code, so that rerun's record holds the verdict.
+// A crash is only logged, since the test runner crashes now and then under load, on a farm or off it.
 func (r *dotnetFarmRig) farmRunOf(t *testing.T, call []gateslot.RunRecord, out string) (attempt, verdict gateslot.RunRecord) {
 	t.Helper()
 	index := slices.IndexFunc(call, func(record gateslot.RunRecord) bool { return record.Host == r.machine })
@@ -179,12 +174,6 @@ func (r *dotnetFarmRig) farmRunOf(t *testing.T, call []gateslot.RunRecord, out s
 	return attempt, call[len(call)-1]
 }
 
-// TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks runs the fixture's tier on a farm whose caches are its own.
-// A call refuses a package this machine lacks, and the farm is sent the packages it lacks once.
-// The farm server starts under umask 077, which a server started over SSH inherits from its start program,
-// and the .NET toolchain it keeps must still run.
-// Only the farm server starts under the umask, so the test process keeps its own and the test runs in parallel.
-//
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -192,6 +181,9 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	rig := newDotnetFarmRig(t)
 	// The test reads what the farm lacks, which packages another server's run left in shared caches would hide.
 	rig.ownCaches = true
+	// The farm server starts under umask 077, which a server started over SSH inherits.
+	// The .NET toolchain the farm keeps must still run under it.
+	// Only the farm server starts under the umask, so the test process keeps its own and the test runs in parallel.
 	rig.serverUmask = "077"
 	rig.restore(t)
 	rig.startFarm(t)

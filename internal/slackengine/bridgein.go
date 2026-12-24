@@ -1,5 +1,5 @@
 // bridgein.go is the relay's receiving of machine mail.
-// It reads the hub's bridge channels and hands each message of an approved peer machine to creel.
+// It reads the hub's bridge channels and delivers each message of an approved peer machine to its orch.
 // It also handles the operator's text in them and finds the bridge channels the bridge map lacks.
 
 package slackengine
@@ -52,7 +52,7 @@ func isBridgeChannelName(name string) bool {
 }
 
 // bridgeReader reads the hub's bridge channels and finds the ones its bridge map lacks.
-// One goroutine runs it, the bridge poll's.
+// It is not safe for concurrent use.
 type bridgeReader struct {
 	geom     Geometry
 	mailbox  Mailbox
@@ -75,7 +75,7 @@ type bridgeReader struct {
 }
 
 // newBridgeReader returns a reader over the seams.
-// in is used only to carry out the operator's peer commands, which read and write no state of its own.
+// Use in only for the operator's peer commands, since only those are known to read and write no state of in.
 func newBridgeReader(geom Geometry, mailbox Mailbox, slack SlackClient, hub Hub, liveHubs LiveHubs, clock Clock, keeper *channelKeeper, in *inbound) *bridgeReader {
 	return &bridgeReader{
 		geom: geom, mailbox: mailbox, slack: slack, hub: hub, liveHubs: liveHubs, clock: clock, keeper: keeper, in: in,
@@ -104,7 +104,7 @@ func (r *bridgeReader) load(ctx context.Context) error {
 }
 
 // isOwnPost reports whether bot, this machine's bot, posted message.
-// A post under a name of its own, as every bridge post is, carries the bot id and no user id, so both are compared.
+// A post under a name of its own, as every bridge post is, carries the bot id and no user id, and counts too.
 func isOwnPost(message Message, bot Identity) bool {
 	return (bot.UserID != "" && message.User == bot.UserID) || (bot.BotID != "" && message.BotID == bot.BotID)
 }
@@ -160,10 +160,8 @@ func (r *bridgeReader) openEntry(channelID string) (BridgeEntry, bool, error) {
 // The cursor moves past each message handled, until the first that is held.
 // A message after a held one is never delivered, so the mail of a pair keeps its order;
 // the operator's text is still handled.
-// An operator command carried out while a message is held ends the pass,
-// and the pass runs again from the persisted cursor.
-// The held message is then tried before the next operator text is handled.
-// The reruns are bounded by the operator's messages in the first read.
+// After an operator command is carried out while a message is held,
+// the held message is tried again before the next operator text is handled.
 // An error leaves the cursor before the message it concerns, so the next read makes it again.
 func (r *bridgeReader) readChannel(ctx context.Context, channelID string) (bool, error) {
 	delivered := false
@@ -255,10 +253,10 @@ func (r *bridgeReader) isOperator(message Message) bool {
 }
 
 // handle handles one message of a bridge channel.
-// It answers whether the delivery cursor moves past the message and whether the message was delivered to creel.
-// The first of these decides, as the plan's receiving rules list them:
+// It reports whether the delivery cursor moves past the message and whether the message was delivered.
+// The first of these decides:
 // this bot's own post; the operator's text; any other human; a first line that is no envelope;
-// a message past creel's retention; an envelope from this machine's own name;
+// a message past the retention of machine mail; an envelope from this machine's own name;
 // an app other than the pinned one; a machine with no pin; an envelope for another orch;
 // a retired orch; an orch whose button is off; and then the delivery.
 // A message held for an approval or a button keeps the cursor before it.
@@ -281,6 +279,7 @@ func (r *bridgeReader) handle(ctx context.Context, channelID string, entry Bridg
 }
 
 // handleEnvelope handles a bridge message whose first line is a valid envelope.
+// It reports whether the delivery cursor moves past the message and whether the message was delivered.
 // Every outcome but a hold or an error ends the notice episodes of the other kinds.
 func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, entry BridgeEntry, message Message, envelope BridgeEnvelope, body string) (bool, bool, error) {
 	posted := slackMessageTime(message.TS)
@@ -342,8 +341,10 @@ func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, ent
 	return r.deliver(ctx, channelID, entry, envelope, body, posted)
 }
 
-// deliver hands one message to creel.
-// A refusal creel answers skips the message with one notice quoting creel's reason, so no refusal stops the channel.
+// deliver delivers one message to the channel's orch.
+// It reports whether the delivery cursor moves past the message and whether the message was delivered.
+// A refused message is skipped, so no refusal stops the channel.
+// A run of refusals gets one notice, which quotes the reason for the first.
 // Any other error, a lost connection included, holds the cursor for the next poll.
 func (r *bridgeReader) deliver(ctx context.Context, channelID string, entry BridgeEntry, envelope BridgeEnvelope, body string, posted time.Time) (bool, bool, error) {
 	_, err := r.mailbox.DeliverMachine(creelengine.MachineMail{
@@ -387,7 +388,7 @@ func (r *bridgeReader) passed(channelID, except string) bool {
 }
 
 // notice posts line in the channel once per episode of kind.
-// The bridge-notice record remembers the episode, so a restarted relay posts no second notice.
+// An episode lasts across restarts, so a restarted relay posts no second notice.
 // A notice that cannot be posted ends its episode, so the next try posts it.
 func (r *bridgeReader) notice(ctx context.Context, channelID, kind, line string) {
 	key := receiveNoticeKey(kind, channelID)
@@ -423,7 +424,7 @@ func holdsName(names []string, machine string) bool {
 	return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, machine) })
 }
 
-// appOf reads the id of the Slack app the bot belongs to, once per bot id.
+// appOf reads the id of the Slack app the bot belongs to.
 func (r *bridgeReader) appOf(ctx context.Context, botID string) (string, error) {
 	if appID, known := r.botApps[botID]; known {
 		return appID, nil
@@ -474,6 +475,7 @@ func slackMessageTime(ts string) time.Time {
 
 // handleOperator handles the operator's top-level text in a bridge channel, once.
 // Only a message after the operator cursor is handled, and the cursor then moves to it.
+// It reports whether the delivery cursor moves past the message and whether the message was delivered.
 func (r *bridgeReader) handleOperator(ctx context.Context, channelID string, entry BridgeEntry, message Message) (bool, bool, error) {
 	if compareTS(message.TS, entry.OperatorCursor) <= 0 {
 		return true, false, nil
@@ -542,8 +544,8 @@ func pastMachineRetention(posted, now time.Time) bool {
 
 // givenUp reports whether a failing operator message is given up on.
 // The message's first failure is recorded.
-// Once it is retryWindow old, the failure is answered where the command was written.
-// The caller then moves the cursor that held the message past it.
+// Once that failure is as old as the retry window, the failure is answered where the command was written.
+// When the message is given up on, the caller must move the cursor that holds it past it.
 func (r *bridgeReader) givenUp(ctx context.Context, channelID, thread string, message Message, err error) bool {
 	now := r.clock.Now()
 	key := channelID + " " + message.TS
@@ -706,8 +708,8 @@ func (r *bridgeReader) resync(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// orchChannelIDs returns the ids of every channel an orch channel map of a hub of this machine holds.
-// A hub whose map cannot be read fails the read, since a channel it holds would be taken for a bridge channel.
+// orchChannelIDs returns the ids of every channel the orch channel maps of this hub and the live hubs hold.
+// A partial set is never returned, since a channel missing from it would be taken for a bridge channel.
 func (r *bridgeReader) orchChannelIDs() (map[string]bool, error) {
 	live, err := r.liveHubs()
 	if err != nil {
@@ -848,7 +850,7 @@ func (r *bridgeReader) adoptByEnvelope(ctx context.Context, info ChannelInfo, en
 // reportUnapprovedBot posts, once per channel, the notice about a bridge channel an unapproved app made.
 // It goes to the prime orch's channel, or with that channel not open to the open channel of each orch whose button is on.
 // It is also mailed to the prime orch.
-// A notice that reached nowhere ends its episode, so the next resync tries again.
+// A notice that reached nowhere ends its episode, so the next try posts it.
 func (r *bridgeReader) reportUnapprovedBot(ctx context.Context, info ChannelInfo, appID, machine string) error {
 	key := receiveNoticeKey(unapprovedBotKind, info.ID)
 	marked, err := markBridgeNotice(r.geom.BridgeNoticesPath, key)

@@ -1,5 +1,6 @@
-// motifreason_test.go covers the check in motifreason.go through the Board facade:
-// which writes leave a bug or enhancement task on the motif recipe, and which sessions state the reason.
+// `motifreason_test.go` covers the check in `motifreason.go` through the Board facade:
+// which writes leave a bug or enhancement task on the motif recipe,
+// and which sessions state the reason.
 
 package boardengine_test
 
@@ -14,10 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newMotifReasonBoard returns a board written by strandName, and its path.
-// The draft bug task fix runs darn.
-// The draft bug task legacy runs motif with no reason, and the draft bug task reasoned runs motif with a reason.
-// The enhancement note idea waits to be promoted, and the draft feature task design runs darn.
+// newMotifReasonBoard returns a board whose writes come from strandName, and the board's path.
+// The board holds the bug task fix on darn, the bug task legacy on motif with no reason,
+// the bug task reasoned on motif with a reason, the enhancement note idea and the feature task design on darn.
 func newMotifReasonBoard(t *testing.T, strandName string) (*boardengine.Board, string) {
 	t.Helper()
 	configDir := writeBoardConfig(t, "readme: Home.md\ndesign_prefix: proposal-\ndefault_recipe: darn\n"+
@@ -39,10 +39,6 @@ func newMotifReasonBoard(t *testing.T, strandName string) (*boardengine.Board, s
 	return boardengine.New(cfg), cfg.Path
 }
 
-// TestMotifReasonGuard pins that a bug or enhancement task runs motif only with a stated reason,
-// and that no run's agent states one.
-// A task that stood on motif with no reason before the write still takes other writes.
-// A refused row leaves board.json byte-identical.
 func TestMotifReasonGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -55,7 +51,8 @@ func TestMotifReasonGuard(t *testing.T) {
 		name       string
 		strandName string
 		act        func(b *boardengine.Board) error
-		// refusal lists the texts the refusal holds; nil means the write passes.
+		// refusal lists the texts the refusal holds.
+		// nil means the write passes.
 		refusal []string
 		// wantReasons maps a slug to the motif reason the passing write leaves on it.
 		wantReasons map[string]string

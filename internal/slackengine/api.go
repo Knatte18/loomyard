@@ -1,5 +1,4 @@
-// api.go is the Slack Web API client: the calls the relay and `lym slack` make, and the failure kinds it tells apart.
-// A client calls Slack with one token: the bot token, or the app-level token for OpenConnection.
+// api.go implements the Slack Web API client and the types of its answers and errors.
 
 package slackengine
 
@@ -17,7 +16,8 @@ import (
 	"time"
 )
 
-// DefaultBaseURL is the Slack Web API's base URL; a method name is appended to it.
+// DefaultBaseURL is the base URL of Slack's Web API, which ends in a slash.
+// A method name is appended to it.
 const DefaultBaseURL = "https://slack.com/api/"
 
 const (
@@ -60,17 +60,15 @@ type Message struct {
 	Text string `json:"text"`
 	// LatestReply is the timestamp of the newest reply of the thread this message starts, empty for a message with none.
 	LatestReply string `json:"latest_reply"`
-	// Files are the files attached to the message.
-	Files []File `json:"files"`
+	Files       []File `json:"files"`
 }
 
 // File is a file attached to a message.
 type File struct {
-	// Name is the file's name.
 	Name string `json:"name"`
 }
 
-// Identity is who a token belongs to, as auth.test tells.
+// Identity is who a token belongs to.
 type Identity struct {
 	// TeamID is the Slack workspace the token belongs to.
 	TeamID string `json:"team_id"`
@@ -80,7 +78,8 @@ type Identity struct {
 	BotID string `json:"bot_id"`
 }
 
-// Sender is the name and icon a post carries; a field left empty leaves Slack's default for the bot.
+// Sender is the name and icon a post carries.
+// A field left empty leaves Slack's default for the bot.
 type Sender struct {
 	// Username is the display name the post shows.
 	Username string
@@ -91,29 +90,23 @@ type Sender struct {
 // ChannelInfo is what Slack tells about a channel.
 type ChannelInfo struct {
 	// ID is the channel's Slack id.
-	ID string `json:"id"`
-	// Name is the channel's name.
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	// IsMember reports whether the bot is a member of the channel.
-	IsMember bool `json:"is_member"`
-	// IsPrivate reports whether the channel is private.
+	IsMember  bool `json:"is_member"`
 	IsPrivate bool `json:"is_private"`
 	// Creator is the Slack user id of the user who created the channel.
-	Creator string `json:"creator"`
-	// IsArchived reports whether the channel is archived.
-	IsArchived bool `json:"is_archived"`
+	Creator    string `json:"creator"`
+	IsArchived bool   `json:"is_archived"`
 }
 
 // BotUser is a bot user of the workspace and the Slack app it belongs to.
 type BotUser struct {
-	// UserID is the bot's Slack user id.
 	UserID string
-	// AppID is the id of the Slack app the bot belongs to.
-	AppID string
+	AppID  string
 }
 
 // APIError is a call Slack answered with ok false and an error code.
-// Codes include `msg_too_long`, `invalid_auth` and `channel_not_found`.
 type APIError struct {
 	// Method is the Web API method that was called.
 	Method string
@@ -145,32 +138,32 @@ type envelope struct {
 	Error string `json:"error"`
 }
 
-// createChannelAnswer is the part of a conversations.create answer the client reads.
+// createChannelAnswer is the part of a conversations.create answer that holds the channel.
 type createChannelAnswer struct {
 	Channel ChannelInfo `json:"channel"`
 }
 
-// historyAnswer is the part of a conversations.history answer the client reads: one page and the cursor of the next.
+// historyAnswer is one page of a conversations.history answer, with the cursor of the next page.
 type historyAnswer struct {
 	Messages         []Message      `json:"messages"`
 	HasMore          bool           `json:"has_more"`
 	ResponseMetadata responseCursor `json:"response_metadata"`
 }
 
-// botInfoAnswer is the part of a bots.info answer the client reads.
+// botInfoAnswer is the part of a bots.info answer that holds the bot's app id.
 type botInfoAnswer struct {
 	Bot struct {
 		AppID string `json:"app_id"`
 	} `json:"bot"`
 }
 
-// channelListAnswer is the part of a conversations.list answer the client reads: one page and the cursor of the next.
+// channelListAnswer is one page of a conversations.list or users.conversations answer, with the cursor of the next page.
 type channelListAnswer struct {
 	Channels         []ChannelInfo  `json:"channels"`
 	ResponseMetadata responseCursor `json:"response_metadata"`
 }
 
-// userListAnswer is the part of a users.list answer the client reads: one page and the cursor of the next.
+// userListAnswer is one page of a users.list answer, with the cursor of the next page.
 type userListAnswer struct {
 	Members []struct {
 		ID      string `json:"id"`
@@ -181,7 +174,7 @@ type userListAnswer struct {
 	ResponseMetadata responseCursor `json:"response_metadata"`
 }
 
-// userInfoAnswer is the part of a users.info answer the client reads: the app a bot user belongs to.
+// userInfoAnswer is the part of a users.info answer that holds the app a bot user belongs to.
 type userInfoAnswer struct {
 	User struct {
 		Profile struct {
@@ -190,12 +183,12 @@ type userInfoAnswer struct {
 	} `json:"user"`
 }
 
-// postAnswer is the part of a chat.postMessage answer the client reads.
+// postAnswer is the part of a chat.postMessage answer that holds the timestamp of the post.
 type postAnswer struct {
 	TS string `json:"ts"`
 }
 
-// openConnectionAnswer is the part of an apps.connections.open answer the client reads.
+// openConnectionAnswer is the part of an apps.connections.open answer that holds the WebSocket URL.
 type openConnectionAnswer struct {
 	URL string `json:"url"`
 }
@@ -206,9 +199,7 @@ type responseCursor struct {
 }
 
 // call posts form to method and returns the body of Slack's answer once Slack accepted the call.
-// It reads only the answer's `ok` and `error`, so a call Slack accepted never fails on the shape of the rest.
-// An HTTP 429 and an ok-false `ratelimited` are a *RateLimitError.
-// Any other ok false is an *APIError, and a transport failure, a 5xx or an unreadable answer is a plain error.
+// Slack's rate limit comes back as a `*RateLimitError`, and its other refusals as an `*APIError`.
 // No error carries the token.
 func (a *API) call(ctx context.Context, method string, form url.Values) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -256,8 +247,8 @@ func decodeAnswer[T any](method string, body []byte) (T, error) {
 	return answer, nil
 }
 
-// retryAfter reads the Retry-After header of httpResponse in seconds;
-// a missing or unreadable header reads as defaultRetryAfter.
+// retryAfter returns the wait the Retry-After header of httpResponse asks for, in seconds.
+// When the header gives no whole number of seconds from one up, it returns defaultRetryAfter.
 func retryAfter(httpResponse *http.Response) time.Duration {
 	seconds, err := strconv.Atoi(strings.TrimSpace(httpResponse.Header.Get("Retry-After")))
 	if err != nil || seconds < 1 {
@@ -266,8 +257,7 @@ func retryAfter(httpResponse *http.Response) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// AuthTest checks the token with auth.test and returns who it belongs to.
-// A refused token is an *APIError.
+// AuthTest checks the token and returns who it belongs to.
 func (a *API) AuthTest(ctx context.Context) (Identity, error) {
 	const method = "auth.test"
 	body, err := a.call(ctx, method, url.Values{})
@@ -277,7 +267,8 @@ func (a *API) AuthTest(ctx context.Context) (Identity, error) {
 	return decodeAnswer[Identity](method, body)
 }
 
-// BotAppID reads with bots.info the id of the Slack app the bot belongs to; the call needs the bot scope users:read.
+// BotAppID returns the id of the Slack app the bot belongs to.
+// The call needs the bot scope users:read.
 func (a *API) BotAppID(ctx context.Context, botID string) (string, error) {
 	const method = "bots.info"
 	body, err := a.call(ctx, method, url.Values{"bot": {botID}})
@@ -291,8 +282,7 @@ func (a *API) BotAppID(ctx context.Context, botID string) (string, error) {
 	return answer.Bot.AppID, nil
 }
 
-// CreateChannel creates a public channel called name with conversations.create and returns it.
-// A name that is taken is an *APIError with the code `name_taken`.
+// CreateChannel creates a public channel called name and returns it.
 func (a *API) CreateChannel(ctx context.Context, name string) (ChannelInfo, error) {
 	const method = "conversations.create"
 	body, err := a.call(ctx, method, url.Values{"name": {name}, "is_private": {"false"}})
@@ -306,7 +296,7 @@ func (a *API) CreateChannel(ctx context.Context, name string) (ChannelInfo, erro
 	return answer.Channel, nil
 }
 
-// FindChannel lists the public channels, archived ones included, and returns the one called name.
+// FindChannel returns the public channel called name, archived ones included.
 // It reports found false when no channel has that name.
 func (a *API) FindChannel(ctx context.Context, name string) (ChannelInfo, bool, error) {
 	const method = "conversations.list"
@@ -340,34 +330,33 @@ func (a *API) FindChannel(ctx context.Context, name string) (ChannelInfo, bool, 
 	}
 }
 
-// Join makes the bot a member of the public channel with conversations.join.
+// Join makes the bot a member of the public channel.
 func (a *API) Join(ctx context.Context, channel string) error {
 	_, err := a.call(ctx, "conversations.join", url.Values{"channel": {channel}})
 	return err
 }
 
-// Invite adds the Slack user to the channel with conversations.invite.
+// Invite adds the Slack user to the channel.
 // A user who is already a member counts as invited.
 func (a *API) Invite(ctx context.Context, channel, user string) error {
 	_, err := a.call(ctx, "conversations.invite", url.Values{"channel": {channel}, "users": {user}})
 	return ignoreCode(err, "already_in_channel")
 }
 
-// Rename renames the channel to name with conversations.rename.
-// A name that is taken is an *APIError with the code `name_taken`.
+// Rename renames the channel to name.
 func (a *API) Rename(ctx context.Context, channel, name string) error {
 	_, err := a.call(ctx, "conversations.rename", url.Values{"channel": {channel}, "name": {name}})
 	return err
 }
 
-// Archive archives the channel with conversations.archive.
+// Archive archives the channel.
 // A channel that is already archived counts as archived.
 func (a *API) Archive(ctx context.Context, channel string) error {
 	_, err := a.call(ctx, "conversations.archive", url.Values{"channel": {channel}})
 	return ignoreCode(err, "already_archived")
 }
 
-// OpenConnection asks apps.connections.open for a Socket Mode WebSocket URL and returns it.
+// OpenConnection returns a Socket Mode WebSocket URL.
 // The API it runs on is built with the app-level token.
 func (a *API) OpenConnection(ctx context.Context) (string, error) {
 	const method = "apps.connections.open"
@@ -390,27 +379,25 @@ func ignoreCode(err error, code string) error {
 	return err
 }
 
-// UserInfo checks with users.info that the Slack user exists.
+// UserInfo checks that the Slack user exists.
 func (a *API) UserInfo(ctx context.Context, user string) error {
 	_, err := a.call(ctx, "users.info", url.Values{"user": {user}})
 	return err
 }
 
-// History reads every message of the channel posted after oldest, which is exclusive, oldest first.
-// It follows Slack's pagination until the channel has no more.
+// History returns every message of the channel posted after oldest, which is exclusive, oldest first.
 func (a *API) History(ctx context.Context, channel, oldest string) ([]Message, error) {
 	return a.messagePages(ctx, "conversations.history",
 		url.Values{"channel": {channel}, "oldest": {oldest}, "limit": {strconv.Itoa(historyPageLimit)}})
 }
 
-// Replies reads every message of the thread started at thread posted after oldest, which is exclusive, oldest first.
+// Replies returns every message of the thread started at thread posted after oldest, which is exclusive, oldest first.
 // The thread's own first message is among them when its timestamp is after oldest.
-// It follows Slack's pagination until the thread has no more.
 func (a *API) Replies(ctx context.Context, channel, thread, oldest string) ([]Message, error) {
 	return a.messagePages(ctx, "conversations.replies", url.Values{"channel": {channel}, "ts": {thread}, "oldest": {oldest}})
 }
 
-// messagePages reads every page of the paginated method for form and returns the messages oldest first.
+// messagePages returns every message that method returns for form, oldest first.
 func (a *API) messagePages(ctx context.Context, method string, form url.Values) ([]Message, error) {
 	var messages []Message
 	for {
@@ -450,16 +437,18 @@ func (a *API) Latest(ctx context.Context, channel string) (string, bool, error) 
 	return page.Messages[0].TS, true, nil
 }
 
-// PostAs posts text to the channel with chat.postMessage under the sender's name and icon.
+// PostAs posts text to the channel under the sender's name and icon.
 // A Sender field left empty is not sent.
-// It returns nil once Slack accepted the post and reads nothing more of the answer,
-// so a post Slack accepted never reads as a failure that would post it again.
+// It returns nil once Slack accepted the post.
+// It reads nothing more of the answer, so a post Slack accepted never reads as a failure that would post it again.
 func (a *API) PostAs(ctx context.Context, channel, text string, sender Sender) error {
 	_, err := a.call(ctx, "chat.postMessage", postForm(channel, text, sender))
 	return err
 }
 
-// PostTimestamped posts text to the channel as PostAs does and returns the timestamp Slack gave the posted message.
+// PostTimestamped posts text to the channel under the sender's name and icon.
+// A Sender field left empty is not sent.
+// It returns the timestamp Slack gave the posted message.
 func (a *API) PostTimestamped(ctx context.Context, channel, text string, sender Sender) (string, error) {
 	const method = "chat.postMessage"
 	body, err := a.call(ctx, method, postForm(channel, text, sender))
@@ -481,7 +470,8 @@ func (a *API) PostThreadReply(ctx context.Context, channel, thread, text string)
 	return err
 }
 
-// postForm returns the chat.postMessage form for a post of text to channel; a Sender field left empty is not sent.
+// postForm returns the chat.postMessage form for a post of text to channel.
+// A Sender field left empty is not sent.
 func postForm(channel, text string, sender Sender) url.Values {
 	form := url.Values{"channel": {channel}, "text": {text}}
 	if sender.Username != "" {
@@ -493,9 +483,9 @@ func postForm(channel, text string, sender Sender) url.Values {
 	return form
 }
 
-// BotUsersNamed pages users.list and returns the bot users that are not deleted and are named name.
-// They come in listing order, and an empty name keeps every such bot user.
-// It reads each one's app id with UserAppID.
+// BotUsersNamed returns the bot users that are not deleted and are named name, each with its app id.
+// They come in listing order.
+// An empty name keeps every such bot user.
 // The call needs the bot scope users:read.
 func (a *API) BotUsersNamed(ctx context.Context, name string) ([]BotUser, error) {
 	const method = "users.list"
@@ -535,7 +525,7 @@ func (a *API) BotUsersNamed(ctx context.Context, name string) ([]BotUser, error)
 	return bots, nil
 }
 
-// UserAppID reads with users.info the id of the Slack app the user's profile names, empty for a human user.
+// UserAppID returns the id of the Slack app the user's profile names, empty for a human user.
 // The call needs the bot scope users:read.
 func (a *API) UserAppID(ctx context.Context, userID string) (string, error) {
 	const method = "users.info"
@@ -550,9 +540,9 @@ func (a *API) UserAppID(ctx context.Context, userID string) (string, error) {
 	return answer.User.Profile.APIAppID, nil
 }
 
-// MemberChannels pages users.conversations and returns the public channels the bot is a member of.
+// MemberChannels returns the public channels the bot is a member of.
 // Archived channels are left out.
-// Each answer carries the channel's creator.
+// Each channel carries its creator.
 func (a *API) MemberChannels(ctx context.Context) ([]ChannelInfo, error) {
 	const method = "users.conversations"
 	var channels []ChannelInfo

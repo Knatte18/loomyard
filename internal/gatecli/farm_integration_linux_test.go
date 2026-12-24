@@ -1,4 +1,4 @@
-// farm_integration_linux_test.go runs `lym gate farm listen` against real farm servers and hostile clients.
+// farm_integration_linux_test.go holds Linux integration tests of the farm listener, run against real farm servers and hostile clients.
 
 package gatecli
 
@@ -31,12 +31,6 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
-// TestFarmListenAuthenticatesTheFarm serves one listener and has it hold the farm that proves the hub's token.
-// Before it, the listen verb refuses outside a hub and with the farm off.
-// It also refuses with a truncated token and with a non-hex token.
-// It shuts out a farm of another token, a client that reflects its own proof and a frame with a flipped byte.
-// No side's output names a token.
-// A farm socket it cannot listen on then refuses the listener and shows its cause, after it has made a missing token.
 func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -65,6 +59,9 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// startListen starts the farm listener in the hub's prime worktree.
+	// It returns the process and a reader of its stderr.
+	// The process is ended when the test ends.
 	startListen := func() (*exec.Cmd, func() string) {
 		stderr, read := captureStderr(t)
 		cmd := execkit.Command(lym, "gate", "farm", "listen")
@@ -76,6 +73,8 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		t.Cleanup(func() { endProcess(t, cmd, syscall.SIGKILL) })
 		return cmd, read
 	}
+	// startServer starts a farm server that holds the token, given as hex in value.
+	// It returns the server process, the path of its binary and a reader of its stderr and log.
 	startServer := func(value string) (*exec.Cmd, string, func() string) {
 		binary := lymbin.InstallFarm(t, lym)
 		key, err := hex.DecodeString(value)
@@ -91,14 +90,18 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		server := lymbin.StartFarm(t, argv, stderr)
 		farmkit.Carry(t, farmPaths(h.Location).Farms, lymbin.FarmServerAt(farmkit.StatusDir(root)), farmkit.Pairing(key))
 		// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
-		// Once the root is ready the server logs there, and the file is absent until then.
+		// Once the root is ready the server logs there;
+		// a read of the log before then comes back empty.
 		logPath := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", root, "ram", lymdirs.FarmLogName)
+		// readStderrAndLog returns the server's stderr followed by its log, as they stand so far.
 		readStderrAndLog := func() string {
 			logged, _ := os.ReadFile(logPath)
 			return read() + string(logged)
 		}
 		return server, binary, readStderrAndLog
 	}
+	// requireNamesProofWithoutTokens checks that the output from read comes to contain want and holds neither token.
+	// who names the process the output comes from.
 	requireNamesProofWithoutTokens := func(who string, read func() string, want string) {
 		t.Helper()
 		eventually(t, who+" names the failed proof", func() bool { return strings.Contains(read(), want) })

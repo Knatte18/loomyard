@@ -1,8 +1,6 @@
-// cardtiers.go picks the tiers a --card scope's files bring into a call beyond its listed tiers.
-// One kind is the tiers whose build tag adds a file to a scope package, which the vet step compiles.
-// Another is tier1, which runs over the scope packages that hold tier1 tests where the change edits a test file;
-// a --gate key of scope own takes it too, over the packages that hold a changed test file.
-// The tests of the change's test files that no run of the call reaches are named, with the call that runs them.
+// cardtiers.go picks the extra tiers that a scope's files bring into a gate run:
+// tiers whose build tag adds a file to a scope package, and tier1 for packages with tier1 tests and a changed test file.
+// It also names the changed tests that no run reaches, with the command that runs them.
 
 package gatecli
 
@@ -24,11 +22,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 )
 
-// tagTiers returns the tiers cfg declares, ascending, whose build tag `tierN` alone adds a `.go` file to a package.
-// A file counts only if a build without tags leaves it out,
-// and the match uses the host's GOOS and GOARCH.
-// Package directories resolve against root.
-// A directory or file that cannot be read or matched is left out, since the listed tiers' own compiles report it.
+// tagTiers returns the numbers, ascending, of the tiers cfg declares
+// whose build tag `tierN` alone adds a `.go` file to a package.
+// The package directories lie under root.
+// Matching uses the host's GOOS and GOARCH.
 func tagTiers(cfg gateslot.Config, root string, modules []moduleTargets) []int {
 	var dirs []string
 	for _, module := range modules {
@@ -82,21 +79,18 @@ type scopePackage struct {
 	target string
 }
 
-// editedTier is the integration tier that a --card scope runs over the packages where the change edits a test file.
+// editedTier is the integration tier that a scope runs over the packages where the change edits a test file.
 const editedTier = 1
 
-// withEditedTiers returns sc with a share for tier1 over the packages that hold tier1 tests.
-// sc is a --card scope, or the scope of a --gate key of scope own.
-// The own scope's modules are the packages of the changed test files.
-// Only a package where the change edits a test file counts.
-// So a card that edits a package's tests, support files included, runs the package's tier1 tests.
-// A test of theirs it breaks then fails there.
-// Tier1 must be declared, not manual, and neither listed by request nor covered by a listed tier.
-// Its run must narrow to packages: its command takes targets, it sets no `carry: false`, the call has no --no-carry,
-// and its command holds {args} when the call has words after `--`.
-// Its share is those packages in scope order, with the watch skip of sc.
-// A line on request.stderr names tier1 and its packages.
-// sc is returned as it is when its changes were not read.
+// withEditedTiers returns sc with a share for tier1 over the packages that hold tier1 tests and a changed `_test.go` file.
+// The share lists those packages in scope order and carries the watch skip of sc.
+// sc is the scope of a card, or of a gate key of the scope `own`.
+// The share is added only when tier1 is declared and not manual,
+// the call neither lists tier1 nor a tier that covers it,
+// tier1's command takes targets, neither tier1 nor the call turns carrying off,
+// and tier1's command holds `{args}` when the call passes extra arguments.
+// The request's stderr gets a line naming tier1 and its packages.
+// sc is returned unchanged otherwise, including when its changes were not read.
 func withEditedTiers(cfg gateslot.Config, request testRequest, root string, sc scope) scope {
 	if !sc.changesRead {
 		return sc
@@ -160,14 +154,15 @@ func scopePackages(sc scope) map[string]scopePackage {
 	return packages
 }
 
-// unrunEditedTestLines returns the lines naming the tests the call leaves unrun in the changed test files of sc.
-// sc is a --card scope with its guard tests scanned, or the scope of a --gate key of scope own.
-// plan holds the runs the call reached.
-// A test counts when neither plan nor the guard step runs it and its tier is declared and not manual.
-// A manual tier is left out since only a call that names it runs it.
-// Only a changed `_test.go` file in a package of the scope counts.
-// One line per tier and package names the tests and the call that runs them through their own tier.
-// It returns none when sc's changes were not read.
+// unrunEditedTestLines returns the lines naming the tests in the changed test files of sc that the call leaves unrun.
+// sc is the scope of a card, or of a gate key of the scope `own`.
+// sc must have its guard tests scanned.
+// plan lists the runs the call reached.
+// A test counts when neither plan nor the guard step runs it and its tier is declared.
+// A manual tier does not count, since only a call that names it runs it.
+// Only a changed `_test.go` file in a package of sc counts.
+// Each line names the unrun tests of one tier in one package and the call that runs them through that tier.
+// It returns no lines when sc's changes were not read.
 func unrunEditedTestLines(cfg gateslot.Config, root string, sc scope, plan []tierRun) []string {
 	if !sc.changesRead {
 		return nil
@@ -229,7 +224,8 @@ func callRunsTest(plan []tierRun, sc scope, number int, moduleDir, dir, name str
 }
 
 // invocationHolds reports whether the targets of call name the package in the directory dir of the module at moduleDir.
-// Both directories are worktree-relative, and an invocation with no targets holds every package.
+// Both directories are worktree-relative.
+// An invocation with no targets holds every package.
 // A wildcard holds no package of a module nested below the directory the call runs in.
 func invocationHolds(call invocation, moduleDir, dir string) bool {
 	if len(call.targets) == 0 {
@@ -270,7 +266,6 @@ func tierTestsCall(cfg gateslot.Config, number int, moduleDir, target string, na
 }
 
 // testFunctionTiers maps each tier to the names of the top-level tests in the test file at file that run in it.
-// A file that is gone or does not parse has none.
 func testFunctionTiers(file string) map[int][]string {
 	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
 	if err != nil {
@@ -281,7 +276,7 @@ func testFunctionTiers(file string) map[int][]string {
 
 // parsedTestTiers maps each tier to the names of the top-level tests of the parsed test file that run in it.
 // A test runs in the tier its opening `tiergate.Require` call names, else in the tier the file's build constraint names.
-// A test of the network module names its tier through `tiercheck.Require`.
+// In the network module, a test names its tier through `tiercheck.Require`.
 func parsedTestTiers(parsed *ast.File) map[int][]string {
 	tiers := map[int][]string{}
 	for _, decl := range parsed.Decls {
@@ -299,7 +294,6 @@ func parsedTestTiers(parsed *ast.File) map[int][]string {
 }
 
 // packageTestTiers returns the tiers, ascending, of the `_test.go` files directly in dir.
-// A directory that cannot be read has none.
 func packageTestTiers(dir string) []int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -319,7 +313,6 @@ func packageTestTiers(dir string) []int {
 // They are the tiers its functions name in an opening Require call.
 // That call is `tiergate.Require`, or `tiercheck.Require` in the network module.
 // A file with no such call has the one tier its build constraint names, 0 when it names none.
-// A file that is gone or does not parse has none, since the listed tiers' compile reports it.
 func testFileTiers(file string) []int {
 	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
 	if err != nil {

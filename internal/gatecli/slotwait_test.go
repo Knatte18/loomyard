@@ -1,5 +1,5 @@
 // slotwait_test.go covers the slot wait a tier run prints on its summary line and keeps in its run records.
-// The wait is read from a stand-in clock, so no row waits for a slot.
+// The waits are simulated, so no case waits for a slot.
 
 package gatecli
 
@@ -20,9 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSummaryLineShowsTheSlotWaitAlone pins the wait a tier run's summary line shows.
-// The stand-in clock reads 300 s later once a slot is held, and 900 s later once the shared build has run.
-// So the line shows 300 s only when the wait ends where the slots are taken.
 func TestSummaryLineShowsTheSlotWaitAlone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

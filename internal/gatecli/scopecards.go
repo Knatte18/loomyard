@@ -24,10 +24,9 @@ func cardPackages(location *lymcwd.Location, root string, ids []string) ([]planp
 	return planparser.CardPackages(plan, cards, root), nil
 }
 
-// readCards reads the plan at the worktree's anchor and returns it with the named cards, in the order of ids.
-// An id is a card's number, or its number and slug as `N-slug`, with leading zeros ignored.
-// An unknown id is refused naming the plan's ids,
-// and a worktree with no plan is refused naming --all and explicit targets.
+// readCards returns the plan at the worktree's anchor and the named cards, in the order of ids.
+// The worktree's anchor must hold the plan.
+// An id must name a card: its number, or its number and slug as `N-slug`, with leading zeros ignored.
 func readCards(location *lymcwd.Location, ids []string) (*planparser.Plan, []planparser.Card, error) {
 	planDir := planparser.PlanDir(location.AnchorPath())
 	if _, err := os.Stat(planparser.PlanOverview(location.AnchorPath())); errors.Is(err, fs.ErrNotExist) {

@@ -11,12 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestArrasRelease asserts that releasing an arras task with no stored decision record is refused and leaves it draft.
-// The recipe may be the task's own or the board's default.
-// The refusal names the motif run as the way forward.
-// For a bug task that carries no motif reason, it names the darn recipe and a motif run with a reason.
-// Following the named motif upsert lets the task release.
-// An arras task whose record is stored, and a task of another recipe, are released.
 func TestArrasRelease(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

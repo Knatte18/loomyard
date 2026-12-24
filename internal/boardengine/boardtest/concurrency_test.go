@@ -1,8 +1,5 @@
 // concurrency_test.go covers concurrent board access: readers alongside a writer, and writers racing for the write lock.
-//
-// It verifies that readers see a consistent wiki, never a phantom-empty one,
-// and that concurrent writers serialize without losing updates.
-// It also benchmarks read latency while a writer hammers the wiki in the background.
+// It also benchmarks reads during writes.
 // The tests run without git.
 
 package boardtest
@@ -18,38 +15,26 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestConcurrentReadsDuringUpserts runs many readers concurrently with a single writer and asserts
-// reads never fail and always observe a consistent board.
-// Reads bypass the write lock, and writes are atomic (temp file and rename),
-// so every read sees a complete board.json: either the pre-upsert or the post-upsert state, never a partial one.
-//
-// The test is bound by the filesystem, not the CPU.
-// Each write runs Board.boardCriticalSection, which saves board.json atomically.
-// It then rewrites the rendered board files in place.
-// The readers loop until the writer closes the stop channel.
-// Read-under-write coverage therefore depends on how long the writer runs, not on how many writes it makes.
-// The writes constant therefore stays small: it bounds the filesystem work and keeps the race window open.
 func TestConcurrentReadsDuringUpserts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	cwd := seedWiki(t, 100)
-	// seedWiki creates _lym/config/board.yaml with path: board, so the board dir is <cwd>/board
+	// `seedWiki` creates `_lym/config/board.yaml` with `path: board`, so the board dir is `<cwd>/board`
 	cfg := boardengine.Config{Path: filepath.Join(cwd, "board"), Readme: "Home.md", DesignPrefix: "proposal-", Types: []boardengine.Label{{Name: "bug"}, {Name: "enhancement"}}, Labels: []boardengine.Label{{Name: "undecided"}}, SkipGit: true}
 	w := boardengine.New(cfg)
 
 	const (
 		readers = 8
 		// writes is the number of upserts the writer runs.
-		// Each write re-renders Home.md and _Sidebar.md, the dominant per-write cost.
-		// No assertion depends on the count, which only has to keep the writer busy long enough for the readers to overlap it.
+		// No assertion depends on it: it only has to keep the writer busy while the readers run.
+		// Keep it small: each write does filesystem work, which the test waits for.
 		writes = 10
 	)
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 
-	// Single writer: repeatedly update task-0's title (never adds/removes, so the
-	// task count stays 100 throughout and readers can assert on it).
+	// The writer never adds or removes a task, so readers can assert the task count.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -65,7 +50,6 @@ func TestConcurrentReadsDuringUpserts(t *testing.T) {
 		}
 	}()
 
-	// Readers: keep reading until the writer stops, validating each read.
 	for r := 0; r < readers; r++ {
 		wg.Add(1)
 		go func() {
@@ -97,9 +81,7 @@ func TestConcurrentReadsDuringUpserts(t *testing.T) {
 					return
 				}
 
-				// Yield between reads: the readers must run alongside the writer, not flat out.
-				// Lock-free readers spinning with no pause peg every core and starve the single writer's upserts.
-				// A 1 ms pause still lands many validated reads inside the writer's window and leaves the writer CPU to finish.
+				// The pause keeps the readers from starving the writer of CPU, so its upserts finish.
 				time.Sleep(time.Millisecond)
 			}
 		}()
@@ -108,15 +90,11 @@ func TestConcurrentReadsDuringUpserts(t *testing.T) {
 	wg.Wait()
 }
 
-// TestConcurrentUpsertsDoNotLoseWrites launches many writers at once, each adding a distinct task
-// to an initially empty board.
-// The write lock must serialize the load, mutate and save cycle, so no update is lost and ids stay unique.
-// Without that serialization, the test sees fewer than `writers` tasks or duplicate ids.
 func TestConcurrentUpsertsDoNotLoseWrites(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	cwd := seedWiki(t, 0)
-	// seedWiki creates _lym/config/board.yaml with path: board, so the board dir is <cwd>/board
+	// `seedWiki` creates `_lym/config/board.yaml` with `path: board`, so the board dir is `<cwd>/board`
 	cfg := boardengine.Config{Path: filepath.Join(cwd, "board"), Readme: "Home.md", DesignPrefix: "proposal-", Types: []boardengine.Label{{Name: "bug"}, {Name: "enhancement"}}, Labels: []boardengine.Label{{Name: "undecided"}}, SkipGit: true}
 	w := boardengine.New(cfg)
 
@@ -150,12 +128,10 @@ func TestConcurrentUpsertsDoNotLoseWrites(t *testing.T) {
 	}
 }
 
-// BenchmarkGetDuringUpsert measures read latency while a writer continuously upserts in the background.
-// Reads take no lock, so the gap to an uncontended read is the cost a reader pays for a busy writer.
 func BenchmarkGetDuringUpsert(b *testing.B) {
 	tiergate.Require(b, 0)
 	cwd := seedWiki(b, 100)
-	// seedWiki creates _lym/config/board.yaml with path: board, so the board dir is <cwd>/board
+	// `seedWiki` creates `_lym/config/board.yaml` with `path: board`, so the board dir is `<cwd>/board`
 	cfg := boardengine.Config{Path: filepath.Join(cwd, "board"), Readme: "Home.md", DesignPrefix: "proposal-", Types: []boardengine.Label{{Name: "bug"}, {Name: "enhancement"}}, Labels: []boardengine.Label{{Name: "undecided"}}, SkipGit: true}
 	w := boardengine.New(cfg)
 
@@ -170,8 +146,7 @@ func BenchmarkGetDuringUpsert(b *testing.B) {
 				return
 			default:
 			}
-			// Errors are surfaced by the correctness tests, not here;
-			// the writer only needs to keep the wiki busy.
+			// `UpsertTask` errors are left to the correctness tests; this writer only keeps the wiki busy.
 			_, _ = w.UpsertTask(map[string]any{"slug": "task-0", "title": "U" + strconv.Itoa(i)})
 		}
 	}()
@@ -181,7 +156,8 @@ func BenchmarkGetDuringUpsert(b *testing.B) {
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			if _, _, err := w.GetTask("task-50"); err != nil {
-				b.Error(err) // b.Fatal is not allowed from RunParallel goroutines
+				// `b.Fatal` must not be called from a `RunParallel` goroutine: it has to run on the benchmark's own goroutine.
+				b.Error(err)
 				return
 			}
 		}

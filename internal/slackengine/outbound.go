@@ -40,12 +40,12 @@ const (
 )
 
 // errReadBudget is what a read's handler returns when its posting budget ends;
-// creel then releases the read with the rest unposted.
+// the rest stays unposted until the next read.
 var errReadBudget = errors.New("slack: the posting budget of one read ended; the rest waits for the next read")
 
 // errNoOpenChannel is what a post answers for a beam with no open channel.
-// It applies only while the hub's beam listing cannot be read.
-// The message waits unhandled, and the read is released at the batch's end so the mail is delivered again.
+// It applies only while the beam listing cannot be read.
+// The message waits unhandled and is delivered again in a later read.
 var errNoOpenChannel = errors.New("slack: the beam has no open channel while its listing is unread")
 
 // outboxRecord is the outbox file's content.
@@ -78,20 +78,20 @@ type outbound struct {
 	mentions operatorMentions
 }
 
+// newOutbound returns an outbound that reads mail from mailbox and posts it to channels of the given geometry.
 func newOutbound(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, floor *sharedFloor, keeper *channelKeeper, hub Hub) *outbound {
 	return &outbound{geom: geom, mailbox: mailbox, slack: slack, clock: clock, wait: newLoopWait(floor), keeper: keeper, hub: hub}
 }
 
-// read waits for mail in the relay's mailbox and posts it to the channels of its senders.
-// It returns how long to wait before the next read.
-// The wait is the floor after mail arrived and a rate limit's retry wait after a limit.
-// It is none after a poll that found no mail once it had waited out the floor, since that poll was the wait.
-// It doubles after a read that failed or that found no mail sooner.
-// The mail is acknowledged only when creel confirms it.
+// read waits for mail in the mailbox and posts it to the channels of its senders.
+// It returns how long to wait before the next read, and an error.
+// The wait is the floor after mail arrived, and a rate limit's retry wait after a limit.
+// It is none after a poll that found no mail once it had waited out the floor.
+// It doubles after a read that failed before any mail arrived, or that found no mail sooner.
+// Mail is acknowledged only once the mailbox confirms it.
 // Until then the outbox record keeps each handled message, so a redelivered read posts nothing twice.
-// A failed post returns its error with the read released; the record stays until a confirmed acknowledgement clears it.
 // A post Slack accepted counts as done whatever fails after it.
-// A record that fails to write stays in memory in the file's place, and the read returns the write's error once it ends.
+// An outbox record the file does not hold is kept in memory in its place until the file takes it.
 func (out *outbound) read(ctx context.Context) (time.Duration, error) {
 	setup, found, err := ReadSetup(out.geom.SetupPath)
 	if err != nil {
@@ -154,8 +154,8 @@ func (out *outbound) post(ctx context.Context, messages []creelengine.Message) e
 }
 
 // reportStale posts the line naming the stale mail the record counts to the prime's channel.
-// It then clears the count in the record and saves it.
-// It posts nothing when the record counts none, and on a failed post leaves the count in place.
+// It posts nothing when the record counts none.
+// The count is cleared only once the line is posted, or dropped because forwarding is off.
 func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) error {
 	if record.Stale == 0 {
 		return nil
@@ -177,14 +177,11 @@ func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) erro
 }
 
 // postMessages posts each message not yet in record, oldest first, and saves the record after each one it handles.
-// Mail older than staleMailAge is counted in the record instead of posted.
+// Mail older than 24 hours is counted in the record instead of posted.
 // Mail of an orch whose slack button is off is handled unposted.
-// A message of a beam with no open channel is left unhandled and the rest of the batch goes on;
-// the batch then ends with errNoOpenChannel, so only that beam's own mail waits.
-// A message whose first line opens KnockOffPrefix mentions the configured operator, whoever sent it.
-// It mentions no one when a post of the same slug and key mentioned them less than `slack.remind_after_min` ago;
+// A message whose first line is a knock-off header mentions the configured operator, whoever sent it.
+// It mentions no one when a post with the same slug and key mentioned the operator less than the mention window ago;
 // a keyless post meets only an earlier keyless post of its slug.
-// It returns errReadBudget once the posting budget ends, and the error of a failed post.
 func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, messages []creelengine.Message) error {
 	forwarding, err := readForwardingIn(out.geom)
 	if err != nil {
@@ -253,13 +250,11 @@ func outboundRoute(machine, shortname string, message creelengine.Message) (stri
 	return orch, Sender{Username: agentname.FormatMachineAddress(machine, message.From), IconEmoji: programIcon}, err == nil
 }
 
-// channelFor returns the channel entry a post for orch goes to and the orch whose channel it is.
-// The hub's orch is ensured through the keeper, and so is a listed beam's.
-// The first routed mail makes its channel while its slack button is on.
-// A beam the hub's beam listing does not name posts to the prime's channel, reopening nothing.
+// channelFor returns the channel entry a post for orch goes to, and the orch whose channel that is.
+// The hub's orch and a listed beam's orch get their channel, made if needed.
+// A channel is made for the first mail routed to it, while its slack button is on.
+// A beam the beam listing does not name posts to the prime's channel, reopening nothing.
 // While the listing cannot be read, a beam whose channel the map holds open posts there.
-// A beam with none answers errNoOpenChannel.
-// A refused ensure returns an error wrapping errChannelRefused and an empty entry.
 func (out *outbound) channelFor(ctx context.Context, orch string) (ChannelEntry, string, error) {
 	slug, err := slugOf(orch)
 	if err != nil {
@@ -291,12 +286,8 @@ func (out *outbound) channelFor(ctx context.Context, orch string) (ChannelEntry,
 }
 
 // postTo posts a message for orch under the sender's name and icon.
-// It also settles what Slack's answer means for the message.
-// A post Slack refuses with an error code counts once toward refusalCap through refused.
-// So does a channel the keeper refuses.
-// It returns nil for a message posted and for one refused for the cap's last time.
-// It also returns nil for one whose channel is not made since the slack button of its channel's orch is off.
-// Any other failure, errNoOpenChannel included, is returned as it is.
+// It returns nil once the message is posted or dropped,
+// and when its channel's orch has no open channel and has its slack button off.
 func (out *outbound) postTo(ctx context.Context, record *outboxRecord, message creelengine.Message, orch, text string, sender Sender) error {
 	entry, channelOrch, err := out.channelFor(ctx, orch)
 	if err == nil {
@@ -320,11 +311,7 @@ func (out *outbound) postTo(ctx context.Context, record *outboxRecord, message c
 }
 
 // postRecovered posts text to the orch's channel under the sender's name and icon.
-// A post Slack refuses recovers once:
-// `is_archived` marks the entry archived, ensures a new channel and posts again;
-// `not_in_channel` joins the bot and posts again;
-// `channel_not_found` drops the map entry, ensures the channel anew and posts again.
-// A recovery that fails returns the refusal joined with the failure, so the refusal is what counts.
+// If the channel is archived, unjoined or missing, it recovers the channel and posts once more.
 func (out *outbound) postRecovered(ctx context.Context, orch, text string, sender Sender) error {
 	entry, err := out.keeper.ensure(ctx, orch)
 	if err != nil {
@@ -422,12 +409,12 @@ func (out *outbound) postDroppedLine(ctx context.Context, channel, line string) 
 	}
 }
 
-// relayName returns the relay's creel program name, `<shortname>:SLACK`.
+// relayName returns the relay's program name, `<shortname>:SLACK`.
 func (out *outbound) relayName() string {
 	return out.geom.Shortname + ":" + SlackProgram
 }
 
-// relaySender is the sender of the relay's own lines: its creel program name on the machine, and the program icon.
+// relaySender returns the sender of the relay's own lines: its program name on the machine, and the program icon.
 func (out *outbound) relaySender() Sender {
 	return Sender{Username: agentname.FormatMachineAddress(out.geom.Machine, out.relayName()), IconEmoji: programIcon}
 }

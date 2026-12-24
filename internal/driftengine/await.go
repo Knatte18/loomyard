@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// DriftAwait is the Drift-Await ShedProducer, which holds the run until the baseline capture has finished.
+// DriftAwait is the Drift-Await producer, which holds the run until the baseline capture has finished.
 type DriftAwait struct {
 	name string
 	deps Deps
@@ -25,14 +25,13 @@ func NewDriftAwait(name string, deps Deps) *DriftAwait {
 }
 
 // Call runs one Drift-Await pass.
-// It commits the durable drift directory, the capture log included, on every way out but one.
-// With drift switched off it is Done at once, committing nothing.
-// It is Done with no scope record, with scope off, or with awaited_at set whatever HEAD is.
-// It is also Done when a passed capture was taken at HEAD, which it records as awaited_at.
-// A capture holding the lock is waited on without a bound of its own,
-// and the capture record is read only after the lock reads free.
-// A missing, failed or unfinished capture is a Stuck naming its ways forward.
-// So is a passed capture taken at another commit than HEAD.
+// With drift switched off it is done at once, and with a config that does not load it is stuck;
+// it commits nothing either way.
+// With drift on, it commits the drift directory, the capture log included, however the pass ends.
+// It is done when there is no scope record, when the scope is off, or when `awaited_at` is set, whatever HEAD is.
+// It is also done when a passed capture was taken at HEAD, and then records `awaited_at`.
+// It waits for a capture that holds the lock, with no bound of its own.
+// Otherwise it is stuck, and its reason names the ways forward.
 func (p *DriftAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
 	err := requireSeams(p.name,
@@ -111,10 +110,10 @@ func (p *DriftAwait) await(ctx context.Context) (shedengine.Outcome, shedengine.
 	return shedengine.Done, shedengine.OutputPointer{}, nil
 }
 
-// deferWay is the way forward that goes on with regression deferred, offered by every capture Stuck.
+// deferWay is the way forward that goes on with regression deferred.
 const deferWay = "lym drift defer followed by lym loom resume, which goes on with regression deferred"
 
-// awaitWaysForward names the ways forward of a Drift-Await Stuck.
+// awaitWaysForward names the ways forward of a Drift-Await pass that is stuck.
 // A capture is one of them only while HEAD is on the branch point.
 func awaitWaysForward(onBranchPoint bool) string {
 	if onBranchPoint {

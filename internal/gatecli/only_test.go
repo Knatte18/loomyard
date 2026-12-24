@@ -1,6 +1,6 @@
-// only_test.go covers the pure rules of --gate scopes and //lym:only narrowing:
+// only_test.go covers the pure rules of gate scopes and of narrowing by test markers:
 // which flags a key's scope keeps, which guard tests a held name drops, and what a narrowed call says.
-// It needs no process and no hub.
+// It needs no process and no running service.
 
 package gatecli
 

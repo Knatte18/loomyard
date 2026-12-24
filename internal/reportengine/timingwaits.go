@@ -1,7 +1,6 @@
-// timingwaits.go times a run's waits on someone else and the arbiter and alignment attempts that served them.
-// A wait is an interval of one kind, netted so overlapping waits and machine sleep count once;
-// an attempt is one spawn with the time it ran.
-// The file also reads, from the history of Weaver's state file, the stretches a batch waited on the parent.
+// `timingwaits.go` times a run's waits on someone else and its arbiter and alignment attempts, each a spawn with its time.
+// A wait is an interval of one kind, netted so that overlapping waits and machine sleep count once.
+// The file also reads the stretches a batch waited on the parent from the history of Weaver's state file.
 
 package reportengine
 
@@ -34,12 +33,12 @@ const (
 	// WaitBatchWaiting is a batch of the run's implementer recorded waiting.
 	// The batch waits on a step or an answer only the run's parent can give.
 	WaitBatchWaiting = "batch_waiting"
-	// WaitLandingBatch is Finalize's wait, with no lock held, for other runs to join its landing batch.
+	// WaitLandingBatch is the run's wait, with no lock held, for other runs to join its landing batch.
 	WaitLandingBatch = landingwait.KindBatch
-	// WaitLockQueue is Finalize's wait for another run's turn.
-	// It is a stretch of its parent lock wait with the lock free, or its wait with no lock held behind queued runs.
+	// WaitLockQueue is the wait for another run's turn: either a stretch of the parent lock wait with the lock free,
+	// or a wait with no lock held behind queued runs.
 	WaitLockQueue = landingwait.KindLockQueue
-	// WaitParentLock is a stretch of Finalize's parent lock wait in which another run held the lock.
+	// WaitParentLock is a stretch of the parent lock wait in which another run held the lock.
 	WaitParentLock = landingwait.KindParentLock
 )
 
@@ -93,15 +92,14 @@ func waitEnd(waiting runplan.State, attempts []*weaverengine.AttemptState, from,
 }
 
 // readBatchWaits reads into row.batchWaits the stretches in which a batch of the run's implementer waited on its parent.
-// A tip that holds no Weaver state file has none.
-// Otherwise the state file is read at every commit that changed it, one that removed it included.
-// Those commits are taken from the tip's first-parent history, from the run's seed stamp on.
-// A commit whose state holds a batch recorded waiting opens a wait that the file's next commit closes.
-// The next copy may record an attempt of a waiting batch begun after the wait opened.
-// The wait then ends earlier, at that attempt's start.
-// With no next commit the wait stays open and runs to the span's close.
-// An open wait therefore covers any resumed attempt that no commit of the file records yet.
-// A state that does not decode is a finding and opens no wait.
+// A tip without the state file gives none.
+// A wait runs from a commit whose state records a batch waiting on the parent
+// to the next commit that changed the state file, one that removed it included.
+// If that next commit records attempts of the batch that began after the wait opened,
+// the wait ends at the earliest of them.
+// A wait that no later commit closes stays open to the span's close,
+// and covers any attempt of that batch that no commit records yet.
+// It returns the findings it raises.
 func (row *RunRow) readBatchWaits(records Reader, tip gitrepo.TagRef) ([]Finding, error) {
 	rel := weaverengine.StateRel()
 	if _, err := records.FileAtRevision(tip.Commit, rel); errors.Is(err, gitrepo.ErrPathNotAtRevision) {
@@ -119,7 +117,8 @@ func (row *RunRow) readBatchWaits(records Reader, tip gitrepo.TagRef) ([]Finding
 	}
 	slices.Reverse(commits)
 	var findings []Finding
-	// pending is the wait the previous copy opened, and waiting is that copy's state.
+	// pending is the wait the previous copy opened,
+	// and waiting is that copy's state.
 	var pending *batchWait
 	var waiting runplan.State
 	for _, commit := range commits {
@@ -166,7 +165,8 @@ type TimingAttempts struct {
 	Alignment             AttemptFigure `json:"alignment"`
 	ParentReviewAlignment AttemptFigure `json:"parent_review_alignment"`
 
-	// parts are the attempts behind the figures, kept so buckets can clip each to their window.
+	// parts are the attempts behind the figures, each with its spawn time and, when known, the interval it ran.
+	// Buckets clip each to their window.
 	parts []attemptPart
 }
 
@@ -188,8 +188,8 @@ func latestBattenHistory(row RunRow) []shedengine.HistoryEntry {
 }
 
 // battenRowHalts returns the indexes of the history entries at which a batten row left batten awaiting or blocked.
-// Such an entry is one of batten's own rows, never Run-Shed's, and is an awaiting outcome or a stuck outcome.
-// A stuck outcome with no routed_to is a halt.
+// Entries that Run-Shed wrote are skipped.
+// An awaiting outcome, and a stuck outcome with no `routed_to`, is a halt.
 func battenRowHalts(history []shedengine.HistoryEntry) []int {
 	var halts []int
 	for i, entry := range history {
@@ -276,9 +276,9 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 	return waits
 }
 
-// readLandingWaits reads the run's landing wait record at tip into row.landingWaits.
-// A tree without the record leaves the run with none.
-// A record that does not decode is a finding, and so is each wait of a kind the report does not know; neither counts.
+// readLandingWaits reads into row.landingWaits the waits of the run's landing wait record at tip.
+// A tree without the record leaves the run with none; a record that does not decode is a finding and leaves none.
+// Each wait of an unknown kind is a finding and is left out.
 func (row *RunRow) readLandingWaits(records Reader, tip gitrepo.TagRef) ([]Finding, error) {
 	file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
 	data, err := records.FileAtRevision(tip.Commit, file)
@@ -314,9 +314,9 @@ func clipWaits(waits []waitInterval, span Interval) []waitInterval {
 	return clipped
 }
 
-// netWaits returns each wait kind's time as disjoint intervals, every kind present.
-// Machine sleep comes out first, and each kind's union less every earlier kind's is then taken;
-// so overlapping waits count once under the kind listed first, and a sleep inside a wait counts as sleep alone.
+// netWaits returns each wait kind's time as disjoint intervals, with an entry for every kind.
+// Overlapping waits count once, under the kind listed first,
+// and a sleep inside a wait counts as sleep alone.
 func netWaits(waits []waitInterval, sleeps []Interval) map[string][]Interval {
 	net := make(map[string][]Interval, len(timingWaitKinds))
 	var earlier []Interval
@@ -343,11 +343,12 @@ type spawn struct {
 }
 
 // runAttempts returns the figures of the run's arbiter attempts and its parent-review rounds' alignment records.
-// Each record is one spawn; no spawn of the alignment kind is collected, so that figure stays at zero.
+// Each record is one spawn.
+// No spawn of the alignment kind is collected, so that figure stays at zero.
 // An attempt's time runs, net of sleep, from its spawn to the first row of either history stamped after it;
 // in a run in flight with no such row, it runs to the span's close.
-// In a landed run an attempt spawned outside span, or with no row after it, has its time absent;
-// it adds a finding naming its file, and its spawn still counts.
+// In a landed run, an attempt spawned outside span, or with no row after it, has no time, but still counts.
+// It also returns the findings it raises.
 func runAttempts(row RunRow, rows []timedRow, span Interval, sleeps []Interval) (TimingAttempts, []Finding) {
 	arbiterDir := ""
 	if rels, err := shedrun.TreeRunRels(row.Slug); err == nil {
@@ -413,7 +414,8 @@ func runAttempts(row RunRow, rows []timedRow, span Interval, sleeps []Interval) 
 }
 
 // attemptsInWindow returns the figures of parts for one bucket window.
-// Each spawn counts when its spawn time falls in window, and each known time is clipped to window.
+// Each spawn counts when its spawn time falls in window,
+// and each known time is clipped to window.
 // A kind's Seconds stays nil when no attempt of that kind with a known time overlaps window.
 func attemptsInWindow(parts []attemptPart, window Interval) TimingAttempts {
 	var attempts TimingAttempts

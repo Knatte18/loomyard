@@ -14,17 +14,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// The retired board.json entry keys that foldLegacyBeamFields and BeamSettingsByEntry read.
+// Retired board.json entry keys, written by an older binary.
 const (
 	legacyPullRequestKey  = "pull_request"
 	legacyNotifyOnLandKey = "notify_on_land"
 )
 
 // legacyBeamSettings returns the beam settings that the retired entry keys in unknown carry, by beam key.
-// A non-empty pull_request becomes beam.pull_request, and a true notify_on_land becomes beam.land_notice on.
+// A non-empty pull_request other than off becomes beam.pull_request.
+// A true notify_on_land becomes beam.land_notice on.
 // A pull_request of off carries nothing:
-// the old resolver still opened a pull request for it under a required or merge parent,
-// so a fold drops it rather than land such a task with none.
+// an older binary still opened a pull request for it under a required or merge parent,
+// and carrying it over would land such a task with none.
 func legacyBeamSettings(unknown map[string]json.RawMessage) map[string]string {
 	settings := map[string]string{}
 	if pullRequest := legacyPullRequest(unknown); pullRequest != "" && pullRequest != beamsetting.PullRequestOff {
@@ -47,12 +48,9 @@ func legacyPullRequest(unknown map[string]json.RawMessage) string {
 }
 
 // foldLegacyBeamFields moves the retired pull_request and notify_on_land keys of t onto its beam run settings.
-// A board.json written by an older binary holds them as entry keys, which now decode into Unknown,
-// and the per-task beam settings read only run_settings.
-// The settings legacyBeamSettings returns are set under beam, and a value t's run settings already set there wins.
-// Both keys are dropped from Unknown, which becomes nil when nothing else is left.
-// A project carries no run settings, so its keys stay in Unknown, which a save writes back;
-// BeamSettingsByEntry still reads them, so the hub reconcile can carry them into the project's worktree after any save.
+// The keys are removed from Unknown, which becomes nil when no other field is left.
+// A beam setting that t's run settings already set keeps its value.
+// A project has no run settings, so it is left as it is, its keys included.
 func foldLegacyBeamFields(t *Task) {
 	if t.Kind == KindProject {
 		return
@@ -104,10 +102,9 @@ type EntryBeamSettings struct {
 
 // BeamSettingsByEntry returns the beam settings that each board entry of boardDir's board.json holds, by entry slug.
 // An entry's settings are the beam.pull_request and beam.land_notice of its beam run settings,
-// and its retired pull_request and notify_on_land keys while they remain; a run setting wins.
-// A save drops a task's retired keys after folding them into its run settings, a pull_request of off apart,
-// and a project keeps its retired keys.
-// An entry that holds no setting is left out, and an absent board.json gives none.
+// and its retired pull_request and notify_on_land keys while they remain;
+// a run setting wins.
+// An entry with no setting and no retired off is left out, and an absent board.json gives no settings.
 // It reads the file as it is on disk, with nothing folded.
 func BeamSettingsByEntry(boardDir string) (map[string]EntryBeamSettings, error) {
 	path := filepath.Join(boardDir, boardFile)

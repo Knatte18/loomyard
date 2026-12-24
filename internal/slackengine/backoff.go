@@ -1,7 +1,4 @@
-// backoff.go holds the waits the relay's outbound loop takes between reads.
-// There is none after a long poll that waited out the floor.
-// Otherwise the wait is a floor doubled while a read finds nothing.
-// A rate limit that the outbound loop or the wake loop meets raises it.
+// backoff.go holds the waits a loop takes between passes and the floor the loops share.
 
 package slackengine
 
@@ -17,24 +14,27 @@ const (
 	waitCeiling = 60 * time.Second
 )
 
-// sharedFloor is the shortest wait of the outbound loop and the first read's retries.
-// A rate limit met by the outbound loop or the wake loop doubles it for the rest of the run.
+// sharedFloor is a shortest wait that several loops share.
+// A rate limit met by the outbound loop, or by the wake loop as it drains the inbox, doubles it for the rest of the run,
+// up to the longest wait a loop takes between passes.
 type sharedFloor struct {
 	mu    sync.Mutex
 	value time.Duration
 }
 
+// newSharedFloor returns a shared floor at its shortest wait.
 func newSharedFloor() *sharedFloor {
 	return &sharedFloor{value: waitFloor}
 }
 
+// get returns the current shortest wait.
 func (f *sharedFloor) get() time.Duration {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.value
 }
 
-// rateLimited doubles the floor, up to waitCeiling.
+// rateLimited doubles the floor, up to the longest wait a loop takes between passes.
 func (f *sharedFloor) rateLimited() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -47,6 +47,7 @@ type loopWait struct {
 	current time.Duration
 }
 
+// newLoopWait returns a loop wait on floor, starting at the floor's current value.
 func newLoopWait(floor *sharedFloor) *loopWait {
 	return &loopWait{floor: floor, current: floor.get()}
 }
@@ -57,16 +58,17 @@ func (w *loopWait) afterActivity() time.Duration {
 	return w.current
 }
 
-// afterIdle returns the wait after a pass that found nothing: the last wait doubled, never past waitCeiling.
+// afterIdle returns the wait after a pass that found nothing:
+// the last wait doubled, never past the longest wait a loop takes between passes.
 func (w *loopWait) afterIdle() time.Duration {
 	w.current = min(max(w.current*2, w.floor.get()), waitCeiling)
 	return w.current
 }
 
 // afterEmptyPoll returns the wait after a long poll that found no mail and lasted elapsed.
-// A poll that lasted the shared floor or longer was the wait itself:
-// the next poll starts at once, so mail posted meanwhile is read when it is posted, and the wait drops back to the floor.
-// A shorter poll backs off as afterIdle does, so a poll that returns early never runs the loop hot.
+// A poll that lasted the shared floor or longer was the wait itself,
+// so the next poll starts at once and the wait drops back to the floor.
+// A shorter poll doubles the wait as an idle pass does, so a poll that returns early never runs the loop hot.
 func (w *loopWait) afterEmptyPoll(elapsed time.Duration) time.Duration {
 	if elapsed < w.floor.get() {
 		return w.afterIdle()

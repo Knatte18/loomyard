@@ -1,7 +1,6 @@
-// compare.go holds the compare run:
-// the mechanical comparison Drift-Verify and `lym drift check` run against the baseline directory under `diff: command`.
+// compare.go holds the compare run: the mechanical check that the declared `diff: command` runs against the baseline directory.
 //
-// RunCompare shares the capture's runner and writes no record.
+// The compare run writes no record.
 
 package driftengine
 
@@ -21,7 +20,7 @@ import (
 type CompareRequest struct {
 	// Paths are the drift paths of the task's anchor root.
 	Paths Paths
-	// WorktreeDir is the absolute worktree root the command's relative dir is joined onto.
+	// WorktreeDir is the absolute worktree root a command's relative dir is relative to.
 	WorktreeDir string
 	// AnchorDir is the absolute anchored directory a command with no dir runs in.
 	AnchorDir string
@@ -31,11 +30,11 @@ type CompareRequest struct {
 	Pool *gateslot.Pool
 	// WaitDir is where the compare's wait record is written while it waits for a slot.
 	WaitDir string
-	// Timeout bounds the command from its start; production passes `drift.compare.timeout_min`.
+	// Timeout bounds the command from its start.
 	Timeout time.Duration
 	// Now is the clock the log's name comes from.
 	Now func() time.Time
-	// LockRetry bounds how long a compare retries a compare marker a reader's probe holds before it refuses.
+	// LockRetry bounds how long the compare waits for a held compare marker before it refuses.
 	// It must be positive: a zero bound refuses even a free marker.
 	LockRetry time.Duration
 }
@@ -48,16 +47,15 @@ type CompareResult struct {
 	Log string
 	// Passed is true when the command exited 0 within its timeout.
 	Passed bool
-	// Reason says why a compare did not pass, where its command ran and what it printed last, and names its log; empty when it passed.
+	// Reason says why a compare did not pass, where its command ran and what it printed last,
+	// and names its log; empty when it passed.
 	Reason string
 }
 
 // RunCompare runs the declared compare command against the baseline directory and returns how it ended.
-// It takes the compare marker, an OS lock, before it waits for its gate slot and holds it until it ends,
-// so a compare queued for a slot reads as activity and one a dead compare left reads as none.
-// A marker still held once LockRetry runs out is refused.
-// A command that still holds the `{skip_file}` placeholder is refused first, before the marker and the slot.
-// A non-zero exit and a timeout are results that did not pass, not errors.
+// `Step.Command` must not hold the `{skip_file}` placeholder.
+// RunCompare holds the compare marker until it ends.
+// A non-zero exit and a timeout come back as results that did not pass, not errors.
 func RunCompare(ctx context.Context, req CompareRequest) (CompareResult, error) {
 	if err := refuseSkipFilePlaceholder(siteCompare, stepCompare, req.Step.Command); err != nil {
 		return CompareResult{}, err

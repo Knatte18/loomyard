@@ -23,7 +23,7 @@ const (
 )
 
 // relayCommandWords returns the words of text after the relay command prefix, which matches case-insensitively.
-// It reports false when text does not open with the prefix and at least one word after it.
+// It reports whether text opens with the prefix and at least one word after it.
 func relayCommandWords(text string) ([]string, bool) {
 	fields := strings.Fields(text)
 	if len(fields) < 2 || !strings.EqualFold(fields[0], relayCommandPrefix) {
@@ -44,7 +44,7 @@ type peerCommand struct {
 
 // parsePeerCommand reads text as `lym approve <machine>`, `lym approve <machine> <app id>` or `lym revoke <machine>`.
 // The prefix and the verb match case-insensitively and the machine is lower-cased; the app id is kept as written.
-// It reports false for any other text.
+// It reports whether text is one of those forms.
 func parsePeerCommand(text string) (peerCommand, bool) {
 	fields, isCommand := relayCommandWords(text)
 	if !isCommand || len(fields) < 2 {
@@ -64,7 +64,7 @@ func parsePeerCommand(text string) (peerCommand, bool) {
 
 // handlePeerCommand answers a peer command written in an orch's channel.
 // A command that names this machine, by its current or a former name, is refused in the channel.
-// A command that cannot be carried out for now is retried as any message is.
+// A command that fails for now is retried, as any message is.
 func (in *inbound) handlePeerCommand(ctx context.Context, channel string, message Message, command peerCommand) (bool, error) {
 	current, former, err := in.hub.MachineNames()
 	if err != nil {

@@ -1,17 +1,6 @@
-// cli.go exposes the cobra command tree for the board module.
-//
-// Command() returns the root "board" command over one store, board.json, whose entries carry a kind and labels.
-// The verbs upsert, upsert-batch, set-status, remove, get, list, list-full, merge and set-deps come from storeVerbs.
-// Command itself builds verbs such as promote, queue, rename, raddle and sync.
-// The verbs a session consults to fill in an entry, such as labels, come from pickListCommands.
-// The intake and triage groups come from intake.go and triagestart.go, intake over the repository hubRepo opens.
-// list and find take --text to print the compact listing from text.go instead of JSON.
-// Configuration resolution happens once in a PersistentPreRunE.
-// The config file (board.readme, board.design_prefix) is loaded from the Bolt checkout's _lym/config/board.yaml.
-// It is loaded whatever worktree the verb runs in,
-// and the board data dir is resolved as fabriclayout.BoardDir(layout.HubPath) via lymcwd.Resolve.
-// The hidden --board-path persistent flag overrides the data dir for the detached sync child
-// process launched by internal/boardengine/spawn.go, bypassing both config and path resolution.
+// cli.go builds the board module's cobra command tree over one store, board.json, whose entries carry a kind and labels.
+// Config is the Bolt checkout's _lym/config/board.yaml and the data dir is the hub's, whatever worktree a verb runs in;
+// the hidden --board-path flag names the data dir instead, with no config or path resolution.
 
 package boardcli
 
@@ -50,11 +39,10 @@ var exitDeferredSync = func() { os.Exit(0) }
 
 // Command returns the cobra command tree for the board module.
 func Command() *cobra.Command {
-	// b is populated by PersistentPreRunE and closed over by each subcommand RunE.
+	// b is nil until PersistentPreRunE runs.
 	var b *boardengine.Board
 	board := func() *boardengine.Board { return b }
-	// config is the Config PersistentPreRunE loaded;
-	// the labels verb reads its Types and Labels.
+	// config is the Config PersistentPreRunE loaded.
 	var config boardengine.Config
 	// profiles loads the hub's run profiles from the board dir PersistentPreRunE resolved.
 	profiles := func() (runprofile.Profiles, error) {
@@ -62,7 +50,7 @@ func Command() *cobra.Command {
 	}
 	// location is the worktree PersistentPreRunE resolved, nil under --board-path.
 	var location *lymcwd.Location
-	// hubRepo opens the hub's own repository's issues, resolved only when an intake verb asks.
+	// hubRepo opens the hub's own repository's issues, resolved only on demand.
 	hubRepo := func() (*hubissues.Repo, error) {
 		if location == nil {
 			return nil, fmt.Errorf("intake needs the hub's repository, which only a run from a hub worktree resolves: run it from a worktree of the hub")
@@ -73,17 +61,16 @@ func Command() *cobra.Command {
 		}
 		return hubissues.Open(url, config.IntakeTrustedLogins...)
 	}
-	// intakePlaces places the intake agent's files under the prime, resolved only when an intake verb or strand asks.
+	// intakePlaces places the intake agent's files under the prime, resolved only on demand.
 	intakePlaces := func() (intakeGeometry, error) {
 		if location == nil {
 			return intakeGeometry{}, fmt.Errorf("the intake record is resolved only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")
 		}
 		return resolveIntakeGeometry(location)
 	}
-	// recordsBranchLive reports whether a slug's records branch is live.
-	// It applies the test a raddle start's pair creation adopts the branch by.
-	// Origin is skipped under the fabric skip environment, as every fabric verb skips it.
-	// That environment is a test and CI bypass, so the refusal and a raddle start agree on origin only outside it.
+	// recordsBranchLive reports whether a slug's records branch is live, by the test a raddle start adopts the branch by.
+	// Origin is skipped under the fabric skip environment.
+	// That environment is a test and CI bypass, so this answer and a raddle start agree on origin only outside it.
 	recordsBranchLive := func(slug string) (bool, error) {
 		if location == nil {
 			return false, fmt.Errorf("the records branch is resolved only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")
@@ -96,7 +83,7 @@ func Command() *cobra.Command {
 		return fabricengine.NewTopology(fabricConfig).RecordsBranchLive(location, slug, fabricengine.AddOptions{SkipGit: skip.SkipGit, SkipPush: skip.SkipPush})
 	}
 	// checks is what an entry's run_settings, profile and account are judged against.
-	// Its account check reads the hub's letters and the registered accounts through the engine that keeps accounts.
+	// Its account check reads the hub's letters and the registered accounts.
 	// Under --board-path no worktree resolves, so it checks nothing there.
 	checks := entrySettingsChecks{
 		profiles: profiles,
@@ -163,7 +150,6 @@ requiring a git repo.
 		if *boardPathFlag != "" {
 			cfg = boardengine.Config{Path: *boardPathFlag}
 		} else {
-			// The working directory locates the worktree layout; config and the data dir follow from it.
 			cwd, err := lymcwd.CwdFrom(ctx)
 			if err != nil {
 				output.Err(cmd.OutOrStdout(), fmt.Sprintf("failed to get working directory: %v", err))
@@ -540,9 +526,7 @@ Examples:
 	return cmd
 }
 
-// slugLimitNote is the help paragraph every slug-taking verb ends its Long with.
-// It formats the limit from boardengine.MaxSlugLength,
-// so help and validation cannot drift.
+// slugLimitNote returns the help paragraph that states the longest a slug may be.
 func slugLimitNote() string {
 	return fmt.Sprintf("\n\nA slug is at most %d characters.", boardengine.MaxSlugLength)
 }
@@ -555,7 +539,7 @@ const (
 
 // queuePlace reads where the queue payload m puts its task.
 // "before" and "after" name the anchor by slug, handle or numeric id, and "to" names an end, first or last.
-// It refuses a payload with none or more than one of them.
+// m must hold exactly one of before, after or to.
 func queuePlace(m map[string]any) (boardengine.QueuePlace, error) {
 	given := 0
 	for _, key := range queuePlaceKeys {
@@ -632,7 +616,6 @@ func dependsOnList(value any) ([]string, error) {
 // list --text asks accountCells for the account cell of each listed entry by slug, and shows none when it returns nil.
 func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, recordsBranchLive func(slug string) (bool, error),
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
-	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
 		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, why?}",
@@ -672,7 +655,6 @@ Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return clihelp.WrapRun(func(out io.Writer, args []string) int {
-				// cobra strips the "upsert" token; json payload is now args[0].
 				if len(args) == 0 {
 					return outputError(out, "json payload required")
 				}
@@ -724,7 +706,6 @@ Example:
 	upsertCmd.Flags().StringVar(&bodyFile, "body-file", "", `read the task's "body" from this file, or from stdin when "-"`)
 	upsertCmd.Flags().StringVar(&recordFile, "record-file", "", "replace the entry's stored decision record with this file in the same write; a path only, stdin is not read")
 
-	// upsert-batch subcommand: create or update multiple tasks atomically.
 	// A typo'd wrapper (e.g. "taks") errors;
 	// an absent or empty tasks array also errors (nothing to upsert is a mistake).
 	upsertBatchCmd := &cobra.Command{
@@ -798,7 +779,6 @@ Example:
 		}),
 	}
 
-	// set-status subcommand: set or clear the status field of a task identified by slug or numeric id.
 	setStatusCmd := &cobra.Command{
 		Use:         "set-status {slug|id|handle, status, why?}",
 		Short:       "set the status of a task, or release it with null",
@@ -887,8 +867,6 @@ Examples:
 		}),
 	}
 
-	// get writes task:null for a valid payload whose target is absent, which is not an error.
-	// A malformed payload is an error.
 	var getBody, getRecord bool
 	getCmd := &cobra.Command{
 		Use:         "get {slug|id|handle}",
@@ -982,7 +960,7 @@ Examples:
 					}
 					return outputGetTask(out, &task, parentBeam, members)
 				}
-				return outputGetTask(out, nil, "", nil) // task: null in JSON output
+				return outputGetTask(out, nil, "", nil)
 			})(cmd, args)
 		},
 	}
@@ -1075,8 +1053,6 @@ Examples:
 		}),
 	}
 
-	// merge folds entries together: it removes slugs, upserts one task, and sets a status, in one atomic write.
-	// The set_status object is checked with the same payload rules as a status change.
 	var mergeBodyFile string
 	mergeCmd := &cobra.Command{
 		Use:         "merge {remove_slugs?, upsert: <task>, set_status?: {slug|id|handle, status}, why?}",
@@ -1164,7 +1140,6 @@ Example:
 					}
 				}
 
-				// Parse set_status (optional) with the key declaration that set-status uses.
 				var setStatusPtr *boardengine.MergeStatusUpdate
 				if ssVal, ok := raw["set_status"]; ok && ssVal != nil {
 					ssBytes, err := json.Marshal(ssVal)
@@ -1225,7 +1200,6 @@ Example:
 				return outputError(out, "json payload required")
 			}
 
-			// A typo ("depends") is refused as an unknown key instead of silently clearing the list.
 			selector, m, err := resolveLookup([]byte(args[0]), setDepsPayload)
 			if err != nil {
 				return outputError(out, err.Error())
@@ -1267,8 +1241,8 @@ const (
 	sortByRevised = "revised"
 )
 
-// sortByDate reorders tasks stably by the date order names, oldest first, with an unknown date last;
-// an empty order leaves tasks as they are, and any other is refused.
+// sortByDate reorders tasks stably by the date order names, oldest first, with an unknown date last.
+// order must be "age", "revised" or empty, and an empty order leaves tasks as they are.
 func sortByDate(tasks []boardengine.BriefTask, order string) error {
 	var date func(boardengine.BriefTask) time.Time
 	switch order {
@@ -1294,7 +1268,8 @@ func sortByDate(tasks []boardengine.BriefTask, order string) error {
 	return nil
 }
 
-// writeListing prints tasks as the compact listing when text is set and as the JSON list envelope otherwise.
+// writeListing prints tasks as the compact listing when text is set and as the JSON list envelope otherwise,
+// and returns the exit code.
 func writeListing(out io.Writer, tasks []boardengine.BriefTask, text bool) int {
 	if !text {
 		return outputListBrief(out, tasks)
@@ -1352,7 +1327,7 @@ func isBareSlug(raw string) bool {
 
 // lookupSelector returns the selector that m addresses.
 // The selector is the slug string, the integral float64 id, or the boardengine.Handle.
-// It refuses a payload that has none of the three keys or more than one.
+// m must hold exactly one of slug, id or handle.
 func lookupSelector(m map[string]any) (any, error) {
 	given := 0
 	for _, key := range entrySelector {
@@ -1418,7 +1393,7 @@ func joinNotices(notices ...string) string {
 	return strings.Join(nonEmpty, "\n")
 }
 
-// outputOkWithNoticeAndWarning writes envelope's fields beside "ok":true with exit code 0.
+// outputOkWithNoticeAndWarning writes envelope's fields beside "ok":true and returns exit code 0.
 // It adds a "notice" field when notice is not empty and a "warning" field when warning is not empty.
 func outputOkWithNoticeAndWarning(out io.Writer, envelope map[string]any, notice, warning string) int {
 	if notice != "" {
@@ -1430,12 +1405,12 @@ func outputOkWithNoticeAndWarning(out io.Writer, envelope map[string]any, notice
 	return output.Ok(out, envelope)
 }
 
-// outputListBrief writes {"ok":true,"tasks":[...]} with BriefTask objects with exit code 0.
+// outputListBrief writes {"ok":true,"tasks":[...]} with BriefTask objects and returns exit code 0.
 func outputListBrief(out io.Writer, tasks []boardengine.BriefTask) int {
 	return output.Ok(out, map[string]any{"tasks": tasks})
 }
 
-// outputListFull writes {"ok":true,"tasks":[...]} with full Task objects with exit code 0.
+// outputListFull writes {"ok":true,"tasks":[...]} with full Task objects and returns exit code 0.
 func outputListFull(out io.Writer, tasks []boardengine.Task) int {
 	return output.Ok(out, map[string]any{"tasks": tasks})
 }

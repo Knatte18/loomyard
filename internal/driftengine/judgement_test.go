@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParseJudgement covers a valid file in each mode and each refusal, naming what the refusal must say.
 func TestParseJudgement(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

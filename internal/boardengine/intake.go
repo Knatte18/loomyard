@@ -1,8 +1,5 @@
-// intake.go — the board side of GitHub intake: importing a GitHub issue as a note or folding it into an entry.
-//
-// boardengine imports nothing GitHub-specific;
-// the caller converts a fetched issue into InboxIssue and makes every network call outside the board lock.
-// Every refusal happens before the save, so a refused import writes nothing.
+// intake.go implements importing a GitHub issue onto the board, as a new note or as a fold into an existing entry.
+// A failed import writes nothing.
 
 package boardengine
 
@@ -38,7 +35,8 @@ type IssueComment struct {
 }
 
 // ImportRequest asks to record Issue on the board, as a new note named Slug or as a fold into the entry named Into.
-// Title, Brief and Labels apply to a new note only; a nil Labels means "not given".
+// Title, Brief and Labels apply to a new note only.
+// A nil Labels means "not given".
 type ImportRequest struct {
 	Issue  InboxIssue
 	Slug   string
@@ -47,32 +45,32 @@ type ImportRequest struct {
 	Labels []string
 	Into   string
 	// Untrusted reports that an account the hub does not trust wrote to Issue.
-	// It refuses the import unless VettedComments is set.
-	// The caller judges it from the same read that fetched Issue, so the verdict always covers the text written.
+	// An untrusted Issue needs VettedComments to be imported.
+	// It must be judged from the same read that fetched Issue, so the verdict covers the text written.
 	Untrusted bool
-	// VettedComments is the number of comments Issue held when the operator vetted its text; nil means not vetted.
+	// VettedComments is the number of comments Issue held when the operator vetted its text.
+	// nil means not vetted.
 	// Only the operator's or an orch's session may set it.
 	// A count other than Issue's own refuses the import, since the operator then read another thread than the one written.
 	VettedComments *int
 }
 
 // ImportResult reports what an import did.
-// Recorded is non-empty when the issue was already recorded and the import was a no-op;
-// then it holds the recording entries' slugs.
-// Dropped holds the issue labels that were not carried over.
-// EmptyBody reports that the issue body was blank, so the entry holds only the title and the comments.
-// LocalPaths lists the paths under a worktree's never-tracked directory that the issue body and comments name.
-// Those files are deleted with their worktree, so the entry holds only what the issue quotes or attaches of them.
 type ImportResult struct {
-	Entry      Task
-	Recorded   []string
-	Dropped    []string
-	EmptyBody  bool
+	Entry Task
+	// Recorded holds the slugs of the entries that already record the issue.
+	// The import then wrote nothing, and Entry is zero.
+	Recorded []string
+	// Dropped holds the issue labels that were not carried over.
+	Dropped   []string
+	EmptyBody bool
+	// LocalPaths lists the paths under a worktree's never-tracked directory that the issue body and comments name.
+	// Those files are deleted with their worktree, so the entry holds only what the issue quotes or attaches of them.
 	LocalPaths []string
-	// RenderWarning is set when the import is saved but writing the board files failed;
-	// it names the cause and `lym board rerender`.
+	// RenderWarning is set when the import is saved but writing the board files failed.
+	// It names the cause and `lym board rerender`.
 	RenderWarning string
-	// issue is the number of the issue the import wrote, which the write section judges an intake strand's import by.
+	// issue is the number of the issue the import wrote.
 	issue int
 }
 
@@ -107,10 +105,8 @@ func (b *Board) RecordedIssues() (map[int][]string, error) {
 	return store.RecordedIssues(), nil
 }
 
-// ImportIssue records req.Issue on the board under the write lock.
-// An issue that an entry already records is a no-op that returns the recording slugs.
-// An untrusted issue is refused unless the operator vetted it with the comments it holds now.
-// A vetting from a session that may not state one is refused too.
+// ImportIssue records req.Issue on the board and is safe for concurrent use.
+// An issue an entry already records changes nothing and returns the slugs of the entries that record it.
 func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
 	if req.VettedComments != nil && !isOperatorOrOrchSession(b.strandName) {
 		return ImportResult{}, fmt.Errorf("the session %s cannot vet issue #%d: only the operator vets an issue, and only the operator's or an orch's session says so; "+
@@ -134,8 +130,7 @@ func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
 	return imported, nil
 }
 
-// WaitsForVetting returns the refusal of an import or close of the issue numbered number.
-// An account the hub does not trust wrote to that issue, and the operator has not vetted it.
+// WaitsForVetting returns the error refusing an import or close of issue number, since an untrusted account wrote to it and the operator has not vetted it.
 func WaitsForVetting(number int) error {
 	return fmt.Errorf("issue #%d holds text from an account that is neither the hub's own GitHub account nor one %s lists, "+
 		"so it stays open and off the board until the operator vets it; "+
@@ -143,8 +138,7 @@ func WaitsForVetting(number int) error {
 		"the operator or an orch runs `lym board intake import` with \"vetted_comments\" set to the number of comments the operator read", number, intakeTrustedLoginsName())
 }
 
-// vettingOutdated returns the refusal of an import of issue, which the operator vetted when it held vetted comments.
-// The issue now holds another number of them, so the operator has not read it as it stands.
+// vettingOutdated returns the error refusing an import of issue, whose comment count has changed since the operator vetted it.
 func vettingOutdated(issue InboxIssue, vetted int) error {
 	change, reread := "some were deleted since the vetting", "the issue again"
 	if added := issue.CommentCount - vetted; added > 0 {
@@ -156,10 +150,7 @@ func vettingOutdated(issue InboxIssue, vetted int) error {
 		issue.Number, issue.CommentCount, vetted, change, reread)
 }
 
-// importIssue applies req to the store and checks it in a fixed order.
-// A pull request is refused first; an already recorded issue is a no-op;
-// a closed issue is refused, then an untrusted one that is not vetted, then one vetted with another number of comments;
-// the into and slug choice is checked last.
+// importIssue applies req to the store and returns the import's result.
 func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	issue := req.Issue
 	if issue.PullRequest {
@@ -326,8 +317,10 @@ func (s *Store) importNote(req ImportRequest) (ImportResult, error) {
 	return ImportResult{Entry: entry, Dropped: dropped}, nil
 }
 
-// foldIssue appends the issue to the entry named into:
-// a section in its body, the issue number, and the issue labels the entry can take.
+// foldIssue appends the issue to the entry named into.
+// The issue gets its own section in the entry's body.
+// Its number is added to the entry's issues.
+// Labels the entry can take are added to its labels.
 func (s *Store) foldIssue(issue InboxIssue, into string) (ImportResult, error) {
 	target, found := s.GetTask(into)
 	if !found {

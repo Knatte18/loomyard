@@ -1,6 +1,5 @@
-// start.go starts and stops the relay.
-// It holds the double-fork spawn and the restart-capped starts the hub's records call for.
-// It also holds the wait for a started relay's first read.
+// start.go starts and stops the relay, with a cap on restarts after early failures.
+// It also waits for a started relay's first creel read.
 
 package slackengine
 
@@ -58,13 +57,14 @@ const (
 	FirstReadBound = 30 * time.Second
 )
 
-// ErrSpawnUnderTest is what the spawn returns in a test binary, where starting the running binary would run the test suite again.
+// ErrSpawnUnderTest is what the spawn returns in a test binary,
+// where starting the running binary would run the test suite again.
 var ErrSpawnUnderTest = errors.New("slackengine: no relay spawned under test")
 
-// starter starts the relay through its seams: how a process is spawned, the clock and the process's own id.
+// starter starts the relay with a process spawner, a clock and its own process id.
 type starter struct {
-	// spawn runs the lym binary with args from the hub's directory, detached in a new session;
-	// with wait set it waits for the process to exit.
+	// spawn starts the lym binary with args from the hub's directory, detached from the caller.
+	// With wait set, it returns once the process exits.
 	spawn func(geom Geometry, args []string, wait bool) error
 	clock Clock
 	pid   func() int
@@ -80,10 +80,10 @@ func relayArgs(geom Geometry, primeName string, extra ...string) []string {
 	return append([]string{"slack", "relay", "--hub-path", geom.HubPath, "--prime", primeName}, extra...)
 }
 
-// spawnDetached starts the lym binary with args in a new session, with its output appended to the relay log.
-// With wait set it waits for the process, the intermediate of a double fork, which exits at once;
-// without it the process is released to run on as the relay.
-// It logs the spawn and returns ErrSpawnUnderTest, starting nothing, in a test binary.
+// spawnDetached starts the lym binary with args from the hub's directory, detached from the caller.
+// Its output is appended to the relay log.
+// With wait set it returns when the process exits;
+// without it, it returns once the process has started.
 func spawnDetached(geom Geometry, args []string, wait bool) error {
 	if testing.Testing() {
 		return ErrSpawnUnderTest
@@ -117,7 +117,7 @@ func spawnDetached(geom Geometry, args []string, wait bool) error {
 // It also starts nothing while no orch of the hub has its slack button on, so the relay runs only for a pressed button.
 // It ignores the restart cap and the operator's stop and clears both,
 // so the operator's start and a prime's bring-up always start the relay.
-// primeName is the prime worktree's name, which rides the relay's arguments.
+// primeName is the prime worktree's name.
 func EnsureRelay(geom Geometry, primeName string) (StartOutcome, error) {
 	return productionStarter().ensure(geom, primeName, false)
 }
@@ -126,13 +126,12 @@ func EnsureRelay(geom Geometry, primeName string) (StartOutcome, error) {
 // A relay the operator stopped answers OutcomeStopped.
 // A relay that is down before its next restart is due answers OutcomeWaiting.
 // A relay that died young too many starts in a row answers OutcomeGaveUp.
-// It stays down until a start without the away gate clears the stop and the restart cap.
+// It never clears the operator's stop.
 func EnsureRelayWhileAway(geom Geometry, primeName string) (StartOutcome, error) {
 	return productionStarter().ensure(geom, primeName, true)
 }
 
 // RelayLive reports whether a relay runs for the hub: its lock is held.
-// A free lock is released again at once.
 func RelayLive(geom Geometry) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(geom.LockPath)); errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -147,20 +146,18 @@ func RelayLive(geom Geometry) (bool, error) {
 	return false, held.Release()
 }
 
-// StopRelay ends the hub's relay and the processes below it through the run-process records.
+// StopRelay ends the hub's relay and the processes below it.
 // It spares callerPID and its ancestors.
 func StopRelay(geom Geometry, callerPID int) ([]runproc.Ended, error) {
 	return runproc.EndRole(geom.RunProcDir, runproc.HubOwner, runproc.RoleSlackRelay, callerPID)
 }
 
-// SpawnRelayFromIntermediate is the intermediate process's step of a double fork:
-// it starts the relay detached in a new session and returns without waiting on it.
-// The relay is then reparented out of the starter's tree, and out of any pane's, whoever started it.
+// SpawnRelayFromIntermediate starts the relay detached from the calling process and returns without waiting on it.
 func SpawnRelayFromIntermediate(geom Geometry, primeName string) error {
 	return productionStarter().spawnRelay(geom, primeName)
 }
 
-// spawnRelay starts the relay, told its intermediate's pid, and does not wait on it.
+// spawnRelay starts the relay for the hub and prime, passing this process's id, and does not wait on it.
 func (s starter) spawnRelay(geom Geometry, primeName string) error {
 	return s.spawn(geom, relayArgs(geom, primeName, "--after", strconv.Itoa(s.pid())), false)
 }
@@ -171,9 +168,9 @@ func (s starter) spawnRelay(geom Geometry, primeName string) error {
 // With whileAway, a hub whose operator is present at every orch with its button on answers OutcomePresent,
 // and a relay the operator stopped answers OutcomeStopped.
 // A relay that is down then starts only when a restart is due.
-// Before it spawns, it records the spawn time and the next restart time.
+// Before it spawns, it records the spawn time and the next restart time;
+// both stay recorded whatever the spawn returns.
 // The restart comes one minute after the spawn, doubled for each counted failure.
-// A spawn that fails to start still leaves both behind.
 // A start without whileAway clears the operator's stop and the failure count.
 func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartOutcome, error) {
 	credentials, err := ReadCredentials(geom.TokenPath)
@@ -285,10 +282,8 @@ func relayRunning(relayState RelayState) bool {
 	return ok && startTime == relayState.StartTime
 }
 
-// AwaitFirstRead waits until the relay the state names is running and has made its first creel read.
-// It reads the state once a second and returns an error once bound has passed.
-// The refusal names the running relay's recorded first-read refusal, or the relay log when it recorded none.
-// A state whose relay is gone counts as not yet written, whatever refusal it records, since it belongs to an earlier relay.
+// AwaitFirstRead waits until the relay the state names is running and has made its first creel read,
+// and returns an error once bound has passed.
 func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
 	const wayForward = "way forward: fix what it names, then run `lym slack away` again; the relay keeps its lock and retries"
 	started := clock.Now()
@@ -297,7 +292,7 @@ func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
 		if err != nil {
 			return err
 		}
-		// A state whose relay is gone belongs to an earlier relay, so it counts as not yet written.
+		// A state whose relay is gone belongs to an earlier relay.
 		current := found && relayRunning(relayState)
 		if current && !relayState.FirstReadAt.IsZero() {
 			return nil

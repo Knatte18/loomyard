@@ -1,7 +1,5 @@
-// touches.go holds the paths an entry's change is expected to touch.
-// It also holds the chaining rule that compares two tasks by them.
-// Two tasks overlap when a path of one is equal to or under a path of the other;
-// when either has no paths, they overlap on a module label both carry instead.
+// `touches.go` holds the paths an entry's change is expected to touch,
+// and the chaining rule that compares two tasks by them.
 
 package boardengine
 
@@ -12,13 +10,13 @@ import (
 	"strings"
 )
 
-// TouchesKey is the board.json and upsert payload key of Task.Touches.
+// TouchesKey is the key of `Task.Touches` in `board.json` and in upsert payloads.
 const TouchesKey = "touches"
 
 // normalizeTouches returns the touches of the entry slug of kind in their stored form:
 // each path trimmed and cleaned, each once, in the order given, and nil for none.
-// It refuses an empty path, an absolute one and one that climbs out of the repository.
-// It also refuses a path holding a backslash or a colon.
+// Each path must be non-empty and slash-separated, relative to the repository root and within it,
+// with no backslash or colon.
 func normalizeTouches(kind, slug string, touches []string) ([]string, error) {
 	var stored []string
 	for _, raw := range touches {
@@ -35,15 +33,16 @@ func normalizeTouches(kind, slug string, touches []string) ([]string, error) {
 	return stored, nil
 }
 
-// pathUnder reports whether the slash-separated repository path p is dir or lies under it; "." holds every path.
+// pathUnder reports whether the slash-separated repository path p is dir or lies under it.
+// "." holds every path.
 func pathUnder(p, dir string) bool {
 	return dir == "." || p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 // Overlap is what two tasks' expected changes share by the chaining rule.
-// Paths is set when both tasks have paths, and Labels when either has none.
 type Overlap struct {
-	// Paths are the shared paths: of each pair where one task's path is equal to or under the other's, the narrower one.
+	// Paths are the shared paths, set when both tasks have paths:
+	// of each pair where one task's path is equal to or under the other's, the narrower one.
 	Paths []string
 	// Labels are the module labels both tasks carry, compared because one of them has no paths.
 	Labels []string
@@ -92,7 +91,7 @@ func ModuleLabels(t Task, v Vocabulary) []string {
 }
 
 // expectedPaths returns a reader of the paths each task is expected to change, which reads each started run at most once.
-// A task whose run has started is expected to change the paths Config.RunPaths gives for it, when it gives any.
+// A task whose run has started is expected to change the paths `Board.runPaths` gives for it, when it gives any.
 // Any other task is expected to change its touches.
 func (b *Board) expectedPaths() func(Task) []string {
 	read := map[string][]string{}
@@ -121,12 +120,13 @@ type PathFreeLink struct {
 	DependencyPaths []string `json:"dependency_paths"`
 }
 
-// PathFreeLinks lists each depends_on link, in board order, from an open task to an open task of this board.
-// It lists only a link whose two tasks' expected paths share none.
-// It leaves out a link where either task has no paths, since nothing then tells the two apart.
-// It also leaves out a link to a project, a note, another hub's entry or a task that is done or abandoned.
+// PathFreeLinks lists, in board order, each `Task.DependsOn` link from an open task to another open task of this board
+// whose expected paths share none.
+// A link is left out when either task has no expected paths, since nothing then tells the two apart.
+// Links from or to a project, a note, or a done or abandoned task are left out.
+// Links to another hub's entry are left out too.
 // A task that builds on another's result needs its link whatever paths the two share,
-// so the list holds candidates for a writer to judge, and the call writes nothing.
+// so each listed link is only a candidate to judge, and the call writes nothing.
 func (b *Board) PathFreeLinks() ([]PathFreeLink, error) {
 	tasks, err := b.ListTasksFull()
 	if err != nil {

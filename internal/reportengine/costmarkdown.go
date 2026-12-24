@@ -19,7 +19,7 @@ const (
 // RenderCostMarkdown renders report as one document: the selection it was computed over, then one table row per cell.
 // Each of the report's warnings stands on a line of its own between the two.
 // Tables of the spend by role, by model and by both follow, one row per group.
-// A figure the report holds as nil renders as no data, and a cell under the minimum shows its note in place of every figure.
+// A figure the report holds as nil renders as no data.
 func RenderCostMarkdown(report CostReport) string {
 	var b strings.Builder
 	b.WriteString("# Cost report\n\n")
@@ -75,6 +75,7 @@ func nameOrNoData(name string) string {
 	return name
 }
 
+// costRows spells each cell as one table row, and an empty note as no data.
 func costRows(cells []CostCell) [][]string {
 	rows := make([][]string, len(cells))
 	for i, cell := range cells {

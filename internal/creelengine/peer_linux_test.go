@@ -1,7 +1,4 @@
 // peer_linux_test.go pins the daemon's refusal of a peer whose process exited before its request was read.
-// A helper process connects to the daemon's socket and hands the connection to the test.
-// The helper is this test binary run again with the socket's path in its environment.
-// The package's TestMain runs its body.
 
 package creelengine_test
 
@@ -23,8 +20,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// connectFromExitedHelper starts the helper, receives its connection to socketPath, and waits for the helper to exit.
-// With reap set the helper is reaped before the connection is returned; otherwise it is left a zombie until cleanup.
+// connectFromExitedHelper returns a connection to socketPath from a helper process it starts, once that helper has exited.
+// With reap set, the helper is reaped before the connection is returned.
+// Otherwise it stays unreaped until cleanup.
 func connectFromExitedHelper(t *testing.T, socketPath string, reap bool) net.Conn {
 	t.Helper()
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
@@ -78,7 +76,6 @@ func connectFromExitedHelper(t *testing.T, socketPath string, reap bool) net.Con
 		}
 		return conn
 	}
-	// WNOWAIT returns once the helper has exited and leaves it unreaped.
 	var info unix.Siginfo
 	for {
 		err := unix.Waitid(unix.P_PID, cmd.Process.Pid, &info, unix.WEXITED|unix.WNOWAIT, nil)

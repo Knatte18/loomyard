@@ -1,5 +1,6 @@
 // targetlist.go renders a list of targets for a stderr line or slot label.
-// A short list stays whole, and a long one is counted by directory.
+// A short list stays whole,
+// and a long one is counted by directory.
 
 package gatecli
 
@@ -14,14 +15,13 @@ import (
 // and the most directories a longer list's summary names.
 const targetListWholeLimit = 8
 
-// renderTargetList returns targets as a stderr line or slot label names them,
-// so an agent reading the line over a wide scope reads a few words, not every target.
-// Up to targetListWholeLimit targets are joined whole by separator.
-// A longer list reads as its count and noun, such as `47 targets (6 under ./cmd, 41 under ./internal)`:
-// each directory one level below the targets' common directory, sorted, with how many targets lie in it.
-// A target that names the common directory counts under that directory itself.
-// When those directories exceed the limit too, it reads `47 targets under ./internal`.
-// When those directories exceed the limit and the targets share no directory, it reads as the count and noun alone.
+// renderTargetList returns targets as a stderr line or slot label names them, with a long list shortened.
+// A short list is joined whole by separator.
+// A longer list reads as its count and noun, followed by how many targets lie in each directory,
+// one level below their common directory, sorted, such as `47 targets (6 under ./cmd, 41 under ./internal)`.
+// A target that names the common directory counts under it.
+// When there are too many such directories, it reads as the count and noun under the common directory,
+// such as `47 targets under ./internal`, or as the count and noun alone when there is no common directory.
 // A target is a slash-separated path such as `./internal/x`, `./internal/...` or an import path.
 func renderTargetList(targets []string, separator, noun string) string {
 	if len(targets) <= targetListWholeLimit {

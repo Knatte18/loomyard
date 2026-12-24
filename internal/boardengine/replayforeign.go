@@ -24,7 +24,7 @@ func parseForeignWaits(data []byte) (map[string]ForeignEntry, error) {
 }
 
 // changeForeignWaits sets onto origin's record each fact the commit added or changed about another hub's entry.
-// An entry origin holds seen done keeps that, unless the commit itself reopened it.
+// An entry that origin holds as done stays done, unless the commit itself reopened it.
 // A fact the commit dropped is dropped from origin's record when no entry of origin waits on it.
 func (r *replayRun) changeForeignWaits() {
 	record := r.store.foreign.withUnread(nil)

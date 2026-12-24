@@ -1,5 +1,4 @@
 // intake_test.go covers the intake verbs against an httptest server standing in for the hub's repository.
-// The server is reached through a hubissues.Repo, and the Board runs over a temp dir with SkipGit.
 // No test reaches real token resolution or the network.
 
 package boardcli
@@ -42,13 +41,17 @@ type fakeIssue struct {
 	stateReason string
 	pullRequest bool
 	labels      []string
-	// author is the login of the account that opened the issue; empty is fakeLogin.
+	// author is the login of the account that opened the issue;
+	// empty is fakeLogin.
 	author string
-	// body is the issue body; nil serves "Body <number>.".
+	// body is the issue body;
+	// nil serves "Body <number>.".
 	body *string
-	// thread holds the issue's comments, oldest first; each is dated 2026-01-02 plus its index in days.
+	// thread holds the issue's comments, oldest first;
+	// each is dated 2026-01-02 plus its index in days.
 	thread []string
-	// threadAuthors holds the author of each comment of thread by index; a missing or empty one is fakeLogin.
+	// threadAuthors holds the author of each comment of thread by index;
+	// a missing or empty one is fakeLogin.
 	threadAuthors []string
 	// failThread makes the comments endpoint answer with a server error.
 	failThread bool
@@ -74,6 +77,7 @@ func (f *fakeInbox) mutations() []string {
 	return append(append([]string{}, f.comments...), f.closes...)
 }
 
+// find returns the issue with the given number, and reports whether the inbox holds one.
 func (f *fakeInbox) find(number int) (fakeIssue, bool) {
 	for _, issue := range f.issues {
 		if issue.number == number {
@@ -83,6 +87,7 @@ func (f *fakeInbox) find(number int) (fakeIssue, bool) {
 	return fakeIssue{}, false
 }
 
+// issueJSON returns the JSON object the fake serves for issue.
 func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 	labels := []map[string]string{}
 	for _, name := range issue.labels {
@@ -114,6 +119,7 @@ func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 	return view
 }
 
+// handle answers one request to the fake repository, and records each comment, close and per-issue GET.
 func (f *fakeInbox) handle(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/user" {
 		_ = json.NewEncoder(w).Encode(map[string]string{"login": fakeLogin})
@@ -154,7 +160,7 @@ func (f *fakeInbox) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// serveComments serves the comments of issue number in pages of two, or fails if its failThread is set.
+// serveComments serves the comments of issue number in pages of two.
 func (f *fakeInbox) serveComments(w http.ResponseWriter, r *http.Request, number string) {
 	n, _ := strconv.Atoi(number)
 	issue, _ := f.find(n)
@@ -216,7 +222,8 @@ func (f *fakeInbox) list(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(views)
 }
 
-// newFakeInbox starts the fake hub repository and opens a hubissues.Repo on it.
+// newFakeInbox starts a fake hub repository that serves issues, and returns it with its repo ready.
+// The server closes when the test ends.
 func newFakeInbox(t *testing.T, issues ...fakeIssue) *fakeInbox {
 	t.Helper()
 	inbox := &fakeInbox{issues: issues}
@@ -259,25 +266,29 @@ func decodeEnvelope(t *testing.T, out *bytes.Buffer) map[string]any {
 // intakeRun runs one intake verb for caller and returns its exit code.
 type intakeRun func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int
 
+// listRun returns the run of the list verb, in its full form when full is true.
 func listRun(full bool) intakeRun {
 	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
 		return intakeList(out, b, repo, full, caller)
 	}
 }
 
+// importRun returns the run of the import verb on payload.
 func importRun(payload string) intakeRun {
 	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
 		return intakeImport(out, b, repo, payload, caller)
 	}
 }
 
+// closeRun returns the run of the close verb on payload.
 func closeRun(payload string) intakeRun {
 	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
 		return intakeClose(out, b, repo, payload, caller)
 	}
 }
 
-// startRun starts over a prime no machine owns; a row runs it only where no agent is started.
+// startRun returns the run of the start verb with leave, over a prime no machine owns.
+// Use it only where no agent is started.
 func startRun(t *testing.T, leave intakeLeaveOut) intakeRun {
 	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
 	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, _ intakeCaller) int {
@@ -285,7 +296,7 @@ func startRun(t *testing.T, leave intakeLeaveOut) intakeRun {
 	}
 }
 
-// unresolvedRun runs the command line args with a hub repository that does not open.
+// unresolvedRun returns the run of the command line args with a hub repository that does not open.
 func unresolvedRun(args ...string) intakeRun {
 	return func(out *bytes.Buffer, b *boardengine.Board, _ *hubissues.Repo, _ intakeCaller) int {
 		cmd := intakeCommand(func() *boardengine.Board { return b },
@@ -297,10 +308,12 @@ func unresolvedRun(args ...string) intakeRun {
 	}
 }
 
-// quotedPointerComment quotes the import pointer sentence inside other text; the import keeps it.
+// quotedPointerComment quotes the import pointer sentence inside other text;
+// the import keeps it.
 const quotedPointerComment = "Earlier it said: Imported into the board as `old`. Please re-check."
 
-// threadWithPointer is three comments across two fake pages: the middle one is a whole-body import pointer, which is dropped.
+// threadWithPointer is three comments across two fake pages:
+// the middle one is a whole-body import pointer, which is dropped.
 var threadWithPointer = []string{"First comment.", " Imported into the board as `old-slug`.\n", quotedPointerComment}
 
 // intakeRow is one verb run over its own inbox and board.
@@ -312,20 +325,23 @@ type intakeRow struct {
 	// seed is upserted into the board before the run.
 	seed         []map[string]any
 	corruptBoard bool
-	// listing runs the verb for an intake strand over these issues; nil runs it for the operator.
+	// listing runs the verb for an intake strand over these issues;
+	// nil runs it for the operator.
 	listing          []int
 	unwritableRecord bool
 	run              intakeRun
 
 	wantCode int
-	// wantNumbers, when set, holds the issue numbers printed, and want then leaves "issues" out.
+	// wantNumbers, when set, holds the issue numbers printed,
+	// and want then leaves "issues" out.
 	wantNumbers []float64
 	// want is the whole output envelope as JSON, its error left out.
 	want string
 	// wantErr lists substrings of the error of a failing run.
 	wantErr    []string
 	notPrinted []string
-	// wantMutations is the GitHub comments then closes received; empty is none.
+	// wantMutations is the GitHub comments then closes received;
+	// empty is none.
 	wantMutations string
 	// wantGets, when set, is every per-issue request.
 	wantGets     string
@@ -344,9 +360,6 @@ func requireEntry(t *testing.T, b *boardengine.Board, slug string) boardengine.T
 	return entry
 }
 
-// TestIntakeFlow runs list, import, close and start one at a time.
-// Each run is made for the operator or for the intake strand.
-// The test pins each run's output, its GitHub writes and whether it wrote the board.
 func TestIntakeFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

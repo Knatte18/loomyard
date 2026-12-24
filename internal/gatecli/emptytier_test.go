@@ -1,5 +1,4 @@
-// emptytier_test.go covers the failure of a go-json tier whose command lacks its tag.
-// That failure is a package that holds tests under the tier's tag yet ran none.
+// emptytier_test.go covers the check that fails a go-json tier run in which a package holding tests of the tier ran none.
 
 package gatecli
 
@@ -29,7 +28,9 @@ func TestEmptyTierFailure(t *testing.T) {
 		files map[string]string
 		// ran is the count of tests that ran in the package.
 		ran int
-		// args are the call's own words after `--`, and runArgs the run's, which the guard step appends its filter to.
+		// args are the call's own words after `--`.
+		// runArgs are the run's own words, which the guard step appends its filter to.
+		// A filter among runArgs does not exempt the run.
 		args, runArgs []string
 		// skip names the tests the run's watch skip leaves out.
 		skip        []string

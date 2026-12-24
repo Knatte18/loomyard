@@ -1,6 +1,5 @@
 // config.go holds the board's configuration: the Config and Outputs types, the label vocabulary, and LoadConfig.
 //
-// LoadConfig resolves the board config file with internal/configengine.Load, strictly checked against ConfigTemplate().
 // The boardengine module never reads config files or knows their layout itself.
 
 package boardengine
@@ -24,9 +23,7 @@ import (
 // Config is the configuration of a board module, read from board.yaml.
 // Its run-time fields, such as Path and Clock, are supplied by the caller rather than read from the file.
 type Config struct {
-	// Path is the absolute path to the board data directory.
-	// The caller sets it, from the hub's board directory or the --board-path flag, never the config file.
-	// yaml:"-" keeps the yaml.v3 unmarshaller from mapping a leftover path: key onto this field.
+	// Path is the absolute path to the board data directory, set by the caller and never read from the config file.
 	Path         string `yaml:"-"`
 	Readme       string `yaml:"readme"`
 	DesignPrefix string `yaml:"design_prefix"`
@@ -39,34 +36,29 @@ type Config struct {
 	IntakeTrustedLogins []string `yaml:"intake_trusted_logins"`
 	// Types are the type labels;
 	// Labels are every other configured label, both in board.yaml order.
-	// LoadConfig decodes them from the yaml node tree,
-	// so the tags are inert.
 	Types  []Label `yaml:"-"`
 	Labels []Label `yaml:"-"`
-	// SkipGit and SkipPush are populated from BOARD_SKIP_* env at the CLI entry;
-	// ApplySkipEnv is the fold every CLI entry calls.
+	// SkipGit and SkipPush are set from the BOARD_SKIP_* env.
 	SkipGit  bool
 	SkipPush bool
-	// Clock is the time a write stamps entry dates with and renders the README's ages as of;
-	// nil is the wall clock.
+	// Clock returns the time a write stamps entry dates with and renders the README's ages as of;
+	// nil returns the wall clock.
 	Clock func() time.Time `yaml:"-"`
 	// BackoffSleep sleeps one delay of the push backoff between the retries of a write's push to origin;
 	// nil sleeps for real.
 	BackoffSleep func(time.Duration) `yaml:"-"`
-	// PushLockWait bounds the board's background pusher's wait for the board's push lock and for its write lock.
+	// PushLockWait bounds the background pusher's wait for the board's push lock and for its write lock.
 	// A lock still held after it leaves the push owed;
-	// zero waits fabriclayout.StatusPushLockWait.
+	// zero means the default wait.
 	PushLockWait time.Duration `yaml:"-"`
-	// ParentOf names the slug of an entry's parent pair, "" for the prime.
-	// Reads and writes both resolve an effective owner from it;
+	// ParentOf returns the slug of the parent pair of the entry named slug, "" for the prime;
 	// nil reads every parent as the prime.
 	ParentOf func(slug string) (string, error) `yaml:"-"`
-	// PairExists reports whether an entry's pair exists on this machine,
-	// so a write that moves or renames an entry with a pair is refused;
+	// PairExists reports whether the pair of the entry named slug exists on this machine;
 	// nil reads every pair as absent.
 	PairExists func(slug string) bool `yaml:"-"`
-	// ValidateSlug applies the pair slug rule to a task or project slug a write makes, returning the rule's refusal;
-	// nil checks nothing, which is what a Board that makes no slug builds.
+	// ValidateSlug returns the refusal of the pair slug rule for slug, a task or project slug a write makes;
+	// nil checks nothing.
 	ValidateSlug func(slug string) error `yaml:"-"`
 	// StrandName is the full agent name of the session making the writes, "" for the operator at a terminal;
 	// a run agent's name makes every write that creates or promotes a task refused.
@@ -75,38 +67,31 @@ type Config struct {
 	// A note a run agent adds carries filed_by only when StrandName carries this shortname.
 	HubShortname string `yaml:"-"`
 	// SandboxOwnerRun reports whether the session is a run of another hub that owns this board's hub as a sandbox.
-	// Such a run may create and promote tasks, and a caller judging another write may read the same report.
-	// It is read only for a write otherwise refused, and nil reports false.
-	// An error refuses the write, naming it.
+	// Such a run may create and promote tasks; nil reports false.
 	SandboxOwnerRun func() (bool, error) `yaml:"-"`
-	// IntakeListing reads the intake agent's record, reporting false when none stands.
-	// The caller sets it for a session of the intake agent's role and leaves it nil for every other session.
-	// A board with it set judges every write against the strand's listing and refuses what the listing does not allow.
+	// IntakeListing returns the intake agent's record, and false when none stands.
+	// Set it only in a session of the intake agent's role; leave it nil in every other session.
+	// With it set, every write must be allowed by the strand's listing.
 	IntakeListing func() (IntakeListing, bool, error) `yaml:"-"`
-	// TriageListing reads the triage agent's record, reporting false when none stands.
-	// The caller sets it for a session of the triage agent's role and leaves it nil for every other session.
-	// A board with it set judges every write against the strand's record and refuses what the record does not allow.
+	// TriageListing returns the triage agent's record, and false when none stands.
+	// Set it only in a session of the triage agent's role; leave it nil in every other session.
+	// With it set, every write must be allowed by the strand's record.
 	TriageListing func() (TriageRecord, bool, error) `yaml:"-"`
-	// ForeignHub refuses the shortname of a hub that `lym creel hubs` does not list, naming why.
-	// A write that gives an entry a new dependency on another hub's entry is judged by it;
-	// nil refuses every such dependency.
+	// ForeignHub refuses the shortname of a hub that `lym creel hubs` does not list, naming why;
+	// nil refuses every foreign hub.
 	ForeignHub func(hub string) error `yaml:"-"`
-	// ForeignEntries reads the entries of the board of the hub that a shortname names.
-	// A write that adds a dependency on another hub's entry reads that board through it, so the entry is named at once;
-	// nil reads none.
+	// ForeignEntries returns the entries of the board of the hub that a shortname names;
+	// nil returns none.
 	ForeignEntries func(hub string) ([]Task, error) `yaml:"-"`
 	// GateCallRefused reports whether the hub's gate refuses a run's agent the `lym gate test` call of words.
-	// words are the call's words after `test`.
-	// A write that leaves a task whose body asks its run for such a call warns, naming the call;
-	// nil refuses no call.
+	// words are the call's words after `test`; nil refuses no call.
 	GateCallRefused func(words []string) bool `yaml:"-"`
-	// RunPaths returns the paths the started run of a task is expected to change:
-	// those its branch changed against its parent and those its plan's cards target.
-	// The chaining rule reads them over the task's touches; nil, or none returned, leaves the touches.
+	// RunPaths returns the paths a started run of a task is expected to change:
+	// those its branch changed against its parent and those its plan's cards target;
+	// nil returns none.
 	RunPaths func(task Task) []string `yaml:"-"`
-	// ActionScripts reads the scripts the hub's config names for actions.
-	// Only a write that gives an action a script, releases one from a session or starts one reads it;
-	// LoadConfig sets it, and nil reads no script.
+	// ActionScripts returns the scripts the hub's config names for actions;
+	// nil returns none.
 	ActionScripts func() (actionconfig.Config, error) `yaml:"-"`
 }
 
@@ -117,7 +102,7 @@ type Label struct {
 }
 
 // ConfigOpenMaps returns the board.yaml keys whose entries are the repository's own.
-// configengine carries these keys whole through reconcile and --set.
+// Those keys are carried whole through reconcile and --set.
 func ConfigOpenMaps() []string {
 	return []string{"types", "labels"}
 }
@@ -131,20 +116,20 @@ func labelNames(labels []Label) []string {
 	return names
 }
 
-// Outputs holds the configuration values that a board's rendering reads, derived from a Config.
+// Outputs holds the configuration values that a board's rendering reads.
 type Outputs struct {
 	Readme       string
 	DesignPrefix string
 	// DefaultRecipe is the recipe a task with no recipe field runs.
 	DefaultRecipe string
-	// Types is the configured type-label order, which the renderer sorts note sections by.
+	// Types is the configured type-label order.
 	Types []string
-	// Labels is the configured area-label order, which the view projection lists as the board's areas.
+	// Labels is the configured label order.
 	Labels []string
 	// BeamModes reads the beam modes a render writes to disk; nil writes no mode line.
 	BeamModes BeamModeReader
 	// Foreign is the record of the other hubs' entries the board's entries wait on.
-	// RenderToDisk reads it from the board; empty shows every such wait open and unread.
+	// An empty record shows every such wait open and unread.
 	Foreign ForeignRecord
 }
 
@@ -161,7 +146,6 @@ func (c Config) Outputs() Outputs {
 }
 
 // recipeOf returns the recipe task runs: its own recipe field, or DefaultRecipe when the field is empty.
-// It is the one place an empty recipe field is resolved, so the README and the run's seeding agree.
 func (o Outputs) recipeOf(task Task) string {
 	if task.Recipe != "" {
 		return task.Recipe
@@ -169,8 +153,8 @@ func (o Outputs) recipeOf(task Task) string {
 	return o.DefaultRecipe
 }
 
-// Vocabulary answers whether a label is a configured type label or a configured plain label.
-// The zero value knows no label, which is the vocabulary of a Config that sets only Path.
+// Vocabulary holds the configured type labels and plain labels.
+// The zero value knows no label.
 type Vocabulary struct {
 	Types  []string
 	Labels []string
@@ -221,14 +205,13 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the board module configuration strictly through the hub-wide layer stack under dirs.
-// An absent `_lym/` under the hub's board dir refuses the load, as does an absent board.yaml under a present one.
-// The refusal names the file and the `lym fabric reconcile` way forward.
-// The built-in sketch type label leads the types unless board.yaml lists it.
-// Type labels that share a handle letter with each other, with the sketch type label or with tasks are refused.
-// So is a label that shares one with projects or actions.
-// The refusal names the label to rename.
-// The loaded config reads the hub's scripts for actions from the same board dir, each time a write asks for them.
+// LoadConfig returns the configuration of the board module named module, from the hub-wide layer stack under dirs.
+// An absent `_lym/` under the hub's board dir is refused, as is an absent board.yaml under a present one.
+// Unless board.yaml lists them, the built-in sketch type label leads the types and the built-in user one ends them.
+// A type label must begin with a letter, its notes' handle letter,
+// which no other type label, tasks, projects or actions may take.
+// A design_prefix that would let a design file take a decision record's name is refused.
+// The result reads the hub's scripts for actions from the board dir anew each time it is asked for them.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module
@@ -238,7 +221,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, notInitialized
 	}
 
-	// Load and resolve the config file using the template.
 	resolved, err := configengine.Load(dirs, spec)
 	if err != nil {
 		if errors.Is(err, configengine.ErrNotInitialized) {
@@ -280,9 +262,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	return cfg, nil
 }
 
-// checkDesignPrefix refuses a board.design_prefix that would render a design file onto a decision record's name.
-// A decision record is named decision-<slug>.md, so a prefix of "decision-" is refused, the empty one included.
-// A prefix that starts with "decision-" is refused too.
+// checkDesignPrefix returns an error unless prefix can name a design file without clashing with a decision record.
+// A decision record is named decision-<slug>.md.
+// So prefix must neither be a prefix of decision-, the empty one included, nor start with it.
 func checkDesignPrefix(prefix string) error {
 	if strings.HasPrefix(decisionFilePrefix, prefix) || strings.HasPrefix(prefix, decisionFilePrefix) {
 		name := configengine.KeyName("board", "design_prefix")
@@ -326,9 +308,6 @@ func decodeLabels(key string, node *yaml.Node) ([]Label, error) {
 }
 
 // OpenHub opens the board of the hub at hubPath.
-// It reads the config from the hub's own Bolt checkout and points Path at its board directory.
-// No worktree link is followed, and `ApplySkipEnv` is applied so render and sync behave as they do for `lym board`.
-// It is told only a hub path, so it loads with no anchor and therefore no local layer.
 func OpenHub(hubPath string) (*Board, error) {
 	cfg, err := HubConfig(hubPath)
 	if err != nil {
@@ -337,11 +316,8 @@ func OpenHub(hubPath string) (*Board, error) {
 	return New(cfg), nil
 }
 
-// HubConfig loads the board config of the hub at hubPath from the hub's own Bolt checkout.
-// Its Path is the hub's board directory.
-// It loads with no anchor and therefore no local layer,
-// and `ApplySkipEnv` is applied so render and sync behave as they do for `lym board`.
-// A caller sets a seam such as BackoffSleep on it before it opens the board.
+// HubConfig loads the board config of the hub at hubPath, with Path set to the hub's board directory.
+// The skip settings come from the environment.
 func HubConfig(hubPath string) (Config, error) {
 	cfg, err := LoadConfig(configengine.Dirs{Board: fabriclayout.BoltDir(hubPath)}, "board")
 	if err != nil {

@@ -24,15 +24,15 @@ type bridgeRound struct {
 	reader *bridgeReader
 	clock  Clock
 	log    *relayLog
-	// resyncWanted is set by the wake loop when the socket holder saw an event in a channel no map holds.
+	// resyncWanted is set when an event arrives in a channel no map holds, and cleared by the round that takes it.
 	resyncWanted *atomic.Bool
 	// lastResync is when the previous look for bridge channels began, the zero time before the first.
 	lastResync time.Time
 }
 
 // run makes one round and reports whether it posted or delivered something new.
-// The look for bridge channels is due at the first round and when the wake loop marked one wanted.
-// It is also due once bridgePollCeiling has passed since the previous look.
+// The look for bridge channels is due at the first round and when resyncWanted is set.
+// It is also due once the longest wait between rounds has passed since the previous look.
 func (b *bridgeRound) run(ctx context.Context) bool {
 	posted, err := b.sender.send(ctx)
 	if err != nil {
@@ -58,7 +58,8 @@ func (b *bridgeRound) run(ctx context.Context) bool {
 	return posted || delivered
 }
 
-// bridgePoll runs a round of the relay's bridge work in a loop.
+// bridgePoll is the loop of the relay's bridge rounds.
+// It holds at most one pending wake.
 type bridgePoll struct {
 	clock Clock
 	// woken holds one pending wake, which ends the loop's next wait at once.
@@ -80,8 +81,10 @@ func (p *bridgePoll) wake() {
 }
 
 // run calls round until ctx ends, waiting between rounds.
-// round reports whether it posted or delivered something new; a held message it read again is not new.
-// The wait is bridgePollBase after such a round, and otherwise the previous wait doubled up to bridgePollCeiling.
+// round reports whether it posted or delivered something new.
+// A held message it read again is not new.
+// The wait after a round with something new is the shortest one.
+// Each round without anything new doubles the wait, up to the longest.
 func (p *bridgePoll) run(ctx context.Context, round func(ctx context.Context) bool) {
 	delay := bridgePollBase
 	for ctx.Err() == nil {
@@ -99,8 +102,8 @@ func (p *bridgePoll) run(ctx context.Context, round func(ctx context.Context) bo
 	}
 }
 
-// await waits delay, or until a wake ends the wait once wakeFloor has passed since started.
-// It reports false when ctx ended first.
+// await reports whether ctx is still live after the wait for delay.
+// A wake ends that wait early, but not before the minimum gap between rounds has passed since started.
 func (p *bridgePoll) await(ctx context.Context, delay time.Duration, started time.Time) bool {
 	select {
 	case <-p.clock.After(delay):

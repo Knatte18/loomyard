@@ -1,6 +1,7 @@
-// taskguard_test.go covers the refusal of a write that creates or promotes a task from a run agent's session,
-// and the refusal of a write from the run relay's or the autonomy module's session that goes beyond its one write.
-// The refusals live in taskguard.go, and these tests drive them through the Board facade.
+// taskguard_test.go pins which board writes each kind of session may make, and which are refused.
+// The refusals live in `taskguard.go`.
+// A run agent may not create or promote a task, unless its hub owns the board's hub as a sandbox.
+// A run relay or the autonomy module may not write beyond its one write.
 
 package boardengine_test
 
@@ -16,14 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTaskCreationGuard pins which writes a run agent's session may make, and that a run relay writes only a user note.
-// It also pins that the operator, the hub orch and an orch thread may create a task.
-// So may a run of a hub that owns the board's hub as a sandbox.
-// It also pins that the autonomy module's session, scoped to a beam or not, writes only the removal of a note.
-// That includes a note another entry's depends_on names.
-// A refused row leaves board.json byte-identical.
-// A note an agent of a run of the board's hub adds carries the slug its session name carries as filed_by,
-// and no other note does.
 func TestTaskCreationGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -41,7 +34,7 @@ func TestTaskCreationGuard(t *testing.T) {
 	tests := []struct {
 		name       string
 		strandName string
-		// sandboxOwnerRun is the board's Config.SandboxOwnerRun; nil sets none.
+		// Reports whether the run's hub owns this board's hub as a sandbox; nil leaves that check unset.
 		sandboxOwnerRun func() (bool, error)
 		act             func(b *boardengine.Board) error
 		// refused names the slug the refusal must name; empty means the write passes.

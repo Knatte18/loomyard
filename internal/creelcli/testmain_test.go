@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
+// testmain_test.go runs the package's tests in the hermetic git environment, with a stand-in path for the lym binary.
 // The hub-backed tests never reach the operator's gitconfig, and every temp file lives in the process run directory.
 
 package creelcli

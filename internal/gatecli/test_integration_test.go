@@ -65,7 +65,8 @@ const (
 	// Under helperOrphanEnv, the invocation first starts a sleeper child that holds its stdout and exits without waiting.
 	// helperOrphanEnv holds helperOrphanTier for a tier invocation or helperOrphanBuild for the shared build.
 	// A build invocation writes helperBuildContentEnv to its `-o` file on success and exits with helperBuildExitEnv.
-	// Shared build runs it as `sharedbuild`: it holds under helperHoldEnv and prints helperBuildFailureLine when it fails.
+	// Of the build invocations, only a `sharedbuild` one holds under helperHoldEnv,
+	// and it prints helperBuildFailureLine when it fails.
 	helperRoleStandIn = "standin"
 	// helperRoleSleeper sleeps until killed.
 	helperRoleSleeper = "sleeper"
@@ -91,9 +92,9 @@ const (
 	helperOrphanTier  = "tier"
 	helperOrphanBuild = "build"
 	// helperCeilingEnv, helperUnitEnv, helperPipeDelayEnv and helperSampleEnv are durations.
-	// They are passed to newCommand in place of its defaults;
-	// helperSampleEnv replaces the watchdog's one-second sample period.
-	// The helper always passes a shortage-rerun delay of 0.
+	// They replace the gate helper's pre-tier ceiling, timeout unit, pipe wait delay
+	// and one-second watchdog sample period.
+	// The gate helper's shortage-rerun delay is always 0.
 	helperCeilingEnv   = "GATECLI_TEST_CEILING"
 	helperUnitEnv      = "GATECLI_TEST_UNIT"
 	helperPipeDelayEnv = "GATECLI_TEST_PIPE_DELAY"
@@ -103,7 +104,7 @@ const (
 	// helperDelayEnv is how long a tier invocation sleeps, after printing a line, before it exits with its code.
 	helperDelayEnv = "GATECLI_TEST_DELAY"
 	// helperCapEnv is the keep-warm cap the gate helper's resolver answers: a duration, `0` for a zero cap, or `fallback`.
-	// `fallback` answers DefaultAwaitCap with a fallback cause, as the real resolver answers over an unloadable claude.yaml.
+	// `fallback` stands for an unloadable claude.yaml: it answers DefaultAwaitCap with a fallback cause.
 	// Unset, the helper uses the real resolver.
 	helperCapEnv = "GATECLI_TEST_CAP"
 	// helperLongCapEnv and helperMaxRerunsEnv set the long cap and the break-even.
@@ -119,10 +120,10 @@ const (
 	// Any other value, or none, starts it at once.
 	helperLaunchEnv = "GATECLI_TEST_LAUNCH"
 	// helperRoleRunGate calls RunGate over helperCwdEnv with the gate key as its first argument.
-	// The process it runs in carries a strand and helperCapEnv.
 	helperRoleRunGate = "rungate"
 )
 
+// init registers this file's helper roles.
 func init() {
 	helperRoles[helperRoleGate] = runGateHelper
 	helperRoles[helperRoleStandIn] = runStandIn
@@ -132,9 +133,9 @@ func init() {
 
 // standInRecord is what the stand-in appends to helperRecordEnv, one line of JSON per invocation.
 type standInRecord struct {
-	// Args are the stand-in's arguments as the tier command or the prebuild passed them.
+	// Args are the arguments the stand-in was invoked with, without the program name.
 	Args []string `json:"args"`
-	// Build is set for the `go build` of the prebuild and for the shared build step, which the stand-in also stands for.
+	// Build is set for a `go build` invocation and for a `sharedbuild` one.
 	Build   bool   `json:"build"`
 	Cwd     string `json:"cwd"`
 	GoFlags string `json:"goflags"`
@@ -154,9 +155,12 @@ type standInRecord struct {
 	NodeReuse     string `json:"node_reuse"`
 	MSBuildServer string `json:"msbuild_server"`
 	PID           int    `json:"pid"`
-	Grandchild    int    `json:"grandchild"`
+	// Grandchild is the pid of the sleeper the invocation started, 0 when it started none.
+	Grandchild int `json:"grandchild"`
 }
 
+// runGateHelper runs the gate role: `lym gate` over the directory in helperCwdEnv, with the process arguments.
+// It returns the exit code.
 func runGateHelper() int {
 	// The helper stands for `lym`'s main, whose logs reach the real stderr.
 	// Under go test the logger defaults to discarding them.
@@ -191,7 +195,7 @@ func runGateHelper() int {
 // helperSeams returns the front seams the gate helper runs with.
 // They are the production values, except that helperLaunch replaces the launcher and no host load is read,
 // and the helper's environment replaces the bounds and cap.
-// It reports false when a duration in the environment does not parse.
+// Its bool reports whether every value it reads from the environment parsed.
 func helperSeams() (detachSeams, bool) {
 	seams := defaultDetachSeams()
 	seams.launch = helperLaunch
@@ -244,7 +248,7 @@ func helperSeams() (detachSeams, bool) {
 	return seams, true
 }
 
-// helperLaunch launches the gate helper's runner, detached, over `run-detached <run dir>`.
+// helperLaunch starts the gate helper's runner, detached, over `run-detached <run dir>`, and returns its pid.
 // Its output goes to the run's runner log.
 // Under helperLaunchEnv `late` it starts the runner helperLateEnv after it returns, two seconds when unset;
 // meanwhile it returns the calling process's pid.
@@ -296,9 +300,9 @@ func startHelperRunner(spawn runnerSpawn) (int, error) {
 	return cmd.Process.Pid, nil
 }
 
-// runGateRoleHelper calls RunGate over the directory in helperCwdEnv, with the gate key in its first argument.
-// The stand-in's tier command runs it.
-// The test starts it with a strand name and helperCapEnv, which RunGate never reads.
+// runGateRoleHelper runs the RunGate role: RunGate over the directory in helperCwdEnv,
+// with the gate key in its first argument.
+// It returns the exit code.
 func runGateRoleHelper() int {
 	logger.SetOutput(os.Stderr)
 	logger.SetVerbosity(1)
@@ -308,13 +312,12 @@ func runGateRoleHelper() int {
 	return code
 }
 
+// runStandIn runs the stand-in role and returns its exit code; an invocation that holds never returns.
 func runStandIn() int {
 	cwd, _ := os.Getwd()
 	sharedBuild := len(os.Args) > 1 && os.Args[1] == "sharedbuild"
 	isBuild := sharedBuild || (len(os.Args) > 1 && os.Args[1] == "build")
 	record := standInRecord{Args: os.Args[1:], Build: isBuild, Cwd: cwd, GoFlags: os.Getenv("GOFLAGS"), BuildMark: os.Getenv("BUILD_MARK"), Slot: os.Getenv(gateslot.InheritEnv), Strand: os.Getenv(agentname.StrandNameEnv), Prebuilt: os.Getenv(gateslot.PrebuiltLymEnv), Enclosing: os.Getenv(enclosingGateEnv), Trace: os.Getenv(logger.TraceIDEnv), NodeReuse: os.Getenv("MSBUILDDISABLENODEREUSE"), MSBuildServer: os.Getenv("DOTNET_CLI_USE_MSBUILD_SERVER"), PID: os.Getpid()}
-	// A prebuild invocation only records itself and exits with its own code;
-	// the hold belongs to the tier's invocation and to the shared build's.
 	hold := (!isBuild || sharedBuild) && os.Getenv(helperHoldEnv) != ""
 	orphanTarget := os.Getenv(helperOrphanEnv)
 	orphan := (!isBuild && orphanTarget == helperOrphanTier) || (sharedBuild && orphanTarget == helperOrphanBuild)
@@ -403,7 +406,7 @@ const (
 )
 
 // eventuallyAt waits until ok holds, and fails the test after a generous bound.
-// It reads ok again on each change to the file at path.
+// path names the file whose changes can make ok hold.
 func eventuallyAt(t *testing.T, what, path string, ok func() bool) {
 	t.Helper()
 
@@ -413,10 +416,9 @@ func eventuallyAt(t *testing.T, what, path string, ok func() bool) {
 }
 
 // awaitChange reports whether holds reports true within bound.
-// It reads holds at once and on each backstop tick.
-// It also reads it on each change to an entry of dir whose base name is in names.
-// While dir does not exist, it watches dir's nearest existing ancestor instead, and moves down as directories appear.
-// While no watch can be set, it reads holds every 10 ms.
+// The changes that can make holds true are those to the entries of dir whose base name is in names,
+// or to any entry when names is empty; dir need not exist yet.
+// A change that no file event shows is still seen, at most fileWaitBackstop later.
 func awaitChange(dir string, names []string, bound time.Duration, holds func() bool) bool {
 	backstop := time.NewTicker(fileWaitBackstop)
 	defer backstop.Stop()
@@ -458,7 +460,7 @@ func awaitChange(dir string, names []string, bound time.Duration, holds func() b
 // watchNearest watches dir for the entries names.
 // While dir does not exist, it watches dir's nearest existing ancestor for the entry on the way to dir.
 // It returns the watcher and the directory it watches.
-// It returns nil and "" when dir cannot be watched for another cause than its absence.
+// The watcher is nil and the directory "" when no watch can be set.
 func watchNearest(dir string, names []string) (*fswatch.Watcher, string) {
 	watched, entries := dir, names
 	for {
@@ -493,14 +495,14 @@ func processGone(pid int) bool {
 }
 
 // summaryLogPath returns the log path the last summary line of tier in output names, guard and vet lines apart.
-// The gate helper hands the verb's stdout as its error stream, so the summary lines are in stdout.
+// output is the gate's stdout, which also carries its error stream and so the summary lines.
 func summaryLogPath(t *testing.T, output string, tier int) string {
 	t.Helper()
 
 	return summaryLogPathOf(t, output, tier, summaryTier)
 }
 
-// summaryKind says which summary line of a tier summaryLogPathOf finds.
+// summaryKind is one of the kinds of summary line a tier has.
 type summaryKind int
 
 const (
@@ -582,7 +584,6 @@ func runRecordAt(t *testing.T, logPath string, tier int) (record gateslot.RunRec
 }
 
 // buildRecords returns the stand-in records of the build steps the gate g ran, in invocation order.
-// It leaves out the tier invocations.
 func buildRecords(t *testing.T, g *runningGate) []standInRecord {
 	t.Helper()
 
@@ -614,15 +615,13 @@ func requireNoRecord(t *testing.T, g *runningGate, why string) {
 	}
 }
 
-// TestGateTest_LiveFlowsOverOneHub runs each family of `lym gate test` effects once over one hub, one flow after another.
-// The decisions a flow rests on are table rows in gatecore.
-// A flow shows what a live hub adds: slots, processes, signals and records on disk.
-// Every flow over the shared hub starts from its own gate config and leaves the slots free.
-// A flow that needs a hub of another shape, or a repository outside every hub, builds its own.
 func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The flows run one after another over this hub.
+	// Each flow over it starts from its own gate config and leaves the slots free.
+	// A flow that needs a hub of another shape, or a repository outside every hub, builds its own.
 	f := newScenarioHub(t)
 
 	t.Run("a second --gate run over the same clean tree carries every tier, taking no slot and running no command", func(t *testing.T) {
@@ -1111,7 +1110,6 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		}
 	})
 
-	// Each row breaks the hub in its config and repairs it afterwards.
 	refusals := []struct {
 		name   string
 		config []byte
@@ -1282,7 +1280,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			t.Errorf("the build directory %s survived the gate (stat err=%v); want it removed", filepath.Dir(bin), err)
 		}
 		// The gate runs in a helper process of its own,
-		// so its run directory is a sibling of this process's, as the temp package's beside-the-parent rule places it.
+		// so its run directory is a sibling of this process's.
 		parentRun, err := lymtemp.Dir()
 		if err != nil {
 			t.Fatal(err)
@@ -1453,7 +1451,6 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		}
 	})
 
-	// The runner reads its lease and polls for a slot at the short periods of runnerEnv.
 	t.Run("a run-detached runner abandons its run when its lease passes or it takes a SIGTERM", func(t *testing.T) {
 		f.writeConfig(t, f.defaultConfig)
 
@@ -1743,7 +1740,6 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		})
 	})
 
-	// The wording of the stray-file line is covered where it is built, in internal/gaterun.
 	t.Run("a tier run that leaves new untracked files in its git worktree fails naming them", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("the tier command is a POSIX shell")
@@ -1896,8 +1892,6 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		})
 	})
 
-	// Each package of a covered caching tier runs under that tier's command with its cache flag,
-	// and the rest under the tier's own.
 	t.Run("a tier run hands the packages of a covered caching tier to that tier's command", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("the commands echo a POSIX shell variable")
@@ -2005,7 +1999,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			{"builds\n", ""},
 			{"broken\n", "gate.build exited 1"},
 		} {
-			// The file is never committed, as a caller's rewrite is not when it asks.
+			// The file stays uncommitted on purpose: the worktree is built as it stands.
 			plankit.WriteTree(t, f.prime, map[string]string{"source.txt": tt.source})
 			var out bytes.Buffer
 
@@ -2021,13 +2015,9 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 	})
 }
 
-// TestGateTest_CheckoutRootMovesTheBuildAndTierDirs pins that a request's checkout root moves the shared build's dir.
-// It moves the tiers' dirs too, since both resolve against the root.
-// The hub's language is dotnet, whose row runs the shared build in a checkout.
-// That row takes no Go extras, so the tiers print neither the `-trimpath` line nor a started line.
-// It runs in this process, whose environment sets the stand-in's role and record file, so it is not parallel.
 func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 	tiergate.Require(t, 1)
+	// Not parallel: the gate runs in this process, whose environment sets the stand-in's role and record file.
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
 	anchor := h.Location.AnchorPath()
@@ -2037,6 +2027,8 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The hub's language is dotnet, which runs the shared build in a checkout
+	// and prints neither the `-trimpath` line nor a started line.
 	gateConfig := scenarioConfig(t, func(cfg map[string]any) {
 		cfg["scoper"] = "dotnet"
 		cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "dir": "sub", "timeout_min": 1}
@@ -2080,7 +2072,7 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 	}
 }
 
-// acquireAll holds every slot of the scenario hub's two-slot pool until the test releases the returned leases.
+// acquireAll holds every slot of the scenario hub's two-slot pool until the test releases the returned leases or ends.
 func acquireAll(t *testing.T, pool *gateslot.Pool) (first, second *gateslot.Lease) {
 	t.Helper()
 	acquire := func(site string) *gateslot.Lease {

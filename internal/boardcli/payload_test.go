@@ -1,5 +1,5 @@
-// payload_test.go couples each board payload command's `{…}` Use token to the payloadKeys its parser validates against.
-// It inspects the built cobra tree only and runs no command.
+// payload_test.go checks that each board payload command's `{…}` usage token spells its declared keys.
+// It reads the built command tree and runs no command.
 
 package boardcli
 
@@ -14,15 +14,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPayloadUse_MatchesDeclaredKeys asserts that each payload command's Use token spells the keys its parser declares;
-// the check covers markers and nested objects too.
 func TestPayloadUse_MatchesDeclaredKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// path finds the command under Command(); use, when set, replaces its Use for a synthetic row.
+		// path names the command the row checks; use, when set, is checked in its place for a row with no command.
 		path      []string
 		use       string
 		declared  payloadKeys
@@ -97,9 +95,8 @@ func parsePayloadToken(use string) (payloadKeys, error) {
 	return parsePayloadObject(use[start:])
 }
 
-// parsePayloadObject parses one `{…}` object, whose elements split on commas outside braces and brackets.
-// `key?` is optional, `a|b` an exclusive group, and `key: {…}` a nested object;
-// `<task>` or `[<task>]` marks the upsert declaration.
+// parsePayloadObject parses one `{…}` object into the keys it spells.
+// A key followed by `?` is optional, `a|b` is an exclusive group, and `key: {…}` is a nested object.
 func parsePayloadObject(object string) (payloadKeys, error) {
 	if !strings.HasPrefix(object, "{") || !strings.HasSuffix(object, "}") {
 		return payloadKeys{}, fmt.Errorf("%q is not one {…} object", object)

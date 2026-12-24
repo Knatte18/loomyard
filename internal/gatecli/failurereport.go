@@ -1,5 +1,5 @@
-// failurereport.go builds the failure report a failing `lym gate test` call prints before its closing line:
-// every failure of its tier, vet, guard and build runs and of its gate key's lint steps.
+// failurereport.go builds the failure report of a gate run: its failed tier, vet, guard and build runs,
+// and the failed lint steps of its gate key.
 // It also names the files the change touches and each failed run's log.
 
 package gatecli
@@ -32,7 +32,8 @@ import (
 const (
 	// failureReportHeader opens the failure report.
 	failureReportHeader = gateslot.FailureReportHeader
-	// failureReportLines caps the lines below the header; the closing line of a cut report says where the rest is.
+	// failureReportLines caps the lines below the header.
+	// The closing line of a cut report says where the rest is.
 	failureReportLines = 80
 	// failureShownLines caps the lines one failure shows when the report would pass failureReportLines otherwise.
 	// It is enough for an error with its got and want, or a panic with its first frames.
@@ -41,7 +42,8 @@ const (
 	failureReportLineBytes = 300
 	// touchedFilesListed caps the files the report's touched-files line names.
 	touchedFilesListed = 20
-	// lintLabelPrefix opens the label of a lint step's failed run; the rest of the label is the lint's name.
+	// lintLabelPrefix opens the label of a lint step's failed run.
+	// The rest of the label is the lint's name.
 	lintLabelPrefix = "lint "
 )
 
@@ -56,19 +58,19 @@ var lintWayForward = map[string]string{
 var branchBaseLints = []string{gateslot.LintComments, gateslot.LintPattern}
 
 // bareGoFile matches a line that opens with a Go file's bare name and a line number.
-// A test's own error lines print that form, so the report can prefix the package's directory.
+// A test's own error lines print that form, with no directory.
 var bareGoFile = regexp.MustCompile(`^[A-Za-z0-9_.\-]+\.go:[0-9]+`)
 
 // runRelativeGoFile matches a line that opens with a Go file's path relative to the run directory.
-// The path starts with `./` or has at least one directory, as the go command prints a compile error.
-// Either path separator is accepted, since the go command prints the platform's own.
+// A path the go command prints for a compile error starts with `./` or has at least one directory.
+// Either path separator is accepted, since a platform's own paths may use either.
 var runRelativeGoFile = regexp.MustCompile(`^(\.[/\\]|[A-Za-z0-9_.\-]+[/\\])([A-Za-z0-9_.\-]+[/\\])*[A-Za-z0-9_.\-]+\.go:[0-9]+`)
 
 // errorWord matches a log line that states an error, as `error:`, `error <code>:` or a host's `fatal error`.
 // A count line such as `1 Error(s)` is no match.
 var errorWord = regexp.MustCompile(`(?i)\bfatal error\b|\berror(\s+[A-Z]+[0-9]+)?\s*:`)
 
-// failedRun is one failed run of a call as the failure report lists it: a tier, vet, guard or build run, or a lint step.
+// failedRun is one failed run of a gate call: a tier, vet, guard or build run, or a lint step.
 type failedRun struct {
 	// label names the run as the closing line of failed runs does, such as `tier0`, `vet tier1`, `build` or `lint comments`.
 	label string
@@ -93,10 +95,10 @@ type failedRun struct {
 	unparsed []string
 }
 
-// tierFailedRun returns the failed run the report lists for the tier, vet or guard run that ended as result.
-// logPath is its log, and root is the worktree root its run directory resolves against.
-// language is the hub's row, which decides whether the run directory's go.mod names the run's module.
-// A farm run that read no test, and gave no failure or output line, lists its log's last error line as its output.
+// tierFailedRun returns the failed run of the tier, vet or guard run that ended as result.
+// logPath is the run's log, and root is the worktree root.
+// language is the hub's row, which decides whether the run's module path is read from its go.mod.
+// A farm run that read no test, and gave no failure or output line, gets its log's last error line as its output.
 // The log is otherwise the only place that shows why the run ended on the farm.
 func tierFailedRun(run tierRun, result tierResult, logPath, root string, language langtable.Row) failedRun {
 	outcome := fmt.Sprintf("exit %d", result.record.ExitCode)
@@ -132,7 +134,7 @@ func lastErrorLine(log []byte) string {
 	return last
 }
 
-// buildFailedRun returns the failed run the report lists for the build step that exited with code, or timed out.
+// buildFailedRun returns the failed run of the build step that exited with code, or timed out.
 // logPath is its log. Of output, it keeps the last non-empty lines, where a build states its errors.
 func buildFailedRun(code int, timedOut bool, logPath string, output []byte) failedRun {
 	outcome := fmt.Sprintf("exit %d", code)
@@ -151,13 +153,14 @@ func buildFailedRun(code int, timedOut bool, logPath string, output []byte) fail
 	return failedRun{label: "build", outcome: outcome, log: logPath, unparsed: lines}
 }
 
-// runLints runs the lint steps in names over the worktree at root, in order.
-// The comments and pattern steps lint the working tree from branchBase, or from HEAD when it is empty.
-// The pattern step reads PATTERN.md at anchor, and at root when the anchor holds none.
-// The tiers step always lints from HEAD.
-// The comments step reads the source files whose extension is in commentExtensions, and none when that list is empty.
+// runLints runs the lint steps in names, in order, over the worktree at root.
 // It returns the steps that found something or could not run, as failed runs.
-// The way forward of a step that lints from branchBase names the `lym loom` call that checks a fix from there.
+// The comments and pattern steps lint the working tree from branchBase, or from HEAD when it is empty.
+// The pattern step reads PATTERN.md at anchor, or at root when anchor holds none.
+// The tiers step always lints from HEAD.
+// The comments step lints the source files whose extension is in commentExtensions, and none when that list is empty.
+// With a branchBase, a comments or pattern step with findings names, in its way forward,
+// the lint command that checks a fix from there.
 func runLints(root, anchor string, names []string, branchBase string, commentExtensions []string) []failedRun {
 	var failed []failedRun
 	for _, name := range names {
@@ -194,13 +197,15 @@ func runLints(root, anchor string, names []string, branchBase string, commentExt
 	return failed
 }
 
-// runKeyLints runs the lint steps in names, those of the --gate key of request, over its root.
-// The anchor the pattern step reads first is location's anchor below that root, or the root itself with no location.
-// commentExtensions are the extensions of the source files the comments step reads.
+// runKeyLints runs the lint steps in names, which are the steps of request's gate key, in order over its root.
 // It returns the steps that found something or could not run, as failed runs.
-// For a key that lists no comments step it prints a line to stderr that says so and names the command that checks them.
-// For a key that lists one while commentExtensions is empty it prints a line saying the step read no file.
-// A merge base that cannot be read is named on stderr too, and the steps that lint from it then lint only against HEAD.
+// The anchor is location's anchor below the root, or the root itself with no location.
+// commentExtensions are the extensions of the source files the comments step reads.
+// It writes a line to stderr when the gate key lists no comments step, naming the command that checks them.
+// It writes a line to stderr when the gate key lists a comments step but commentExtensions is empty,
+// since that step then reads no file.
+// When the merge base cannot be read, it writes a line to stderr for each step that lints from it,
+// and those steps then lint from HEAD.
 func runKeyLints(request testRequest, names []string, location *lymcwd.Location, inHub bool, commentExtensions []string) []failedRun {
 	base, err := branchLintBase(location, inHub)
 	if err != nil {
@@ -232,9 +237,9 @@ func runKeyLints(request testRequest, names []string, location *lymcwd.Location,
 
 // branchLintBase returns the commit the branch's changes are linted from, so a lint reads everything the branch changed.
 // Inside a hub that is the merge base of HEAD with the parent tip the run's merge record names.
-// The record comes first because the local parent branch can lag a tip the task merged.
+// The record is preferred because the local parent branch can lag a tip the task merged.
 // With no such record, or an unreadable one, it is the merge base with the pair's parent branch.
-// It is "" for HEAD outside a hub, where no parent applies and beside an error.
+// Outside a hub it is "" for HEAD, with no error, since no parent applies.
 func branchLintBase(location *lymcwd.Location, inHub bool) (string, error) {
 	if !inHub {
 		return "", nil
@@ -284,7 +289,8 @@ func lintFailedRun(name string, findings []string, err error) (failedRun, bool) 
 // touchedFiles returns the files the change under test touches, sorted and worktree-relative.
 // They are the paths that differ between the working tree, untracked files included, and the base.
 // The base is the merge base with the pair's parent branch inside a hub, or HEAD where no parent applies.
-// A read that fails is logged and returns nil, since the list only orients the reader.
+// A nil result means no list is available.
+// The list only orients the reader.
 func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, inHub bool) []string {
 	base := "HEAD"
 	if inHub {
@@ -305,23 +311,16 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 	return slices.Compact(paths)
 }
 
-// renderFailureReport returns the failure report's lines for runs, given the files the change touches.
-// It returns nil when no run failed.
-// Each run names its outcome and its log.
-// A run on the farm also names the farm machine and the flag that runs it there again.
-// Then each failure names its package and test.
-// A failure the counter read no package for names its test alone.
-// A failure outside any test names its package alone.
-// Each failure shows every line its counter kept while every failure shown whole fits failureReportLines;
-// otherwise each shows its first failureShownLines.
-// A line then counts the lines a failure does not show, the counter's dropped ones included, and points at the log.
-// A path a run printed relative to its directory is prefixed with the directory's worktree-relative path.
+// renderFailureReport returns the report's lines for runs, or nil when no run failed, given the files the change touches.
+// Each run names its outcome, its log where it has one, and on the farm its machine and how to repeat it there.
+// A failure names its package and test, its test alone when it has no package, or its package alone outside any test.
+// A Go file path that opens a failure's line is made relative to the worktree root where its directory can be told.
 // A run lists its cause lines, such as a timeout.
-// Then, when no failure was read, it lists the first lines of output no test event carried,
-// or a silent farm run's last error line from its log,
-// or it says that its log holds the cause.
-// Past failureReportLines lines the report stops with a line saying how many lines each run lost and where to read them.
-// The touched-files line closes it, naming at most touchedFilesListed files.
+// With no failure read, a run lists output lines no test event carried, or a silent farm run's last error line.
+// With no such lines and no cause, it says that its log holds the cause.
+// The lines a failure does not show are counted, with where to read them.
+// Past the line limit, a line counts the lines each run lost and says where to read them.
+// When there are touched files, the last line names a capped number of them and a count of the rest.
 func renderFailureReport(runs []failedRun, touched []string) []string {
 	if len(runs) == 0 {
 		return nil
@@ -376,7 +375,7 @@ type cutRun struct {
 // reportLines returns the report's lines for the run: its header, its failures, then its causes.
 // The output no test event carried follows them.
 // shortened caps each failure at failureShownLines lines.
-// A failure with lines not shown, or lines its counter dropped, gets a line counting them.
+// A failure with lines not shown, or with dropped lines, gets a line counting them.
 func (run failedRun) reportLines(shortened bool) []string {
 	header := fmt.Sprintf("%s (%s)", run.label, run.outcome)
 	if run.host != "" {
@@ -466,8 +465,8 @@ func cutLine(cut []cutRun) string {
 // qualify prefixes the Go file path line opens with by the worktree-relative module directory.
 // It returns line unchanged when line opens with no Go file path.
 // A bare file name is relative to the directory of the failure's package, which must lie inside the run's module.
-// A failure outside any test prints a compile error's path relative to the run directory,
-// so a path with a leading `./` or a directory is relative to that directory.
+// A path outside any test, such as a compile error's, is relative to the run directory
+// when it starts with `./` or has a directory.
 func (run failedRun) qualify(failure runFailure, line string) string {
 	if run.modulePath == "" {
 		return line

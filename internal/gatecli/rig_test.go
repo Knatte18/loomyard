@@ -103,7 +103,7 @@ func (g *runningGate) wait(t *testing.T) int {
 }
 
 // stop ends a gate that holds its tier, and waits for it.
-// Where the platform has a catchable signal, it sends that, so the gate kills its tier's whole tree.
+// Where the platform has a catchable signal, the gate kills its tier's whole tree before it ends.
 func (g *runningGate) stop(t *testing.T) {
 	t.Helper()
 
@@ -170,7 +170,7 @@ func (g *runningGate) tierArgs(t *testing.T) [][]string {
 	return invocations
 }
 
-// eventually polls ok until it holds, failing the test after a generous bound.
+// eventually waits until ok holds, failing the test after a generous bound.
 // It suits a state no file change shows, such as a process's end, a released lock or an in-memory buffer.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
@@ -191,7 +191,7 @@ func runGate(t *testing.T, run gateRun) (int, string) {
 	return code, g.stdout.String()
 }
 
-// callGate starts a gate over run, waits for it to end and returns it with its exit code.
+// callGate runs a gate over run to its end and returns it with its exit code.
 func callGate(t *testing.T, run gateRun) (*runningGate, int) {
 	t.Helper()
 
@@ -287,8 +287,8 @@ func standaloneWorktree(t *testing.T, withConfig bool) string {
 	return dir
 }
 
-// scenarioHub is one hubforge hub the flows run `lym gate test` over, with a gate config written into it.
-// A flow builds one and runs its steps over it one after another, rewriting the gate config where a step needs another.
+// scenarioHub is one fixture hub to run `lym gate test` over, with a gate config written into it.
+// The steps of a flow share it one after another, and a step that needs another gate config rewrites it.
 type scenarioHub struct {
 	hub *hubforge.Hub
 	// configPath is the hub's gate.yaml.
@@ -444,7 +444,7 @@ func scopesConfigWith(t *testing.T, scoper string, mutate func(cfg map[string]an
 	})
 }
 
-// scopesHub is one hubforge hub seeded with the scopes module and a card plan, shared by the steps of one flow.
+// scopesHub is one fixture hub seeded with the scopes module and a card plan, shared by the steps of one flow.
 // The module lives on the prime's branch and the pair is fast-forwarded onto it,
 // so the merge base the pair diffs from holds the module,
 // and a computed scope sees only the edits a step makes.
@@ -657,7 +657,7 @@ func (f *scopesHub) gate(t *testing.T, cwd string, env []string, args ...string)
 	return g
 }
 
-// requireFree waits until no gate slot of the hub has a holder.
+// requireFree fails the test unless every gate slot of the hub ends up free.
 func (f *scopesHub) requireFree(t *testing.T) {
 	t.Helper()
 	eventually(t, "the slots to be free", func() bool {
@@ -775,7 +775,7 @@ func startCappedGate(t *testing.T, cwd, record, capWait string, env []string, ar
 	return startGate(t, gateRun{cwd: cwd, args: append([]string{"test"}, args...), env: all})
 }
 
-// detachRig is one hubforge hub holding the gate.yaml every call shares, and the stand-in record each call appends to.
+// detachRig is one fixture hub holding the gate.yaml every call shares, and the stand-in record each call appends to.
 type detachRig struct {
 	t        *testing.T
 	h        *hubforge.Hub
@@ -855,7 +855,7 @@ func (r *detachRig) waitInvocations(count int) standInRecord {
 // holdRun starts a capped call over targets whose stand-in holds its tier, and waits for its going answer.
 // env follows the hold in the call's environment.
 // It returns the run the call started or joined and the stand-in's record of it.
-// Every earlier stand-in of the rig has recorded by the time of the call, so the next record is this run's.
+// Every earlier stand-in of the rig must have recorded by the time of the call, so that the next record is this run's.
 func (r *detachRig) holdRun(capWait string, env []string, targets ...string) (detachRun, standInRecord) {
 	r.t.Helper()
 
@@ -865,7 +865,7 @@ func (r *detachRig) holdRun(capWait string, env []string, targets ...string) (de
 	return r.currentRun(targets...), held
 }
 
-// requireFree fails unless every gate slot is free and no wait record is left.
+// requireFree fails the test unless every gate slot of the hub ends up free with no wait record left.
 func (r *detachRig) requireFree() {
 	r.t.Helper()
 
@@ -947,6 +947,7 @@ type pythonCallFixture struct {
 	baseTests, headTests string
 }
 
+// testPath returns the worktree-relative slash path of testFile under app/tests.
 func (f pythonCallFixture) testPath() string {
 	return "app/tests/" + f.testFile
 }
@@ -995,6 +996,7 @@ type typescriptCallFixture struct {
 	testFile string
 }
 
+// testPath returns the worktree-relative slash path of testFile under web/src.
 func (f typescriptCallFixture) testPath() string {
 	return "web/src/" + f.testFile
 }
@@ -1049,7 +1051,7 @@ func writeFixtureFile(t *testing.T, root, rel, text string) {
 	}
 }
 
-// writeDotnetFixture commits the files of dotnetFixtureFiles in a fresh git repository outside every hub.
+// writeDotnetFixture commits the files of the .NET fixture in a fresh git repository outside every hub.
 // It returns the repository root and the NuGet global-packages folder the restores read.
 // It fails the test when dotnet has no SDK or the test packages are not in the global-packages folder.
 func writeDotnetFixture(t *testing.T, dotnet string) (repo, packages string) {

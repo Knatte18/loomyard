@@ -23,8 +23,7 @@ func seedBoardJSON(t *testing.T, boardPath string, entries ...string) {
 	}
 }
 
-// newDependencyBoard returns a board holding proj, an open project with the member task member.
-// It also holds outsider, a task under no project.
+// newDependencyBoard returns a board with an open project, one of its member tasks and one task under no project.
 func newDependencyBoard(t *testing.T) *boardengine.Board {
 	t.Helper()
 	var boardPath string
@@ -37,8 +36,6 @@ func newDependencyBoard(t *testing.T) *boardengine.Board {
 	return b
 }
 
-// TestProjectDependencies pins that every write path may make a task depend on a project,
-// and that a dependency leading from a project's member back to the project is refused as a cycle.
 func TestProjectDependencies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,9 +91,8 @@ func TestProjectDependencies(t *testing.T) {
 	})
 }
 
-// newMembershipBoard returns a board holding p1, an open project with the member m and a project member p2.
-// It also holds the done project pd and the run-held project ph.
-// The tasks a and b have no project, and paired is a member of p1 whose pair exists.
+// newMembershipBoard returns a board with projects in several states, tasks inside and outside them,
+// and a pair that exists only for the entry paired.
 func newMembershipBoard(t *testing.T) *boardengine.Board {
 	t.Helper()
 	var boardPath string
@@ -119,10 +115,6 @@ func newMembershipBoard(t *testing.T) *boardengine.Board {
 	return b
 }
 
-// TestProjectRules_Membership pins each refusal of a write that sets or changes project, order or lane.
-// Each refusal names the entry, the field and the slug at fault.
-// It also pins the writes that pass:
-// a valid membership, a valid order and a done-mark of a project its members still name.
 func TestProjectRules_Membership(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -208,10 +200,6 @@ func TestProjectRules_Membership(t *testing.T) {
 	})
 }
 
-// TestProjectMembers pins that ListMembersBrief lists the entries whose project field names a project or the root.
-// It also pins that ListMembersBrief refuses a name that is no project.
-// Removing a project is refused while a member is open, naming each.
-// The removal passes once every member is done.
 func TestProjectMembers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -25,7 +25,8 @@ type CostDayModel struct {
 // CostDay is the spend of one UTC day, Date as YYYY-MM-DD.
 // CostUSD sums the known session costs of the day.
 // Models holds one entry per model with a known cost that day, highest cost first and then by model name.
-// UnpricedSessions counts the day's sessions with any model of unknown cost; such a model adds no dollars.
+// UnpricedSessions counts the day's sessions with any model of unknown cost;
+// such a model adds no dollars.
 type CostDay struct {
 	Date             string         `json:"date"`
 	CostUSD          float64        `json:"cost_usd"`
@@ -34,21 +35,20 @@ type CostDay struct {
 }
 
 // UnpricedSession is a session of unknown cost: the run's slug, the day it falls on and its usage record.
-// A view lists it by the record's engine and model.
 type UnpricedSession struct {
 	Slug    string                     `json:"slug"`
 	Day     string                     `json:"day"`
 	Session shedrun.SessionUsageRecord `json:"session"`
 }
 
-// costDayTally accumulates one day's known cost, its cost per model and its unpriced sessions.
+// costDayTally is one day's known cost, its cost per model and its unpriced sessions.
 type costDayTally struct {
 	costUSD  float64
 	models   map[string]float64
 	unpriced int
 }
 
-// costDays accumulates the sessions of every run read, by the UTC day each falls on.
+// costDays is the aggregate of the sessions of every run read, by the UTC day each falls on.
 type costDays struct {
 	since    time.Time
 	seen     map[string]bool
@@ -66,9 +66,9 @@ func newCostDays(since time.Time) *costDays {
 	}
 }
 
-// addRun adds the sessions of the run slug and returns how many of them carry neither an end nor a start stamp.
-// A session falls on the day it ended, or started when its record has no end.
-// A session whose id was already added is skipped, so a record both a branch and a tag hold counts once.
+// addRun adds the sessions of the run slug whose id is not already added.
+// It returns how many of those have neither a valid end nor a valid start stamp.
+// A session falls on the day it ended, or on the day it started when it has no valid end.
 // A dated session before the window opens is left out.
 func (d *costDays) addRun(slug string, sessions []shedrun.SessionUsageRecord) (undated int) {
 	for _, session := range sessions {
@@ -107,7 +107,8 @@ func (d *costDays) addRun(slug string, sessions []shedrun.SessionUsageRecord) (u
 	return undated
 }
 
-// days returns the aggregate's days, oldest first; a day with no session is absent.
+// days returns the aggregate's days, oldest first;
+// a day with no session is absent.
 func (d *costDays) days() []CostDay {
 	dates := make([]string, 0, len(d.byDate))
 	for date := range d.byDate {
@@ -150,7 +151,8 @@ type liveRun struct {
 	usage shedrun.RunUsage
 }
 
-// liveRuns returns one liveRun per slug of live, in order, reading the usage at the tip of its records branch in src.
+// liveRuns returns one liveRun per slug of live, in order,
+// each holding the usage at the tip of its records branch in src.
 // A slug with no branch in src, or whose branch holds no usage directory or no run record, comes back with empty usage.
 // A usage directory that does not decode is a finding and leaves that run's usage empty.
 func liveRuns(src Sources, live []string) ([]liveRun, []Finding, error) {
@@ -169,7 +171,7 @@ func liveRuns(src Sources, live []string) ([]liveRun, []Finding, error) {
 	return runs, findings, nil
 }
 
-// liveUsage reads the usage at the tip of the records branch of slug in src.
+// liveUsage returns the usage at the tip of the records branch of slug in src.
 // It returns empty usage when the branch is absent or holds no run record.
 // It returns a finding when the directory does not decode.
 func liveUsage(src Sources, slug string) (shedrun.RunUsage, *Finding, error) {

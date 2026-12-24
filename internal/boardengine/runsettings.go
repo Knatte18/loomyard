@@ -21,14 +21,15 @@ type EntrySettings struct {
 	Account string
 }
 
-// RewriteEntrySettings hands the run_settings and account field of every entry of the hub board at boardDir to rewrite.
-// It does so in one board write.
+// RewriteEntrySettings rewrites the run_settings and account field of every entry of the hub board at `boardDir`,
+// in one board write.
 // An entry that holds neither is passed over.
-// It opens the board from the board config under boardDir.
-// rewrite returns an entry's new settings and one line per change, and an entry with no line is left as it is.
+// `rewrite` returns an entry's new settings and one line per change,
+// and an entry with no line is left as it is.
 // With no line from any entry, nothing is saved, rendered or synced.
-// afterSave, when non-nil, runs under the write lock after the save and before the render.
-// A failure of afterSave puts board.json back as it was, so a later call finds the same settings.
+// `afterSave`, when non-nil, runs under the write lock after the save and before the render.
+// An error from `afterSave` restores `board.json` to the content it had before the write,
+// so a later call finds the same settings.
 // It returns every line, each prefixed with its entry's slug.
 func RewriteEntrySettings(boardDir string, rewrite func(slug string, entry EntrySettings) (EntrySettings, []string, error), afterSave func() error) ([]string, error) {
 	cfg, err := LoadConfig(configengine.Dirs{Board: boardDir}, "board")

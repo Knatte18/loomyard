@@ -13,11 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun asserts the steps warning of upsert and promote.
-// A task body naming cloning a hub, hub-wide config or tasks on another hub gets a warning naming each step.
-// So does a task moved off the hardener recipe.
-// A note, a hardener task, a task running the board's hardener default and a body naming none get no warning.
-// Neither do steps split across paragraphs, nor an edit that leaves the body of a task that warned alone.
 func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -30,7 +25,8 @@ func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 		defaultRecipe string
 		// prior is upserted before the write under test when not nil.
 		prior map[string]any
-		// fields is the payload of the upsert under test; with promote set it is upserted first and the entry promoted.
+		// fields is the payload of the upsert under test.
+		// With promote set, it is upserted first and the entry promoted.
 		fields  map[string]any
 		promote bool
 		// wantSteps is the list of steps the warning names, or "" for no warning.
@@ -126,11 +122,6 @@ func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 	}
 }
 
-// TestStepsWarningNamesAGateCallTheGateRefusesARun asserts the steps warning of a body asking its run for a gate call.
-// On a hub whose gate refuses a run's agents a whole run of the tmux tier, a task body asking one warns, naming the call.
-// So does such a call written in prose or with a trailing comment.
-// A call naming a package, on its own line or a continued one, and a note asking the whole run are silent.
-// A task moved off the hardener recipe gets the outside-steps line it newly has, though its gate call already warned.
 func TestStepsWarningNamesAGateCallTheGateRefusesARun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

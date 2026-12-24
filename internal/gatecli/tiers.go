@@ -67,7 +67,7 @@ type tierRun struct {
 	buildOnly bool
 	// noCode marks a tier with no invocation because the repository holds no code to test.
 	noCode bool
-	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so the empty-tier check discounts them.
+	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so their absence leaves no tier empty.
 	skip []string
 	// held names the `//lym:only` tests of skip that the call's key holds back, sorted; empty when none is skipped so.
 	// A green entry of the run records them apart from its args.
@@ -101,7 +101,7 @@ func tierName(number int) string {
 	return tierNamePrefix + strconv.Itoa(number)
 }
 
-// filterInPlaceOfTargets is the way-forward clause that selects tests by a filter after `--` instead of by targets.
+// filterInPlaceOfTargets returns the way-forward clause that selects tests by a filter after `--` instead of by targets.
 // It names the call form over the tiers numbered numbers.
 // It is empty when a command of theirs holds no {args}, since such a command takes no words after `--`.
 // It also names the words that print a passing test's output, where a tier's runner hides that output.
@@ -126,7 +126,7 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 
 // planTierRuns builds the run list of request over cfg and the scope sc without touching the disk.
 // It lists the tiers ascending, with the tiers another listed tier covers dropped;
-// each runs over its own share of the scope, which a diff scope derives per base.
+// each runs over its own share of the scope.
 // The edited tier of sc.editedTiers follows them, over its own share.
 // For a --card scope under the go scoper, it adds one vet run per tier of sc.tagTiers that no listed tier is or covers.
 // It adds a tier0 vet run over sc.importers when there are any.
@@ -137,22 +137,13 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // The skip also names every test request.held holds, under every scope form.
 // It gets none when those words carry a filter flag or the command holds no {args}.
 // A line on request.stderr names the watched tests, and another the held ones.
-// A guard run is a placeholder whose packages and names the run fills from sc.guards.
+// A guard run is returned as a placeholder, without its packages and names.
 // A covered tier is named on request.stderr when it has one.
 // A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
 // Under sc.noCode a tier whose command takes targets makes no invocation and no build, and a line there says so.
 // A call in a checkout of a base runs no shared build unless the hub's language row sets red_first_shared_build.
-// It refuses explicit targets that no kept tier's command takes, since such a call runs none of the tests named.
-// It refuses words after `--` that end in `--filter`, which has no expression to take.
-// It refuses, naming `lym config gate`: a hub with no tier0; an undeclared tier; a dangling covers entry;
-// words after `--` for a tier whose command lacks {args};
-// a caller `--filter` for a command that holds a `--filter` of its own and no {filter};
-// a guard group whose tier is undeclared or whose command lacks {targets} and {test_targets}, or lacks {args};
-// and --guards under the none scoper.
-// It refuses --guards under any other scoper that derives a scope but not Go's, naming only dropping --guards:
-// no config change gives such a hub the guard tests.
 func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun, error) {
 	if _, declared := cfg.Tiers[tierName(0)]; !declared {
 		return nil, noTier0Refusal()
@@ -343,7 +334,7 @@ func withOtherTiers(cfg gateslot.Config, runs []tierRun) []tierRun {
 }
 
 // printRunWholeNotices names on request.stderr each tier of wholeTiers, whose command holds no target placeholder.
-// planTierRuns calls it only once no refusal can follow, so a refused call prints none.
+// Call it only once no refusal can follow, so that a refused call prints none.
 func printRunWholeNotices(request testRequest, wholeTiers []int) {
 	for _, number := range wholeTiers {
 		printLine(request.stderr, fmt.Sprintf("gate test: the command of %s holds neither {targets} nor {test_targets}, so it runs whole", tierName(number)))
@@ -420,7 +411,6 @@ func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invoca
 // vetStepRun returns the vet run of the tier numbered number over modules.
 // It runs `<goBinary> vet -tags tierN` over each module's packages in that module's directory:
 // the run takes the tier's env, parallel and gate.tiers.<tier>.timeout_min, and holds one slot.
-// A goBinary the platform shell cannot quote is refused.
 func vetStepRun(cfg gateslot.Config, number int, goBinary string, modules []moduleTargets) (tierRun, error) {
 	tier, err := cfg.Tier(number)
 	if err != nil {
@@ -579,7 +569,7 @@ func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, ter
 // and the terms ORed together, leaving out what is empty.
 // A caller's filter names the tests to run, so it replaces the tier's:
 // NUnit runs an `[Explicit]` test only when every part of the expression selects it, which a category filter does not.
-// Terms that push the expression past greenCommandBudget are dropped.
+// Terms that push the expression past the command budget are dropped.
 // The other filters then stand alone, so the project runs whole within them.
 func filterArgument(goos string, number int, tier gateslot.Tier, callerFilters, terms []string) (string, error) {
 	filters := testFilters(tier, callerFilters)

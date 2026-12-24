@@ -1,4 +1,4 @@
-// export_test.go exposes the unexported poll, read and start machinery to the package's external tests.
+// `export_test.go` exposes the unexported types, constants and functions of the package, for tests only.
 
 package slackengine
 
@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// Floor and Ceiling are the shortest and longest wait a relay loop takes between passes.
+// Floor and Ceiling are the shortest and longest wait between two passes of a relay.
 // WakeFloor is the shortest time between the starts of two wakes of the wake loop.
 const (
 	Floor     = waitFloor
@@ -26,7 +26,7 @@ func NewInbound(geom Geometry, mailbox Mailbox, slack SlackClient, hub Hub, cloc
 	return newInbound(geom, mailbox, slack, hub, clock, keeper)
 }
 
-// Start owes every open channel a read with its thread scan.
+// Start makes every open channel owe a read.
 func (in *inbound) Start() { in.start() }
 
 // Drain makes the reads the inbox's hints ask for.
@@ -50,7 +50,7 @@ func (out *outbound) Read(ctx context.Context) (time.Duration, error) { return o
 type BridgeSender = bridgeSender
 
 // NewBridgeSender builds a bridge sender over the seams.
-// It reads an empty peer link beside the post record until SetPeerDirs names another, so it never reads the user's own.
+// Until a peer link is set, it reads an empty one, never the user's own.
 func NewBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *ChannelKeeper) *BridgeSender {
 	sender := newBridgeSender(geom, mailbox, slack, clock, keeper)
 	sender.SetPeerDirs(peerengine.UserDirs(filepath.Join(filepath.Dir(geom.BridgePostsPath), "empty-peer-link")))
@@ -65,7 +65,7 @@ func (s *BridgeSender) SetPeerDirs(dirs peerengine.Dirs) {
 // Send takes the machine mail creel holds and posts it, and reports whether it posted.
 func (s *BridgeSender) Send(ctx context.Context) (bool, error) { return s.send(ctx) }
 
-// SettleAccepted settles delivered the messages the post record holds as accepted.
+// SettleAccepted marks every accepted message in the post record as delivered.
 func (s *BridgeSender) SettleAccepted() error { return s.settleAccepted() }
 
 // BridgePoll is the unexported bridge poll.
@@ -74,7 +74,7 @@ type BridgePoll = bridgePoll
 // NewBridgePoll builds a bridge poll that waits on clock.
 func NewBridgePoll(clock Clock) *BridgePoll { return newBridgePoll(clock) }
 
-// Run runs round in a loop until ctx ends.
+// Run repeats round until ctx ends.
 func (p *BridgePoll) Run(ctx context.Context, round func(ctx context.Context) bool) {
 	p.run(ctx, round)
 }
@@ -96,7 +96,7 @@ func NewBridgeReader(geom Geometry, mailbox Mailbox, slack SlackClient, hub Hub,
 	return newBridgeReader(geom, mailbox, slack, hub, liveHubs, clock, keeper, in)
 }
 
-// Read reads the bridge channels of the bridge map and reports whether it delivered or handled anything.
+// Read reads the open bridge channels of the bridge map and reports whether it delivered or handled anything.
 func (r *BridgeReader) Read(ctx context.Context) (bool, error) { return r.read(ctx) }
 
 // Resync finds the bridge channels the bridge map lacks.
@@ -105,22 +105,22 @@ func (r *BridgeReader) Resync(ctx context.Context) error { return r.resync(ctx) 
 // Starter is the unexported starter of the relay.
 type Starter = starter
 
-// NewStarter builds a starter over a fake spawn, clock and pid.
+// NewStarter builds a starter over fake seams.
 func NewStarter(spawn func(geom Geometry, args []string, wait bool) error, clock Clock, pid func() int) Starter {
 	return starter{spawn: spawn, clock: clock, pid: pid}
 }
 
-// Ensure runs the starter's start.
+// Ensure starts the relay for primeName when it is down and a start is due, and returns the outcome.
 func (s starter) Ensure(geom Geometry, primeName string, whileAway bool) (StartOutcome, error) {
 	return s.ensure(geom, primeName, whileAway)
 }
 
-// SpawnRelay runs the starter's relay spawn.
+// SpawnRelay spawns the relay for primeName.
 func (s starter) SpawnRelay(geom Geometry, primeName string) error {
 	return s.spawnRelay(geom, primeName)
 }
 
-// UpdateRelayState applies mutate to the relay state under the record's lock, as a relay or its starter does.
+// UpdateRelayState applies mutate to the relay state under the record's lock.
 func UpdateRelayState(geom Geometry, mutate func(*RelayState)) error {
 	return updateRelayState(geom, mutate)
 }
@@ -144,7 +144,8 @@ const (
 // SocketHolder is the unexported holder of the machine's Socket Mode connection.
 type SocketHolder = socketHolder
 
-// NewSocketHolder builds a holder whose hint writer is write; a nil write keeps the holder's own.
+// NewSocketHolder builds a holder over the seams.
+// A nil write keeps its default hint writer.
 func NewSocketHolder(geom Geometry, dial Dialer, liveHubs LiveHubs, mailbox Mailbox, slack SlackClient, clock Clock, write func(Geometry, string) error) *SocketHolder {
 	holder := newSocketHolder(geom, dial, liveHubs, mailbox, slack, clock)
 	if write != nil {
@@ -156,16 +157,16 @@ func NewSocketHolder(geom Geometry, dial Dialer, liveHubs LiveHubs, mailbox Mail
 // Run runs the holder until ctx ends.
 func (h *socketHolder) Run(ctx context.Context) { h.run(ctx) }
 
-// WriteHint writes the named hint into the hub's inbox as the holder does.
+// WriteHint writes the named hint into the hub's inbox.
 func WriteHint(geom Geometry, name string) error { return writeHint(geom, name) }
 
 // ChannelKeeper is the unexported keeper of a hub's Slack channels.
 type ChannelKeeper = channelKeeper
 
-// ErrChannelRefused is the error a refused channel wraps.
+// ErrChannelRefused is the error for a refused channel.
 var ErrChannelRefused = errChannelRefused
 
-// ErrForwardingOff is the error an ensure wraps for an orch whose slack button is off and that holds no open channel.
+// ErrForwardingOff is the error for an orch whose slack button is off and that holds no open channel.
 var ErrForwardingOff = errForwardingOff
 
 // NewChannelKeeper builds a keeper over the seams.

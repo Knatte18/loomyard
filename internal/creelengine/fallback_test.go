@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// postPlainRerouted posts a plain message from the strand from to the program receiver with a Fallback naming the orch.
+// postPlainRerouted posts a plain message from the strand from to the program receiver with a fallback naming the orch.
 func (e *env) postPlainRerouted(t *testing.T, from, receiver, body string) int64 {
 	t.Helper()
 	posted, err := e.store.PostWith(strand(from), receiver, body, creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orch}})
@@ -45,7 +45,6 @@ func TestScheduler_FallbackMovesAStaleProgramHeldPost(t *testing.T) {
 	if err := e.store.MarkHeld(strand(alpha), []int64{question}); err == nil || !strings.Contains(err.Error(), "only a program") {
 		t.Errorf("MarkHeld by a strand = %v; want a refusal saying only a program marks", err)
 	}
-	// The program marks the question before each sweep until the bound has passed since the posts.
 	posted := e.clock.Now()
 	var lastMark time.Time
 	marksAsked := 0
@@ -74,7 +73,7 @@ func TestScheduler_FallbackMovesAStaleProgramHeldPost(t *testing.T) {
 	wantMoved("after the program marked the question each sweep",
 		map[int64]bool{unreadPlain: true, question: false, readPlain: false, noFallback: false})
 
-	// The marks stop; each sweep leaves the question with the program until the bound has passed since the last mark.
+	// Once the marks stop, the question stays with the program until the bound has passed since the last mark.
 	// The last mark asked for may have left an older one standing, up to a quarter of the bound before it.
 	for e.clock.Now().Sub(lastMark) < fallbackAfter {
 		e.sweepStep()

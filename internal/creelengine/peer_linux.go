@@ -1,4 +1,5 @@
-// peer_linux.go reads the process of a unix-socket peer with SO_PEERCRED and holds it by its SO_PEERPIDFD.
+// peer_linux.go identifies the process at the far end of a unix-socket connection with SO_PEERCRED,
+// and keeps its SO_PEERPIDFD handle, which tells when that process has exited.
 
 package creelengine
 
@@ -20,9 +21,8 @@ type peerProcess struct {
 }
 
 // readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
-// A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd, and its exit cannot be told.
-// A peer already reaped gets no pidfd either:
-// Linux 6.5 to 6.8 answer EINVAL for it and later kernels ESRCH, and both read as a reaped peer.
+// A kernel without SO_PEERPIDFD gives the peer no pidfd, so its exit cannot be told.
+// A peer already reaped gets no pidfd either, and is reported as reaped.
 func readPeer(conn *net.UnixConn) (peerProcess, error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {

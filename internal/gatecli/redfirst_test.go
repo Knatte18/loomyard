@@ -1,5 +1,5 @@
-// redfirst_test.go covers the pure parts of `lym gate red-first`.
-// They are the read of the changed tests, the base overlay and the verdict.
+// redfirst_test.go tests the pure parts of the red-first check:
+// reading the changed tests, the base overlay and the verdict.
 
 package gatecli
 
@@ -41,13 +41,15 @@ func (m memoryTree) goFiles(dir string) ([]string, error) {
 	return names, nil
 }
 
-// failingTree is a memoryTree whose reads fail with the error it holds, for each read it holds one for.
+// failingTree is a tree whose file reads and listings fail with the errors it holds when set,
+// and otherwise behave as the tree it embeds.
 type failingTree struct {
 	memoryTree
 	goFilesError error
 	fileError    error
 }
 
+// file returns the error in fileError when it is set, and otherwise what the embedded tree returns for rel.
 func (f failingTree) file(rel string) ([]byte, bool, error) {
 	if f.fileError != nil {
 		return nil, false, f.fileError
@@ -55,6 +57,7 @@ func (f failingTree) file(rel string) ([]byte, bool, error) {
 	return f.memoryTree.file(rel)
 }
 
+// goFiles returns the error in goFilesError when it is set, and otherwise what the embedded tree returns for dir.
 func (f failingTree) goFiles(dir string) ([]string, error) {
 	if f.goFilesError != nil {
 		return nil, f.goFilesError
@@ -89,9 +92,9 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 		"sub/b/b_test.go":        []byte("package b\n\nfunc TestUntouched(t *testing.T) { _ = 2 }\n"),
 		"sub/testdata/x_test.go": []byte("package x\n\nfunc TestData(t *testing.T) {}\n"),
 	}
-	// sub/b's test file differs but is not among the changed paths, so its package is not read.
-	// sub/c holds a changed test file and no changed production file, so only its test path selects the package.
-	// sub/nested is a module of its own, so its test goes by that module's import path.
+	// sub/b's test differs on the head, but no changed path names it, so the case leaves it out.
+	// sub/c has a changed test file and no changed production file.
+	// sub/nested is a module of its own, with its own import path.
 	changed := []string{"sub/a/a_test.go", "sub/a/other_test.go", "sub/a/a.go", "sub/testdata/x_test.go", "sub/c/c_test.go", "sub/nested/d/d_test.go"}
 
 	got, err := changedTestsAt(base, head, module, changed)
@@ -115,12 +118,8 @@ func TestBaseOverlay_ReplacesTheFilesOfTheModuleTheBasesBuildReads(t *testing.T)
 
 	module := goModule{dir: "/w/sub", rel: "sub", path: "example.com/m"}
 	const baseText = "the base\n"
-	// At the base, sub/a's production file embeds data.json and testdata/golden.json.
-	// It embeds the directory embedded under all:, and the directory plain.
-	// It embeds the globs q*.txt and inner/*.txt, and a backtick-quoted glob back*.txt.
-	// It embeds the double-quoted name "my file.txt", and tabbed.txt after a tab.
-	// Its test file embeds fixture.json.
-	// The file of sub/a/inner embeds nothing.
+	// sub/a's production file has an embed directive of each form the cases use; its test file embeds fixture.json.
+	// The package sub/a/inner embeds nothing.
 	baseFiles := map[string]string{
 		"sub/a/a.go": "package a\n\nimport _ \"embed\"\n\n" +
 			"//go:embed data.json all:embedded \"q*.txt\" plain testdata/golden.json\n" +
@@ -132,13 +131,12 @@ func TestBaseOverlay_ReplacesTheFilesOfTheModuleTheBasesBuildReads(t *testing.T)
 		"sub/a/inner/i.go": "package inner\n",
 	}
 	tests := []struct {
-		name string
-		rel  string
-		// baseHolds is whether the base holds the file, with the text baseText.
-		baseHolds bool
-		// wantReplaced is whether the overlay names the file.
+		name         string
+		rel          string
+		baseHolds    bool
 		wantReplaced bool
-		// wantCopy is the text of the copy the file maps to; "" when it maps to no copy.
+		// wantCopy is the text of the copy the file maps to.
+		// It is empty when the file maps to no copy.
 		wantCopy string
 	}{
 		{name: "ProductionFileTheBaseHoldsMapsToACopyOfTheBaseText", rel: "sub/a/a.go", baseHolds: true, wantReplaced: true, wantCopy: baseText},

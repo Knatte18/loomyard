@@ -20,7 +20,8 @@ type scopeCall struct {
 	location *lymcwd.Location
 	root     string
 	request  testRequest
-	// form is the call's scope form; scopeCard when the call names cards the kind reads.
+	// form is the call's scope form;
+	// scopeCard when the call names cards the kind reads.
 	form string
 	// green is the call's green record: the worktree's, joined in a hub by the hub record's entries for HEAD's tree;
 	// nil for a dirty worktree.
@@ -29,13 +30,14 @@ type scopeCall struct {
 
 // scopeKind is the gate's code for one scope kind.
 type scopeKind struct {
-	// derive returns the scope of a computed, --base or --card call, reading a --card call's cards from the plan.
+	// derive returns the scope of a computed, --base or --card call;
+	// a --card call's cards come from the plan.
 	derive func(ctx context.Context, call scopeCall) (scope, error)
 	// narrowsAllForm means a --gate key of scope all narrows the tiers it runs whole from the Go import graph:
 	// tier0 under --tier0-base, and each tier that sets diff_only.
 	narrowsAllForm bool
-	// diffShare derives the share of the tiers that run in dir from the diff from base to the working tree.
-	// A --gate key of scope all narrows each gate.tiers.<tier>.diff_only tier through it;
+	// diffShare returns the share of the tiers that run in dir, from the diff from base to the working tree;
+	// a --gate key of scope all narrows each gate.tiers.<tier>.diff_only tier through it;
 	// nil for a kind that derives no such share.
 	diffShare func(ctx context.Context, cfg gateslot.Config, root, dir, base string) (derivedShare, error)
 	// wholeAcrossProjects means a change that diffShare finds in several test projects counts as one to a shared type.
@@ -53,7 +55,8 @@ type scopeKind struct {
 	readsTierTests bool
 	// namesUnrunNestedModules means a tier run names on stderr each nested Go module it reaches and runs none of.
 	namesUnrunNestedModules bool
-	// closingLines returns the lines a call prints after its report of runs; nil prints none.
+	// closingLines returns the lines a call prints after its report of runs;
+	// nil when the call prints none.
 	closingLines func(cfg gateslot.Config, runs []tierRun, sc scope) []string
 }
 
@@ -79,7 +82,7 @@ func scopeKindOf(cfg gateslot.Config) scopeKind {
 
 // deriveWholeScope returns a scope that runs every tier whole.
 // A hub with gate.inert_paths gives the empty share to the tiers of a computed or --base group whose diff is inert-only.
-// A --card call still reads its cards, so an unknown id or a worktree with no plan is refused.
+// A --card call still reads its cards.
 func deriveWholeScope(ctx context.Context, call scopeCall) (scope, error) {
 	if call.form == scopeCard {
 		if _, _, err := readCards(call.location, call.request.cards); err != nil {
@@ -122,7 +125,6 @@ func deriveDotnetScope(ctx context.Context, call scopeCall) (scope, error) {
 // cardSeeds returns the seeds a --card call's cards give the hub's row, and nil for a call of another form.
 // whole reports that the plan seeds nothing on the hub's row, so the call runs whole;
 // cardSeeds then prints that reason on the call's stderr.
-// An unknown card id, or a worktree with no plan, is returned as the error.
 func cardSeeds(call scopeCall) (seeds []planparser.Seed, whole bool, err error) {
 	if call.form != scopeCard {
 		return nil, false, nil
@@ -141,7 +143,8 @@ func cardSeeds(call scopeCall) (seeds []planparser.Seed, whole bool, err error) 
 }
 
 // planLanguageName returns the name of the language row the plan resolves to,
-// so a plan with no language names its absent-language row; a language that names no row is returned as written.
+// so a plan with no language names its absent-language row;
+// a language that names no row is returned as written.
 func planLanguageName(plan *planparser.Plan) string {
 	if row, ok := plan.Row(); ok {
 		return row.Name

@@ -13,7 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// siblingEntry returns the upsert fields of a task carrying the type label bug and the given module labels.
+// siblingEntry returns the upsert fields of a task carrying the type label bug and the given module labels,
+// with extra overriding any field of the same name.
 func siblingEntry(slug string, moduleLabels []string, extra map[string]any) map[string]any {
 	fields := map[string]any{
 		"slug": slug, "title": slug, "kind": "task",
@@ -28,7 +29,6 @@ func onLabels(task, sibling string, deps, labels []string) boardengine.Sibling {
 	return boardengine.Sibling{Task: task, Sibling: sibling, Deps: deps, Labels: labels, Unpathed: []string{task, sibling}}
 }
 
-// TestWriteSiblings pins which tasks a depends_on write reports as siblings, and that a refused write reports none.
 func TestWriteSiblings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -329,8 +329,6 @@ func TestWriteSiblings(t *testing.T) {
 	}
 }
 
-// TestTouchesAndPathFreeLinks pins the stored form of touches and the paths refused.
-// It also pins which depends_on links PathFreeLinks lists as sharing no expected path.
 func TestTouchesAndPathFreeLinks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

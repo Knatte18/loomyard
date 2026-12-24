@@ -1,6 +1,6 @@
-// intake_test.go — unit tests for importing and folding GitHub issues (intake.go).
+// intake_test.go holds unit tests for importing and folding GitHub issues.
 //
-// Every test runs a Board over a temp dir with a configured vocabulary and SkipGit;
+// Every test runs a board over a temp dir with a configured vocabulary and with version control skipped;
 // a refused or no-op import must leave board.json byte-identical.
 
 package boardengine_test
@@ -17,12 +17,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// testIssue returns an open issue with the given number and labels and no comments.
+// Its title is "Issue title", its body is "Issue body." and its URL is https://example.test/issues/1.
 func testIssue(number int, labels ...string) boardengine.InboxIssue {
 	return boardengine.InboxIssue{Number: number, Title: "Issue title", Body: "Issue body.", URL: "https://example.test/issues/1", Labels: labels, Open: true}
 }
 
-// testIssueWithComments returns an issue with two comments, oldest first;
-// the first is created late on 2 January in UTC-5, so on 3 January in UTC.
+// testIssueWithComments returns an issue with two comments, oldest first.
+// The first is created late on 2 January in UTC-5, so on 3 January in UTC.
 func testIssueWithComments(number int, labels ...string) boardengine.InboxIssue {
 	issue := testIssue(number, labels...)
 	issue.Comments = []boardengine.IssueComment{
@@ -40,6 +42,7 @@ func testIssueWithBody(number int, body string, comments ...boardengine.IssueCom
 	return issue
 }
 
+// readBoardJSON returns the contents of board.json in boardPath.
 func readBoardJSON(t *testing.T, boardPath string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(boardPath, "board.json"))
@@ -49,6 +52,7 @@ func readBoardJSON(t *testing.T, boardPath string) string {
 	return string(raw)
 }
 
+// mustUpsert stores the task described by fields on b.
 func mustUpsert(t *testing.T, b *boardengine.Board, fields map[string]any) {
 	t.Helper()
 	if _, err := b.UpsertTask(fields); err != nil {
@@ -56,12 +60,6 @@ func mustUpsert(t *testing.T, b *boardengine.Board, fields map[string]any) {
 	}
 }
 
-// TestImportIssueNewEntry asserts that importing an issue creates a note.
-// The note carries the issue's title, body link, number and configured labels.
-// Labels the vocabulary lacks are dropped, and an explicit title, brief and label set are honoured.
-// The issue's comments follow its body as second-level sections in order,
-// and an issue without comments keeps the body without any.
-// A blank body and paths under `.lym/` in the body or comments each get an import note and a result flag.
 func TestImportIssueNewEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,6 +1,5 @@
 // rig_test.go is the shared rig of the intake verb flow: the boards a verb writes, over a temp dir,
 // and the intake agent's strand with the record its own start writes.
-// That start runs over a real shuttle runner with the shuttlefake kit's engine and reed.
 
 package boardcli
 
@@ -16,8 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 )
 
-// testShuttleEngine is the engine name the test runner registers its fake engine under.
-// The seeded stencils hold a copy for that name.
+// testShuttleEngine is the name the test shuttle's fake engine is registered under.
 const testShuttleEngine = "claude"
 
 // newIntakeBoard returns a Board over a temp dir with a configured vocabulary and its board.json path.
@@ -31,7 +29,7 @@ func newIntakeBoard(t *testing.T) (*boardengine.Board, string) {
 	return boardengine.New(cfg), filepath.Join(dir, "board.json")
 }
 
-// newTestShuttle returns the intake agent's shuttle over a real runner driven by the shuttlefake kit's engine and reed.
+// newTestShuttle returns the intake agent's shuttle over a real runner, with a fake engine and reed.
 func newTestShuttle(t *testing.T) *intakeagent.Shuttle {
 	t.Helper()
 	dir := t.TempDir()
@@ -42,8 +40,8 @@ func newTestShuttle(t *testing.T) *intakeagent.Shuttle {
 	return intakeagent.NewShuttle(runner, reed)
 }
 
-// newIntakeStrand starts the intake agent's record over issues, all trusted at the start.
-// It returns the caller for the strand the start named with the record's directory.
+// newIntakeStrand returns the caller of the intake strand started over issues, all trusted at the start,
+// and the directory of its record.
 func newIntakeStrand(t *testing.T, issues ...int) (intakeCaller, string) {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
@@ -65,8 +63,8 @@ func newIntakeStrand(t *testing.T, issues ...int) (intakeCaller, string) {
 	return intakeCaller{strandName: record.AgentName, recordPath: recordPath}, beamDir
 }
 
-// newStrandBoard returns a board that writes as the intake strand of caller, judged against its record.
-// It also returns the board's board.json path.
+// newStrandBoard returns a Board that writes as the intake strand of caller, judged against its record,
+// and its board.json path.
 func newStrandBoard(t *testing.T, caller intakeCaller) (*boardengine.Board, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -79,7 +77,7 @@ func newStrandBoard(t *testing.T, caller intakeCaller) (*boardengine.Board, stri
 	return boardengine.New(cfg), filepath.Join(dir, "board.json")
 }
 
-// verdicts reads the trust verdicts the intake record of caller holds.
+// verdicts returns the trust verdicts the intake record of caller holds.
 func verdicts(t *testing.T, caller intakeCaller) map[int]bool {
 	t.Helper()
 	record, _, err := intakeagent.ReadRecord(caller.recordPath)

@@ -15,12 +15,12 @@ import (
 // operatorInviteKind is the kind of the notice about a refused invite of the operator into a bridge channel.
 const operatorInviteKind = "operator-invite"
 
-// errBridgeNotListed is the error of a create that answered name_taken.
+// errBridgeNotListed is the error of a create that Slack answered with `name_taken`.
 // The channel listing does not show the channel.
 var errBridgeNotListed = errors.New("the channel list does not show the taken name")
 
 // bridgeHold is the last outcome a pair met when it tried to make its channel, and when.
-// An attempt that ended in errBridgeNotListed holds err and no reason.
+// A hold has either a reason or an error, never both: an attempt that ended in errBridgeNotListed holds the error.
 type bridgeHold struct {
 	reason string
 	err    error
@@ -41,16 +41,18 @@ func bridgeNoticeKey(kind, localOrch, peer string) string {
 	return kind + ":" + localOrch + " " + peer
 }
 
-// ensureBridge makes or adopts the bridge channel of localOrch and peer, and answers its id.
-// It answers a hold reason with no id while the pair has no channel:
-// `bridge-name-taken` for a channel of that name that neither this machine's bot nor pin's bot made,
+// ensureBridge returns the id of the bridge channel of localOrch and peer.
+// When a channel of the pair's name cannot be used, it returns no id and a hold reason:
+// `bridge-name-taken` for one that neither this machine's bot nor pin's bot made,
 // and `bridge-archived` for an archived one.
-// A held pair tries again at most once per bridgePollCeiling; between tries it answers its last hold.
-// A pair whose try ended in errBridgeNotListed answers that error between tries, calling Slack no more.
-// A new channel enters the bridge map with its cursors at the channel's start and the peer's bot not invited.
-// An adopted one is joined when the bot is no member.
+// A held pair is tried again only once the poll ceiling has passed since its last try;
+// until then it returns the same hold.
+// A new channel is recorded with its cursors at the channel's start and the peer's bot not invited.
+// An adopted channel is joined when this machine's bot is not a member.
 // Its delivery cursor is at the start, and its operator cursor and thread floor are at its newest message.
-// The setup's operator is then invited and recorded; a refusal mails localOrch one notice per episode.
+// When the setup names an operator, that operator is invited into the channel and recorded;
+// the channel stands when that invite fails;
+// a refusal mails localOrch one notice per episode.
 func (k *channelKeeper) ensureBridge(ctx context.Context, localOrch string, peer agentname.MachineAddress, pin Peer) (string, string, error) {
 	peerAddress := formatBridgeAddress(peer)
 	pair := localOrch + " " + peerAddress
@@ -86,7 +88,8 @@ func (k *channelKeeper) ensureBridge(ctx context.Context, localOrch string, peer
 	return channelID, reason, nil
 }
 
-// makeBridge creates the channel called name, and adopts the live one a taken name shows.
+// makeBridge returns the id of the channel called name, creating it or adopting the live channel of that name.
+// When that channel is archived or was made by neither this machine's bot nor pin's bot, it returns a hold reason and no id.
 func (k *channelKeeper) makeBridge(ctx context.Context, localOrch, name, peerAddress string, pin Peer) (string, string, error) {
 	info, err := k.slack.CreateChannel(ctx, name)
 	if err != nil {
@@ -106,8 +109,8 @@ func (k *channelKeeper) makeBridge(ctx context.Context, localOrch, name, peerAdd
 	return info.ID, "", nil
 }
 
-// adoptBridge takes over the live channel called name, which a create found taken.
-// It answers a hold reason for an archived channel and for one neither this machine's bot nor pin's bot made.
+// adoptBridge returns the id of the live channel called name, which is already taken.
+// When that channel is archived, or its creator is neither this machine's bot nor pin's bot, it returns a hold reason and no id.
 func (k *channelKeeper) adoptBridge(ctx context.Context, localOrch, name, peerAddress string, pin Peer) (string, string, error) {
 	info, found, err := k.slack.FindChannel(ctx, name)
 	if err != nil {
@@ -152,7 +155,7 @@ func (k *channelKeeper) recordBridge(channelID string, entry BridgeEntry) error 
 }
 
 // inviteBridgeOperator invites the setup's operator into the new bridge channel and records the operator in its entry.
-// A failure holds nothing: the channel stands, and a later wake retries the invite.
+// A failed invite holds nothing back: the channel stands, and a later wake retries the invite.
 func (k *channelKeeper) inviteBridgeOperator(ctx context.Context, channelID string, entry BridgeEntry) {
 	setup, found, err := ReadSetup(k.geom.SetupPath)
 	if err != nil || !found || setup.OperatorID == "" {
@@ -165,7 +168,7 @@ func (k *channelKeeper) inviteBridgeOperator(ctx context.Context, channelID stri
 }
 
 // inviteBridgeOperatorInto invites the Slack user operatorID into the bridge channel and records the user in its entry.
-// A refusal Slack gives mails the entry's local orch one notice per episode, naming the code and the way forward.
+// It mails the entry's local orch one notice per episode of refused invites, naming the refusal code and the way forward.
 // The episode ends once an invite stands.
 func (k *channelKeeper) inviteBridgeOperatorInto(ctx context.Context, channelID string, entry BridgeEntry, operatorID string) error {
 	noticeKey := bridgeNoticeKey(operatorInviteKind, entry.LocalOrch, entry.Peer)
@@ -190,8 +193,8 @@ func (k *channelKeeper) inviteBridgeOperatorInto(ctx context.Context, channelID 
 }
 
 // mailBridgeNotice mails orch one `[slack relay]` notice with line for the episode key.
-// The bridge-notice record remembers the key, so a restarted relay mails no second notice.
-// A notice that cannot be mailed ends its episode, so the next try mails it.
+// A key already recorded as mailed mails nothing, also after a restart.
+// A failed post leaves the key unrecorded, so the next try mails it again.
 func (k *channelKeeper) mailBridgeNotice(orch, key, line string) {
 	marked, err := markBridgeNotice(k.geom.BridgeNoticesPath, key)
 	if err != nil {

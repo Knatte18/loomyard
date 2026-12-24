@@ -1,4 +1,4 @@
-// spawn.go — the detached capture child's spawn, and the lock probe every reader of capture activity uses.
+// spawn.go starts the detached capture child and probes the OS locks that show capture and compare activity.
 
 package driftengine
 
@@ -26,7 +26,7 @@ import (
 var ErrBreakawayRefused = errors.New("drift: the capture start was refused breakaway")
 
 // ErrChildQueued marks a capture start that stopped waiting while its child still queued for a gate slot.
-// The child is left running, and StartCapture returns its pid beside this error.
+// The child is left running, and the start returns its pid beside this error.
 var ErrChildQueued = errors.New("drift: the capture child still waits for a gate slot")
 
 // LastingFaultKey is the key the capture child sets true in its JSON error envelope.
@@ -40,8 +40,7 @@ const childErrorMaxRunes = 400
 // captureStarts is how many children a capture start starts before a missed start window is an error.
 const captureStarts = 2
 
-// The wait of a capture start whose child queues for a gate slot:
-// it checks the queue from slotQueueWaitBase, doubling to slotQueueWaitCeiling while the child stays queued.
+// Base and ceiling of the wait between checks of a child queued for a gate slot.
 const (
 	slotQueueWaitBase    = time.Second
 	slotQueueWaitCeiling = 30 * time.Second
@@ -51,7 +50,8 @@ const (
 // After that many, a child seen queued reads as no longer queued.
 const maxQueueReadFailures = 3
 
-// childSpawn describes one start of the capture child, told to the spawn seam.
+// childSpawn is one start of the capture child: its arguments, its directory, its log,
+// and whether it leaves the caller's job object.
 type childSpawn struct {
 	argv []string
 	dir  string
@@ -72,7 +72,7 @@ type SpawnRequest struct {
 	// Executable is the lym binary the child runs.
 	Executable string
 	// AnchorDir is the absolute anchored directory the child runs in.
-	// The child runs there because every lym verb resolves its worktree from a cwd equal to it.
+	// The child must not run from another directory: its `lym` verbs would refuse it.
 	AnchorDir string
 	// Paths are the drift paths of the task's anchor root.
 	Paths Paths
@@ -80,7 +80,7 @@ type SpawnRequest struct {
 	RunProcDir string
 	Owner      string
 	// WaitDir is the worktree's gate wait directory, where the child's wait record shows while it queues for a gate slot.
-	// Empty, no queue is read and the start window runs as for a child that never queues.
+	// Empty, no child is seen queued.
 	WaitDir string
 	// FallbackDetach retries a start Windows refused for breakaway as a plain detached start.
 	// The caller then lives only as long as its shell's job.
@@ -97,30 +97,28 @@ type SpawnRequest struct {
 
 	// spawn starts the child; nil starts the real command.
 	spawn func(childSpawn) (spawnedChild, error)
-	// breakawayRefused classifies a start error; nil is proc.IsBreakawayRefused.
+	// breakawayRefused classifies a start error; nil uses the default check.
 	breakawayRefused func(error) bool
-	// end ends the capture child of the told pid and the processes below it; nil ends it through runproc.
+	// end ends the capture child of the told pid and the processes below it; nil ends it through the run's process records.
 	end func(pid int) error
 	// onQueueRead, when set, is told each read of the gate wait records:
 	// whether the child reads as queued, and the error of the read.
 	onQueueRead func(queued bool, err error)
-	// queueWaitBase, when non-zero, replaces slotQueueWaitBase as the first wait before a queued child's next check.
+	// queueWaitBase, when non-zero, replaces the default first wait before a queued child's next check.
 	queueWaitBase time.Duration
 }
 
-// StartCapture starts `<executable> drift capture-child` detached in the anchored directory.
-// It returns the child's pid once the capture record carries that pid, in any state.
+// StartCapture starts the capture child of `SpawnRequest.Executable`, detached, in `SpawnRequest.AnchorDir`.
+// It returns the child's pid, or 0 when no child was started.
+// On success the pid comes back once the capture record carries it, in any state.
 // The child writes that record only after its precondition holds under the capture lock,
-// so the caller moves the run on only then.
-// It refuses while the capture lock reads held.
-// The child queues for a gate slot before it takes the lock;
-// the start window runs only while no gate wait record names the child, and starts over once the child leaves the queue.
-// A child that misses the window is ended, so it cannot act after its caller moved on, and a fresh child is started.
-// A child that still queues for a gate slot once QueueCap has run out is left to queue,
-// and its pid comes back with ErrChildQueued.
-// It returns an error when a child ends before the record, or the last start misses the window.
-// It also returns one when a missed child cannot be ended, and when one records its start while it is ended.
-// The error names the child's log and the error the log ends on.
+// so a run must not move on before the record carries the pid.
+// The capture lock must not be held.
+// The child queues for a gate slot before it takes the lock.
+// A child still queued when `SpawnRequest.QueueCap` has run out is left running,
+// and its pid comes back with `ErrChildQueued`.
+// A child that misses its start window is ended, so it cannot act after the caller has moved on,
+// and a fresh child may replace it.
 func StartCapture(req SpawnRequest) (int, error) {
 	held, err := ProbeLock(req.Paths.CaptureLock)
 	if err != nil {
@@ -163,7 +161,7 @@ func StartCapture(req SpawnRequest) (int, error) {
 		if err := req.endChild(child.pid); err != nil {
 			return child.pid, startFailure(req, childLog, fmt.Sprintf("%s, and ending it failed: %v", missed, err))
 		}
-		// The child keeps running through the end's grace, so it may have recorded its start and moved the baseline.
+		// While it is being ended, the child may record its start and move the baseline.
 		// A fresh child would then capture over it.
 		if rec, found, err := ReadCapture(req.Paths); err == nil && found && rec.Pid == child.pid {
 			return child.pid, startFailure(req, childLog, fmt.Sprintf("was ended after its start window of %s ran out, and recorded its start as it ended", req.RecordWait))
@@ -177,7 +175,7 @@ func StartCapture(req SpawnRequest) (int, error) {
 
 // startDetached starts the child so it leaves the caller's job object.
 // A start Windows refuses for breakaway is started plain detached when FallbackDetach is set.
-// Otherwise it is ErrBreakawayRefused.
+// Otherwise it returns an error wrapping ErrBreakawayRefused.
 func (r SpawnRequest) startDetached(argv []string, log *os.File) (spawnedChild, error) {
 	child, err := r.startChild(childSpawn{argv: argv, dir: r.AnchorDir, log: log, breakaway: true})
 	if err != nil && r.refusedBreakaway(err) {
@@ -203,18 +201,19 @@ const (
 	startExited
 	// startMissed is a start window that ran out while the child was neither recorded nor queued for a gate slot.
 	startMissed
-	// startQueued is a child still queued for a gate slot once QueueCap has run out.
+	// startQueued is a child still queued for a gate slot once the queue cap has run out.
 	startQueued
 )
 
-// awaitStart polls the capture record at Poll until it carries the child's pid.
-// A capture that failed between two polls still carries it, so any state counts as the start.
-// It ends early when the child exits first, or when RecordWait runs out with no gate wait record naming the child.
-// A poll that reads such a record puts the child in the queued state, where it reads no capture record between checks.
-// Those checks run from the queue wait's base, doubling to slotQueueWaitCeiling.
-// Once the child leaves the queue, RecordWait starts over.
-// A non-zero QueueCap ends the wait with startQueued once the checks have summed to it with the child still queued.
-// A read of the wait records that fails keeps the last answer, until maxQueueReadFailures reads in a row have failed.
+// awaitStart reports how the wait for the child's start ended.
+// A capture record that carries the child's pid counts as the start, in any state.
+// A child queued for a gate slot keeps the wait open past `SpawnRequest.RecordWait`,
+// and once it leaves the queue, `SpawnRequest.RecordWait` applies again.
+// With `SpawnRequest.QueueCap` set, a child still queued when it has run out ends the wait as queued.
+// A child that exits before its record ends the wait as exited,
+// and a child neither recorded nor queued when `SpawnRequest.RecordWait` has run out ends it as missed.
+// A failed read of the gate wait records keeps the last answer,
+// and counts as not queued after `maxQueueReadFailures` reads in a row.
 func awaitStart(req SpawnRequest, child spawnedChild) startEnd {
 	recorded := func() bool {
 		rec, found, err := ReadCapture(req.Paths)
@@ -280,8 +279,6 @@ func awaitStart(req SpawnRequest, child spawnedChild) startEnd {
 
 // queuedForSlot reports whether a live gate wait record in WaitDir names pid.
 // A read that fails returns previous, the answer of the last check, with the error.
-// So one bad file of another waiter leaves a child seen queued queued.
-// A child never seen queued runs out its window.
 func (r SpawnRequest) queuedForSlot(pid int, previous bool) (bool, error) {
 	if r.WaitDir == "" {
 		return false, nil
@@ -315,7 +312,7 @@ func (r SpawnRequest) nextQueueWait(previous, queuedFor time.Duration) time.Dura
 }
 
 // endChild ends the capture child of pid, registered under the run's owner, and the processes below it.
-// A capture child of the same owner that another start registered is left running.
+// Other capture children of the same owner are left running.
 func (r SpawnRequest) endChild(pid int) error {
 	if r.end != nil {
 		return r.end(pid)
@@ -327,7 +324,7 @@ func (r SpawnRequest) endChild(pid int) error {
 // startFailure builds the error of a capture child that did not record its start, carrying the error its log ends on.
 // With FallbackDetach set, the error names the way forward.
 // For an error the child marked lasting, it offers no fresh capture, which would end the same way.
-// Without FallbackDetach, the error names the child's log alone, and the calling row words its own halt around it.
+// Without FallbackDetach, the error names the child's log alone.
 func startFailure(req SpawnRequest, childLog, what string) error {
 	report := readChildReport(childLog)
 	event := "drift: the capture child " + what
@@ -345,15 +342,14 @@ func startFailure(req SpawnRequest, childLog, what string) error {
 
 // childReport is the failure the capture child's log records.
 type childReport struct {
-	// text is the child's error on one line, bounded by childErrorMaxRunes; empty when the log holds no error envelope.
+	// text is the child's error on one line, bounded in length; empty when the log holds no error envelope.
 	text string
-	// lasting is true when the child marked its error with LastingFaultKey.
+	// lasting is true when the child set the `lasting_fault` key of its error envelope.
 	lasting bool
 }
 
 // readChildReport reads the last JSON error envelope of the capture child's log.
-// A child that wrote none, such as one that crashed, reports nothing, and so does a log that cannot be read.
-// The start error then names the log alone.
+// It returns an empty report when the log holds no such envelope or cannot be read.
 func readChildReport(childLog string) childReport {
 	data, err := os.ReadFile(childLog)
 	if err != nil {
@@ -373,8 +369,6 @@ func readChildReport(childLog string) childReport {
 }
 
 // childNoRecordError is a started capture child that did not record its start.
-// A calling row tells it from an environment fault that kept the child from starting.
-// Only a child that ran and failed is a capture halt.
 type childNoRecordError struct {
 	text string
 	// lasting is true when the child marked its error as one a fresh start cannot change.
@@ -383,7 +377,7 @@ type childNoRecordError struct {
 
 func (e childNoRecordError) Error() string { return e.text }
 
-// startChild starts the child through the spawn seam, or as the real command when none is set.
+// startChild starts the child that spec describes and returns it.
 func (r SpawnRequest) startChild(spec childSpawn) (spawnedChild, error) {
 	if r.spawn != nil {
 		return r.spawn(spec)
@@ -424,7 +418,7 @@ func CaptureJobName(worktreeRoot string) string {
 	return "lym-drift-capture-" + hex.EncodeToString(sum[:8])
 }
 
-// ProbeLock reports whether the OS lock at path is held, by taking it without blocking and releasing it at once.
+// ProbeLock reports whether the OS lock at path is held, and leaves no lock taken.
 // A missing lock file or directory reads as not held and creates nothing.
 func ProbeLock(path string) (bool, error) {
 	if _, err := os.Stat(path); err != nil {

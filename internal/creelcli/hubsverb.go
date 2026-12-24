@@ -1,4 +1,4 @@
-// hubsverb.go implements `lym creel hubs`, which lists the hubs of the records of hubs that mail across hubs can address.
+// `hubsverb.go` implements `lym creel hubs`, which lists the live hub records that mail across hubs can address.
 
 package creelcli
 
@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/preflight"
 )
 
-// currentHubPath resolves the hub of the cwd ctx carries.
+// `currentHubPath` resolves the hub of the cwd ctx carries.
 func currentHubPath(ctx context.Context) (string, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -33,8 +33,8 @@ func currentHubPath(ctx context.Context) (string, error) {
 	return location.HubPath, nil
 }
 
-// daemonAnswers reports whether a daemon accepts a connection on the socket;
-// it closes the connection at once and starts nothing.
+// `daemonAnswers` reports whether a daemon accepts a connection on the socket.
+// It starts no daemon.
 func daemonAnswers(socketPath string) bool {
 	conn, err := creelengine.DialSocket(socketPath)
 	if err != nil {
@@ -44,7 +44,7 @@ func daemonAnswers(socketPath string) bool {
 	return true
 }
 
-// hubsCmd returns the `creel hubs` verb.
+// `hubsCmd` returns the `creel hubs` verb.
 func hubsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "hubs",

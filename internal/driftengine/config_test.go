@@ -1,6 +1,5 @@
-// config_test.go — tier 0 unit tests for driftengine.LoadConfig, Config.Step and the drift paths.
-//
-// Seeds a bare t.TempDir() with just a _lym/config/drift.yaml file (no real hub, no git spawn).
+// config_test.go — tier 0 unit tests for the drift config: loading, the directory and placeholder checks,
+// the steps and the drift paths, without a real hub or a git spawn.
 
 package driftengine
 
@@ -17,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestCheckDirs pins that a declared step is refused when its dir, resolved under the worktree root, does not exist.
-// The refusal names the step's key and the resolved path.
-// An existing dir, an unset dir and an undeclared step pass.
 func TestCheckDirs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,9 +27,10 @@ func TestCheckDirs(t *testing.T) {
 	tests := []struct {
 		name    string
 		capture string
-		// compare is the compare line; empty leaves the template's undeclared one.
+		// Empty leaves the template's compare line undeclared.
 		compare string
-		// wantErr are the texts the refusal names; empty when the dirs pass.
+		// The texts the refusal names.
+		// Empty when the dirs pass.
 		wantErr []string
 	}{
 		{name: "AnUndeclaredStepPasses", capture: "capture: {}"},
@@ -76,8 +73,6 @@ func TestCheckDirs(t *testing.T) {
 	}
 }
 
-// TestCheckRetiredPlaceholders pins that an enabled drift config refuses a run step holding {skip_file}.
-// The refusal carries a way forward that a task or beam session can hand on, and every other config passes.
 func TestCheckRetiredPlaceholders(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -90,7 +85,8 @@ func TestCheckRetiredPlaceholders(t *testing.T) {
 	tests := []struct {
 		name  string
 		lines map[string]string
-		// wantErr are the texts the refusal names; empty when the config passes.
+		// The texts the refusal names.
+		// Empty when the config passes.
 		wantErr []string
 	}{
 		{name: "AnEnabledCleanConfigPasses", lines: map[string]string{"enabled": "enabled: true"}},
@@ -137,9 +133,6 @@ func TestCheckRetiredPlaceholders(t *testing.T) {
 	}
 }
 
-// TestLoadConfig covers the template's defaults, a declared step and its defaults, and every refusal.
-// It also covers the local layer closing both executable keys and a base directory with no drift.yaml.
-// It also covers a --set into the steps, Step and the drift paths.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -346,13 +339,13 @@ func TestLoadConfig(t *testing.T) {
 			pairs            []yamlengine.KV
 			capture, compare CommandStep
 		}{
-			// A number decodes as a number and an env value as a string, so the file still loads.
+			// The timeout stays a number and the env value a string, so the file still loads.
 			{
 				pairs:   []yamlengine.KV{{Key: "capture.timeout_min", Value: "45"}, {Key: "capture.env.NAME", Value: "1"}, {Key: "compare.command", Value: "cmp {baseline_dir}"}, {Key: "compare.timeout_min", Value: "5"}},
 				capture: CommandStep{Command: "profile --out {baseline_dir}", Env: map[string]string{"NAME": "1"}, TimeoutMin: 45},
 				compare: CommandStep{Command: "cmp {baseline_dir}", TimeoutMin: 5},
 			},
-			// The whole step is written as the flow mapping the template's description prescribes.
+			// The template's description prescribes this flow mapping for a whole step.
 			{
 				pairs:   []yamlengine.KV{{Key: "capture", Value: `{command: "p {baseline_dir}", dir: tests, timeout_min: 30}`}, {Key: "compare", Value: `{command: "c {baseline_dir}", env: {NAME: 1}, timeout_min: 7}`}},
 				capture: CommandStep{Command: "p {baseline_dir}", Dir: "tests", TimeoutMin: 30},

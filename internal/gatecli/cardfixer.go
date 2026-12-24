@@ -1,6 +1,5 @@
-// cardfixer.go builds the cold fixer that a red `lym gate test --gate card` agent call hands its failure to.
-// It holds the hand-off rule and the kit the detached runner drives the fixer through.
-// It also holds the store that keeps the fixer's record beside the run.
+// cardfixer.go holds the cold fixer for a red card gate:
+// its hand-off rule, the kit that starts it, and the store of its record beside the run.
 
 package gatecli
 
@@ -32,7 +31,7 @@ import (
 const (
 	// fixerRecordFile is the file in a key directory holding the cold fixer's record, which outlives the spawning run.
 	fixerRecordFile = "fixer.json"
-	// fixerBodyStencil names the body stencil a card gate's fixer prompt joins behind the shared cold frame.
+	// fixerBodyStencil names the body stencil of a card gate's fixer prompt.
 	fixerBodyStencil = "gatefix-body-card"
 	// cardFixerProgram is the program name the card fixer's reply probe signs with.
 	cardFixerProgram = "GATE"
@@ -44,22 +43,22 @@ const (
 	shortSHALength = 12
 )
 
-// cardFixerKit is what the detached runner needs to hand a red call to a cold fixer.
+// cardFixerKit is what a red card gate call needs to start a cold fixer.
 type cardFixerKit struct {
 	// fixer spawns, waits on and stops the fixer strand.
 	fixer gatefixer.Fixer
 	// timeout bounds the fixer's run.
 	timeout time.Duration
-	// worktreeRoot is the worktree the fixer works in, whose tree identity the re-run starts on.
+	// worktreeRoot is the worktree the fixer works in.
 	worktreeRoot string
-	// anchorPath is the worktree's anchor, where the fixer's PATTERN directive reads PATTERN.md first.
+	// anchorPath is the path of the worktree's anchor.
 	anchorPath string
-	// stencilsDir is the directory the fixer prompt's stencils are read from.
+	// stencilsDir is the directory holding the fixer prompt's stencils.
 	stencilsDir string
-	// model is the model the fixer runs on, and skills are the language skills it loads.
+	// model is the model the fixer runs on, and skills are the language skills for the fixer.
 	model  shuttleengine.ModelChoice
 	skills []string
-	// engine is the engine model launches on, which the fixer's prompt is rendered for.
+	// engine is the engine that `model` launches on.
 	engine string
 	// earlierCommits reads the markdown list of the commits the task branch holds beyond its parent branch,
 	// so the fixer sees what the plan's earlier cards moved.
@@ -74,7 +73,10 @@ type cardFixerKit struct {
 // wallClock is the real time source of a fixer's wait.
 type wallClock struct{}
 
-func (wallClock) Now() time.Time        { return time.Now() }
+// Now returns the current time.
+func (wallClock) Now() time.Time { return time.Now() }
+
+// Sleep pauses for d.
 func (wallClock) Sleep(d time.Duration) { time.Sleep(d) }
 
 // flagValues returns the values the call's words give flag, each spelled `--<flag>=<value>`.
@@ -95,9 +97,9 @@ func flagValues(words []string, flag string) []string {
 
 // handsOff returns the gate key of a request whose red verdict goes to a cold fixer, and true.
 // It returns false for a request whose verdict stands.
-// A request hands off only when its verb is `test`, its strand's role is no fixer role, and the slug is non-empty.
-// It also names a gate key whose `fixer` is non-empty.
-// A request with no role, as an older front writes, hands off.
+// A request hands off only when its verb is `test`, its strand's role is no fixer role, the slug is non-empty,
+// and its gate key's `fixer` is non-empty.
+// A request with no role hands off.
 func handsOff(request detachRequest, cfg gateslot.Config, slug string) (string, bool) {
 	if request.Verb != verbTest || slug == "" || gatefixer.IsFixerRole(request.Role) {
 		return "", false
@@ -113,7 +115,7 @@ func handsOff(request detachRequest, cfg gateslot.Config, slug string) (string, 
 	return key, true
 }
 
-// strandRig holds the shuttle runner and reed engine a fixer strand is started, waited on and stopped through.
+// strandRig holds its `runner` and `reed`, through which a fixer strand is started, waited on and stopped.
 // It is built over one worktree's geometry.
 type strandRig struct {
 	runner     *shuttleengine.Runner
@@ -160,17 +162,10 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 	return strandRig{runner: runner, reed: access.Reed, engines: access.Engines, shuttleCfg: shuttleCfg, anchorRoot: reedGeom.AnchorPath}, nil
 }
 
-// newCardFixer builds the kit of a request that hands its red verdict to a cold fixer.
-// It resolves the worktree from the request's Cwd and loads the gate config.
-// It reads the slug from the fabric origin record.
-// The kit's fixer is a strand over the worktree's reed geometry, registered under the slug with the gate fixer role.
-// Its model is the one the key's `fixer` names, and its timeout is gate.fixer_timeout_min.
-// Its stencils and language skills come from the hub.
-// Its earlier-commit list holds the task branch's commits beyond its parent branch.
-// That list is read when the fixer is spawned.
-// The kit formats the files the fixer leaves while `gate.format` is true.
-// A call outside a hub, or one whose verdict stands, returns false.
-// A config or model that cannot be loaded or resolved is an error.
+// newCardFixer returns the kit that hands request's red verdict to a cold fixer, and true.
+// It returns false when request is outside a hub or its verdict stands.
+// The kit's model is the one the gate key's fixer setting names,
+// and its timeout is gate.fixer_timeout_min.
 func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	location, inHub, err := resolveHub(request.Cwd)
 	if err != nil {
@@ -276,8 +271,7 @@ func renderEarlierCommits(line []fabricengine.LineCommit) string {
 }
 
 // newFixerStopper builds the strand stop over request's worktree's reed geometry alone.
-// It needs no fixer setting, so a live fixer an earlier run left stays stoppable.
-// That holds when the key's `fixer` was emptied since, or the kit cannot be built.
+// It needs neither the key's `fixer` setting nor a `cardFixerKit`, so a live fixer an earlier run left stays stoppable.
 func newFixerStopper(request detachRequest) (func(guid string) error, error) {
 	location, inHub, err := resolveHub(request.Cwd)
 	if err != nil {
@@ -293,13 +287,14 @@ func newFixerStopper(request detachRequest) (func(guid string) error, error) {
 	return rig.runner.StopStrand, nil
 }
 
-// keyFixerStore is a gatefixer.Store over fixer.json in a key directory, the parent of the run directory.
+// keyFixerStore keeps a key's fixer record as `fixer.json` in a key directory, the parent of the run directory.
 // The record of a live fixer outlives the run that spawned it.
-// It holds one record, replaced by the next spawn once the earlier one is terminal; writes go through internal/state.
+// It holds one record; a spawn replaces it only once that record is terminal.
 type keyFixerStore struct {
 	dir string
 }
 
+// path returns the record's file in the key directory.
 func (s keyFixerStore) path() string {
 	return filepath.Join(s.dir, fixerRecordFile)
 }

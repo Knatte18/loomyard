@@ -1,5 +1,6 @@
 // actionhold.go holds what an action's `holds` means:
-// which actions hold a task's landing, and what a write may add to the field.
+// which actions hold a task's landing,
+// and what a write may add to the field.
 
 package boardengine
 
@@ -11,13 +12,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
-// holdsKey is the board.json and upsert payload key of Task.Holds.
+// holdsKey is the key of Task.Holds in board.json and in the payload of a write.
 const holdsKey = "holds"
 
 // holdsLandingsKey is the key of a script's config entry that lets its actions hold landings.
 const holdsLandingsKey = "holds_landings"
 
-// HoldingActions returns the actions of tasks that hold the landing of the task slug, in the order of tasks.
+// HoldingActions returns the actions that hold the landing of the task slug, in the order of tasks.
 // An action holds each task it names in `holds` until it is done, whatever other status it has and also under a park.
 func HoldingActions(tasks []Task, slug string) []Task {
 	return slices.DeleteFunc(slices.Clone(tasks), func(t Task) bool { return !holdsLanding(t, slug) })
@@ -33,7 +34,7 @@ func isOpenTask(t Task) bool {
 	return t.Kind == KindTask && !isDone(t) && statusText(t.Status) != StatusAbandoned
 }
 
-// checkHoldsExist refuses an entry that names a slug in `holds` that held does not contain.
+// checkHoldsExist checks that each slug t names in `holds` is a key of held.
 func checkHoldsExist(t Task, held map[string]*Task) error {
 	for _, slug := range t.Holds {
 		if _, found := held[slug]; !found {
@@ -43,7 +44,8 @@ func checkHoldsExist(t Task, held map[string]*Task) error {
 	return nil
 }
 
-// checkAddedHolds refuses a landing the write lets the action now hold when its script or the held entry rules it out.
+// checkAddedHolds checks that the script of now allows each landing the write adds to its holds,
+// and that each such landing is an open task that is not a front task.
 // before is the action as it stood, the zero Task for a new one.
 // Under another script than before, the script is judged for every landing the action holds.
 func (w actionWrite) checkAddedHolds(before, now Task) error {

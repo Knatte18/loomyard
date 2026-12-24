@@ -30,24 +30,21 @@ import (
 type entrySettingsChecks struct {
 	// profiles loads the hub's run profiles.
 	profiles func() (runprofile.Profiles, error)
-	// accountValue refuses an account value the hub does not list, naming the way forward.
-	// With requireRegistered set it also refuses a value whose account this machine does not register.
+	// accountValue checks that an account value is one the hub lists.
+	// With requireRegistered set it also checks that this machine registers the account.
 	accountValue func(value string, requireRegistered bool) error
 }
 
 // prepareEntrySettings validates the run_settings, profile and account of one task payload before the store write.
 // It replaces run_settings with its validated form and account with its text, so the board stores those.
 // A payload with none of the three fields passes untouched.
-// run_settings must be an object of module name to keys, and profile must be a string;
-// a non-empty profile must name a run profile that checks.profiles returns.
-// account is text or a whole number, in one of the forms boardengine.CheckAccount takes.
-// A changed account written as a letter that the hub's letter list lacks is refused.
-// So is one whose account this machine does not register, when this machine owns the entry;
-// a write from another machine leaves that check to the owner machine.
-// A session that may not change the stored values is refused, and the check reads outside the board's write lock:
-// it guards a mistaken write, not a determined one.
-// It returns a notice when a run is past Seed-Child by the entry's stored status and run_settings or profile change.
-// It returns one too when a run holds the entry and its account changes.
+// run_settings is an object of module name to keys, or null.
+// profile is empty or the name of a run profile of the hub, and account is text or a whole number in an account form.
+// A changed account letter the hub lacks is refused,
+// as is, on an entry this machine owns, one this machine does not register.
+// A change of the stored values from a session that may not make it is refused.
+// That check reads outside the board's write lock: it guards a mistaken write, not a determined one.
+// It returns a notice for a change that a run holding the entry takes up only later.
 func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandName string, checks entrySettingsChecks) (string, error) {
 	settingsValue, settingsPresent := fields["run_settings"]
 	profileValue, profilePresent := fields["profile"]
@@ -130,9 +127,9 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 	return joinNotices(settingsNotice, accountNotice), nil
 }
 
-// accountText returns a payload's account value as the board stores it, as text:
-// a JSON number becomes its decimal.
-// A value that is neither text nor a whole number, or a text in no form boardengine.CheckAccount takes, is refused.
+// accountText returns a payload's account value as the board stores it, as text.
+// A JSON number becomes its decimal.
+// The value must be text or a whole number below 2^53 in size, and its text one of the account forms the board accepts.
 func accountText(value any) (string, error) {
 	var text string
 	switch typed := value.(type) {
@@ -149,9 +146,8 @@ func accountText(value any) (string, error) {
 	return text, boardengine.CheckAccount(text)
 }
 
-// checkAccountValue refuses an account written as a letter that the hub's letter list lacks.
-// It also refuses one whose account this machine does not register, but only when this machine owns the entry.
-// The entry's owner is its stored one, or for a new entry the owner of the project the payload names, else the prime's.
+// checkAccountValue checks that an account written as a letter appears in the hub's letter list.
+// It also checks that this machine registers the account, but only when this machine owns the entry.
 // The empty clear passes.
 func checkAccountValue(b *boardengine.Board, fields map[string]any, stored boardengine.Task, account string, accountValue func(value string, requireRegistered bool) error) error {
 	if account == "" {
@@ -173,8 +169,7 @@ func checkAccountValue(b *boardengine.Board, fields map[string]any, stored board
 	return accountValue(account, !elsewhere)
 }
 
-// refuseRunSettingsCaller refuses a run_settings, profile or account change on one entry from a session that may not.
-// It reads from the board only what the judgement of that session asks for, one read after another.
+// refuseRunSettingsCaller checks that the session of strandName may change an entry's run_settings, profile or account.
 // stored is the zero entry when the board does not yet hold the entry.
 // profileAlone is the payload's profile when the profile is the one value that changes, nil otherwise.
 func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map[string]any, stored boardengine.Task, profileAlone *profileWrite) error {
@@ -215,7 +210,6 @@ func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map
 
 // callerFacts is what has been read about one change of an entry's run_settings, profile or account.
 type callerFacts struct {
-	// strandName is the calling session's strand name.
 	strandName string
 	// links are the projects the entry belongs to: the payload's, then the stored one when an existing entry differs.
 	links []string
@@ -247,16 +241,16 @@ const (
 )
 
 // judgeRunSettingsCaller judges whether a session may change an entry's run_settings, profile or account.
-// With callerReadNothing a nil error lets the change pass and an error refuses it;
-// any other result names the fact to read before judging again.
+// With callerReadNothing, a nil error lets the change pass, and a non-nil error is the refusal.
+// Any other result names the fact to read before judging again.
 //
-// A session whose strand name carries no slug, the operator's or the hub orch's, may.
-// So may a triage-role session, since the board's triage guard judges its profile and refuses other changes.
-// A beam's orch, whose strand name carries the beam's slug and the orch role, may when every link lies under its beam,
-// and it moves no change past the beam's edge:
-// its refusal names the orch of the beam's parent as the way forward, since that orch decides where the work goes.
-// Any other session with a slug is refused, with one exception for a change of the profile alone.
-// Such a session may make it on a hub its own hub owns as a sandbox, if the new profile sets no beam.autonomy.
+// A session whose strand name carries no slug, such as the operator's or the hub orch's, may make the change.
+// A session whose strand name cannot be parsed may make it too.
+// A triage-role session passes this check too.
+// A beam's orch, whose strand name carries the beam's slug and the orch role, may make it when every project
+// the entry belongs to lies under its beam, and the change then stays within that beam.
+// Any other session with a slug may make only a change of the profile alone, on a hub that the session's own hub
+// owns as a sandbox, when the new profile sets no autonomy key of the beam module.
 // That key decides which of the run's steps go to the operator.
 func judgeRunSettingsCaller(facts callerFacts) (callerRead, error) {
 	name, err := agentname.Parse(facts.strandName)
@@ -314,7 +308,7 @@ type profileWrite struct {
 	profile runprofile.Profile
 }
 
-// autonomyBlock returns the first recipe, in sorted order, whose block in profile sets beam.autonomy.
+// autonomyBlock returns the first recipe, in sorted order, whose block in profile sets the beam module's autonomy key.
 // It also reports whether one does.
 func autonomyBlock(profile runprofile.Profile) (string, bool) {
 	for _, recipe := range slices.Sorted(maps.Keys(profile)) {
@@ -371,7 +365,7 @@ func strandNameFromEnv() string {
 
 // sessionOf returns the calling session's strand name,
 // and the check of whether that session is a run of another hub that owns the hub of location as a sandbox.
-// The check reads the machine's hubs only when a write calls it, and it is nil for a nil location.
+// The check is nil for a nil location.
 func sessionOf(location *lymcwd.Location) (string, func() (bool, error)) {
 	strandName := strandNameFromEnv()
 	if location == nil {

@@ -23,16 +23,17 @@ type roundFigures struct {
 	decisions map[string]int
 }
 
+// roundFiguresOf returns the repair and review figures of run.
 func roundFiguresOf(run RunRow) roundFigures {
 	return roundFigures{run.Arbiter, run.LLMSteps, run.DriveReports, run.Segments, run.Decisions}
 }
 
-// arbiterAt is an arbiter attempt that stopped at producer in state, spawned at hour.
+// arbiterAt returns an arbiter attempt that stopped at producer in state, spawned at hour.
 func arbiterAt(producer, state string, hour int) loomengine.ArbiterAttempt {
 	return loomengine.ArbiterAttempt{StopKey: sheddriver.StopKey{CurrentProducer: producer, State: state}, SpawnedAt: at(hour)}
 }
 
-// repairCases are the Compute rows of the repair split, review rounds and parent decisions.
+// repairCases returns the Compute rows of the repair split, review rounds and parent decisions.
 func repairCases() []computeCase {
 	running, blocked, failed := shedengine.StateRunning, shedengine.StateBlocked, shedengine.StateFailed
 	hourAt := func(hour int) string { return at(hour).Format(time.RFC3339) }
@@ -212,7 +213,7 @@ func repairCases() []computeCase {
 	return cases
 }
 
-// fullRunCases is the Compute row of one run holding every source.
+// fullRunCases returns the Compute row of one run holding every source.
 func fullRunCases() []computeCase {
 	running, awaiting, failed := shedengine.StateRunning, shedengine.StateAwaiting, shedengine.StateFailed
 

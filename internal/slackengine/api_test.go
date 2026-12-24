@@ -26,14 +26,14 @@ type recordedRequest struct {
 	form          url.Values
 }
 
-// fakeSlackAPI is an httptest server whose handler answers each request from reply and records it.
+// fakeSlackAPI is an httptest server that answers each request and records it.
 type fakeSlackAPI struct {
 	server   *httptest.Server
 	mu       sync.Mutex
 	requests []recordedRequest
 }
 
-// newFakeSlackAPI starts a server that answers every request with reply and closes it at cleanup.
+// newFakeSlackAPI returns a fake Slack server that answers every request with reply and closes it at cleanup.
 func newFakeSlackAPI(t *testing.T, reply func(request recordedRequest, w http.ResponseWriter)) *fakeSlackAPI {
 	t.Helper()
 	fake := &fakeSlackAPI{}

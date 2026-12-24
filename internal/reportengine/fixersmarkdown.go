@@ -16,7 +16,7 @@ const (
 	HeadingFixerTotal = "## Total"
 )
 
-// fixerTallyHeader is the column header of a fixer tally, in the order fixerTallyColumns spells it.
+// fixerTallyHeader is the column header of a fixer tally, in the order its cells are written.
 var fixerTallyHeader = []string{"Episodes", "Done", "Dead", "Timeouts", "Interrupted", "Running", "Passed", "Handed back", "Pending", "Terminal", "Fixer time", "Timed"}
 
 // RenderFixerMarkdown renders report as one document.
@@ -50,7 +50,7 @@ func RenderFixerMarkdown(report FixerReport) string {
 	return b.String()
 }
 
-// fixerTallyColumns spells a tally's counts, then its summed time.
+// fixerTallyColumns spells a tally's counts, then its summed time, then the count of timed episodes.
 func fixerTallyColumns(t FixerTally) []string {
 	return []string{
 		fmt.Sprint(t.Episodes), fmt.Sprint(t.Done), fmt.Sprint(t.Dead), fmt.Sprint(t.Timeouts), fmt.Sprint(t.Interrupted),

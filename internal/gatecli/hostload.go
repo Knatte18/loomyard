@@ -1,5 +1,5 @@
 // hostload.go reads how busy this machine's CPUs are from the kernel's CPU counters.
-// A budget re-run's time is judged against that load, since a host busy with other work slows every test it runs.
+// A host busy with other work slows every test it runs, so a timing taken on it depends on that load.
 
 package gatecli
 
@@ -12,11 +12,11 @@ import (
 )
 
 // hostLoadProbe returns the share of this machine's CPU time, from 0 to 1, that was busy over a short window.
-// It returns 0 when the machine's CPU counters cannot be read.
+// A probe also reports 0 when no load could be measured, as off Linux or when ctx ends during the window.
 type hostLoadProbe func(ctx context.Context) float64
 
-// loadedHostBusyShare is the busy share of the host's CPU time at which a budget re-run's time stops counting.
-// Past it, other work held at least half the CPUs, so the re-run's wall time measures that work as much as its own tests.
+// loadedHostBusyShare is the busy share of the host's CPU time at which timings stop counting.
+// Past it, other work held at least half the CPUs, so wall time measures that work as much as the tests themselves.
 const loadedHostBusyShare = 0.5
 
 // hostLoadWindow is how long a probe of the host's load watches its CPU counters.
@@ -26,7 +26,7 @@ const hostLoadWindow = time.Second
 const procStatPath = "/proc/stat"
 
 // probeHostLoad returns the busy share of this machine's CPU time over hostLoadWindow, read from procStatPath.
-// It returns 0 where the file does not read or parse, as off Linux, and when ctx ends during the window.
+// It also returns 0 when no load could be measured, as off Linux or when ctx ends during the window.
 func probeHostLoad(ctx context.Context) float64 {
 	before, ok := readCPUTimes()
 	if !ok {
@@ -53,7 +53,7 @@ type cpuTimes struct {
 	idle uint64
 }
 
-// readCPUTimes returns the host's CPU times from procStatPath, and false when the file does not read or parse.
+// readCPUTimes returns the host's CPU times from procStatPath, and reports whether they could be read.
 func readCPUTimes() (cpuTimes, bool) {
 	data, err := os.ReadFile(procStatPath)
 	if err != nil {
@@ -62,7 +62,8 @@ func readCPUTimes() (cpuTimes, bool) {
 	return parseCPUTimes(string(data))
 }
 
-// parseCPUTimes reads the summed `cpu` line that opens stat, a /proc/stat text, and reports false when it holds none.
+// parseCPUTimes returns the CPU times from the summed `cpu` line that opens stat, a /proc/stat text,
+// and reports whether that line could be read.
 // Idle time is the idle and iowait fields, and busy time the user, nice, system, irq, softirq and steal fields;
 // the guest fields are left out, since user already counts them.
 func parseCPUTimes(stat string) (cpuTimes, bool) {
@@ -84,8 +85,10 @@ func parseCPUTimes(stat string) (cpuTimes, bool) {
 	return cpuTimes{busy: user + nice + system + irq + softirq + steal, idle: idle + iowait}, true
 }
 
-// busyShare returns the share of the CPU time passed from before to after that was busy.
-// It reports false when no time passed or a counter went back.
+// busyShare returns the share of the CPU time passed from before to after that was busy,
+// and reports whether it could be computed.
+// after must count at least as much as before in busy and idle time,
+// and some time must pass between them.
 func busyShare(before, after cpuTimes) (float64, bool) {
 	if after.busy < before.busy || after.idle < before.idle {
 		return 0, false

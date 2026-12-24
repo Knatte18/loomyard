@@ -12,9 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestServeOpenRefusals runs `open` with --board-path, which resolves no hub worktree, and the removed `serve`.
-// It is not parallel: it sets LYM_STRAND_NAME.
 func TestServeOpenRefusals(t *testing.T) {
+	// Not parallel: t.Setenv sets LYM_STRAND_NAME, and the environment is shared by the whole process.
 	tiergate.Require(t, 0)
 
 	tests := []struct {

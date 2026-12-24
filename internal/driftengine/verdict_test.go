@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestVerdict covers the section for a missing record, an off scope, a deferral and a full check's counts.
-// It also covers a command-mode check and a hand-edited scope record after a records commit.
 func TestVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

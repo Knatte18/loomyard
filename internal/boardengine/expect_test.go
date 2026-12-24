@@ -1,4 +1,4 @@
-// expect_test.go unit-tests the entry revision check in expect.go through the board's exported writes.
+// expect_test.go unit-tests the entry revision check in expect.go.
 
 package boardengine_test
 
@@ -14,7 +14,7 @@ import (
 )
 
 // newExpectingBoard returns a board over a temp directory holding one draft task, alpha, with git skipped.
-// The entry is a task, not the note an upsert makes by default, so a release changes its status.
+// The entry is a task rather than a note, so a release changes its status.
 func newExpectingBoard(t *testing.T) (*boardengine.Board, string) {
 	t.Helper()
 	board, boardPath := newTestBoard(t)
@@ -24,7 +24,7 @@ func newExpectingBoard(t *testing.T) (*boardengine.Board, string) {
 	return board, boardPath
 }
 
-// entryRevision returns the revision Board.View gives the entry slug.
+// entryRevision returns the revision the board reports for the entry slug.
 func entryRevision(t *testing.T, board *boardengine.Board, slug string) string {
 	t.Helper()
 	view, err := board.View()
@@ -40,7 +40,7 @@ func entryRevision(t *testing.T, board *boardengine.Board, slug string) string {
 	return ""
 }
 
-// requireStale returns the *StaleEntryError err wraps, failing the test when it is another error or none.
+// requireStale returns the stale-entry refusal that err wraps.
 func requireStale(t *testing.T, err error, wantMessage string) *boardengine.StaleEntryError {
 	t.Helper()
 	var stale *boardengine.StaleEntryError
@@ -53,9 +53,6 @@ func requireStale(t *testing.T, err error, wantMessage string) *boardengine.Stal
 	return stale
 }
 
-// TestExpectingRevision pins the revision check of a board made by Expecting, one row per branch:
-// a current revision is saved, a stale or removed entry and an existing slug are refused with nothing written,
-// and a revision read from a board the load migrations change is accepted.
 func TestExpectingRevision(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

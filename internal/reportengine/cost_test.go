@@ -44,7 +44,8 @@ func usageFiles(sessions map[string]string, run, landed string) map[string]strin
 	return files
 }
 
-// sessionText is the text of a session record costing cost, a JSON number or null, over the span started to ended;
+// sessionText returns the text of a session record costing cost, a JSON number or null,
+// over the span started to ended;
 // a zero time leaves its stamp out.
 func sessionText(cost string, started, ended time.Time) string {
 	text := fmt.Sprintf(`{"session_id":"s","row":"r","role":"x","cost_usd":%s`, cost)
@@ -57,18 +58,19 @@ func sessionText(cost string, started, ended time.Time) string {
 	return text + "}"
 }
 
-// runText is the text of a run record.
+// runText returns the text of a run record.
 func runText(recipe, profile string, storedRecord bool) string {
 	return fmt.Sprintf(`{"recipe":%q,"profile":%q,"stored_record":%t}`, recipe, profile, storedRecord)
 }
 
-// landedText is the text of a landed-size record of added and deleted lines.
+// landedText returns the text of a landed-size record of added and deleted lines.
 func landedText(added, deleted int) string {
 	return fmt.Sprintf(`{"lines_added":%d,"lines_deleted":%d,"files_changed":1}`, added, deleted)
 }
 
-// tapestryRun adds a landed tapestry run of slug, which the timing report times over hours from startHour.
-// It holds one session costing usd and a landed diff of lines changed lines, and its run record carries storedRecord.
+// tapestryRun adds a landed tapestry run of slug, started at startHour and finalized hours later.
+// It holds one session costing usd and a landed diff of lines changed lines,
+// and its run record carries storedRecord.
 func tapestryRun(w *world, slug string, startHour int, hours, usd float64, lines int, profile string, storedRecord bool) {
 	start := at(startHour)
 	finalized := start.Add(time.Duration(hours * float64(time.Hour)))
@@ -80,7 +82,7 @@ func tapestryRun(w *world, slug string, startHour int, hours, usd float64, lines
 	w.taggedRun(slug, "sha-"+slug, startHour+5, seedStartedAt(start), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, finalized)}, extra)
 }
 
-// motifUsage is the usage files of a motif run, with one session costing usd.
+// motifUsage returns the usage files of a motif run, with one session costing usd.
 // The session spans from hour 30 to hour 30 plus hours.
 func motifUsage(usd string, hours int, storedRecord bool) map[string]string {
 	sessions := map[string]string{"a": sessionText(usd, at(30), at(30).Add(time.Duration(hours)*time.Hour))}
@@ -109,8 +111,6 @@ func sameFit(got, want *CostFit) bool {
 		math.Abs(got.Correlation-want.Correlation) < costTolerance
 }
 
-// TestComputeCost covers the cell grouping, the landed test per recipe and the dollar and hour sources.
-// It also covers the fits, the minimum, the spend splits, the spend by day and the per-run rows.
 func TestComputeCost(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -300,7 +300,7 @@ func TestComputeCost(t *testing.T) {
 	}
 }
 
-// roleSessionText is the text of a session record of role and model costing cost, a JSON number or null.
+// roleSessionText returns the text of a session record of role and model costing cost, a JSON number or null.
 // models, when not empty, is the JSON text of its models list.
 func roleSessionText(role, model, cost, models string) string {
 	text := fmt.Sprintf(`{"session_id":"s","row":"r","role":%q,"model":%q,"cost_usd":%s`, role, model, cost)
@@ -312,9 +312,6 @@ func roleSessionText(role, model, cost, models string) string {
 
 // buildRoleAndModelSpend builds the landed runs of the three spend splits:
 // a multi-model session's per-model costs, an unpriced session, and a cancelled run that enters no split.
-// Its listed forks count under their own roles:
-// the session's role keeps what its forks leave, nothing on a model only forks ran on,
-// and an unknown cost on a model the forks ran on leaves the session's part unknown.
 func buildRoleAndModelSpend(w *world) {
 	motifRun(w, "r1", 40, usageFiles(map[string]string{
 		"a": roleSessionText("writer", "opus", "3", ""),
@@ -388,7 +385,7 @@ func checkRoleAndModelSpend(t *testing.T, got CostReport) {
 	}
 }
 
-// sessionRecordText is the JSON text of record, so a test gives each session its own id, row, stamps and token counts.
+// sessionRecordText returns the JSON text of record.
 func sessionRecordText(t *testing.T, record shedrun.SessionUsageRecord) string {
 	t.Helper()
 	data, err := json.Marshal(record)
@@ -398,7 +395,7 @@ func sessionRecordText(t *testing.T, record shedrun.SessionUsageRecord) string {
 	return string(data)
 }
 
-// stampAt is the usage stamp of the time hours, and empty for hour zero.
+// stampAt returns the usage stamp of the time hours, and empty for hour zero.
 func stampAt(hours int) string {
 	if hours == 0 {
 		return ""
@@ -555,7 +552,7 @@ func checkRunRows(t *testing.T, got CostReport) {
 	}
 }
 
-// deref spells an optional figure for a failure message, nil as "none".
+// deref returns an optional figure as text, nil as "none".
 func deref(figure *float64) string {
 	if figure == nil {
 		return "none"

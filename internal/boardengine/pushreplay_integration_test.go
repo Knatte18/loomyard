@@ -1,6 +1,5 @@
 // pushreplay_integration_test.go holds the rows of the pushes that rest on the board's replay:
 // a rejected push replayed over origin, and a push of a pair whose entry the board has ended or still holds.
-// Each pair scenario copies a hub whose pair is already pushed.
 
 package boardengine_test
 
@@ -46,7 +45,7 @@ type pushedPair struct {
 }
 
 // endingHub is a hub whose origin board marks the slugs ended on it done.
-// A slug never ended on the hub is absent from origin's board, which reads as not ended.
+// A slug never ended on the hub is absent from origin's board, so it is not ended.
 type endingHub struct {
 	*hubforge.Hub
 	ended []string
@@ -99,8 +98,7 @@ func tipOf(t *testing.T, bare, branch string) string {
 	return gitkit.RevParse(t, bare, "refs/heads/"+branch)
 }
 
-// pairPushRows drives the records pushes whose outcome rests on the board:
-// its replay of a rejected push, and its reading of whether a pair's entry has ended.
+// pairPushRows runs the subtests of the pushes whose outcome rests on the board.
 func pairPushRows(t *testing.T) {
 	unbounded := fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}
 	owed := fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, OwedUnrecorded: true}
@@ -220,7 +218,7 @@ func pairPushRows(t *testing.T) {
 		})
 	})
 
-	// A parked push of a branch gone on origin never recreates it, and an ended entry's branch is left to its teardown.
+	// An ended entry's branch is left to its teardown.
 	t.Run("AParkedPushOfABranchGoneOnOriginDoesNotRecreateIt", func(t *testing.T) {
 		t.Parallel()
 
@@ -332,12 +330,9 @@ func pairPushRows(t *testing.T) {
 		}
 	})
 
-	// Pushes that skip or hold a pair's sides against origin's board, each on a hub of its own.
 	t.Run("PairPushesAgainstOriginsBoard", func(t *testing.T) {
 		t.Parallel()
 
-		// A records branch deleted on origin whose entry origin's board ended is left to its teardown:
-		// the error wraps ErrEntryEnded, and the branch's tracking ref is deleted with its upstream setting kept.
 		t.Run("OwedUnrecorded_ARecordsBranchOfAnEndedEntryDeletedOnOriginDropsItsTrackingRef", func(t *testing.T) {
 			h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
 			boardkit.InstallReplay(t)
@@ -357,8 +352,6 @@ func pairPushRows(t *testing.T) {
 			}
 		})
 
-		// A code branch deleted on origin whose entry origin's board ended is skipped with no error,
-		// and its tracking ref is deleted; a later push of the pair finds the branch gone and skips it again.
 		t.Run("OwedUnrecorded_ACodeBranchOfAnEndedEntryDeletedOnOriginIsSkippedTwice", func(t *testing.T) {
 			h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
 			boardkit.InstallReplay(t)

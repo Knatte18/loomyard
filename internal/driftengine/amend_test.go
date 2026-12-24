@@ -1,4 +1,4 @@
-// amend_test.go — tier 0 tests for the parent's amendment over the verify fixture's in-memory records store.
+// amend_test.go — tier 0 tests for the parent's amendment, run against an in-memory records store.
 
 package driftengine
 
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAmend covers each form of an amendment and its refusals, each refusal naming its way forward and writing nothing.
 func TestAmend(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -333,8 +332,9 @@ func TestAmend(t *testing.T) {
 			name    string
 			st      VerbStatus
 			session bool
-			// halted is what the session's last guard halt named; mismatch hand-edits the scope record.
-			halted   []string
+			// halted is what the session's last guard halt named.
+			halted []string
+			// mismatch hand-edits the scope record.
 			mismatch bool
 			spec     string
 			want     []string

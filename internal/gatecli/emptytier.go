@@ -46,17 +46,16 @@ func changesCost(args []string) bool {
 	return false
 }
 
-// emptyTierFailure returns the failure line of a passing go-json tier run whose package ran no test.
-// Such a package holds a Test function in a file that matches the tier's tag `tierN` on the host's GOOS and GOARCH.
-// It returns "" when no package does.
-// ran is the per-package count of tests that ran, keyed by import path.
-// root is the worktree root that the invocation directories resolve against.
-// A package belongs to the module, among those the invocations run in, with the longest module path that prefixes it.
-// args are the call's own words after `--`.
-// A filter among them exempts the run, since it may match nothing in a package.
-// The run's args are not read, as the guard step appends its own `-run` filter there.
-// A test the run's watch skip names does not count toward a package's tests.
-// A run with no counts, such as a vstest one, has nothing to check.
+// emptyTierFailure returns the failure line for a passing go-json run in which a package holding a tier test ran no test.
+// It returns "" when no package does, or when args holds a filter flag, since a filter may match nothing in a package.
+// A package holds a tier test when one of its test files matches the tier's build tag,
+// for this machine's operating system and architecture,
+// and declares a test function that the run's skip list does not name.
+// Only packages in the modules that the run's invocations run in are checked.
+// ran maps each import path to the number of tests that ran in its package, and is empty for a run with no counts.
+// root is the worktree root that the run's invocation directories are relative to.
+// args are the call's words after `--`;
+// the run's own arguments are not read, since the guard step appends its own `-run` filter there.
 func emptyTierFailure(run tierRun, root string, ran map[string]int, args []string) string {
 	if len(ran) == 0 || slices.ContainsFunc(args, isFilterFlag) {
 		return ""
@@ -100,8 +99,9 @@ func testFlagName(arg string) string {
 	return name
 }
 
-// runModules returns the modules run's invocations run in: each module path, its go.mod's, mapped to its directory.
-// root is the worktree root the invocation directories resolve against; a directory with no readable go.mod is left out.
+// runModules returns the modules run's invocations run in: each module path mapped to its directory.
+// root is the worktree root the invocation directories resolve against.
+// A directory with no module path is left out.
 func runModules(run tierRun, root string) map[string]string {
 	modules := map[string]string{}
 	for _, invocation := range run.invocations {
@@ -114,7 +114,8 @@ func runModules(run tierRun, root string) map[string]string {
 }
 
 // moduleOf returns the module path of modules that holds the package with import path pkg, or "" when none does.
-// modules maps module paths to directories, and the longest module path that prefixes pkg wins.
+// modules maps module paths to directories.
+// When several module paths prefix pkg, the longest one is returned.
 func moduleOf(modules map[string]string, pkg string) string {
 	best := ""
 	for path := range modules {
@@ -125,8 +126,7 @@ func moduleOf(modules map[string]string, pkg string) string {
 	return best
 }
 
-// packageDir returns the directory of the package with import path pkg, looked up in modules as moduleOf does.
-// It returns "" when no module holds pkg.
+// packageDir returns the directory of the package with import path pkg, or "" when no module holds pkg.
 func packageDir(modules map[string]string, pkg string) string {
 	module := moduleOf(modules, pkg)
 	if module == "" {
@@ -137,7 +137,6 @@ func packageDir(modules map[string]string, pkg string) string {
 
 // holdsTierTest reports whether a `_test.go` file in dir matches the build tags of tagged and declares a Test function.
 // A Test function named in skipped does not count.
-// A file that cannot be matched or parsed is left out: a build failure already failed the run.
 func holdsTierTest(tagged build.Context, dir string, skipped []string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -164,8 +163,8 @@ func holdsTierTest(tagged build.Context, dir string, skipped []string) bool {
 	return false
 }
 
-// isTestName reports whether name is a Test function name go test runs:
-// `Test` followed by no lowercase letter, with `TestMain` apart.
+// isTestName reports whether name names a Test function:
+// `Test` not followed by a lowercase letter, and not `TestMain`.
 func isTestName(name string) bool {
 	rest, found := strings.CutPrefix(name, "Test")
 	if !found || name == "TestMain" {

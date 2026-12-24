@@ -1,4 +1,4 @@
-// verbs_test.go — tier 0 tests for the halts Defer admits and refuses, over a fake run status and seeded scope records.
+// verbs_test.go — tier 0 tests for the halts Defer admits and refuses.
 
 package driftengine
 
@@ -52,7 +52,6 @@ func requireRefusal(t *testing.T, err error, want []string, p Paths, before *Sco
 	}
 }
 
-// TestDefer covers the halts Defer admits and every refusal, each leaving the record as it was.
 func TestDefer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -66,7 +65,8 @@ func TestDefer(t *testing.T) {
 		tests := []struct {
 			name string
 			st   VerbStatus
-			// scope is the seeded scope record, or a scoped one when nil; baseline says whether the baseline directory exists.
+			// scope is the seeded scope record, or a scoped one when nil;
+			// baseline says whether the baseline directory exists.
 			scope    *ScopeRecord
 			baseline bool
 			wantErr  []string

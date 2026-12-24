@@ -1,6 +1,4 @@
 // project.go — the write rules that keep a project's membership consistent.
-//
-// checkProjectRules judges the entries a write leaves against the entries as loaded, inside the write critical section.
 
 package boardengine
 
@@ -10,12 +8,12 @@ import (
 	"strings"
 )
 
-// checkProjectRules refuses a write that leaves a project in a state its rules forbid.
-// loaded holds the entries before the write, under any slug the write renamed.
-// after holds the entries the write leaves.
-// pairExists reports whether an entry's pair exists on this machine; nil reads every pair as absent.
-// An entry is judged only for a field the write sets or changes, an entry new to the board counting as set,
-// so a stored state that is now refused keeps taking unrelated writes.
+// checkProjectRules judges a write that leaves a project in a state its rules forbid.
+// Its inputs are the entries before the write, a renamed entry under its new slug, and the entries the write leaves.
+// pairExists reports whether an entry's pair exists on this machine.
+// A nil pairExists reads every pair as absent.
+// An entry is judged only for a field the write sets or changes, and an entry new to the board counts as set.
+// So a stored state that is now refused keeps taking unrelated writes.
 // A project the write removes, or changes to another kind, is judged against the members the write leaves.
 func checkProjectRules(loaded, after []Task, pairExists func(slug string) bool) error {
 	loadedBySlug := make(map[string]Task, len(loaded))
@@ -55,10 +53,10 @@ func checkProjectRules(loaded, after []Task, pairExists func(slug string) bool) 
 	return nil
 }
 
-// checkRemovedProject refuses taking the project slug off the board when an entry in after names it as its project.
+// checkRemovedProject judges whether the project slug may leave the board.
 // A removal and a change of kind both take it off.
-// Only an entry that is not done counts, and the refusal names each such member by handle and slug.
-// A done member does not hold the removal back, and it keeps its project field.
+// Only an entry in after that names the project and is not done holds the removal back,
+// and a done member keeps its project field.
 func checkRemovedProject(slug string, after []Task) error {
 	var open []string
 	for _, task := range after {
@@ -109,13 +107,14 @@ func checkBeamPayload(s *Store, fields map[string]any) error {
 }
 
 // membershipError builds the refusal of an entry's project or order field that names slug.
-// The message tells the caller to correct the slug or drop it from the field.
 func membershipError(entry, field, slug, reason string) error {
 	return fmt.Errorf("entry %q has %s %q, which %s: correct the slug, or drop it from %s", entry, field, slug, reason, field)
 }
 
-// checkProjectField refuses task's project when it names no entry, a non-project, the entry itself, or a done project.
-// It also refuses a project a run holds, and a chain of projects with a cycle.
+// checkProjectField judges the project that task names.
+// It must be an existing, open project that no run holds,
+// and it must not be task itself.
+// Its chain of projects must not loop.
 func checkProjectField(task Task, afterBySlug map[string]Task) error {
 	project, found := afterBySlug[task.Project]
 	switch {
@@ -140,8 +139,8 @@ func checkProjectField(task Task, afterBySlug map[string]Task) error {
 	return nil
 }
 
-// checkOrderField refuses a project's order when it names an entry whose project is not this project.
-// It also refuses an order that names one entry twice.
+// checkOrderField judges a project's order: every entry it names must belong to this project,
+// and no entry may appear in it twice.
 func checkOrderField(project Task, afterBySlug map[string]Task) error {
 	seen := make(map[string]bool, len(project.Order))
 	for _, slug := range project.Order {

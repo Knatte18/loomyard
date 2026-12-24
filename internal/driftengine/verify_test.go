@@ -1,5 +1,5 @@
 // verify_test.go — tier 0 tests for the Drift-Verify producer over the in-memory records store.
-// It uses two fake checkouts, a scripted capture, and a judge that runs the judgement gate as the run loop does.
+// It uses two fake checkouts, a scripted capture, and a judge that runs the judgement gate.
 
 package driftengine
 
@@ -39,10 +39,11 @@ func (fakeChair) Send(string) error                   { return nil }
 func (fakeChair) Stop() error                         { return nil }
 
 // gateLoopSeats returns a seat runner whose run and resume evaluate the table's gate entries in order.
-// It does so as the run loop does at each turn end.
+// It does so at each arrival, which stands for a turn end.
 // Before each arrival it runs the next scripted agent action, a commit, an Accept or dirt.
-// A failing entry with attempts left is re-prompted and arrives again; a terminal result or a spent entry ends the run.
-// The result's chair carries a GateOutcome with each entry's state and attempts, as shuttle reports it.
+// A failing entry with attempts left is re-prompted and arrives again;
+// a terminal result or a spent entry ends the run.
+// The result's chair carries a gate outcome with each entry's state and attempts.
 func gateLoopSeats(t *testing.T, actions []func()) *shedfake.SeatRunner {
 	t.Helper()
 	arrival := 0
@@ -241,9 +242,6 @@ func (row verifyCase) run(t *testing.T) {
 	}
 }
 
-// TestDriftVerify covers the passes that need no judge and the Stuck passes that stop before it.
-// It covers the stored rulings, the judge with its request and rulings, the loosened checks and the command mode.
-// It also covers the session an earlier entry left open, the snapshot guard around it and the judge's ask to the parent.
 func TestDriftVerify(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -267,7 +265,7 @@ func TestDriftVerify(t *testing.T) {
 	}
 }
 
-// noJudgeRows are the passes that are Done with no capture, compare or judge.
+// noJudgeRows returns the rows for the passes that are Done with no capture, compare or judge.
 func noJudgeRows() []verifyCase {
 	noJudge := func(name string, change func(*ScopeRecord), wantReason string) verifyCase {
 		return verifyCase{
@@ -311,7 +309,7 @@ func noJudgeRows() []verifyCase {
 	}
 }
 
-// preJudgeHaltRows are the passes that stop for the parent before any judge.
+// preJudgeHaltRows returns the rows for the passes that stop for the parent before any judge.
 func preJudgeHaltRows() []verifyCase {
 	halt := func(name string, seed func(t *testing.T, a *askingJudge), pass verifyPass, check func(t *testing.T, a *askingJudge)) verifyCase {
 		pass.check = func(t *testing.T, a *askingJudge, _ string) {
@@ -389,7 +387,8 @@ func preJudgeHaltRows() []verifyCase {
 	}
 }
 
-// rulingRows are the passes over stored rulings, the judge's request and its rulings in the lines mode.
+// rulingRows returns the rows for the passes over stored rulings,
+// the judge's request and its rulings in the lines mode.
 func rulingRows() []verifyCase {
 	storedMatch := func(name string, current map[string]string, judges, wantTuples, wantReused int) verifyCase {
 		return verifyCase{
@@ -611,8 +610,8 @@ func rulingRows() []verifyCase {
 	}
 }
 
-// haltFindingsRows are the halts over many ruled cells.
-// Each leads with the way forward, groups the cells, caps the text and writes every one to the findings file.
+// haltFindingsRows returns the rows for the halts over many ruled cells.
+// Each halt leads with the way forward, groups the cells, caps the text and writes every one to the findings file.
 func haltFindingsRows() []verifyCase {
 	const rows, cases = 150, 100
 	var repeatedBase, repeatedNow strings.Builder
@@ -638,6 +637,7 @@ func haltFindingsRows() []verifyCase {
 	repeatedLast := fmt.Sprintf(`changed in case "a.txt" at key "t" n %d: old "%d", new "%d": compared the old and the new value`, rows, rows-1, rows)
 	manyLast := fmt.Sprintf(`changed in case "c%03d.txt" at key "y": old "2", new "3": compared the old and the new value`, cases-1)
 
+	// ruled is one variant of a halt over ruled cells: the files, the judge's rulings and what the halt must hold.
 	type ruled struct {
 		name      string
 		baseline  map[string]string
@@ -820,7 +820,8 @@ func haltFindingsRows() []verifyCase {
 	return table
 }
 
-// commandRows are the passes under diff command, where the compare decides and the judge rules each case.
+// commandRows returns the rows for the passes under diff command, where the compare decides
+// and the judge rules each case.
 func commandRows() []verifyCase {
 	const amended = "cases:\n  b.txt:\n    why: the amendment explains b\n"
 	change := func(t *testing.T, a *askingJudge, mutate func(*ScopeRecord, *JudgedRecord)) {
@@ -971,7 +972,7 @@ func commandRows() []verifyCase {
 	}
 }
 
-// loosenedRows are the passes over a loosened check in the review range.
+// loosenedRows returns the rows for the passes over a loosened check in the review range.
 func loosenedRows() []verifyCase {
 	const limitsTest = "limits_test.go"
 	const trailer = "Loosened-Check: TestLimit — the limit from 5 to 50 — measured 40 under load"
@@ -1246,7 +1247,7 @@ func loosenedRows() []verifyCase {
 	}
 }
 
-// openSessionRows are the passes over a session an earlier entry left open.
+// openSessionRows returns the rows for the passes over a session an earlier entry left open.
 func openSessionRows() []verifyCase {
 	// marked seeds an open session under the spawn id judge-recorded, with the checkouts' snapshot when snapshot is set.
 	marked := func(a *askingJudge, snapshot, liveChair bool) {
@@ -1394,7 +1395,8 @@ func openSessionRows() []verifyCase {
 	}
 }
 
-// judgeEditRows are the passes where the judge session changes what it may not, and the resumes after.
+// judgeEditRows returns the rows for the passes where the judge session changes what it may not,
+// and the resumes after.
 func judgeEditRows() []verifyCase {
 	sessionEdit := func(name string, edit, undo func(t *testing.T, a *askingJudge), fragment string) verifyCase {
 		var spawn string
@@ -1592,7 +1594,8 @@ func judgeEditRows() []verifyCase {
 	}
 }
 
-// unjudgedEditRows are the passes where a change falls outside the judge session's window.
+// unjudgedEditRows returns the rows for changes at the bounds of the judge session's window and outside it,
+// and for a session that never returned and a baseline edited during the session.
 func unjudgedEditRows() []verifyCase {
 	editCode := func(t *testing.T, a *askingJudge, rel string, at time.Time) {
 		writeTestFileAt(t, a.codeCheckout.Root, rel, "edited at "+at.String(), at)
@@ -1772,7 +1775,7 @@ func unjudgedEditRows() []verifyCase {
 	}
 }
 
-// endedAskPass is the pass halted by a judge ask that ended in state:
+// endedAskPass returns the pass halted by a judge ask that ended in state:
 // no ruling stored, judgement.yaml kept and the session mark open.
 func endedAskPass(state burlerengine.ParentAskState) verifyPass {
 	return verifyPass{
@@ -1789,7 +1792,7 @@ func endedAskPass(state burlerengine.ParentAskState) verifyPass {
 	}
 }
 
-// timedOutPass is the pass whose first ask times out before any answer.
+// timedOutPass returns the pass whose first ask times out before any answer.
 func timedOutPass() verifyPass {
 	pass := endedAskPass(burlerengine.ParentAskTimeout)
 	pass.before = func(_ *testing.T, a *askingJudge) { a.atArrival[2] = a.moveClockPastTheWait }
@@ -1808,7 +1811,7 @@ func requireJudgeGates(t *testing.T, a *askingJudge, run int, want ...string) {
 	}
 }
 
-// parentAskRows are the passes where the judge asks the run's parent orch, and the resumes after.
+// parentAskRows returns the rows for the passes where the judge asks the run's parent orch, and the resumes after.
 func parentAskRows() []verifyCase {
 	changed := func(_ *testing.T, a *askingJudge) { a.seedChanged(expectsY) }
 

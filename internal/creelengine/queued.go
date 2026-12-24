@@ -42,7 +42,8 @@ func (s *Store) Queued(receiver string) []QueuedInject {
 }
 
 // PendingCommand returns the id of the oldest command inject named name to receiver that has no outcome yet.
-// Such an inject is queued or being typed; with none it returns 0.
+// Such an inject is queued or being typed;
+// with none it returns 0.
 func (s *Store) PendingCommand(receiver string, name CommandName) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()

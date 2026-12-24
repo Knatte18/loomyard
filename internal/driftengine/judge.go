@@ -1,5 +1,5 @@
-// judge.go holds the judge's seat table and the request Drift-Verify hands it;
-// the `judgement` gate entry checks what the judge writes.
+// judge.go holds the judge request, the judge's seat table
+// and the `judgement` gate entry that checks what the judge writes.
 
 package driftengine
 
@@ -21,11 +21,11 @@ const (
 	judgeStencilName = "drift-template-judge"
 )
 
-// judgeTimeout is the judge session's timeout, since drift.yaml declares no timeout key.
+// judgeTimeout is the judge session's timeout, since `drift.yaml` declares no timeout key.
 const judgeTimeout = 60 * time.Minute
 
 // The judge stencil's mode text, autonomous and with the operator in the pane.
-// It names no engine's tool, so it holds whichever engine the judge launches on.
+// It names no engine's tool, so it holds for every engine.
 const (
 	autonomousJudgeMode = "No operator is present, so make best-judgment rulings and never block on a dialog.\n" +
 		"A question you cannot settle from the request goes to your parent as creel mail, as your parent directive says, never into your pane, which no one reads."
@@ -36,7 +36,7 @@ const (
 // judgeRequestLockName names the lock of the judge request file.
 const judgeRequestLockName = "judge-request.json"
 
-// JudgeIdentity names the line of a judged cell, with the keys a reader of the request file expects.
+// JudgeIdentity names the line of a judged cell.
 type JudgeIdentity struct {
 	Key  string `json:"key,omitempty"`
 	N    int    `json:"n,omitempty"`
@@ -53,9 +53,8 @@ type JudgeCell struct {
 	Old      string        `json:"old"`
 	New      string        `json:"new"`
 	// Why is the covering expectation entry's why.
-	Why string `json:"why"`
-	// OpenRange reports that the covering entry is an open range.
-	OpenRange bool `json:"open_range,omitempty"`
+	Why       string `json:"why"`
+	OpenRange bool   `json:"open_range,omitempty"`
 	// File is the absolute path of the case's file: scratch directory if added, baseline directory if removed, else empty.
 	File string `json:"file,omitempty"`
 }
@@ -79,31 +78,31 @@ type JudgeFile struct {
 	Diff string `json:"diff"`
 }
 
-// JudgeRequest is what one judge spawn is handed, written before the spawn.
-// Under DiffLines it holds Cells and OpenRanges, and under DiffCommand CompareLog.
-// Under either mode it may hold Files and CommitMessages.
+// JudgeRequest holds the values one judge spawn rules on.
+// Cells and OpenRanges are held under the line diff, and CompareLog under the command diff.
+// Files and CommitMessages may be held under either diff.
 type JudgeRequest struct {
 	// SpawnID names the spawn; the judgement must carry it back.
 	SpawnID string `json:"spawn_id"`
-	// Mode is DiffLines or DiffCommand.
+	// Mode is the diff mode: the line diff or the command diff.
 	Mode string `json:"mode"`
-	// Cells are the cells the judge rules on, under DiffLines.
+	// Cells are the cells the judge rules on.
 	Cells []JudgeCell `json:"cells,omitempty"`
-	// OpenRanges are the open ranges covering a judged cell, under DiffLines.
+	// OpenRanges are the open ranges covering a judged cell.
 	OpenRanges []JudgeOpenRange `json:"open_ranges,omitempty"`
-	// CompareLog is the absolute path of the failing compare's log, under DiffCommand.
+	// CompareLog is the absolute path of the failing compare's log.
 	CompareLog string `json:"compare_log,omitempty"`
 	// Expectation is the sealed expectation as text.
 	Expectation string `json:"expectation"`
-	// Amendments are the parent's amendments as text, and empty when there is none.
+	// Amendments are the amendments as text, and empty when there are none.
 	Amendments string `json:"amendments,omitempty"`
-	// Files are the files the judge rules on for loosened checks, under either mode.
+	// Files are the files the judge rules on for loosened checks.
 	Files []JudgeFile `json:"files,omitempty"`
-	// CommitMessages are the whole messages of the commits of the task's range, newest first, under either mode.
+	// CommitMessages are the whole messages of the commits of the task's range, newest first.
 	CommitMessages []string `json:"commit_messages,omitempty"`
 }
 
-// WriteJudgeRequest writes the judge request to p's request file through internal/state.
+// WriteJudgeRequest writes req as the judge request file of p.
 func WriteJudgeRequest(p Paths, req JudgeRequest) error {
 	lock, err := recordLock(p, judgeRequestLockName)
 	if err != nil {
@@ -115,7 +114,7 @@ func WriteJudgeRequest(p Paths, req JudgeRequest) error {
 	return nil
 }
 
-// readJudgeRequest reads the judge request, answering found false when none was written.
+// readJudgeRequest reads the judge request file of p and reports whether one was written.
 func readJudgeRequest(p Paths) (JudgeRequest, bool, error) {
 	lock, err := recordLock(p, judgeRequestLockName)
 	if err != nil {
@@ -145,25 +144,25 @@ func (r JudgeRequest) want() JudgementWant {
 
 // JudgeInputs holds the values one judge spawn is composed from.
 type JudgeInputs struct {
-	// Subject is SubjectDecisionRecord or SubjectBoardEntry.
+	// Subject is a decision record or a board entry.
 	Subject string
-	// Slug is the board entry's slug; required for SubjectBoardEntry.
+	// Slug is the board entry's slug; required when Subject is a board entry.
 	Slug string
 	// DecisionRecordPath is the absolute path of the task's decision record.
 	DecisionRecordPath string
 	// RequestPath is the absolute path of the judge request file.
 	RequestPath string
-	// JudgementPath is the absolute path the judge writes judgement.yaml to.
+	// JudgementPath is the absolute path of `judgement.yaml`.
 	JudgementPath string
 }
 
-// JudgeTable builds the seatengine.Table of one judge spawn: one lead on the review segment.
-// The lead's only output is judgement.yaml.
-// An empty required field of in is refused by name, and cfg.JudgeModel is resolved against reg.
-// With cfg.JudgeInteractive the lead is interactive,
-// and its prompt has it present each cell or case to the operator and record the operator's ruling.
-// The judge changes nothing but its output, so the table carries no PATTERN directive,
-// and it carries no gate; the producer sets it.
+// JudgeTable builds the seatengine.Table of one judge spawn.
+// The table has one lead on the review segment, and the lead's only output is the judgement at `in.JudgementPath`.
+// `in` must set `DecisionRecordPath`, `RequestPath` and `JudgementPath`, and `Slug` when `Subject` is a board entry.
+// `cfg.JudgeModel` must name a model in `reg`.
+// With `cfg.JudgeInteractive`, the lead is interactive,
+// and the operator rules on each cell or case at its pane.
+// The judge changes nothing but its output, so the table has neither a pattern nor a gate.
 func JudgeTable(in JudgeInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	err := requireTold("JudgeTable", []struct{ field, value string }{
 		{"DecisionRecordPath", in.DecisionRecordPath},
@@ -207,9 +206,8 @@ func JudgeTable(in JudgeInputs, cfg Config, reg modelspec.Registry) (seatengine.
 }
 
 // NewJudgementGate returns the gate of the `judgement` entry of the judge's table.
-// It reads the judge request and parses judgement.yaml with ParseJudgement against the JudgementWant the request implies.
-// A parse failure fails the gate with the parser's message, which re-prompts the judge.
-// A missing file fails the gate asking for it.
+// The gate passes once `judgement.yaml` answers the judge request in full.
+// A missing or invalid `judgement.yaml` is reported as findings, not as an error.
 func NewJudgementGate(d Deps) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		request, found, err := readJudgeRequest(d.Paths)

@@ -1,6 +1,6 @@
 // diff.go holds the pure diff of two capture directories:
 // it lists each file as a case of identified lines and reports the cells that differ.
-// It reads files only, takes the compiled key patterns from its caller and reads no config.
+// It reads files only, takes the compiled key patterns as input and reads no config.
 
 package driftengine
 
@@ -23,8 +23,8 @@ const (
 )
 
 // CompileKeyPatterns compiles the key patterns, in order.
-// A pattern that does not compile, or lacks a named group `key` or `value`, is refused naming its index and text.
-// An empty list compiles to none, which makes every line unkeyed.
+// Each pattern must compile and declare the named groups `key` and `value`.
+// An empty list compiles to none.
 func CompileKeyPatterns(patterns []string) ([]*regexp.Regexp, error) {
 	compiled := make([]*regexp.Regexp, 0, len(patterns))
 	for index, pattern := range patterns {
@@ -95,9 +95,8 @@ type CaseListing struct {
 	Lines []ListedLine
 }
 
-// Volatile names what a capture writes that differs between captures whatever the code does, such as provenance,
-// so it is no drift.
-// It holds a hub's `drift.volatile_files` and `drift.volatile_keys` lists.
+// Volatile names what a capture writes that differs between captures whatever the code does,
+// such as provenance, so it is no drift.
 // It also holds the metadata marks an agent sets on a run's capture.
 // The zero Volatile names nothing.
 type Volatile struct {
@@ -125,7 +124,7 @@ func (v Volatile) union(more Volatile) Volatile {
 }
 
 // holdsCase reports whether name is a case the list leaves out whole.
-// The patterns were checked when the config loaded, so a match cannot fail.
+// Each pattern must be a valid `path.Match` pattern.
 func (v Volatile) holdsCase(name string) bool {
 	return slices.ContainsFunc(v.Files, func(pattern string) bool {
 		target := name
@@ -160,10 +159,14 @@ func (v Volatile) withoutListed(listings []CaseListing) []CaseListing {
 }
 
 // ListCaptures reads every regular file under dir, at any depth, as a case.
-// A case is named by its slash-separated path relative to dir, and the cases are sorted by name.
-// It normalises CRLF to LF and drops the empty line a trailing newline leaves.
-// The first pattern that matches a line with a non-empty `key` group keys the line by that group.
-// The line's value is the pattern's `value` group, and a line no pattern keys that way is unkeyed.
+// Each pattern must declare the named groups `key` and `value`.
+// A case is named by its slash-separated path relative to dir.
+// The cases are sorted by name.
+// A CRLF line ending reads as LF.
+// A trailing newline adds no empty line.
+// A line is keyed by the `key` group of the first pattern that matches it with a non-empty key.
+// Its value is that pattern's `value` group.
+// A line no pattern keys that way is unkeyed.
 func ListCaptures(dir string, patterns []*regexp.Regexp) ([]CaseListing, error) {
 	var names []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -232,10 +235,10 @@ func listLines(content string, patterns []*regexp.Regexp) []ListedLine {
 	return lines
 }
 
-// DiffCaptures lists both capture directories and returns their cells in case order, then in file order.
+// DiffCaptures returns the cells that differ between baselineDir and currentDir, in case order.
 // A file only in currentDir is an added case, one only in baselineDir a removed case.
-// For a case on both sides, a changed or removed line follows the baseline's file order,
-// and an added line follows them in the current file's order.
+// For a case on both sides, changed and removed lines follow the baseline's file order,
+// and added lines follow them in the current file's order.
 // Unkeyed identities pair by position among the unkeyed lines, so a keyed line inserted moves no unkeyed identity.
 func DiffCaptures(baselineDir, currentDir string, patterns []*regexp.Regexp) ([]Cell, error) {
 	baseline, err := listCasesByName(baselineDir, patterns)
@@ -274,7 +277,7 @@ func DiffCaptures(baselineDir, currentDir string, patterns []*regexp.Regexp) ([]
 	return cells, nil
 }
 
-// listCasesByName lists dir and keys the cases by name.
+// listCasesByName returns the cases under dir, keyed by name.
 func listCasesByName(dir string, patterns []*regexp.Regexp) (map[string]CaseListing, error) {
 	listings, err := ListCaptures(dir, patterns)
 	if err != nil {

@@ -1,5 +1,4 @@
 // delivery_test.go covers the hub delivery over a hubforge hub with a pair.
-// It seeds reed states on disk, replaces the worktree wiring with a stub and answers tmux from recordings.
 
 package creelcli
 
@@ -199,13 +198,12 @@ func newStubbedDelivery(hub *hubforge.Hub, stubs map[string]*stubOps) *hubDelive
 // recordedStrandPID is the pane pid a replay answers for the running strand of the recorded listing.
 const recordedStrandPID = 1<<30 + 4
 
-// runningStrand is a strand bound to the pane the recorded listing shows running, in a window of its own.
+// runningStrand returns a strand bound to the pane the recorded listing shows running, in a window of its own.
 func runningStrand(name, guid string) reedengine.Strand {
 	return reedengine.Strand{Name: name, GUID: guid, PaneID: "%2", Display: render.Display{Anchor: render.AnchorOwnWindow}}
 }
 
 // replayRunningStrand returns the Outside whose server-wide pane listing shows a running strand in session.
-// It cuts the session-start-stop recording to its first listing of a started session and the pane age read after it.
 func replayRunningStrand(t *testing.T, session string) reedengine.Outside {
 	t.Helper()
 	const name = "session-start-stop"
@@ -232,7 +230,7 @@ func replayRunningStrand(t *testing.T, session string) reedengine.Outside {
 	return replay.Outside(nil)
 }
 
-// countListings wraps the delivery's server listing and returns the number of calls made to it so far.
+// countListings returns a running count of the server listings delivery makes after this call.
 func countListings(delivery *hubDelivery) *int {
 	listings := new(int)
 	listServer := delivery.listServer
@@ -263,8 +261,8 @@ func seedReedState(t *testing.T, path string, strands map[string]string) {
 	}
 }
 
-// seedReedStrands persists whole reed strands, provider and creel-hooks mark included.
-// It writes them to the reed state of the worktree at path.
+// seedReedStrands persists whole reed strands, provider and creel-hooks mark included,
+// in the reed state of the worktree at path.
 func seedReedStrands(t *testing.T, path string, strands []reedengine.Strand) {
 	t.Helper()
 	location, err := lymcwd.ResolveWorktree(path)
@@ -280,7 +278,7 @@ func seedReedStrands(t *testing.T, path string, strands []reedengine.Strand) {
 	}
 }
 
-// pauseRecordPath is where the hub's pause record lives, told through the worktree at path.
+// pauseRecordPath returns where the hub's pause record lives, told through the worktree at path.
 func pauseRecordPath(t *testing.T, path string) string {
 	t.Helper()
 	location, err := lymcwd.ResolveWorktree(path)
@@ -732,15 +730,9 @@ func TestHubDelivery(t *testing.T) {
 	})
 }
 
-// TestHubDelivery_SkipsAWorktreeThatNoLongerResolves pins the skip of a listed worktree that no longer resolves.
-// Strands returns the others' strands for that call.
-// It logs the first skip of a path at Info for a teardown and at Warn otherwise, and a repeated skip at Debug.
-// An unusable recorded anchor still fails the call.
-// It fails the resolve for a reason other than not being a git repository.
-// It is not parallel:
-// logcapture.CaptureVerbose swaps the process-global logger, and its rows assert on the captured lines.
 func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 	tiergate.Require(t, 1)
+	// Not parallel: capturing the log swaps the process-global logger, and the rows assert on the captured lines.
 	newHub := func(t *testing.T) (*hubforge.Hub, string, string) {
 		hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
 		return hub, hub.PrimeWorktree(), hub.PairCodeWorktree(pairSlug)
@@ -892,6 +884,8 @@ func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 		}
 		delivery := newStubbedDelivery(hub, map[string]*stubOps{prime: {}, pair: {}})
 
+		// An unusable anchor fails the resolve for a reason other than not being a git repository,
+		// so it is no skip.
 		_, err := delivery.Strands()
 		if !errors.Is(err, lymcwd.ErrInvalidAnchor) || errors.Is(err, errWorktreeGone) {
 			t.Errorf("Strands() with an unusable anchor = %v; want a failure wrapping ErrInvalidAnchor and not a skip", err)

@@ -87,10 +87,10 @@ func TestRenderEarlierCommits(t *testing.T) {
 	}
 }
 
-// earlierCommitsOfRig is the earlier-commit list the fixer rig's kit carries.
+// earlierCommitsOfRig is the earlier-commit list that the fixer in these tests receives.
 const earlierCommitsOfRig = "- `0123456789ab` Move the allowlisted write to its own file"
 
-// fakeCardFixer is a scripted gatefixer.Fixer.
+// fakeCardFixer is a scripted fixer.
 // It records the spec it is handed and the phase the run was in at its spawn and at its first wait,
 // and it answers each call as its fields say.
 type fakeCardFixer struct {
@@ -113,11 +113,13 @@ type fakeCardFixer struct {
 	awaitedGuids []string
 }
 
+// Returns the state the run's phase file holds.
 func (f *fakeCardFixer) phase() string {
 	phase, _ := readRunFile[runPhase](f.run.path(phaseFile))
 	return phase.State
 }
 
+// Records spec and the run's phase, then answers as the fake's fields say.
 func (f *fakeCardFixer) SpawnOrAttach(store gatefixer.Store, spec gatefixer.Spec) (*gatefixer.Record, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -133,6 +135,8 @@ func (f *fakeCardFixer) SpawnOrAttach(store gatefixer.Store, spec gatefixer.Spec
 	return record, true, nil
 }
 
+// Records the phase at the first wait, then answers as the fake's fields say.
+// A result with no status answers running.
 func (f *fakeCardFixer) Await(rec *gatefixer.Record, _, _ time.Duration) (*gatefixer.Result, error) {
 	f.mu.Lock()
 	first := !f.awaited
@@ -150,13 +154,14 @@ func (f *fakeCardFixer) Await(rec *gatefixer.Record, _, _ time.Duration) (*gatef
 	}
 	result := f.result
 	if result.Status == "" {
-		// A fixer still running answers after a short tick, so the wait loop does not spin.
+		// A running answer comes after a short tick, so repeated waits do not spin.
 		time.Sleep(10 * time.Millisecond)
 		result.Status = gatefixer.StatusRunning
 	}
 	return &result, nil
 }
 
+// Records the record's strand as stopped, then answers as the fake's fields say.
 func (f *fakeCardFixer) Stop(rec *gatefixer.Record) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -165,7 +170,7 @@ func (f *fakeCardFixer) Stop(rec *gatefixer.Record) error {
 }
 
 // fixerRig is one run directory under a key directory.
-// It holds the scripted gate tree, fixer, stopper and tree-identity seam that a run of the fixer phase reaches.
+// It holds the scripted gate tree, fixer, stopper and tree-identity seam.
 type fixerRig struct {
 	t       *testing.T
 	run     detachRun
@@ -174,10 +179,10 @@ type fixerRig struct {
 	fixer   *fakeCardFixer
 	stencil string
 
-	// on and kitErr are what the cardFixer seam answers.
+	// on and kitErr are what the card fixer lookup answers.
 	on     bool
 	kitErr error
-	// engine is the engine the kit names.
+	// engine is the name of the prompt engine the fixer is given.
 	engine string
 	// codes are the exit codes of the gate calls in order; the last repeats.
 	codes []int
@@ -196,12 +201,14 @@ type fixerRig struct {
 	stopperErr   error
 	stoppedGuids []string
 	treeDirs     []string
-	// callsAtFormat holds how many gate calls had run each time the kit formatted the fixer's files.
+	// callsAtFormat holds how many gate calls had run each time the fixer's files were formatted.
 	callsAtFormat []int32
 }
 
 var identityAfterFix = treeRecord{Tree: "tree-after-fix", Dirty: []string{"fixed.go"}}
 
+// Returns a rig for a new run with a live lease.
+// Its gate calls exit with the codes in order, the last one repeating; its fixer answers done.
 func newFixerRig(t *testing.T, codes ...int) *fixerRig {
 	t.Helper()
 	keyDir := t.TempDir()
@@ -213,6 +220,7 @@ func newFixerRig(t *testing.T, codes ...int) *fixerRig {
 	return &fixerRig{t: t, run: run, keyDir: keyDir, store: keyFixerStore{dir: keyDir}, fixer: &fakeCardFixer{run: run, result: gatefixer.Result{Status: gatefixer.StatusDone, Reply: "FIXER REPLY"}}, stencil: stencilkit.Seed(t), on: true, engine: "claude", codes: codes}
 }
 
+// Returns the rig's gate command tree; its `test` command exits with the rig's codes, in order.
 func (r *fixerRig) gateTree() *cobra.Command {
 	root := &cobra.Command{Use: "gate", Args: cobra.ArbitraryArgs}
 	root.AddCommand(&cobra.Command{
@@ -238,6 +246,7 @@ func (r *fixerRig) gateTree() *cobra.Command {
 	return root
 }
 
+// Returns the run's seams, backed by the rig's fields: the card fixer lookup, the fixer stopper and the tree identity.
 func (r *fixerRig) seams() detachSeams {
 	return detachSeams{
 		cardFixer: func(detachRequest) (cardFixerKit, bool, error) {
@@ -263,11 +272,13 @@ func (r *fixerRig) seams() detachSeams {
 	}
 }
 
+// Runs request in the rig's run with the rig's gate and seams, and returns its exit.
 func (r *fixerRig) runRequest(request detachRequest) detachExit {
 	r.t.Helper()
 	return r.run.runWithFixer(context.Background(), request, r.gateTree, r.seams())
 }
 
+// Returns the contents of the run's stderr file.
 func (r *fixerRig) stderr() string {
 	r.t.Helper()
 	data, err := os.ReadFile(r.run.path(stderrFile))
@@ -277,6 +288,7 @@ func (r *fixerRig) stderr() string {
 	return string(data)
 }
 
+// Returns the fixer record saved in the key directory.
 func (r *fixerRig) storedRecord() gatefixer.Record {
 	r.t.Helper()
 	record, found := readRunFile[gatefixer.Record](filepath.Join(r.keyDir, fixerRecordFile))
@@ -618,7 +630,7 @@ func TestRunWithFixer(t *testing.T) {
 		}
 	})
 
-	// This subtest waits out the runner's one-second lease read, a package constant.
+	// A one-second lease read, a package constant, makes this subtest slow.
 	t.Run("LapsedLeaseDuringTheFixerStopsIt", func(t *testing.T) {
 		t.Parallel()
 		rig := newFixerRig(t, 1)

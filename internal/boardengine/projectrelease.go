@@ -1,4 +1,4 @@
-// projectrelease.go — the release of a project together with its draft member tasks, in one write.
+// projectrelease.go implements releasing a project together with its draft member tasks, in one write.
 
 package boardengine
 
@@ -8,16 +8,13 @@ import (
 	"strings"
 )
 
-// SetStatusReleasingProject sets or clears the status of the entry idOrSlug names under the write lock.
-// A null status on a project whose status is empty also releases every direct member task in draft.
-// The members are released in the same write, so one release lets the project's whole family start.
-// Each member is validated as its own release would be.
-// One failing member refuses the whole write.
-// A null status on a project whose status is a run status or done is refused.
-// The refusal names the release of each draft member as the way forward.
+// SetStatusReleasingProject sets or clears the status of the entry idOrSlug names.
+// A nil status on a project whose status is empty also releases its direct member tasks in draft.
+// Each member must be releasable on its own,
+// and the project and its members are released in one write, or none is.
+// A project with a run status, or one that is done, cannot be released.
 // It returns the slugs of the released members in store order, empty for any other write.
-// It also returns the warning of a render that failed after the save, which names the cause and `lym board rerender`,
-// and it is empty when the render wrote the files.
+// It also returns a warning about rendering the files after the save, empty when they were written.
 func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]string, string, error) {
 	var released []string
 	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
@@ -28,8 +25,9 @@ func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]strin
 	return released, renderWarning, err
 }
 
-// setStatusReleasingProject applies the write SetStatusReleasingProject describes to the store, in memory.
-// On an error the store may hold part of the release, so the caller must not save it.
+// setStatusReleasingProject sets or clears the status of the entry selector names in the store, in memory.
+// It returns the slugs of the draft members released with the project, in store order.
+// After an error the store may hold part of the release, so the caller must not save it.
 func (s *Store) setStatusReleasingProject(selector any, status *string) ([]string, error) {
 	current, found := s.GetTask(selector)
 	if !found {
@@ -68,7 +66,7 @@ func draftMembers(tasks []Task, project string) []string {
 	return members
 }
 
-// projectReleaseRefusal is the refusal of a null status on a project whose status is a run status or done.
+// projectReleaseRefusal returns the error that refuses to release project, whose status is a run status or done.
 // It names the release of each draft member by its slug, or says there is none to release.
 func projectReleaseRefusal(project Task, members []string) error {
 	refusal := fmt.Sprintf("project %q has status %q, and only a project with no status is released with its draft member tasks", project.Slug, *project.Status)

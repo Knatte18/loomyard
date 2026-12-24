@@ -1,7 +1,7 @@
 // farmroute_integration_linux_test.go covers which way a tier run goes between a farm and this machine:
 // the fallbacks before a farm run starts and the one local rerun after one.
-// The rows that read what a real farm does run in turn on the one live farm the lease flows start.
-// The rows whose farm run is scripted run over a scripted lease with no farm started.
+// Rows with a scripted farm run need no farm started;
+// the others run in turn on one listener, with or without a farm connected.
 
 package gatecli
 
@@ -136,6 +136,8 @@ type observingExecutor struct {
 	runs []tierRun
 }
 
+// attempt returns the real executor's result, or one refused for refusal when that is set.
+// It counts the attempt, keeps its run and calls observe.
 func (o *observingExecutor) attempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, before map[string]bool, listed bool) tierResult {
 	o.attempts++
 	o.runs = append(o.runs, run)
@@ -164,7 +166,8 @@ type fallbackCase struct {
 	// slots is the slot count of the tier; 0 stands for 1.
 	slots int
 	// wantLine is a part of a line stderr must hold.
-	wantLine  string
+	wantLine string
+	// wantLocal is the count of local attempts.
 	wantLocal int
 	// wantRecords holds the outcome of each record written, in order.
 	wantRecords []string
@@ -455,8 +458,6 @@ func (r *cleanRepo) startTree(t *testing.T) startTree {
 	return r.start
 }
 
-// TestFallbacksOverAScriptedFarm runs, in turn, the fallback rows whose farm run is scripted.
-// What they check happens on the caller's side, so they need a hub and its prime but no listener or farm server.
 func TestFallbacksOverAScriptedFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -465,11 +466,14 @@ func TestFallbacksOverAScriptedFarm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What the scripted rows check happens on the caller's side,
+	// so they need a hub and its prime but no listener or farm server.
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	rig := &farmRig{hub: h, prime: h.PrimeWorktree(), machine: machine}
 	rig.write(t, "go.mod", farmFixtureModule)
 	rig.write(t, "pkg/p_test.go", farmPassingTest)
 
+	// The rows run in turn, since they share the prime worktree.
 	for _, tt := range fallbackCases() {
 		if tt.farm != nil {
 			t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })

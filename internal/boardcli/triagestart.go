@@ -1,5 +1,5 @@
-// triagestart.go holds the `lym board triage` verb group and its `start`.
-// start starts the triage agent over one triage line's notes and writes the record its dobby concludes it from.
+// triagestart.go holds the board's triage verb group and its start verb.
+// The start verb starts the triage agent over one triage line's notes and writes the record its dobby concludes it from.
 
 package boardcli
 
@@ -37,14 +37,13 @@ type triageStartShuttle interface {
 	StrandLive(slug, name string) (bool, error)
 }
 
-// triageStartSeams are what `lym board triage start` reaches beyond the hub's files: the agent's window and the orch's.
+// triageStartSeams are what the start verb reaches beyond the hub's files: the agent's window and the nearest orch.
 type triageStartSeams struct {
 	// shuttle opens the shuttle the agent runs through in the worktree location names.
 	shuttle func(location *lymcwd.Location) (triageStartShuttle, error)
 	// parent names the nearest live orch of location, empty when there is none.
 	parent func(location *lymcwd.Location) (string, error)
-	// now is the start's time.
-	now func() time.Time
+	now    func() time.Time
 }
 
 // hubTriageStartSeams are the seams of the verb over a real hub.
@@ -57,13 +56,13 @@ var hubTriageStartSeams = triageStartSeams{
 	now: time.Now,
 }
 
-// triageStartPayload is the payload of `triage start`.
+// triageStartPayload holds the keys the payload of `triageStart` must and may carry.
 var triageStartPayload = payloadKeys{required: []string{"notes"}, optional: []string{"sweep", "level"}}
 
-// triageStartNotePayload is one note object of the `triage start` payload.
+// triageStartNotePayload holds the keys one note in the payload of `triageStart` must and may carry.
 var triageStartNotePayload = payloadKeys{required: []string{"slug"}, optional: []string{"new", "due"}}
 
-// triageCommand builds the `triage` command group over the worktree *location holds once PersistentPreRunE resolved it.
+// triageCommand returns the triage command group, which reads the worktree from *location when a command runs.
 func triageCommand(location **lymcwd.Location) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "triage",
@@ -116,6 +115,7 @@ Examples:
 
 // triageStart starts the triage agent over the notes payload lists, in the worktree of location.
 // strand is the calling session's agent name, empty for the operator at a terminal.
+// It prints the result to out and returns the exit code.
 func triageStart(out io.Writer, location *lymcwd.Location, strand, payload string, seams triageStartSeams) int {
 	if location == nil {
 		return outputError(out, "the triage agent starts only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")
@@ -228,9 +228,12 @@ func triageStart(out io.Writer, location *lymcwd.Location, strand, payload strin
 }
 
 // startTriageAgent starts the triage agent of the worktree of location, the beam slug or the prime for the empty slug.
-// It works taken at level, fresh and due being their new and due marks; sweep marks a sweep line.
-// It reads the agent's model and timeout from the worktree's beam settings.
-// It records strand as the starter, or the operator for an empty strand.
+// The agent works the taken notes at level.
+// fresh and due list the slugs of the notes marked new and due.
+// sweep marks a sweep line.
+// The model and timeout are the worktree's own, so the caller passes neither.
+// The record names strand as the starter, or the operator for an empty strand.
+// It returns the record of the started agent.
 func startTriageAgent(location *lymcwd.Location, slug string, level stopclass.Level, taken []dobbyengine.NoteView, fresh, due []string, sweep bool, strand string, seams triageStartSeams) (triageagent.Record, error) {
 	dirs := fabricengine.ConfigDirs(location)
 	cfg, err := dobbyengine.LoadConfig(dirs)
@@ -271,9 +274,11 @@ func startTriageAgent(location *lymcwd.Location, slug string, level stopclass.Le
 	})
 }
 
-// triageStandsRefusal refuses a start while record stands in the worktree of the beam slug, the prime for the empty slug.
-// It names whether the record's strand still lives, read through the shuttle open answers for location.
-// A strand whose liveness does not read counts as live, so the caller keeps the line rather than mail it.
+// triageStandsRefusal returns the exit code for refusing a start while record stands in the worktree of slug,
+// the prime for the empty slug.
+// The refusal names whether the record's strand still lives.
+// A record that has not ended counts as live when its strand's liveness does not read;
+// so its line is kept rather than mailed.
 func triageStandsRefusal(out io.Writer, record triageagent.Record, slug string, open func(*lymcwd.Location) (triageStartShuttle, error), location *lymcwd.Location) int {
 	live := !record.Ended
 	if live {
@@ -294,7 +299,6 @@ func triageStandsRefusal(out io.Writer, record triageagent.Record, slug string, 
 }
 
 // triageWorktree returns the prime of location's hub and the slug of location's worktree, empty for the prime.
-// It refuses a worktree that is neither the prime nor a beam, since no dobby there concludes a triage agent.
 func triageWorktree(location *lymcwd.Location) (*lymcwd.Location, string, error) {
 	prime, err := hubgeom.PrimeWithoutGit(location)
 	if err != nil {
@@ -315,7 +319,7 @@ func triageWorktree(location *lymcwd.Location) (*lymcwd.Location, string, error)
 	return prime, slug, nil
 }
 
-// refuseOffWorktreeOwner refuses when another machine owns the worktree of slug, the prime for the empty slug.
+// refuseOffWorktreeOwner returns an error when another machine owns the worktree of slug, the prime for the empty slug.
 func refuseOffWorktreeOwner(prime *lymcwd.Location, slug string) error {
 	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(prime.HubPath))
 	if err != nil {

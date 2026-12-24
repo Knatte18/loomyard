@@ -1,5 +1,5 @@
 // costsplit.go splits a cost report's window spend by role, by model and by the two together.
-// Each landed run's session records are cut into priced parts, one per role and model.
+// Each landed run's session records are cut into parts, each under one role and one model.
 // A session's listed forks give parts under their own roles.
 
 package reportengine
@@ -13,9 +13,11 @@ import (
 
 // CostShare is the spend of one role, one model or one role and model pair over a cost report's landed runs.
 // Runs counts the runs holding a session of the group, whether or not its cost is known.
-// CostUSD sums the group's known session costs, and MeanUSD is that sum over Runs.
+// CostUSD totals the known costs of the group's parts,
+// and MeanUSD is CostUSD over Runs.
 // Share is CostUSD over the window's known spend, nil when the window holds no known spend.
-// UnpricedSessions counts the sessions whose part in the group has unknown cost; such a part adds nothing to CostUSD.
+// UnpricedSessions counts the sessions whose part in the group has unknown cost;
+// such a part adds nothing to CostUSD.
 type CostShare struct {
 	Role             string   `json:"role,omitempty"`
 	Model            string   `json:"model,omitempty"`
@@ -26,7 +28,8 @@ type CostShare struct {
 	UnpricedSessions int      `json:"unpriced_sessions"`
 }
 
-// costShareKey names a group of a split; the field a split does not group by stays empty.
+// costShareKey names a group of a split;
+// the field a split does not group by stays empty.
 type costShareKey struct {
 	role  string
 	model string
@@ -72,12 +75,12 @@ type forkTake struct {
 	unpriced bool
 }
 
-// sessionParts cuts session into one part per role and model.
-// Each entry of its forks list gives one part per model it ran on, under the entry's role.
-// The session's own role keeps, per model, what is left once its forks' parts are taken out;
+// sessionParts returns the parts of session, each under one role and one model.
+// Each fork gives one part per model it ran on, under the fork's role.
+// The session's own role gets, per model, what the forks did not use;
 // a model only its forks ran on gives the session's role no part.
-// What is left has unknown cost when the model's cost, or any fork's cost on that model, is unknown.
-// A session with no forks list is one part per model it ran on, under its own role.
+// That part's cost is unknown when the model's cost, or any fork's cost on that model, is unknown.
+// A session without forks gives one part per model it ran on, under its own role.
 func sessionParts(session shedrun.SessionUsageRecord) []sessionPart {
 	var parts []sessionPart
 	taken := map[string]*forkTake{}
@@ -115,7 +118,8 @@ func sessionParts(session shedrun.SessionUsageRecord) []sessionPart {
 }
 
 // sessionModels returns the per-model usage of session, forks included:
-// its models list, or else one entry of its own model, counts and cost, a count unknown reading as zero.
+// its models list, or else one entry of its own model, counts and cost.
+// A token count the record leaves unknown reads as zero.
 func sessionModels(session shedrun.SessionUsageRecord) []shedrun.ModelUsage {
 	if len(session.Models) > 0 {
 		return session.Models
@@ -136,7 +140,8 @@ func sessionModels(session shedrun.SessionUsageRecord) []shedrun.ModelUsage {
 	}}
 }
 
-// forkModels returns the per-model usage of fork: its models list, or else one entry of its own model, counts and cost.
+// forkModels returns the per-model usage of fork:
+// its models list, or else one entry of its own model, counts and cost.
 func forkModels(fork shedrun.ForkUsage) []shedrun.ModelUsage {
 	if len(fork.Models) > 0 {
 		return fork.Models

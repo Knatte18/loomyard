@@ -24,10 +24,12 @@ func configDirs(location *lymcwd.Location, inHub bool) configengine.Dirs {
 }
 
 // loadGate resolves the worktree that contains dir and loads its gate config.
-// Inside a hub the config is the hub's, with this machine's override; outside every hub it is the worktree's own.
+// Inside a hub the config is the hub's, with this machine's override;
+// outside every hub it is the worktree's own.
 // A plain git worktree of a hub's repository, made outside the hub, takes the hub's config.
 // In that case location is the hub's worktree that holds the repository's main worktree.
-// plainRoot is then the plain worktree's root, and it is empty for every other dir.
+// plainRoot is then the plain worktree's root,
+// and it is empty for every other dir.
 // A refusal is returned as its message, with the other results unset.
 // loadErr is the load's error when a gate config is present and does not load, and nil otherwise.
 func loadGate(dir string) (location *lymcwd.Location, inHub bool, plainRoot string, cfg gateslot.Config, refusal string, loadErr error) {
@@ -61,8 +63,9 @@ func loadGate(dir string) (location *lymcwd.Location, inHub bool, plainRoot stri
 	return location, true, plainRoot, cfg, "", nil
 }
 
-// resolveHub returns the location of the hub worktree that contains dir, and whether dir is inside a hub at all.
-// A dir in a records worktree resolves to the code worktree it pairs with, since every gate verb acts on code.
+// resolveHub returns the location of the hub worktree that contains dir,
+// and whether dir is inside a hub.
+// A dir in a records worktree resolves to the code worktree it pairs with.
 // A dir outside every git worktree, or in a worktree whose hub carries no board, is outside every hub.
 func resolveHub(dir string) (*lymcwd.Location, bool, error) {
 	location, err := lymcwd.ResolveWorktree(dir)
@@ -110,7 +113,7 @@ const (
 )
 
 // gateLoadRefusal returns the refusal for err, which failed step while loading the gate config for dir.
-// loadErr is err when a gate config is present and does not load, and nil for any other failure.
+// loadErr is err only when a gate config is present and does not load, and nil otherwise.
 func gateLoadRefusal(step gateLoadStep, dir string, err error) (refusal string, loadErr error) {
 	switch step {
 	case loadStepResolveHub:

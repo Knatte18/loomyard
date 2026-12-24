@@ -1,5 +1,5 @@
 // verdict.go renders a task's regression check from its committed drift records.
-// The result is the markdown section a landing carries in its pull request and landing commit.
+// The result is a markdown section.
 
 package driftengine
 
@@ -11,14 +11,16 @@ import (
 // verdictHeading is the heading that opens the regression check section.
 const verdictHeading = "## Regression check"
 
-// Verdict renders the task's regression check as a markdown section from its drift records,
-// so a hand edit of a record never reaches the landing, and it runs no capture.
-// The section names the scope, the commit the counted baseline was captured at, and the last check's counts.
-// It names the expectation entries no cell used and the capture files and keys marked as metadata.
-// It also lists each loosened check of the last check with its ruling and cause.
-// It also names the open ranges the judge looked into and the parent's amendments.
-// It returns "" when no scope record exists,
-// so a task no Drift row recorded a scope for carries no section, and it creates no directory.
+// Verdict renders the task's regression check as a markdown section from its drift records and runs no capture.
+// The section names the scope.
+// Unless the scope is off, it also names the capture files and keys left out as metadata,
+// the open ranges the judge looked into, and the parent's amendments.
+// For a scope that is on and not deferred, it says the check was not run when no check is recorded.
+// Otherwise it names the commit the counted baseline was captured at, when a commit recorded one,
+// the last check's outcome with its counts, or with its exit code for a command diff,
+// the expectation entries no cell used outside a command diff,
+// and each loosened check with its ruling and cause.
+// It returns "" when no scope record exists, so the task carries no section, and it creates no directory.
 func Verdict(d Deps) (string, error) {
 	records, err := ReadRecords(d)
 	if err != nil {
@@ -132,7 +134,8 @@ func checkLines(check CheckResult) []string {
 	return lines
 }
 
-// rangeLines renders each open range with the covering entry's why and the judge's sentence on what it checked under it.
+// rangeLines renders each open range with the covering entry's why
+// and the judge's sentence on what it checked under it.
 func rangeLines(ranges []JudgedRange) []string {
 	if len(ranges) == 0 {
 		return nil

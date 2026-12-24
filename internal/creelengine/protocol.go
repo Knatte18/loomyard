@@ -27,29 +27,25 @@ const (
 	VerbInterrupt  = "interrupt"
 	VerbHold       = "hold"
 	VerbRelease    = "release"
-	// VerbWithdraw removes a program's own queued injects and unread mail to one receiver; only the Go client sends it.
+	// VerbWithdraw removes a program's own queued injects and unread mail to one receiver.
 	VerbWithdraw = "withdraw"
-	// VerbDropRun drops the unread mail tagged with one run, whatever its sender; only the Go client sends it.
+	// VerbDropRun drops the unread mail tagged with one run, whatever its sender.
 	VerbDropRun = "drop-run"
-	// VerbClaim hands a strand's tool-boundary hook its unread mail, which the client acknowledges on the same connection.
+	// VerbClaim hands a strand its unread mail at a tool boundary or a turn end,
+	// which the client acknowledges on the same connection.
 	VerbClaim = "claim"
-	// VerbHookWait holds a strand's idle waiter until the daemon rings it or a newer waiter supersedes it.
-	// A ring to a waiter whose request set takes_mail carries the claimed messages, which the client acknowledges.
+	// VerbHookWait holds a strand's idle waiter until the hub rings it or a newer waiter supersedes it.
+	// A ring to a waiter whose request sets TakesMail carries the claimed messages, which the client acknowledges.
 	VerbHookWait = "hook-wait"
 	// VerbAwaitsReply answers whether the strand in From awaits the reply to a question it asked.
-	// Only the Go client sends it.
 	VerbAwaitsReply = "awaits-reply"
 	// VerbOpenQuestions answers the questions this hub's strands asked that are still open.
-	// Only the Go client sends it.
 	VerbOpenQuestions = "open-questions"
 	// VerbSettleUnanswered lets a program settle unanswered the open question in ID that it holds.
-	// Only the Go client sends it.
 	VerbSettleUnanswered = "settle-unanswered"
 	// VerbMarkHeld lets a program mark the messages in IDs that it holds as still tended.
-	// Only the Go client sends it.
 	VerbMarkHeld = "mark-held"
 	// VerbPendingCommand answers in ID the inject of Command to Receiver that has no outcome yet, 0 for none.
-	// Only the Go client sends it.
 	VerbPendingCommand = "pending-command"
 )
 
@@ -62,24 +58,27 @@ const CodeProgramClaimInStrandPane = "program-claim-in-strand-pane"
 // maxRequestBytes bounds one request line: a 64 KiB body whose every byte is escaped fits.
 const maxRequestBytes = 1 << 20
 
-// PostTags are what a notice is about, set only through the Go client; a post to another hub or machine drops them.
+// PostTags are what a notice is about.
+// A post to another hub or machine drops them.
 type PostTags struct {
 	// Topic names what the notice reports on.
 	// A post with a topic returns undelivered its sender's unread, unreserved mail to the same receiver under the same topic,
 	// so the receiver reads only the newest notice of each topic.
 	Topic string
-	// Run is the slug of the run the message concerns, which DropRun drops the unread mail of once the run is gone.
+	// Run is the slug of the run the message concerns.
+	// Once the run is gone, drop-run drops the unread mail tagged with it.
 	Run string
 	// Fallback is the strand a post to a program would have reached had it not been rerouted to that program.
 	// A post keeps it only when it names a strand and the receiver is a program.
 	// It grants the poster nothing, since it names a strand the poster could have mailed directly.
 	Fallback string
-	// TurnReply marks an orch turn's final text that the Slack turn-end hook posts as its reply to the operator.
+	// TurnReply marks an orch turn's final text, which is posted on Slack as its reply to the operator.
 	TurnReply bool
 }
 
 // Request is the one line a client sends on a connection.
-// Which fields a verb reads is part of the verb: the daemon ignores the rest.
+// Which fields a verb reads is part of the verb;
+// the daemon ignores the rest.
 type Request struct {
 	Verb  string `json:"verb"`
 	Claim Claim  `json:"claim"`
@@ -88,7 +87,8 @@ type Request struct {
 	Receiver string `json:"receiver,omitempty"`
 	// Text is the body of post and reply, and the text of inject.
 	Text string `json:"text,omitempty"`
-	// Command and Argument make inject a command inject; Text is then empty.
+	// Command and Argument make inject a command inject;
+	// Text is then empty.
 	// Command is also the name pending-command asks about.
 	Command  CommandName `json:"command,omitempty"`
 	Argument string      `json:"argument,omitempty"`
@@ -104,11 +104,12 @@ type Request struct {
 	Interrupt bool `json:"interrupt,omitempty"`
 	// ExpectReply marks a post as expecting a reply, which Wait implies.
 	ExpectReply bool `json:"expect_reply,omitempty"`
-	// Topic, Run and Fallback are the tags of a post, which only the Go client sets; Run is also the run drop-run names.
+	// Topic, Run and Fallback are the tags of a post;
+	// Run is also the run drop-run names.
 	Topic    string `json:"topic,omitempty"`
 	Run      string `json:"run,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
-	// TurnReply is the post tag that marks the Slack turn-end hook's reply, which only the Go client sets.
+	// TurnReply is the post tag that marks a turn's final reply to the operator on Slack.
 	TurnReply bool `json:"turn_reply,omitempty"`
 	// TTLSeconds is the TTL of an inject, 0 for the default.
 	TTLSeconds int64 `json:"ttl_s,omitempty"`
@@ -116,16 +117,19 @@ type Request struct {
 	ForSeconds int64 `json:"for_s,omitempty"`
 	// Since is the lower time bound of log.
 	Since time.Time `json:"since,omitzero"`
-	// Stop marks a claim as the turn-end Stop hook's; absent, the claim is a tool boundary's.
+	// Stop marks a claim made at the end of a turn;
+	// absent, the claim is made at a tool boundary.
 	Stop bool `json:"stop,omitempty"`
-	// StopHookActive is the Stop hook input's stop_hook_active, read by the claim verb alone.
+	// StopHookActive is the stop_hook_active input of a turn-end claim, read by the claim verb alone.
 	StopHookActive bool `json:"stop_hook_active,omitempty"`
 	// TakesMail marks a hook-wait request's waiter as taking mail: its ring carries the claimed messages.
-	// The client acknowledges them; a daemon that predates the key ignores it and rings with no mail.
+	// The client acknowledges them.
 	TakesMail bool `json:"takes_mail,omitempty"`
-	// Mail is the message a deliver offers and the tuple a confirm asks about; no other verb reads it.
+	// Mail is the message a deliver offers and the tuple a confirm asks about;
+	// no other verb reads it.
 	Mail *HubMail `json:"mail,omitempty"`
-	// Machine is the mail a machine-deliver offers; no other verb reads it.
+	// Machine is the mail a machine-deliver offers;
+	// no other verb reads it.
 	Machine *MachineMail `json:"machine,omitempty"`
 	// Reason is the hold reason a machine-report names and the return reason a machine-settle gives.
 	Reason string `json:"reason,omitempty"`
@@ -135,12 +139,13 @@ type Request struct {
 	SlackTS   string `json:"slack_ts,omitempty"`
 }
 
-// Response is what the daemon answers on a connection; every one carries the hub path.
+// Response is what the daemon answers on a connection;
+// every one carries the hub path.
 // A waiting verb first gets a Pending response carrying the id it waits on, and its outcome as a later response.
 type Response struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
-	// Code names the kind of a refusal a Go caller tells apart, empty for every other refusal.
+	// Code names the kind of a refusal a client tells apart, empty for every other refusal.
 	Code    string `json:"code,omitempty"`
 	HubPath string `json:"hub_path"`
 	// Pending marks the interim response of a waiting verb: the request is accepted and the outcome follows.
@@ -156,9 +161,11 @@ type Response struct {
 	Sender string `json:"sender,omitempty"`
 	// ID is the id of the message or inject the verb created or waits on, and the inject pending-command found.
 	ID int64 `json:"id,omitempty"`
-	// Messages are what a read, a claim or a marked hook ring hands out; AckRequired asks the client to ack them.
+	// Messages are what a read, a claim or a marked hook-wait ring hands out;
+	// AckRequired asks the client to ack them.
 	Messages []Message `json:"messages,omitempty"`
-	// Echo holds ring-mail lines a claim shows the operator before its messages; AckRequired covers them too.
+	// Echo holds ring-mail lines a claim shows the operator before its messages;
+	// AckRequired covers them too.
 	Echo        []string     `json:"echo,omitempty"`
 	AckRequired bool         `json:"ack_required,omitempty"`
 	Inbox       *InboxResult `json:"inbox,omitempty"`
@@ -170,28 +177,31 @@ type Response struct {
 	// Outcome is how a waited-on thing settled, with the reply or returned message in Message.
 	Outcome OutcomeKind `json:"outcome,omitempty"`
 	Message *Message    `json:"message,omitempty"`
-	// Sent says an interrupt stopped a running turn, and Interrupted that an inject or a post did.
+	// Sent says an interrupt stopped a running turn,
+	// and Interrupted that an inject or a post did.
 	Sent        bool `json:"sent,omitempty"`
 	Interrupted bool `json:"interrupted,omitempty"`
 	// ReceiverLive answers a post or reply whether its receiver had a live pane.
 	// For the hub's Slack relay it answers whether the relay runs.
-	// It is absent when creel cannot tell.
+	// It is absent when the hub cannot tell.
 	ReceiverLive *bool `json:"receiver_live,omitempty"`
-	// Delivered answers a post or reply to the hub's Slack relay program whether the relay was running to take the mail.
+	// Delivered answers, for a post or reply to the hub's Slack relay, whether the relay was running to take the mail.
 	// False means the mail waits for the relay to start.
 	// It is absent for every other receiver.
 	Delivered *bool `json:"delivered,omitempty"`
 	// Warning names the receiver of a post or reply that is not live or running and the command that starts it.
 	// A waiting post carries it in a progress response right after its pending one.
 	Warning string `json:"warning,omitempty"`
-	// Hold is the hold a hold verb set; Released says a release ended one.
+	// Hold is the hold a hold verb set;
+	// Released says a release ended one.
 	Hold     *HoldResult `json:"hold,omitempty"`
 	Released bool        `json:"released,omitempty"`
 	// Withdrawn is what a withdraw removed.
 	Withdrawn *WithdrawResult `json:"withdrawn,omitempty"`
 	// Dropped is the mail a drop-run returned undelivered.
 	Dropped []WithdrawnMessage `json:"dropped,omitempty"`
-	// Delivery is a deliver's answer, accepted or refused; Reason is the refusal's cause, ID the receiver's id.
+	// Delivery is a deliver's answer, accepted or refused;
+	// Reason is the refusal's cause, ID the receiver's id.
 	Delivery string `json:"delivery,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	// Confirmed is a confirm's answer, yes or no.
@@ -200,7 +210,8 @@ type Response struct {
 	MachineOutbound []MachineOutbound `json:"machine_outbound,omitempty"`
 }
 
-// ackLine is the client's acknowledgement that it wrote the messages a read, a claim or a marked hook ring handed out.
+// ackLine is the client's acknowledgement that it wrote the messages a read,
+// a claim or a marked hook-wait ring handed out.
 type ackLine struct {
 	Ack bool `json:"ack"`
 }

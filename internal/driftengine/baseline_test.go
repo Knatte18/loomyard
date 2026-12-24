@@ -1,4 +1,4 @@
-// baseline_test.go — tier 0 tests for the Drift-Baseline producer over fake Deps and the in-memory records store.
+// baseline_test.go — tier 0 tests for the Drift-Baseline producer over fake dependencies and the in-memory records store.
 
 package driftengine
 
@@ -13,8 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// checkRecordedScope fails t unless the scope record matches want.
-// It compares the scope, source, diff mode, key patterns and volatile keys.
+// checkRecordedScope fails t unless the scope record exists and matches want
+// in its scope, source, diff mode, key patterns and volatile keys.
 func checkRecordedScope(t *testing.T, f *baselineFixture, want ScopeRecord) {
 	t.Helper()
 	got, found, err := ReadScope(f.paths)
@@ -23,8 +23,6 @@ func checkRecordedScope(t *testing.T, f *baselineFixture, want ScopeRecord) {
 	}
 }
 
-// TestDriftBaseline covers the scope the row records from config and the capture start and refusal.
-// It also covers the pass with drift switched off and the paths committed on every way out.
 func TestDriftBaseline(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -34,16 +32,15 @@ func TestDriftBaseline(t *testing.T) {
 	fullFromConfig := ScopeRecord{Scope: ScopeFull, Diff: DiffLines, KeyPatterns: []string{keyValuePattern}, Volatile: Volatile{Keys: []string{"captured_at"}}}
 
 	tests := []struct {
-		name       string
-		setup      func(f *baselineFixture)
-		want       shedengine.Outcome
-		wantErr    string
-		wantReason []string
-		// wantNoReason lists text the reason must not hold.
+		name         string
+		setup        func(f *baselineFixture)
+		want         shedengine.Outcome
+		wantErr      string
+		wantReason   []string
 		wantNoReason []string
 		wantStarts   int
 		wantRuns     int
-		// wantCommit nil wants no commit at all.
+		// wantCommit nil wants no commit through Deps.Commit.
 		wantCommit []string
 		// wantDeferrable is true for a Stuck that lym drift defer settles.
 		wantDeferrable bool

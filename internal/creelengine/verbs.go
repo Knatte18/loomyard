@@ -1,5 +1,4 @@
-// verbs.go implements the pool's verbs and the privilege rules that gate them.
-// The verbs are post, read, inbox, inject, interrupt, hold, release, withdraw and drop-run.
+// verbs.go implements the pool's verbs, such as post, read, inject and hold, and the privilege rules that gate them.
 
 package creelengine
 
@@ -22,14 +21,14 @@ const holdTimeLayout = time.RFC3339
 // primeBeamSlug is the slug `lym beam start` takes for the prime, whose orch name carries no slug.
 const primeBeamSlug = "root"
 
-// lineOverHookField reports whether msg's line is longer than hookFieldCap UTF-16 units.
+// lineOverHookField reports whether msg's line has more UTF-16 units than Claude Code keeps of one hook field.
 // Claude Code shows such a line as a preview instead of the whole line.
 func lineOverHookField(msg *Message) bool {
 	return len(utf16.Encode([]rune(MessageLine(*msg)))) > hookFieldCap
 }
 
 // appendPostedLocked journals rec as a posted record from sender under a new id and returns that id.
-// rec carries the receiver, kind, body and the fields a post adds; the event, id, sender and envelope are filled here.
+// rec carries the receiver, kind, body and the fields a post adds, and needs no event, id, sender or envelope.
 func (s *Store) appendPostedLocked(sender Sender, rec record) (int64, error) {
 	rec.Event, rec.ID = eventPosted, s.state.newID()
 	rec.From, rec.Envelope = sender.Name, sender.Envelope()
@@ -37,8 +36,7 @@ func (s *Store) appendPostedLocked(sender Sender, rec record) (int64, error) {
 	return rec.ID, err
 }
 
-// deliverMailLocked finishes a post, reply or forward to receiver.
-// It answers the waits the receiver holds with OutcomeMail and wakes the receiver.
+// deliverMailLocked answers receiver's mail waits with OutcomeMail and wakes the receiver.
 func (s *Store) deliverMailLocked(id int64, receiver string) error {
 	s.answerLocked(waitKey{kind: waitHolder, holder: receiver}, Outcome{Kind: OutcomeMail})
 	s.mailSeq++
@@ -67,24 +65,22 @@ type PostResult struct {
 	// Waiter is the wait for the reply the options registered, nil without Wait.
 	Waiter *Waiter
 	// ReceiverLive reports whether the receiver had a live pane when the post or reply was stored.
-	// For one to this hub's Slack relay program that the bridge was asked about, it reports whether the relay runs.
+	// For one to this hub's Slack relay program whose state could be checked, it reports whether the relay runs.
 	// It is nil when creel cannot tell: for any other post to a program and for a strand of another hub or machine.
 	ReceiverLive *bool
 	// Warning names a receiver that is not live and the command that starts it, and is empty for every other post or reply.
 	Warning string
-	// Delivered reports whether the Slack relay was running to take the mail.
-	// It answers for a post or reply to this hub's relay program, at the time it was stored.
+	// Delivered reports whether the Slack relay was running to take the mail, at the time it was stored.
 	// False means the mail waits for the relay to start.
-	// It is nil for every other post or reply.
+	// It is nil for every post or reply but one to this hub's relay program.
 	Delivered *bool
 }
 
 // PostWith stores a message for receiver as opts say and answers what the post did.
 // A receiver that is not live still gets the message, which waits in its mail, and the result warns of it.
-// The post is validated.
-// With Interrupt, the receiver must run creel's hook delivery and be one the sender may interrupt.
-// Both checks run before any key is sent.
-// A post that stopped a turn and then failed to store answers Interrupted beside its error.
+// With Interrupt, the receiver must run creel's hook delivery and be one the sender may interrupt;
+// a post refused for either sends no key.
+// When a turn was stopped but the message was not stored, the result still reports Interrupted beside the error.
 func (s *Store) PostWith(sender Sender, receiver, body string, opts PostOptions) (PostResult, error) {
 	return s.post(sender, receiver, body, opts)
 }
@@ -110,6 +106,8 @@ func (s *Store) interruptBeforePost(sender Sender, receiver string) (bool, error
 	return false, interruptRefusalError(target.Name, refusal, err)
 }
 
+// post stores a message from sender for receiver as opts say and answers what the post did.
+// Only without Interrupt may the receiver be of another hub or on another machine.
 func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (PostResult, error) {
 	if opts.Interrupt {
 		if err := s.refuseOtherHub(receiver, "post --interrupt"); err != nil {
@@ -163,8 +161,8 @@ func storedAfterInterrupt(receiver string, cause error) error {
 // storePost journals a validated post to receiver, marked as expecting a reply when expect is set and carrying tags.
 // With wait, it also registers the wait for the reply.
 // The new message supersedes the sender's unread mail to receiver under the same topic.
-// A stored post answers its receiver's liveness from the same strand listing the receiver check read.
-// A failure answers a zero ID when the message was not journaled.
+// A stored post also answers its receiver's liveness, as it was when the receiver was checked.
+// The answered ID is zero unless the message was journaled.
 func (s *Store) storePost(sender Sender, receiver, body string, wait, expect bool, tags PostTags) (PostResult, error) {
 	strands, err := s.readStrands()
 	if err != nil {
@@ -205,8 +203,7 @@ func (s *Store) storePost(sender Sender, receiver, body string, wait, expect boo
 // A newer post under its topic replaced that message.
 const SupersededReason = "superseded"
 
-// supersedeLocked returns undelivered every unread, unreserved message from to holder under topic.
-// The message with id kept stays.
+// supersedeLocked returns undelivered every unread, unreserved message from to holder under topic, except id kept.
 // Each is journaled undelivered with reason `SupersededReason`, and a wait on its reply is answered returned.
 // An empty topic supersedes nothing.
 func (s *Store) supersedeLocked(from, holder, topic string, kept int64) error {
@@ -227,7 +224,7 @@ func (s *Store) supersedeLocked(from, holder, topic string, kept int64) error {
 
 // receiverLiveness reports whether receiver has a live pane among strands.
 // When it has none, it also returns the warning that says so.
-// A listed strand answers its own flag, and an orch name of this hub that no strand lists has no pane.
+// An orch name of this hub that no strand lists has no pane.
 // Any other receiver is a program, whose liveness creel cannot tell, and answers nil with no warning.
 func (s *Store) receiverLiveness(strands []Strand, receiver string) (*bool, string) {
 	strand, listed := findStrand(strands, receiver)
@@ -244,7 +241,7 @@ func (s *Store) receiverLiveness(strands []Strand, receiver string) (*bool, stri
 }
 
 // notLiveWarning says that receiver has no live pane, so its mail waits, and names the command that starts it.
-// An orch starts with its beam, the prime's under primeBeamSlug.
+// An orch starts with its beam, the prime's under the slug `root`.
 // Any other strand starts with `lym reed resume` in worktree.
 func notLiveWarning(receiver, worktree string) string {
 	start := "lym reed resume in " + worktree
@@ -254,7 +251,7 @@ func notLiveWarning(receiver, worktree string) string {
 	return fmt.Sprintf("%s is not live, so the message waits in its mail until it runs again; way forward: start it with %s", receiver, start)
 }
 
-// EchoHeading is the line hook-read puts above the echoed lines.
+// EchoHeading is the line above the echoed lines.
 // The echo reaches the operator alone.
 // It is mail an idle ring already put in the model's context, shown at the woken turn's first claim.
 const EchoHeading = "[creel] Delivered while idle:"
@@ -267,8 +264,7 @@ type echoItem struct {
 	reserved bool
 }
 
-// Reading is the set of messages a read or a claim handed out.
-// They are unread messages, reserved until Ack or Release.
+// Reading is the set of unread messages a read or a claim handed out, reserved until Ack or Release.
 type Reading struct {
 	// Messages are the messages handed out, oldest first.
 	Messages []Message
@@ -291,7 +287,7 @@ type Reading struct {
 }
 
 // Read returns the caller's unread mail, oldest first, that no other read has reserved.
-// An empty `from` returns every message; otherwise only that sender's mail is returned.
+// A non-empty `from` returns only that sender's mail.
 // They are reserved so a concurrent read by the same holder skips them.
 // A program sender's first read makes its mailbox known.
 func (s *Store) Read(sender Sender, from string) (*Reading, error) {
@@ -338,23 +334,22 @@ type Boundary struct {
 // It stays below the continuation limit Claude Code allows before it overrides a Stop hook.
 const stopBlockCap = 6
 
-// ClaimAtBoundary hands a strand's tool-boundary hook the strand's unread mail, oldest first.
+// ClaimAtBoundary claims the sending strand's unread mail, oldest first, at a tool boundary or at the turn's end.
 // It takes only mail that no read has reserved, agent mail included.
 // What it hands out stays reserved until Ack or Release, as a read's messages do.
 // Under a hold it hands out only the hold owner's mail, and while a pause covers the strand it hands out nothing.
-// It never claims a message whose MessageLine is longer than hookFieldCap UTF-16 units.
+// It never claims a message whose line has more UTF-16 units than Claude Code keeps of one hook field.
 // Such a message stays unread for `lym creel read`.
-// It stops before a message that would take the lines past boundaryClaimBudget.
-// That count includes the MessageLine and the newline joining it to the line before.
-// It always hands out the first message, and what it leaves stays unread for the next boundary.
-// A Stop claim hands out nothing once stopBlockCap Stop claims in the strand's current turn have handed out mail.
+// It stops before a message whose line, with its joining newline, would take the lines past one claim's byte budget.
+// It always hands out the first line, echo or message, and a message it leaves stays unread for the next boundary.
+// A Stop claim hands out nothing once a fixed number of Stop claims in the strand's current turn have handed out mail.
 // It also hands out nothing when no Stop or tool-boundary claim of this daemon has set its count,
 // so the turn end is recorded.
 // A claim that hands out at least one message also marks the strand's last ring answered.
 // A strand owed an echo gets its unreserved echo lines first, oldest first.
 // They are handed out even when a pause, a hold or the Stop cap keeps its mail back.
-// The echo and the messages share boundaryClaimBudget, and an echo alone continues no turn.
-// Only a strand sender may claim; any other sender is refused with the read verb as the way forward.
+// The echo and the messages share the byte budget, and an echo alone continues no turn.
+// Only a strand sender may claim.
 func (s *Store) ClaimAtBoundary(sender Sender, boundary Boundary) (*Reading, error) {
 	if sender.Kind != KindStrand {
 		return nil, fmt.Errorf("creel: only a strand's tool-boundary hook claims mail, and %s is no strand; read with `lym creel read`", sender.Name)
@@ -435,7 +430,7 @@ func (s *Store) nothingClaimableReasonLocked(holder string) string {
 }
 
 // claimEchoLocked reserves to reading the holder's unreserved echo items, oldest first.
-// It stops before the line that would take the echo lines past boundaryClaimBudget, but always takes the first.
+// It stops before the line that would take the echo lines past the byte budget of one claim, but always takes the first.
 func (s *Store) claimEchoLocked(holder string, reading *Reading) {
 	items := s.echoes[holder]
 	used := 0
@@ -470,7 +465,7 @@ func echoBytes(lines []string) int {
 }
 
 // claimLocked reserves to reading the holder's claimable messages, oldest first.
-// It stops before a message whose line would take reading's echo and message lines past boundaryClaimBudget.
+// It stops before a message whose line would take reading's echo and message lines past the byte budget of one claim.
 // The joining newline counts toward the budget too.
 // It always takes the first line, echo or message.
 func (s *Store) claimLocked(holder string, reading *Reading) {
@@ -478,7 +473,6 @@ func (s *Store) claimLocked(holder string, reading *Reading) {
 	for _, msg := range s.claimableLocked(holder) {
 		size := len(MessageLine(*msg))
 		if len(reading.ids) > 0 || len(reading.Echo) > 0 {
-			// The newline the hook joins this line to the one before with counts against the budget too.
 			size++
 			if used+size > boundaryClaimBudget {
 				break
@@ -491,10 +485,9 @@ func (s *Store) claimLocked(holder string, reading *Reading) {
 	}
 }
 
-// claimableLocked returns the unread messages holder may claim, oldest first, with no byte budget applied.
-// It excludes messages a read has reserved.
+// claimableLocked returns the unread, unreserved messages holder may claim, oldest first, with no byte budget applied.
 // Under a live hold it keeps only the hold owner's messages.
-// It also excludes any message whose line passes hookFieldCap.
+// It also excludes any message whose line has more UTF-16 units than Claude Code keeps of one hook field.
 func (s *Store) claimableLocked(holder string) []*Message {
 	hold := s.liveHoldLocked(holder)
 	var claimable []*Message
@@ -510,7 +503,7 @@ func (s *Store) claimableLocked(holder string) []*Message {
 	return claimable
 }
 
-// resetStopBlocks sets the Stop count of strand back to zero, adding its entry if none exists.
+// resetStopBlocks sets the Stop count of strand back to zero, also when it had none.
 func (s *Store) resetStopBlocks(strand string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -518,11 +511,10 @@ func (s *Store) resetStopBlocks(strand string) {
 }
 
 // HookWait registers the idle waiter of the calling strand.
-// The daemon answers the waiter with OutcomeRing when it wakes the idle strand.
+// The waiter is answered with OutcomeRing when the idle strand is woken.
 // With takesMail the waiter is marked: its ring carries the strand's claimed mail, which the waiter acknowledges.
-// A newer waiter of the same strand ends the older one.
-// The older waiter is answered OutcomeSuperseded before the new one registers.
-// Only a strand sender may wait; any other sender is refused with the way forward for its kind.
+// A newer waiter of the same strand ends the older one, which is answered OutcomeSuperseded.
+// Only a strand sender may wait.
 func (s *Store) HookWait(sender Sender, takesMail bool) (*Waiter, error) {
 	if sender.Kind != KindStrand {
 		message := fmt.Sprintf("creel: only a strand's idle waiter hook waits for a wake, and %s is no strand", sender.Name)
@@ -552,8 +544,8 @@ func (s *Store) HookWait(sender Sender, takesMail bool) (*Waiter, error) {
 	return waiter, nil
 }
 
-// hookWakeState reads the state the ring decision for strand depends on.
-// It returns the ids of strand's claimable messages, the mark of its last ring, and whether a hook waiter is registered.
+// hookWakeState returns the ids of strand's claimable messages, the mark of its last ring,
+// and whether a hook waiter is registered.
 func (s *Store) hookWakeState(strand string) (ids []int64, mark wakeMark, waiting bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -582,12 +574,11 @@ func anyTakesMail(waiters []*Waiter) bool {
 
 // ringHook answers strand's registered waiters with OutcomeRing and records the mark of the ring at now.
 // It rings only when the claimable set is still ids and a waiter is still registered.
-// A marked waiter's ring carries a claim of the set through claimLocked, in a Reading the waiter acknowledges.
-// That claim is made only when the pause read just before the locked step ran for a marked waiter and found no pause.
-// A pause, a failed pause read, or a marked waiter that registered after the read means the ring is not made.
+// A marked waiter's ring carries a claim of the set, in a Reading the waiter acknowledges.
+// A marked waiter is not rung while a pause covers the strand or the pause record cannot be read,
+// nor when no marked waiter was registered at the time the pause would have been checked.
 // The waiter then stays registered.
 // A pause that keeps a marked ring from claiming logs at Debug.
-// The ring's claim logs its outcome like any other claim.
 // It reports whether it rang, and starts the strand's Stop count over when it did.
 func (s *Store) ringHook(strand Strand, ids []int64, now time.Time) bool {
 	pauseRead := s.hookWaiterTakesMail(strand.Name)
@@ -633,8 +624,8 @@ func (s *Store) ringHook(strand Strand, ids []int64, now time.Time) bool {
 var errExternalHoldsNothing = errors.New("creel: an EXTERNAL caller holds no mail; wait for an answer with `lym creel post --wait-reply`")
 
 // journalReadLocked journals msg as read by holder.
-// When msg expects a reply, it wakes holder, so the message's chase clock starts at the read.
-// The read message then gives the removed-holder sweep something to watch.
+// When msg expects a reply, it wakes holder, so the message's chase clock starts at the read
+// and the message is watched for the removal of its holder.
 func (s *Store) journalReadLocked(msg *Message, holder string) error {
 	if err := s.writer.append(record{Event: eventRead, ID: msg.ID, By: holder}); err != nil {
 		return err
@@ -650,9 +641,8 @@ func (s *Store) journalReadLocked(msg *Message, holder string) error {
 // When a journal write fails, a claim's Ack releases the id it failed on and every id after it,
 // so a later claim hands them out once more, and answers the holder's mail waiters;
 // a read's Ack leaves them reserved, since its client already printed the mail.
-// The ids before the failing one stay journaled read, and the error is returned.
-// A claim's Ack drops the echo items it handed out whatever the journal writes do.
-// The hook has already shown them.
+// The ids before the failing one stay journaled read.
+// A claim's Ack drops the echo items it handed out, already shown, whatever the journal writes do.
 // A ring's Ack appends one echo item per id it passed to the strand's echo.
 // The item goes in whether the id was journaled read or skipped as no longer the holder's unread mail.
 // It appends none from a failing id on.
@@ -720,9 +710,11 @@ const (
 )
 
 // logOutcome writes the one daemon log line of this claim's delivery attempt.
-// The line carries the strand, the path that claimed (tool, stop or ring), the message ids and echo ids handed out, and the outcome.
+// The line carries the strand, the path that claimed (tool, stop or ring),
+// the message ids and echo ids handed out, and the outcome.
 // An acknowledged or released claim logs at Info.
-// A claim whose journal write failed logs at Warn, with the error, the message ids released for a later claim, and the echo ids dropped.
+// A claim whose journal write failed logs at Warn,
+// with the error, the message ids released for a later claim, and the echo ids dropped.
 // A read's reading has no path and logs nothing.
 func (r *Reading) logOutcome(outcome string, released, dropped []int64, err error) {
 	if r.path == "" {
@@ -742,7 +734,8 @@ func (r *Reading) logOutcome(outcome string, released, dropped []int64, err erro
 
 // settleEchoLocked ends this reading's hold on the echo items it handed out, once.
 // With drop set it drops them; otherwise it leaves them owed and unreserved.
-// It reports whether it settled any echo items, and syncs nothing; the caller does.
+// It reports whether it settled any echo items.
+// It syncs no flags, so the caller must do that after a true result.
 func (r *Reading) settleEchoLocked(drop bool) bool {
 	if len(r.echoIDs) == 0 || r.echoSettled {
 		return false
@@ -881,8 +874,8 @@ func (s *Store) Inbox(sender Sender) (InboxResult, error) {
 // It also does while the strand holds an unread reply to one of its messages.
 // Each such question settles: its holder answers it, the chases settle it unanswered,
 // or the removal of its holder or the strand ends it.
-// A question a program holds is counted only when it carries a Fallback, and every other one it holds is left out.
-// It refuses an empty strand.
+// A question a program holds is counted only when it carries a Fallback.
+// strand must not be empty.
 func (s *Store) AwaitsReply(strand string) (bool, error) {
 	if strand == "" {
 		return false, errors.New("creel: awaits-reply names no strand; way forward: name the strand whose questions to read")
@@ -914,7 +907,7 @@ type OpenQuestion struct {
 
 // OpenQuestions returns, oldest first, each question a strand of this hub asked that a strand still holds open.
 // A reply the asker has not read is no open question.
-// A question a program holds is listed only when it carries a Fallback, and every other one it holds is left out.
+// A question a program holds is listed only when it carries a Fallback.
 func (s *Store) OpenQuestions() ([]OpenQuestion, error) {
 	var open []OpenQuestion
 	err := s.do(func() error {
@@ -949,11 +942,10 @@ func (s *Store) InjectWait(sender Sender, receiver, text string, ttl time.Durati
 	return s.inject(sender, receiver, text, Command{}, ttl, interrupt, true)
 }
 
-// InjectCommand queues a command to run in a strand's session at its next idle, behind earlier injects.
+// InjectCommand queues a valid command to run in a strand's session at its next idle, behind earlier injects.
 // It follows every rule that applies to a text inject.
 // A program sender may queue any command into an orch strand, and the remote-control command into any strand.
 // A strand sender may queue the remote-control command into its own session alone.
-// Any other sender, any other receiver and an invalid command are refused.
 func (s *Store) InjectCommand(sender Sender, receiver string, command Command, ttl time.Duration) (InjectResult, error) {
 	remoteControl := command.Name == CommandRemoteControl
 	ownRemoteControl := remoteControl && sender.Kind == KindStrand && sender.Name == receiver
@@ -970,6 +962,10 @@ func (s *Store) InjectCommand(sender Sender, receiver string, command Command, t
 	return result, err
 }
 
+// inject queues text or command from sender for receiver's pane and answers what the inject did.
+// receiver must be a strand of this hub that sender may act on.
+// A zero ttl takes the default; interrupt first sends the guarded interrupt and queues at the head.
+// With wait, it also returns a wait for the inject's outcome, and a nil one without.
 func (s *Store) inject(sender Sender, receiver, text string, command Command, ttl time.Duration, interrupt, wait bool) (InjectResult, *Waiter, error) {
 	if err := s.refuseOtherHub(receiver, "inject"); err != nil {
 		return InjectResult{}, nil, err
@@ -1051,7 +1047,8 @@ func (s *Store) checkMayAct(sender Sender, receiver, action string) error {
 	return nil
 }
 
-// Interrupt sends the guarded interrupt to receiver at once, bypassing the queue, and reports whether a running turn was stopped.
+// Interrupt sends the guarded interrupt to receiver at once, bypassing the queue,
+// and reports whether a running turn was stopped.
 // A receiver with no running turn gets nothing and false.
 // A receiver a pause covers is claimed into that pause and then interrupted,
 // so the pause's resume gives it its resume line;
@@ -1070,12 +1067,13 @@ func (s *Store) Interrupt(sender Sender, receiver string) (bool, error) {
 	return s.interruptTarget(sender, target)
 }
 
-// interruptTarget runs the checks that follow the privilege check, in order:
-// another sender's hold, then the claim of a covering pause, then the interrupt itself.
+// interruptTarget sends the guarded interrupt to target and reports whether a running turn was stopped.
+// The caller must already have checked that sender may act on target.
+// Another sender's hold refuses the interrupt.
 // A strand a live pause covers is recorded in that pause before the key,
 // so the pause's resume gives it its resume line;
 // an unreadable pause record refuses with nothing recorded, and so does a pause lifted before the key.
-// The interrupt runs under the receiver's pane lock, so no delivery reaches the receiver meanwhile,
+// No delivery reaches the receiver while the interrupt runs,
 // and the receiver's worker is woken once it ends.
 // An interrupt whose key was sent and whose clear failed counts as sent.
 // A hold, a lifted pause and an unreadable pause record each refuse with an *interruptRefusal of their kind;
@@ -1128,7 +1126,7 @@ func (s *Store) interruptTarget(sender Sender, target Strand) (bool, error) {
 	}
 }
 
-// refusalKind tells apart the refusals of an interrupt that a post to the same receiver words for itself.
+// refusalKind names why an interrupt was refused.
 type refusalKind int
 
 const (
@@ -1144,33 +1142,36 @@ type interruptRefusal struct {
 	err  error
 }
 
+// Error implements error.
 func (r *interruptRefusal) Error() string { return r.err.Error() }
 
+// Unwrap returns the refusal's underlying error, for `errors.Is` and `errors.As`.
 func (r *interruptRefusal) Unwrap() error { return r.err }
 
+// pauseLiftedRefusal returns the refusal of an interrupt of receiver whose covering pause was lifted first.
 func pauseLiftedRefusal(receiver string) error {
 	return &interruptRefusal{kind: refusalPauseLifted, err: fmt.Errorf("creel: the pause covering %s was lifted before the interrupt, so nothing was interrupted; way forward: run \"lym creel interrupt %s\" again", receiver, receiver)}
 }
 
+// unreadablePauseRefusal returns the refusal of an interrupt of receiver whose pause record could not be read.
+// It wraps err.
 func unreadablePauseRefusal(receiver string, err error) error {
 	return &interruptRefusal{kind: refusalPauseUnreadable, err: fmt.Errorf("creel: could not read the pause record for %s, so nothing was interrupted: %w", receiver, err)}
 }
 
+// holdRefusal returns the refusal that says who holds receiver and until when.
 func holdRefusal(receiver string, hold *holdEntry) error {
 	return &interruptRefusal{kind: refusalHold, err: fmt.Errorf("creel: %s is held by %s until %s", receiver, hold.Owner, hold.Expires.UTC().Format(holdTimeLayout))}
 }
 
-// HoldResult is the outcome of holding a strand:
-// the hold's owner and expiry, and whether it renewed the owner's earlier hold.
+// HoldResult is a hold's owner and expiry, and whether it renewed the owner's earlier hold.
 type HoldResult struct {
 	Owner   string
 	Expires time.Time
 	Renewed bool
 }
 
-// Hold holds receiver's deliveries for the given duration: only the owner's injects pass.
-// Only the owner's mail is delivered:
-// through the receiver's hooks, or by its notice or reminder when it is a pane-mail strand.
+// Hold holds receiver's deliveries for the given duration: only the owner's injects and mail pass, pane mail too.
 // The same owner holding again renews the hold; another sender's hold on a held receiver is refused.
 // An orch strand is held by a program only.
 func (s *Store) Hold(sender Sender, receiver string, duration time.Duration) (HoldResult, error) {
@@ -1212,8 +1213,7 @@ type WithdrawnMessage struct {
 	Subject string
 }
 
-// WithdrawResult reports what a withdrawal removed.
-// It holds the ids of the injects expired and the messages returned undelivered, both in id order.
+// WithdrawResult holds the ids of the injects a withdrawal expired and the messages it returned, each in id order.
 type WithdrawResult struct {
 	Injects  []int64
 	Messages []WithdrawnMessage
@@ -1223,7 +1223,7 @@ type WithdrawResult struct {
 // Each inject is journaled expired and each message undelivered, with reason `WithdrawnReason`.
 // A wait on an inject is answered expired, and a wait on a message's reply is answered returned.
 // An inject already sending and a message already read or being read are left alone.
-// Only a program may withdraw; any other sender gets an error.
+// Only a program may withdraw.
 // It acts on receiver by name, whether or not creel still lists that strand.
 // With nothing queued, the result is empty.
 func (s *Store) Withdraw(sender Sender, receiver string) (WithdrawResult, error) {
@@ -1261,7 +1261,7 @@ const RunGoneReason = "run-gone"
 // DropRun returns undelivered every unread, unreserved message tagged with run, whatever its sender and holder.
 // Each is journaled undelivered with reason `RunGoneReason`, and a wait on its reply is answered returned.
 // A message already read or being read is left alone.
-// Only a program may drop; any other sender, and an empty run, get an error.
+// Only a program may drop, and run must not be empty.
 // It answers the dropped messages in id order, none when no unread message carries the run.
 func (s *Store) DropRun(sender Sender, run string) ([]WithdrawnMessage, error) {
 	if sender.Kind != KindProgram {

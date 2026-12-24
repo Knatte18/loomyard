@@ -1,4 +1,4 @@
-// seam.go declares the delivery seam the engine reaches strand panes through, and the Sender type of a resolved caller.
+// seam.go declares the Delivery interface that reaches a hub's strand panes, and the Sender type of a resolved caller.
 
 package creelengine
 
@@ -17,43 +17,41 @@ type Strand struct {
 	Name string
 	// GUID is the strand's identity for its whole life.
 	GUID string
-	// Worktree is the absolute path of the worktree whose reed state holds the strand.
+	// Worktree is the absolute path of the worktree that holds the strand.
 	Worktree string
 	// Slug is the task slug of the worktree, empty in the prime.
 	Slug string
-	// Live reports whether the strand has a running pane; a dormant strand keeps its mail and queue.
+	// Live reports whether the strand has a running pane.
+	// A dormant strand keeps its mail and queue.
 	Live bool
 	// PanePID is the process id of the strand's pane process, 0 when unknown.
 	PanePID int
-	// CreelHooks reports whether shuttle launched the strand's session with creel's hooks, so the daemon may ring it.
+	// CreelHooks reports whether the strand's session was launched with creel's hooks, so creel can ring the strand.
 	CreelHooks bool
 }
 
-// Delivery is the seam through which the engine learns the hub's strands and reaches their panes.
-// The engine decides what is typed and when; an implementation knows the providers and does the keystrokes.
+// Delivery reaches the panes of a hub's strands.
+// Its methods list strands, read whether they are idle or paused, and type into or interrupt their panes.
 type Delivery interface {
 	// Strands lists every strand of the hub.
-	// An error names what could not be read: the worktree list or one reed state.
 	Strands() ([]Strand, error)
 	// Idle reports whether the strand's agent is idle and may be typed into.
-	// A not-idle answer names the reason in Stall when the pane shows one the operator can act on, and leaves it empty otherwise.
+	// A not-idle answer names its reason in Stall when the operator can act on it, and leaves Stall empty otherwise.
 	Idle(strand Strand) (Idleness, error)
-	// Paused reports whether a pause covers the strand; an error means the pause record could not be read.
+	// Paused reports whether a pause covers the strand.
 	Paused(strand Strand) (bool, error)
-	// ClaimPause records the strand in the live pause entry that covers it, so that entry's resume gives the strand its resume line.
-	// An uncovered strand records nothing and answers an uncovered claim.
-	// An error means the pause record could not be read or written.
+	// ClaimPause records the strand in the live pause entry that covers it.
+	// An uncovered strand records nothing, and the claim's Covered is false.
 	ClaimPause(strand Strand) (PauseClaim, error)
 	// Send types one line into the strand's pane and confirms it landed.
-	// It returns ErrBusy when the pane guard held the write, and ErrNotLanded when the text was typed but not confirmed.
+	// Callers check for ErrBusy and ErrNotLanded.
 	Send(strand Strand, text string) error
 	// Command runs one command of the closed set in the strand's session and confirms it landed.
-	// It returns ErrBusy when the pane guard held it, and ErrNotLanded when it was typed but not confirmed.
+	// Callers check for ErrBusy and ErrNotLanded.
 	Command(strand Strand, command Command) error
 	// Interrupt sends the guarded interrupt to the strand's running turn.
-	// It clears a prompt the provider restored by the interrupt.
-	// It returns ErrNoRunningTurn when there is none.
-	// It returns an error wrapping ErrClearFailed when the interrupt key was sent and only the clear after it failed.
+	// It clears the prompt that the interrupt restores.
+	// Callers check for ErrNoRunningTurn, and for ErrClearFailed with `errors.Is`.
 	Interrupt(strand Strand) error
 }
 
@@ -61,7 +59,8 @@ type Delivery interface {
 type PauseClaim struct {
 	// Covered reports whether a live pause entry covered the strand and now owns it.
 	Covered bool
-	// StillLive re-reads whether the entry that owns the strand is still live; it is nil when the claim is uncovered.
+	// StillLive reports whether the entry that owns the strand is still live, read again at each call.
+	// It is nil when the claim is uncovered.
 	StillLive func() (bool, error)
 }
 
@@ -70,11 +69,14 @@ type Idleness struct {
 	// Idle reports whether the strand's agent may be typed into.
 	Idle bool
 	// Stall names why a not-idle strand cannot take typed input.
-	// It is empty on an idle answer and on any not-idle reading that names no reason, such as a running turn or an active operator.
+	// It is empty on an idle answer, and on any not-idle reading that names no reason,
+	// such as a running turn or an active operator.
 	Stall Stall
-	// NoTurn reports whether no turn is in progress whatever the strand's input box holds, so a draft leaves it true while Idle is false.
+	// NoTurn reports whether no turn is in progress whatever the strand's input box holds,
+	// so a draft leaves it true while Idle is false.
 	NoTurn bool
-	// TurnEndedAt is when the hook-derived reading that decided NoTurn began; zero when the pane decided or a turn is in progress.
+	// TurnEndedAt is when the hook-derived reading that decided NoTurn began.
+	// It is zero when the pane decided or a turn is in progress.
 	TurnEndedAt time.Time
 }
 
@@ -106,7 +108,8 @@ func (s Stall) Reason() string {
 }
 
 var (
-	// ErrBusy means the pane guard held a send: nothing was typed and the caller retries later.
+	// ErrBusy means the pane guard held a send.
+	// Nothing was typed, and the caller retries later.
 	ErrBusy = errors.New("creel: the receiver is busy, nothing was typed")
 	// ErrNotLanded means a send was typed but its landing was not confirmed, so it must never be typed again.
 	ErrNotLanded = errors.New("creel: the text was typed but not confirmed")
@@ -120,11 +123,11 @@ var (
 type SenderKind int
 
 const (
-	// KindStrand is an agent in a reed strand.
+	// KindStrand is an agent in a strand of the hub.
 	KindStrand SenderKind = iota
 	// KindProgram is a Go program naming itself with an upper-case name.
 	KindProgram
-	// KindExternal is a caller creel cannot place: a terminal, or a session outside reed.
+	// KindExternal is a caller creel cannot place: a terminal, or a session outside any strand.
 	KindExternal
 )
 
@@ -146,7 +149,7 @@ func StrandSender(name string) Sender { return Sender{Name: name, Kind: KindStra
 func ProgramSender(name string) Sender { return Sender{Name: name, Kind: KindProgram} }
 
 // ExternalSender returns the EXTERNAL sender of a hub with the envelope creel saw.
-// It returns an error when the shortname is not a valid one.
+// The shortname must be a valid one.
 func ExternalSender(shortname, terminal, parentProcess, workingDir string) (Sender, error) {
 	name, err := agentname.FormatProgram(shortname, agentname.External)
 	if err != nil {

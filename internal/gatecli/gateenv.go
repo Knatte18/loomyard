@@ -14,13 +14,12 @@ import (
 )
 
 // gateEnv returns the environment a gate call's children start from.
-// It is base without the strand name, this process's trace id and an inherited prebuilt `lym`.
-// The hub env module's variables follow, then the build-server switches.
+// It is base without the strand name, this process's trace id and an inherited prebuilt `lym`,
+// followed by the variables of hubEnv.
 // Without the strand name a test driving `lym fabric` never meets a role guard that reads it.
 // The trace id is new at every run, and it would change the test cache key of every package that reads it.
-// The module's variables replace inherited ones of the same name.
-// A tier's or a build's own env, appended later, replaces them.
-// The build-server switches come last, so a variable of the module never undoes them.
+// A variable of hubEnv replaces an inherited one of the same name.
+// The build-server switches replace a variable of the same name from base or hubEnv.
 func gateEnv(base []string, hubEnv envconfig.Config) []string {
 	env := slices.DeleteFunc(slices.Clone(base), func(entry string) bool {
 		return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") || strings.HasPrefix(entry, logger.TraceIDEnv+"=")
@@ -29,9 +28,8 @@ func gateEnv(base []string, hubEnv envconfig.Config) []string {
 	return withBuildServerOff(env)
 }
 
-// withBuildServerOff returns env with every proc.BuildServerOffEnv variable set to its value.
-// It replaces any inherited value of the same name.
-// This keeps any .NET build a run starts from leaving MSBuild servers behind.
+// withBuildServerOff returns env with every build-server switch set to its value,
+// replacing any inherited value of the same name.
 func withBuildServerOff(env []string) []string {
 	env = slices.DeleteFunc(env, func(entry string) bool {
 		return slices.ContainsFunc(proc.BuildServerOffEnv, func(v proc.EnvVar) bool { return strings.HasPrefix(entry, v.Name+"=") })

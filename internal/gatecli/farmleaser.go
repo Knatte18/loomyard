@@ -18,13 +18,13 @@ import (
 
 // farmLeaser asks for slots on the farm.
 type farmLeaser interface {
-	// Farm returns the farm a request would wait for, or why no farm can take one now.
+	// Farm returns the farm a request would wait for.
 	Farm() (farmView, error)
-	// Request waits for the slots request names.
+	// Request waits for the slots request names and returns their lease.
 	Request(ctx context.Context, request farmwire.LeaseRequest) (farmLease, error)
 }
 
-// farmView is the connected farm as a caller sees it: its machine name, its last queue report and its thread count.
+// farmView is the connected farm as a caller sees it.
 type farmView struct {
 	machine string
 	queue   farmwire.QueueReport
@@ -38,7 +38,7 @@ type farmView struct {
 var errFarmExpected = errors.New("a farm is expected to connect to the listener soon")
 
 // errListenerPending says the hub's farm listener is draining or not running.
-// A farm of the hub connects again once the drain has ended and a new listener has started.
+// A farm of the hub connects again once a new listener has started.
 var errListenerPending = errors.New("the farm listener is to be replaced by a new one")
 
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
@@ -50,8 +50,7 @@ type listenerLeaser struct {
 	asksForFarm bool
 	// deployLock is the lock a deploy here holds while it installs and signs, empty when the call could not name it.
 	deployLock string
-	// now is the clock the wait cases read.
-	now func() time.Time
+	now        func() time.Time
 	// relayAway returns why the peer is out of reach while the relays that lead to it are away, "" when none is.
 	// A nil relayAway names none.
 	relayAway func(peer string) string
@@ -68,18 +67,13 @@ func (l listenerLeaser) notConnected(cause string) string {
 	return cause
 }
 
-// Farm implements farmLeaser from the listener's state record.
+// Farm returns the connected farm of the peer asked for, as a caller sees it:
+// its machine, its queue report, its thread count and when its connection was made.
 // A farm that has sent no queue report yet reads as its slot count with nothing held.
-// A farm of another peer than the one the leaser asks is an error naming both.
 // A farm may take no run of the hub for another build or a cause of its own, such as an update it takes.
-// It is then a *farmRefusal naming that cause and dated from when the cause was set.
+// The result is then a refusal naming that cause and dated from when the cause was set.
 // A record that dates no cause dates it from the connection.
-// A farm whose last queue report names a refusal is a *farmRefusal naming that refusal and when it was first reported.
-// A call with this machine as a candidate then places its run here at once, unless its host is farm-first.
-// With no farm connected, an error wrapping errFarmExpected says one is expected to connect to the listener soon:
-// the farm lost less than farmlisten.RedialGrace ago, or, for a call that expects the farm, the one awaitedFarm names.
-// A listener that is draining gives an error wrapping errListenerPending.
-// So does one that is not running with no bind failure recorded.
+// A farm whose last queue report names a refusal is a refusal naming that refusal and when it was first reported.
 func (l listenerLeaser) Farm() (farmView, error) {
 	paths := farmPaths(l.location)
 	record, live, err := readListener(paths)
@@ -130,7 +124,7 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, &farmRefusal{since: record.RefusedSince, cause: record.DownReason(live)}
 	}
 	farm := record.Farms[0]
-	// The Hello's slot count is the farm's pool, which stands for both counts until the farm's first queue report.
+	// Until the farm's first queue report, its slot count stands for both its slots and its pool.
 	view := farmView{machine: farm.Machine, queue: farmwire.QueueReport{Slots: farm.Slots, Pool: farm.Slots}, threads: farm.Threads, since: farm.Since}
 	if record.Queue != nil {
 		view.queue = *record.Queue
@@ -139,8 +133,8 @@ func (l listenerLeaser) Farm() (farmView, error) {
 }
 
 // awaitedFarm returns why a farm is expected to connect soon to the listener whose state is record, or "" when none is.
-// A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first one:
-// a farm whose earlier listener ended, as a replaced lym binary ends it, connects to the new one.
+// A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first one.
+// A farm whose earlier listener ended connects to the new one.
 func awaitedFarm(record farmlisten.State, now time.Time) string {
 	if record.AwaitsFirstDial(now) {
 		return fmt.Sprintf("the farm listener started at %s, and no farm has connected to it yet", record.Started.Format(time.RFC3339))
@@ -148,7 +142,7 @@ func awaitedFarm(record farmlisten.State, now time.Time) string {
 	return ""
 }
 
-// Request implements farmLeaser over the listener's unix socket.
+// Request implements farmLeaser.
 func (l listenerLeaser) Request(ctx context.Context, request farmwire.LeaseRequest) (farmLease, error) {
 	request.Peer = l.peer
 	lease, err := farmlisten.RequestFarmLease(ctx, farmPaths(l.location).Socket, request)

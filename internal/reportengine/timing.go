@@ -1,6 +1,4 @@
-// timing.go declares the timing report's options and result types.
-// ComputeTiming assembles the report from one snapshot of sources.
-// It also selects the runs in flight on live pairs, beside the landed ones.
+// timing.go declares the timing report's options and result types, and the functions that compute it.
 
 package reportengine
 
@@ -65,7 +63,7 @@ type Interval struct {
 }
 
 // TimingOptions shapes a timing report.
-// Every input is passed in, since the engine runs no process and reads no clock.
+// Every input is passed in: the report runs no process and reads no clock.
 type TimingOptions struct {
 	// Since is the UTC date the report's window opens at.
 	Since time.Time
@@ -76,7 +74,8 @@ type TimingOptions struct {
 	// Live lists the slugs whose pair the caller found live.
 	Live []string
 
-	// Sleeps are the intervals the machine slept, and SleepNote says where they came from or why there are none.
+	// Sleeps are the intervals the machine slept,
+	// and SleepNote says where they came from or why there are none.
 	Sleeps    []Interval
 	SleepNote string
 }
@@ -92,7 +91,8 @@ type TimingSelection struct {
 
 // TimingRun is the time of one run of a recipe:
 // its span from first to last stamp, the machine sleep inside it, and the span split over the phases.
-// Every duration is whole seconds, and a phase the run holds no row of is nil, never zero.
+// Every duration is whole seconds,
+// and a phase the run holds no row of is nil, never zero.
 type TimingRun struct {
 	Slug          string            `json:"slug"`
 	Tag           string            `json:"tag"`
@@ -105,7 +105,8 @@ type TimingRun struct {
 	ActiveSeconds int64             `json:"active_seconds"`
 	Phases        map[string]*int64 `json:"phases"`
 
-	// Waits maps every wait kind to its net seconds; Attempts holds the arbiter and alignment attempts behind the waits.
+	// Waits maps every wait kind to its net seconds;
+	// Attempts holds the arbiter and alignment attempts behind the waits.
 	// Active is the span less sleep, every net wait and the paused phase's time, a wait inside a pause taken out once.
 	Waits    map[string]int64 `json:"waits"`
 	Attempts TimingAttempts   `json:"attempts"`
@@ -121,7 +122,8 @@ type TimingRun struct {
 	sleeps []Interval
 	parts  []phasedInterval
 
-	// waitParts are the net waits per kind; inactive unites them with the paused parts, the time active drops beside sleep.
+	// waitParts are the net waits per kind;
+	// inactive unites them with the paused parts, the time active drops beside sleep.
 	waitParts map[string][]Interval
 	inactive  []Interval
 }
@@ -133,9 +135,9 @@ type PhaseMedian struct {
 }
 
 // TimingBucket is the time of one day or ISO week of the window, summed over the runs overlapping it.
-// Two parallel runs add two hours to an hour, and a phase no run in the bucket holds is absent from Phases.
+// A phase no run in the bucket holds is absent from Phases.
 // Waits holds every wait kind.
-// Attempts counts each spawn in the bucket its spawned_at falls in, with its time clipped to that bucket.
+// Attempts counts each spawn in the bucket its spawn time falls in, with its time clipped to that bucket.
 // Settlers maps each stop kind, then each settler, to the count of stops of that kind it settled.
 // Each stop counts in the bucket its time falls in.
 type TimingBucket struct {
@@ -162,9 +164,8 @@ type TimingReport struct {
 }
 
 // ComputeTiming times the runs of src between opts.Since and src.SnapshotAt.
-// It covers the landed runs convergence selects and the finished and in-flight runs on pairs' records branches.
-// A record that does not decode is a Finding and never an error;
-// an error is a failed read of the repositories themselves or an unknown bucket width.
+// It covers the landed runs and the finished and in-flight runs on pairs' records branches.
+// opts.By is BucketDay or BucketWeek.
 func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 	if opts.By != BucketDay && opts.By != BucketWeek {
 		return TimingReport{}, fmt.Errorf("reportengine: unknown bucket width %q; way forward: use %q or %q", opts.By, BucketDay, BucketWeek)
@@ -361,7 +362,7 @@ func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findin
 	return rows, nil
 }
 
-// pairRecords is the seed and loom status at a pair records branch's tip.
+// pairRecords is the seed and status at a pair records branch's tip.
 // read is false when the tip lacks either file or either does not decode.
 type pairRecords struct {
 	seed   shedrun.Seed
@@ -369,9 +370,8 @@ type pairRecords struct {
 	read   bool
 }
 
-// readPairRecords reads the seed and loom status of slug at branch's tip.
-// A file the tip lacks reads as unread with no finding, and a file that does not decode reads as unread with one.
-// An error is a failed read of the repository itself.
+// readPairRecords reads the seed and status of slug at branch's tip.
+// The pairRecords it returns has read set only when both files are at the tip and decode.
 func readPairRecords(records Reader, branch gitrepo.BranchRef, slug string) (pairRecords, *Finding, error) {
 	rels, err := shedrun.TreeRunRels(slug)
 	if err != nil {
@@ -407,8 +407,8 @@ func readPairRecords(records Reader, branch gitrepo.BranchRef, slug string) (pai
 	return pairRecords{seed: seed, status: status, read: true}, nil, nil
 }
 
-// pairSlug returns the slug whose pair records branch is named branch, and false when branch is no such name or names an empty slug.
-// The suffix is taken from the fabric engine's records branch name, so the two cannot drift apart.
+// pairSlug returns the slug whose pair records branch is named branch,
+// and false when branch is no such name or names an empty slug.
 func pairSlug(branch string) (string, bool) {
 	slug, ok := strings.CutSuffix(branch, fabriclayout.RecordsBranchName(""))
 	return slug, ok && slug != ""
@@ -445,7 +445,7 @@ func bucketWindows(by string, window Interval) []bucketWindow {
 	return windows
 }
 
-// bucketRuns sums the runs over windows: each row interval and sleep is clipped to every bucket it overlaps,
+// bucketRuns sums the runs over windows: each run's time is divided among the buckets it overlaps,
 // so an interval across midnight splits over both days.
 func bucketRuns(runs []TimingRun, windows []bucketWindow) []TimingBucket {
 	buckets := make([]TimingBucket, 0, len(windows))
@@ -495,7 +495,8 @@ func bucketRuns(runs []TimingRun, windows []bucketWindow) []TimingBucket {
 
 // phaseMedians returns, per selected recipe, each of its phases' median over the landed runs of that recipe.
 // A run counts only when it holds the phase and its archive tag is committed in window.
-// A run in flight never enters a median, and a phase no landed run holds has nil seconds.
+// A run in flight never enters a median,
+// and a phase no landed run holds has nil seconds.
 func phaseMedians(runs []TimingRun, window Interval) map[string]map[string]*PhaseMedian {
 	medians := map[string]map[string]*PhaseMedian{}
 	for _, recipe := range runRecipes {

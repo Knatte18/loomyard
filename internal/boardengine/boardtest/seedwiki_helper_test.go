@@ -1,6 +1,5 @@
-// seedwiki_helper_test.go holds seedWiki and benchSizes.
-// They are the board-seeding helper and the board sizes that benchmarks and concurrency tests of all tiers share.
-// It carries no tier tag so each tier's test binary compiles it.
+// `seedwiki_helper_test.go` holds `seedWiki` and `benchSizes`.
+// It has no build tag, so every test binary of the package compiles it.
 
 package boardtest
 
@@ -16,15 +15,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// benchSizes is the set of board sizes (number of tasks already in board.json) each benchmark is run against.
-// Every write re-renders the whole board, so cost grows with size; these sizes make that visible.
+// `benchSizes` lists the board sizes, as numbers of tasks in `board.json`.
 var benchSizes = []int{10, 100, 1000}
 
-// seedWiki writes a board.json with n independent (dependency-free) tasks into a fresh temp dir.
-// It seeds _lym/config/board.yaml for config and returns the cwd path.
-// Callers must set BOARD_SKIP_GIT=1 so the benchmark measures board logic + file I/O, not git push latency.
-// It takes a testing.TB so both benchmarks and concurrency tests can use it.
-// Facade tests that skip the CLI construct Board from the config's Path, which board.yaml resolves.
+// `seedWiki` returns a fresh temp dir holding `board/board.json` with n tasks that have no dependencies.
+// The dir also holds `_lym/config/board.yaml`, which sets `path: board`.
+// Callers must turn git off, through `BOARD_SKIP_GIT=1` or `Config.SkipGit`, so only board logic and file I/O run.
 func seedWiki(tb testing.TB, n int) string {
 	tb.Helper()
 
@@ -68,6 +64,5 @@ func seedWiki(tb testing.TB, n int) string {
 	if err := os.WriteFile(filepath.Join(boardDir, "board.json"), data, 0o644); err != nil {
 		tb.Fatalf("write seed: %v", err)
 	}
-	// Return dir, the cwd that CLI benchmarks enter with b.Chdir.
 	return dir
 }

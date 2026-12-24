@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeStoreFile writes content as store.json of the store directory sketch under boardDir.
+// writeStoreFile writes content as store.json of the store directory sketch under boardDir and returns the file's path.
 func writeStoreFile(t *testing.T, boardDir, sketch, content string) string {
 	t.Helper()
 	dir := RaddleStoreDir(boardDir, sketch)

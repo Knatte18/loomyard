@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestKindRegistries_CoverEveryDeclaredKind pins that the gate's kind registries cover every declared kind.
 func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,9 +35,6 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	}
 }
 
-// TestStartInvocationResults_OpensTheArgsWithTheKindsWords pins the words a counter kind puts before a call's own.
-// A narrowed share of a vitest tier also passes with no test; a whole invocation never does.
-// A nextest invocation names a tool config file that the call writes beside the JUnit file, naming that file.
 func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -100,9 +96,6 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 	})
 }
 
-// TestLanguageRow_AnExtraRowRunsAsItSays hands the gate a parsed table with an extra row.
-// The row names the scope kind whole and the red-first kind none:
-// its computed scope runs whole, and red-first leaves its tests unjudged.
 func TestLanguageRow_AnExtraRowRunsAsItSays(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

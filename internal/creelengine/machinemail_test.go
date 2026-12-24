@@ -1,7 +1,6 @@
-// machinemail_test.go pins mail across machines inside creel.
-// It covers the carriers' take, report and settle verbs with the machine mail hour.
-// It covers the deliver verb with its dedupe, its reply rules and the replies and forwards of the mail it stores.
-// It covers the post to the Slack relay's program, which asks the bridge whether the relay would post it.
+// machinemail_test.go pins mail across machines inside creel: the carriers' take, report and settle verbs
+// with the machine mail hour, the deliver verb with its dedupe, its reply rules and the replies and forwards of its mail,
+// and the post to the Slack relay's program, with the bridge's say on whether the relay would post it.
 
 package creelengine_test
 
@@ -27,12 +26,13 @@ const (
 	remoteOrch = "osl::zz:orch"
 )
 
-// machineMail is mail from sender with the sending machine's id, addressed to the orch of the hub.
+// machineMail returns mail from sender with the sending machine's id, addressed to the orch of the hub.
 func machineMail(sender string, sendingID int64, body string) creelengine.MachineMail {
 	return creelengine.MachineMail{Sender: sender, Receiver: orch, SendingID: sendingID, Body: body, Posted: epoch}
 }
 
-// deliverMachine delivers mail as the relay and fails the test when it is refused.
+// deliverMachine delivers mail as the relay, returns the id of the stored message
+// and fails the test when the mail is refused.
 func (e *env) deliverMachine(t *testing.T, mail creelengine.MachineMail) int64 {
 	t.Helper()
 	id, err := e.store.DeliverMachine(program(slack), mail)
@@ -74,9 +74,11 @@ func (e *env) unreadOf(t *testing.T, holder string) []creelengine.Message {
 	return reading.Messages
 }
 
-// isHourWait picks the waits of the machine hour loop on the shared fake clock: no other loop waits over ten minutes.
+// isHourWait reports whether d, a wait on the shared fake clock, is one of over ten minutes for the machine mail hour:
+// no other wait on that clock is that long.
 func isHourWait(d time.Duration) bool { return d > 10*time.Minute }
 
+// must fails the test at once when err is not nil.
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -328,7 +330,8 @@ func TestStore_PostToTheSlackRelay(t *testing.T) {
 		receiver string
 		// reply answers mail the receiver posted to the sender instead of posting to the receiver.
 		reply bool
-		// bridge tells the store a bridge; a store without one asks nothing.
+		// bridge tells the store a bridge;
+		// a store without one asks nothing.
 		bridge    bool
 		relayLive bool
 		// refused makes the bridge refuse the sender.

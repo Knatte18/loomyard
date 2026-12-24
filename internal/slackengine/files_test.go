@@ -1,4 +1,5 @@
-// files_test.go covers the away record and the token and setup files over t.TempDir paths.
+// files_test.go covers the forwarding file, the connection check, the away record
+// and the token and setup files, each in a temporary directory.
 
 package slackengine_test
 
@@ -18,8 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestForwarding covers a hub with no forwarding file and slack buttons written on and off.
-// It also covers a repeat of the stored state.
 func TestForwarding(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -92,7 +91,6 @@ func TestForwarding(t *testing.T) {
 	})
 }
 
-// TestConnected covers a machine whose socket lock is held, one whose lock is free and one with no credential directory.
 func TestConnected(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -134,8 +132,6 @@ func TestConnected(t *testing.T) {
 	})
 }
 
-// TestAwayIsEachOrchsOwn covers a hub with no away file, changes and repeats for two orchs of one hub,
-// and a file that cannot be decoded.
 func TestAwayIsEachOrchsOwn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -195,7 +191,6 @@ func TestAwayIsEachOrchsOwn(t *testing.T) {
 	}
 }
 
-// TestCredentialFiles covers the credential and setup files, their modes and the configured check.
 func TestCredentialFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

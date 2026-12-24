@@ -27,8 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
-// pidLineWriter writes lines to dst, each opened with the creel daemon log's pid prefix of this process.
-// It buffers a line until its newline arrives.
+// pidLineWriter is an io.Writer that writes each complete line to dst,
+// opened with the creel daemon log's pid prefix of this process.
 // Each line goes to dst in one call, so two daemons appending to one file never interleave inside a line.
 type pidLineWriter struct {
 	dst     io.Writer
@@ -36,8 +36,9 @@ type pidLineWriter struct {
 	pending []byte
 }
 
-// Write splits p into lines and writes each completed line, prefixed, to dst; a trailing partial line waits for its newline.
-// It always reports len(p), and it returns dst's error when a write to dst fails.
+// Write writes each line that p completes to dst;
+// a trailing partial line waits for its newline.
+// It always returns len(p), and it returns dst's error when a write to dst fails.
 func (w *pidLineWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -56,9 +57,9 @@ func (w *pidLineWriter) Write(p []byte) (int, error) {
 	}
 }
 
-// runDaemon serves the hub at hubPath until a signal or a replaced binary ends it.
-// It writes the daemon start header to stderr first,
-// and it logs a failed start at Warn unless another daemon is already serving, then returns the error.
+// runDaemon serves the hub at hubPath until a signal or a replaced binary ends it, and returns the error.
+// It writes the daemon start header to stderr,
+// and logs a failed start at Warn unless another daemon is already serving.
 func runDaemon(ctx context.Context, hubPath string, stderr io.Writer) error {
 	if _, err := fmt.Fprintln(stderr, creelengine.DaemonStartHeader(os.Getpid(), time.Now())); err != nil {
 		return fmt.Errorf("write the daemon start header: %w", err)
@@ -72,7 +73,9 @@ func runDaemon(ctx context.Context, hubPath string, stderr io.Writer) error {
 	return err
 }
 
-// serveDaemon resolves the hub's geometry, creates its socket directory and runs the engine's daemon over it.
+// serveDaemon serves the hub at hubPath until ctx is done, an interrupt or SIGTERM arrives,
+// or the binary is replaced, and returns its error.
+// It creates the hub's socket directory before the daemon starts.
 func serveDaemon(ctx context.Context, hubPath string) error {
 	geometry, tempRoot, err := hubGeometry(hubPath)
 	if err != nil {
@@ -87,7 +90,7 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 }
 
 // daemonOptions builds the engine options of the daemon of the hub at hubPath.
-// A post a run relay holds falls back to its orch once the relay's tick record would count as stale.
+// A post a run relay holds falls back to its orch once the relay has left it untended for `FallbackAfter`.
 func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) creelengine.Options {
 	return creelengine.Options{
 		Geometry: geometry,

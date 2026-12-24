@@ -15,11 +15,13 @@ import (
 )
 
 // trxLogFilePrefix opens the name of every results file the gate asks for.
-// VSTest adds the target framework and a timestamp to it, so the projects of one invocation never share a file.
+// VSTest adds the rest of each name, so the projects of one invocation never share a file.
 const trxLogFilePrefix = "gate"
 
-// vstestResultsArgs returns the words a vstest invocation's {args} opens with, so the run writes its results to dir:
-// a TRX results file per test project, and the blame collector's report of the test a crashed test host was running.
+// vstestResultsArgs returns the arguments a vstest invocation takes ahead of the call's own,
+// so the run writes its results into dir.
+// They make it write one TRX results file per test project,
+// and the blame collector's report of the test a crashed test host was running.
 func vstestResultsArgs(dir string) []string {
 	return []string{"--results-directory", dir, "--logger", "trx;LogFilePrefix=" + trxLogFilePrefix, "--blame"}
 }
@@ -55,9 +57,9 @@ type trxTestResult struct {
 // readTRXResults sums the `.trx` files directly under dir and reports whether any of them could be read.
 // A test counts as passed for the outcome Passed.
 // It counts as failed for Failed, Error, Timeout and Aborted, and as skipped otherwise.
-// A failed test keeps the first failureKeptLines non-empty lines of its error message and stack trace;
+// A failed test keeps the first non-empty lines of its error message and stack trace, up to a fixed limit;
 // it counts the rest.
-// A file that cannot be read or parsed is left out with a warning, so the console counts stand when none is read.
+// Only a file that is read and parsed adds results.
 func readTRXResults(dir string) (trxResults, bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

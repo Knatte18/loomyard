@@ -1,8 +1,6 @@
-// redfirst_integration_test.go drives `lym gate red-first` over a hubforge hub whose prime holds a small Go module.
-// The tests run by the verb's tier are built and run by the real go command.
-// One hub's flow holds the refusals of what the verb cannot diff or build.
-// It also holds the unjudged exit of a non-Go scoper and the red, green and no-test verdicts.
-// It is Tier 1: it builds a real hub, spawns git and runs go test.
+// redfirst_integration_test.go holds integration tests of the red-first gate, run over a test hub whose prime holds a small Go module.
+// It covers the refusals of what the gate cannot diff or build, the unjudged exit of a non-Go scoper, and the red, green and no-test verdicts.
+// It is a tier 1 test.
 
 package gatecli
 
@@ -23,13 +21,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// redFirstGateYAML is a hub whose key `rf` runs tier0 as a real `go test` over the explicit targets.
+// redFirstGateYAML is the config of a hub whose gate `rf` runs tier 0 as a Go test run over the explicit targets.
 const redFirstGateYAML = "slots: 2\nscoper: go\n" +
 	"tiers:\n  tier0: {command: 'go test -json -count=1 {targets} {args}', all_targets: ./..., timeout_min: 2, counter: go-json, env: {LYM_TEST_TIER: \"0\"}}\n" +
 	"gates:\n  rf: {tiers: [0], scope: diff}\n"
 
-// redFirstModule is the import path of the fixture module.
-// It is the import path of the repository, so the module builds alone beside its own stand-in tiergate.
+// redFirstModule is the import path of the fixture module: the repository's, so the tiergate import reaches the stand-in.
 const redFirstModule = "github.com/Knatte18/loomyard"
 
 // redFirstTiergateStub stands in for the tier gate in the fixture module: every test runs.
@@ -43,7 +40,8 @@ func TestGateRedFirst(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	prime := seedRedFirstModule(t, h, redFirstGateYAML)
 	plankit.WriteTree(t, prime, map[string]string{"internal/testkit/tiergate/tiergate.go": redFirstTiergateStub})
-	// The package other holds a test named TestTwoIsTwo that fails wherever it runs, and a TestOther the diff will change.
+	// The package other holds a test named TestTwoIsTwo that fails wherever it runs,
+	// and a TestOther the diff will change.
 	writeOtherTests := func(otherBody string) {
 		t.Helper()
 		source := "package other\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\n" +
@@ -63,7 +61,6 @@ func TestGateRedFirst(t *testing.T) {
 	gitkit.Git(t, prime, "commit", "-q", "-m", "add the tier gate stand-in")
 	base := gitkit.RevParse(t, prime, "HEAD")
 
-	// The fix changes One from 1 to 2.
 	fix := func() {
 		t.Helper()
 		editRedFirstCalc(t, prime, "func One() int { return 1 }", "func One() int { return 2 }")
@@ -76,7 +73,7 @@ func TestGateRedFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// call runs the verb with extra words after the gate key.
+	// call runs the red-first gate with the extra arguments after `--gate rf`.
 	// It returns the exit code, the envelope line and the envelope's error.
 	call := func(extra ...string) (int, string, string) {
 		t.Helper()
@@ -153,8 +150,9 @@ func TestGateRedFirst(t *testing.T) {
 		}
 	})
 	t.Run("AChangedTestDoesNotRunUnderItsNameInAnotherTargetPackage", func(t *testing.T) {
-		// calc.TestTwoIsTwo and other.TestOther pass on the base, and the unchanged other.TestTwoIsTwo fails wherever it runs.
-		// A run that put both names in one pattern over both packages would run it and judge none of the tests.
+		// calc.TestTwoIsTwo and other.TestOther pass on the base,
+		// and the unchanged other.TestTwoIsTwo fails wherever it runs.
+		// The changed tests must run in their own packages: one pattern over both packages would run other.TestTwoIsTwo and judge none of the tests.
 		writeTest("TestTwoIsTwo", "\tif Two() != 2 {\n\t\tt.Fatal(\"Two() != 2\")\n\t}\n")
 		writeOtherTests("\t_ = 2\n")
 		code, _, message := run()

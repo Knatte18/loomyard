@@ -38,11 +38,13 @@ func TestUnrunProjectLines(t *testing.T) {
 	tests := []struct {
 		name  string
 		tier1 gateslot.Tier
-		// tier0 is the command of the listed run, which runs whole; it defaults to fastOnly.
+		// tier0 is the command of the listed run, which runs whole.
+		// It defaults to fastOnly.
 		tier0 gateslot.Tier
 		// tier1Run lists tier1 in the call with its own invocations when set.
 		tier1Run []invocation
-		// sc is the call's scope; it defaults to selected.
+		// sc is the call's scope.
+		// It defaults to selected.
 		sc   scope
 		want []string
 	}{

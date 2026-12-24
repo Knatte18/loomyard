@@ -1,5 +1,4 @@
-// goclient.go is the Go-side client of creel, which programs and strands use to call the daemon.
-// Each method builds its request here.
+// goclient.go implements GoClient, the client of one hub's service.
 
 package creelcli
 
@@ -22,19 +21,19 @@ const goCallTimeout = 30 * time.Second
 // replyPeekTimeout bounds a look for the outcome of a posted message: an outcome that already stands answers at once.
 const replyPeekTimeout = 2 * time.Second
 
-// GoClient calls the creel daemon of one hub as a program or as a strand.
-// It connects on its first call, starting the daemon when none answers.
+// GoClient is the client of one hub's service, signing as a program or as a strand.
+// It starts the hub's service on its first call when none answers, unless it was built to start none.
 type GoClient struct {
 	client    *creelengine.Client
 	shortname string
-	// journalDir is the hub's creel journal directory, which exists once a daemon has served the hub.
+	// journalDir is the hub's journal directory, which may not exist yet.
 	journalDir string
 }
 
 // NewProgramClient returns a client that signs as the program named program under the hub's shortname.
 // program is an upper-case name such as BATTEN.
-// Its claim carries no strand name, whatever $LYM_STRAND_NAME holds, so it never claims a strand.
-// It refuses a location outside a hub, and a program name that is not well formed.
+// Its claim carries no strand name, even when run from a strand's pane.
+// location must lie inside a hub.
 func NewProgramClient(location *lymcwd.Location, program string) (*GoClient, error) {
 	return newGoClient(location, programClaim("", program))
 }
@@ -42,7 +41,7 @@ func NewProgramClient(location *lymcwd.Location, program string) (*GoClient, err
 // NewScopedProgramClient returns a client that signs as the program named program for the beam slug.
 // The sender is "<shortname>:<slug>:<NAME>", and an empty slug gives the two-segment sender instead.
 // Its claim carries no strand name.
-// It refuses a location outside a hub, a malformed slug and a program name that is not well formed.
+// location must lie inside a hub, slug must be well formed, and program must be well formed too.
 func NewScopedProgramClient(location *lymcwd.Location, slug, program string) (*GoClient, error) {
 	return newGoClient(location, programClaim(slug, program))
 }
@@ -60,16 +59,15 @@ func programClaim(slug, program string) func(shortname string) (creelengine.Clai
 }
 
 // NewStrandClient returns a client that claims the strand named strandName and no program.
-// The daemon accepts the claim only from a process in that strand's pane.
-// It refuses a location outside a hub.
+// The caller must run in that strand's pane.
+// location must lie inside a hub.
 func NewStrandClient(location *lymcwd.Location, strandName string) (*GoClient, error) {
 	return newGoClient(location, func(string) (creelengine.Claim, error) {
 		return creelengine.Claim{StrandName: strandName}, nil
 	})
 }
 
-// newGoClient resolves the creel geometry of the location's hub;
-// it builds a client signing with the claim that claim returns for the hub's shortname.
+// newGoClient returns a client of the location's hub, signing with the claim that claim builds for the hub's shortname.
 func newGoClient(location *lymcwd.Location, claim func(shortname string) (creelengine.Claim, error)) (*GoClient, error) {
 	if location == nil || location.HubPath == "" {
 		return nil, errors.New("creel: a client needs a hub, and this location is not in one; way forward: call it from a worktree of a lym hub")
@@ -106,7 +104,7 @@ func (c *GoClient) PostTagged(receiver, body string, tags creelengine.PostTags) 
 }
 
 // Ask leaves body as a question for receiver carrying tags and returns its id.
-// The question expects a reply, so creel chases a strand that reads it and leaves it unanswered.
+// The question expects a reply.
 func (c *GoClient) Ask(receiver, body string, tags creelengine.PostTags) (int64, error) {
 	resp, err := c.client.Call(creelengine.Request{
 		Verb: creelengine.VerbPost, Receiver: receiver, Text: body, ExpectReply: true, Topic: tags.Topic, Run: tags.Run, Fallback: tags.Fallback,
@@ -138,7 +136,7 @@ func (c *GoClient) MarkHeld(ids []int64) error {
 
 // DropRun returns undelivered the hub's unread mail tagged with run, whoever sent it, and answers what it dropped.
 // Only a program client may drop.
-// A hub whose creel journal does not exist holds no mail, so the call answers none and starts no daemon.
+// On a hub with no journal directory yet, nothing is dropped and no service starts.
 func (c *GoClient) DropRun(run string) ([]creelengine.WithdrawnMessage, error) {
 	if _, err := os.Stat(c.journalDir); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -148,7 +146,7 @@ func (c *GoClient) DropRun(run string) ([]creelengine.WithdrawnMessage, error) {
 }
 
 // ReadAll reads every unread message of the caller without waiting and hands them to handle.
-// The daemon marks them read only once handle returns nil, so a handler error leaves them unread.
+// Messages stay unread when handle returns an error.
 // With nothing unread handle is not called.
 func (c *GoClient) ReadAll(handle func([]creelengine.Message) error) error {
 	_, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbRead}, goCallTimeout, func(resp creelengine.Response) error {
@@ -159,13 +157,11 @@ func (c *GoClient) ReadAll(handle func([]creelengine.Message) error) error {
 
 // ReadWait blocks until the caller has unread mail.
 // It hands the mail to handle and acknowledges it only when handle returns nil.
-// It returns nil once the daemon confirms the acknowledgement.
+// It returns nil once the hub confirms the acknowledgement.
 // Its timeout bounds the wait for mail, the handler and the confirmation together;
 // an ErrWaitTimeout can follow a handler that ran.
-// A connection lost before or after the handler ran sends the read again, up to creelengine.MaxReconnects;
-// so the handler can run a second time for mail it already saw.
-// A refused confirmation, the timeout and exhausted reconnects return their error;
-// a handle error releases the read unacknowledged and is returned as is.
+// The handler can run a second time for mail it already saw, so it must tolerate a repeat.
+// A handle error leaves the mail unread and is returned as is.
 func (c *GoClient) ReadWait(timeout time.Duration, handle func([]creelengine.Message) error) error {
 	_, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbRead, Wait: true}, timeout, func(resp creelengine.Response) error {
 		return handle(resp.Messages)
@@ -174,7 +170,6 @@ func (c *GoClient) ReadWait(timeout time.Duration, handle func([]creelengine.Mes
 }
 
 // HubStrands lists the strands of the hub at hubPath, live or not.
-// It follows the creel daemon's listing, so a caller reads the same strand set the daemon does.
 func HubStrands(hubPath string) ([]creelengine.Strand, error) {
 	return NewHubDelivery(hubPath, reedengine.Outside{}).Strands()
 }
@@ -196,7 +191,7 @@ func (c *GoClient) InjectCommand(receiver string, command creelengine.Command, t
 }
 
 // WaitInject waits up to timeout for the outcome of inject id, which this client queued, and returns it.
-// An inject still queued at the timeout fails with creelengine.ErrWaitTimeout.
+// An inject still queued at the timeout returns creelengine.ErrWaitTimeout.
 func (c *GoClient) WaitInject(id int64, timeout time.Duration) (creelengine.OutcomeKind, error) {
 	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbWaitInject, ID: id, Wait: true}, timeout, nil)
 	return resp.Outcome, err
@@ -239,10 +234,9 @@ func (c *GoClient) OpenQuestions() ([]creelengine.OpenQuestion, error) {
 
 // AwaitsReplyProbe returns a probe that reports whether a strand of the location's hub awaits a reply.
 // The reply is the answer to a question the strand asked.
-// Each call asks the hub's daemon.
-// A caller in the pane of a strand that is not an orch's signs as that strand.
-// It signs as program when the daemon refuses that claim as coming from outside the pane.
-// Any other caller signs as program.
+// Each call asks the hub anew.
+// The probe signs as the strand of the caller's pane when that strand is not an orch's, and as program otherwise.
+// It signs as program also when the hub refuses the claim as coming from outside the pane.
 func AwaitsReplyProbe(location *lymcwd.Location, program string) func(strand string) (bool, error) {
 	return func(strand string) (bool, error) {
 		if claimed := os.Getenv(agentname.StrandNameEnv); claimsNonOrchStrand(claimed) {
@@ -288,7 +282,7 @@ func (c *GoClient) TakeMachine() ([]creelengine.MachineOutbound, error) {
 	return resp.MachineOutbound, err
 }
 
-// ReportMachine tells creel the relay holds message id for reason.
+// ReportMachine states that the relay holds message id for reason.
 // Only a carrier's program client may report.
 func (c *GoClient) ReportMachine(id int64, reason string) error {
 	_, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbMachineReport, ID: id, Reason: reason}, goCallTimeout, nil)
@@ -310,7 +304,7 @@ func (c *GoClient) SettleMachineReturned(id int64, reason string) error {
 	return err
 }
 
-// DeliverMachine offers creel one message from an orch of another machine and answers the id it has here.
+// DeliverMachine offers the hub one message from an orch of another machine and answers the id it has here.
 // Only a carrier's program client may deliver.
 func (c *GoClient) DeliverMachine(mail creelengine.MachineMail) (int64, error) {
 	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbMachineDeliver, Machine: &mail}, goCallTimeout, nil)

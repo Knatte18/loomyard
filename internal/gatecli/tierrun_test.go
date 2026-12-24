@@ -1,7 +1,6 @@
-// tierrun_test.go covers the single rerun of a tier that failed on a resource shortage or crashed its test runner.
-// It also covers how the closing line names such a run, which targets make a run build the `lym` binary,
+// tierrun_test.go covers how a run of a tier and of its build step is counted, stopped and rerun,
+// how the closing line and a failed run's label name a failure, which targets make a run build the `lym` binary,
 // and the line that names a tier's env values differing from the session's.
-// The attempts are fakes that spawn nothing.
 
 package gatecli
 
@@ -25,8 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// runTierUnlisted runs a tier as runTier does, without the stray-file check.
-// A test whose root is no git worktree uses it, so the warning that the run is not checked stays out of its stderr.
+// runTierUnlisted runs a tier without the stray-file check and returns its result.
+// Use it for a root that is no git worktree, to keep the warning that the run is not checked out of stderr.
 func runTierUnlisted(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest) tierResult {
 	return runTierChecked(ctx, out, run, env, request, nil, false)
 }
@@ -38,6 +37,7 @@ type cancelOnWrite struct {
 	cancel context.CancelFunc
 }
 
+// Write implements io.Writer and cancels the call before it writes p.
 func (w cancelOnWrite) Write(p []byte) (int, error) {
 	w.cancel()
 	return w.Writer.Write(p)
@@ -157,11 +157,6 @@ func TestRetryTier(t *testing.T) {
 	}
 }
 
-// TestWithTimeoutMin pins the timeout_min bound on a fake clock.
-// The clock's reading past the bound ends the context at the next poll.
-// A poll whose reading ran more than timeoutMinPoll past its wait spans a suspend, and counts only its wait.
-// A poll waits at most timeoutMinPoll, and no longer than what is left of the bound.
-//
 //testtiming:keep the poll lengths and the cause of the timeout_min bound on a fake clock
 func TestWithTimeoutMin(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -254,11 +249,6 @@ func TestWithTimeoutMin(t *testing.T) {
 	}
 }
 
-// TestRunBuild pins gate.build.timeout_min and the one rerun of a crashed build.
-// A build that outlives its timeout fails as timed out and prints the build's timeout line.
-// It blocks the tiers that opt into it.
-// A build that crashes runs once more, and the rerun's result is the build's; any other failure runs once.
-// A build that ends in time lets its tier run.
 func TestRunBuild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -269,7 +259,6 @@ func TestRunBuild(t *testing.T) {
 	// A row that must time out takes a unit it outlives at once;
 	// every other row takes one no loaded machine reaches.
 	const timeoutUnit, unit = 200 * time.Millisecond, time.Minute
-	// countRun appends a line to the file runs in the build's dir, so the test counts the build's runs.
 	const countRun = "echo run >> runs; "
 	abort := 128 + int(syscall.SIGABRT)
 	crashAnnounced := fmt.Sprintf("gate test: the build before tier0 crashed (exit %d, SIGABRT), which judges no code; running it once more in 0s", abort)
@@ -337,7 +326,6 @@ func TestRunBuild(t *testing.T) {
 	}
 }
 
-// TestLocalShellsGetTheGatesVariables pins that a tier command and a build step see the gate's variables and their own.
 func TestLocalShellsGetTheGatesVariables(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -346,7 +334,6 @@ func TestLocalShellsGetTheGatesVariables(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	// check exits 0 only when the shell holds the Go flags, the run marker, the slot and the command's own variable.
 	check := `[ -n "$GOFLAGS" ] && [ "$` + enclosingGateEnv + `" = 1 ] && [ "$` + gateslot.InheritEnv + `" = slot ] && [ "$OWN" = own ]`
 	env := []string{"PATH=" + os.Getenv("PATH"), "GOFLAGS=-trimpath", enclosingGateEnv + "=1", gateslot.InheritEnv + "=slot"}
 	own := map[string]string{"OWN": "own"}
@@ -370,9 +357,6 @@ func TestLocalShellsGetTheGatesVariables(t *testing.T) {
 	}
 }
 
-// TestRunTierProcessCap pins the tier run's wiring of the process cap.
-// A tripped cap fails a command that exited 0 and marks the result so no rerun follows.
-// A run whose environment carries no run marker starts no cap.
 func TestRunTierProcessCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -458,13 +442,6 @@ func TestRunTierProcessCap(t *testing.T) {
 	}
 }
 
-// TestRunTierMemoryGuard pins the tier run's wiring of the memory guard.
-// A guard kill fails a command that exited 0.
-// It puts the kill's line and the tests it left running in the log and the causes.
-// It lists each kill in the run's record.
-// It marks the result of a kill over the cap so no rerun follows, and that of a slice-pressure kill so one does.
-// A slice-pressure kill beside a failed test, or beside a failed package whose binary was not killed, is not marked so.
-// A request that turns the guard off builds none.
 func TestRunTierMemoryGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -523,7 +500,6 @@ func TestRunTierMemoryGuard(t *testing.T) {
 			killed := filepath.Join(dir, "killed")
 			command := "echo " + shortage
 			if tt.guarding {
-				// The command reports a test as started, then waits for the stand-in guard's kill before it exits 0.
 				// printf takes each event verbatim, where echo would expand the JSON's own escapes.
 				events := append([]string{`{"Action":"run","Package":"example.com/m/p","Test":"TestHog"}`}, tt.events...)
 				command = fmt.Sprintf(`printf '%%s\n' '%s'; until [ -f %q ]; do sleep 0.01; done; echo %s`, strings.Join(events, "' '"), killed, shortage)
@@ -589,9 +565,6 @@ func TestRunTierMemoryGuard(t *testing.T) {
 	}
 }
 
-// TestRunTierStartFailureKeepsTheShellRefusal pins the refusal of a tier whose command cannot be started.
-// The command's directory is missing, so the start fails before the command runs.
-// Under a memory_mb that is no cap failure, so the refusal keeps the shell's way forward and names no cap.
 func TestRunTierStartFailureKeepsTheShellRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -633,8 +606,6 @@ func TestRunTierStartFailureKeepsTheShellRefusal(t *testing.T) {
 	}
 }
 
-// TestRunTierNoTestNotice pins the line a passing `vstest` invocation prints when its output reported no test.
-// The command reports one test for a target holding "ran" and prints only a restore line for any other.
 func TestRunTierNoTestNotice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -724,8 +695,6 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	}
 }
 
-// TestRunTierReadsTheJUnitFile pins how a pytest or vitest tier is counted from the JUnit XML file the gate asks for.
-// The tier's command copies a recording into the file the gate's word names, when the row has one, and exits with a code.
 func TestRunTierReadsTheJUnitFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -848,7 +817,6 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 	}
 }
 
-// A `Total tests:` summary one invocation leaves open takes no outcome line of the next, on a tier with no results file.
 func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -871,8 +839,6 @@ func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	}
 }
 
-// A call closes with the line of a failure that judged no code only when no failure judged the code.
-// A run that judged no code stops no --stop-on-fail call.
 func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

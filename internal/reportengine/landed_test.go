@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// keptFiles returns kept copies as an archived run holds them: an ask record, a landing fixer report and an index row.
+// keptFiles returns the kept copies an archived run holds, keyed by their slash-separated paths.
 func keptFiles() map[string]string {
 	kept := filepath.ToSlash(shedrun.KeptDirRel())
 	return map[string]string{

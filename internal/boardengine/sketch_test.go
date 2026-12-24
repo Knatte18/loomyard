@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// mustUpsertEntry upserts fields onto b, failing t on a refusal.
+// mustUpsertEntry upserts fields onto b, and the test requires the write to be accepted.
 func mustUpsertEntry(t *testing.T, b *boardengine.Board, fields map[string]any) {
 	t.Helper()
 	if _, err := b.UpsertTask(fields); err != nil {
@@ -26,7 +26,7 @@ func mustUpsertEntry(t *testing.T, b *boardengine.Board, fields map[string]any) 
 	}
 }
 
-// mustGetEntry returns the entry stored under slug in b, failing t when it is absent.
+// mustGetEntry returns the entry stored under slug in b, and the test requires the entry to be present.
 func mustGetEntry(t *testing.T, b *boardengine.Board, slug string) boardengine.Task {
 	t.Helper()
 	task, found, err := b.GetTask(slug)
@@ -36,8 +36,6 @@ func mustGetEntry(t *testing.T, b *boardengine.Board, slug string) boardengine.T
 	return task
 }
 
-// TestMakeSketch asserts MakeSketch turns a run-held task into a Sketch in one write.
-// It also asserts MakeSketch leaves an absent or done entry alone and keeps the dependents of an entry it makes a Sketch.
 func TestMakeSketch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -125,7 +123,6 @@ func TestMakeSketch(t *testing.T) {
 	})
 }
 
-// TestRunLock_SketchExemptionIsTheWholeNetChange asserts a run-held task passes the run lock only when it becomes a status-less Sketch with no other scope change.
 func TestRunLock_SketchExemptionIsTheWholeNetChange(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -160,21 +157,16 @@ func TestRunLock_SketchExemptionIsTheWholeNetChange(t *testing.T) {
 	}
 }
 
-// TestPromoteToRecordWarning asserts that PromoteTo succeeds with a warning.
-// The Sketch's body changed after its record was stored.
-// The warning names the slug and `--record-file`; it is empty when the body is unchanged or the entry carries no stamp.
 func TestPromoteToRecordWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		// clearStamp removes record_body_sha256 from board.json before the body edit.
+		name       string
 		clearStamp bool
 		editBody   bool
 		wantWarned bool
-		// notSketch files the entry as a note with a type label other than sketch.
-		notSketch bool
+		notSketch  bool
 	}{
 		{"BodyEditedAfterTheStoreWarns", false, true, true, false},
 		{"BodyUnchangedSinceTheStoreIsSilent", false, false, false, false},
@@ -223,25 +215,15 @@ func TestPromoteToRecordWarning(t *testing.T) {
 	}
 }
 
-// TestUpsertTaskReportingRecordWarning asserts that a body edit on a task with a stored decision record warns.
-// The edit still lands.
-// The warning names the slug, `--record-file` and `lym loom decision add`.
-// The warning is empty when the write leaves the body alone.
-// It is also empty when the write restores the body the record was stored against.
-// It is also empty when the entry has no stored record, whether it was never discussed or its record file is gone.
-// It is also empty when the entry is done.
 func TestUpsertTaskReportingRecordWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		storeRecord bool
-		// clearStamp removes record_body_sha256 from board.json after the store.
-		clearStamp bool
-		// markDone sets the entry done through the board's status path after the store.
-		markDone bool
-		// removeRecordFile deletes the entry's decision record file after the store.
+		name             string
+		storeRecord      bool
+		clearStamp       bool
+		markDone         bool
 		removeRecordFile bool
 		// prior is upserted before the write under test when not nil.
 		prior      map[string]any
@@ -307,7 +289,7 @@ func TestUpsertTaskReportingRecordWarning(t *testing.T) {
 	}
 }
 
-// clearRecordStamps removes the record_body_sha256 key from every entry of the board.json file at path.
+// clearRecordStamps removes the `record_body_sha256` key from every entry of the `board.json` file at path.
 func clearRecordStamps(t *testing.T, path string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -331,12 +313,6 @@ func clearRecordStamps(t *testing.T, path string) {
 	}
 }
 
-// TestDiscussedPromotion asserts that a Sketch becomes a task only through a promotion with recipe raddle.
-// So does a discussed note that a note write stripped of its label.
-// A promotion with no recipe gives the entry the raddle recipe and releases it in the same write.
-// A raddle task takes no depends_on, from a promotion or a set-deps.
-// An entry already a task takes no depends_on from a promotion, and keeps an equal one as a no-op.
-// A note with no sketch label, whose record file is missing or that was never discussed, promotes as any note does.
 func TestDiscussedPromotion(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

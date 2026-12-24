@@ -1,7 +1,5 @@
-// relay.go runs the relay process.
-// It waits to be reparented, takes the relay lock and makes the first creel read.
-// It then runs the socket holder, the outbound loop, the bridge poll and the wake loop.
-// It also re-execs onto a replaced binary and writes the relay log.
+// relay.go runs the relay process: its wait to be reparented, its lock, its first creel read,
+// its loops, its re-exec onto a replaced binary and its log.
 
 package slackengine
 
@@ -40,17 +38,16 @@ var ErrRelayInStrandPane = errors.New("slack: the relay runs in a strand pane th
 var errFirstReadAccepted = errors.New("slack: the first read was accepted and its mail left for the outbound read")
 
 // RelayDeps holds the seams a relay process runs against.
-// They are its creel mailbox, Slack client, Socket Mode dial, hub, clock, file watch, and process operations.
 type RelayDeps struct {
 	// Mailbox is the relay's creel mailbox.
 	Mailbox Mailbox
-	// Slack is the Slack client the relay's loops call.
+	// Slack is the relay's Slack client.
 	Slack SlackClient
-	// Dial opens a Socket Mode connection for the machine's socket holder.
+	// Dial opens a Socket Mode connection.
 	Dial Dialer
 	// Hub reads the hub's beams and pauses.
 	Hub Hub
-	// LiveHubs lists the machine's live hubs, which the relay's channel keeper reads to judge a channel.
+	// LiveHubs lists the machine's live hubs.
 	LiveHubs LiveHubs
 	// Clock is the relay's source of time.
 	Clock Clock
@@ -116,7 +113,7 @@ func (l *relayLog) recovered(key string) {
 	l.episodes.Recover(key, "slackengine: the relay recovered", "kind", key)
 }
 
-// appendLine appends line to the relay log; a log that cannot be written is logged at Debug.
+// appendLine appends line to the relay log; a failure is only logged, at Debug.
 func (l *relayLog) appendLine(line string) {
 	if err := os.MkdirAll(filepath.Dir(l.geom.LogPath), privateDirMode); err != nil {
 		logger.Debug("slackengine: could not create the relay log directory", "path", l.geom.LogPath, "error", err)
@@ -159,17 +156,12 @@ func waitFor(ctx context.Context, clock Clock, d time.Duration) bool {
 // RunRelay runs the hub's relay until ctx ends, and returns nil when it ends, another relay holds the lock,
 // or no orch's button is left on.
 // It takes the relay lock, registers itself, records its pid, and makes the first creel read before any Slack call.
-// Only then does it refuse a machine missing either token and a hub with no setup file, through missingTokenExit.
+// Only then does it refuse a machine missing either token and a hub with no setup file.
 // It ensures the channel of each orch whose slack button is on.
 // It settles delivered the machine mail the post record holds as accepted by Slack.
-// It owes the start read of each open channel.
-// It then runs four loops:
-// the machine's socket holder, which turns Slack events into hints in the hub's inbox;
-// the outbound read of the relay's mailbox;
-// the bridge poll, which sends machine mail, finds the bridge channels the hub lacks and reads the ones it has;
-// and the wake loop, which reads the channels on a hint and follows a press of an orch's button.
-// At the end of each outbound read it stamps the relay's last-healthy time in its state,
-// and the wake loop then does the retried work and checks whether the lym binary was replaced.
+// It makes the start read of each open channel.
+// At the end of each outbound read it stamps the relay's last-healthy time in its state.
+// It re-execs onto a replaced lym binary.
 // A creel refusal of the program claim from a strand's pane returns ErrRelayInStrandPane with the lock released.
 // Any other first-read refusal is retried while the lock is held.
 // A relay that cannot re-exec retakes its lock and its socket holder, or exits when another relay holds the lock.
@@ -287,7 +279,7 @@ func takeRelayLock(geom Geometry, deps RelayDeps) (*relayLock, error) {
 	return &relayLock{path: geom.LockPath, held: held}, nil
 }
 
-// relayLockWait is how long a starting relay with process id pid waits for the relay lock.
+// relayLockWait returns how long a starting relay with process id pid waits for the relay lock.
 // A recorded state of that same pid marks a re-exec, which waits reexecWait when it is the longer.
 // Any other start waits lock.ProbeGrace.
 func relayLockWait(previous RelayState, found bool, pid int, reexecWait time.Duration) time.Duration {
@@ -311,7 +303,7 @@ func firstReadOutcome(err error) (accepted, inStrandPane bool) {
 // It records the outcome in the relay state.
 // The read is accepted with or without mail, the mail staying unread.
 // A refusal of a program claim from a strand's pane returns ErrRelayInStrandPane with the lock released.
-// Any other refusal is retried with the poll's backoff while the lock is held.
+// Any other refusal is retried with a backoff while the lock is held.
 // A stop of ctx ends the wait and returns nil.
 func firstRead(ctx context.Context, geom Geometry, deps RelayDeps, heldLock *relayLock, log *relayLog, floor *sharedFloor) error {
 	retryWait := newLoopWait(floor)
@@ -340,12 +332,10 @@ func firstRead(ctx context.Context, geom Geometry, deps RelayDeps, heldLock *rel
 	}
 }
 
-// missingTokenExit tells the operator why the relay cannot run, and returns the refusal so the relay exits with it.
+// missingTokenExit tells the operator why the relay cannot run, and returns the refusal.
 // The hub's orch is mailed a `[slack relay]` notice with the refusal and the `lym slack start` to run after the fix.
-// The login starts no relay that has exited, and neither does a dobby tick while the operator is present.
 // The same line is first posted to the hub's prime channel.
 // That needs a bot token on the machine and the channel in the channel map.
-// With no prime entry nothing is posted to Slack.
 func missingTokenExit(ctx context.Context, geom Geometry, deps RelayDeps, refusal error) error {
 	line := fmt.Sprintf("%v, then `lym slack start`", refusal)
 	credentials, credentialsErr := ReadCredentials(geom.TokenPath)
@@ -368,8 +358,7 @@ func missingTokenExit(ctx context.Context, geom Geometry, deps RelayDeps, refusa
 	return refusal
 }
 
-// missingTokenChannel returns the channel a refused relay posts its line to and reports whether there is one.
-// It is the prime's open channel in the hub's map.
+// missingTokenChannel returns the id of the prime's open channel in the hub's map and reports whether there is one.
 func missingTokenChannel(geom Geometry) (string, bool) {
 	channelMap, err := ReadChannelMap(geom.ChannelMapPath)
 	if err != nil {
@@ -657,7 +646,6 @@ func (w *wakeLoop) watch() (<-chan struct{}, func(), error) {
 }
 
 // diskCheck reports whether the inbox holds a hint or the orchs whose button is on differ from the previous wake's.
-// It is the watch's stand-in when the watch cannot be opened.
 // Before a wake has read the forwarding file there is nothing to differ from.
 func (w *wakeLoop) diskCheck() bool {
 	if entries, err := os.ReadDir(w.geom.InboxDir); err == nil {
@@ -674,18 +662,15 @@ func (w *wakeLoop) diskCheck() bool {
 	return w.forwardingKnown && !slices.Equal(forwarding, w.forwarding)
 }
 
-// wake does the channel work of one wake.
-// It drains the inbox and reads the hub's beams and the orchs whose slack button is on.
-// A hint the drain found for a bridge channel wakes the bridge poll, and a bridge resync hint marks a resync wanted.
-// It ensures the channel of each such orch that has none, a beam's only while the beams read lists it,
+// wake does the channel work of one wake; fromOutbound marks an outbound wake.
+// It drains the inbox: a hint for a bridge channel wakes the bridge poll, and a bridge resync hint marks a resync wanted.
+// It ensures the channel of each orch whose slack button is on and that has none, a beam's only while the hub lists it,
 // so a press of a button makes its orch's channel.
-// It retires the channels of beams that a successful beams read no longer lists.
-// A failed beams read retires nothing.
+// It retires the channels of beams that the hub no longer lists, and none when the beams cannot be read.
 // When no orch's button is left on after the retire, the relay has no orch to serve and ends.
-// An outbound wake also makes the owed reads again.
-// It invites the setup's operator where an entry records another or none.
-// It retries a refused retire.
-// It then checks whether the lym binary was replaced.
+// An outbound wake also makes the owed reads again, retries a refused retire,
+// invites the setup's operator where an entry records another or none,
+// and checks whether the lym binary was replaced.
 func (w *wakeLoop) wake(ctx context.Context, fromOutbound bool) {
 	w.lastWake, w.woke = w.clock.Now(), true
 
@@ -749,9 +734,8 @@ func (w *wakeLoop) wake(ctx context.Context, fromOutbound bool) {
 }
 
 // runBinaryCheck re-execs onto a replaced lym binary.
-// Before an exec it stops the socket holder and releases the relay lock.
-// Stopping the holder closes its connection and releases the machine's socket lock.
-// The exec's image waits its turn for both again.
+// Before an exec it closes the socket holder's connection and releases the machine's socket lock and the relay lock.
+// The exec's image waits its turn for both locks again.
 // A failed exec retakes the relay lock and starts the holder again,
 // and a relay lock kept by another relay ends this relay.
 func (w *wakeLoop) runBinaryCheck(ctx context.Context) {
@@ -772,9 +756,8 @@ func (w *wakeLoop) runBinaryCheck(ctx context.Context) {
 	)
 }
 
-// AwaitReparent waits until the process is no longer a child of intermediate, polling its parent once a second.
-// It returns an error once bound has passed.
-// A relay started through a double fork calls it before it takes its lock,
+// AwaitReparent waits until the process is no longer a child of intermediate, and returns an error when bound passes first.
+// A relay started through a double fork must call it before it takes its lock,
 // so it never runs in its starter's tree.
 func AwaitReparent(intermediate int, parentPID func() int, clock Clock, bound time.Duration) error {
 	started := clock.Now()

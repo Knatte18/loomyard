@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// viewOutputs is the configuration the projection tests render with.
+// viewOutputs is the output configuration a board is rendered with.
 var viewOutputs = boardengine.Outputs{
 	Readme:        "README.md",
 	DesignPrefix:  "design-",
@@ -29,10 +29,10 @@ var viewOutputs = boardengine.Outputs{
 	Labels:        []string{"area", "docs"},
 }
 
-// viewPrimeOwner is the prime owner the projection tests render with.
+// viewPrimeOwner is the prime owner a board is rendered with.
 const viewPrimeOwner = "neve"
 
-// scriptBody holds a closing script tag and an HTML tag, which board-data.js must carry only escaped.
+// scriptBody holds a closing script tag and an HTML tag, which the rendered board data must carry only escaped.
 const scriptBody = "Closes </script> and <b>bold</b> & more"
 
 // viewFixture returns a board of three open projects and two done ones, one nested in the other.
@@ -66,7 +66,7 @@ func viewFixture() []boardengine.Task {
 	}
 }
 
-// decodeBoardData strips the assignment board-data.js wraps its JSON in and decodes the projection.
+// decodeBoardData returns the board view held in the rendered board data script.
 func decodeBoardData(t *testing.T, script string) boardengine.BoardView {
 	t.Helper()
 	const prefix, suffix = "window.BOARD = ", ";\n"
@@ -80,7 +80,7 @@ func decodeBoardData(t *testing.T, script string) boardengine.BoardView {
 	return view
 }
 
-// placement is where board.html shows one entry: its project, its section and the handles it waits on.
+// placement is where the viewer page shows one entry: its project, its section and the handles it waits on.
 type placement struct {
 	project string
 	section string
@@ -179,7 +179,7 @@ func TestRenderBoardData(t *testing.T) {
 			{Handle: "P4", Slug: "delta", Title: "Delta", Labels: []string{"bug"}, Parent: "P0", Owner: viewPrimeOwner},
 			{Handle: "P6", Slug: "hold", Title: "Hold", Labels: []string{"bug"}, Parent: "P0", Owner: viewPrimeOwner,
 				Created: "2026-10-09T09:30:00Z", Parked: "waits on review"},
-			// A done project stays listed, so board.html files its members, done ones included, under it and not under the root.
+			// A done project stays listed, and its entries and done projects sit under it, not under the root.
 			{Handle: "P3", Slug: "gamma", Title: "Gamma", Labels: []string{"bug"}, Parent: "P0", Done: true, Owner: viewPrimeOwner},
 			// A done project inside a done project stands under it.
 			{Handle: "P5", Slug: "epsilon", Title: "Epsilon", Labels: []string{"bug"}, Parent: "P3", Done: true, Owner: viewPrimeOwner},

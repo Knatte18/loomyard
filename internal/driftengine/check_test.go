@@ -1,5 +1,4 @@
-// check_test.go — tier 0 tests for Check and the drift gate over it.
-// They run on the in-memory commit store, with fakes for the capture and compare seams.
+// `check_test.go` — tier 0 tests for `Check` and the drift gate over it.
 
 package driftengine
 
@@ -31,19 +30,18 @@ func countedScope() ScopeRecord {
 	return ScopeRecord{Scope: ScopeFull, AwaitedAt: "2026-01-01T00:00:00Z", Diff: DiffLines, KeyPatterns: []string{keyValuePattern}}
 }
 
-// checkScenario is one scenario of TestCheck.
-// It sets the fixture up, then names what the report must hold and what the gate must answer.
+// checkScenario is one scenario of a table test.
+// It holds the fixture setup, the check of the report, and the gate's expected verdict.
 type checkScenario struct {
 	name  string
 	setup func(f *checkFixture)
 	check func(t *testing.T, f *checkFixture, report CheckReport)
-	// gatePasses is whether the gate passes; a failing gate carries the report's findings.
+	// A failing gate carries the report's findings.
 	gatePasses bool
-	// wantFindings is text the report's findings hold.
+	// Each entry is text the report's findings hold.
 	wantFindings []string
 }
 
-// TestCheck covers Check's skips, faults and classification, and the drift gate's verdict over each report.
 func TestCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -410,7 +408,6 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// TestNamesCommit covers which values name a commit: the whole hash or an abbreviation of at least seven hex digits.
 func TestNamesCommit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -442,10 +439,6 @@ func TestNamesCommit(t *testing.T) {
 	}
 }
 
-// TestDriftGateUnchangeableCells covers the drift gate's marking of unexpected cells no code change can move.
-// A cell that names the baseline's capture head and the code HEAD is unchangeable.
-// So is a cell a second capture of the same code gives another value.
-// The gate ends Terminal when every unexpected cell is unchangeable, and fails as before when one is left.
 func TestDriftGateUnchangeableCells(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

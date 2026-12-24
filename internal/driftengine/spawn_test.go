@@ -1,4 +1,4 @@
-// spawn_test.go — tier 0 tests for StartCapture, driven through its spawn and breakaway seams, and for ProbeLock.
+// `spawn_test.go` holds the tier 0 tests for `StartCapture`, `ProbeLock` and `nextQueueWait`.
 
 package driftengine
 
@@ -17,9 +17,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// startCaptureBounded runs StartCapture and fails the test when it has not returned by a deadline.
-// No passing run nears that deadline.
-// It ends the fake child by closing exited first, so the abandoned start does not wait on it.
+// startCaptureBounded runs StartCapture on req and returns its pid and error.
+// It fails the test when StartCapture has not returned in time.
+// It closes exited first, so the abandoned start does not wait on it.
 func startCaptureBounded(t *testing.T, req SpawnRequest, exited chan struct{}) (int, error) {
 	t.Helper()
 	type result struct {
@@ -41,9 +41,6 @@ func startCaptureBounded(t *testing.T, req SpawnRequest, exited chan struct{}) (
 	}
 }
 
-// TestStartCapture covers the child's argv and run-process record and the wait for the child's own running record.
-// It covers a child that ends or stalls before recording, with the error its log ends on.
-// It also covers a child queued for a gate slot, a lock held before the start, and both breakaway branches.
 func TestStartCapture(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,10 +91,9 @@ func TestStartCapture(t *testing.T) {
 
 	lastingEnvelope := fmt.Sprintf(`{"error":"cwd /w does not equal the anchored directory /w/backend","%s":true,"ok":false}`, LastingFaultKey)
 	failures := []struct {
-		name     string
-		fallback bool
-		exits    bool
-		// log is the child's log output before it ends.
+		name        string
+		fallback    bool
+		exits       bool
 		log         string
 		want        []string
 		wantNot     []string
@@ -204,10 +200,9 @@ func TestStartCapture(t *testing.T) {
 			}()
 			return exited, nil
 		})
-		// The window is no length a run reaches, so only a read between the polls can find the queue.
+		// The window is too long to expire during a run, so only a queue read finds the child queued.
 		f.req.RecordWait = time.Hour
-		// The child leaves the queue after three queued reads.
-		// The second read that finds it gone is a poll after the window started over, and only then does the child record.
+		// The child records only after the window starts over, at the second free read.
 		f.req.onQueueRead = func(queued bool, _ error) {
 			switch {
 			case queued && queuedReads.Add(1) == 3:
@@ -252,7 +247,8 @@ func TestStartCapture(t *testing.T) {
 			return exited, nil
 		})
 		f.req.RecordWait = time.Hour
-		// The records change inside the read callback, so each read sees the files the read before it left, whatever the load.
+		// The records change inside the read callback, so each read sees the files the read before it left,
+		// whatever the load.
 		// The second failed read stays short of the failures that drop a child from the queue,
 		// and the child leaves the queue and records its start before the next read.
 		f.req.onQueueRead = func(queued bool, err error) {
@@ -454,7 +450,6 @@ func TestStartCapture(t *testing.T) {
 	})
 }
 
-// TestNextQueueWait covers the wait before a queued child's next check: the base, the doubling and the ceiling.
 func TestNextQueueWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

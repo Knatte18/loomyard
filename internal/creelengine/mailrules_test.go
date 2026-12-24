@@ -26,7 +26,7 @@ func TestMailRules(t *testing.T) {
 	refusalOf := func(kind refusalKind) error {
 		return interruptRefusalError("ly:review", &interruptRefusal{kind: kind, err: cause}, cause)
 	}
-	// The widest line from ly:impl is 116 bytes beside its body.
+	// The line limits below follow from the bytes a widest line from ly:impl adds beside its body.
 	tests := []struct {
 		name string
 		got  error

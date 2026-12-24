@@ -1,5 +1,5 @@
 // hubdirectory.go implements the creelengine HubDirectory seam.
-// It serves the machine record of hubs, the hub geometry, the daemon spawn and the trusted hubs.
+// It serves the machine record of hubs, the hub geometry, the spawn of a hub's background process and the trusted hubs.
 // It also resolves the creel geometry of this process's own hub.
 
 package creelcli
@@ -20,12 +20,13 @@ import (
 
 var _ creelengine.HubDirectory = (*hubDirectory)(nil)
 
-// hubDirectory serves one hub's daemon with the records of hubs, the hub geometry, daemon spawns and the trusted hubs.
+// hubDirectory is the directory of one hub: the records of hubs, the hub geometry, spawns of hub processes and the trusted hubs.
 type hubDirectory struct {
 	// own is the geometry of the hub the daemon serves.
 	own      creelengine.Geometry
 	tempRoot string
-	// records reads and writes the records of hubs; registryErr is why they could not be opened, or nil.
+	// records reads and writes the records of hubs.
+	// registryErr is why they could not be opened, or nil.
 	records     hubregistry.Records
 	registryErr error
 }
@@ -38,14 +39,14 @@ func newHubDirectory(own creelengine.Geometry, tempRoot string, records hubregis
 	return &hubDirectory{own: own, tempRoot: tempRoot, records: records, registryErr: registryErr}
 }
 
-// daemonHubs returns the directory for the daemon of the hub of own.
-// It opens the records of hubs under the per-user state directory the client seam answers.
+// daemonHubs returns the directory for the hub of own.
+// Its records of hubs come from the per-user state directory.
 func daemonHubs(own creelengine.Geometry, tempRoot string) *hubDirectory {
 	records, err := openRecords()
 	return newHubDirectory(own, tempRoot, records, err)
 }
 
-// openRecords opens the records of hubs under the per-user state directory the client seam answers.
+// openRecords opens the records of hubs under the per-user state directory.
 func openRecords() (hubregistry.Records, error) {
 	stateDir, err := seam.registryDir()
 	if err != nil {
@@ -55,7 +56,6 @@ func openRecords() (hubregistry.Records, error) {
 }
 
 // HubPathOf answers the path of the one hub on this machine that recorded shortname.
-// An unknown or shared shortname, and records that cannot be read, fail naming the way forward.
 func HubPathOf(shortname string) (string, error) {
 	records, err := openRecords()
 	if err != nil {
@@ -66,7 +66,7 @@ func HubPathOf(shortname string) (string, error) {
 
 // HubTrusts reports whether creel.trusted_hubs of the hub of shortname target lists the repository of the hub of sender.
 // It also returns that repository name.
-// No hub is trusted off Linux, where a caller's strand rests on its environment alone.
+// Off Linux it never reports trust.
 func HubTrusts(target, sender string) (trusted bool, repository string, err error) {
 	targetPath, err := HubPathOf(target)
 	if err != nil {
@@ -95,7 +95,7 @@ func (d *hubDirectory) trusts(hubPath string) (bool, string, error) {
 	return creelengine.ListsRepository(listed, repository), repository, nil
 }
 
-// unreadableRegistry is the refusal that names why the records of hubs cannot be reached.
+// unreadableRegistry returns the refusal that names why the records of hubs cannot be reached.
 func (d *hubDirectory) unreadableRegistry() error {
 	return fmt.Errorf("creel: the per-user state directory cannot be read (%w); way forward: set XDG_STATE_HOME or HOME in the environment the hub's daemon starts from", d.registryErr)
 }
@@ -116,8 +116,7 @@ func (d *hubDirectory) Record() error {
 }
 
 // Lookup answers the path of the one hub that recorded shortname.
-// An unknown or shared shortname fails with an error matching `creelengine.ErrHubUnresolved`;
-// a record that cannot be read does not match it.
+// Only an unknown or shared shortname matches `creelengine.ErrHubUnresolved`, which callers test with `errors.Is`.
 func (d *hubDirectory) Lookup(shortname string) (string, error) {
 	if d.registryErr != nil {
 		return "", d.unreadableRegistry()
@@ -134,7 +133,7 @@ func (d *hubDirectory) Geometry(hubPath string) (creelengine.Geometry, error) {
 	return hubgeom.CreelGeometry(hubPath, d.tempRoot)
 }
 
-// Spawn starts the daemon of the hub at hubPath through the client seam, so each start is logged and reaped.
+// Spawn starts the background process of the hub at hubPath, which logs to logPath.
 func (d *hubDirectory) Spawn(hubPath, logPath string) (creelengine.Spawn, error) {
 	return seam.spawn(hubPath, logPath)
 }
@@ -144,7 +143,8 @@ func (d *hubDirectory) RepositoryName(hubPath string) (string, error) {
 	return hubregistry.RepositoryName(hubPath)
 }
 
-// TrustedHubs reads this hub's creel.yaml at each call, so a changed list applies with no daemon restart.
+// TrustedHubs returns the trusted hubs listed in this hub's creel.yaml.
+// A change to the list applies to the next call, with no restart.
 func (d *hubDirectory) TrustedHubs() ([]string, error) {
 	cfg, err := creelconfig.LoadConfig(configengine.Dirs{Board: fabriclayout.BoltDir(d.own.HubPath)})
 	if err != nil {
@@ -155,7 +155,7 @@ func (d *hubDirectory) TrustedHubs() ([]string, error) {
 
 // hubGeometry builds the creel geometry of the hub at hubPath for this process.
 // It also returns the host lymtemp root it derived the geometry under.
-// The socket is derived under the creel root of the lymtemp root.
+// The socket lies under the creel root of the lymtemp root.
 func hubGeometry(hubPath string) (creelengine.Geometry, string, error) {
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {

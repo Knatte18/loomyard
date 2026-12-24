@@ -29,7 +29,7 @@ import (
 
 // tierResult is how one tier run ended.
 type tierResult struct {
-	// record is what the tier run knows, its per-package launch list included; the caller adds the rest before writing it.
+	// record is the run record, still to be completed before it is written, with its per-package launch list.
 	record gateslot.RunRecord
 	// startedTests and startedBinaries count the tests and the test binaries the run's commands started.
 	// Both are zero for a counter that does not read packages, and on the merged result of a run of copies.
@@ -40,19 +40,19 @@ type tierResult struct {
 	refusal string
 	// trimpathNote is the line saying the tier built with `-trimpath`, empty when it did not or ran no command.
 	trimpathNote string
-	// buildFailed is set when the build step before the tier failed or timed out; the tier then ran no command.
+	// buildFailed is set when the build step before the tier failed or timed out, so the tier ran no command.
 	buildFailed bool
 	// shortage is the marker of a tier that failed on a shortage in its run and again in its rerun; empty otherwise.
 	shortage string
 	// crash is the signal of a tier that crashed its test runner in its run and again in its rerun; empty otherwise.
 	crash string
-	// processCapped is set when the process cap killed the run's processes; such a run is never rerun.
+	// processCapped is set when the process cap killed the run's processes, which rules out a rerun for a shortage.
 	processCapped bool
 	// memoryStopped is set when the memory guard or a memory cap of the command's scope killed a process of the run;
 	// such a run is never rerun, bar one whose stops were all slice-pressure kills.
 	memoryStopped bool
 	// slicePressure is set when other load filled the memory limit, so the run judged no code and is rerun once.
-	// Every stop of it was a slice-pressure kill; no test failed, and no package failed without its test binary killed.
+	// Every stop was then a slice-pressure kill, with no failed test and no package failed but by a killed binary.
 	slicePressure bool
 	// pressureStop is set on a rerun when the run and its rerun both ended on slice-pressure kills alone; false otherwise.
 	pressureStop bool
@@ -71,7 +71,7 @@ type tierResult struct {
 	// failedWithoutResults is set when the farm's command failed of its own and sent back no whole results file.
 	// noVerdict is set with it.
 	failedWithoutResults bool
-	// fallback is why a farm attempt ran nothing, so the tier can run on this machine; such a result has no record.
+	// fallback is why a farm attempt ran nothing and left no record, so the tier can run on this machine.
 	fallback string
 	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
 	localOnly bool
@@ -113,11 +113,10 @@ func needsPrebuiltLym(run tierRun, request testRequest) bool {
 }
 
 // invocationsUseLymBinary reports whether a test the invocations run may use the prebuilt `lym`.
-// An invocation with no target runs its command whole, and so does a target that holds `...`,
-// and a target that is no relative or absolute directory may name any package:
-// each counts as using it.
+// An invocation with no target, or with a target that holds `...` or is no relative or absolute directory,
+// counts as using it, since its tests may be in any package.
 // A directory target resolves against its invocation's run directory under root.
-// It counts when impactset.TestsUseLymBinary reports that the tests in that directory use the binary.
+// It counts when the tests in that directory use the binary.
 func invocationsUseLymBinary(root string, invocations []invocation) bool {
 	for _, invocation := range invocations {
 		if len(invocation.targets) == 0 {
@@ -175,7 +174,7 @@ func withUncheckedWarning(result tierResult, warning string) tierResult {
 
 // warnUnchecked prints to stderr and logs the warning that the tier's run is not checked for the files it leaves.
 // It returns the warning.
-// cause is why git could not list the untracked files of the request's root.
+// cause is why the untracked files of the request's root could not be listed.
 func warnUnchecked(request testRequest, tier string, cause error) string {
 	line := gaterun.UncheckedLine(tier, request.root, cause)
 	logger.Warn(line)
@@ -185,10 +184,9 @@ func warnUnchecked(request testRequest, tier string, cause error) string {
 
 // runTier runs the tier of run in ctx with its slots held, once or as copies.
 // A request with copiesRun above 0 runs that many copies of the tier side by side, each under the same bounds.
-// A run with an invocation lists the worktree's untracked, non-ignored files before and after it.
-// It fails when the run left a file the first listing lacked.
-// A worktree git cannot list is not checked, and a warning that says so goes to stderr.
-// A run with an invocation first prints envOverrideLine for the tier's env against the session's.
+// A run with an invocation fails when it leaves a new untracked, non-ignored file in the worktree.
+// A worktree whose untracked files cannot be listed goes unchecked, with a warning on stderr.
+// A run with an invocation first prints which variables of the tier's env the session sets to another value.
 // The line is printed once, whatever the copies, and heads the result's log.
 func runTier(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest) tierResult {
 	before, listed, warning := untrackedBeforeRun(run, request)
@@ -197,12 +195,12 @@ func runTier(ctx context.Context, out io.Writer, run tierRun, env []string, requ
 
 // runTierChecked runs the tier of run in ctx with its slots held, once or as copies, and fails it on a stray file.
 // before is the worktree's untracked, non-ignored files from before the tier's first attempt.
-// listed says that listing could be taken; without it the run is not checked.
+// listed is false when that listing could not be taken, and the run then goes unchecked.
 // A caller that reruns the tier passes the same listing to every attempt,
 // so a file an earlier attempt left still fails the run.
 // A stray file is one the listing did not hold.
 // The line naming them goes to stderr and the log, joins the causes and is kept in strayLine.
-// A passing run's exit code turns to 1, and a failing run keeps its own code.
+// The run's exit code turns to 1 when it was passing, and stays otherwise.
 // A listing that cannot be taken after the run leaves the result's outcome as it is;
 // the warning that the run is not checked then goes to stderr and the log.
 func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, before map[string]bool, listed bool) tierResult {
@@ -249,11 +247,11 @@ func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []strin
 // Each invocation's command then runs through the platform shell as a tied child.
 // The run stops at the first non-zero exit.
 // The tier's gate.tiers.<tier>.timeout_min bounds the prebuild and every invocation together, counted from the call;
-// a tier that outlives it has its process tree killed, exits 1 and prints and logs gateslot.TierTimeoutLine.
+// a tier that outlives it has its process tree killed, exits 1 and prints and logs the line saying it timed out.
 // env is the environment every command gets, before the tier's own env is added.
 // When the resulting GOFLAGS carries `-trimpath` on a hub whose language row takes Go's extras, it logs a line saying so.
-// The line comes before the first command, and it returns that line for the caller to print.
-// The tier's own command gets tierCommandEnv's environment, and a covered tier's share gets env with that tier's own env.
+// That line, logged before the first command, is left in the result's trimpathNote, not printed.
+// The tier's own command, and each covered tier's share, gets env with its tier's env and test cache flag.
 // A passing `vstest` invocation that reported no test prints the line naming it to stderr and the log.
 // A failed run prints and logs each run-level message its test results files report, such as a test host crash.
 // It counts each among the causes.
@@ -297,7 +295,7 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 }
 
 // tierCommandEnv returns the environment the tier's own command of run gets, on this machine or the farm:
-// env, then the tier's own env, with a GOFLAGS that opens with the tier's test cache flag that gateslot.TierEnv sets.
+// env, then the tier's own env, with a GOFLAGS that opens with the tier's test cache flag.
 // A tier without `gate.tiers.<tier>.test_cache` keeps no test result cache, nor does a run that must start its tests;
 // any other run keeps the results under an entry of the tier's own.
 func tierCommandEnv(run tierRun, env []string, request testRequest) []string {
@@ -306,7 +304,7 @@ func tierCommandEnv(run tierRun, env []string, request testRequest) []string {
 
 // numberedTierEnv returns env, then the own env of tier number.
 // Its GOFLAGS opens with the tier's test cache flag.
-// The flag is the one gateslot.TierEnv sets, and a run that must start its tests gets the flag that keeps no cache.
+// A run that must start its tests gets the flag that keeps no cache.
 func numberedTierEnv(number int, tier gateslot.Tier, env []string, request testRequest) []string {
 	if mustStartTests(number, tier, request) {
 		tier.TestCache = false
@@ -395,7 +393,8 @@ func soleCachedTier(dir string, executed, cached []int) (int, bool) {
 type commandStep struct {
 	number int
 	tier   gateslot.Tier
-	// targets fill {targets}, and testTargets fill {test_targets}.
+	// targets fill {targets},
+	// and testTargets fill {test_targets}.
 	targets     []string
 	testTargets []string
 	env         []string
@@ -408,7 +407,8 @@ type commandStep struct {
 // so `go test` reuses the results the tier's own runs keep.
 // When that would leave the tier's own command no package, the invocation is not split:
 // the tier's own command runs over every kept package, so whatever else it runs still covers them.
-// env is the call's environment before any tier's env, and commandEnv is the one the tier's own command gets.
+// env is the call's environment before any tier's env,
+// and commandEnv is the one the tier's own command gets.
 func narrowedSteps(ctx context.Context, run tierRun, inv invocation, dir string, cached []int, env, commandEnv []string, request testRequest) ([]commandStep, string) {
 	testTargets := tierTestTargets(ctx, request.goBinary, dir, run, inv.targets, commandEnv)
 	shares, rest := splitCachedCovered(dir, run, cached, testTargets)
@@ -447,7 +447,7 @@ type tierEnd struct {
 }
 
 // finishTierRun turns how the commands of run ended into the run's result.
-// counter has read their output, and logBuffer holds the run's log so far.
+// counter must already have read their output, and logBuffer holds the run's log so far.
 // It prints and logs the lines of a timeout and of what the guards stopped,
 // and fails a passing run in which a package that holds a test of the tier ran none.
 // The record keeps the slowest tests of each package the run ran whole.
@@ -478,7 +478,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		printLine(request.stderr, stops.ProcessCap)
 		causes = append(causes, stops.ProcessCap)
 	}
-	// The memory guard printed each kill's line as it happened; the cap line is printed here.
+	// Of the memory lines only the cap line is printed here: each kill's line is already on stderr.
 	if stops.MemoryCap != "" {
 		printLine(request.stderr, stops.MemoryCap)
 	}
@@ -517,7 +517,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Launches = counter.Launches()
 	times := counter.PackageTimes()
 	// The filter is judged on the call's own words, since the gate's own skip of held tests leaves a run whole.
-	// A skip of watched tests does not, and neither does a test skipped for what the host lacks.
+	// Neither a skip of watched tests nor a test skipped for what the host lacks does.
 	if !run.guardStep && len(run.skip) <= len(run.held) {
 		whole := maps.Clone(times)
 		for _, skip := range counter.ToolSkips() {
@@ -550,12 +550,11 @@ var errTimeoutMinPassed = errors.New("the timeout_min bound passed")
 
 // withTimeoutMin returns a context under ctx that is bounded by timeout of the time the host is awake.
 // The context ends with the cause errTimeoutMinPassed once that much time has passed.
-// A suspended host runs no command, so time it spent suspended never counts toward the bound.
-// The time passed is read on the monotonic clock at least every timeoutMinPoll.
-// Some platforms' monotonic clock goes on counting through a suspend,
-// so a poll whose reading ran more than timeoutMinPoll past the wait it asked for counts only that wait.
-// elapsed reads the monotonic time passed since the call, and after waits as time.After does.
-// The cancel it returns ends the context and the goroutine that watches the bound.
+// Time spent suspended, when no command runs, does not count, even where the monotonic clock counts it;
+// a suspend no longer than timeoutMinPoll may count.
+// elapsed must read the monotonic time passed since the call,
+// and after must wait as time.After does.
+// The cancel it returns ends the context and releases what the bound holds.
 func withTimeoutMin(ctx context.Context, timeout time.Duration, elapsed func() time.Duration, after func(time.Duration) <-chan time.Time) (context.Context, context.CancelFunc) {
 	bounded, cancel := context.WithCancelCause(ctx)
 	go func() {
@@ -564,6 +563,8 @@ func withTimeoutMin(ctx context.Context, timeout time.Duration, elapsed func() t
 			now := elapsed()
 			step := now - last
 			last = now
+			// Some platforms' monotonic clock goes on counting through a suspend,
+			// so a step that ran this far past its wait counts only the wait.
 			if step > wait+timeoutMinPoll {
 				step = wait
 			}
@@ -591,7 +592,7 @@ func elapsedSinceNow() func() time.Duration {
 }
 
 // envOverrideLine returns the line naming each entry of tierEnv whose variable session sets to another value.
-// tierEnv holds the tier's own env entries, and session the environment of the session that started the call.
+// tierEnv and session are the tier's own env entries and the environment of the session that started the call.
 // A result the tier gives reflects the tier's values, so a session that measures through the gate must know them.
 // The line names each variable with the tier's value only, since the session's value may be a secret the tier overrides.
 // A variable the session leaves unset is not named, since the session reads no value of its own for it.
@@ -658,7 +659,7 @@ func unfinishedTestsLine(unfinished map[string][]string) string {
 }
 
 // testFailures returns the failed tests of failures as the run record carries them.
-// Each keeps its first line; package failures are left out.
+// It keeps each failed test's first line and leaves out package failures.
 func testFailures(failures []runFailure) []gateslot.TestFailure {
 	var tests []gateslot.TestFailure
 	for _, failure := range failures {
@@ -778,7 +779,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 
 // runInvocations prebuilds `lym` when the tier asks and a test the run executes may use it.
 // It then runs each invocation of run in order under ctx, stopping at the first non-zero exit.
-// env is the call's environment before the tier's own env, which tierCommandEnv adds.
+// env is the call's environment before the tier's own env is added.
 // Under a scope kind that reads Go test files, a command holding {test_targets} first narrows each invocation's targets.
 // It keeps the packages holding a test of the tier.
 // It runs those whose tests belong to one covered tier that keeps its test results under that tier's command.
@@ -787,12 +788,11 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // A line on request.stderr says so.
 // While a command runs, the process cap watches every process carrying env's run marker, when env sets one,
 // and the memory guard watches its test binaries, when the request turns it on.
-// A tier with memory_mb runs each command under that cap, and a command that cannot be started under it is a refusal.
+// A tier with memory_mb runs each command under that cap, refusing one it cannot start under it.
 // A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
-// Each invocation's results file is made and read by startInvocationResults and its finish.
-// After each passing invocation it hands notice the line of noTestNotice, when that line is not empty.
-// A failed run whose prebuilt binary is gone once its commands end hands notice gateslot.PrebuiltLostNoticeLine.
+// After each passing `vstest` invocation that reported no test, it hands notice the line naming it.
+// A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
 // It returns that exit code, the commands it rendered, what the guards stopped,
 // and a refusal when a command could not be run at all.
 func runInvocations(ctx context.Context, run tierRun, counter counter, env []string, request testRequest, notice func(string)) (exit int, commands []string, stops gaterun.Stops, refusal string) {
@@ -858,7 +858,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 // runCommandStep renders the command of step for invocation inv of run and runs it in dir under ctx, into counter.
 // It returns the rendered command, empty when it could not be rendered, its exit code, what the guards stopped,
 // and a refusal when the command could not be run at all.
-// After a passing command it hands notice the line of noTestNotice, when that line is not empty.
+// After a passing `vstest` command that reported no test, it hands notice the line naming it.
 func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, counter counter, guards gaterun.Guards, request testRequest, notice func(string)) (command string, exit int, stops gaterun.Stops, refusal string) {
 	results, args := startInvocationResults(run, counter, inv.share)
 	command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, "", args)
@@ -897,13 +897,13 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 }
 
 // noTestNotice returns the line of a passing invocation of a kind that names one with no test, or "" for any other.
-// discovered is the number of tests the invocation's output reported, and dir is its run directory.
+// discovered and dir are the invocation's reported test count and its run directory.
 // A test project that sets IsTestProject false unless an MSBuild property is passed builds and exits 0 this way,
 // so the line names the project, the class filter the scope gave it, and how to run its tests by hand.
 // The line reads only the invocation's total, so it names no MSBuild property.
 // It sees no skip inside an invocation that ran some test.
 // The hand run is offered only while the hub's `gate.refuse_raw` does not list `dotnet test`.
-// A run whose args carry a test filter gets the line of filteredNoTestNotice instead.
+// A run whose args carry a test filter gets a line about the filter instead.
 func noTestNotice(run tierRun, inv invocation, dir string, discovered int) string {
 	if !counterKindOf(run.tier).namesEmptyInvocation || discovered > 0 {
 		return ""
@@ -942,7 +942,7 @@ func filteredNoTestNotice(run tierRun, project, classes string) string {
 // tierTestTargets returns the packages of targets in the module at moduleDir that hold a test run's tier executes.
 // The tiers counted are run's own and those it covers.
 // A target that names no directory, such as an import path, is kept.
-// It returns targets unnarrowed when their packages cannot be listed or the narrowed list passes greenCommandBudget:
+// It returns targets unnarrowed when their packages cannot be listed or the narrowed list exceeds the command budget:
 // the narrowing only saves time, so a failure around it runs every target.
 func tierTestTargets(ctx context.Context, goBinary, moduleDir string, run tierRun, targets, env []string) []string {
 	packages, err := expandPackages(ctx, goBinary, moduleDir, run.tier, targets, env)

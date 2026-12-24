@@ -1,4 +1,4 @@
-// front_test.go — tests for Board.FileFrontTask: what it stores, and the payload it refuses that no board verb reaches.
+// front_test.go — tests for Board.FileFrontTask: what it stores, and the payload it refuses.
 
 package boardengine_test
 

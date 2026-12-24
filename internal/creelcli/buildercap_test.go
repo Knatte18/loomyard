@@ -1,5 +1,5 @@
-// buildercap_test.go caps the fixture builder call sites in this package's test files,
-// so a new rule test goes to a rule table or a flow instead of building its own hub or repository.
+// buildercap_test.go caps the fixture builder call sites in this package's test files.
+// A new rule test goes to a rule table or a flow, not to its own hub or repository.
 
 package creelcli
 

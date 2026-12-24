@@ -1,4 +1,4 @@
-// daemonlog.go declares the daemon log's line format and the excerpt a client appends after giving up on connecting.
+// daemonlog.go declares the daemon log's line format and builds the excerpt of that log.
 
 package creelengine
 
@@ -28,13 +28,14 @@ func DaemonLogPrefix(pid int) string {
 	return fmt.Sprintf("%s%d ", daemonLogPidPrefix, pid)
 }
 
-// daemonLogExcerpt describes what the daemon log at path holds from the start of the daemon with pid.
-// It is the excerpt a client appends to its error after giving up on connecting.
-// It first opens the file for append without creating it, so a missing log is reported, not created.
-// It says the log could not be opened when the open, the close, or the read fails.
+// daemonLogExcerpt returns the text describing what the daemon log at path holds from the start of the daemon with pid.
+// It never creates the log.
 // It quotes the lines that open with the daemon's pid prefix.
-// While no other start header follows the daemon's own, it also quotes the lines after its header with no pid prefix.
-// When another start header follows, it says the file also holds lines it cannot attribute.
+// While no other start header follows the daemon's own,
+// it also quotes that header and the non-empty lines after it that carry no pid prefix.
+// When more lines match than the excerpt holds, it keeps the last ones.
+// When another start header follows the daemon's own and a line is quoted,
+// the text adds that the file holds lines it cannot attribute to that start.
 func daemonLogExcerpt(path string, pid int) string {
 	probe, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {

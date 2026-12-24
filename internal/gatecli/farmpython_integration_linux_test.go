@@ -1,4 +1,4 @@
-// farmpython_integration_linux_test.go runs a pytest tier of a Python fixture on a farm, and on this machine to compare.
+// farmpython_integration_linux_test.go runs a Python fixture's test tier on a farm and on this machine, to compare.
 // The fixture's uv.lock names pytest, its dependencies and one small wheel the test builds.
 // A local package index the test serves holds them all, so neither the lock, the builds nor the farm reach PyPI.
 
@@ -32,11 +32,11 @@ import (
 )
 
 const (
-	// farmPythonRequirement is the CPython the fixture's lock is made for, as uv spells a version request.
+	// farmPythonRequirement is the CPython version the fixture's lock is made for, written as a uv version request.
 	farmPythonRequirement = ">=3.11"
 	// farmPythonWheelsDir holds the wheels of pytest and its dependencies that the local index serves.
 	farmPythonWheelsDir = "testdata/pythonwheels"
-	// pythonHubDoc is the guide whose build step the fixture's hub runs.
+	// pythonHubDoc is the path to the guide whose fenced build block gives the build command the fixture's hub runs.
 	pythonHubDoc = "../../docs/python-hub.md"
 	// farmHalfWheel is the file name of the small wheel the test builds, which the fixture's project depends on.
 	farmHalfWheel = "farmhalf-1.0.0-py3-none-any.whl"
@@ -190,7 +190,6 @@ func pythonHubBuildCommand(t *testing.T) string {
 }
 
 // requireManagedPython returns the interpreter of a uv-managed CPython that meets farmPythonRequirement.
-// It skips the test, naming what this machine lacks, when uv finds none, and fails it on any other uv error.
 func requireManagedPython(t *testing.T, uv string) string {
 	t.Helper()
 	cmd := execkit.Command(uv, "python", "find", "--managed-python", "--no-project", farmPythonRequirement)
@@ -218,12 +217,11 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	python := requireManagedPython(t, uv)
 	index := servePythonIndex(t, farmPythonWheels(t))
 	rig := newFarmRig(t)
-	// The test reads what the farm is sent, which wheels another server's run left in shared caches would hide.
+	// Wheels left in shared caches would hide what the farm is sent, so the test keeps its own caches.
 	rig.ownCaches = true
 	for name, content := range farmPythonFixture() {
 		rig.write(t, name, content)
 	}
-	// Every uv call on this machine takes the managed CPython and the local index, and keeps its cache in the test.
 	uvEnv := []string{
 		"UV_PYTHON=" + python, "UV_PYTHON_DOWNLOADS=never", "UV_NO_CONFIG=1", "UV_DEFAULT_INDEX=" + index, "UV_CACHE_DIR=" + t.TempDir(),
 	}
@@ -239,7 +237,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	runUV(rig.prime, "lock")
-	// The listener provisions the farm with the CPython of the anchor worktree's .venv, which it reads as it starts.
+	// The listener reads the CPython of the venv at the anchor path as it starts, so the venv is made first.
 	runUV(rig.hub.Location.AnchorPath(), "venv", "--relocatable", "--allow-existing", ".venv")
 	// The listener is told where this machine's uv keeps its CPython installs.
 	rig.listenerEnv = append(slices.Clone(uvEnv), "UV_PYTHON_INSTALL_DIR="+runUV(rig.prime, "python", "dir"))
@@ -275,7 +273,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	}
 	rig.startFarm(t)
 	rig.awaitProvisioned(t)
-	// A hub's wheels under the retired fetch root are fetched again, so the call removes that root before it fetches.
+	// The test plants a stale wheel under the retired fetch root, which the farm run must remove.
 	fetchRoot := farmFetchRoot(rig.hub.Location)
 	retiredWheel := filepath.Join(filepath.Dir(fetchRoot), "wheels", "wheels", farmHalfWheel)
 	if err := os.MkdirAll(filepath.Dir(retiredWheel), 0o755); err != nil {
@@ -293,9 +291,9 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(filepath.Dir(retiredWheel))); !os.IsNotExist(err) {
 		t.Errorf("stat of the retired fetch root after the farm run = %v; want it removed", err)
 	}
-	// The hub fetched the wheels into the uv-lock kind's directory, and the farm's install found them in its own.
+	// The sent wheels must stay in the hub's uv-lock wheels directory and in the farm's copy under its RAM root.
 	// uv-lock's settings name that directory as uv's find-links directory.
-	// The farm's RAM root is a mount of the server's own, so it is read through the server's root.
+	// That RAM root is a mount in the server's root, so the test reads it through the server process.
 	for _, wheels := range []string{
 		filepath.Join(fetchRoot, "uv-lock", "wheels"),
 		filepath.Join("/proc", strconv.Itoa(rig.server.Process.Pid), "root", rig.ramRoot, "peers", "*", "deps", "uv-lock", "wheels"),
@@ -313,7 +311,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	if !slices.Equal(sent, farmPythonPackages) {
 		t.Errorf("the farm run sent %q; want the packages %q", farm.SentDependencies, farmPythonPackages)
 	}
-	// The farm's command holds the build step and names its own JUnit file, so the records' commands differ.
+	// The commands differ: the farm's holds the build step and names its own JUnit file, so the comparison leaves them out.
 	if farm.RunDir != local.RunDir || farm.Discovered != local.Discovered ||
 		farm.Passed != local.Passed || farm.Failed != local.Failed || !slices.Equal(failedTests(farm), wantFailed) {
 		t.Errorf("record on the farm = %+v; want the results of the local %+v", farm, local)

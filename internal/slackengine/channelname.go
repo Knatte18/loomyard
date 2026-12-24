@@ -21,14 +21,13 @@ const (
 	archivedDateLayout = "2006-01-02"
 )
 
-// ChannelName returns the name of an orch's channel, lower-cased.
-// The name reads `<machine>-<shortname>-<project handle>-<project slug>`.
-// The project is the one the orch runs: the root project for the hub's own orch, and the beam's project for a beam's.
-// Putting the machine first keeps an orch's channel on one machine.
-// It also lets Slack's order group a machine's channels, then a hub's.
-// A character Slack does not allow, anything but lowercase letters, digits, `-` and `_`, becomes `-`.
+// ChannelName returns the name of an orch's channel, lower-cased,
+// in the form `<machine>-<shortname>-<project handle>-<project slug>`.
+// projectHandle and projectSlug name the project the orch runs: the root project for the hub's own orch,
+// and the beam's project for a beam's.
+// After lower-casing, each character other than `a` to `z`, `0` to `9`, `-` or `_` becomes `-`.
 // An empty part is left out.
-// A name over Slack's length limit is cut and ends in a hash of the whole name.
+// A name over 80 characters is cut to 80 and ends in a hash of the whole name.
 func ChannelName(machine, shortname, projectHandle, projectSlug string) string {
 	var parts []string
 	for _, part := range []string{machine, shortname, projectHandle, projectSlug} {
@@ -51,8 +50,7 @@ func slackNamePart(part string) string {
 
 // ArchivedName returns the name a retired channel takes before it is archived.
 // It is name with the UTC date of day, and with `-<n>` after the date for n of 2 and on.
-// A rename refused as taken can then try the next n.
-// The result is cut as ChannelName cuts a name.
+// A result over Slack's limit of 80 characters is cut and ends in a hash of the whole name.
 func ArchivedName(name string, day time.Time, n int) string {
 	dated := name + "-" + day.UTC().Format(archivedDateLayout)
 	if n >= 2 {
@@ -62,7 +60,8 @@ func ArchivedName(name string, day time.Time, n int) string {
 }
 
 // fitName returns name unchanged when it fits Slack's length limit.
-// Otherwise it keeps the leading characters, then `-` and the first hex digits of the SHA-256 of the whole name.
+// Otherwise the result is 80 characters: the leading characters,
+// then `-` and six hex digits of the SHA-256 of the whole name.
 // Two long names that share a prefix stay apart.
 func fitName(name string) string {
 	if len(name) <= maxChannelNameLength {

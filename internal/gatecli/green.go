@@ -42,7 +42,7 @@ import (
 const greenFileName = "green.json"
 
 // hubGreenFileName is the hub green record's file name in the hub's gate directory.
-// It differs from greenFileName, since the prime worktree's gate directory is the hub's.
+// It differs from the worktree record's file name, since the prime worktree's gate directory is the hub's.
 const hubGreenFileName = "green-hub.json"
 
 // hubGreenTreesKept is how many trees the hub green record keeps entries of: those written last.
@@ -187,15 +187,16 @@ func recordGreen(path string, entry greenEntry, now time.Time) error {
 }
 
 // recordHubGreen adds entry, stamped now, to the hub green record at path under the record's lock.
-// Entries join as recordGreen joins them,
-// and a write keeps only the entries of the hubGreenTreesKept trees written last, entry's own among them.
+// A same-key whole entry replaces the key's entries and a same-key package entry joins the key's packages and runs;
+// a package entry run on the tree is kept beside a same-key whole entry that no run on the tree passed.
+// A write keeps only the entries of the trees written last, up to the hub record's limit, entry's own among them.
 // A malformed file is replaced by a record holding entry alone.
 func recordHubGreen(path string, entry greenEntry, now time.Time) error {
 	return updateGreen(path, func(current greenRecord) greenRecord { return current.withOnHub(entry, now) })
 }
 
 // updateGreen rewrites the green record at path to what change makes of it, under the record's lock.
-// A malformed file is removed first and changed as an empty record.
+// A malformed file is replaced by what change makes of an empty record.
 func updateGreen(path string, change func(greenRecord) greenRecord) error {
 	update := func(current greenRecord, _ bool) (greenRecord, error) {
 		return change(current), nil
@@ -235,7 +236,7 @@ func (r greenRecord) joined(entry greenEntry) (entries []greenEntry, added bool)
 	return append(entries, entry), true
 }
 
-// withOnHub returns r with entry added, keeping the entries of the hubGreenTreesKept trees written last.
+// withOnHub returns r with entry added, keeping the entries of the trees written last, up to the hub record's limit.
 func (r greenRecord) withOnHub(entry greenEntry, now time.Time) greenRecord {
 	entry.Written = now
 	entries, added := r.joined(entry)
@@ -551,16 +552,15 @@ type inertCarry struct {
 	runs []string
 }
 
-// subtract returns run with what the record holds green for the current tree taken out.
+// subtract returns what run has left to do once what the record holds green for the current tree is taken out.
 // A whole entry drops its module's invocation.
 // A call of Finalize's gate key counts only the entries a run on the current tree passed.
 // Under the go scoper, a package entry drops the packages it names from the invocation's targets.
-// A command whose targets render to more than greenCommandBudget bytes keeps the whole invocation.
-// A command whose packages cannot be listed also keeps the whole invocation.
+// The whole invocation stays when its remaining targets exceed the command budget in bytes,
+// or when its packages cannot be listed.
 // A run that may not reuse an earlier pass keeps every invocation.
-// Under gate.inert_paths, a whole invocation the record holds nothing for can still be carried.
-// That happens when an ancestor's whole entry stands for it over an inert-only diff,
-// and its module key then joins the plan's inertCarried.
+// Under gate.inert_paths, a whole invocation the record holds nothing for is carried
+// when an ancestor's whole entry stands for it over an inert-only diff, and inertCarried then lists its module.
 // A call of Finalize's gate key takes such an entry only when a run passed on the ancestor's tree.
 func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) greenPlan {
 	plan := greenPlan{carried: map[string][]string{}, carriedRuns: map[string][]string{}}

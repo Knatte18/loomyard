@@ -1,5 +1,4 @@
-// slackbridge.go fills creel's MachineBridge seam for the hub the daemon serves.
-// It reads the peer link's meeting record for the link route and the Slack engine for the relay route.
+// slackbridge.go holds the bridge that decides, for one hub, how an orch's posts reach other machines and Slack.
 
 package creelcli
 
@@ -21,24 +20,20 @@ import (
 	"github.com/Knatte18/lymnet/peerservice"
 )
 
-// slackBridge is creel's MachineBridge over one hub.
-// It tells the daemon this machine's names and whether an orch may post to another machine.
-// Such a post goes over a peer link that carries mail to that machine, or else through Slack.
-// It also tells the daemon whether a post to the hub's relay program reaches Slack.
+// slackBridge answers, for one hub, this machine's names, whether an orch may post to another machine,
+// and whether a post to the hub's relay reaches Slack.
 // Every call reads its inputs afresh, so a pressed button, a new token or a new link applies at the next post.
 type slackBridge struct {
-	// geometry reads the hub's Slack geometry.
 	geometry func() (slackengine.Geometry, error)
-	// beams lists the slugs of the hub's beams.
+	// beams returns the slugs of the hub's beams.
 	beams func() ([]string, error)
-	// names answers this machine's current name and its former names.
+	// names returns this machine's current name and its former names.
 	names func() (string, []string, error)
 	// peerDirs returns the directories of this machine's peer link, whose meeting record says which links carry mail.
 	peerDirs func() (peerengine.Dirs, error)
 }
 
 // newSlackBridge returns the bridge of the hub at hubPath.
-// It reads the hub's files, this machine's names and the current user's peer link.
 func newSlackBridge(hubPath string) *slackBridge {
 	return &slackBridge{
 		geometry: func() (slackengine.Geometry, error) { return hubgeom.SlackGeometry(hubPath) },
@@ -48,7 +43,7 @@ func newSlackBridge(hubPath string) *slackBridge {
 	}
 }
 
-// hubBeamSlugs lists the slugs of the local beams of the hub at hubPath, read through the prime's dobby start.
+// hubBeamSlugs lists the slugs of the local beams of the hub at hubPath.
 func hubBeamSlugs(hubPath string) ([]string, error) {
 	primeName := strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix)
 	prime, err := lymcwd.NamedWorktree(hubPath, primeName)
@@ -66,17 +61,15 @@ func hubBeamSlugs(hubPath string) ([]string, error) {
 	return slugs, nil
 }
 
-// Names answers this machine's current name and its former names.
+// Names returns this machine's current name and its former names.
 func (b *slackBridge) Names() (string, []string, error) {
 	return b.names()
 }
 
-// SendReady answers nil when orch may post to an orch of machine.
-// It refuses an orch that is neither the hub's own nor a beam's, on either route.
-// A peer link that carries mail to machine then lets the post through, and the Slack setup is not read.
-// With no such link, or a meeting record that does not read, the Slack route decides:
-// it refuses a button that is off and a machine or hub the Slack engine finds unconfigured.
-// Such a refusal names its Slack step and the peer-link step the meeting record calls for.
+// SendReady returns nil when orch may post to an orch of machine, and an error otherwise.
+// Only the hub's own orch and the orches of its beams may post to another machine.
+// A peer link that carries mail to machine is enough without Slack.
+// Otherwise the orch's Slack button must be on, and Slack must be configured.
 func (b *slackBridge) SendReady(orch, machine string) error {
 	geom, err := b.geometry()
 	if err != nil {
@@ -101,8 +94,7 @@ func (b *slackBridge) SendReady(orch, machine string) error {
 	return nil
 }
 
-// slackSendReady answers nil when the Slack relay may carry orch's mail across machines.
-// It refuses a button that is off and a machine or hub the Slack engine finds unconfigured.
+// slackSendReady returns nil when the Slack relay may carry orch's mail across machines, and an error otherwise.
 func slackSendReady(geom slackengine.Geometry, orch string) error {
 	on, err := slackengine.ForwardingOn(geom.ForwardingPath, orch)
 	if err != nil {
@@ -116,8 +108,8 @@ func slackSendReady(geom slackengine.Geometry, orch string) error {
 	return err
 }
 
-// meetings returns the meetings the peer service has recorded on this machine's peer link.
-// It returns the error of a meeting record that does not read.
+// meetings returns the meetings recorded on this machine's peer link,
+// or the error of a meeting record that does not read.
 func (b *slackBridge) meetings() ([]peerservice.Meeting, error) {
 	dirs, err := b.peerDirs()
 	if err != nil {
@@ -135,7 +127,8 @@ func meetingOf(meetings []peerservice.Meeting, machine string) (peerservice.Meet
 	return meetings[at], true
 }
 
-// peerLinkStep words the step that opens a peer link carrying mail to machine, from what the meeting record shows of it.
+// peerLinkStep returns the step that opens a peer link carrying mail to machine,
+// worded from what the meeting record shows of it.
 // found is false when the record holds no meeting of machine, and readErr is the error of a record that does not read.
 func peerLinkStep(machine string, meeting peerservice.Meeting, found bool, readErr error) string {
 	switch {
@@ -157,13 +150,9 @@ func peerLinkStep(machine string, meeting peerservice.Meeting, found bool, readE
 		machine)
 }
 
-// RelayPostReady answers whether the hub's relay runs, for a post from sender to the relay's program.
-// It refuses the senders whose mail the relay drops unposted:
-// one that is no orch strand, an orch of neither the hub nor a beam, and an orch whose slack button is off.
+// RelayPostReady reports whether the hub's relay runs for a post from sender.
+// A refused post comes back as an error, and then the result is false.
 // An orch thread counts as the orch of its worktree.
-// Each refusal names its way forward.
-// A read that fails refuses the post too, with a way forward.
-// The daemon then cannot tell whether the relay would post it.
 func (b *slackBridge) RelayPostReady(sender string) (bool, error) {
 	geom, err := b.geometry()
 	if err != nil {
@@ -200,8 +189,8 @@ func (b *slackBridge) RelayPostReady(sender string) (bool, error) {
 	return live, nil
 }
 
-// relayUnreadable refuses a post to the Slack relay because what could not be read.
-// Nothing then says whether the relay would post it.
+// relayUnreadable returns the error refusing a post to the Slack relay, naming what could not be read.
+// Nothing then says whether the relay would post it, so the post is refused.
 func relayUnreadable(what string, err error) error {
 	return fmt.Errorf("creel: could not read %s, so the post to the Slack relay is refused: %w; "+
 		"way forward: run lym slack status, or report the text in your pane", what, err)

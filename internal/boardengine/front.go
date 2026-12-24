@@ -1,6 +1,6 @@
 // front.go — the guards on a front task's front and on_land fields, and FileFrontTask, the one write that sets them.
 //
-// A front task is a task lym files ahead of its worktree's other starts.
+// A front task is a task filed ahead of its worktree's other starts.
 
 package boardengine
 
@@ -19,8 +19,8 @@ func frontFixedRefusal(slug string) error {
 // checkFrontPayload judges the front and on_land keys of an upsert payload against the entry `fields["slug"]` names.
 // A new entry has the stored values false and empty.
 // A value equal to the stored one is dropped from fields.
-// Any other value is refused, and so is a front that is not a bool or an on_land that is not a string.
-// On an entry whose stored Front is true, a project or kind value other than the stored one is refused too.
+// Any other value makes it return an error.
+// On an entry whose stored Front is true, a project or kind other than the stored one makes it return an error too.
 func checkFrontPayload(s *Store, fields map[string]any) error {
 	slug, _ := fields["slug"].(string)
 	stored, _ := s.GetTask(slug)
@@ -47,11 +47,10 @@ func checkFrontPayload(s *Store, fields map[string]any) error {
 	return nil
 }
 
-// FileFrontTask creates or updates the task that fields describe, under the write lock.
+// FileFrontTask creates or updates the task that fields describe under the write lock, and returns the stored task.
 // It stores the task with Front true and OnLand set to onLand.
-// The fields must carry neither front nor on_land: the call refuses them.
-// A new task takes draft status, so a caller releases it with a later SetStatus(slug, nil).
-// Only the front-task package calls it: no board edit can set either field.
+// The fields must carry neither front nor on_land.
+// A new task takes draft status, and `SetStatus(slug, nil)` releases it.
 func (b *Board) FileFrontTask(fields map[string]any, onLand string) (Task, error) {
 	slug, _ := fields["slug"].(string)
 	for _, key := range []string{"front", onLandKey} {

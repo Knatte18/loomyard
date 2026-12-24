@@ -78,8 +78,8 @@ const (
 
 // detachSeams are the bounds and the launcher of a capped call's front.
 // They also hold the slot poll and the load probe of a `test` call.
-// A test replaces them so it never waits out a production duration or re-executes its own binary.
-// It also replaces the probe so its result never depends on the host's load.
+// They are replaceable so that a test never waits out a production duration or re-executes its own binary,
+// and so that its result never depends on the host's load.
 type detachSeams struct {
 	// keepWarm resolves the keep-warm cap of the strand named by its second argument.
 	keepWarm func(configengine.Dirs, string) shuttleengines.KeepWarmAnswer
@@ -92,19 +92,19 @@ type detachSeams struct {
 	// grace is how long a run's lease outlasts the deadline of the latest call that wrote it.
 	grace time.Duration
 	// pollPeriod is how often a front tries the key directory's lock, looks for the runner's claim and for the run's exit.
-	// Zero takes frontPollPeriod.
+	// Zero takes the production period.
 	pollPeriod time.Duration
 	// slotPoll is the pause between a call's slot acquire attempts while every slot is held; zero takes the pool's own.
 	slotPoll time.Duration
 	// hostLoad reads the busy share of this machine's CPU time for a `test` call's budget re-run; nil reads none.
 	hostLoad hostLoadProbe
-	// leaseReadPeriod is how often a runner reads its lease; zero takes leaseReadPeriod.
+	// leaseReadPeriod is how often a runner reads its lease; zero takes the production period.
 	leaseReadPeriod time.Duration
 	// cardFixer builds the kit a runner hands a red verdict to, and reports false for a request whose verdict stands.
 	cardFixer func(detachRequest) (cardFixerKit, bool, error)
 	// fixerStopper builds the stop of a fixer strand over the request's worktree, whether or not the request hands off.
 	fixerStopper func(detachRequest) (func(guid string) error, error)
-	// treeIdentity reads the tree identity at a worktree root; the runner rewrites it once a fixer has left the tree.
+	// treeIdentity reads the tree identity at a worktree root.
 	treeIdentity func(dir string) treeRecord
 }
 
@@ -150,7 +150,7 @@ type runnerSpawn struct {
 
 // launchRunner starts `<this binary> gate run-detached <run dir>` detached in the run directory and returns its pid.
 // Its output goes to the run's runner log, and the strand name is dropped from its environment.
-// It refuses under a test binary, since a test never re-executes its own binary.
+// It must not run under a test binary, since a test never re-executes its own binary.
 func launchRunner(spawn runnerSpawn) (int, error) {
 	if testing.Testing() {
 		return 0, errors.New("gate: the detached runner is not started under go test")
@@ -258,9 +258,9 @@ func (p runPhase) String() string {
 
 // cappedCall decides whether request is a capped call.
 // When it is, the call comes back with its verb, words and directory filled.
-// A call whose flags are malformed is never capped, so the in-process run refuses it.
-// A run agent's call of the tmux tier that names no package is never capped either:
-// the detached runner has no strand name, so only the in-process run can refuse it.
+// A call whose flags are malformed is never capped, so that it is refused in this process.
+// A run agent's call of the tmux tier that names no package is never capped either,
+// since only this process, which has the strand name, can refuse it.
 func cappedCall(ctx context.Context, request testRequest, wait bool, seams detachSeams) (frontCall, bool) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	var dir string
@@ -312,9 +312,9 @@ func frontDecision(dir string, entry gatecore.CapEntryFacts, seams detachSeams) 
 	}, true
 }
 
-// placeCall reads where dir lies and returns what the call runs under.
-// That is its location, the root of its plain worktree, its slot pool and the placement gatecore decides from the reads.
-// A plain worktree of a hub's repository runs under the hub's slots, config and run records, as loadGate resolves it.
+// placeCall returns what a call in dir runs under:
+// its location, the root of its plain worktree, its slot pool and its placement.
+// A plain worktree of a hub's repository runs under the hub's slots, config and run records.
 // The pool is nil outside a hub.
 func placeCall(dir string) (location *lymcwd.Location, plainRoot string, pool *gateslot.Pool, placement gatecore.Placement) {
 	location, inHub, err := resolveHub(dir)
@@ -335,8 +335,6 @@ func placeCall(dir string) (location *lymcwd.Location, plainRoot string, pool *g
 }
 
 // strandRole returns the role part of a strand name, and "" for a name that does not parse.
-// The detached runner's environment carries no strand name,
-// so the front reads the role here and writes it into the request.
 func strandRole(strand string) string {
 	name, err := agentname.Parse(strand)
 	if err != nil {
@@ -346,7 +344,7 @@ func strandRole(strand string) string {
 }
 
 // callKeyDir returns the key directory of a call.
-// A call from a fixer strand, whose role gatefixer.IsFixerRole matches, adds its strand name to the hashed words,
+// A call from a fixer strand has a key that is its strand's own,
 // so its own gate call never joins the run that waits on it and two fixer strands never share one.
 func callKeyDir(call frontCall) string {
 	words := call.words
@@ -459,7 +457,7 @@ func runnerLive(process processRecord, claimed bool, live func(int) bool, readin
 	return ok && start == process.Start
 }
 
-// processReading is the start reading of pid that a run's process file records.
+// processReading returns the start reading of pid that a run's process file records.
 func processReading(pid int) (string, bool) {
 	return startReading(runtime.GOOS, pid, proc.StartTime, proc.CreationTime)
 }
@@ -542,8 +540,8 @@ func (f *front) answerGoing(run detachRun) int {
 // replay prints the result of the ended run, marks it delivered and returns the call's exit code.
 // A run whose output could not be copied in full is not marked delivered,
 // so the next call over the same tree joins it again.
-// A recorded SlotBusyExit is a test's own code, and replay exits 1 for it.
-// The caller reads SlotBusyExit as a run still going, so replay does not return that code.
+// A recorded SlotBusyExit is a test's own code, and replay exits 1 for it,
+// since SlotBusyExit as the call's exit code means a run still going.
 // A run started over a tree that changed since gets a stderr line saying the result is for that tree.
 func (f *front) replay(run detachRun, exit detachExit) int {
 	copyErr := errors.Join(replayStdout(f.out, f.stderr, f.call.verb, run.path(stdoutFile)), copyRunFile(f.stderr, run.path(stderrFile)))
@@ -575,7 +573,7 @@ func replayedTreeChangedLine(verb string) string {
 // a longer stdout stays in the run's file, and the run's stderr carries the summary lines and the failure report.
 const replayStdoutBytes = 4096
 
-// replayStdout prints the run's stdout file at path to out when it holds at most replayStdoutBytes.
+// replayStdout prints the run's stdout file at path to out when it is short enough to print in full.
 // Otherwise it writes a line to stderr naming the file, its size and the verb's run.
 // When the file's last line is a JSON envelope, such as a refusal, replayStdout prints that line to out too.
 // A file that does not exist prints nothing and is no error.
@@ -602,7 +600,7 @@ func replayStdout(out, stderr io.Writer, verb, path string) error {
 	return nil
 }
 
-// copyRunFile copies the run file at path to w and returns the error of a failed open or copy;
+// copyRunFile copies the run file at path to w;
 // a file that does not exist is no error.
 func copyRunFile(w io.Writer, path string) error {
 	file, err := os.Open(path)
@@ -683,10 +681,9 @@ func endStrayLine(run detachRun) {
 	}
 }
 
-// lockKey takes the key directory's lock.
-// It tries once per poll period of the seams while at least the lock margin of the call's cap remains.
-// done is set when the front ends instead, with code:
-// it answered that the run goes on in the phase `starting`, or the lock could not be taken.
+// lockKey takes the key directory's lock, waiting for it while at least the lock margin of the call's cap remains.
+// done is set when the front ends without the lock, with code;
+// when the wait ran out, it has answered that the run goes on in the phase `starting`.
 func (f *front) lockKey(ctx context.Context) (file *lock.FileLock, code int, done bool) {
 	lockPath := filepath.Join(f.keyDir, keyLockFile)
 	for {
@@ -812,8 +809,8 @@ func (f *front) startRun(ctx context.Context, identity treeRecord) (run detachRu
 	return run, 0, false
 }
 
-// pruneOldRuns removes the key directory's run directories older than detachRunMaxAge whose runner is not live.
-// It never removes keep; a run that cannot be removed is logged and left.
+// pruneOldRuns removes the key directory's run directories that are past their keep time and whose runner is not live.
+// It never removes keep, and a failure is only logged.
 func (f *front) pruneOldRuns(keep detachRun) {
 	entries, err := os.ReadDir(f.keyDir)
 	if err != nil {
@@ -876,7 +873,6 @@ func (f *front) writeNewRun(identity treeRecord) (detachRun, error) {
 // registerRunner records the runner in the run-process owner record of the call's pair, so the pair's teardown ends it.
 // The prime, a worktree outside every hub and a plain worktree of a hub's repository have no pair, and register nothing.
 func (f *front) registerRunner(pid int, run detachRun) {
-	// The origin record is read only for a worktree that can have a pair.
 	var slug string
 	if f.call.inHub && f.call.plainRoot == "" {
 		slug = originSlug(f.call.location)
@@ -891,8 +887,7 @@ func (f *front) registerRunner(pid int, run detachRun) {
 	}
 }
 
-// awaitClaim polls every poll period of the seams until the runner claimed run.
-// It reports whether the runner did within the claim bound.
+// awaitClaim waits for the runner to claim run and reports whether it did within the claim bound.
 // A runner that ended unclaimed, or none that claimed by the bound, is a failed start:
 // the front claims the run itself so no runner can, and reports false.
 // A cancelled ctx reports true, since the front is ending and the run stands as it is.
@@ -947,7 +942,6 @@ func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPh
 		VerbName: gateVerbName(verb), State: phase.State, Tier: phase.Tier, Line: phase.Line, Farm: phase.Farm,
 		Waited: waited, HasPool: pool != nil, TreeChanged: treeChanged, BusyExit: SlotBusyExit,
 	}
-	// The holders are read only for a run that waits for this machine's slots.
 	if phase.State == phaseSlots && phase.Farm == "" && pool != nil {
 		holders, err := pool.Holders()
 		if err != nil {

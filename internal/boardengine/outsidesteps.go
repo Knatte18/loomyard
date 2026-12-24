@@ -1,8 +1,7 @@
-// outsidesteps.go finds the steps a task's body names that a run's session is refused.
-// Those steps are cloning a hub, writing hub-wide config and creating tasks on another hub;
-// the operator or the hub orch takes them before the run starts.
-// A run may take the last two on a hub its own hub lists in creel.sandbox_hubs, bar a write of that hub's creel.yaml.
-// It also finds the `lym gate test` calls a task's body asks of its run that the hub's gate refuses a run's agents.
+// outsidesteps.go finds the steps a task's body names that a run's session is refused:
+// cloning a hub, writing hub-wide config, creating tasks on another hub, and `lym gate test` calls the hub gate refuses.
+// The operator or the hub orch takes the first three before the run starts.
+// A run may write config and create tasks on a sandbox hub that its own hub lists, bar a write of that hub's creel.yaml.
 
 package boardengine
 
@@ -65,8 +64,8 @@ var outsideRunSteps = []struct {
 // cloning a hub, writing hub-wide config or creating tasks on another hub.
 // It names each step found once and the operator or the hub orch as the one to take a refused step before the run starts.
 // It also says that a run may write the config, bar creel.yaml, and create the tasks of a sandbox hub its own hub lists.
-// It is empty for a note, a project, a done task and a body that names none of the steps.
-// It is empty for a task whose run is a hardener run too, since such a run clones hubs inside its own worktree.
+// It is empty for a note, a project, a done task, a body that names none of the steps
+// and a hardener run, since it clones hubs in its own worktree.
 func outsideRunStepsWarning(task Task, recipe string) string {
 	if task.Kind != KindTask || isDone(task) || recipe == shedrun.RecipeHardener {
 		return ""
@@ -93,8 +92,8 @@ func outsideRunStepsWarning(task Task, recipe string) string {
 }
 
 // refusedGateCallsWarning returns the warning for a write that leaves task as it is.
-// It is set when task's body asks its run for a `lym gate test` call that the hub's gate refuses a run's agents.
-// refused reports whether the gate refuses a run's agent the call of words, the words that follow `test`;
+// It is set when task's body asks its run for a `lym gate test` call that `refused` rejects.
+// refused reports whether the hub's gate refuses a run's agents this call of words, the words that follow `test`;
 // nil refuses no call.
 // The warning names each refused call and two ways forward.
 // One is to name the package or the one test whose run counts as the proof.
@@ -112,7 +111,7 @@ func refusedGateCallsWarning(task Task, refused func(words []string) bool) strin
 		for _, line := range strings.Split(body[:lineStart], "\n") {
 			openFence = openFenceAfter(openFence, line)
 		}
-		// An odd count of backticks before the call on its line puts it in a code span.
+		// Backticks open and close a code span, so an odd number before the call on its line leaves it inside one.
 		inCode := openFence != "" || strings.Count(body[lineStart:match[0]], "`")%2 == 1
 		words := gateCallWords(body[match[2]:match[3]], inCode)
 		if refused(words) {
@@ -162,7 +161,7 @@ func gateCallWords(rest string, inCode bool) []string {
 // trimSentencePunctuation returns word without the punctuation that closes a clause or a sentence after it.
 func trimSentencePunctuation(word string) string {
 	trimmed := strings.TrimRight(word, ",;:")
-	// A package pattern ends in three dots, so only a dot past those ends a sentence.
+	// A package pattern ends in three dots, so a fourth dot ends the sentence.
 	if trimmed == "." || strings.HasSuffix(trimmed, "...") && !strings.HasSuffix(trimmed, "....") {
 		return trimmed
 	}
@@ -177,8 +176,8 @@ func (b *Board) stepsWarning(task Task) []string {
 }
 
 // addedStepsWarnings returns the steps warnings of one write, task by task in after order, joined by newlines.
-// before holds the entries as loaded and after the entries as the write left them.
-// warningsOf returns a task's warning lines, one per kind in a fixed order, "" for a kind with none.
+// before holds the entries as loaded and after the entries as the write left them;
+// warningsOf gives a task's warning lines, one per kind in a fixed order, "" for a kind with none.
 // A line of a task of after is reported when it is set and the task is new, its body changed,
 // or the task did not warn of that kind as loaded.
 // A note made a task, a task the write reopens and a task moved off the hardener recipe can newly warn.

@@ -22,7 +22,6 @@ func withRerootedTargets(plan []tierRun, request testRequest) []tierRun {
 			continue
 		}
 		for i, inv := range run.invocations {
-			// An invocation holds its own share of the call's targets.
 			share := request
 			share.targets = inv.targets
 			targets := share.targetsIn(resolveRunDir(request.root, inv.dir))
@@ -37,7 +36,8 @@ func withRerootedTargets(plan []tierRun, request testRequest) []tierRun {
 }
 
 // rerootedLine returns the stderr line for targets a run in dir reads differently from how they were typed.
-// It names only the targets that changed, as typed and as read; typed and read have equal length.
+// It names only the targets that changed, as typed and as read.
+// typed and read have equal length.
 func rerootedLine(runLabel, dir string, typed, read []string) string {
 	var typedChanged, readChanged []string
 	for i := range typed {
@@ -51,7 +51,7 @@ func rerootedLine(runLabel, dir string, typed, read []string) string {
 }
 
 // targetsIn returns the call's explicit targets as a run in the directory runDir reads them.
-// A call with -C names the directory its targets are relative to, so they stay as typed.
+// A call with -C keeps its targets as typed, since they are relative to that directory.
 func (r testRequest) targetsIn(runDir string) []string {
 	if r.dir != "" {
 		return r.targets
@@ -89,6 +89,7 @@ func rerootTarget(root, runDir, target string) string {
 	return rel
 }
 
+// pathExists reports whether a file or directory exists at path.
 func pathExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil

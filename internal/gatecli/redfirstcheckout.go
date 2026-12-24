@@ -1,7 +1,6 @@
-// redfirstcheckout.go runs a diff's changed tests in a checkout of the diff's base.
-// It serves each red-first kind whose tier runs write JUnit files.
+// redfirstcheckout.go runs a diff's changed tests in a checkout of the diff's base,
+// for each red-first kind whose tier runs write JUnit files.
 // There the changed test-side files keep their working-tree text, and the worktree's installed packages are linked in.
-// When the worktree holds none, the hub's build step makes them in the worktree first.
 
 package gatecli
 
@@ -39,7 +38,7 @@ type checkoutRedFirstCall struct {
 	root string
 	// location is the worktree's place in its hub, whose gate slots the build in the worktree holds.
 	location *lymcwd.Location
-	// hubEnv holds the hub env module's variables, which the build in the worktree gets.
+	// hubEnv holds the hub's environment variables, which the build in the worktree gets.
 	hubEnv envconfig.Config
 	// base is the commit whose code the tests run on.
 	base string
@@ -50,11 +49,10 @@ type checkoutRedFirstCall struct {
 	// exportBase writes every file of the base commit under its directory.
 	exportBase func(dest string) error
 	// runTiers runs the changed tests through one tier and returns the exit code.
-	// A test replaces it to stand in for the real tier runs.
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
 }
 
-// checkoutCallOf returns the checkout run of diff's changed tests through the real tier runs.
+// checkoutCallOf returns the checkout run of diff's changed tests, which runs them on the real tiers.
 func checkoutCallOf(diff redFirstDiff) checkoutRedFirstCall {
 	return checkoutRedFirstCall{
 		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
@@ -64,7 +62,7 @@ func checkoutCallOf(diff redFirstDiff) checkoutRedFirstCall {
 	}
 }
 
-// checkoutLanguage is what a checkout red-first kind supplies to the run its kinds share.
+// checkoutLanguage holds the parts of a checkout run that differ between red-first kinds.
 type checkoutLanguage struct {
 	// testSide reports whether a changed file, by worktree-relative slash path, keeps its working-tree text in the checkout.
 	testSide func(row langtable.Row, rel string) bool
@@ -82,7 +80,7 @@ type checkoutLanguage struct {
 	targets func(tier gateslot.Tier, checkout string) []string
 	// noCaseCause says why a run whose JUnit file holds no test case ran none of the changed tests; empty for no cause.
 	noCaseCause string
-	// judge judges one tier's run of tier from its exit code and the test cases of its JUnit file, at least one.
+	// judge judges one run of tier from its exit code and the test cases of its JUnit file, at least one.
 	judge func(tier gateslot.Tier, exitCode int, results junitResults) checkoutVerdict
 	// unranNote follows the labels of the changed tests that no tier's run ran.
 	unranNote string
@@ -103,15 +101,11 @@ type checkoutVerdict struct {
 	ran []string
 }
 
-// run runs the changed tests labels names once per tier of the call that language fits, in a checkout of the base.
-// Each tier run writes a JUnit file of its own, outside the checkout, and the verdict reads it.
-// It prints the verdict and returns the verb's exit code.
-// It exits gateslot.RedFirstUnjudgedExit when no tier fits.
-// It exits so too when no tier's run ran any of the changed tests.
-// It exits so too when no test is red and no tier's run ran one of them.
-// It exits 1 when the worktree holds no installed packages and no declared build step passes and makes them.
-// A run that judged none of its tests exits 1, as one that wrote no readable JUnit file or timed out.
-// The build's and the tier runs' output and failure reports go to the verb's stderr as they come.
+// run runs the changed tests that labels name once for each of the call's tiers that language fits,
+// in a checkout of the base.
+// It prints the verdict to out and returns the verb's exit code.
+// The output of the build and of the tier runs goes to the verb's stderr as it comes,
+// or is discarded when there is none.
 func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []string, language checkoutLanguage) int {
 	var tiers []int
 	for _, number := range c.tiers {
@@ -221,10 +215,10 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 	return redFirstVerdictExit(out, c.base, labels, red, unjudgedCode, nil)
 }
 
-// judgeCheckoutRun judges one tier's run of tier from its exitCode and the JUnit file it wrote at junitPath.
-// It reads the file whatever the exit code, since a tier's exit can read 0 for a run that collected no test.
-// A file that cannot be read judged none of the tests, and one that holds no test case ran none of them.
-// language judges any other.
+// judgeCheckoutRun judges one run of tier from its exitCode and the JUnit file at junitPath.
+// The file is read whatever the exit code, since a tier can exit 0 when it collected no test.
+// Unless the file can be read and holds at least one test case, the verdict judges none of the tests.
+// Otherwise the language's judge gives the verdict.
 func judgeCheckoutRun(tier gateslot.Tier, exitCode int, junitPath string, language checkoutLanguage) checkoutVerdict {
 	results, err := readJUnitResults(junitPath)
 	if err != nil {
@@ -236,8 +230,8 @@ func judgeCheckoutRun(tier gateslot.Tier, exitCode int, junitPath string, langua
 	return language.judge(tier, exitCode, results)
 }
 
-// packageDirs returns the worktree-relative slash directories the checkout links installed packages from:
-// the worktree root, then the dir of each of tiers that is not absolute.
+// packageDirs returns the worktree-relative slash directories that may hold installed packages for tiers.
+// The worktree root comes first, then each tier's directory that is not absolute.
 func (c checkoutRedFirstCall) packageDirs(tiers []int) []string {
 	dirs := []string{"."}
 	for _, number := range tiers {
@@ -253,10 +247,8 @@ func (c checkoutRedFirstCall) packageDirs(tiers []int) []string {
 }
 
 // ensurePackages makes sure one of dirs in the worktree holds language's directory of installed packages.
-// When none does, as in a fresh worktree whose tiers ran only on the farm, it runs the hub's build step once.
-// The build runs in the worktree on this machine, with its output to stderr.
-// It returns a refusal when the hub declares no build step, or when the build does not pass.
-// It returns one too when the build makes no such directory.
+// When none does, it runs the hub's build step there once.
+// It returns "" when they are held, and otherwise a refusal to print.
 func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writer, dirs []string, language checkoutLanguage) string {
 	if c.holdsPackages(dirs, language) {
 		return ""
@@ -339,8 +331,7 @@ func (c checkoutRedFirstCall) keepHeadTestSide(checkout string, language checkou
 
 // linkPackages links into checkout language's directory of installed packages from each of dirs in the worktree.
 // A directory that holds none, or whose checkout already holds the name, gets no link.
-// The checkout holds only what git tracks, so its tests reach their packages through the link.
-// It returns the links it made, the ones made before an error included.
+// It returns every link it made.
 func (c checkoutRedFirstCall) linkPackages(checkout string, dirs []string, language checkoutLanguage) ([]string, error) {
 	var links []string
 	for _, dir := range dirs {
@@ -360,8 +351,8 @@ func (c checkoutRedFirstCall) linkPackages(checkout string, dirs []string, langu
 	return links, nil
 }
 
-// removeLinks removes each of links, so the removal of the checkout never reaches through one into the worktree.
-// A link that cannot be removed is logged.
+// removeLinks removes each of links, so that a later removal of the checkout never reaches through one into the worktree.
+// A failure to remove a link is only logged.
 func removeLinks(links []string) {
 	for _, link := range links {
 		if err := fslink.Remove(link); err != nil {

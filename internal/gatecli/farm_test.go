@@ -72,8 +72,6 @@ func TestEnsureFarmToken(t *testing.T) {
 	}
 }
 
-// A record naming a running process is not enough: the listener holds its lock while it runs.
-// The listener here runs in the test's process, which goes on after the listener ends.
 func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -81,7 +79,8 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 		name string
 		// longSocket pushes the path of the gate call socket past its limit.
 		longSocket bool
-		// socketCause is what the socket cause names; empty means the socket listens.
+		// socketCause is what the socket cause names;
+		// empty means the socket listens.
 		socketCause string
 		// reason is what the reason of the running listener names.
 		reason string
@@ -102,7 +101,7 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 				}
 			})
 			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
-			// status is the farm object, with up, reason and socket_cause checked and taken out.
+			// status returns the farm object, with up, reason and socket_cause checked and taken out.
 			status := func(reason string) map[string]any {
 				t.Helper()
 				got, err := farmStatus(location)
@@ -129,6 +128,8 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 				t.Errorf("farmStatus() of a running listener = %v; want %v", got, want)
 			}
 
+			// A record naming a running process is not enough: the listener holds its lock while it runs.
+			// The listener here runs in the test's process, which goes on after the listener ends.
 			stop()
 
 			want["live"] = false
@@ -212,32 +213,39 @@ func TestListener(t *testing.T) {
 		name string
 		call string
 
-		// noListener starts no listener, draining marks its record draining, and connected is the farm its record holds.
+		// noListener starts no listener, draining marks its record draining,
+		// and connected is the farm its record holds.
 		noListener, draining bool
 		connected            *farmlisten.Farm
 		asksForFarm          bool
-		// peer names the peer the leaser asks, and relayAway is why no relay leads to it.
+		// peer names the peer the leaser asks,
+		// and relayAway is why no relay leads to it.
 		peer, relayAway string
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
 		// wantErr is what the error holds.
-		// wantPending says it wraps errListenerPending, and otherwise wantExpected says it wraps errFarmExpected.
+		// wantPending says it wraps errListenerPending,
+		// and otherwise wantExpected says it wraps errFarmExpected.
 		wantErr                   []string
 		wantExpected, wantPending bool
 
-		// hubFile is the hub layer's file, and machineFile the machine layer's; an empty machineFile leaves it absent.
+		// hubFile is the hub layer's file, and machineFile the machine layer's;
+		// an empty machineFile leaves it absent.
 		hubFile, machineFile string
 		wantFarm             gateslot.FarmConfig
 
 		replaced bool
 		cfg      gateslot.Config
 		digest   string
-		// provisioned is the toolchain the listener read as it started; one of no language was not read.
+		// provisioned is the toolchain the listener read as it started;
+		// one of no language was not read.
 		provisioned farmwire.Toolchain
-		// anchor is the toolchain the anchor worktree resolves to now; one of no language is not read yet.
+		// anchor is the toolchain the anchor worktree resolves to now;
+		// one of no language is not read yet.
 		anchor            farmwire.Toolchain
 		peers, boundPeers []string
-		// wantCause is what the drain cause names; empty means no drain.
+		// wantCause is what the drain cause names;
+		// empty means no drain.
 		wantCause string
 	}{
 		{name: "AFreshListenerAwaitsItsFirstDialOfAnyPeer", call: callFarm, asksForFarm: true,
@@ -387,7 +395,8 @@ func TestFarmStatusOfARecord(t *testing.T) {
 		name   string
 		record farmlisten.State
 		live   bool
-		// reason is what the down reason holds; empty means the farm is up.
+		// reason is what the down reason holds;
+		// empty means the farm is up.
 		reason      string
 		wantFarms   int
 		wantRefused bool
@@ -645,14 +654,15 @@ func TestLocalPickLineOfAFarmWithNoSlotNamesNoWait(t *testing.T) {
 	}
 }
 
-// TestChoosePeerFarm sets the process's environment through t.Setenv, so it does not run in parallel.
 func TestChoosePeerFarm(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The test sets the process's environment through t.Setenv, so it does not run in parallel.
 	const septim = "ssh://lymfarm@septim:2222"
 	linked := []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeFarmUser}}
 	tests := []struct {
 		name string
-		// peers are the record's linked peers, nil for no record; unreadable then takes the record's permissions.
+		// peers are the record's linked peers, nil for no record;
+		// unreadable then takes the record's permissions.
 		unreadable bool
 		peers      []peerengine.Peer
 		// wantDestination is the SSH destination of the chosen peer.
@@ -660,7 +670,8 @@ func TestChoosePeerFarm(t *testing.T) {
 		wantBar         farmcore.PeerBar
 		// wantRecordError says the choice names why the record could not be read.
 		wantRecordError bool
-		// then changes the written record before the choice; nil leaves it.
+		// then changes the written record before the choice;
+		// nil leaves it.
 		then func(t *testing.T, stateHome string)
 	}{
 		{"ALinkedPeerIsChosen", false, linked, septim, farmcore.PeerChosen, false, nil},
@@ -726,7 +737,8 @@ func TestRecordFarmMachines(t *testing.T) {
 		return machine
 	}
 
-	// While a run holds the throttle slot the directory stays, and the hub is recorded in it.
+	// While a run holds the throttle slot the directory stays,
+	// and the hub is recorded in it.
 	slot, acquired, err := lock.TryAcquireWriteLock(filepath.Join(earlier.dir, lymdirs.FarmThrottleSlotLockName))
 	if err != nil || !acquired {
 		t.Fatalf("TryAcquireWriteLock() of the throttle slot = %v, %v; want the slot", acquired, err)
@@ -766,7 +778,8 @@ func TestRecordFarmMachines(t *testing.T) {
 		t.Errorf("record after a listed hub's call = %+v; want it unchanged %+v", got, want)
 	}
 
-	// A write drops the hub that is gone, and a second farm machine leaves the first one's record in place.
+	// A write drops the hub that is gone,
+	// and a second farm machine leaves the first one's record in place.
 	recordFarmMachines(stateDir, hubA, []farmcore.PeerEntry{{Name: "farm-b", Destination: otherDestination}})
 	hubC := filepath.Join(hubs, "c")
 	if err := os.Mkdir(hubC, 0o700); err != nil {

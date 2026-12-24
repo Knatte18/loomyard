@@ -32,27 +32,24 @@ type sourcedTree struct {
 	sources map[farmwire.Language]farmcaller.DependencySource
 }
 
-// Identity implements farmTree.
 func (sourcedTree) Identity() (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
 
-// Excludes implements farmTree.
 func (sourcedTree) Excludes() (info, global []string, err error) { return nil, nil, nil }
 
-// Delta implements farmTree.
 func (sourcedTree) Delta([]string) (treeDelta, error) { return treeDelta{}, nil }
 
-// Write implements farmTree.
+// Write writes `tree` to w, whatever the delta.
 func (sourcedTree) Write(w io.Writer, _ treeDelta) error {
 	_, err := io.WriteString(w, "tree")
 	return err
 }
 
-// Dependencies implements farmTree.
+// Dependencies returns the archive of the source for `language`, for the missing dependencies.
 func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error) {
 	return s.sources[language].Archive(ctx, missing)
 }
 
-// Toolchain implements farmTree.
+// Toolchain returns the Go toolchain.
 func (sourcedTree) Toolchain(context.Context) (farmwire.Toolchain, error) {
 	return farmwire.Toolchain{Language: farmwire.LanguageGo}, nil
 }
@@ -65,7 +62,7 @@ type stalledTree struct {
 	language farmwire.Language
 }
 
-// Dependencies implements farmTree.
+// Dependencies returns an empty archive for any language but `language`, and for that one it waits.
 func (s stalledTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error) {
 	if language != s.language {
 		return &farmcaller.DependencyArchive{}, nil
@@ -86,12 +83,12 @@ type endedLease struct {
 	result  farmwire.RunResult
 }
 
-// Answer implements farmLease.
+// Answer returns the septim machine, whose tree is `/farm/tree`, with the lease's missing dependencies.
 func (l endedLease) Answer() farmwire.LeaseAnswer {
 	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing}
 }
 
-// Run implements farmLease.
+// Run writes the lease's output to output and returns its result, with true.
 func (l endedLease) Run(_ context.Context, _ farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
 	if err := tree(io.Discard); err != nil {
 		return farmwire.RunResult{}, false, err
@@ -305,9 +302,6 @@ func TestFarmRunRequest(t *testing.T) {
 		},
 		invocations: []invocation{{dir: "sub", targets: []string{"./a"}}},
 	}
-	// The session holds SESSION_ONLY, and the hub env's, the build-server's and the tier's entries, all unchanged.
-	// Only SESSION_ONLY is no gate-set name, so only it is left out.
-	// Its Y differs from the call's, and the hub's SHADOW is overridden by the tier's, which equals the session's.
 	request := testRequest{
 		root: root, timeoutUnit: time.Minute, farmGrace: 30 * time.Second, watching: false,
 		hubEnv: envconfig.Config{Vars: map[string]string{"HUB_SAME": "1", "SHADOW": "b"}},
@@ -360,9 +354,6 @@ func TestFarmRunRequest(t *testing.T) {
 		})
 	}
 
-	// A build runs first, in its dir, and its timeout of 3 minutes adds to the tier's 2.
-	// It gets the call's own SHADOW, which the tier's env overrides for the tier's command, and then its own env.
-	// The request names the build's key, under which the farm keeps the build for the call's later runs.
 	build := farmBuildStep{
 		step: gateslot.BuildStep{Command: "dotnet build All.sln", Dir: "sln", Env: map[string]string{"OUT": filepath.Join(root, "out")}, TimeoutMin: 3},
 		key:  "call",
@@ -378,7 +369,6 @@ func TestFarmRunRequest(t *testing.T) {
 			got.Commands, commands, got.TimeoutSeconds, got.BuildKey, reason, wantCommands)
 	}
 
-	// A junit tier's command holds the gate's word ahead of its quoted args, and its build's line holds none.
 	junitRun := run
 	junitRun.tier.Command, junitRun.tier.Counter, junitRun.tier.Results = "pytest {args}", counterPytest, resultsJUnit
 	junitRun.args = []string{"-k", "a b"}
@@ -405,7 +395,6 @@ func TestFarmRunRequest(t *testing.T) {
 			got.Commands, got.ResultsFormat, reason, wantVitestCommands)
 	}
 
-	// A nextest tier's words name the tool config file the farm writes, and the request carries that file.
 	nextestRun := junitRun
 	nextestRun.tier.Command, nextestRun.tier.Counter = "cargo nextest run {args}", counterNextest
 	got, _, reason = farmRunRequest(context.Background(), nextestRun, env, request, farmBuildStep{}, treeDir, identity)

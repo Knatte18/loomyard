@@ -1,7 +1,5 @@
-// redfirstdotnet_integration_test.go drives `lym gate red-first`.
-// The hub is a hubforge hub whose prime holds a small .NET solution.
-// The shared build and the test runs use the real `dotnet`.
-// It is Tier 1: it builds a real hub, spawns git and runs dotnet.
+// redfirstdotnet_integration_test.go drives `lym gate red-first` against a small .NET solution in a real hub.
+// It is a Tier 1 test.
 
 package gatecli
 
@@ -22,16 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGateRedFirst_Dotnet runs `lym gate red-first` over the .NET fixture in a hub whose scoper is dotnet.
-// The fix makes Circle's area exact, and each row adds tests of its own to CircleTests.
-// It skips when `dotnet` is not on PATH; a `dotnet` that runs and errors fails it.
-//
-// Each call builds the solution cold in a fresh checkout of the base, and each row is slow.
-// So every row has its own hub and runs in parallel.
-// For the same reason, one row holds both a test that fails on the base and one that passes there.
-//
-// The build leaves an MSBuild node running until the SDK's idle timeout, as TestGateTest_DotnetFixture says.
-//
 //lym:only upkeep
 func TestGateRedFirst_Dotnet(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -41,6 +29,7 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 	if err != nil {
 		t.Skip("dotnet is not on PATH")
 	}
+	// The hub's scoper is dotnet.
 	files, _ := dotnetFixtureFiles(t, dotnet)
 	gateYAML := files["_lym/config/gate.yaml"] + "gates:\n  rf: {tiers: [0], scope: diff}\n"
 	delete(files, "_lym/config/gate.yaml")
@@ -54,10 +43,11 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 		// testMethods are added to CircleTests, each as a [Test] method.
 		testMethods  []string
 		wantContains []string
-		// wantCounts, when set, are the test counts the tier run reports in the verb's output.
+		// wantCounts, when set, is text the output must contain: the test counts the tier run reports.
 		wantCounts string
 	}{
 		{
+			// Each row is slow, so one row holds both a test that fails on the base and one that passes there.
 			name: "OnlyTheTestThatFailsOnTheBaseIsNamedRed",
 			testMethods: []string{
 				"public void AreaIsPi() { Assert.That(new Circle().Area(), Is.EqualTo(System.Math.PI)); }",
@@ -79,6 +69,7 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			// Each build is cold and slow, so every row has its own hub and runs in parallel.
 			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 			if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), []byte(gateYAML), 0o644); err != nil {
 				t.Fatal(err)
@@ -97,6 +88,7 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 			}
 			plankit.WriteTree(t, prime, map[string]string{"Circles/Circle.cs": circle, "Fixture.Tests/CircleTests.cs": circleTests + "}\n"})
 
+			// The build leaves an MSBuild node running until the SDK's idle timeout.
 			var out bytes.Buffer
 			code := clihelp.ExecuteIn(Command(), prime, &out, []string{"red-first", "--gate", "rf", "--base", base})
 			lines := strings.Split(strings.TrimSpace(out.String()), "\n")

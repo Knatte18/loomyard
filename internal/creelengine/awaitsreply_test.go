@@ -1,4 +1,4 @@
-// awaitsreply_test.go pins awaits-reply: which questions a strand still waits on, in the store and through the daemon.
+// `awaitsreply_test.go` pins awaits-reply: which questions a strand still waits on, in the store and through the daemon.
 // It also pins open-questions: the hub's questions still open.
 // It also pins settle-unanswered: a program settling a question it holds.
 
@@ -18,7 +18,7 @@ import (
 // autonomyProgram is a program that holds rerouted questions.
 const autonomyProgram = "ly:AUTONOMY"
 
-// postRerouted posts a question from alpha to receiver, a program, with a Fallback naming the orch, and returns its id.
+// postRerouted posts a question from the asking strand to receiver, a program, with a fallback to the orchestrator, and returns its id.
 func (e *env) postRerouted(t *testing.T, receiver string) int64 {
 	t.Helper()
 	posted, err := e.store.PostWith(strand(alpha), receiver, "which schema?", creelengine.PostOptions{

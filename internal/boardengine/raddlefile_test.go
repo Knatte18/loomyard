@@ -1,5 +1,6 @@
-// raddlefile_test.go — the board writes of a raddle run:
-// FileRaddle's one write with the raddle store, the merge rule over its filed parts, and EndRaddleEntry.
+// raddlefile_test.go — the board writes of a raddle run: the one write that files with the raddle store,
+// the merge rule over a Sketch's filed parts, and the end of the run's entry.
+// A merge that removes a filed part passes only while each decision id of its record stays in a record the merge keeps.
 
 package boardengine
 
@@ -16,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newRaddleTestBoard returns a board whose vocabulary carries the sketch, bug and enhancement type labels and the board label, and the board's directory.
+// newRaddleTestBoard returns a board whose vocabulary carries the sketch, bug and enhancement type labels
+// and the board label, and the board's directory.
 // It judges every other hub listed and reads no other hub's board.
 func newRaddleTestBoard(t *testing.T) (*Board, string) {
 	t.Helper()
@@ -81,7 +83,7 @@ func backdateBoardFile(t *testing.T, boardPath string) time.Time {
 	return old
 }
 
-// boardFileWritten reports whether board.json was written after backdateBoardFile set its time to old.
+// boardFileWritten reports whether board.json was written after its modification time was set back to old.
 func boardFileWritten(t *testing.T, boardPath string, old time.Time) bool {
 	t.Helper()
 	info, err := os.Stat(filepath.Join(boardPath, boardFile))
@@ -590,8 +592,6 @@ func TestFileRaddle(t *testing.T) {
 	})
 }
 
-// TestMergeKeepsFiledDecisionIDs covers the merge rule over a Sketch's filed parts:
-// a merge that removes a part passes only while each decision id of its record stays in a record the merge keeps.
 func TestMergeKeepsFiledDecisionIDs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

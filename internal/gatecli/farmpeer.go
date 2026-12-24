@@ -19,7 +19,6 @@ import (
 
 // resolvePeer returns the peers this machine's hubs send their farm runs to, chosen from its peer record.
 // A peer serves as its own user when it said so over the link.
-// A record that cannot be read is an error.
 func resolvePeer() (farmcore.PeerChoice, error) {
 	machine, err := machinename.Name()
 	if err != nil {
@@ -57,7 +56,7 @@ func choosePeerFarm() farmcore.PeerChoice {
 }
 
 // relayAwayCause returns why this machine does not reach peer while the relays that lead to it are away.
-// It returns "" when none is, and when the peer record or the meetings cannot be read.
+// It returns "" when none is.
 func relayAwayCause(peer string) string {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
@@ -82,7 +81,7 @@ func relayAwayCause(peer string) string {
 
 // keptOffEntries returns the entries of this machine's peer record that keep the language row of cfg's hub off it.
 // Those are the row itself and farmcore.KeepOffAll, each when the record holds it, the row's first.
-// It returns none when no entry does, and when the record cannot be read, whose hub then has no peer to send a run to.
+// It returns none when no entry does.
 func keptOffEntries(cfg gateslot.Config) []string {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
@@ -102,9 +101,9 @@ func keptOffEntries(cfg gateslot.Config) []string {
 	return entries
 }
 
-// peerCause returns why choice, a barred choice, leaves the hub's runs on this machine.
-// It names the way forward too.
-// Every step it names is the operator's, run from a shell outside any lym session.
+// peerCause returns why choice, a barred choice, leaves the hub's runs on this machine, and the way forward.
+// Except after a record error, each step is the operator's,
+// run from a shell outside any session of the command-line tool.
 func peerCause(choice farmcore.PeerChoice) string {
 	switch choice.Bar {
 	case farmcore.PeerNotJoined:

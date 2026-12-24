@@ -1,4 +1,4 @@
-// copyfile.go — the single-file copy the judge snapshot uses.
+// copyfile.go implements the single-file copy of the driftengine package.
 
 package driftengine
 

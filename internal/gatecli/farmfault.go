@@ -35,10 +35,10 @@ func failedBesideShortage(failure runFailure) bool {
 	return failure.build && resourceShortage([]byte(strings.Join(failure.lines, "\n"))) == ""
 }
 
-// awaitPeersAhead waits for a peer that can take the first run of plan that needs one, ahead of the runs before it.
-// A call whose runs never fall back to this machine so learns of a peer that takes none before it waits for a slot.
+// awaitPeersAhead waits, ahead of the runs before it, for a peer to take the first run of plan that needs one,
+// when no run of the call can fall back to this machine.
 // It returns that run and its end, which halts the call, once no peer can take it, and false when the call may start.
-// It neither waits nor fails for a plan whose first run needs a peer, since that run is placed at once.
+// It neither waits nor fails for a plan whose first run needs a peer.
 func (e *execution) awaitPeersAhead(plan []tierRun) (run tierRun, end runEnd, halted bool) {
 	if !e.noLocalCandidate() || len(plan) < 2 {
 		return tierRun{}, runEnd{}, false
@@ -66,7 +66,7 @@ func (e *execution) awaitPeersAhead(plan []tierRun) (run tierRun, end runEnd, ha
 // needsPeer reports whether run is known, before it starts, to need a farm.
 // A guard step is judged by the guard tests the call's scope holds for its tier.
 // A run the green record holds green whole needs none.
-// Neither does a guard step that cannot be built, which is refused as it starts.
+// Neither does a guard step that cannot be built.
 func (e *execution) needsPeer(run tierRun) bool {
 	if len(run.invocations) == 0 {
 		return false

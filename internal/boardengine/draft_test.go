@@ -1,4 +1,4 @@
-// draft_test.go — the draft status every new task takes at the write critical section, and the writes that release it.
+// The draft status every new task takes through each write path, and the writes that release it.
 
 package boardengine_test
 

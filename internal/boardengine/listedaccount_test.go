@@ -1,4 +1,4 @@
-// listedaccount_test.go pins the text of the listing's account cell.
+// listedaccount_test.go pins the text of a running task's account cell.
 
 package boardengine_test
 
@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestListedAccount_Text pins the account cell of a running task, with and without a hub letter for its number.
 func TestListedAccount_Text(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,5 +1,6 @@
 // farmskips.go settles the tests a farm attempt skipped for a program or host capability the farm lacks:
-// which of them fail the attempt, how they run on this machine, and what they add to its result.
+// which of them fail the attempt, how they run on this machine,
+// and what they add to its result.
 
 package gatecli
 
@@ -11,12 +12,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
-// failOnCarriedToolSkips fails result, a passing farm attempt, when a test of it skipped for a program of programs.
+// failOnCarriedToolSkips returns result, a passing farm attempt, failed when a test of it skipped for one of programs.
 // programs are the toolchain programs the farm run had on PATH.
-// A test that finds such a program missing shows a farm run that lost a toolchain it was given,
-// and a pass would leave that test unrun with nothing to end it.
-// The failing line names those skips, goes to the log, joins the causes and is returned.
-// It is empty when result stands as it is.
+// The farm run lost a toolchain it was given, so a pass would leave those tests unrun.
+// The second return is the line that names those skips, and the failed result keeps it in its log and causes.
+// It returns result and an empty line when result did not pass or no such test skipped.
 // label names the run in the line.
 func failOnCarriedToolSkips(result tierResult, programs []string, label string) (tierResult, string) {
 	if result.record.ExitCode != 0 || result.record.TimedOut {
@@ -96,11 +96,10 @@ func describeToolSkips(skips []toolSkip) string {
 	return fmt.Sprintf("%s for a missing program or host capability (first %s %s: %s)", count, first.pkg, first.test, first.reason)
 }
 
-// skippedTestsRun returns run narrowed to the tests of skips, which a farm skips.
-// It narrows the run to the skips' packages, and selects their tests among run's own {args}, a subtest alone.
-// The selection goes before any -args, whose following words go to the test binary.
-// It reports false when there are no skips or the tier's counter kind cannot select tests.
-// So it does when the tier's command takes no targets or no {args}.
+// skippedTestsRun returns run narrowed to the packages and tests of skips, which a farm skips,
+// selecting a subtest alone, and reports whether run could be narrowed that way: skips must not be empty,
+// the tier's command must take targets and {args},
+// and its counter kind must select tests.
 func skippedTestsRun(run tierRun, root string, skips []toolSkip) (tierRun, bool) {
 	selectTests := counterKindOf(run.tier).selectTests
 	if len(skips) == 0 || selectTests == nil || !strings.Contains(run.tier.Command, "{args}") {
@@ -180,10 +179,9 @@ func markFarmSkips(skips []toolSkip) []toolSkip {
 }
 
 // runSkippedHere runs skipped, run narrowed to the tests missed, in slots of its own on this machine.
-// result is a passing farm attempt's that skipped them, and the farm lease is already released.
-// A line naming every moved test opens the run, and the run joins result.
-// When the moved tests cannot run here, result fails and keeps them among its tool skips.
-// So it does when the run here passes and one of them never ran in it.
+// result is a passing farm attempt's that skipped them,
+// and the farm lease is already released.
+// It prints a line naming every moved test, and returns result as the run here leaves it.
 func (e *execution) runSkippedHere(run, skipped tierRun, missed []toolSkip, result tierResult) tierResult {
 	label := runLabel(run)
 	line := fmt.Sprintf("gate test: %s skipped %s on the farm machine %s; running only those tests on this machine: %s",
@@ -232,12 +230,14 @@ func nameToolSkips(skips []toolSkip) string {
 	return strings.Join(names, ", ")
 }
 
-// withLocalRun returns result, a passing farm attempt's, with again, a run on this machine of tests the farm skips.
-// Each test counts the runs of one machine alone, and as failed when it failed on either.
+// withLocalRun returns result with again merged in, where again is a run on this machine of the tests the farm skipped.
+// result is a passing farm attempt.
+// Each test counts the runs of one machine alone, and counts as failed when it failed on either.
 // A failure of again fails the result.
-// The result's tool skips become this machine's: those of again that concern a test the farm skipped.
-// The record keeps what the runs on this machine started, and when the first did, apart too.
-// label names the run in the failing line.
+// label names the run in the line that failure adds.
+// The tool skips become those this machine reported for tests the farm skipped, and any from an earlier run here.
+// The record's `SkippedRerun` adds the tests and binaries this machine started to any earlier ones,
+// and keeps the start of the first run.
 func withLocalRun(result tierResult, label string, again tierResult) tierResult {
 	result.log = append(result.log, again.log...)
 	moved := gateslot.SkippedRerun{Tests: again.startedTests, Binaries: again.startedBinaries, Start: again.record.Start}
@@ -276,7 +276,8 @@ func withLocalRun(result tierResult, label string, again tierResult) tierResult 
 
 // countLocalOutcomes folds here, each test's counts of a run on this machine, into r's record counts and outcomes.
 // A test both machines ran counts with the runs of one of them alone:
-// this machine's when it failed here, or when the farm only skipped it and it passed here, else the farm's.
+// this machine's when it failed here,
+// or when the farm only skipped it and it passed here, else the farm's.
 func (r *tierResult) countLocalOutcomes(here map[testKey]tierCounts) {
 	if r.outcomes == nil {
 		r.outcomes = map[testKey]tierCounts{}
@@ -345,11 +346,13 @@ func (r tierResult) toolSkipLines(label string) []string {
 	return lines
 }
 
-// toolSkipLine returns the stderr line of the run labelled label, whose tests skips skipped for what their host lacks.
-// host is the farm machine the run ran on, empty for this machine.
-// exitCode is the run's exit code.
-// The line says the pass is not carried when the run passed, and that those tests did not run when it failed.
-// It gives the way to run those tests.
+// toolSkipLine returns the stderr line of the run labelled label,
+// describing the tests skipped for what their host lacks.
+// host names the farm machine the tests were skipped on, and is empty for this machine.
+// The line says the pass is not carried when exitCode is 0,
+// and that those tests did not run otherwise.
+// It ends with the way forward:
+// give the machine that lacks it the program or capability its reason names, then re-run the same command.
 func toolSkipLine(label, host string, exitCode int, skips []toolSkip) string {
 	where, lacking := "this machine", "this machine"
 	if host != "" {

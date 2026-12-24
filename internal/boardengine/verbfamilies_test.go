@@ -1,5 +1,4 @@
 // verbfamilies_test.go tests the upsert, promote and prune verbs through the Store and the Board facade.
-// Each verb family has one table.
 
 package boardengine_test
 
@@ -26,6 +25,9 @@ type verbRow struct {
 	facade func(t *testing.T, b *boardengine.Board, boardPath string)
 }
 
+// runVerbRows runs each row as a parallel subtest named after the row.
+// Each row sets store or facade: a store row runs on a new empty in-memory store,
+// and a facade row runs on a board over an empty directory.
 func runVerbRows(t *testing.T, rows []verbRow) {
 	t.Helper()
 	for _, row := range rows {
@@ -187,13 +189,15 @@ func TestPromoteVerbs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// seeded upserts a note a and a task c ahead of the case.
+	// seeded returns a case that upserts a note a and a task c ahead of the run it is given.
 	seeded := func(run func(t *testing.T, s *boardengine.Store)) func(t *testing.T, s *boardengine.Store) {
 		return func(t *testing.T, s *boardengine.Store) {
 			upsertAll(t, s, map[string]any{"slug": "a", "kind": "note"}, map[string]any{"slug": "c", "kind": "task"})
 			run(t, s)
 		}
 	}
+	// keepsAccount returns a case that sets the account of the note a to 2 and promotes it with the account given.
+	// The case checks that the promotion succeeds and that the task has the account want.
 	keepsAccount := func(given, want string) func(t *testing.T, s *boardengine.Store) {
 		return seeded(func(t *testing.T, s *boardengine.Store) {
 			upsertAll(t, s, map[string]any{"slug": "a", "account": "2"})
@@ -203,6 +207,8 @@ func TestPromoteVerbs(t *testing.T) {
 			}
 		})
 	}
+	// keepsDeps returns a case that makes the note a depend on c and promotes it with the dependencies given.
+	// The case checks that the promotion succeeds and that the note becomes a task depending on want.
 	keepsDeps := func(given, want []string) func(t *testing.T, s *boardengine.Store) {
 		return seeded(func(t *testing.T, s *boardengine.Store) {
 			upsertAll(t, s, map[string]any{"slug": "d", "kind": "task"}, map[string]any{"slug": "a", "depends_on": []string{"c"}})
@@ -337,7 +343,8 @@ func TestPruneVerbs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// raddleStore prunes a board whose Sketch plan filed plan-a and plan-b, with the done entries marked.
+	// raddleStore returns a case that prunes a board whose Sketch plan filed plan-a and plan-b,
+	// with the done entries marked.
 	raddleStore := func(done []string, apply bool, wantStores []string) func(t *testing.T, b *boardengine.Board, boardPath string) {
 		return func(t *testing.T, _ *boardengine.Board, _ string) {
 			b, boardPath := newTestBoard(t, withSketchVocabulary)

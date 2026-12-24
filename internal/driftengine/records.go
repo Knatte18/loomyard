@@ -1,7 +1,6 @@
-// records.go — the scope record and the capture record, and their locked reads and writes.
-//
-// Every record is JSON written through internal/state,
-// so a key a newer binary wrote survives an older binary's rewrite.
+// records.go holds the scope record and the capture record of a drift task.
+// Each is a JSON file, read and written under a lock through `internal/state`.
+// Keys a newer binary wrote survive an older binary's rewrite.
 
 package driftengine
 
@@ -34,15 +33,15 @@ const (
 // ScopeRecord is the task's recorded regression scope and what has been decided about its drift.
 // The zero ScopeRecord is not valid: a record that was never written is absent, not zero.
 type ScopeRecord struct {
-	// Scope is ScopeOff or ScopeFull.
+	// Scope is off or full.
 	Scope string `json:"scope"`
 	// RecordedAt is the RFC 3339 time the scope was recorded.
 	RecordedAt string `json:"recorded_at"`
-	// AwaitedAt is the RFC 3339 time a passed Drift-Await or a deferral set.
+	// AwaitedAt is the RFC 3339 time a passed await or a deferral set.
 	AwaitedAt string `json:"awaited_at"`
-	// Deferred is true when the caller deferred the baseline instead of capturing it.
+	// Deferred is true when the baseline was deferred instead of captured.
 	Deferred bool `json:"deferred"`
-	// WaivedReason is why the caller waived the compare.
+	// WaivedReason is why the compare was waived.
 	WaivedReason string `json:"waived_reason"`
 	// WaivedAt is the RFC 3339 time of the waiver.
 	WaivedAt string `json:"waived_at"`
@@ -50,20 +49,18 @@ type ScopeRecord struct {
 	BaselineHead string `json:"baseline_head"`
 	// ScopeSource is the config key that set scope off, such as drift.scope, and empty for any other scope.
 	ScopeSource string `json:"scope_source,omitempty"`
-	// Diff is the config's diff mode, DiffLines or DiffCommand, recorded once so a later config change never moves a running task.
+	// Diff is the config's diff mode, lines or command, as it was when the scope was recorded.
 	Diff string `json:"diff,omitempty"`
 	// KeyPatterns are the config's key patterns, recorded with Diff.
 	KeyPatterns []string `json:"key_patterns,omitempty"`
 	// Volatile is what the config's diff ignores, recorded with Diff.
 	Volatile Volatile `json:"volatile,omitzero"`
-	// Metadata is the capture files and line keys the expect agent marked as metadata, not results, recorded at the seal.
-	// No later listing, check or gate shows them, and the landing names them.
-	Metadata Volatile `json:"metadata,omitzero"`
-	// ExpectSession marks the expect agent's session.
+	// Metadata is the capture files and line keys marked as metadata rather than results, recorded at the seal.
+	// Later listings, checks and gates do not show them.
+	Metadata      Volatile    `json:"metadata,omitzero"`
 	ExpectSession SessionMark `json:"expect_session,omitzero"`
-	// JudgeSession marks the judge's session.
-	JudgeSession SessionMark `json:"judge_session,omitzero"`
-	// Amendments are the changes the parent made to the sealed expectation or the records, in order.
+	JudgeSession  SessionMark `json:"judge_session,omitzero"`
+	// Amendments are the changes made to the sealed expectation or the records, in order.
 	Amendments []Amendment `json:"amendments,omitempty"`
 	// LastCheck is the result of the last drift check.
 	LastCheck CheckResult `json:"last_check,omitzero"`
@@ -71,19 +68,19 @@ type ScopeRecord struct {
 	LastPassHead string `json:"last_pass_head,omitempty"`
 	// LastPassAmendments is the number of amendments recorded when the last check passed.
 	LastPassAmendments int `json:"last_pass_amendments,omitempty"`
-	// Unsealed is true when the run passed Drift-Expect without sealing an expectation, so containment reads an empty one.
+	// Unsealed is true when the run passed its expect step without sealing an expectation.
 	Unsealed bool `json:"unsealed,omitempty"`
-	// SnapshotLost is true when the judge's snapshot of the checkouts could not be restored, or a goto set it aside.
-	// The next judge step then takes a new one.
+	// SnapshotLost is true when the snapshot of the checkouts could not be restored or was set aside.
 	SnapshotLost bool `json:"snapshot_lost,omitempty"`
 }
 
-// SessionMark records whether an agent session, the expect agent's or the judge's, is open.
+// SessionMark records whether an agent session is open.
 type SessionMark struct {
 	// Open is true from the session's start until its return closes it.
 	Open bool `json:"open"`
 	// OpenedAt is the RFC 3339 time the mark opened.
-	// The expect mark keeps it on a return without an error: OpenedAt set on a closed mark records an ended session.
+	// The expect mark keeps it on a return without an error, and the judge's mark is emptied.
+	// A closed mark with OpenedAt set records an ended session.
 	OpenedAt string `json:"opened_at,omitempty"`
 	// SpawnID is the id of the spawn that opened the mark.
 	SpawnID string `json:"spawn_id,omitempty"`
@@ -91,48 +88,48 @@ type SessionMark struct {
 	GuardHalt *GuardHalt `json:"guard_halt,omitempty"`
 	// CheckedAt is the RFC 3339 time of the latest guard check that found the open session unchanged.
 	// A snapshot retake that started a new window also sets it.
-	// It starts the window the judge run that follows could edit in, so the time the run sat halted lies outside it.
+	// It starts the window the next run could edit in, so time spent halted lies outside it.
 	CheckedAt string `json:"checked_at,omitempty"`
-	// EndedAt is the RFC 3339 time a judge ended with no rulings and no live chair, which leaves the session open.
-	// It ends the window the session could edit in, and is empty while the session runs.
-	// A guard check that finds the session unchanged clears it, since the resumed run reopens the session.
+	// EndedAt is the RFC 3339 time a session ended with no rulings and no live agent, which leaves the session open.
+	// It ends the window the session could edit in.
+	// It is empty while the session runs.
 	EndedAt string `json:"ended_at,omitempty"`
 }
 
-// GuardHalt records a Stuck of the judge guard over a judge session.
+// GuardHalt records a halt of the guard over a session.
 type GuardHalt struct {
-	// At is the RFC 3339 time of the first guard halt that found the judge session no longer running.
+	// At is the RFC 3339 time of the first guard halt that found the session no longer running.
 	// It ends the window the session could edit in.
-	// It is empty while the judge's chair is live, and when the judge's recorded end already bounds the window.
+	// It is empty while an agent is live, and when the session's recorded end already bounds the window.
 	At string `json:"at"`
 	// Changes names what the last guard check found changed since the snapshot.
 	Changes []string `json:"changes,omitempty"`
 }
 
-// Amendment is one change the run's parent made to the sealed expectation or the records.
+// Amendment is one change made to the sealed expectation or the records.
 type Amendment struct {
-	// By is the caller label that made the amendment.
+	// By is the label of who made the amendment.
 	By string `json:"by"`
 	// At is the RFC 3339 time of the amendment.
 	At string `json:"at"`
 	// Kind is `entries`, `restore`, `discard` or `accept`.
 	Kind string `json:"kind"`
-	// Entries is the amended YAML of an `entries` amendment, shaped like expected.yaml, and empty for the other kinds.
+	// Entries is the amended YAML of an `entries` amendment, shaped like `expected.yaml`, and empty for the other kinds.
 	Entries string `json:"entries,omitempty"`
-	// Accepted names the paths an `accept` amendment took into the judge snapshot, one per line.
+	// Accepted names the paths an `accept` amendment took into the snapshot, one per line.
 	// It is empty for the other kinds.
 	Accepted string `json:"accepted,omitempty"`
 }
 
-// CheckResult is what the last drift check found, which the verdict renders.
+// CheckResult is what the last drift check found.
 type CheckResult struct {
 	// Head is the code head the check ran at.
 	Head string `json:"head"`
-	// Passed reports that the check found nothing left to judge or stop on.
+	// Passed reports whether the check found nothing left to judge or stop on.
 	Passed bool `json:"passed"`
 	// At is the RFC 3339 time of the check.
 	At string `json:"at"`
-	// Mode is DiffLines or DiffCommand.
+	// Mode is the diff mode the check ran under, lines or command.
 	Mode string `json:"mode"`
 	// Changed, Expected, Matched, Reused and Unexpected count cells found, covered, judged matching, reused, or unexplained.
 	Changed    int `json:"changed"`
@@ -144,11 +141,11 @@ type CheckResult struct {
 	UnexpectedCells []string `json:"unexpected_cells,omitempty"`
 	// UncoveredEntries names each expectation entry that covers no cell.
 	UncoveredEntries []string `json:"uncovered_entries,omitempty"`
-	// CompareExit is the compare command's exit code under DiffCommand.
+	// CompareExit is the compare command's exit code, set only when Mode is command.
 	CompareExit int `json:"compare_exit,omitempty"`
-	// CompareLog is the compare command's log file under DiffCommand.
+	// CompareLog is the compare command's log file, set only when Mode is command.
 	CompareLog string `json:"compare_log,omitempty"`
-	// Loosened lists each loosened check the last check found, with the judge's ruling on it.
+	// Loosened lists each loosened check the last check found, with its ruling.
 	Loosened []LoosenedCheck `json:"loosened,omitempty"`
 }
 
@@ -160,47 +157,48 @@ type LoosenedCheck struct {
 	Test string `json:"test"`
 	// Loosened says what the diff loosened.
 	Loosened string `json:"loosened"`
-	// Ruling is RulingCaused or RulingUncaused.
+	// Ruling is caused or uncaused.
 	Ruling Ruling `json:"ruling"`
-	// Cause is the measured cause a Loosened-Check trailer names, and empty under RulingUncaused.
+	// Cause is the measured cause a `Loosened-Check` trailer names, and empty when Ruling is uncaused.
 	Cause string `json:"cause,omitempty"`
-	// Reason is why the judge ruled so.
+	// Reason is why the ruling was given.
 	Reason string `json:"reason"`
 }
 
-// JudgedRecord is the judge's stored rulings, which Drift-Verify writes and the verdict renders.
+// JudgedRecord holds the stored rulings on a task's cells, ranges, failing cases and files.
 type JudgedRecord struct {
 	// Tuples are the rulings on single cells, each against the exact old and new value it judged.
 	Tuples []JudgedTuple `json:"tuples,omitempty"`
-	// Ranges are the judge's notes on open ranges; a later listing of the same range replaces an earlier one.
+	// Ranges are the notes on open ranges;
+	// a later note on a range replaces an earlier one.
 	Ranges []JudgedRange `json:"ranges,omitempty"`
-	// Cases are the rulings on a failing compare under DiffCommand.
+	// Cases are the rulings on a failing compare, set when Mode is command.
 	Cases []JudgedCase `json:"cases,omitempty"`
 	// Files are the rulings on the files of the task's range, each against the key of what it judged.
 	Files []JudgedFile `json:"files,omitempty"`
 }
 
-// JudgedFile is the judge's ruling on one file, stored with the key of the diff and messages it judged.
+// JudgedFile is the ruling on one file, stored with the key of the diff and messages it judged.
 type JudgedFile struct {
 	Path string `json:"path"`
-	// Key identifies the judged diff and commit messages, so a later check reuses the ruling only while they are unchanged.
+	// Key identifies the judged diff and commit messages;
+	// the ruling stands only while they are unchanged.
 	Key string `json:"key"`
 	// RangeKey identifies the full diff of the range the ruling was given over.
-	// A ruling that holds an uncaused check or names a carrying file is reused only while it is unchanged,
-	// so a later change to any file the range adds, modifies or deletes has the file judged again.
+	// A ruling that holds an uncaused check or names a carrying file stands only while this key is unchanged.
 	RangeKey string           `json:"range_key,omitempty"`
 	Ruling   Ruling           `json:"ruling"`
 	Reason   string           `json:"reason"`
 	Checks   []LoosenedRuling `json:"checks,omitempty"`
 	// CarriedBy are the paths of the other files whose tests held an assertion this file's diff removes.
 	CarriedBy []string `json:"carried_by,omitempty"`
-	// Strand is the judge's strand name.
+	// Strand is the name of the strand that gave the ruling.
 	Strand string `json:"strand"`
 	// At is the RFC 3339 time of the ruling.
 	At string `json:"at"`
 }
 
-// JudgedTuple is the judge's ruling on one cell, stored with the exact values it judged.
+// JudgedTuple is the ruling on one cell, stored with the exact values it judged.
 type JudgedTuple struct {
 	Case     string   `json:"case"`
 	Identity Identity `json:"identity"`
@@ -209,27 +207,26 @@ type JudgedTuple struct {
 	New      string   `json:"new"`
 	Ruling   Ruling   `json:"ruling"`
 	Reason   string   `json:"reason"`
-	// Strand is the judge's strand name.
+	// Strand is the name of the strand that gave the ruling.
 	Strand string `json:"strand"`
 	// At is the RFC 3339 time of the ruling.
 	At string `json:"at"`
 }
 
-// JudgedRange is the judge's note on an open range, stored with the covering entry's why.
-// Storing the why lets the verdict render both without reading the expectation.
+// JudgedRange is the note on an open range, stored with the covering entry's why.
 type JudgedRange struct {
 	Case string `json:"case"`
 	// Range is the range as the expectation spells it.
 	Range string `json:"range"`
 	// Why is the covering entry's why.
 	Why string `json:"why"`
-	// Checked is the judge's sentence on what it looked at under the range.
+	// Checked is the sentence on what was looked at under the range.
 	Checked string `json:"checked"`
 	Strand  string `json:"strand"`
 	At      string `json:"at"`
 }
 
-// JudgedCase is the judge's ruling on one case of a failing compare at one code head.
+// JudgedCase is the ruling on one case of a failing compare at one code head.
 type JudgedCase struct {
 	// CodeHead is the code head the compare ran at.
 	CodeHead string `json:"code_head"`
@@ -242,9 +239,9 @@ type JudgedCase struct {
 
 // CaptureRecord is the state of the latest main capture.
 type CaptureRecord struct {
-	// State is CaptureRunning, CapturePassed or CaptureFailed.
+	// State is running, passed or failed.
 	State string `json:"state"`
-	// Pid is the capture process, so a spawner tells its own child's record from an older one.
+	// Pid is the id of the capture process.
 	Pid int `json:"pid"`
 	// Head is the commit the capture ran on.
 	Head string `json:"head"`
@@ -264,7 +261,8 @@ type CaptureRecord struct {
 	Log string `json:"log"`
 }
 
-// recordLock returns the lock file of a record named name, in the ephemeral drift directory, which it creates.
+// recordLock returns the path of the lock file for the record called name, in the ephemeral directory of the capture file.
+// It creates that directory when it is missing.
 func recordLock(p Paths, name string) (string, error) {
 	dir := filepath.Dir(p.Capture)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -282,8 +280,9 @@ func ReadScope(p Paths) (ScopeRecord, bool, error) {
 	return state.ReadJSON[ScopeRecord](p.Scope, lock)
 }
 
-// UpdateScope applies mutate to the scope record under the record's lock and writes the result.
-// mutate receives the current record and whether one exists; its error stops the update and writes nothing.
+// UpdateScope replaces the scope record with the one mutate returns.
+// mutate receives the current record and whether one exists.
+// The record is left unchanged when mutate returns an error.
 func UpdateScope(p Paths, mutate func(cur ScopeRecord, found bool) (ScopeRecord, error)) error {
 	lock, err := recordLock(p, "scope.json")
 	if err != nil {
@@ -301,7 +300,7 @@ func ReadCapture(p Paths) (CaptureRecord, bool, error) {
 	return state.ReadJSON[CaptureRecord](p.Capture, lock)
 }
 
-// WriteCapture replaces the capture record.
+// WriteCapture replaces the capture record with rec.
 func WriteCapture(p Paths, rec CaptureRecord) error {
 	lock, err := recordLock(p, "capture.json")
 	if err != nil {

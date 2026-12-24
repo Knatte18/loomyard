@@ -1,7 +1,7 @@
-// check.go is the drift check that every writer gate and Drift-Verify runs.
+// check.go holds the drift check.
 // It covers containment of the current code's captured changes by the sealed expectation, and the gate entry over it.
 //
-// Check writes no tracked record and decides nothing; its report is what a caller maps to an outcome.
+// Check writes no tracked record and decides nothing.
 
 package driftengine
 
@@ -31,14 +31,16 @@ const (
 type ClassifiedCell struct {
 	// Cell is the difference between the baseline and the current capture.
 	Cell Cell
-	// Coverage is the covering entry's why and whether it is an open range; it is meaningful only when Expected.
+	// Coverage is the covering entry's why and whether it is an open range.
+	// It is meaningful only when Expected.
 	Coverage Coverage
 	// Expected is true when an entry of the expectation covers the cell.
 	Expected bool
-	// Repeated is true when the cell's key occurs more than once in its case, so a listing names the occurrence.
+	// Repeated is true when the cell's key occurs more than once in its case.
 	Repeated bool
-	// Unchangeable is true for a cell no expectation covers and no code change can move, which the drift gate found.
-	// Such a cell is capture metadata the run did not mark, and it is no unexpected cell.
+	// Unchangeable is true for a cell no expectation covers and no code change can move.
+	// Such a cell is capture metadata the run did not mark,
+	// and it is no unexpected cell.
 	Unchangeable bool
 }
 
@@ -50,9 +52,11 @@ type CheckReport struct {
 	Mode string
 	// BaselineFault is the reason the baseline cannot be compared, and ends the check.
 	BaselineFault string
-	// RecordsFault is the reason the records on disk differ from their committed copies; the check reads those instead.
+	// RecordsFault is the reason the records on disk differ from their committed copies;
+	// the check reads those instead.
 	RecordsFault string
-	// SealFault is the reason the sealed expectation is untrusted; the check uses the sealed copy, or an empty one if none.
+	// SealFault is the reason the sealed expectation is untrusted;
+	// the check uses the sealed copy, or an empty one if none.
 	SealFault string
 	// CaptureFault is the reason the current capture did not pass, and ends the check.
 	CaptureFault string
@@ -64,11 +68,13 @@ type CheckReport struct {
 	Cells []ClassifiedCell
 	// Uncovered names each expectation entry that covers no cell.
 	Uncovered []string
-	// Compared is true when the declared compare ran, under DiffCommand, and Compare is how it ended.
+	// Compared is true when the declared compare ran, under DiffCommand,
+	// and Compare is how it ended.
 	Compared bool
 	Compare  CompareResult
 	// Metadata is the run's metadata marks: the scope record's joined with the expectation's.
-	// Their cells are left out of Cells, and under DiffCommand a case they name is no drift.
+	// Their cells are left out of Cells,
+	// and under DiffCommand a case they name is no drift.
 	Metadata Volatile
 
 	// patterns are what the diff of the current capture ran with, so a second capture is diffed alike.
@@ -97,20 +103,20 @@ func (r CheckReport) unchangeable() []ClassifiedCell {
 	return cells
 }
 
-// Check runs the drift check and returns what it found; it ends at the first step that ends the check.
-// No scope record, scope off, a deferred capture and a waiver skip it.
-// A run not past Drift-Expect skips it before any baseline check.
-// A real run has no awaited_at until Drift-Await counts the capture.
-// A capture that never counted, a missing baseline directory and a changed baseline digest are a baseline fault.
-// A records mismatch is a records fault, and the check goes on over the committed copies.
-// A failed seal check is a seal fault;
-// the check goes on against the sealed copy, or an empty expectation when there is none.
-// Under DiffLines it takes a current capture, whose failure is a capture fault.
-// It diffs the capture against the baseline and drops the cells of the volatile lists and of the metadata marks.
-// The marks are the scope record's joined with the merged expectation's.
-// It then classifies each cell left by the merged expectation.
-// Under DiffCommand it runs the declared compare and takes no capture.
-// Whether the capture counted is read from the tracked scope record alone, never from the capture record.
+// Check runs the drift check and returns what it found.
+// It skips the check when no scope record exists, when the recorded scope is off,
+// when the baseline capture was deferred, when the check was waived, and before the run's expectation is sealed.
+// The report names a baseline that never counted or cannot be compared,
+// drift records that differ from their committed copies, an untrusted seal,
+// and a current capture that did not pass.
+// For differing records the check reads the committed copies,
+// and for an untrusted seal it uses the sealed copy, or an empty expectation when there is none.
+// Under `DiffLines` it classifies each changed cell by the sealed expectation with its amendments merged,
+// and leaves out the volatile and metadata cells.
+// The metadata marks are the scope record's joined with the expectation's.
+// Whether the baseline counted is read from the tracked scope record alone, never from the capture record.
+// Under `DiffCommand` it runs the declared compare and takes no capture.
+// The error is non-nil only when the check cannot finish.
 func Check(ctx context.Context, d Deps) (CheckReport, error) {
 	if err := requireSeams("the drift check", seam{"Config", d.Config != nil}, seam{"Status", d.Status != nil}); err != nil {
 		return CheckReport{}, err
@@ -220,8 +226,6 @@ func skipReason(found bool, scope ScopeRecord) string {
 }
 
 // baselineHead returns the code head the counted baseline was captured at.
-// It reads that from the capture record while the record exists.
-// When that record is gone, it reads the oldest commit that recorded the baseline's digest.
 func baselineHead(d Deps) (string, error) {
 	capture, found, err := ReadCapture(d.Paths)
 	if err != nil {
@@ -237,8 +241,8 @@ func baselineHead(d Deps) (string, error) {
 	return commit.CodeHead, nil
 }
 
-// sealedAndAmended parses the sealed expectation under mode against the baseline's listings.
-// It then merges in order every amendment that adds entries, each parsed the same way.
+// sealedAndAmended returns the sealed expectation merged with every amendment that adds entries,
+// all read under mode against the baseline's listings.
 func sealedAndAmended(sealed []byte, amendments []Amendment, mode string, baseline []CaseListing) (Expectation, error) {
 	expectation, err := ParseExpectation(sealed, mode, baseline)
 	if err != nil {
@@ -257,8 +261,8 @@ func sealedAndAmended(sealed []byte, amendments []Amendment, mode string, baseli
 	return expectation, nil
 }
 
-// classifyCurrent takes the current capture and diffs it against the baseline.
-// It classifies each cell that ignored does not name into report.
+// classifyCurrent fills report with each cell of the current capture's diff against the baseline,
+// classified by the expectation, except the cells that ignored names.
 // A capture that did not pass is a capture fault and ends the check with no error.
 func classifyCurrent(ctx context.Context, d Deps, patterns []*regexp.Regexp, ignored Volatile, baseline []CaseListing, report *CheckReport) error {
 	if err := requireSeams("the drift check under diff lines", seam{"CaptureCurrent", d.CaptureCurrent != nil}); err != nil {
@@ -318,8 +322,9 @@ func repeatedKeys(listings ...[]CaseListing) map[caseKey]bool {
 	return repeated
 }
 
-// Findings renders the report as lines:
-// the skip, each fault with its way forward, and each unexpected cell with its case, identity, old and new value.
+// Findings renders the report as lines of text.
+// It names the skip and each fault with its way forward.
+// Each unexpected cell appears with its case, identity, old and new value, and an added or removed case by name alone.
 // The compare's exit and log follow when the compare ran.
 // It is empty when the check found nothing to report.
 func (r CheckReport) Findings() string {
@@ -366,8 +371,8 @@ func describeCell(c ClassifiedCell) string {
 	return fmt.Sprintf("%s in case %q at %s: old %q, new %q", cell.Kind, cell.Case, identityText(cell.Identity, c.Repeated), cell.Old, cell.New)
 }
 
-// identityText names an identity:
-// a key, with its occurrence only when the key repeats in its case, or `#` and the line position of an unkeyed line.
+// identityText names an identity by its key, with its occurrence only when the key repeats in its case,
+// or by `#` and its line position when it has no key.
 func identityText(identity Identity, repeated bool) string {
 	if identity.Key == "" {
 		return fmt.Sprintf("#%d", identity.Line)
@@ -429,6 +434,7 @@ func settleUnchangeable(ctx context.Context, d Deps, report *CheckReport) error 
 	if err != nil {
 		return err
 	}
+	// cellAt names a cell by its case and identity.
 	type cellAt struct {
 		caseName string
 		identity Identity
@@ -465,7 +471,7 @@ func namesCommit(value, commit string) bool {
 	return false
 }
 
-// unchangeableFindings renders the findings of a drift gate that ends on unchangeable cells alone, for the run's parent.
+// unchangeableFindings renders the findings of a drift gate that ends on unchangeable cells alone.
 // A records or seal fault found beside the cells leads the findings.
 func (r CheckReport) unchangeableFindings() string {
 	cells := r.unchangeable()
@@ -478,18 +484,18 @@ func (r CheckReport) unchangeableFindings() string {
 		strings.Join(described, "; "), unchangeableWayForward)), "\n")
 }
 
-// NewDriftGate returns the gate the `drift` entry of a writer's gate list runs:
-// it runs Check over d and judges the report.
-// It passes on a skip and on a baseline fault, which no writer session can clear.
+// NewDriftGate returns a gate that runs the drift check over d and judges its report.
+// The gate passes on a skip and on a baseline fault, which a code change cannot clear.
 // Under `DiffCommand` it passes whatever the compare's exit.
-// Findings that remain on a pass are logged at Info.
+// A pass that keeps findings logs them at Info.
 // It fails on a capture fault.
-// Under `DiffLines` it first marks the unexpected cells no code change can move, and fails on any unexpected cell left.
-// The failure carries the report's findings, which also name a records or seal fault found beside them.
-// It never names an unchangeable cell to the writer.
-// When the unexpected cells were all unchangeable, the failure is Terminal:
-// the run ends the gate at once, and its findings go to the run's parent with the way to mark the cells as metadata.
-// It writes no tracked record, only the current captures' scratch directories.
+// Under `DiffLines` it first marks the unexpected cells that no code change can move,
+// and fails on any unexpected cell left.
+// A failure carries the report's findings, which also name any records or seal fault.
+// When every unexpected cell was unchangeable, the failure is `Terminal`, which ends the run at once,
+// and its findings name those cells with the way to mark them as metadata.
+// No other failure names an unchangeable cell.
+// It writes no tracked record, only the scratch directories of the current captures.
 func NewDriftGate(d Deps) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		ctx := context.Background()

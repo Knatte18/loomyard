@@ -37,14 +37,13 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 }
 
 // farmBar returns why run may not go to the farm under cfg, as the cause a call prints and records, or "" when it may.
-// It reads the call's and the tier's facts for the farm's placement rules and names the bar they find.
-// With no bar there, a run still stays when the worktree resolves no toolchain of the hub's farm language.
+// A run the farm's placement rules allow still stays when the worktree resolves no toolchain of the hub's farm language.
 // That cause names the way forward, such as the hub's build step that makes a .venv.
 // That cause is printed on a call whose host is auto or farm, which printed reports.
 // A run stays too when no farm run can be sent the dependencies its worktree names.
 // A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
-// A hub whose call chose no peer stays here naming the peer's cause, which the call's choice holds.
+// A hub whose call chose no peer stays here naming the peer's cause.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
 	tier := tierName(run.number)
 	var counted langtable.Counter
@@ -133,7 +132,8 @@ func upkeepOnFarm(request testRequest) bool {
 // It runs in held when the weighing already took local slots, and in slots of its own when held is nil.
 // Every placement is logged to the trace and kept for the run's records.
 // A run that stays here prints why.
-// A barred run prints it only when the call asks for the farm or farmBar says to print it.
+// A barred run prints it only when the call asks for the farm,
+// or when the worktree resolves no toolchain of the hub's farm language.
 // A run of a row this machine keeps off never takes local slots once it may leave the machine.
 // A farm attempt of it, or of a call pinned to the farm, that ran nothing is placed again on another peer.
 // A lease a draining listener withdrew is one such.
@@ -478,7 +478,6 @@ func markRerun(result *tierResult, line, signal string, pressured bool) {
 // rerunOnFarm returns the budget rerunner of a farm attempt.
 // The rerunner runs the narrowed run on the farm under lease, the attempt's own lease, with the worktree that tree sends.
 // lease answers as the attempt left the farm.
-// So the re-run neither resends dependencies nor packs against a stale held list.
 // machine, threads and throttled size the re-run as they sized the attempt.
 // A re-run the farm could not start, such as one whose lease a draining listener withdrew, runs on this machine instead.
 // So does one that ends with no verdict on the farm, unless the call was cancelled.

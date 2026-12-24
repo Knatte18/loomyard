@@ -1,11 +1,9 @@
 //go:build !windows
 
-// tierrun_spawn_test.go covers the tier runs that start a POSIX shell and a tool such as cp.
-// They cover a vstest tier's verdict on the results file the gate asks for:
-// the command line the gate hands the command, and the results the run folds in over a real shell and copy.
-// The refusal words and the file parsing are rows of trx_test.go.
-// They also cover the env line of a tier run and the kill of a command's process that left its process group.
-// Last, they cover the priority and core limit of a tier's and the build's shell.
+// tierrun_spawn_test.go tests the tier runs that start a POSIX shell and the commands it runs,
+// covering the verdict read from VSTest results files, the command line and env line,
+// the kill of processes that left a command's process group,
+// and the priority and core limit of the tier and build shells.
 
 package gatecli
 
@@ -43,10 +41,6 @@ func linesOf(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// TestRunTierReadsTheVSTestResultsFile pins a vstest tier's verdict on the TRX file the gate asks for.
-// The command records its args and the results directory it finds among them, and copies a fixture TRX file there.
-// It then prints a console summary, which a row sets to disagree with the file, and exits.
-// The words the gate refuses and the file's outcome mapping are rows of trx_test.go.
 func TestRunTierReadsTheVSTestResultsFile(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -79,14 +73,17 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 		name string
 		// files is the results file each invocation's command copies, "" for an invocation whose command copies none.
 		files []string
-		// console is the shell text that prints the console summary; empty means detailedConsole.
+		// console is the shell text that prints the console summary;
+		// empty means detailedConsole.
 		console string
-		// args are the call's own words after `--`; nil means a detailed console logger.
+		// args are the call's own words after `--`;
+		// nil means a detailed console logger.
 		args         []string
 		exit         int
 		wantRecord   gateslot.RunRecord
 		wantFailures []runFailure
-		// wantLine is the line stderr, the log and the causes hold, or "" when stderr stays empty and no cause is named.
+		// wantLine is the line stderr, the log and the causes hold,
+		// or "" when stderr stays empty and no cause is named.
 		wantLine string
 		// wantRefusal is the refusal that ends the run before any command starts.
 		wantRefusal string
@@ -224,9 +221,6 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 	}
 }
 
-// TestRunTierKillsWhatLeftTheProcessGroup pins that a tier run ends a process of its command in a session of its own.
-// Such a process escapes the kill of the shell's process group, as a test host can.
-// The command starts one through setsid, waits until it wrote its pid, and then exits or outlives the tier's timeout.
 func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -273,20 +267,11 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 	}
 }
 
-// TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff pins how a tier's and the build's shell are started.
-// The nice value a row wants lies above this process's own, so an inherited value never satisfies it.
-// The row for the default is therefore skipped in a process already at that value or higher.
-// The command waits until its shell holds that value, which is set after the shell starts,
-// so a shell left at another value runs into its timeout.
-// A child of the shell holds a soft core limit of 1 byte, at which the kernel starts no core dump helper,
-// and this process's own hard core limit.
-// The limit is read from the kernel's own table, since a shell's ulimit rounds it down to 0 blocks of 512 bytes.
-// Each row first lowers this process's soft core limit to 0,
-// so a limit the process already held, or one an earlier row's shell set, never satisfies it.
-// The test and its rows run alone, since the limit is process-wide:
-// a crashing child that another test starts meanwhile would inherit 0, at which a piped core dump still runs its helper.
 func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The core file size limit is process-wide, so this test and its rows run alone:
+	// a crashing child that another test starts meanwhile would inherit 0,
+	// at which a piped core dump still runs its helper.
 
 	out, err := execkit.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
 	if err != nil {
@@ -313,6 +298,8 @@ func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 			t.Errorf("restore this process's core file size limit: %v", err)
 		}
 	})
+	// A child of the shell holds a soft core limit of 1 byte, at which the kernel starts no core dump helper,
+	// and this process's own hard core limit.
 	// The kernel's table gives a limit in bytes, and an infinite one, all bits set, as "unlimited".
 	wantCoreLimits := "1 unlimited"
 	if coreLimit.Max != ^uint64(0) {
@@ -353,11 +340,16 @@ func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 			if own >= tt.want {
 				t.Skipf("this process already runs at nice %d, so an inherited value would satisfy %d", own, tt.want)
 			}
+			// Lowering the soft limit first keeps a limit this process held, or an earlier row's shell set,
+			// from satisfying the row.
 			if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{Cur: 0, Max: coreLimit.Max}); err != nil {
 				t.Fatalf("lower this process's soft core file size limit to 0: %v", err)
 			}
 			dir := t.TempDir()
 			nicenessFile, coreFile := filepath.Join(dir, "niceness"), filepath.Join(dir, "core")
+			// The nice value is set after the shell starts, so the command waits until it holds the value.
+			// The core limit is read from the kernel's table,
+			// since a shell's ulimit rounds it down to 0 blocks of 512 bytes.
 			command := fmt.Sprintf(`until [ $(ps -o nice= -p $$) -eq %d ]; do sleep 0.01; done; sh -c 'ps -o nice= -p $$' > "%s"; `+
 				`awk '/^Max core file size/ { print $5, $6 }' /proc/self/limits > "%s"; true`, tt.want, nicenessFile, coreFile)
 			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, niceness: tt.niceness}
@@ -374,9 +366,6 @@ func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 	}
 }
 
-// TestRunTierNamesEnvThatDiffersFromTheSession pins the env line of a tier run.
-// The line names each env value the session sets otherwise, with the tier's value and never the session's.
-// It prints once, however many copies the run starts.
 func TestRunTierNamesEnvThatDiffersFromTheSession(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -390,7 +379,8 @@ func TestRunTierNamesEnvThatDiffersFromTheSession(t *testing.T) {
 		name   string
 		env    map[string]string
 		copies int
-		// wantLine is the line stderr and the log hold, or "" when stderr stays empty.
+		// wantLine is the line stderr and the log hold,
+		// or "" when stderr stays empty.
 		wantLine string
 	}{
 		{

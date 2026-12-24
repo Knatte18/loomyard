@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// HookCommand is the command an orch session's prompt and turn-end hooks run, given the engine's name as its argument.
+// HookCommand is the command run at each prompt and turn end, given the engine's name as its argument.
 // What it prints at a prompt is context for the session.
 const HookCommand = "lym slack hook"
 
@@ -25,7 +25,6 @@ type awayRecord struct {
 // Away is whether the operator is away from one orch.
 // The zero value is an operator who is present and never was away.
 type Away struct {
-	// On reports whether the operator is away.
 	On bool `json:"on"`
 	// Since is when the operator went away or came back, zero when neither has happened.
 	Since time.Time `json:"since"`
@@ -49,7 +48,7 @@ func (away Away) Notice() string {
 	return RelayNoticePrefix + " " + away.Line()
 }
 
-// ReadAway returns whether the operator is away from the orch with creel name orch.
+// ReadAway returns the operator's state for the orch with creel name orch.
 // An orch the file does not hold, or a missing file, reads as present.
 func ReadAway(path, orch string) (Away, error) {
 	record, err := readAwayRecord(path)
@@ -83,7 +82,8 @@ func readAwayRecord(path string) (awayRecord, error) {
 }
 
 // WriteAway records whether the operator is away from the orch with creel name orch, with now as the time of the change.
-// It returns the stored state and reports whether it changed; a repeat keeps the time of the earlier change.
+// It returns the stored state and reports whether it changed.
+// A repeat keeps the time of the earlier change.
 // Every other orch's state stays as it is.
 func WriteAway(path, orch string, on bool, now time.Time) (Away, bool, error) {
 	var stored Away
@@ -109,13 +109,12 @@ func MarkAnswered(path, orch string, id int64) error {
 	})
 }
 
-// dropAway removes the orch's entry from the away file.
-// An orch that retired thereby leaves no away state for a later orch of the same name.
+// dropAway removes the orch's entry from the away file, so a later orch of the same name reads as present.
 func dropAway(path, orch string) error {
 	return updateAwayRecord(path, func(record *awayRecord) { delete(record.Orchs, orch) })
 }
 
-// updateAwayRecord applies mutate to the away file's content under its lock.
+// updateAwayRecord applies mutate to the away file's content, safe for concurrent use.
 // The map mutate gets is never nil.
 func updateAwayRecord(path string, mutate func(*awayRecord)) error {
 	err := state.UpdateJSON(path, recordLockPath(path), func(current awayRecord, _ bool) (awayRecord, error) {

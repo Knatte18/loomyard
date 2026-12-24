@@ -1,4 +1,4 @@
-// bridgemessage_test.go covers the bridge message's envelope: its format, its parse and the width creel bounds it by.
+// bridgemessage_test.go covers the bridge message's envelope: its format, its parse and the width limit of its first line.
 
 package slackengine_test
 

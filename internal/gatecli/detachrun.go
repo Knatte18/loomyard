@@ -33,20 +33,21 @@ const detachDirName = "detach"
 
 // The files of one detached run's directory.
 const (
-	// requestFile holds the detachRequest the runner runs.
+	// requestFile holds the request the run executes, as JSON.
 	requestFile = "request.json"
-	// leaseFile holds the deadline the runner stops at unless a call renews it.
+	// leaseFile holds the run's deadline as JSON.
+	// Calls renew it, and the run is cut short once the deadline passes.
 	leaseFile = "lease.json"
-	// processFile holds the pid and start reading of the runner that claimed the run.
+	// processFile holds the pid and start reading of the process that claimed the run, as JSON.
 	processFile = "process.json"
-	// phaseFile holds the runPhase the run is in.
+	// phaseFile holds where the run stands, as JSON.
 	phaseFile = "phase.json"
-	// lineFile holds the proc.TreeRecord of the card line a card-verify run is running.
+	// lineFile holds the process tree record of the card line a card-verify run is running.
 	lineFile = "line.json"
 	// stdoutFile and stderrFile receive the call's output.
 	stdoutFile = "stdout"
 	stderrFile = "stderr"
-	// exitFile holds the detachExit, the runner's last write.
+	// exitFile holds the run's result, as JSON.
 	exitFile = "exit.json"
 )
 
@@ -67,13 +68,14 @@ const (
 	verbCardVerify = gatecore.VerbCardVerify
 )
 
-// processReadAttempts and processReadRetryPeriod bound how often and how long apart a reader re-reads a process file that does not decode yet.
+// processReadAttempts and processReadRetryPeriod bound the re-reads of a process file that does not decode yet.
 const (
 	processReadAttempts    = 5
 	processReadRetryPeriod = 20 * time.Millisecond //lym:one-shot bounded re-read of at most processReadAttempts
 )
 
-// leaseReadPeriod is how often a production runner reads its lease; it is the one-second floor of the wake rule.
+// leaseReadPeriod is how often a run reads its lease, in production.
+// It is the one-second floor of the wake rule.
 const leaseReadPeriod = time.Second
 
 // gateVerbName returns the full command name of verb, such as `gate test` for `test`.
@@ -82,7 +84,8 @@ func gateVerbName(verb string) string {
 }
 
 // replayedBusyLine returns the line written to stderr when a run of verb recorded exit code 75.
-// Code 75 otherwise means a run still going, but here it is a test's own exit, not a busy hub.
+// Elsewhere 75 means a run still going.
+// Here it is a test's own exit code, not a busy hub.
 func replayedBusyLine(verb string) string {
 	return gateVerbName(verb) + ": the run exited 75, a test's own code here and no busy hub, so this call exits 1"
 }
@@ -98,7 +101,7 @@ type detachRun struct {
 	dir string
 }
 
-// detachRequest is the call a runner runs: its verb, its words, and the directory it resolves against.
+// detachRequest is the call a run executes: its verb, its words and the directory it resolves against.
 // It also carries the role of the strand that made the call.
 type detachRequest struct {
 	// Verb is `test` or `card-verify`.
@@ -107,7 +110,7 @@ type detachRequest struct {
 	Args []string `json:"args"`
 	// Cwd is the absolute directory the call resolves against.
 	Cwd string `json:"cwd"`
-	// Role is the role of the strand that made the call, empty when the strand name did not parse or an older front wrote the request.
+	// Role is the role of the strand that made the call, empty when none is known.
 	Role string `json:"role,omitempty"`
 }
 
@@ -147,8 +150,7 @@ func (d detachRun) path(name string) string {
 	return filepath.Join(d.dir, name)
 }
 
-// writeLease makes deadline the lease's deadline unless a later one is stored.
-// The lease therefore holds the latest deadline any call wrote, including calls from other binaries.
+// writeLease records deadline as the lease's deadline unless the stored one is later.
 func (d detachRun) writeLease(deadline time.Time) error {
 	path := d.path(leaseFile)
 	return state.UpdateJSON(path, path+".lock", func(current leaseRecord, found bool) (leaseRecord, error) {
@@ -164,16 +166,14 @@ func (d detachRun) expireLease(now time.Time) error {
 	})
 }
 
-// leaseHolds reports whether a lease exists and lies after now.
-// A lease that cannot be read holds nothing.
+// leaseHolds reports whether a readable lease exists and lies after now.
 func (d detachRun) leaseHolds(now time.Time) bool {
 	path := d.path(leaseFile)
 	lease, found, err := state.ReadJSON[leaseRecord](path, path+".lock")
 	return err == nil && found && lease.Deadline.After(now)
 }
 
-// leaseLapsed reports whether a lease was read and no longer holds at now, or none exists.
-// A lease that cannot be read has not lapsed.
+// leaseLapsed reports whether no lease exists, or a readable lease no longer holds at now.
 func (d detachRun) leaseLapsed(now time.Time) bool {
 	path := d.path(leaseFile)
 	lease, found, err := state.ReadJSON[leaseRecord](path, path+".lock")
@@ -183,9 +183,9 @@ func (d detachRun) leaseLapsed(now time.Time) bool {
 	return gatecore.LeaseLapsed(found, lease.Deadline, now)
 }
 
-// claim records pid and its start reading as the run's runner, failing when a runner already did.
-// The create is exclusive, so of two claims the second fails with an error matching os.ErrExist.
-// The record is written after the create, so a reader that finds the file undecodable reads it again.
+// claim records pid and its start reading as the run's process.
+// When the run is already claimed, it returns an error matching os.ErrExist.
+// The file is created before it is written, so a reader may find it undecodable at first.
 func (d detachRun) claim(pid int, start string) error {
 	data, err := json.Marshal(processRecord{PID: pid, Start: start})
 	if err != nil {
@@ -199,9 +199,8 @@ func (d detachRun) claim(pid int, start string) error {
 	return errors.Join(writeErr, file.Close())
 }
 
-// readProcessRecord reads the run's process file and reports false for an absent file.
-// A file that exists but does not decode is a claim caught between its create and its write,
-// so it is read again a few times before it counts as absent.
+// readProcessRecord returns the run's process record and reports whether one exists.
+// A record still being written is waited for briefly before it counts as absent.
 func (d detachRun) readProcessRecord() (processRecord, bool) {
 	for attempt := 0; ; attempt++ {
 		record, found := readRunFile[processRecord](d.path(processFile))
@@ -215,7 +214,8 @@ func (d detachRun) readProcessRecord() (processRecord, bool) {
 	}
 }
 
-// writePhase records where the run stands, logging a failure since the phase only feeds a status display.
+// writePhase records where the run stands.
+// A failure is only logged, since the phase only feeds a status display.
 func (d detachRun) writePhase(phase runPhase) {
 	data, err := json.Marshal(phase)
 	if err == nil {
@@ -226,7 +226,8 @@ func (d detachRun) writePhase(phase runPhase) {
 	}
 }
 
-// writeExit records the run's result; it is the runner's last write.
+// writeExit records the run's result.
+// It is the last write of the process that runs the request.
 func (d detachRun) writeExit(exit detachExit) error {
 	data, err := json.Marshal(exit)
 	if err != nil {
@@ -235,9 +236,10 @@ func (d detachRun) writeExit(exit detachExit) error {
 	return fsx.AtomicWriteBytes(d.path(exitFile), data)
 }
 
-// startReading reads a start for pid that tells a reused pid apart from the process that held it.
-// On Windows, where proc.StartTime is unreadable, it uses proc.CreationTime in Unix nanoseconds as a decimal string.
-// Elsewhere it returns proc.StartTime's reading.
+// startReading returns a start reading for pid that tells a reused pid apart from the process that held it.
+// On Windows, where the start time is unreadable,
+// the reading is the creation time in Unix nanoseconds, as a decimal string.
+// Elsewhere it is the start time.
 func startReading(goos string, pid int, startTime func(int) (string, bool), creationTime func(int) (time.Time, bool)) (string, bool) {
 	if goos != "windows" {
 		return startTime(pid)
@@ -252,26 +254,26 @@ func startReading(goos string, pid int, startTime func(int) (string, bool), crea
 // phaseKey keys the phase hook in a context.
 type phaseKey struct{}
 
-// withPhase returns ctx carrying hook, which a call's tier runs report their phase to.
+// withPhase returns ctx carrying hook, which receives the phases of the run.
 func withPhase(ctx context.Context, hook func(runPhase)) context.Context {
 	return context.WithValue(ctx, phaseKey{}, hook)
 }
 
-// phaseFrom returns the hook ctx carries, nil outside a runner.
+// phaseFrom returns the hook ctx carries, or nil when it carries none.
 func phaseFrom(ctx context.Context) func(runPhase) {
 	hook, _ := ctx.Value(phaseKey{}).(func(runPhase))
 	return hook
 }
 
-// frontTreeKey keys, in a context, the tree identity the front of a detached run read.
+// frontTreeKey keys, in a context, the tree identity read before a run started.
 type frontTreeKey struct{}
 
-// withFrontTree returns ctx carrying identity, the tree identity the front read before it started the runner.
+// withFrontTree returns ctx carrying identity, the tree identity read before the run started.
 func withFrontTree(ctx context.Context, identity treeRecord) context.Context {
 	return context.WithValue(ctx, frontTreeKey{}, identity)
 }
 
-// frontTreeFrom returns the tree identity ctx carries, nil outside a runner and for a run whose identity was not read.
+// frontTreeFrom returns the tree identity ctx carries, or nil when it carries none.
 func frontTreeFrom(ctx context.Context) *treeRecord {
 	identity, found := ctx.Value(frontTreeKey{}).(treeRecord)
 	if !found {
@@ -281,9 +283,9 @@ func frontTreeFrom(ctx context.Context) *treeRecord {
 }
 
 // runnerCmd builds the hidden `lym gate run-detached <run-dir>` verb.
-// The verb runs a front's request in this process and keeps its state in the run directory.
-// It takes gateTree, which builds the fresh gate command tree the call runs in.
-// It takes seams, the card fixer's seams the runner reaches.
+// The verb runs the run directory's request in this process.
+// It takes gateTree, which builds a fresh gate command tree for each call.
+// It takes seams, the card fixer's seams the run uses.
 func runnerCmd(gateTree func() *cobra.Command, seams detachSeams) *cobra.Command {
 	return &cobra.Command{
 		Use:         "run-detached <run-dir>",
@@ -304,17 +306,12 @@ It is started by lym gate test and lym gate card-verify and refuses a run direct
 }
 
 // detachRefusal writes the refusal of the run directory dir, with the reason it is given.
-// The way forward names the gate verbs which start their own runner.
 func detachRefusal(out io.Writer, dir, reason string) int {
 	return output.Err(out, fmt.Sprintf("gate run-detached: %s %s; way forward: run lym gate test or lym gate card-verify, which start and join their own runner", dir, reason))
 }
 
 // runDetached runs the request in runDir and returns 0 once the run's exit file is written.
-// Before it runs anything or writes an exit file, it refuses a directory with no live lease.
-// It also refuses a request that is missing or malformed, a verb it does not run, and a run another runner claimed.
-// While the call runs it reads the lease once a second and cancels the call when the lease has passed;
-// a terminating signal cancels it too.
-// A red `test` request is handed to a cold fixer and re-run.
+// runDir must hold a live lease of a gate call and a request naming the verb `test` or `card-verify`.
 func runDetached(ctx context.Context, out io.Writer, runDir string, gateTree func() *cobra.Command, seams detachSeams) int {
 	run := detachRun{dir: runDir}
 	if !run.leaseHolds(time.Now()) {
@@ -345,7 +342,7 @@ func runDetached(ctx context.Context, out io.Writer, runDir string, gateTree fun
 	return 0
 }
 
-// readRequest reads the run's request and checks the fields a runner depends on.
+// readRequest returns the run's request, with an absolute cwd and, for card-verify, at least one word.
 func (d detachRun) readRequest() (detachRequest, error) {
 	data, err := os.ReadFile(d.path(requestFile))
 	if err != nil {
@@ -364,12 +361,13 @@ func (d detachRun) readRequest() (detachRequest, error) {
 	return request, nil
 }
 
-// runRequest runs request and returns how it ended, with its output in the run's files.
-// A `test` request runs through a fresh gate tree, and a `card-verify` request through the card runner.
-// A `test` request gets the run's tree identity, so its call takes the dirty paths the front read.
-// A terminating signal cancels the call's context and ends it as {128 + signal, abandoned}.
-// A lease that has passed cancels it too and ends it as {1, abandoned}, with an abandoned line appended to stderr.
-// It reads the lease once per leaseRead.
+// runRequest runs request and returns how it ended, with its output in the `stdout` and `stderr` files of the run.
+// The result is the call's exit code, with Abandoned set when a terminating signal or a passed lease ended it.
+// A terminating signal makes the code 128 plus the signal number;
+// a passed lease makes it 1.
+// A passed lease that ends the call, with no signal, also appends an abandoned line to `stderr`.
+// request names the verb `test` or `card-verify`, with an absolute `Cwd`.
+// leaseRead is the interval at which the lease is checked.
 func (d detachRun) runRequest(ctx context.Context, request detachRequest, gateTree func() *cobra.Command, leaseRead time.Duration) detachExit {
 	stdout, stdoutErr := os.Create(d.path(stdoutFile))
 	stderr, stderrErr := os.Create(d.path(stderrFile))
@@ -407,7 +405,8 @@ func (d detachRun) runRequest(ctx context.Context, request detachRequest, gateTr
 		code = clihelp.RunRootCtx(testCtx, tree, stdout)
 	}
 
-	// A lease that passes after the call returned abandons nothing, so only a cancel seen before cancelCall counts.
+	// A lease that passes after the call has returned abandons nothing,
+	// so only a cancel seen before cancelCall counts.
 	cancelledDuringCall := callCtx.Err() != nil
 	cancelCall()
 	<-watchDone
@@ -422,10 +421,8 @@ func (d detachRun) runRequest(ctx context.Context, request detachRequest, gateTr
 	return exit
 }
 
-// cancelOnPassedLease reads the lease once per period.
-// Once the lease has lapsed, it sets passed, calls cancel, and returns.
-// A lease that cannot be read is read again at the next period.
-// It also returns when ctx ends.
+// cancelOnPassedLease sets passed and calls cancel once the lease has lapsed.
+// It returns then, or when ctx ends.
 func (d detachRun) cancelOnPassedLease(ctx context.Context, cancel context.CancelFunc, passed *atomic.Bool, period time.Duration) {
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()

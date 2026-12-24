@@ -1,5 +1,4 @@
 // replies.go counts the expected-reply traffic of each receiver role in creel log entries.
-// It tallies the replies asked for, the replies given, the chases sent and the messages settled unanswered.
 
 package reportengine
 

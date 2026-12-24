@@ -1,4 +1,4 @@
-// seats.go — the expect agent's seat table, and the subject, told-value and model helpers it is built from.
+// `seats.go` — the expect agent's seat table, and the subject, told-value and model code beside it.
 //
 // The expect agent is one lead seat whose one output is expected.yaml.
 // The builders are pure: they stat nothing they were not told to read, and spawn nothing.
@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// The roles of the retired Drift-Baseline and Drift-Verify agents, whose live chairs a Drift row ends on entry.
+// The roles of the retired Drift-Baseline and Drift-Verify agents, for ending their live seats.
 const (
 	baselineRole = "drift-baseline"
 	verifyRole   = "drift-verify"
@@ -29,7 +29,7 @@ const (
 	expectStencilName = "drift-template-expect"
 )
 
-// expectTimeout is the expect agent's session timeout, since drift.yaml declares no timeout key.
+// expectTimeout is the expect agent's session timeout, kept in code rather than in `drift.yaml`.
 const expectTimeout = 30 * time.Minute
 
 // The subject kinds a task's statement is read from.
@@ -40,7 +40,7 @@ const (
 	SubjectBoardEntry = "board-entry"
 )
 
-// The expectation formats the expect stencil's `expectation_format` text names, one per diff mode.
+// The expectation format text of each diff mode, passed as `expectation_format`.
 const (
 	linesExpectationFormat = "The listing holds `mode: lines`: for each case of the baseline, each line with its identity and text.\n" +
 		"A keyed line carries its `key`, and its occurrence `n` when the key occurs more than once in the case; an unkeyed line carries `line`, its position among the case's unkeyed lines.\n" +
@@ -126,7 +126,7 @@ func requireTold(builder string, fields []struct{ field, value string }) error {
 	return nil
 }
 
-// resolveModel parses the model-spec and resolves it against reg into the seat's model choice.
+// resolveModel returns the seat's model choice for the model-spec, resolved against reg.
 func resolveModel(builder, spec string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
 	parsed, err := modelspec.Parse(spec)
 	if err != nil {
@@ -145,13 +145,13 @@ type ExpectInputs struct {
 	Subject string
 	// Slug is the board entry's slug; required for SubjectBoardEntry.
 	Slug string
-	// DecisionRecordPath is the absolute path of the task's decision record, which the prompt names for either subject.
+	// DecisionRecordPath is the absolute path of the task's decision record, required for either subject.
 	DecisionRecordPath string
 	// PlanDir is the absolute path of the task's plan directory, and empty for a run that has no plan.
 	PlanDir string
 	// BaselineDir is the absolute path of the baseline capture's directory.
 	BaselineDir string
-	// ListingPath is the absolute path of the identity listing Drift-Expect wrote.
+	// ListingPath is the absolute path of the identity listing.
 	ListingPath string
 	// ExpectedPath is the absolute path the agent writes expected.yaml to.
 	ExpectedPath string
@@ -159,12 +159,14 @@ type ExpectInputs struct {
 	DiffMode string
 }
 
-// ExpectTable builds the seatengine.Table of one Drift-Expect spawn.
-// The spawn is one non-interactive lead whose only output is expected.yaml.
-// An empty required field of in is refused by name, and cfg.ExpectModel is resolved against reg.
-// The prompt names the subject, the plan when the run has one, the listing and the baseline.
-// It also includes the expectation format of the diff mode.
-// The table carries no gate; the producer sets it.
+// ExpectTable builds the seatengine.Table of one Drift-Expect spawn:
+// one non-interactive lead whose only output is `in.ExpectedPath`.
+// `in` must set `DecisionRecordPath`, `BaselineDir`, `ListingPath` and `ExpectedPath`,
+// and a `DiffMode` of `DiffLines` or `DiffCommand`.
+// `cfg.ExpectModel` is the seat's model spec, resolved against `reg`.
+// The table's values name the subject, the plan when the run has one,
+// the listing, the baseline and the expectation format of the diff mode.
+// The table has no gate.
 func ExpectTable(in ExpectInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	err := requireTold("ExpectTable", []struct{ field, value string }{
 		{"DecisionRecordPath", in.DecisionRecordPath},

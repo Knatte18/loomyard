@@ -42,8 +42,6 @@ var allowedImports = []string{
 	"gopkg.in/yaml.v3",
 }
 
-// TestToldGeometryInvariant_AllowlistOnly verifies the import allowlist:
-// it excludes internal/lymcwd, and no allowed path goes unused.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/reportengine", allowedImports...)

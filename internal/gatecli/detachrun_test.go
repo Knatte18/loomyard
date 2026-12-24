@@ -23,7 +23,6 @@ func TestGateRunner_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// A refusal ends before the run is claimed, so it never reaches the card fixer's seams.
 	seams := defaultDetachSeams()
 	seams.cardFixer = func(detachRequest) (cardFixerKit, bool, error) {
 		t.Error("a refused run built a card fixer")

@@ -32,6 +32,7 @@ type landingExpectation struct {
 	blames       []blameCall
 }
 
+// boolPtr returns a pointer to a bool that holds b.
 func boolPtr(b bool) *bool { return &b }
 
 var (
@@ -39,7 +40,7 @@ var (
 	finalizeStuck = []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Stuck}}
 )
 
-// landingCases are the Compute rows of the landing joins, kinds and fresh-code rule.
+// landingCases returns the rows that pin the landing joins, kinds and fresh-code rule.
 func landingCases() []computeCase {
 	opts := Options{Since: at(-500), FreshDays: 3}
 
@@ -450,7 +451,7 @@ func landingCases() []computeCase {
 	return cases
 }
 
-// boardReadCases pin the bound of the landing joins' board read:
+// boardReadCases returns the rows that pin the bound of the landing joins' board read:
 // each board commit from the window's floor on is read once, with the board in effect at the floor,
 // and a commit older than that is read only to find the labels of a slug the board in effect lacks.
 // The floor moves back to the opening of a time-join window that lies before it.
@@ -556,9 +557,6 @@ func boardReadCases() []readCase {
 	return cases
 }
 
-// TestLandingJoiner_HoldsNoParsedBoard pins that the landing joins keep no board past its commit's read:
-// no type the joiner holds, apart from the sources, options and report it reads, holds a board entry.
-//
 //testtiming:keep pins that no type the landing joiner reaches holds a parsed board entry, which TestReportReads never asserts
 //lym:seam internal/reportengine#landingJoiner
 //lym:seam internal/reportengine#landingClaim
@@ -579,7 +577,9 @@ func TestLandingJoiner_HoldsNoParsedBoard(t *testing.T) {
 
 // typePathTo returns the field path by which a value of type from holds a value of type target.
 // It returns false when from holds none.
-// It follows pointers, slices, arrays, maps and struct fields, and stops at interfaces.
+// A value holds another through pointers, slices, arrays, maps and struct fields, but not through an interface.
+// A type in seen, other than target, counts as holding none,
+// and the call adds the types it examines to seen.
 func typePathTo(from, target reflect.Type, seen map[reflect.Type]bool) (string, bool) {
 	if from == target {
 		return from.String(), true

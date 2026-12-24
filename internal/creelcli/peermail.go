@@ -1,4 +1,4 @@
-// peermail.go carries creel's mail across machines for the peer service.
+// peermail.go carries creel's mail across machines.
 // It takes, settles and delivers that mail on each hub's daemon as the hub's peer program.
 
 package creelcli
@@ -18,10 +18,8 @@ import (
 
 var _ peerservice.MachineMail = PeerMail{}
 
-// PeerMail is the peer service's machine mail over the creel daemons of this machine's live hubs.
+// PeerMail is the machine mail over the creel daemons of this machine's live hubs.
 // It signs as each hub's peer program, `<shortname>:PEER`, and calls only a daemon that runs, starting none.
-// A letter for a hub whose daemon does not run gets no answer, so the link offers it again.
-// The Slack relay carries it once its handover passes.
 type PeerMail struct {
 	// State returns the per-user state directory that holds the records of hubs; nil means the client seam's.
 	State func() (string, error)
@@ -54,9 +52,8 @@ func peerClient(hubPath string) (*GoClient, error) {
 	return &GoClient{client: client, shortname: geometry.Shortname, journalDir: geometry.JournalDir}, nil
 }
 
-// Outbound implements peerservice.MachineMail.
-// It takes the pending machine mail of each live hub whose daemon runs, and keeps the letters to orchs of peer.
-// A hub whose daemon gives no answer is left out of this round.
+// Outbound returns the letters to orchs of peer from the pending machine mail of each live hub whose daemon runs.
+// A hub whose daemon gives no answer is left out, and does not fail the call.
 func (m PeerMail) Outbound(peer string) ([]farmwire.PeerMail, error) {
 	records, err := m.records()
 	if err != nil {
@@ -96,10 +93,9 @@ func (m PeerMail) Outbound(peer string) ([]farmwire.PeerMail, error) {
 	return letters, nil
 }
 
-// Settle implements peerservice.MachineMail.
-// It settles the letter delivered on the daemon of the hub of its sending orch.
-// When the peer refused it, it returns the letter with a reason MachinePeerRefused leads.
-// A daemon that refuses the settle is an error, so the caller can log it.
+// Settle settles the letter delivered on the daemon of the hub of its sending orch.
+// A letter the peer refused is returned to its sender, with the refusal as the reason and marked as a peer refusal.
+// Any error from the daemon is returned.
 func (m PeerMail) Settle(_ string, letter farmwire.PeerMail, refusal string) error {
 	name, err := agentname.Parse(letter.From)
 	if err != nil {
@@ -123,13 +119,10 @@ func (m PeerMail) Settle(_ string, letter farmwire.PeerMail, refusal string) err
 	return client.SettleMachineReturned(letter.ID, creelengine.MachinePeerRefused+": "+refusal)
 }
 
-// Deliver implements peerservice.MachineMail.
-// It delivers the letter, from the orch of peer it names, to the daemon of the hub of this machine whose orch it is for.
-// A receiver that is no agent name is refused, and so is one whose shortname several hubs read.
-// So is a letter that daemon refuses.
-// trustOrch goes to the daemon with the letter.
-// An error is a daemon or a record of hubs that gave no answer, and so is a shortname no live hub reads.
-// A hub may be down for a moment, so the letter is offered again.
+// Deliver delivers the letter from the orch of machine peer it names to the orch it is addressed to on this machine.
+// It returns the refusal text when the letter is refused, and an empty string when the letter is delivered.
+// Any failure other than a refusal is returned as the error.
+// trustOrch is passed on with the letter.
 func (m PeerMail) Deliver(peer string, trustOrch bool, letter farmwire.PeerMail) (string, error) {
 	name, err := agentname.Parse(letter.To)
 	if err != nil {

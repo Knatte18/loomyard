@@ -1,5 +1,4 @@
-// detachspans.go records how long each capped gate call waited on its run, and reads those waits back for a strand,
-// so a session's time limit can leave out the time the session spent waiting on gate calls.
+// detachspans.go records how long each capped gate call waited on its run, and reads those waits back for a strand.
 
 package gatecli
 
@@ -23,10 +22,9 @@ const waitsDirName = "waits"
 // callWait is one call's wait on a run.
 type callWait struct {
 	// Strand is the full name of the strand that made the call.
-	Strand string `json:"strand"`
-	// Start is when the call began.
-	Start time.Time `json:"start"`
-	// Until is the latest the call can still be waiting, which bounds a call killed before it wrote End.
+	Strand string    `json:"strand"`
+	Start  time.Time `json:"start"`
+	// Until is the latest the call can still be waiting, which bounds a call that has no return recorded.
 	Until time.Time `json:"until"`
 	// End is when the call stopped waiting, zero while it waits.
 	End time.Time `json:"end"`
@@ -34,8 +32,9 @@ type callWait struct {
 
 // recordCallWait records that a call of strand, begun at start, waits on the run no later than until.
 // The returned function records that the call stopped waiting.
-// A write that fails is logged.
-// A failed first write leaves the wait uncounted, and a failed end write leaves it counted up to until.
+// A failed write is only logged.
+// A failed first write leaves the wait uncounted.
+// Without a recorded stop, the wait counts up to until.
 func (d detachRun) recordCallWait(strand string, start, until time.Time) (ended func()) {
 	path := d.path(filepath.Join(waitsDirName, fmt.Sprintf("%d-%d.json", start.UnixNano(), os.Getpid())))
 	wait := callWait{Strand: strand, Start: start, Until: until}
@@ -64,12 +63,11 @@ func writeCallWait(path string, wait callWait) error {
 }
 
 // CallWaitsIn returns a reader of the spans in which one strand's capped gate calls waited in the worktree at anchorPath.
-// The reader returns, sorted by start, the spans of the strand's calls that overlap the window from to.
-// A call that started a run and a call that joined one each count for their own strand.
-// A call's span runs from its start to its return.
-// One with no recorded return runs until to or until the call's own deadline, whichever comes first.
-// An empty strand, a missing directory and a record that cannot be read yield no span.
-// Bound: a call that runs its tiers in its own process, as a `--wait` call does, records no wait and adds no span.
+// The reader returns the spans of the strand's calls that overlap the window from to, sorted by start.
+// A span runs from the call's start to its return.
+// A call with no recorded return runs until to or until the call's own deadline, whichever comes first.
+// An empty strand yields no spans, and neither does a missing directory or a record that cannot be read.
+// A call that runs its tiers in its own process records no wait and adds no span.
 func CallWaitsIn(anchorPath string) func(strand string, from, to time.Time) []pauserecord.Interval {
 	root := filepath.Join(gateslot.WaitDir(anchorPath), detachDirName)
 	return func(strand string, from, to time.Time) []pauserecord.Interval {
@@ -92,7 +90,7 @@ func CallWaitsIn(anchorPath string) func(strand string, from, to time.Time) []pa
 }
 
 // waitSpan returns the span of the wait recorded at path.
-// It reports false unless the wait is a call of strand whose span overlaps the window from to.
+// It reports whether the wait is a call of strand whose span overlaps the window from to.
 func waitSpan(path, strand string, from, to time.Time) (pauserecord.Interval, bool) {
 	// A record last written before the window is a call that ended before it, so it is not read.
 	info, err := os.Stat(path)

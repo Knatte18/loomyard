@@ -26,7 +26,7 @@ type Peer struct {
 }
 
 // ReadPeers reads the peers record at path, and reads a missing file as no peers.
-// A file that does not decode is an error that names it and wraps state.ErrDecode.
+// A file that does not decode gives an error that names it and wraps `state.ErrDecode`.
 func ReadPeers(path string) (Peers, error) {
 	peers, _, err := state.ReadJSON[Peers](path, recordLockPath(path))
 	if err != nil {
@@ -35,10 +35,10 @@ func ReadPeers(path string) (Peers, error) {
 	return peers, nil
 }
 
-// UpdatePeers is the one writer of the peers record at path.
-// It reads the record, calls mutate on it and writes the result, all under the record's lock,
-// so a key an older binary does not know survives and two updates never lose one another's.
-// mutate makes no Slack call, since the lock is held while it runs.
+// UpdatePeers applies mutate to the peers record at path and writes the result.
+// It is the only writer of that record.
+// Keys this version does not know are kept, and concurrent updates never lose one another's changes.
+// mutate must make no Slack call, since the record's lock is held while it runs.
 func UpdatePeers(path string, mutate func(*Peers) error) error {
 	err := state.UpdateJSON(path, recordLockPath(path), func(current Peers, _ bool) (Peers, error) {
 		if current.Machines == nil {

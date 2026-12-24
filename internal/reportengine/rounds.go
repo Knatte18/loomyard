@@ -59,7 +59,7 @@ func entryTime(text string) time.Time {
 	return at
 }
 
-// readRounds fills the run's rows from the records at tag:
+// readRounds sets the run's rows from the records at tag:
 // arbiter outcomes, LLM steps, drive reports, review segments and decisions.
 // A source whose directory or file the tree lacks stays nil, and a record that does not decode is a finding.
 func (row *RunRow) readRounds(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
@@ -83,7 +83,8 @@ func (row *RunRow) readRounds(records Reader, tag gitrepo.TagRef) ([]Finding, er
 	return append(arbiterFindings, decisionFindings...), nil
 }
 
-// readArbiter reads each arbiter attempt directory and counts the attempts per verdict word.
+// readArbiter sets the run's arbiter outcomes, counting its attempts per verdict word,
+// and returns a finding for each attempt that does not parse.
 func (row *RunRow) readArbiter(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	rels, err := shedrun.TreeRunRels(row.Slug)
 	if err != nil {
@@ -134,7 +135,7 @@ func (row *RunRow) readArbiter(records Reader, tag gitrepo.TagRef) ([]Finding, e
 	return findings, nil
 }
 
-// readDriveReports counts the drive reports, one file per driver attempt; their bodies stay unread.
+// readDriveReports sets the run's drive-report count, one file per driver attempt, and leaves their bodies unread.
 func (row *RunRow) readDriveReports(records Reader, tag gitrepo.TagRef) error {
 	rels, err := shedrun.TreeRunRels(row.Slug)
 	if err != nil {
@@ -152,8 +153,8 @@ func (row *RunRow) readDriveReports(records Reader, tag gitrepo.TagRef) error {
 	return nil
 }
 
-// readSegments counts the review rounds of every review segment, and of the parent review, into Segments.
-// A Bouncer re-seed's archived generation adds its rounds to its segment's and is no segment of its own.
+// readSegments sets the run's segments, counting the review rounds of every review segment and of the parent review.
+// A re-seed's archived generation adds its rounds to its segment's and is no segment of its own.
 func (row *RunRow) readSegments(records Reader, tag gitrepo.TagRef) error {
 	reviewsDir := filepath.ToSlash(loomengine.LoomReviewsDirRel())
 	subdirs, err := records.SubdirsAtRevision(tag.Commit, reviewsDir)
@@ -210,8 +211,9 @@ func (row *RunRow) readSegments(records Reader, tag gitrepo.TagRef) error {
 	return nil
 }
 
-// readDecisions counts the entries added after the discussion per author.
-// A decision record that does not parse is a finding and the run's other counts stand.
+// readDecisions sets the run's decision counts per author, counting the entries added after the discussion.
+// A decision record that does not parse is a finding,
+// and the run's other counts stand.
 func (row *RunRow) readDecisions(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	file := filepath.ToSlash(loomengine.DiscussionDecisionRecordRel())
 	data, err := records.FileAtRevision(tag.Commit, file)
@@ -235,10 +237,10 @@ func (row *RunRow) readDecisions(records Reader, tag gitrepo.TagRef) ([]Finding,
 	return nil, nil
 }
 
-// countLLMSteps counts the steps an LLM took by hand: the goto and reroute entries of the loom history,
-// and the goto and reroute entries and unexplained resumes of the batten record.
-// Entries an automatic step accounts for are not counted;
-// neither are a goto an applied arbiter verdict accounts for or a resume an applied arbiter attempt accounts for.
+// countLLMSteps sets the run's LLM-step counts, the steps an LLM took by hand:
+// the goto and reroute entries of the loom history,
+// and the goto and reroute entries of the batten record with its unexplained resumes.
+// Entries that an automatic step, an applied arbiter verdict or an applied arbiter attempt accounts for are left out.
 func (row *RunRow) countLLMSteps() {
 	attempts := append([]loomengine.ArbiterRecord(nil), row.arbiterRecords...)
 	sort.Slice(attempts, func(i, j int) bool { return attempts[i].Attempt.Number < attempts[j].Attempt.Number })
@@ -265,7 +267,7 @@ func (row *RunRow) countLLMSteps() {
 	}
 	batten := countHandSteps(row.battenSnapshots[len(row.battenSnapshots)-1].History, nil)
 
-	// A verify retry resumes the child it halted, so the first resume after the halt is batten's own and no LLM step.
+	// The first resume after a halt that an automatic verify retry accounts for is no LLM step.
 	resumeAccounted := map[int]bool{}
 	for _, step := range row.automaticSteps {
 		if step.Kind != battenshed.AutomaticKindVerifyRetry {

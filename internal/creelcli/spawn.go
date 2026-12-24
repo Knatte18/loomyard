@@ -1,5 +1,5 @@
-// spawn.go starts the detached creel daemon a verb's client asks for when none answers;
-// it also opens the log file its stderr goes to.
+// spawn.go starts the detached creel daemon.
+// It also opens the log file its stderr goes to.
 
 package creelcli
 
@@ -17,16 +17,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
-// ErrDaemonNotSpawnedUnderTest is the refusal spawnDaemon returns under go test, where it starts nothing.
+// ErrDaemonNotSpawnedUnderTest is the refusal returned instead of starting the daemon when the code runs in a test binary.
 var ErrDaemonNotSpawnedUnderTest = errors.New("creel: the daemon is not spawned under go test")
 
 // daemonLogCap is the size above which a spawn truncates the daemon log before appending to it.
 const daemonLogCap = 1 << 20
 
 // openDaemonLog opens the daemon log at path for append, creating it and its directory.
-// A log larger than daemonLogCap is truncated first, so the file stays bounded.
-// A log that cannot be opened is logged at Warn and answered as a nil file with the error,
-// so the spawn goes on with a null stderr.
+// A log larger than daemonLogCap is truncated first.
+// It returns the file, or nil with the error; a failure is only logged at Warn.
 func openDaemonLog(path string) (*os.File, error) {
 	file, err := openAppendCapped(path)
 	if err != nil {
@@ -36,6 +35,9 @@ func openDaemonLog(path string) (*os.File, error) {
 	return file, nil
 }
 
+// openAppendCapped opens the file at path for append, creating it and its directory.
+// A file larger than daemonLogCap is truncated first.
+// It returns the file, or nil with the error.
 func openAppendCapped(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create the daemon log directory: %w", err)
@@ -53,11 +55,11 @@ func openAppendCapped(path string) (*os.File, error) {
 }
 
 // spawnDaemon starts `<this binary> creel daemon --hub-path <hub>` detached from the hub directory.
-// Its stdin and stdout are null, and its stderr is appended to the log at logPath.
+// Its stdin and stdout are null,
+// and its stderr is appended to the log at logPath.
 // It returns the daemon's pid with the channel that reports its exit.
-// A background wait reaps the daemon and sends its exit on that channel.
 // A log that cannot be opened leaves the daemon's stderr null.
-// Under go test it starts nothing and returns ErrDaemonNotSpawnedUnderTest, so no test re-executes the test binary.
+// In a test binary it starts nothing and returns ErrDaemonNotSpawnedUnderTest, so no test re-executes the test binary.
 func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
 	if testing.Testing() {
 		return creelengine.Spawn{}, ErrDaemonNotSpawnedUnderTest
@@ -80,11 +82,10 @@ func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
 	return creelengine.Spawn{PID: cmd.Process.Pid, Exited: reapDaemon(cmd)}, nil
 }
 
-// reapDaemon waits on the started command in the background and logs its exit with the pid and the exit status;
-// it sends one SpawnExit.
-// LostRace is true exactly when the exit status is 0:
-// the daemon exits 0 when another daemon holds the lock or it stops cleanly, and 1 when its start fails.
-// A wait error that is no exit code reads as not a lost race.
+// reapDaemon returns the channel that receives one SpawnExit when the started command exits.
+// It also logs the exit with the pid and the exit status.
+// LostRace is true exactly when the exit status is 0 and the wait reports no error.
+// The daemon exits 0 when another holds the lock or it stops cleanly, and 1 when its start fails.
 func reapDaemon(cmd *exec.Cmd) <-chan creelengine.SpawnExit {
 	exited := make(chan creelengine.SpawnExit, 1)
 	pid := cmd.Process.Pid

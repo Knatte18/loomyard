@@ -1,9 +1,5 @@
 // redfirst.go implements `lym gate red-first`, which proves a bug fix's test was red before the fix.
 // It runs the tests the worktree's diff adds or changes once on the code of the diff's base.
-// Under the go scoper it lays the base's production files over the working tree with a Go build overlay.
-// The non-Go files they embed go with them.
-// A site reads the verb's exit code.
-// The code is 0 when a changed test failed on the base, and a gateslot red-first code otherwise.
 
 package gatecli
 
@@ -66,7 +62,7 @@ func verbDiffBase(location *lymcwd.Location, fabric *fabricengine.Fabric, reques
 	return base, ""
 }
 
-// noSeamWayForward is the way forward of a refusal that only the run's parent can lift.
+// noSeamWayForward returns the way forward of a refusal that only the run's parent can lift.
 func noSeamWayForward() string {
 	return fmt.Sprintf("the run's parent records the bug as having no seam a test can reach, "+
 		"with `lym loom decision add` under a title opening %q", gateslot.NoTestSeamTitle)
@@ -78,12 +74,13 @@ type redFirstRequest struct {
 	gate string
 	// base is the --base revision, empty for the merge base with the parent branch.
 	base string
-	// run carries the go command, the units, the delays and the stderr of the tier run; the verb fills the rest.
+	// run carries the go command, the units, the delays and the stderr of the tier run;
+	// the verb fills the rest.
 	run testRequest
 }
 
 // redFirstCmd builds `lym gate red-first`.
-// The parameters are those newCommand gives the tier run the verb starts.
+// The parameters are those of the tier run the verb starts.
 func redFirstCmd(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rerunDelay, pipeWaitDelay time.Duration) *cobra.Command {
 	var gate, base string
 	cmd := &cobra.Command{
@@ -140,7 +137,7 @@ Examples:
 // The code is 0 when a changed test failed on the base.
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
-// It is gateslot.RedFirstUnjudgedExit when the hub's language row names the red-first kind none.
+// It is gateslot.RedFirstUnjudgedExit when red-first cannot run the changed tests of the hub's scoper on the base.
 // It is the same when a C# hub's changed tests cannot be selected or run.
 // So it is when a Python or TypeScript hub's changed tests cannot be run or ran in no tier.
 // It is 1 for a refusal, a failed build the run needs, or a run that ran tests and judged none of them.
@@ -206,7 +203,7 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	})
 }
 
-// redFirstDiff is one red-first call's resolved diff, which a red-first kind runs the changed tests of.
+// redFirstDiff is one red-first call's resolved diff.
 type redFirstDiff struct {
 	request redFirstRequest
 	cfg     gateslot.Config
@@ -220,7 +217,7 @@ type redFirstDiff struct {
 	base string
 	// changed are the worktree-relative slash paths that differ between base and the working tree.
 	changed []string
-	// baseTree reads the files of the base commit, through fabric.
+	// baseTree reads the files of the base commit.
 	baseTree commitTree
 	fabric   *fabricengine.Fabric
 	// location is the worktree's place in its hub, and hubEnv the hub env module's variables.
@@ -246,17 +243,20 @@ var redFirstKinds = map[langtable.RedFirstKind]redFirstKind{
 	langtable.RedFirstTypeScriptCheckout: {run: runTypeScriptCheckoutRedFirst},
 }
 
-// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base.
+// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base
+// and returns the verb's exit code.
 func runPythonCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
 	return checkoutCallOf(diff).runPython(ctx, out)
 }
 
-// runTypeScriptCheckoutRedFirst runs the vitest test files diff adds or changes in a checkout of the base.
+// runTypeScriptCheckoutRedFirst runs the vitest test files diff adds or changes in a checkout of the base
+// and returns the verb's exit code.
 func runTypeScriptCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
 	return checkoutCallOf(diff).runTypeScript(ctx, out)
 }
 
-// runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files.
+// runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files
+// and returns the verb's exit code.
 func runGoOverlayRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
 	tests, err := changedTestsAt(diff.baseTree, workingTree{root: diff.root}, diff.module, diff.changed)
 	if err != nil {
@@ -271,7 +271,8 @@ func runGoOverlayRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff)
 	}.run(ctx, out)
 }
 
-// runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
+// runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base
+// and returns the verb's exit code.
 func runDotnetCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
 	return dotnetRedFirstCall{
 		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
@@ -291,7 +292,8 @@ func redFirstNoTest(out io.Writer, base string) int {
 // redFirstVerdictExit prints the verdict of a run of the changed tests labels on base and returns the verb's exit code.
 // red are the labels of the tests that failed on the base, and extra holds more keys for the envelope of a red run.
 // unjudgedCode is the tier exit code of the first run that judged none of its tests, 0 when every run judged its tests.
-// A red test exits 0; otherwise a run that judged none exits 1, and every test passing exits gateslot.RedFirstGreenExit.
+// A red test exits 0;
+// otherwise a run that judged none exits 1, and every test passing exits gateslot.RedFirstGreenExit.
 func redFirstVerdictExit(out io.Writer, base string, labels, red []string, unjudgedCode int, extra map[string]any) int {
 	switch {
 	case len(red) > 0:
@@ -329,15 +331,13 @@ type redFirstCall struct {
 	// baseTree reads the files of the base commit.
 	baseTree sourceTree
 	// runTiers runs one package's tests through the gate key's tiers and returns the exit code.
-	// A test replaces it to stand in for the real tier runs.
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
 }
 
-// run lays the base's production files and the non-Go files they embed over the working tree.
-// It runs the changed tests and prints the verdict.
-// It runs the tiers once per package of the changed tests, so a test of one package never runs by another's name.
+// run runs the changed tests with the base's production files and the non-Go files they embed
+// in place of the working tree's, prints the verdict and returns the verb's exit code.
+// A test of one package never runs by another's name.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
-// Each is kept for its package's verdict.
 func (c redFirstCall) run(ctx context.Context, out io.Writer) int {
 	dir, err := lymtemp.MkdirTemp("red-first-")
 	if err != nil {
@@ -460,7 +460,8 @@ func judgeRedFirst(exitCode int, captured string, tests []testreach.ChangedTest)
 
 // changedTestsAt returns the tests the working tree head adds or changes against the tree base.
 // changed are the worktree-relative slash paths that differ between the two.
-// It reads the test files testFileSets reads, each test under its own module's import path.
+// It covers the `_test.go` files of each package of module, or of a module nested in it, that holds a changed one.
+// Each test's package is under its own module's import path.
 func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([]testreach.ChangedTest, error) {
 	modules, baseFiles, headFiles, err := testFileSets(base, head, module, changed)
 	if err != nil {
@@ -531,7 +532,6 @@ func testFileSets(base, head sourceTree, module goModule, changed []string) ([]g
 
 // baseOverlay writes into dir the base's text of each changed file of module that the base's build reads.
 // Those are the production Go files and the non-Go files a production Go file at the base embeds.
-// The go command reads an embedded file through the overlay too.
 // It returns the overlay's replacements: the absolute working-tree path of the file, mapped to the written copy.
 // A file the base lacks maps to "", which the Go overlay reads as deleted.
 // changed are the worktree-relative slash paths that differ between base and the working tree under root.
@@ -553,6 +553,7 @@ func baseOverlay(dir, root string, module goModule, changed []string, base sourc
 			if !inModule(module.rel, path.Dir(rel)) {
 				continue
 			}
+			// The go command reads an embedded file through the overlay too.
 			embedded, err := embeddedAtBase(base, module.rel, rel)
 			if err != nil {
 				return nil, err
@@ -582,8 +583,8 @@ func baseOverlay(dir, root string, module goModule, changed []string, base sourc
 const goEmbedDirective = "//go:embed"
 
 // embeddedAtBase reports whether a production Go file of base embeds the worktree-relative slash path rel.
-// It reads the embed patterns of the Go files in rel's directory.
-// It reads those in each directory above it too, up to the module's root at moduleRel.
+// The Go files that count are those in rel's directory
+// and in each directory above it, up to the module's root at moduleRel.
 // A pattern embeds rel when it matches rel's path below the Go file's directory, or a directory rel lies under.
 func embeddedAtBase(base sourceTree, moduleRel, rel string) (bool, error) {
 	dir := path.Dir(rel)

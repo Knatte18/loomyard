@@ -14,7 +14,7 @@ import (
 
 // settledTree returns two identities of the worktree.
 // left is the tree as the fixer left it.
-// settled is the tree once the fixer's files are formatted when the kit formats.
+// settled is the tree once the fixer's files are formatted, when the kit formats.
 // The two are equal when the formatting changes nothing.
 // before is the tree the red run judged.
 func (k cardFixerKit) settledTree(ctx context.Context, treeIdentity func(dir string) treeRecord, before treeRecord) (left, settled treeRecord) {

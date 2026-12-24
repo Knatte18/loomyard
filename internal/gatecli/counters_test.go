@@ -31,6 +31,7 @@ const (
 
 // buildEvent renders one `go test -json` event line of a package's build, without its newline.
 // The line names its package by ImportPath.
+// An empty output is left out.
 func buildEvent(action, output string) string {
 	line := fmt.Sprintf(`{"Action":%q,"ImportPath":"example.com/p [example.com/p.test]"`, action)
 	if output != "" {
@@ -40,6 +41,7 @@ func buildEvent(action, output string) string {
 }
 
 // goEvent renders one `go test -json` event line, without its newline.
+// An empty test renders a package-level event, and an empty output is left out.
 func goEvent(action, test, output string) string {
 	line := fmt.Sprintf(`{"Action":%q,"Package":"example.com/p"`, action)
 	if test != "" {
@@ -53,6 +55,7 @@ func goEvent(action, test, output string) string {
 
 // goPackageEvent renders one package-level `go test -json` event line for pkg, without its newline.
 // The event is stamped at offset seconds past a fixed start.
+// An empty output and a zero elapsed are left out.
 func goPackageEvent(pkg, action, output string, offset, elapsed float64) string {
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	event := map[string]any{"Action": action, "Package": pkg, "Time": base.Add(time.Duration(offset * float64(time.Second))).Format(time.RFC3339Nano)}
@@ -115,10 +118,9 @@ func TestCounters(t *testing.T) {
 		// writes are the chunks written in order.
 		writes []string
 		// held is the suffix of wantOut that only Flush emits.
-		held       string
-		wantOut    string
-		wantCounts tierCounts
-		// wantLaunches is the launch list the counter reports.
+		held         string
+		wantOut      string
+		wantCounts   tierCounts
 		wantLaunches []gateslot.PackageLaunch
 		// wantTestsRun is the per-package count of tests that ran.
 		wantTestsRun map[string]int

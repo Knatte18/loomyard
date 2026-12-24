@@ -1,12 +1,6 @@
-// bench_cli_test.go holds the benchmarks for the board CLI commands.
-//
-// They drive the board command through clihelp.Execute.
-// Its cwd-authoritative config resolution calls lymcwd.Resolve (a `git rev-parse`).
-// The seeded temp dir must therefore be a real git repo, so these benchmarks spawn git.
-// The git-init helper below uses exec.Command, a token the tier-purity guard bans from untagged test files.
-//
-// BenchmarkRender and BenchmarkUpsertFacade stay untagged in bench_test.go:
-// they never touch the CLI or git path, so they run in the offline tier.
+// bench_cli_test.go holds the benchmarks of the board CLI commands `upsert`, `get` and `list`, gated to tier 1.
+// They spawn git, since each one runs its command in a real repository, which `seedWikiRepo` creates.
+// The tier-purity guard bans `exec.Command` from tier-0 test files, so an offline test must not use it.
 
 package boardtest
 
@@ -24,9 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedWikiRepo seeds a board and initialises a git repo at its root, so lymcwd.Resolve can find the hub.
-// The CLI entrypoint's config resolution requires a repository, which a bare temp dir is not.
-// Only this helper spawns git, so a board seeded without it never does.
+// seedWikiRepo returns the root of a new git repository whose hub, its parent directory, holds a seeded board of size n.
+// A bare temp dir would not do, because the CLI's config resolution requires a repository.
 func seedWikiRepo(tb testing.TB, n int) string {
 	tb.Helper()
 	dir := seedWiki(tb, n)
@@ -48,10 +41,7 @@ func seedWikiRepo(tb testing.TB, n int) string {
 	return dir
 }
 
-// BenchmarkUpsert measures a full "upsert" command through the CLI entrypoint.
-// The measured path is JSON parse, dispatch, lock, load, mutate, render all tasks, then write files.
-// It updates an existing task so the per-op work is stable across iterations.
-// CLI-bench numbers include the os.Getwd() and LoadConfig cost from cwd-based config.
+// BenchmarkUpsert measures the `upsert` command through the CLI, updating one existing task, for each board size.
 func BenchmarkUpsert(b *testing.B) {
 	tiergate.Require(b, 1)
 	b.Setenv("BOARD_SKIP_GIT", "1")
@@ -72,8 +62,7 @@ func BenchmarkUpsert(b *testing.B) {
 	}
 }
 
-// BenchmarkGet measures a "get" command: the read path (load tasks.json, look up one task by slug).
-// No render, no write.
+// BenchmarkGet measures the `get` command through the CLI, reading one task by slug and changing nothing, for each board size.
 func BenchmarkGet(b *testing.B) {
 	tiergate.Require(b, 1)
 	b.Setenv("BOARD_SKIP_GIT", "1")
@@ -94,8 +83,7 @@ func BenchmarkGet(b *testing.B) {
 	}
 }
 
-// BenchmarkList measures a "list" command.
-// It loads all tasks, computes layers and has_proposal, and serialises the brief view.
+// BenchmarkList measures the `list` command through the CLI, which gives the brief view of every task, for each board size.
 func BenchmarkList(b *testing.B) {
 	tiergate.Require(b, 1)
 	b.Setenv("BOARD_SKIP_GIT", "1")

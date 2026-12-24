@@ -1,6 +1,6 @@
 // actionguard.go judges what a write does to the board's actions.
-// It holds who may write one, and which status, script and waits a write may give it.
-// It also holds the stamp of the operator's release.
+// It holds who may write one, which status, script and waits a write may give it,
+// and the stamp of the operator's release.
 
 package boardengine
 
@@ -21,15 +21,16 @@ type actionWrite struct {
 	loaded, after map[string]Task
 	// ownRewrite marks a write in which the board itself moves the dependencies on one entry to others.
 	ownRewrite bool
-	// scripts reads the hub's scripts; nil reads none.
+	// scripts reads the hub's scripts.
+	// A nil scripts reads none.
 	scripts func() (actionconfig.Config, error)
 }
 
-// settleActions refuses a write that breaks a rule for actions, and stamps the operator's release on the ones it passes.
-// It sets an action whose stamp another session's write voids back to draft.
-// ownRewrite marks a write in which the board itself moves the dependencies on one entry to others.
-// renamedTo is the slug the write renamed an entry to, empty when it renamed none.
-// A write of an action's own run passes as it stands.
+// settleActions checks a write against the rules for actions and returns the first refusal, or nil.
+// When the write passes, it updates the operator's release stamp on each action in after.
+// A write of an action's own run passes as it stands, with no check and no update.
+// ownRewrite is true when the board itself moves the dependencies on one entry to others.
+// renamedTo is the slug the write renamed an entry to, or empty when it renamed none.
 func (b *Board) settleActions(loaded, after []Task, ownRewrite bool, renamedTo string) error {
 	if b.actionRunWrite {
 		return nil
@@ -69,7 +70,8 @@ func tasksBySlug(tasks []Task) map[string]Task {
 }
 
 // prior returns the entry the board held under now's slug, and whether it held one.
-// Its dependencies and holds leave out every slug the write removed from the board, which strips them itself.
+// Its holds leave out every slug the write removed from the board.
+// Its dependencies do too, unless the write is an own rewrite.
 func (w actionWrite) prior(now Task) (Task, bool) {
 	before, existed := w.loaded[now.Slug]
 	if !existed {
@@ -84,7 +86,8 @@ func (w actionWrite) prior(now Task) (Task, bool) {
 	return before, true
 }
 
-// keptSlugs returns the slugs whose entry the write kept, those of other hubs' entries included.
+// keptSlugs returns slugs, leaving out those the write removed from the board.
+// A slug not in loaded, such as one of another hub's entries, stays in the result.
 func keptSlugs(slugs []string, loaded, after map[string]Task) []string {
 	return slices.DeleteFunc(slices.Clone(slugs), func(slug string) bool {
 		_, held := loaded[slug]
@@ -95,9 +98,12 @@ func keptSlugs(slugs []string, loaded, after map[string]Task) []string {
 
 // replayedOwnWaits returns a function that reports whether a commit's change of a wait on slug is the board's own.
 // A hold of slug counts as a wait on it.
-// parent and commit are the entries before and after the commit, and origin those it is applied onto.
-// The board's own are the waits on an entry the commit took off the board, and on the entry a rename of it added.
-// An entry that origin changed, or gave a new dependent, stays on the board, so no wait on it is the board's own.
+// parent holds the entries before the commit.
+// commit holds the entries after it.
+// origin holds the entries the commit is applied onto.
+// The board's own waits are those on an entry the commit took off the board, and on the entry a rename of it added.
+// A wait on an entry that origin changed, or that a task in origin newly waits on,
+// is never the board's own, since origin keeps that entry.
 func replayedOwnWaits(parent, commit, origin []Task) func(slug string) bool {
 	held, kept, standing := tasksBySlug(parent), tasksBySlug(commit), tasksBySlug(origin)
 	own, removedIDs := map[string]bool{}, map[int]bool{}
@@ -126,7 +132,7 @@ func replayedOwnWaits(parent, commit, origin []Task) func(slug string) bool {
 	return func(slug string) bool { return own[slug] }
 }
 
-// judge refuses the write when what it does to the entry now breaks a rule for actions.
+// judge checks the write's effect on now against the rules for actions.
 func (w actionWrite) judge(now Task) error {
 	before, existed := w.prior(now)
 	if existed {
@@ -137,7 +143,8 @@ func (w actionWrite) judge(now Task) error {
 	if now.Kind != KindAction {
 		return nil
 	}
-	// The compared fields read a null status and an empty one as equal, and here the two differ.
+	// The compared fields read a null status and an empty one as equal,
+	// and here the two differ.
 	changed := !existed || len(changedFields(before, now)) > 0 || (before.Status == nil) != (now.Status == nil)
 	if !isOperatorOrOrchSession(w.strandName) && changed {
 		return actionWriterRefusal(w.strandName, now.Slug)
@@ -161,13 +168,13 @@ func (w actionWrite) judge(now Task) error {
 	return w.checkAddedWaits(before.DependsOn, now)
 }
 
-// actionWriterRefusal is the refusal of the session strandName's write to the action slug.
+// actionWriterRefusal returns the error for a write by session strandName to action slug.
 func actionWriterRefusal(strandName, slug string) error {
 	return fmt.Errorf("the session %s cannot create, change or remove the action %q: only the operator and an orch write an action; "+
 		"way forward: file what it should run, and when, as a note with `lym board upsert` and \"kind\":\"note\"", strandName, slug)
 }
 
-// checkActionStatus refuses a status no hand may give the action now.
+// checkActionStatus checks that the status a write gives the action is one a hand may set now.
 // A write may release a draft or failed action, and make a released one a draft again.
 func checkActionStatus(before Task, existed bool, now Task) error {
 	held, wanted := "", statusText(now.Status)
@@ -195,7 +202,7 @@ func checkActionStatus(before Task, existed bool, now Task) error {
 		now.Slug, wanted, releaseCommand(now.Slug), StatusDraft)
 }
 
-// readScripts returns the hub's scripts, or an error that names the cause and the entry it stops.
+// readScripts returns the hub's action scripts, and an empty config when the write reads none.
 func (w actionWrite) readScripts(slug string) (actionconfig.Config, error) {
 	if w.scripts == nil {
 		return actionconfig.Config{}, nil
@@ -207,7 +214,7 @@ func (w actionWrite) readScripts(slug string) (actionconfig.Config, error) {
 	return config, nil
 }
 
-// checkScript refuses an action whose script the hub's config does not name.
+// checkScript checks that the hub's config names the script of the action now.
 func (w actionWrite) checkScript(now Task) error {
 	config, err := w.readScripts(now.Slug)
 	if err != nil {
@@ -225,7 +232,7 @@ func (w actionWrite) checkScript(now Task) error {
 		now.Slug, now.Script, configengine.KeyName(actionconfig.ModuleName, actionconfig.ScriptsKey), names, actionconfig.ModuleName, actionconfig.ScriptsKey)
 }
 
-// checkRelease refuses a session's release of an action whose script leaves the release to the operator.
+// checkRelease checks that the session may release the action now, which its script does not leave to the operator.
 func (w actionWrite) checkRelease(now Task) error {
 	config, err := w.readScripts(now.Slug)
 	if err != nil {
@@ -239,7 +246,7 @@ func (w actionWrite) checkRelease(now Task) error {
 		w.strandName, now.Slug, configengine.KeyName(actionconfig.ModuleName, actionconfig.ScriptsKey+"."+now.Script+"."+operatorReleaseKey), releaseCommand(now.Slug))
 }
 
-// checkAddedWaits refuses a wait the write adds on an entry that lands inside an open beam.
+// checkAddedWaits checks that no dependency the write adds to now lands inside an open beam.
 // before are the dependencies the action had.
 func (w actionWrite) checkAddedWaits(before []string, now Task) error {
 	for _, dep := range now.DependsOn {
@@ -279,13 +286,14 @@ func (w actionWrite) stamp(now *Task) {
 	}
 }
 
-// runningActionGoneRefusal is the refusal of a write that takes the slug of a running action off the board.
+// runningActionGoneRefusal returns the error for a write that takes the slug of a running action off the board.
 func runningActionGoneRefusal(slug string) error {
 	return fmt.Errorf("action %q is running, and a running action is not removed or renamed: way forward: wait until its script has ended, "+
 		"or have the operator or an orch end it with `lym action stop %s`", slug, slug)
 }
 
-// refuseActionStatusPush refuses a pushed status write on the action selector names, and passes every other entry.
+// refuseActionStatusPush checks that a pushed status write does not set the status of the action selector names,
+// and passes every other entry.
 func refuseActionStatusPush(store *Store, selector any) error {
 	entry, found := store.GetTask(selector)
 	if !found || entry.Kind != KindAction {
@@ -294,10 +302,11 @@ func refuseActionStatusPush(store *Store, selector any) error {
 	return fmt.Errorf("entry %q is an action, and only the run of its script settles its status: way forward: release it with `%s`", entry.Slug, releaseCommand(entry.Slug))
 }
 
-// checkActionLocks refuses a write that removes a running action.
-// It also refuses one that changes the script, the dependencies or the holds of a running or done action.
+// checkActionLocks checks that a write removes no running action,
+// and that it changes neither the script, the dependencies nor the holds of a running or done action.
 // A dependency or a held task the write itself removed from the board is no change.
-// Nor is one ownWait accepts, whether it was added or removed; a nil ownWait accepts none.
+// Nor is a change ownWait accepts, whether it was added or removed.
+// A nil ownWait accepts none.
 func checkActionLocks(loaded, after []Task, ownWait func(slug string) bool) error {
 	loadedBySlug, afterBySlug := tasksBySlug(loaded), tasksBySlug(after)
 	unchanged := func(before, now []string) bool {

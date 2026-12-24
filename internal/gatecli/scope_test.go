@@ -1,7 +1,6 @@
-// scope_test.go covers how a --card scope joins a module's main packages to the cards' packages.
-// It also covers which watched guard tests the guard step drops when the changes leave them alone.
-// It covers which tests the guard step finds replaying a recording too.
-// It needs no process and no hub.
+// scope_test.go covers how a --card scope joins a module's main packages to the cards' packages,
+// which watched guard tests the guard step drops when the changes leave them alone,
+// and which tests the guard step finds replaying a recording, needing no process and no hub.
 
 package gatecli
 

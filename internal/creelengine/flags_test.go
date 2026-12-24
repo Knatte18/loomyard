@@ -88,7 +88,7 @@ func TestStore_MailFlags(t *testing.T) {
 			}
 		}},
 		{"OnlyAnOverlongMessageSetsNoFlag", nil, func(t *testing.T, e *env) {
-			// A message an older binary stored past the hook field cap is never claimed, so it raises no flag.
+			// A message stored past the hook field cap is never claimed, so it raises no flag.
 			if _, err := e.store.PostUnchecked(strand(alpha), beta, strings.Repeat("x", 10001)); err != nil {
 				t.Fatalf("PostUnchecked: %v", err)
 			}
@@ -105,7 +105,7 @@ func TestStore_MailFlags(t *testing.T) {
 			}
 		}},
 		{"AnOwedEchoKeepsTheFlagUntilTheClaimThatShowsItIsAcknowledged", nil, func(t *testing.T, e *env) {
-			// The env's pane-mail strands are never rung, so the row re-scripts alpha as a hook strand before the scheduler starts.
+			// The env's pane-mail strands are never rung, so alpha has to be a hook strand before the scheduler starts.
 			e.del.SetStrands(creelfake.HookStrand(alpha), creelfake.LiveStrand(beta))
 			ringAndAck := func() {
 				t.Helper()
@@ -144,8 +144,8 @@ func TestStore_MailFlags(t *testing.T) {
 			claimAndAck()
 			wantFlags(nil, "after the claim that showed the echo was acknowledged")
 
-			// Two posts of 5000 bytes pass the claim budget together, so the ring takes the first and leaves the second unread.
-			// The first ring's woken turn recorded no prompt submit, so a turn end after the ring stands in for the next turn's end.
+			// Two posts of 5000 bytes pass the claim budget together.
+			// The first ring's woken turn has no prompt submit, so a turn end after the ring stands in for the next turn's end.
 			e.del.SetTurn(alpha, false, e.clock.Now().Add(time.Second))
 			big := strings.Repeat("x", 5000)
 			e.post(t, strand(beta), alpha, big)

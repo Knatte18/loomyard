@@ -23,11 +23,10 @@ import (
 const typescriptHubGuide = "docs/typescript-hub.md"
 
 // runTypeScript runs the test files the diff adds or changes and the working tree still holds, in a checkout of the base.
-// A tier runs them when its command takes {targets} and its counter is vitest;
-// it takes the files under its dir, relative to that dir, and a tier whose dir holds none runs nothing.
-// It prints the verdict and returns the verb's exit code.
-// A diff with no such test file exits gateslot.RedFirstNoTestExit.
-// Otherwise the call exits as the checkout run its kinds share does, judging each tier's run by judgeTypeScriptRedFirst.
+// A tier runs the files under its dir, relative to that dir, when its command takes `{targets}` and its counter is vitest.
+// A tier with none of them under its dir runs nothing.
+// It writes the verdict to out and returns its exit code.
+// A diff with no such test file returns `gateslot.RedFirstNoTestExit`.
 func (c checkoutRedFirstCall) runTypeScript(ctx context.Context, out io.Writer) int {
 	row := c.cfg.Language()
 	var files []string
@@ -85,11 +84,10 @@ func filesUnderTierDir(tier gateslot.Tier, files []string) []string {
 
 // judgeTypeScriptRedFirst judges one vitest tier's run of the changed test files from its JUnit file's results.
 // files are worktree-relative slash paths.
-// vitest names a test case's file, its classname, and a test suite by the file's path from vitest's root.
-// That root must be the tier's dir, so each name is joined to that dir before it is matched with files.
+// The results name a file relative to the tier's dir, which must be vitest's root.
 // A file is red when a failed or errored test case names it, or a test suite of it records a failure or an error.
-// With none red, a run whose test cases and failed suites name none of files ran none of them.
-// Its cause then names vitest's root.
+// With none red, a run whose test cases and failed suites name none of files ran none of them, and is unjudged.
+// Its cause names the tier's dir as vitest's root.
 // Any other run is green, whatever its exit code, and lists the files a test case names that was not skipped.
 func judgeTypeScriptRedFirst(tier gateslot.Tier, results junitResults, files []string) checkoutVerdict {
 	dir := path.Clean(filepath.ToSlash(tier.Dir))

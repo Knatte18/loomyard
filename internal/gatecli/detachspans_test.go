@@ -24,13 +24,13 @@ func TestCallWaitsIn(t *testing.T) {
 	const none = -1
 	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	at := func(minute int) time.Time { return base.Add(time.Duration(minute) * time.Minute) }
-	// call is one call's wait, its times in minutes past base.
+	// call is one call's wait, its times in minutes past a fixed moment.
 	type call struct {
 		// run numbers the run the call waited on.
 		run    int
 		strand string
 		start  int
-		// end is when the call returned, none for a call with no recorded return.
+		// end is when the call returned, or -1 for a call with no recorded return.
 		end int
 		// until is the call's own deadline.
 		until int

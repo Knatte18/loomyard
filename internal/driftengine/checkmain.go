@@ -1,5 +1,4 @@
-// checkmain.go checks the precondition of a main capture:
-// the capture child runs it under its lock, and the rows that take a capture run it before they start one.
+// checkmain.go holds the precondition a main drift capture must meet: the status row, HEAD and a clean tracked tree.
 
 package driftengine
 
@@ -23,11 +22,11 @@ func isCaptureRow(row string) bool {
 	return row == captureRowBaseline || row == captureRowDependencyAwait
 }
 
-// CheckMainCapture checks that a main capture may run.
+// CheckMainCapture returns nil when a main capture may run and an error when it may not.
 // The status's current row must be Drift-Baseline or Dependency-Await, or Drift-Await while the status is blocked.
-// HEAD must equal the branch point, and the tracked tree must be clean.
+// HEAD must equal the branch point,
+// and the tracked tree must be clean.
 // A blocked status at Drift-Baseline or Dependency-Await is admitted only when its error opens with CaptureHaltPrefix.
-// Each refusal opens "drift capture refused:" and names its way forward.
 func CheckMainCapture(status shedengine.Status, head, branchPoint string, dirty []string) error {
 	atCaptureRow := isCaptureRow(status.CurrentProducer)
 	atAwaitHalt := status.CurrentProducer == captureRowAwait && status.State == shedengine.StateBlocked

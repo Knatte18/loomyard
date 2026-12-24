@@ -1,4 +1,4 @@
-// keynames.go renders the full names of the board.yaml lists the package's refusals cite.
+// keynames.go gives the full names of the board.yaml lists the package's refusals cite.
 
 package boardengine
 

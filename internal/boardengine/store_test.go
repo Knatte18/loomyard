@@ -1,6 +1,6 @@
-// store_test.go — unit tests for the Store (store.go).
-//
-// CRUD, sequential ID assignment, and every validation rule: dangling deps, isolated/kind/label constraints, cycle detection, and batch/merge atomicity.
+// store_test.go — unit tests for the Store.
+// CRUD, sequential ID assignment, and every validation rule:
+// dangling deps, isolated/kind/label constraints, cycle detection, and batch/merge atomicity.
 
 package boardengine_test
 
@@ -50,7 +50,7 @@ func TestUpsertKindAndRetiredKeys(t *testing.T) {
 
 func TestKindDependencyRules(t *testing.T) {
 	tiergate.Require(t, 0)
-	// seed builds a task "dep" and a note "idea", with no vocabulary so labels are not checked.
+	// The seeded store has no vocabulary, so labels are not checked.
 	seed := func(t *testing.T) *boardengine.Store {
 		t.Helper()
 		s := boardengine.NewStore("")
@@ -225,8 +225,6 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 	})
 }
 
-// TestLoad_ReadsTheArrasRecipesFormerNameAsArras pins that an entry stored with the recipe jacquard loads as arras,
-// and that the next save writes arras.
 func TestLoad_ReadsTheArrasRecipesFormerNameAsArras(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -254,9 +252,6 @@ func TestLoad_ReadsTheArrasRecipesFormerNameAsArras(t *testing.T) {
 	}
 }
 
-// TestUpsertFieldAllowlist verifies that the store rejects unknown upsert fields on all three entry points:
-// UpsertTask, UpsertTasksBatch, and MergeTasks.
-// It also verifies that `status` is in the allowed set and is persisted correctly.
 func TestUpsertFieldAllowlist(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("upsert_stray_phase_key_errors", func(t *testing.T) {
@@ -268,7 +263,6 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected error for stray phase key")
 		}
-		// The "phase" key gets a hint toward the "status" field.
 		wantSubstr := `unknown field: "phase"`
 		if !stringContains(err.Error(), wantSubstr) {
 			t.Errorf("expected error containing %q, got %v", wantSubstr, err)
@@ -339,7 +333,6 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if task.Status == nil || *task.Status != "active" {
 			t.Errorf("expected status=active, got %v", task.Status)
 		}
-		// Verify the value is persisted in the store.
 		retrieved, found := s.GetTask("task1")
 		if !found {
 			t.Fatalf("task not found after upsert")
@@ -384,7 +377,6 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 			name    string
 			fields  map[string]any
 			wantHas []string
-			// wantNot lists the substrings the refusal must not carry.
 			wantNot []string
 		}{
 			{"true on a project", map[string]any{"slug": "grouper", "beam": true}, []string{`"grouper"`, "lym beam create grouper"}, nil},
@@ -438,7 +430,6 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if task.ShortName != "t1" {
 			t.Errorf("expected short_name=t1, got %v", task.ShortName)
 		}
-		// Verify the value is persisted in the store.
 		retrieved, found := s.GetTask("task1")
 		if !found {
 			t.Fatalf("task not found after upsert")
@@ -479,7 +470,6 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if task.Recipe != "batten" {
 			t.Errorf("expected recipe=batten, got %v", task.Recipe)
 		}
-		// Verify the value is persisted in the store.
 		retrieved, found := s.GetTask("task1")
 		if !found {
 			t.Fatalf("task not found after upsert")
@@ -599,9 +589,6 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 	})
 }
 
-// TestValidateDependencyGraph verifies that UpsertTask rejects bad dependency graphs.
-// It rejects a dangling dependency, a dependency on an isolated task, and a cycle;
-// it accepts a chain without a cycle.
 func TestValidateDependencyGraph(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -610,7 +597,9 @@ func TestValidateDependencyGraph(t *testing.T) {
 		// seed holds the upserts that must succeed before the checked one.
 		seed   []map[string]any
 		upsert map[string]any
-		// wantErr is the exact error message; wantErrContains is a substring of it; both empty means the upsert succeeds.
+		// wantErr is the exact error message;
+		// wantErrContains is a substring of it;
+		// both empty means the upsert succeeds.
 		wantErr         string
 		wantErrContains string
 		wantTasks       int
@@ -678,8 +667,6 @@ func TestValidateDependencyGraph(t *testing.T) {
 	}
 }
 
-// TestSetStatus verifies that SetStatus clears the status when given nil,
-// and that it returns an error for a missing slug.
 func TestSetStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("TestSetPhaseNil", func(t *testing.T) {
@@ -694,13 +681,12 @@ func TestSetStatus(t *testing.T) {
 
 		status := "in progress"
 		task.Status = &status
-		// Manually update via upsert so the store has the initial status set.
+		// The store needs an initial status for the clear to show.
 		s.UpsertTask(map[string]any{
 			"slug":   "task1",
 			"status": status,
 		})
 
-		// nil status clears the stored status field.
 		err = s.SetStatus("task1", nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -715,7 +701,6 @@ func TestSetStatus(t *testing.T) {
 	t.Run("TestSetPhaseMissing", func(t *testing.T) {
 		s := boardengine.NewStore("")
 
-		// A missing target returns "task not found".
 		err := s.SetStatus("nonexistent", nil)
 		if err == nil {
 			t.Fatalf("expected error for missing task, got nil")
@@ -726,14 +711,11 @@ func TestSetStatus(t *testing.T) {
 	})
 }
 
-// TestMergeTasks verifies both the happy path (atomic remove+upsert+set_status) and the rollback
-// path (validation error leaves store unchanged).
 func TestMergeTasks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("TestMergeTasksAtomic", func(t *testing.T) {
 		s := boardengine.NewStore("")
 
-		// Create initial tasks
 		_, err := s.UpsertTask(map[string]any{
 			"slug":  "a",
 			"title": "A",
@@ -750,7 +732,6 @@ func TestMergeTasks(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		// (l) remove + upsert + set_status all execute atomically
 		phase := "done"
 		result, err := s.MergeTasks(
 			[]string{"a"},
@@ -764,24 +745,20 @@ func TestMergeTasks(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		// Verify removed
 		_, found := s.GetTask("a")
 		if found {
 			t.Errorf("expected task a to be removed")
 		}
 
-		// Verify upserted
 		if result.Slug != "c" {
 			t.Errorf("expected upserted task to be c, got %s", result.Slug)
 		}
 
-		// Verify phase set
 		retrieved, _ := s.GetTask("c")
 		if retrieved.Status == nil || *retrieved.Status != "done" {
 			t.Errorf("expected status done, got %v", retrieved.Status)
 		}
 
-		// Verify b still exists
 		_, found = s.GetTask("b")
 		if !found {
 			t.Errorf("expected task b to still exist")
@@ -858,8 +835,8 @@ func TestMergeTasks(t *testing.T) {
 	t.Run("TestMergeTasksNonStringSlugErrors", func(t *testing.T) {
 		s := boardengine.NewStore("")
 
-		// A JSON payload can carry any type as slug; a number must produce an
-		// envelope-able error, not an interface-conversion panic.
+		// A JSON payload can carry any type as slug;
+		// a number must produce an envelope-able error, not an interface-conversion panic.
 		_, err := s.MergeTasks(nil, map[string]any{"slug": float64(123), "title": "num"}, nil)
 		if err == nil {
 			t.Fatalf("MergeTasks with numeric slug should error")
@@ -872,7 +849,6 @@ func TestMergeTasks(t *testing.T) {
 	t.Run("TestMergeTasksValidationRollback", func(t *testing.T) {
 		s := boardengine.NewStore("")
 
-		// Create tasks
 		_, err := s.UpsertTask(map[string]any{
 			"slug":     "a",
 			"isolated": true,
@@ -889,7 +865,6 @@ func TestMergeTasks(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		// (m) validation error on upsert rolls back — nothing is mutated
 		before := len(s.Tasks())
 		_, err = s.MergeTasks(
 			[]string{"b"},
@@ -903,13 +878,11 @@ func TestMergeTasks(t *testing.T) {
 			t.Fatalf("expected validation error")
 		}
 
-		// Verify nothing changed
 		after := len(s.Tasks())
 		if before != after {
 			t.Errorf("expected store to be unchanged, but length changed from %d to %d", before, after)
 		}
 
-		// Verify b still exists
 		_, found := s.GetTask("b")
 		if !found {
 			t.Errorf("expected task b to still exist after rollback")
@@ -917,16 +890,10 @@ func TestMergeTasks(t *testing.T) {
 	})
 }
 
-// TestMergeTasksSetStatusRollback verifies that a merge whose set_status targets a non-existent
-// slug returns an error and leaves the store unchanged.
-// The remove and upsert steps are applied in memory,
-// and the unsaved store discards them when the merge fails.
-// Loading a fresh store from disk confirms that the task list is identical.
 func TestMergeTasksSetStatusRollback(t *testing.T) {
 	tiergate.Require(t, 0)
 	taskPath := t.TempDir()
 
-	// Create an initial store with one task.
 	s := boardengine.NewStore(taskPath)
 	if err := s.Load(); err != nil {
 		t.Fatalf("load: %v", err)
@@ -944,9 +911,8 @@ func TestMergeTasksSetStatusRollback(t *testing.T) {
 		t.Fatalf("load s2: %v", err)
 	}
 
-	// MergeTasks with a set_status that targets a non-existent slug. The remove +
-	// upsert steps execute in-memory, but set_status errors so MergeTasks returns an
-	// error. The caller must not call Save() on error.
+	// The remove and upsert steps are applied in memory even though set_status fails,
+	// so Save() must not be called after the error.
 	status := "active"
 	_, err := s2.MergeTasks(
 		nil,
@@ -960,8 +926,6 @@ func TestMergeTasksSetStatusRollback(t *testing.T) {
 		t.Errorf("expected 'task not found' error, got %v", err)
 	}
 
-	// Load a fresh store from disk, as a caller does after not calling Save.
-	// The on-disk task list must be identical to before the failed merge.
 	s3 := boardengine.NewStore(taskPath)
 	if err := s3.Load(); err != nil {
 		t.Fatalf("load s3: %v", err)
@@ -976,7 +940,6 @@ func TestListTasksBriefLayerAndProposal(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")
 
-	// Create tasks
 	_, err := s.UpsertTask(map[string]any{
 		"slug": "task1",
 		"body": "Some body content",
@@ -992,7 +955,6 @@ func TestListTasksBriefLayerAndProposal(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// (n) ListTasksBrief returns Layer and HasProposal computed correctly
 	brief := s.ListTasksBrief(nil)
 	if len(brief) != 2 {
 		t.Errorf("expected 2 brief tasks, got %d", len(brief))
@@ -1115,8 +1077,6 @@ func TestListTasksBriefLayerAndProposal(t *testing.T) {
 	}
 }
 
-// TestListAndFindReadmeOrder verifies ListTasksBrief and Find return entries in README order:
-// open tasks first, then open notes, done last, and that each listed entry carries its priority.
 func TestListAndFindReadmeOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")
@@ -1155,7 +1115,6 @@ func TestListAndFindReadmeOrder(t *testing.T) {
 	}
 }
 
-// TestListAndFindLabelFilter verifies the label filter keeps only entries carrying every named label, in README order.
 func TestListAndFindLabelFilter(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")
@@ -1190,8 +1149,8 @@ func TestListAndFindLabelFilter(t *testing.T) {
 	}
 }
 
-// keptValue decodes the saved board.json raw.
-// It returns the compact value of key on the entry slug, or on the top level when slug is empty.
+// keptValue returns the compact value of key on the entry slug in the board.json content raw,
+// or on the top level when slug is empty.
 // It also reports whether key is present.
 func keptValue(t *testing.T, raw []byte, slug, key string) (string, bool) {
 	t.Helper()
@@ -1227,7 +1186,7 @@ func keptValue(t *testing.T, raw []byte, slug, key string) (string, bool) {
 	return compact.String(), true
 }
 
-// keptBoardBody is a board.json body whose unknown keys the kept-key checks read.
+// keptBoardBody is a board.json body with unknown keys, which are to be kept.
 // Task a carries a big integer, a nested value, and strings with an escaped quote and closing brackets.
 // It also has a key spelled with an escape, listed unsorted.
 // The body holds a task b, a note n, a done task fin, and a top-level key.
@@ -1239,7 +1198,7 @@ const keptBoardBody = `{"version":1,"entries":[` +
 	`{"id":3,"slug":"fin","title":"Fin","kind":"task","labels":["bug"],"status":"done"}],` +
 	`"zz_top":{"k":[1,2]}}`
 
-// keptA lists the kept keys of task a and the top level in keptBoardBody, as slug, key and compact value.
+// keptA lists the kept keys of task a and the top level in the kept-key board body, as slug, key and compact value.
 var keptA = [][3]string{
 	{"a", "zz_scalar", "9007199254740993"},
 	{"a", "zz_nested", `{"a":[1,{"b":"c"}]}`},
@@ -1249,33 +1208,31 @@ var keptA = [][3]string{
 	{"", "zz_top", `{"k":[1,2]}`},
 }
 
-// TestLoad asserts Store.Load's handling of board.json.
-// A missing file yields an empty store, and nil depends_on and labels normalize to empty slices.
-// The version-1 shape loads, and a Save round-trips it.
-// An unknown version or a corrupt file is an error.
-// It also pins the kept keys:
-// an entry key or top-level key this binary does not know survives every write path with its exact digits,
-// and it sits after the known fields in key order.
 func TestLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name string
-		// body is the board.json content; empty means no file.
+		// body is the board.json content;
+		// empty means no file.
 		body string
-		// wantErr is a substring the Load error must contain; empty means Load succeeds.
+		// wantErr is a substring the Load error must contain;
+		// empty means Load succeeds.
 		wantErr string
-		// check inspects the loaded entries; nil skips it.
+		// check inspects the loaded entries;
+		// nil skips it.
 		check func(t *testing.T, tasks []boardengine.Task)
 		// act mutates the loaded store after check and before the save.
 		act func(t *testing.T, store *boardengine.Store)
-		// save writes the store back, as do act and wantKeys; saveContains, saveAbsent and saveExact check the saved file.
+		// save writes the store back, as do act and wantKeys;
+		// saveContains, saveAbsent and saveExact check the saved file.
 		save                     bool
 		saveContains, saveAbsent []string
 		saveExact                string
 		// saveOrder lists whitespace-free substrings that must appear in this order in the saved file.
 		saveOrder []string
-		// wantKeys lists slug, key and compact value read back from the saved file; an empty value means the key must be absent.
+		// wantKeys lists slug, key and compact value read back from the saved file;
+		// an empty value means the key must be absent.
 		wantKeys [][3]string
 	}{
 		{
@@ -1707,6 +1664,7 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// sliceEqualStrings reports whether a and b hold the same strings in the same order.
 func sliceEqualStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -1719,6 +1677,7 @@ func sliceEqualStrings(a, b []string) bool {
 	return true
 }
 
+// stringContains reports whether substr occurs within s.
 func stringContains(s, substr string) bool {
 	for i := 0; i <= len(s)-len(substr); i++ {
 		if s[i:i+len(substr)] == substr {
@@ -1767,8 +1726,6 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// TestUpsertIssues verifies that issues defaults to empty and is replaced as a whole.
-// It also verifies that duplicate and non-positive numbers are refused.
 func TestUpsertIssues(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")
@@ -1797,7 +1754,6 @@ func TestUpsertIssues(t *testing.T) {
 	}
 }
 
-// TestMergeTasksIssueCarry verifies that a merge records the removed entries' issues on the upserted entry.
 func TestMergeTasksIssueCarry(t *testing.T) {
 	tiergate.Require(t, 0)
 	seed := func(t *testing.T) *boardengine.Store {

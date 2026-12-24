@@ -1,4 +1,4 @@
-// bodyfile_test.go covers applyBodyFile with temp files and in-memory stdin only.
+// bodyfile_test.go covers reading a body from a file or stdin, with temp files and in-memory stdin only.
 
 package boardcli
 
@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeBodyFile writes content to a file named body.md in a new temporary directory and returns its path.
 func writeBodyFile(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "body.md")
@@ -21,9 +22,6 @@ func writeBodyFile(t *testing.T, content string) string {
 	return path
 }
 
-// TestApplyBodyFile asserts applyBodyFile sets the body from a file, from stdin and from an empty file.
-// It also asserts that it refuses a missing file, a body already in the payload and stdin claimed for both.
-// A file holding a CLI error envelope is refused too.
 func TestApplyBodyFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,7 +29,7 @@ func TestApplyBodyFile(t *testing.T) {
 	tests := []struct {
 		name   string
 		fields map[string]any
-		// fileContent, when set, is written to a temp file whose path is the body-file argument.
+		// A non-nil fileContent is the body file's content, and bodyFile is then ignored.
 		fileContent *string
 		// bodyFile is the body-file argument when fileContent is nil; "missing" stands for a path that does not exist.
 		bodyFile string

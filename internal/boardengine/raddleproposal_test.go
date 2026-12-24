@@ -11,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRaddleProposal asserts RaddleProposal answers the stored proposal for the Sketch slug, a filed slug and the filed project's slug.
-// It asserts RaddleProposal answers not found for any other slug.
-// It asserts RaddleProposal keeps answering after the Sketch entry alone is pruned from board.json.
 func TestRaddleProposal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,7 +33,7 @@ func TestRaddleProposal(t *testing.T) {
 			t.Parallel()
 			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			if tt.prune {
-				// The Sketch entry is created and pruned before the store holds its slug, which the store would refuse to reuse.
+				// Prune the Sketch entry before the store holds its slug: the store would refuse to reuse the slug.
 				mustUpsertEntry(t, b, map[string]any{"slug": "plan", "title": "Plan", "kind": "task", "labels": bugLabels})
 				done := boardengine.StatusDone
 				if err := b.SetStatus("plan", &done); err != nil {

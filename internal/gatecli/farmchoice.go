@@ -1,8 +1,8 @@
 // farmchoice.go waits for a tier run's slots on the machine expected to finish it first.
-// The candidates are this machine and every connected peer of the hub.
-// A call whose host is farm, or a hub whose language row this machine keeps off, has the peers alone.
-// The one exception is a farm-host release gate call while every live peer lacks only the release it precedes.
-// It weighs them before it waits and once a second while it waits, and moves the wait when another gets ahead.
+// The candidates are the connected peers of the hub that have not failed the run,
+// and the wait moves when another gets ahead.
+// This machine is one too, unless the hub's language row is kept off it, the call is pinned to the farm,
+// or a peer failed the run and another is left to try.
 
 package gatecli
 
@@ -84,7 +84,7 @@ type farmRefusal struct {
 // Error implements error with the refusal's cause.
 func (r *farmRefusal) Error() string { return r.cause }
 
-// machineWait is a tier run's wait for slots on one machine, running in its own goroutine.
+// machineWait is a tier run's wait for slots on one machine.
 type machineWait struct {
 	machine gateslot.Machine
 	// farm is the peer's farm a farm wait is on, the zero peerFarm for a wait on this machine.
@@ -117,36 +117,10 @@ func (g machineGrant) granted() bool {
 	return g.local != nil || g.farm != nil
 }
 
-// placeTier waits for run's slots on the machine expected to finish it first.
+// placeTier waits for run's slots on the machine expected to finish it first, and returns where the run got them.
 // failed names the peers whose farms already failed the run, each with its cause, and gains the peers that fail it here.
-// A run with no local candidate first waits while a peer is expected to take it.
-// So does a farm-first run, until its waits for peers, which spent holds and gains, reach farmcore.FarmFirstWait.
-// A peer lost a moment ago, a draining listener and a first connection that is due each count.
-// So does a refusal no older than the redial grace, or an update's or deploy's no older than farmcore.FarmFirstWait.
-// A run with no local candidate holds an update's or deploy's up to farmcore.ReleaseWait, bar to a release gate call.
-// So does a lack of only this machine's own release while a deploy here installs and signs, bar to a release gate call.
-// With no peer to wait for, a run with this machine as a candidate returns the farms' cause with nothing held,
-// so it waits locally exactly as with no farm, and a run with none fails, naming each peer's cause and the way forward.
-// While it waits it weighs the candidates once each choice period.
-// A wait on a peer keeps its weighing while that peer is expected to connect, and a wait on this machine stays here.
-// So does a farm-first run's wait on a peer whose listener drains.
-// It moves the wait when the chooser says so, cancelling the request it leaves.
-// A grant that arrives meanwhile is kept, with the weighing that picked the wait it came from.
-// A farm that goes down meanwhile leaves the last weighing with a farm as the run's, and a local grant then says so.
-// A farm request that fails while its peer is expected to connect marks the peer failed no more.
-// Nor does one that fails once the peer holds a newer connection than it was made on.
-// Nor does one that fails once the peer reports a refusal.
-// The run then weighs again, and the peer returns as a candidate once it is up.
-// A run with no local candidate also reads the farms for refusalReportBound and a period after a failed request.
-// A refusal reaches the farm's queue report later than the lease answer.
-// A farm request that fails otherwise marks its peer failed, and the next connected peer is tried before this machine.
-// With none left it returns its cause, or fails a run with no local candidate.
-// Before it fails such a run it tries again each peer whose farm reconnected since the peer failed.
-// A cancelled call or a failed local acquire returns the exit code.
-// It reads the throttle of each peer before it weighs that peer.
-// Under one that peer weighs as one slot, and a wait on it first takes this machine's one slot there.
-// A throttle that starts while the run waits there ends that wait and starts it again, so it takes that slot.
-// It does so whether or not this machine's pool can be read.
+// spent holds the run's earlier waits for peers and gains those made here.
+// A placement with neither slots nor an exit code leaves the run to take slots on this machine, with nothing held.
 func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time.Duration) placement {
 	farms := e.peerFarms()
 	failedAt := map[string]time.Time{}
@@ -279,8 +253,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 // That holds when its farm is expected to connect again or holds a connection newer than the request was made on.
 // It holds when the farm reports a refusal, or sits behind a listener that is draining or not yet running.
 // waited says the run waited for the farms since the request failed, so a farm that is up again was lost meanwhile.
-// A run with no local candidate that finds none of this reads the farms again.
-// It does so for the span a refusal takes to be reported, and counts a refusal that appears then as brief too.
+// For a run with no local candidate it first gives the farm a moment to show one of these, such as a late refusal.
 func (e *execution) lostBriefly(farms []peerFarm, peer string, started time.Time, waited bool) bool {
 	briefly := func(upCounts bool) bool {
 		again := farmNamed(farms, peer)
@@ -484,10 +457,10 @@ func (e *execution) farmPinned() bool {
 // spent holds the run's earlier waits and gains this one, so time queued for slots counts in neither.
 // So a peer that is down costs any other run with this machine as a candidate no wait.
 // Before it waits it prints one line naming run and each peer's cause, which names why a draining listener drains.
-// It then reads the farms once each choice period, and starts the listener again once a drain has ended.
+// While it waits, a listener whose drain has ended is started again.
 // The wait ends when a peer is up or when none is expected any more.
 // It also ends when the listener's start fails, with that failure as the cause.
-// waited reports whether it waited; a cancelled call ends the wait, which its caller reads from the context.
+// waited reports whether it waited; a cancelled call ends the wait.
 func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]string, spent *time.Duration) (decision farmcore.RouteDecision, waited bool) {
 	readFarms(farms)
 	decision = e.decideRoute(farms, failed, "", *spent)
@@ -611,7 +584,7 @@ func (e *execution) choiceEvery() time.Duration {
 // It reports false when this machine's pool cannot be read while a run with this machine as a candidate already waits,
 // and the run then stays.
 // Before such a run waits, an unreadable pool sends it to the first candidate peer, or here with none.
-// A run with this machine barred needs no pool, so it weighs the peers with an empty one and the record names the cause.
+// For a run with this machine barred, an unreadable pool still lets the peers be weighed, and the record names the cause.
 // A call whose host is farm pins the run to a peer while one is up.
 // A tier run under a call whose host is farm-first goes to the first peer with free slots for it.
 // Under a throttle on a peer the report of that peer weighs as the throttle's one slot.
@@ -734,7 +707,7 @@ func unversionedToolchain(language farmwire.Language) farmcaller.ToolchainReader
 }
 
 // dependencyCause returns why the worktree's dependencies of the hub's farm language cannot be sent to a farm.
-// It returns "" when they can, as farmcaller.LocalCause reads it, and the call reads it once.
+// It returns "" when they can, and the call reads it once.
 func (e *execution) dependencyCause() string {
 	e.dependencyOnce.Do(func() {
 		e.dependencyBar = farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), farmLanguage(e.cfg), e.request.root, e.worktreeToolchain)

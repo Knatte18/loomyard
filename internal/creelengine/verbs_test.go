@@ -1,5 +1,6 @@
 // verbs_test.go pins the pool's verbs over the fake delivery seam:
-// mail, replies, reads, forwards, the log, injects, interrupts and holds.
+// mail, replies, reads, forwards, the log, injects, interrupts, holds,
+// withdrawals, dropped runs and claims at tool boundaries and turn ends.
 
 package creelengine_test
 
@@ -33,10 +34,13 @@ const (
 
 var epoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
+// strand returns the strand name as a sender.
 func strand(name string) creelengine.Sender { return creelengine.StrandSender(name) }
 
+// program returns the program name as a sender.
 func program(name string) creelengine.Sender { return creelengine.ProgramSender(name) }
 
+// external returns an external sender of the hub ly.
 func external() creelengine.Sender {
 	sender, err := creelengine.ExternalSender("ly", "pts/4", "claude", "/home/me/Code/x")
 	if err != nil {
@@ -45,6 +49,7 @@ func external() creelengine.Sender {
 	return sender
 }
 
+// post posts as from and returns the message's id.
 func (e *env) post(t *testing.T, from creelengine.Sender, to, body string) int64 {
 	t.Helper()
 	id, err := e.store.Post(from, to, body)
@@ -54,7 +59,8 @@ func (e *env) post(t *testing.T, from creelengine.Sender, to, body string) int64
 	return id
 }
 
-// readBodies reads as the sender, acks, and returns the bodies handed out.
+// readBodies returns the bodies of the messages a read by as hands out, and acknowledges them.
+// An empty from reads from every sender.
 func (e *env) readBodies(t *testing.T, as creelengine.Sender, from string) []string {
 	t.Helper()
 	reading, err := e.store.Read(as, from)
@@ -71,6 +77,7 @@ func (e *env) readBodies(t *testing.T, as creelengine.Sender, from string) []str
 	return bodies
 }
 
+// wantErr fails the test unless err is an error whose text contains every one of parts.
 func wantErr(t *testing.T, err error, parts ...string) {
 	t.Helper()
 	if err == nil {
@@ -83,6 +90,7 @@ func wantErr(t *testing.T, err error, parts ...string) {
 	}
 }
 
+// wantBodies fails the test unless got holds exactly the bodies in want, in order.
 func wantBodies(t *testing.T, got []string, want ...string) {
 	t.Helper()
 	if !slices.Equal(got, want) {
@@ -90,6 +98,7 @@ func wantBodies(t *testing.T, got []string, want ...string) {
 	}
 }
 
+// eventsOf returns the event of each entry, in order.
 func eventsOf(entries []creelengine.LogEntry) []string {
 	var events []string
 	for _, entry := range entries {
@@ -1563,7 +1572,8 @@ func TestStore_DropRun(t *testing.T) {
 	}
 }
 
-// inboundLine renders the journal line of mail from another hub's strand id, delivered to the receiver.
+// inboundLine renders the journal line of mail id, sent by another hub's strand from and delivered to the receiver to.
+// The line names /hubs/xx as the sending hub and id+100 as the sending id.
 // extra is more JSON members, such as `,"trusted":true`.
 func inboundLine(id int, from, to, body, extra string) string {
 	return fmt.Sprintf(`{"event":"inbound","at":"2026-10-01T12:00:00Z","id":%d,"from":%q,"to":%q,"body":%q,"sending_hub":"/hubs/xx","sending_id":%d,"delivered_to":%q%s}`, id, from, to, body, id+100, to, extra)
@@ -1586,7 +1596,8 @@ func TestStore_ClaimAtBoundary(t *testing.T) {
 		}
 		return reading, lines
 	}
-	// claimLines claims as a tool boundary.
+	// claimLines claims as the strand at a tool boundary and returns the claimed messages' lines.
+	// The reading is left unacknowledged.
 	claimLines := func(t *testing.T, e *env, as string) (*creelengine.Reading, []string) {
 		t.Helper()
 		return claimWith(t, e, as, creelengine.Boundary{})
@@ -1710,7 +1721,8 @@ func TestStore_ClaimAtBoundary(t *testing.T) {
 		}},
 		{"SkipsAMessageWhoseLineIsOverTheHookFieldCap", func(t *testing.T, e *env) {
 			const hookFieldCap = 10000
-			// The prefix is ASCII, so its byte length is its UTF-16 length; each é is two bytes and one unit.
+			// The prefix is ASCII, so its byte length is its UTF-16 length;
+			// each é is two bytes and one unit.
 			prefix := len(creelengine.MessageLine(creelengine.Message{ID: 2, From: alpha}))
 			e.post(t, strand(alpha), beta, "short")
 			atCap, err := e.store.PostUnchecked(strand(alpha), beta, strings.Repeat("é", hookFieldCap-prefix))

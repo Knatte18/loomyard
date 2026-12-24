@@ -1,7 +1,4 @@
-// machineinbound.go implements the receiving half of mail across machines: the carriers' deliver verb.
-// It checks the sender and the receiver.
-// It answers a repeated delivery with the id it already gave, and refuses a different message under a held id.
-// It stores the mail as unread, stamped with its sending machine.
+// `machineinbound.go` holds the receiving side of mail from another machine: `MachineMail` and `DeliverMachine`.
 
 package creelengine
 
@@ -14,10 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
-// VerbMachineDeliver offers creel one message from an orch of another machine; only a carrier's program sends it.
+// VerbMachineDeliver is the verb `machine-deliver`, which offers one message from an orch of another machine.
 const VerbMachineDeliver = "machine-deliver"
 
-// MachineInboundRetention is how long creel recognizes a delivery it already stored.
+// MachineInboundRetention is how long a delivery already stored is recognized.
 // It is the journal's retention.
 // Within that window no carrier stores a message twice, whichever of the two brought it first.
 const MachineInboundRetention = journalRetention
@@ -25,7 +22,8 @@ const MachineInboundRetention = journalRetention
 // repeatPostTimeBound is how far apart the post times of two deliveries of one message may lie.
 // Two carriers report different times for one message, each within the outbound deadline of its post,
 // and the rest of the bound allows for the difference between their clocks.
-// A sender whose ids restart reuses an id outside it, and that new message is refused rather than dropped as a repeat.
+// A sender whose ids restart reuses an id outside the bound,
+// and that new message is refused rather than dropped as a repeat.
 const repeatPostTimeBound = 2 * outboundDeadline
 
 // MachineMail is the mail of one machine-deliver request.
@@ -51,20 +49,16 @@ type MachineMail struct {
 
 // DeliverMachine stores one message from an orch of another machine as unread mail for an orch of this hub.
 // It answers the id the message has here.
-// A message the sender and sending id already delivered is answered with its id and stored again never.
-// That holds whichever carrier delivered it before.
-// One that differs from the held message in receiver, reply-to id or body is refused as an id clash.
-// So is one whose post time is more than two hours from the held one.
-// It refuses a sender other than a carrier's program.
-// It refuses a sender address that does not parse or names this machine.
-// It refuses a receiver that is no orch of this hub, an empty body and a line over the cap.
-// A reply-to must name a message this hub sent from the receiver to the orch the message was delivered to:
-// the delivered-to orch on the sender's machine when the mail names one, and the sender address otherwise.
-// So an orch the other machine forwarded the message to may answer it.
-// A reply then ends the wait on that message.
-// The mail is stamped trusted when the sender is an orch,
-// and the peer program's delivery only when it also says this machine trusts that orch.
-// A message already held keeps the stamp its first delivery gave it.
+// The caller must be a machine carrier, and the mail's sender a full address on another machine.
+// The mail's receiver must be an orch of this hub, and its body non-empty and within the line cap.
+// A repeat of a message already held under the same sender and sending id,
+// whichever carrier delivered it first, returns that id and stores nothing new.
+// Such a repeat must match the held message in receiver, reply-to id and body, with post times within two hours.
+// A reply-to must name a message this hub sent from the receiver to the orch in `DeliveredTo` on the sender's machine,
+// or, when `DeliveredTo` is empty, to the mail's sender.
+// A reply ends the wait on the message it answers.
+// The mail is trusted when its sender is an orch, and a delivery by the peer carrier also needs `TrustOrch`.
+// A message already held keeps the trust its first delivery gave it.
 func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	if err := s.requireMachineCarrier(sender, "deliver"); err != nil {
 		return 0, err

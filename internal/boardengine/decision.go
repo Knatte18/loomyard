@@ -1,6 +1,5 @@
-// decision.go — a board entry's decision record: its file name, its store and read, and the discussed payload check.
-//
-// The record is the file decision-<slug>.md beside board.json, and the entry's Discussed flag says lym stored it.
+// decision.go holds a board entry's decision record: storing it, reading it, and the check of the discussed key in a write payload.
+// The record is the file decision-<slug>.md in the board directory, and the entry's Discussed flag marks that a record was stored.
 
 package boardengine
 
@@ -18,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// ErrRecordEntryDone is the error a store of a decision record wraps when the entry is done.
+// ErrRecordEntryDone is the error a caller checks with `errors.Is` after a decision record store on a done entry.
 var ErrRecordEntryDone = errors.New("a landed entry keeps the decision record it last stored")
 
 // DecisionRecordError reports a rename that saved the entry under its new slug:
@@ -38,12 +37,15 @@ func DecisionFileName(slug string) string {
 	return decisionFilePrefix + slug + decisionFileSuffix
 }
 
-// StoreDecisionRecord writes record as the entry slug's decision record and flags the entry discussed, under the write lock.
-// The same write stamps the entry's record_body_sha256 with the sha256 of its body.
-// The file is written before board.json is saved, so a crash leaves a file with no flag and never a flag with no file.
-// It writes nothing when the entry is flagged, its stamp matches its body and the file already holds record.
-// It bypasses the run lock for the flag, the stamp and the file only; every other field of a held entry stays locked.
-// It refuses an absent entry, and a done entry with an error that matches ErrRecordEntryDone.
+// StoreDecisionRecord writes record as the decision record of the entry slug under the write lock,
+// and flags the entry as discussed.
+// The write also stamps the entry's `RecordBodySHA256` with the sha256 of the entry's current body.
+// A flag is never stored without its record file: the file is written first, so a crash leaves a file with no flag.
+// It writes nothing when the entry is already flagged, its stamp matches its body,
+// and the record file already holds record.
+// It changes only the flag, the stamp and the record file, even for an entry a run holds.
+// Every other field of that entry stays locked.
+// The entry must exist, and on a done entry the error matches `ErrRecordEntryDone` under `errors.Is`.
 func (b *Board) StoreDecisionRecord(slug string, record []byte) error {
 	recording := *b
 	_, _, err := recording.boardCriticalSection(func(store *Store) (any, error) {
@@ -64,7 +66,7 @@ func (b *Board) StoreDecisionRecord(slug string, record []byte) error {
 		if err := fsx.AtomicWrite(b.boardPath, name, string(record)); err != nil {
 			return nil, fmt.Errorf("write decision record %s: %w", name, err)
 		}
-		// A first store shows in the entry's new flag, so only a flagged entry's record is replaced.
+		// The flag change already reports a first store, so it does not count as a replacement.
 		if !held && store.tasks[i].Discussed {
 			recording.recordReplaced = slug
 		}
@@ -75,25 +77,26 @@ func (b *Board) StoreDecisionRecord(slug string, record []byte) error {
 	return err
 }
 
-// bodySHA256 returns the hex sha256 of body: the stamp a write of an entry's decision record leaves on the entry.
+// bodySHA256 returns the hex sha256 of body.
 func bodySHA256(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])
 }
 
 // recordBodyChanged reports whether task's body differs from the body its decision record was last stored against.
-// An entry with no stamp, such as one whose record an older binary stored, reports false.
+// An entry with no RecordBodySHA256 reports false.
 func recordBodyChanged(task Task) bool {
 	return task.RecordBodySHA256 != "" && task.RecordBodySHA256 != bodySHA256(task.Body)
 }
 
 // bodyEditRecordWarning returns the warning for a write that took an entry from before to after.
 // It is set when the write changed the body of an open, discussed entry whose record file exists,
-// and the entry's record_body_sha256 stamp is not the new body's digest, an absent stamp included.
+// and the entry's `RecordBodySHA256` is not the new body's digest, an absent stamp included.
 // It names the upsert that replaces the stored record before the run starts.
 // It also names the verb that amends the record of a started run.
-// It is also set when the write corrected the body of a beam project whose run holds its project record:
-// the member runs read that record, never the body, so it names the verb that records a scope change on the record.
+// It is also set when the write changed the body of a beam project whose run holds its project record:
+// the warning then says a body edit does not reach its runs,
+// and it names the verb that records a scope change on the record.
 // It is empty for every other write.
 func (b *Board) bodyEditRecordWarning(before, after Task) string {
 	if before.Body != after.Body && ProjectRecordHeld(before) {
@@ -119,9 +122,9 @@ func (b *Board) recordStored(slug string) bool {
 
 // DecisionRecord returns the decision record of the entry selector names, a slug string, a numeric id or a Handle.
 // It reads without the lock.
-// found is true only when the entry exists, carries the discussed flag and its record file exists;
+// The bool is true only when the entry exists, carries the discussed flag and its record file exists;
 // an absent entry, an unflagged one and a flagged one with no file each answer false.
-// A read error other than a missing file is returned.
+// The error carries the read's own error, and a missing file gives no error.
 func (b *Board) DecisionRecord(selector any) ([]byte, bool, error) {
 	task, found, err := b.GetTask(selector)
 	if err != nil || !found || !task.Discussed {
@@ -138,16 +141,16 @@ func (b *Board) DecisionRecord(selector any) ([]byte, bool, error) {
 }
 
 // followDecisionRecords makes the record files follow the entries a saved write changed.
-// loaded and after are the entries before and after the write, loaded with a rename already applied;
+// loaded and after are the entries before and after the write; loaded already has any rename applied.
 // renamedFrom is the renamed entry's old slug and empty for any other write.
 // A rename moves the old slug's record file to the new slug's name.
-// When the old file is absent, it removes any file at the new slug's name, flagged entry or not:
+// When the old file is absent, any file at the new slug's name is removed, flagged entry or not:
 // a file at a fresh slug's name is always an orphan the renamed entry must not adopt.
-// Only a rename's failure is returned, as a *DecisionRecordError.
-// Each slug of loaded that after lacks loses its record file;
-// a failed removal is logged and returns no error, since an orphaned file is unread while its slug carries no flag.
-// A slug whose record name is no plain file name is logged and left; a board stored before slugs were checked holds one.
-// Its record path would name a file outside the board directory, which is never moved or removed.
+// The only error returned is a `*DecisionRecordError` from the rename step.
+// Each slug in loaded that after lacks loses its record file;
+// a failed removal is only logged, since an orphaned file is unread while its slug carries no flag.
+// A slug whose record name is not a plain file name is logged and keeps its record:
+// no file outside the board directory is ever moved or removed.
 func followDecisionRecords(boardPath string, loaded, after []Task, renamedFrom, renamedTo string) error {
 	var renameErr error
 	if renamedFrom != "" && !plainDecisionFile(renamedFrom) {
@@ -197,7 +200,8 @@ func plainDecisionFile(slug string) bool {
 
 // checkDiscussedPayload judges the discussed key of an upsert payload against the stored entry fields["slug"] names.
 // The entry counts as unflagged when the store holds none.
-// A bool equal to the stored value, false for a new entry, is dropped from fields; any other value is refused.
+// The discussed value must be a bool equal to the stored value, or false for a new entry.
+// The key is then dropped from fields.
 func checkDiscussedPayload(s *Store, fields map[string]any) error {
 	value, carried := fields["discussed"]
 	if !carried {

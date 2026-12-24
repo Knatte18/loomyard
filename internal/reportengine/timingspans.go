@@ -1,8 +1,6 @@
-// timingspans.go times one run.
-// It merges the loom and batten histories into stamped rows.
-// It opens and closes the run's span.
-// It counts each row interval under a phase and takes the machine's sleep out of them.
-// The file also holds the interval arithmetic on sets of Intervals.
+// timingspans.go times one run: it merges the loom and batten histories into stamped rows,
+// opens and closes the run's span, and counts each row interval under a phase with the machine's sleep taken out.
+// The file also holds the interval arithmetic on sets of `Interval`.
 
 package reportengine
 
@@ -26,7 +24,7 @@ type phaseTable struct {
 	families map[string]string
 }
 
-// recipePhaseTables holds the phase table of every recipe a report selects.
+// recipePhaseTables holds the phase table of every recipe a report selects, keyed by recipe name.
 var recipePhaseTables = map[string]phaseTable{
 	shedrun.RecipeTapestry: tapestryPhaseTable(),
 	shedrun.RecipeArras:    arrasPhaseTable(),
@@ -35,7 +33,7 @@ var recipePhaseTables = map[string]phaseTable{
 }
 
 // tapestryPhaseTable returns the phase table of a tapestry run:
-// its build rows map as an arras run's do, and its Discussion and Motif families count under discussion.
+// the table of an arras run, with the Discussion and Motif families counted under discussion.
 func tapestryPhaseTable() phaseTable {
 	table := arrasPhaseTable()
 	table.families[rowFamily(loomshed.NameDiscussionWrite)] = PhaseDiscussion
@@ -43,12 +41,12 @@ func tapestryPhaseTable() phaseTable {
 	return table
 }
 
-// legacyFrictionReflectRow is the row that followed Finalize in the history of runs recorded before Finalize ended a run.
+// legacyFrictionReflectRow is the row that older run histories hold after Finalize.
 // It counts under publish-finalize, so such a run's last stretch still names a phase.
 const legacyFrictionReflectRow = "Friction-Reflect"
 
-// legacyParentAlignRow is the row that merged the parent between Weave and Drift-Verify in older run histories.
-// It counts under merge, so such a run's merge stretch still names a phase.
+// legacyParentAlignRow is the row that older run histories hold between Weave and Drift-Verify.
+// It merged the parent and counts under merge, so such a run's merge stretch still names a phase.
 const legacyParentAlignRow = "Parent-Align"
 
 // arrasPhaseTable returns the phase table of an arras run, which plans, builds and lands with no Discussion row.
@@ -66,7 +64,6 @@ func arrasPhaseTable() phaseTable {
 }
 
 // loomPhases maps every row of a tapestry or arras run that a phase table names whole to its phase.
-// The Arras block row and Record-Seed count under Preflight's phase.
 func loomPhases() map[string]string {
 	return map[string]string{
 		loomshed.NamePreflight:       PhaseSetup,
@@ -163,8 +160,8 @@ func RowPhase(recipe, producer string) (string, bool) {
 
 // timedRow is one history entry of a run, from the loom history or from the batten record.
 // position is the entry's index in its own history.
-// stamp is its last_at when set, else its at.
-// stamped is false when neither is a usable time.
+// stamp is the UTC time of its last_at when set, else of its at; meaningful only when stamped is true.
+// stamped is false when the entry has no usable time.
 type timedRow struct {
 	batten   bool
 	position int
@@ -205,9 +202,8 @@ func statusFileOf(slug string) string {
 
 // mergeRows merges the loom history and the batten record's history in stamp order.
 // Each history keeps its own order.
-// A row with no usable stamp is placed at its history's head and gets a finding naming the row and the file.
-// A skipped entry is left out:
-// the row it passed through was never called, so its time counts under the row before it.
+// A row with no usable stamp is placed at its history's head.
+// A skipped entry is left out, so its time counts under the row before it.
 func mergeRows(row RunRow) ([]timedRow, []Finding) {
 	var findings []Finding
 	file := statusFileOf(row.Slug)
@@ -302,9 +298,8 @@ func phaseOf(recipe string, rows []timedRow, index int) (string, bool) {
 	return PhaseSetup, true
 }
 
-// spanOpening returns where a run's span opens.
-// It is the first entry of the batten record, else the seed's started_at, else the first stamped child row.
-// Opening at the first stamped child row adds a finding saying so.
+// spanOpening returns where a run's span opens:
+// the first entry of the batten record, else the seed's started_at, else the first stamped child row.
 // found is false when no row carries a stamp at all.
 func spanOpening(row RunRow, rows []timedRow) (opening time.Time, found bool, finding *Finding) {
 	if n := len(row.battenSnapshots); n > 0 {
@@ -487,7 +482,8 @@ func lengthOf(set []Interval) time.Duration {
 	return total
 }
 
-// overlaps reports whether a and b share time; an empty a counts when it lies inside b.
+// overlaps reports whether a and b share time;
+// an empty a counts when it lies inside b.
 func overlaps(a, b Interval) bool {
 	if !a.To.After(a.From) {
 		return !a.From.Before(b.From) && a.From.Before(b.To)

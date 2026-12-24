@@ -1,4 +1,4 @@
-// connection.go reads whether the machine is connected to Slack.
+// connection.go tells whether a relay has claimed the machine's connection to Slack.
 
 package slackengine
 
@@ -10,9 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// Connected reports whether a relay holds the machine's Socket Mode connection: the machine's socket lock is held.
-// The holder keeps the lock while it dials again after a dropped connection, so a reconnect reads as connected.
-// A free lock is released again at once.
+// Connected reports whether a relay has claimed the machine's Socket Mode connection.
+// The claim holds before the first dial succeeds and while a dropped connection is dialed again.
 func Connected(paths MachinePaths) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(paths.SocketLockPath)); errors.Is(err, os.ErrNotExist) {
 		return false, nil

@@ -38,6 +38,8 @@ var writerHub = hubforge.Registration{
 	Key:  "boardengine-writer",
 	Base: hubforge.Shape{Anchor: "."},
 	Build: func(tb testing.TB, h *hubforge.Hub) {
+		// entry returns the seed JSON of one entry.
+		// extra is further JSON members, each led by a comma.
 		entry := func(id int, slug, kind, extra string) string {
 			content, err := json.Marshal(map[string]any{"id": id, "slug": slug, "title": slug, "kind": kind, "labels": []string{"bug"}})
 			if err != nil {
@@ -105,9 +107,6 @@ func requireHoldRefusal(t *testing.T, err error) *boardengine.HoldRefusal {
 	return refusal
 }
 
-// TestConcurrentWriterFlow runs the owner, hold and registry writes against another machine's writes on origin.
-// Which hold stands, what a writer refuses and what a push outcome decides are tested over in-memory stores.
-//
 // Not parallel: the last row sets the environment, which a parallel ancestor forbids.
 func TestConcurrentWriterFlow(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -115,16 +114,18 @@ func TestConcurrentWriterFlow(t *testing.T) {
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	here := machinename.Identity{ID: "id-a", Name: "neve"}
 	there := machinename.Identity{ID: "id-b", Name: "osl46"}
+	// parentOf returns the project slug is a member of, or an empty string for any other slug.
 	parentOf := func(slug string) (string, error) {
 		if slug == "away" || slug == "held" {
 			return "boxed", nil
 		}
 		return "", nil
 	}
+	// adopt returns the request for identity's machine to adopt slugs at the time at.
 	adopt := func(identity machinename.Identity, slugs ...string) boardengine.AdoptRequest {
 		return boardengine.AdoptRequest{Machine: identity.Name, Identity: identity, Slugs: slugs, Now: at, ParentOf: parentOf}
 	}
-	// noWait is a Sleep that fails the row, for a write that must not wait.
+	// noWait returns a Sleep that fails the row, for a write that must not wait.
 	noWait := func(t *testing.T) func(time.Duration) {
 		return func(d time.Duration) { t.Errorf("SetOwners slept %v; want no wait", d) }
 	}
@@ -149,12 +150,14 @@ func TestConcurrentWriterFlow(t *testing.T) {
 		}
 		return board, other, originHead, originOwners
 	}
+	// wantOriginHolder fails the row unless the one hold in owners is machine's.
 	wantOriginHolder := func(t *testing.T, owners boardengine.Owners, machine string) {
 		t.Helper()
 		if len(owners.Holds) != 1 || owners.Holds[0].Machine != machine {
 			t.Errorf("origin holds = %+v; want the one hold of %s", owners.Holds, machine)
 		}
 	}
+	// mustAdopt writes the adopt req asks for to board and returns the write, which must succeed.
 	mustAdopt := func(t *testing.T, board string, req boardengine.AdoptRequest) boardengine.AdoptWrite {
 		t.Helper()
 		got, err := boardengine.WriteAdopt(board, req)
@@ -163,6 +166,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 		}
 		return got
 	}
+	// changeBeta changes the brief of the entry beta.
 	changeBeta := func(board map[string]any, entry func(string) map[string]any) {
 		entry("beta")["brief"] = "changed elsewhere"
 	}
@@ -227,6 +231,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			}
 
 			head := originHead()
+			// wantUnmoved fails the row when origin's head differs from head, and names after as what moved it.
 			wantUnmoved := func(after string) {
 				t.Helper()
 				if got := originHead(); got != head {
@@ -482,6 +487,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			}
 
 			var delays []time.Duration
+			// recordDelay adds delay to delays.
 			recordDelay := func(delay time.Duration) { delays = append(delays, delay) }
 			got, err := boardengine.SetOwners(board, boardengine.OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, BeforePush: beforePush, Sleep: noWait(t), BackoffSleep: recordDelay})
 
@@ -528,7 +534,8 @@ func TestConcurrentWriterFlow(t *testing.T) {
 		// releaseOnWait is the wait, counted from one, that releases the held board lock, so the next push lands.
 		// Zero keeps the lock held, and the push is still deferred after the retry.
 		releaseOnWait int
-		// claim makes the write a claim, which a push still deferred after its retry leaves committed for the board pusher.
+		// claim makes the write a claim,
+		// which stays committed for a later push when the push is still deferred after its retry.
 		claim bool
 		// wantWaits is the count of retry waits the write makes.
 		wantWaits int
@@ -546,6 +553,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			board, other, _, originOwners := setUp(t)
 
 			var held *lock.FileLock
+			// release releases the board lock in held, if there is one.
 			release := func() {
 				if held != nil {
 					_ = held.Release()
@@ -597,7 +605,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 				}
 				return
 			}
-			// The claim stands committed in the local board, and origin holds none until the board pusher carries it.
+			// The claim stands committed in the local board, and origin holds none until a later push carries it.
 			gitkit.Git(t, other, "pull", "-q")
 			for _, side := range []struct{ name, board, want string }{
 				{"local", gitkit.Git(t, board, "show", "HEAD:"+boardengine.BoardFileRel()), claim},

@@ -1,5 +1,4 @@
 // projectsettings_test.go tests a plain project's run_settings on the upsert verb.
-// The step runs from TestCLI in cli_test.go.
 
 package boardcli_test
 
@@ -8,9 +7,6 @@ import (
 	"testing"
 )
 
-// stepProjectRunSettings pins that a plain project's run_settings take a per-task beam key and refuse every other key.
-// A refusal names the project, the offending key and the per-task keys, and writes nothing.
-// A beam project still refuses run_settings.
 func stepProjectRunSettings(t *testing.T, f *cliFixture) {
 	const project = `{"slug":"grp","title":"Group","kind":"project","labels":["bug"],"run_settings":%s}`
 	wantKeys := []string{"pull_request", "land_notice", "autonomy", "run_watch", "window_placement", "plan_ahead", "way forward"}

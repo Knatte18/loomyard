@@ -9,18 +9,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
 
-// maxAncestryDepth bounds the walk up a peer's parents, so a cyclic or absurdly deep ancestry ends the walk.
+// maxAncestryDepth is the most processes of a peer's ancestry that are considered, the peer itself included.
 const maxAncestryDepth = 256
 
 // ErrStrandClaimOutsidePane marks a refusal of a strand claim from a process in no strand pane.
 // The claim names a listed strand.
 // errors.Is matches the refusal against it.
-// The Go client returns it for that refusal, with the daemon's message as its text.
 var ErrStrandClaimOutsidePane = errors.New("creel: the strand claim comes from a process in no strand pane")
 
 // ErrProgramClaimInStrandPane marks a refusal of a program claim sent from the pane of a strand that is not an orch.
 // errors.Is matches the refusal against it.
-// The Go client returns it for that refusal, with the daemon's message as its text.
 var ErrProgramClaimInStrandPane = errors.New("creel: a program claim comes from a strand pane that is no orch's")
 
 // codedRefusal is a refusal whose text is its message and that matches a sentinel error under errors.Is.
@@ -29,19 +27,20 @@ type codedRefusal struct {
 	sentinel error
 }
 
+// Error implements error.
 func (e *codedRefusal) Error() string { return e.message }
 
+// Unwrap returns the sentinel error that the refusal matches under errors.Is.
 func (e *codedRefusal) Unwrap() error { return e.sentinel }
 
-// Claim is what a client sends with each request.
-// It states who the client says it is;
-// the daemon decides who it is from the peer's process ancestry where the platform allows.
+// Claim is the identity a request states for its sender.
+// The sender used may differ from it.
 type Claim struct {
-	// StrandName is the client's $LYM_STRAND_NAME.
+	// StrandName is the strand name the client's $LYM_STRAND_NAME gives.
 	StrandName string `json:"strand_name,omitempty"`
-	// Program is the full name of a program sender, set only through the Go client API; the CLI has no flag for it.
+	// Program is the full name of a program sender, in the form shortname:NAME.
 	Program string `json:"program,omitempty"`
-	// Terminal, ParentProcess and WorkingDir are the envelope an EXTERNAL sender is shown with.
+	// Terminal, ParentProcess and WorkingDir describe an external sender: one in no strand that claims no program.
 	Terminal      string `json:"terminal,omitempty"`
 	ParentProcess string `json:"parent_process,omitempty"`
 	WorkingDir    string `json:"working_dir,omitempty"`
@@ -97,7 +96,7 @@ func resolveSender(peerPID int, claim Claim, shortname string, strands []Strand,
 }
 
 // checkProgramClaim validates a program claim:
-// a well-formed upper-case name under this hub's shortname that is not EXTERNAL.
+// a well-formed upper-case name under this hub's shortname that is not EXTERNAL, the name reserved for external senders.
 // It returns the empty string when the client claims none.
 func checkProgramClaim(claim Claim, shortname string) (string, error) {
 	if claim.Program == "" {
@@ -116,8 +115,9 @@ func checkProgramClaim(claim Claim, shortname string) (string, error) {
 	return claim.Program, nil
 }
 
-// resolveFromEnvironment decides identity off Linux:
-// the strand name when it names a strand of this hub, else the program claim, else EXTERNAL.
+// resolveFromEnvironment returns the sender on a platform other than Linux:
+// the strand the claim names, when that name is of this hub,
+// else the program claim, else the external sender.
 func resolveFromEnvironment(claim Claim, shortname, program string) (Sender, error) {
 	if name, err := agentname.Parse(claim.StrandName); err == nil && name.Shortname == shortname {
 		return StrandSender(claim.StrandName), nil
@@ -128,11 +128,13 @@ func resolveFromEnvironment(claim Claim, shortname, program string) (Sender, err
 	return externalFromClaim(claim, shortname)
 }
 
+// externalFromClaim returns the external sender of shortname that the claim's terminal, parent process and working directory describe.
 func externalFromClaim(claim Claim, shortname string) (Sender, error) {
 	return ExternalSender(shortname, claim.Terminal, claim.ParentProcess, claim.WorkingDir)
 }
 
-// PaneOf answers which live strand's pane the process pid sits in, walking its ancestry, the process itself first.
+// PaneOf returns the live strand whose pane process is the nearest of pid and its ancestors,
+// or nil when there is none.
 // The unreadable string says what keeps a process in no known pane from being told from a strand.
 // It is empty when every live strand's pane process is known.
 // strands and strandsErr are the hub's strand listing and the error that came with it;
@@ -146,7 +148,8 @@ func IsOrchStrand(full string) bool {
 	return isOrchName(full)
 }
 
-// paneOfPeer walks the peer's ancestry, the peer itself first, and returns the live strand whose pane process it meets.
+// paneOfPeer returns the live strand whose pane process is the nearest of peerPID and its ancestors,
+// or nil when there is none.
 // unreadable says what keeps a peer in no known pane from being told from a strand.
 // It is empty when every live strand's pane process is known.
 func paneOfPeer(peerPID int, strands []Strand, strandsErr error, parentPID func(int) (int, bool)) (pane *Strand, unreadable string) {
@@ -171,8 +174,7 @@ func paneOfPeer(peerPID int, strands []Strand, strandsErr error, parentPID func(
 	return nil, unreadable
 }
 
-// firstAncestor walks pid's ancestry, pid itself first, and answers the first process that matches.
-// The walk ends at a process whose parent cannot be read, one that is its own parent, or maxAncestryDepth.
+// firstAncestor returns the nearest of pid and its ancestors that matches, and whether one does within the depth limit.
 func firstAncestor(pid int, parentPID func(int) (int, bool), matches func(pid int) bool) (int, bool) {
 	for depth := 0; pid > 0 && depth < maxAncestryDepth; depth++ {
 		if matches(pid) {

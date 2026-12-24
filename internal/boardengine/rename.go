@@ -1,5 +1,6 @@
 // rename.go implements renaming an entry's slug in one write.
-// The entry keeps its other fields, dependents follow the new slug, and prose mentions of the old slug are reported.
+// The entry keeps its other fields, dependents follow the new slug,
+// and prose mentions of the old slug are reported.
 
 package boardengine
 

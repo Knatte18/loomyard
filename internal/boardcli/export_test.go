@@ -13,7 +13,8 @@ import (
 type TriageStartShuttle = triageStartShuttle
 
 // TriageStart runs `lym board triage start` over the worktree of location for the session strand, with payload.
-// The agent starts through shuttle, parent names the nearest live orch, and now is the start's time.
+// shuttle starts the agent, parent is the nearest live orchestrator,
+// and now is the start time.
 func TriageStart(out io.Writer, location *lymcwd.Location, strand, payload string, shuttle TriageStartShuttle, parent string, now time.Time) int {
 	return triageStart(out, location, strand, payload, triageStartSeams{
 		shuttle: func(*lymcwd.Location) (triageStartShuttle, error) { return shuttle, nil },

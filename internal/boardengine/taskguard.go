@@ -1,8 +1,7 @@
-// taskguard.go — which sessions a board write is judged to come from.
-// It holds the refusal of a write that creates or promotes a task from a run's agent session,
-// and the stamp a note such a session adds carries.
-// It also holds the refusal of every write of a dobby's run relay but a user note.
-// So it does of every write of a dobby's autonomy module but a note's removal.
+// taskguard.go holds the guards that judge which session a board write comes from.
+// It refuses a run agent's task creation or promotion, bar the triage strand's and those of a sandbox owner's run,
+// and stamps the notes a run of the board's own hub adds with the slug its agent's name carries.
+// It refuses a dobby's run relay every write but a user note, and its autonomy module every write but a note's removal.
 
 package boardengine
 
@@ -71,9 +70,9 @@ func isRelaySession(strandName string) bool {
 
 // checkRelayWrite refuses a net change of the run relay strandName that writes anything but a user note:
 // a note carrying the user type label.
-// The relay files the user note of a run's operator-only step, and makes no other board write.
-// An entry the write leaves as it was, and a done entry it drops, are no write of the relay's.
-// It returns the first refusal in after's order, then in loaded's.
+// The relay files a run's operator-only step as such a note.
+// An entry the write leaves as it was is no write of the relay's, and neither is a done entry it drops.
+// The error names the first refused entry, in after's order and then in loaded's.
 func checkRelayWrite(strandName string, loaded, after []Task) error {
 	if !isRelaySession(strandName) {
 		return nil
@@ -144,10 +143,10 @@ func isOperatorOrOrchSession(strandName string) bool {
 }
 
 // checkTaskCreation refuses a net change that creates a task, for a run agent's strandName.
-// triageStrand is the triage strand a triage record names and whose write passed its guard, "" for none;
-// that strand creates tasks as its record allows.
+// triageStrand names the triage strand, which may create tasks, or "" for none.
 // sandboxOwnerRun, when set, reports whether the session is a run of another hub that owns this hub as a sandbox.
-// Such a run creates tasks as the operator does, and the check is read only once a task is created.
+// Such a run may create tasks as the operator does,
+// and sandboxOwnerRun is only called once a task is created.
 // A task is created when after holds one whose slug loaded holds no task for.
 // A promote, a note upserted to kind task and a merge upserting a new task count;
 // a note write and an edit of an existing task do not.
@@ -172,7 +171,7 @@ func checkTaskCreation(strandName, triageStrand string, sandboxOwnerRun func() (
 
 // refuseTaskCreation refuses the run session strandName making slug a task.
 // It passes when sandboxOwnerRun reports the session a run of a hub that owns this hub as a sandbox.
-// A sandboxOwnerRun that fails refuses, naming its cause.
+// A sandboxOwnerRun that fails refuses, and the refusal wraps its error.
 func refuseTaskCreation(strandName, slug string, sandboxOwnerRun func() (bool, error)) error {
 	opening := fmt.Sprintf("the run session %s cannot make %q a task: only the operator decides what becomes a task", strandName, slug)
 	const fileNote = "file the follow-up as a note with `lym board upsert` and \"kind\":\"note\""

@@ -9,14 +9,14 @@ import (
 )
 
 // The names of the files the engine holds.
-// The token lives in lym's per-user credential directory.
+// The token lives in the per-user credential directory.
 // The socket lock and the peers record live in the per-user config directory.
 // Every hub of the machine shares them.
 // The rest live in the hub's Slack directory.
 const (
 	// TokenFileName is the machine's credential file: the bot token, the app-level token and the app id.
 	TokenFileName = lymdirs.SlackTokenFileName
-	// SocketLockFileName is the lock the holder of the machine's one Socket Mode connection holds.
+	// SocketLockFileName is the lock on the machine's one Socket Mode connection.
 	SocketLockFileName = "slack-socket.lock"
 	// AwayFileName is the hub's record of whether the operator is away from each orch.
 	AwayFileName = "away.json"
@@ -24,7 +24,7 @@ const (
 	ForwardingFileName = "forwarding.json"
 	// ChannelMapFileName is the hub's record of the Slack channel of each orch.
 	ChannelMapFileName = "orch-channels.json"
-	// InboxDirName is the directory where the socket holder drops a wake hint for the hub's relay.
+	// InboxDirName is the name of the directory that holds wake hints for the hub's relay.
 	InboxDirName = "inbox"
 	// SetupFileName is the hub's operator record.
 	SetupFileName = "setup.json"
@@ -54,7 +54,7 @@ const privateDirMode = 0o700
 type MachinePaths struct {
 	// TokenPath is the machine's credential file.
 	TokenPath string
-	// SocketLockPath is the lock the holder of the machine's one Socket Mode connection holds.
+	// SocketLockPath is the lock on the machine's one Socket Mode connection.
 	SocketLockPath string
 	// PeersPath is the machine's record of the approved machines, which every hub of the machine shares.
 	PeersPath string
@@ -62,21 +62,20 @@ type MachinePaths struct {
 
 // Geometry is every path and fact the engine is told about one hub.
 type Geometry struct {
-	// HubPath is the hub's directory.
 	HubPath string
 	// Shortname is the hub's recorded shortname, the prefix of the relay's creel program name.
 	Shortname string
 	// Machine is this machine's name, which is part of every channel name.
 	Machine string
-	// Dir is the directory on the inbox's filesystem where a hint is written before it is renamed into the inbox.
+	// Dir is the staging directory on the inbox's filesystem, for hints not yet in the inbox.
 	Dir string
 	// TokenPath is the machine's bot token file.
 	TokenPath string
 	// ChannelMapPath is the hub's record of the Slack channel of each orch.
 	ChannelMapPath string
-	// InboxDir is the directory where the socket holder drops a wake hint for the hub's relay.
+	// InboxDir is the directory that holds wake hints for the hub's relay.
 	InboxDir string
-	// SocketLockPath is the lock the holder of the machine's one Socket Mode connection holds.
+	// SocketLockPath is the lock on the machine's one Socket Mode connection.
 	SocketLockPath string
 	// SetupPath is the hub's operator record.
 	SetupPath string
@@ -93,8 +92,7 @@ type Geometry struct {
 	// ForwardingPath is the hub's record of whether each orch's slack button is on.
 	ForwardingPath string
 	// OutboxPath is the record of the mail the relay has read and not yet finished posting.
-	OutboxPath string
-	// RelayStatePath is the relay's state record.
+	OutboxPath     string
 	RelayStatePath string
 	// LockPath is the lock the live relay holds.
 	LockPath string
@@ -102,7 +100,7 @@ type Geometry struct {
 	LogPath string
 	// RunProcDir is the directory of the hub's process owner records.
 	RunProcDir string
-	// LymExecutable is the path of the running `lym` binary, which the relay's start re-executes.
+	// LymExecutable is the path of the running `lym` binary.
 	LymExecutable string
 }
 
@@ -112,7 +110,6 @@ func (geom Geometry) MachinePaths() MachinePaths {
 }
 
 // LiveHubs lists the Slack geometries of the machine's live hubs.
-// A failed read is the returned error, which a caller quotes as it is.
 type LiveHubs func() ([]Geometry, error)
 
 // recordLockPath returns the lock path of the record at path: a file in a locks directory beside the record.

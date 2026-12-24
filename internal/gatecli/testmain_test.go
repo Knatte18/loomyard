@@ -1,7 +1,7 @@
 // testmain_test.go runs the test binary under the hermetic git environment and tmux isolation.
-// It lets the integration test re-execute the binary as a helper process.
-// It carries no build tag, so it compiles into every tag set;
-// the helper roles themselves register from the integration-tagged file, since they spawn.
+// It also runs the test binary as the helper role that an environment variable names.
+// It has no build tag, so it compiles under every tag set;
+// the helper roles register from the integration-tagged file.
 
 package gatecli
 
@@ -14,12 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// helperEnv, when set to a key of helperRoles, turns the test binary into that helper role.
+// helperEnv is the environment variable that, when it names a helper role, makes the test binary run as that role.
 const helperEnv = "GATECLI_TEST_HELPER"
 
-// helperPollEnv, helperLeaseReadEnv and helperSlotPollEnv are durations that replace three production periods:
-// the one a front polls at, the one a runner reads its lease at and the pause between slot acquire attempts.
-// helperReleaseEnv is a path: the stand-in role waits at its start until a file exists there.
+// helperPollEnv, helperLeaseReadEnv and helperSlotPollEnv each hold a duration that replaces a production period:
+// the poll period, the lease read period and the pause between slot acquire attempts, in that order.
+// helperReleaseEnv holds a path: the stand-in role waits at its start until a file exists there.
 const (
 	helperPollEnv      = "GATECLI_TEST_POLL"
 	helperLeaseReadEnv = "GATECLI_TEST_LEASE_READ"
@@ -47,7 +47,6 @@ func awaitRelease(path string) {
 // It is empty outside the integration tier.
 var helperRoles = map[string]func() int{}
 
-// TestMain runs the tests under testmain.Main, or runs the helper role helperEnv names.
 func TestMain(m *testing.M) {
 	if role, ok := helperRoles[os.Getenv(helperEnv)]; ok {
 		if os.Getenv(helperEnv) == helperRoleStandIn {

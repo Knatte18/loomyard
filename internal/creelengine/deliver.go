@@ -1,5 +1,4 @@
-// deliver.go runs the Scheduler, which types queued injects, notices and reminders into panes through the delivery seam.
-// It runs one worker per receiver and acts on the Store.
+// deliver.go runs the Scheduler, which types queued injects, notices and reminders into panes.
 
 package creelengine
 
@@ -34,7 +33,7 @@ const (
 // It carries no sender text, so no post is typed.
 const BellLine = "[creel] Mail is waiting for you. End this turn now; creel hands the mail to you as the turn ends. Do not run lym creel read for it."
 
-// Scheduler delivers what the pool holds into panes, with one worker per receiver that has pending deliveries.
+// Scheduler delivers what the pool holds into panes.
 // At most one delivery is in flight per receiver.
 // It types queued injects into every live strand.
 // A hook strand, one marked CreelHooks, has its mail rung to its idle waiter.
@@ -74,11 +73,9 @@ func NewScheduler(store *Store, delivery Delivery, clock Clock) *Scheduler {
 	}
 }
 
-// Start subscribes to the store's wake notifications and starts the removed-holder sweep.
-// It launches a worker for each receiver the pool already shows with a queued inject or unread mail.
-// It launches a chaser for each holder of a chaseable message.
-// It launches an outbound worker for each hub with a pending outbound message.
-// It starts the machine hour loop, whose first pass returns every message to another machine already past its hour.
+// Start begins delivering, chasing and sending what the pool holds, what was pending before the call included,
+// and begins sweeping removed holders.
+// Every message to another machine already past its hour is returned.
 func (s *Scheduler) Start() {
 	s.store.SetWakeHook(s.wake)
 	s.store.SetOutboundHook(s.wakeOutbound)
@@ -111,8 +108,7 @@ func (s *Scheduler) Stop() {
 	s.wg.Wait()
 }
 
-// wake signals that receiver has something to deliver:
-// it nudges its worker, or starts one when the receiver has pending deliveries.
+// wake tells the scheduler that the pool changed for receiver.
 func (s *Scheduler) wake(receiver string) {
 	select {
 	case s.sweepWake <- struct{}{}:
@@ -155,12 +151,7 @@ type worker struct {
 	lastError map[string]string
 }
 
-// run probes the receiver from a 1-second base.
-// After every probe that delivers nothing, it doubles the wait, up to 8 seconds.
-// A wake notification or a probe that delivers resets the wait to the base.
-// The worker ends when nothing is pending.
-// While the receiver is live and unpaused, the wait is capped at the soonest queued inject's remaining TTL.
-// The wait never drops below the base, so the probe that expires the inject runs when its TTL runs out.
+// run delivers to the receiver until nothing is pending for it or the scheduler stops.
 func (w *worker) run() {
 	defer w.scheduler.wg.Done()
 	var lastWait time.Duration
@@ -183,6 +174,7 @@ func (w *worker) run() {
 			next = min(lastWait*2, probeBackoffCeiling)
 		}
 		lastWait = next
+		// Capped so that a queued inject expires when its TTL runs out, not up to a whole backoff later.
 		if w.running {
 			if remaining, queued := w.scheduler.store.remainingTTL(w.receiver); queued {
 				next = min(next, max(remaining, probeBackoffBase))
@@ -434,10 +426,10 @@ func (w *worker) wakeHookStrand(strand Strand, now time.Time) bool {
 	}
 }
 
-// typeBell types BellLine into a hook strand once it is idle.
+// typeBell types BellLine into a hook strand once it is idle, and reports whether it typed the line.
 // It records the bell for the claimable set ids whether the line landed or not.
 // A line that did not land is never typed again for the same set;
-// a busy send records nothing, so the next probe tries again.
+// a busy send records nothing, so the bell stays due.
 // Every send it makes logs one `creel bell` line.
 func (w *worker) typeBell(strand Strand, ids []int64) bool {
 	store := w.scheduler.store
@@ -474,7 +466,7 @@ func (w *worker) typeBell(strand Strand, ids []int64) bool {
 }
 
 // locate finds the receiver's strand and reports whether its TTL runs: it is live and no pause covers it.
-// An error reading the strands or the pause types nothing for this probe and freezes the TTL.
+// An error reading the strands or the pause counts as a TTL that does not run: nothing is typed and the TTL is frozen.
 func (w *worker) locate() (Strand, bool) {
 	strands, err := w.scheduler.delivery.Strands()
 	w.report("strands", err)
@@ -550,11 +542,11 @@ func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 	}
 }
 
-// typeNotice types the notice's line once the receiver is idle.
+// typeNotice types the notice's line once the receiver is idle, and reports whether it typed the line.
 // It journals the notice read once the line was typed, landed or not.
-// It reserves the notice before the send, so a tool-boundary claim never hands out the line being typed.
+// No tool-boundary claim hands out the line while it is being typed.
 // It types nothing when a claim took the notice first.
-// A busy send releases it unread for the next probe.
+// A busy send leaves the notice unread and unreserved.
 func (w *worker) typeNotice(strand Strand, notice Message) bool {
 	store := w.scheduler.store
 	if !w.idle(strand) || !store.reserveNotice(w.receiver, notice.ID) {
@@ -576,7 +568,8 @@ func (w *worker) typeNotice(strand Strand, notice Message) bool {
 	}
 }
 
-// remind types the reminder line when the receiver has unread mail, the backoff allows it and the receiver is idle.
+// remind types the reminder line when the receiver has unread mail, the backoff allows it and the receiver is idle,
+// and reports whether it typed the line.
 func (w *worker) remind(strand Strand, snap deliverySnapshot, now time.Time) bool {
 	if len(snap.unread) == 0 {
 		return false
@@ -611,7 +604,7 @@ func deliverableReceiver(name string) bool {
 }
 
 // hasPending reports whether receiver has a queued inject or unread mail to deliver.
-// A hold's muting is not considered, so a worker outlives a hold and delivers when it ends.
+// A hold's muting is not considered, so what a hold keeps back still counts as pending.
 func (s *Store) hasPending(receiver string) bool {
 	if !deliverableReceiver(receiver) {
 		return false
@@ -707,6 +700,7 @@ type deliverySnapshot struct {
 	hasReminder bool
 }
 
+// snapshot returns the deliverySnapshot of receiver as the pool stands now.
 func (s *Store) snapshot(receiver string) deliverySnapshot {
 	snap := deliverySnapshot{injects: s.Queued(receiver)}
 	s.mu.Lock()
@@ -839,7 +833,7 @@ func (s *Store) settleInjectLocked(id int64, event string) error {
 	return nil
 }
 
-// noteStall records the stall a probe read for receiver.
+// noteStall records the stall read for receiver.
 // Journals a stalled record when a non-empty stall differs from the standing one or the standing reading went stale.
 // Every non-empty reading stamps the time it was read.
 // It tells each waiter on the receiver's queued injects the stall when it differs from what that waiter was last told.
@@ -940,7 +934,7 @@ func (s *Store) journalReminded(receiver string, ids []int64, step int) error {
 	})
 }
 
-// wakeChaserLocked nudges the chaser of holder, or starts one when the holder holds a chaseable message and none runs.
+// wakeChaserLocked tells the chase of holder's messages that the pool changed.
 // The caller holds the scheduler's mutex.
 func (s *Scheduler) wakeChaserLocked(holder string) {
 	if running := s.chasers[holder]; running != nil {

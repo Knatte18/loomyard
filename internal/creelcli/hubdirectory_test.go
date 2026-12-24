@@ -1,6 +1,5 @@
-// hubdirectory_test.go covers the production HubDirectory over temporary hubs.
-// Each hub holds only a shortname record and a board creel.yaml, so nothing is spawned.
-// The rows replace the package's client seam, which is process-global state, so the test does not run in parallel.
+// `hubdirectory_test.go` covers the production `HubDirectory` over temporary hubs.
+// Its subtests replace fields of `seam`, the package's process-global client seam, so the tests do not run in parallel.
 
 package creelcli
 
@@ -20,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newShortnameHub creates a hub directory holding only a shortname record and returns its path.
+// `newShortnameHub` creates a hub directory holding only a shortname record and returns its path.
 func newShortnameHub(t *testing.T, root, name, shortname string) string {
 	t.Helper()
 	hub := filepath.Join(root, name)
@@ -34,7 +33,7 @@ func newShortnameHub(t *testing.T, root, name, shortname string) string {
 	return hub
 }
 
-// writeBoardCreelConfig writes the hub's board creel.yaml.
+// `writeBoardCreelConfig` writes the hub's board `creel.yaml`.
 func writeBoardCreelConfig(t *testing.T, hub, text string) {
 	t.Helper()
 	board := fabriclayout.BoltDir(hub)
@@ -46,15 +45,15 @@ func writeBoardCreelConfig(t *testing.T, hub, text string) {
 	}
 }
 
-// selfGeometry is the geometry of a hub the rows never touch on disk.
+// `selfGeometry` is the geometry of a hub the tests never touch on disk.
 var selfGeometry = creelengine.Geometry{HubPath: "/hubs/self", Shortname: "ly"}
 
-// recordsOf returns the records of stateDir.
+// `recordsOf` returns the records of stateDir.
 func recordsOf(stateDir string) hubregistry.Records {
 	return hubregistry.Records{StateDir: stateDir}
 }
 
-// writeCorruptRecord writes an undecodable machine record in the hub directory under stateDir.
+// `writeCorruptRecord` writes an undecodable machine record in the hub directory under stateDir.
 func writeCorruptRecord(t *testing.T, stateDir string) {
 	t.Helper()
 	hubDir := hubregistry.HubDir(stateDir)

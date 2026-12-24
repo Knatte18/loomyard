@@ -1,7 +1,6 @@
 // verifywindow.go keeps the window a judge session could edit in on its session mark.
-// It records each guard check there.
-// It tells by a changed file's modification time whether the session could have made the change.
-// It words the guard's halt over the changes the session could have made.
+// It tells which changed files the session could have made, and records each guard check on the mark.
+// It words the guard's halt over those changes.
 
 package driftengine
 
@@ -50,8 +49,8 @@ func judgeAskSpans(seat *JudgeParentSeat, spawnID string, now time.Time) ([]idle
 	return spans, nil
 }
 
-// judgeChanges returns the changes the judge session the mark records could have made:
-// texts holds each one's text, and described each text followed by when its file was modified against the window.
+// judgeChanges returns the text of each change the judge session the mark records could have made.
+// described holds the same texts, each followed by when its file was modified against the window, when it has a file.
 // seat locates the session's asks to the run's parent; nil reads none.
 func judgeChanges(seat *JudgeParentSeat, changes []GuardChange, mark SessionMark, now time.Time) (texts, described []string, err error) {
 	idle, err := judgeAskSpans(seat, mark.SpawnID, now)
@@ -111,7 +110,8 @@ func judgeChange(path string, mark SessionMark, idle []idleSpan, now time.Time) 
 }
 
 // changedSince returns why the checkouts no longer match snapshot, and empty when they match.
-// mark is the open judge-session mark, and returned says the judge session has just returned.
+// mark is the open judge-session mark,
+// and returned says the judge session has just returned.
 // It names only the changes the judge session could have made, each with its file's modification time against its window.
 // It names the directory that holds the snapshot's copies and the way to restore.
 // It tells the parent or the operator to keep that directory, since the resume compares against it.
@@ -119,7 +119,7 @@ func judgeChange(path string, mark SessionMark, idle []idleSpan, now time.Time) 
 // It also names what still differs but is now left out as another process's, by its file's modification time.
 // A check that names changes ends the session's window when the session has returned.
 // It also ends it when no judge chair is live and no end of the judge is recorded.
-// The check is recorded on the mark through recordGuardHalt.
+// The check is recorded on the mark.
 func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, returned bool) (string, error) {
 	d := p.deps
 	now := p.now()
@@ -175,16 +175,14 @@ func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, ret
 	return fmt.Sprintf("%s; the snapshot taken before it ran, with a copy of each untracked file, is in %s; way forward: the parent or the operator takes a legitimate change into the snapshot with lym drift amend <slug> --accept <checkout>:<path>, the path as this message names it; or resets a moved branch to its snapshot HEAD, restores a changed tracked file from its HEAD and an untracked path from the snapshot's copy, deletes %s and keeps the snapshot directory, which the resume compares against; then runs lym loom resume", lead, d.JudgeSnapshotDir, deletes), nil
 }
 
-// ErrRecordsDiffer is what ReopenJudgeWindow returns over records that differ from their newest records commit.
-// It sets nothing aside then, so the old snapshot stays in force until the records are restored.
+// ErrRecordsDiffer reports that the records differ from their newest records commit,
+// so the old snapshot stays in force until the records are restored.
 var ErrRecordsDiffer = errors.New("drift: the records differ from their newest drift-records commit, so the judge's snapshot was not set aside")
 
 // ReopenJudgeWindow sets aside the snapshot of an open judge session,
-// so the next Drift-Verify or Drift-Recheck pass takes a fresh snapshot and opens a fresh window for the session.
-// A goto onto either row calls it: the goto restarts the row's work on purpose,
-// and the old snapshot would hold against the session every change the run made since.
+// so the next pass takes a fresh snapshot and opens a fresh window.
 // Records with no scope, no open judge session or a snapshot already set aside are left as they are.
-// Over records that differ from their commit it sets nothing aside and returns ErrRecordsDiffer.
+// Otherwise, over records that differ from their commit it sets nothing aside and returns ErrRecordsDiffer.
 func ReopenJudgeWindow(d Deps) error {
 	rec, err := ReadRecords(d)
 	if err != nil {
@@ -204,7 +202,8 @@ func ReopenJudgeWindow(d Deps) error {
 
 // recordGuardHalt records a guard check on the open judge-session mark, given the changes it named.
 // A check that names changes records them, so the next check words what was restored.
-// The first such check with endsWindow set records its time as the halt's, and a later one keeps that time.
+// The first such check with endsWindow set records its time as the halt's,
+// and a later one keeps that time.
 // One that names none clears a recorded halt.
 // A check of a session that has not returned that names none also records its time as the mark's CheckedAt.
 // It clears the mark's EndedAt too, since the resumed run reopens the session.

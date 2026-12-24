@@ -74,7 +74,7 @@ func table(b *strings.Builder, header []string, rows [][]string) {
 	}
 }
 
-// formatFloat spells a mean or share, no data when nil.
+// formatFloat returns value to two decimal places, or no data when value is nil.
 func formatFloat(value *float64) string {
 	if value == nil {
 		return noData
@@ -82,7 +82,7 @@ func formatFloat(value *float64) string {
 	return fmt.Sprintf("%.2f", *value)
 }
 
-// formatInt spells a count, no data when nil.
+// formatInt returns value as a whole number, or no data when value is nil.
 func formatInt(value *int) string {
 	if value == nil {
 		return noData
@@ -90,7 +90,8 @@ func formatInt(value *int) string {
 	return fmt.Sprint(*value)
 }
 
-// formatCounts spells a map of counts as sorted `key n` pairs; nil is no data and an empty map is none.
+// formatCounts returns counts as sorted `key n` pairs.
+// It returns no data when counts is nil, and none when it is empty.
 func formatCounts(counts map[string]int) string {
 	if counts == nil {
 		return noData
@@ -110,7 +111,8 @@ func formatCounts(counts map[string]int) string {
 	return strings.Join(pairs, ", ")
 }
 
-// formatWakes spells the wake kinds of every source as `source: kind n` pairs.
+// formatWakes returns the wake kinds of every source as `source: kind n` pairs, sorted by source.
+// It returns no data when wakes is nil.
 func formatWakes(wakes map[string]map[string]int) string {
 	if wakes == nil {
 		return noData
@@ -127,6 +129,7 @@ func formatWakes(wakes map[string]map[string]int) string {
 	return strings.Join(parts, "; ")
 }
 
+// wakeRows spells each week's run, wake, automatic step and paused figures as a table row.
 func wakeRows(weeks []Week) [][]string {
 	rows := make([][]string, len(weeks))
 	for i, w := range weeks {
@@ -135,6 +138,7 @@ func wakeRows(weeks []Week) [][]string {
 	return rows
 }
 
+// stopRows spells each stop and failure class of each week as a table row; a kind a week holds as nil gets one no-data row.
 func stopRows(weeks []Week) [][]string {
 	var rows [][]string
 	for _, w := range weeks {
@@ -154,10 +158,13 @@ func stopRows(weeks []Week) [][]string {
 	return rows
 }
 
+// freshCountsCell returns c as its fresh, aged and no pre-image counts, separated by slashes.
 func freshCountsCell(c FreshCounts) string {
 	return fmt.Sprintf("%d / %d / %d", c.Fresh, c.Aged, c.NoPreImage)
 }
 
+// freshRows spells each week as a table row: its landings by kind, its hand figure,
+// and the fix and unmapped shares with their fresh, aged and no pre-image counts.
 func freshRows(weeks []Week) [][]string {
 	rows := make([][]string, len(weeks))
 	for i, w := range weeks {
@@ -172,6 +179,7 @@ func freshRows(weeks []Week) [][]string {
 	return rows
 }
 
+// roundRows spells each segment of each week as a table row, in order of segment name.
 func roundRows(weeks []Week) [][]string {
 	var rows [][]string
 	for _, w := range weeks {

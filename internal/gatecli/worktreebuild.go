@@ -1,5 +1,4 @@
-// worktreebuild.go runs the hub's build step once in a worktree for a caller that runs no tier.
-// Such a caller needs what the build makes, or only whether the worktree builds.
+// worktreebuild.go runs the hub's build step once in a worktree, outside every tier run, and reports how it ended.
 
 package gatecli
 
@@ -29,9 +28,9 @@ type worktreeBuild struct {
 	root string
 	// cfg is the gate config whose build step runs; the step is declared.
 	cfg gateslot.Config
-	// hubEnv holds the hub env module's variables, which the build gets.
+	// hubEnv holds the hub's environment variables, which the build gets.
 	hubEnv envconfig.Config
-	// site labels the build in the log, the slot's holder record and the wait record.
+	// site labels the build in the log, in its gate slot and in its wait record.
 	site string
 	// gate is the gate key whose priority the slot is taken with, empty for none.
 	gate string
@@ -59,7 +58,7 @@ type worktreeBuildEnd struct {
 
 // run runs the build step in its dir under the worktree root, with its output to out, and returns how it ended.
 // The build holds one gate slot, or runs inside the slot an enclosing gate run holds.
-// It runs as a tied child of the platform shell, with the gate's child environment and the build's own env.
+// It runs with the gate's child environment and the build's own variables.
 // The build is bounded by its own timeout_min counted from the slot hold.
 // It writes no run record.
 func (b worktreeBuild) run(ctx context.Context, out io.Writer) worktreeBuildEnd {
@@ -94,9 +93,9 @@ func (b worktreeBuild) run(ctx context.Context, out io.Writer) worktreeBuildEnd 
 }
 
 // holdSlot takes one gate slot for the build, waiting until one frees or ctx is cancelled.
-// It keeps a wait record in the worktree's wait directory until the acquire returns.
+// It keeps a wait record until the acquire returns.
 // The lease is nil, with no wait, inside the slot an enclosing gate run holds.
-// It also returns the `-p` value of the pool's limits for the build's Go flags.
+// It also returns the pool's Tier0Parallel limit, the `-p` value for the build's Go flags.
 func (b worktreeBuild) holdSlot(ctx context.Context) (*gateslot.Lease, int, error) {
 	pool := hubgeom.GateSlots(b.location)
 	pool.KeepLimits(b.cfg.Limits())
@@ -122,11 +121,10 @@ func (b worktreeBuild) holdSlot(ctx context.Context) (*gateslot.Lease, int, erro
 }
 
 // BuildWorktree runs the build step of cfg once in location's worktree, on this machine and with no test run.
-// It answers whether the worktree, uncommitted edits included, still builds: a nil error is a build that passed.
+// A nil error means the build passed: the worktree, uncommitted edits included, still builds.
 // cfg is the gate config of location's hub as loaded, and must declare a build step.
 // site labels the build in the log and in the gate slot it holds.
 // The build's output goes to out.
-// The error says how the build ended, or why it did not run.
 func BuildWorktree(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, site string, out io.Writer) error {
 	root := location.WorktreePath()
 	hubEnv, err := envconfig.LoadConfig(configDirs(location, true))

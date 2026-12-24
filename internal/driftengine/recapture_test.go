@@ -1,4 +1,4 @@
-// recapture_test.go — tier 0 tests for Recapture over the Drift-Baseline fixture, at a running Dependency-Await row.
+// recapture_test.go — tier 0 tests for Recapture over the Drift-Baseline fixture, at a running row awaiting a dependency.
 
 package driftengine
 
@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecapture covers when the re-capture takes no capture, waits on a held lock, starts one and halts.
-// It also checks that lym drift defer is admitted at each capture halt it leaves.
 func TestRecapture(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,9 +21,11 @@ func TestRecapture(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(f *recaptureFixture)
-		// wantReason lists text the reason holds; nil wants no reason.
+		// wantReason lists text the reason holds.
+		// nil wants no reason.
 		wantReason []string
-		// wantErr lists text the error holds; nil wants no error.
+		// wantErr lists text the error holds.
+		// nil wants no error.
 		wantErr    []string
 		wantStarts int
 		wantRuns   int

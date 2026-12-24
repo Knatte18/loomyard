@@ -72,7 +72,7 @@ func (c tierCounts) onlySkipped() bool {
 // counter is the writer a tier command's stdout and stderr go through.
 // It passes the output on as text and counts the tests it reports.
 // The totals decide nothing about the run's outcome;
-// the per-package counts let a go-json tier fail a package that ran none of its tests.
+// in a go-json tier, a package that ran none of its tests can fail on its per-package count.
 type counter interface {
 	io.Writer
 	// Flush emits a trailing partial line that no newline ended.
@@ -138,7 +138,7 @@ var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b|\bno s
 	`\bgit \S+ is below \S+, which\b|\bcannot create a reftable repository\b|` +
 	`\bnot in npm's local cache\b|\bnpm's local cache cannot resolve\b|\bcargo-nextest is not installed\b`)
 
-// missingProgramPatterns read the missing program's name out of a line missingToolSkip matches, tried in order.
+// missingProgramPatterns read the missing program's name out of a line saying the PATH lacks it, tried in order.
 // Each one's first group is the name, perhaps quoted.
 // It is the program of a lookup error or of `no <program> on PATH`.
 // Otherwise it is the word before `not on PATH`, past a `toolchain`, `binary` or `program` that follows it.
@@ -174,7 +174,7 @@ type runFailure struct {
 	pkg string
 	// test is the failed test's path, subtests included; empty for a package failure and a lint finding.
 	test string
-	// lines are the failure's first printed lines, trimmed and without go test's status lines, at most failureKeptLines.
+	// lines are the failure's first printed lines, trimmed and without go test's status lines, up to a fixed cap.
 	// A lint finding has its one line.
 	lines []string
 	// dropped counts the printed lines past those kept, which only the run's log holds.
@@ -186,19 +186,19 @@ type runFailure struct {
 }
 
 const (
-	// failureKeptLines caps the lines one failure keeps; the failure report never shows more lines than that.
+	// failureKeptLines caps the lines one failure keeps.
 	failureKeptLines = failureReportLines
 	// unparsedLines caps the lines a counter keeps of output no test event carried.
 	unparsedLines = 12
 )
 
-// keptLines holds the first failureKeptLines lines of one failure's output and counts the lines past them.
+// keptLines holds the first lines of one failure's output, up to a fixed cap, and counts the lines past them.
 type keptLines struct {
 	lines   []string
 	dropped int
 }
 
-// add keeps line, or counts it once failureKeptLines lines are kept.
+// add keeps line, or only counts it once the cap on kept lines is reached.
 func (k *keptLines) add(line string) {
 	if len(k.lines) < failureKeptLines {
 		k.lines = append(k.lines, line)
@@ -220,6 +220,7 @@ type lineReader struct {
 	handle  func(line []byte, terminated bool) error
 }
 
+// Write implements io.Writer.
 func (r *lineReader) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -238,6 +239,7 @@ func (r *lineReader) Write(p []byte) (int, error) {
 	}
 }
 
+// Flush hands a trailing partial line, when there is one, to handle as unterminated.
 func (r *lineReader) Flush() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -261,7 +263,7 @@ func (r *lineReader) passThrough(line []byte, terminated bool) error {
 // goJSONCounter reads `go test -json` events and writes their output text.
 // Failures, panics and build errors read as plain `go test` prints them.
 // A line that is no JSON event, such as a `go build` or `go vet` step's output, passes through verbatim,
-// and its first lines are kept for the failure report.
+// and its first lines are kept.
 type goJSONCounter struct {
 	lines  lineReader
 	counts tierCounts
@@ -279,7 +281,7 @@ type goJSONCounter struct {
 	buildLines   map[string]keptLines
 	// failedPackages holds the packages with a failed test, whose own fail event the test explains.
 	failedPackages map[string]bool
-	// killedPackages holds the packages whose output carried killedBinaryLine.
+	// killedPackages holds the packages whose output said SIGKILL ended their test binary.
 	killedPackages map[string]bool
 	// failures holds every failed test, parents of failed subtests included, and each failed package no test explains.
 	failures []runFailure
@@ -294,7 +296,7 @@ type goJSONCounter struct {
 	// pendingCosts holds, per package, the cost line its output carried since its latest start event.
 	// It holds it until the package's closing event.
 	pendingCosts map[string]testcost.Cost
-	// toolSkips holds the tests whose skip reason missingToolSkip or missingCapabilitySkip matches.
+	// toolSkips holds the tests whose skip reason names a missing program or host capability.
 	toolSkips []toolSkip
 	// latestLines holds, per test in flight, its latest printed line except go test's status lines.
 	// When the test skips, that line is its skip reason.
@@ -339,6 +341,7 @@ type goTestEvent struct {
 	FailedBuild string
 }
 
+// Write implements io.Writer.
 func (c *goJSONCounter) Write(p []byte) (int, error) { return c.lines.Write(p) }
 
 func (c *goJSONCounter) Flush() error { return c.lines.Flush() }
@@ -621,7 +624,7 @@ func (c *goJSONCounter) observePackageOutcome(event goTestEvent) {
 }
 
 // appendKept adds line to the lines kept under key and returns the map, made when nil.
-// It drops a status or summary line.
+// It drops a status or summary line and a line that starts with `# `.
 func appendKept(held map[string]keptLines, key, line string) map[string]keptLines {
 	if isStatusLine(line) || strings.HasPrefix(line, "# ") {
 		return held
@@ -686,7 +689,8 @@ func (c *goJSONCounter) observePackage(event goTestEvent) {
 	}
 }
 
-// handle runs under the line reader's lock.
+// handle counts the event on line and writes its output text; a line that is no JSON event passes through verbatim.
+// The caller must hold the line reader's lock.
 func (c *goJSONCounter) handle(line []byte, terminated bool) error {
 	var event goTestEvent
 	if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &event) != nil || event.Action == "" {
@@ -724,7 +728,7 @@ func (c *goJSONCounter) handle(line []byte, terminated bool) error {
 // It reads the minimal logger's one-line summary and the normal and detailed loggers' summary of several lines.
 // It also reads each failed test's block, which opens with the `Failed <name> [<duration>]` line.
 // The block runs up to a blank line, the next result line or a summary line.
-// An invocation whose results file the gate read has its console counts and failures replaced by the file's.
+// The console counts and failures of an invocation can be replaced by those of its results file.
 type vstestCounter struct {
 	lines  lineReader
 	counts tierCounts
@@ -750,7 +754,8 @@ func (c *vstestCounter) startInvocation() {
 	c.inFailure, c.inTotals = false, false
 }
 
-// replaceInvocation replaces what the invocation since startInvocation counted from its console output with results.
+// replaceInvocation replaces what the invocation since startInvocation counted from its console output with results,
+// and adds the run messages of results to those kept.
 func (c *vstestCounter) replaceInvocation(results trxResults) {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
@@ -773,6 +778,7 @@ func (c *vstestCounter) RunMessages() []string {
 	return slices.Clone(c.runMessages)
 }
 
+// Write implements io.Writer.
 func (c *vstestCounter) Write(p []byte) (int, error) { return c.lines.Write(p) }
 
 func (c *vstestCounter) Flush() error { return c.lines.Flush() }
@@ -796,14 +802,14 @@ func (c *vstestCounter) Started() (tests, binaries int) { return 0, 0 }
 func (c *vstestCounter) PackageTimes() map[string]packageTime { return nil }
 
 // Failures returns a copy of the failed tests read so far.
-// Each keeps the first failureKeptLines lines of its block, section headings left out, and counts the rest.
+// Each keeps the first lines of its block up to a fixed cap, section headings left out, and counts the rest.
 func (c *vstestCounter) Failures() []runFailure {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
 	return slices.Clone(c.failures)
 }
 
-// Unparsed returns nil: a VSTest run's output is all text, so the failure report reads its log instead.
+// Unparsed returns nil: a VSTest run's output is all text.
 func (c *vstestCounter) Unparsed() []string { return nil }
 
 // Unfinished returns nil: a VSTest run reports no start event of a test.
@@ -815,7 +821,8 @@ func (c *vstestCounter) ToolSkips() []toolSkip { return nil }
 // Outcomes returns nil: a VSTest run names no package of a test.
 func (c *vstestCounter) Outcomes() map[testKey]tierCounts { return nil }
 
-// handle runs under the line reader's lock.
+// handle counts what line reports and passes it through.
+// The caller must hold the line reader's lock.
 func (c *vstestCounter) handle(line []byte, terminated bool) error {
 	c.observeFailure(string(line))
 	c.observeSummary(line)
@@ -874,7 +881,7 @@ func (c *vstestCounter) observeSummary(line []byte) {
 // A `Failed` result line opens a failed test's block;
 // any other result line, a blank line or a summary line closes it.
 // A line inside the block is kept, trimmed, unless it is a section heading;
-// past failureKeptLines lines it is counted instead.
+// past the cap on kept lines it is counted instead.
 func (c *vstestCounter) observeFailure(line string) {
 	text := strings.TrimSpace(line)
 	if match := vstestResult.FindStringSubmatch(line); match != nil {

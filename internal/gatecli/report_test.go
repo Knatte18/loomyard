@@ -45,7 +45,8 @@ func TestGateReport(t *testing.T) {
 			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1, SkippedRerun: &gateslot.SkippedRerun{Tests: 4, Binaries: 2},
 			SlowestTests: []gateslot.PackageTests{{Package: "m/c", Tests: []gateslot.TestTime{{Test: "TestC", Seconds: 50}}}}},
 		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
-		// A call's start is its earliest record's, and its counts add up over its tier runs.
+		// A call's start is its earliest record's,
+		// and its counts add up over its tier runs.
 		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"},
 			CallID: "c1", Discovered: 3, Passed: 3},
 		{Slug: "s1", TierList: []int{0, 1}, ScopeForm: "all", Start: at, WallSec: 3},
@@ -54,7 +55,8 @@ func TestGateReport(t *testing.T) {
 			PackageCosts:  []gateslot.PackageCost{{Package: "m/a", Cost: newerCostA}},
 			SlowestTests:  []gateslot.PackageTests{{Package: "m/a", Tests: []gateslot.TestTime{{Test: "TestA1", Seconds: 3}, {Test: "TestA2", Seconds: 1}}}},
 			CallID:        "c4", Discovered: 5, Passed: 5},
-		// The older record's time, cost and slowest tests of m/a give way to the newer ones, and m/b's are the only ones of it.
+		// The older record's time, cost and slowest tests of m/a give way to the newer ones,
+		// and m/b's are the only ones of it.
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7, CallID: "c0", Discovered: 7, Passed: 6, Skipped: 1,
 			BudgetNotices: []gateslot.BudgetNotice{
 				{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 9, Host: "neve", BudgetSec: 300, Exempt: true},
@@ -81,7 +83,8 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}, CallID: "c5", Discovered: 4, Passed: 4},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
-		// A tier's rerun replaces its first attempt in the call, and the guard step of the same tier still counts.
+		// A tier's rerun replaces its first attempt in the call,
+		// and the guard step of the same tier still counts.
 		// So does the local run of its farm-skipped tests: only the rerun's and the guard step's add to the call.
 		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at.Add(-time.Minute), ExitCode: 139, RunnerCrash: "SIGSEGV", CallID: "c6", Discovered: 9, Passed: 7, Failed: 2,
 			SkippedRerun: &gateslot.SkippedRerun{Tests: 5, Binaries: 3}},
@@ -121,7 +124,8 @@ func TestGateReport(t *testing.T) {
 	// An abandoned tier or build record counts in the abandoned totals alone, beside the finished records of its key.
 	// A build record counts in build_runs and build_seconds alone.
 	build := row{Slug: "s3", GateKey: "batch", Host: "neve", BuildRuns: 1, BuildSeconds: 4, AbandonedRuns: 1, AbandonedWait: 1, AbandonedWall: 2}
-	// A record naming no host is the caller's, and a no-verdict record counts in no_verdict_runs alone.
+	// A record naming no host is the caller's,
+	// and a no-verdict record counts in no_verdict_runs alone.
 	// One in which a Go toolchain program crashed counts in toolchain_crashes too, on the host that faulted.
 	local := row{Slug: "s4", GateKey: "card", Host: "neve", TierRuns: 4, WallSeconds: 2}
 	farm := row{Slug: "s4", GateKey: "card", Host: "septim", TierRuns: 1, FarmFirstRuns: 1, WallSeconds: 3, NoVerdictRuns: 2, ToolchainCrashes: 1}
@@ -186,7 +190,8 @@ func TestGateReport(t *testing.T) {
 	}
 	// Each run a row's tier runs or partly carried tiers count gives its own figures, in record order;
 	// a carried tier, a build, an abandoned run and a run with no verdict give none.
-	// cpu_seconds sums the user and system time of the record's package costs, and a record with none has none.
+	// cpu_seconds sums the user and system time of the record's package costs,
+	// and a record with none has none.
 	// skipped_rerun_start is when the run's local run of the tests a farm skips started.
 	type tierRunRow struct {
 		Slug              string   `json:"slug"`

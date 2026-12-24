@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeTRX writes content to the file called name inside dir.
 func writeTRX(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -56,7 +57,8 @@ running: A</Text></RunInfo>
 		files map[string]string
 		// recording is the results file read instead of one in the temporary directory.
 		recording string
-		// path is the name read inside the temporary directory; an empty one reads the directory itself.
+		// path is the name read inside the temporary directory;
+		// an empty one reads the directory itself.
 		path         string
 		wantCounts   tierCounts
 		wantFailures []runFailure

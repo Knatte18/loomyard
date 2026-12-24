@@ -1,5 +1,5 @@
 // beammodes.go holds the settings the board files show:
-// the types a reader answers in, the process-wide reader the lym root installs,
+// the types a reader answers in, the process-wide reader every board render reads through,
 // and the README's Settings section and the mode lines a render writes.
 
 package boardengine
@@ -22,21 +22,22 @@ import (
 type BeamModes struct {
 	// Machine names the machine the settings were read on, empty when its name did not read.
 	Machine string
-	// Root holds the root's settings, read from the prime's worktree; its landing facts stay empty.
+	// Root holds the root's settings.
+	// Its landing facts are empty.
 	Root BeamMode
 	// Beams holds each beam's settings and landing facts by slug.
-	// A beam whose worktree is not on this machine, or could not be looked up, is absent.
-	// The board files say the settings of an open absent beam were not read.
+	// A beam whose worktree is not on this machine, or could not be looked up, is absent,
+	// and the board files say of an open one that its settings were not read.
 	Beams map[string]BeamMode
 	// Hub holds the settings the hub holds once for every beam.
 	Hub HubSettings
-	// Accounts holds the account each running task runs on, by slug, as its account cell shows it.
-	// An entry it lacks shows no account.
+	// Accounts holds the account each running task runs on, by slug.
+	// A running task whose account did not read is absent.
 	Accounts map[string]ListedAccount
 	// RootCells is the reading of the prime's autonomy, with the cell overrides read over its chain.
 	RootCells stopclass.Reading
 	// TableKeys maps each setting key of the autonomy table to the name it renders as.
-	// The render writes the autonomy page only when it holds keys.
+	// Without keys, the root's Autonomy cell has no link to the autonomy page.
 	TableKeys map[stopclass.SettingKey]string
 }
 
@@ -51,27 +52,27 @@ type BeamMode struct {
 	// PullRequest is beam.pull_request as it resolves for the members.
 	PullRequest SettingValue
 	// WindowPlacement is the window mode in force for the members' terminal windows: off, same or next.
-	// Where beam.window_placement resolves to "", it is this machine's desktop.window_placement, set by MachineSubject.
+	// Where beam.window_placement resolves to "", it is this machine's own desktop.window_placement, set by MachineSubject.
 	WindowPlacement SettingValue
 	// MaxRuns is beam.max_runs, the most runs the worktree drives at once, as the worktree's own config resolves it.
 	MaxRuns SettingValue
 	// Account is beam.account as it resolves for the root or the beam itself: auto or a hub letter.
-	// An older build's account number 1 to 26 stays in decimal and reads as the letter at that position.
+	// An older build's number from 1 to 26, kept in decimal, reads as the letter at that position.
 	// An older build's `default` reads as auto.
 	Account SettingValue
 	// TaskAccount is the account the tasks directly below the root or the beam run under:
 	// the nearest beam.task_account, else the nearest beam.account, in Account's forms.
 	TaskAccount SettingValue
 	// ParentBranch is the branch the beam lands on.
-	// It is empty when the beam's origin record is not on this machine or did not read.
+	// It is empty when the branch is not known.
 	ParentBranch string
 	// PullRequestNumber and PullRequestURL name the beam's own recorded pull request.
-	// The number is 0 when none is recorded or the record did not read.
+	// The number is 0 when no pull request is recorded.
 	PullRequestNumber int
 	PullRequestURL    string
 }
 
-// settings returns the mode's settings in the order the board files show them, the order of settingLabels.
+// settings returns the mode's settings in the order of settingLabels, the order they appear on the board.
 func (m BeamMode) settings() []SettingValue {
 	return []SettingValue{m.Autonomy, m.TriageCadence, m.TriageTypes, m.PullRequest, m.WindowPlacement, m.MaxRuns, m.Account, m.TaskAccount}
 }
@@ -80,7 +81,7 @@ func (m BeamMode) settings() []SettingValue {
 type HubSettings struct {
 	// GateSlots is gate.slots, how many gate runs the hub executes at once, this machine's override included.
 	GateSlots SettingValue
-	// MaxRuns is beam.hub_max_runs, the most runs the dobbies of the prime and every beam drive at once on this machine.
+	// MaxRuns is beam.hub_max_runs, the most runs the prime and every beam drive at once on this machine.
 	MaxRuns SettingValue
 	// DefaultProfiles maps each recipe to the run profile a task of it takes when it names none.
 	DefaultProfiles map[string]string
@@ -99,7 +100,7 @@ type HubSettings struct {
 
 // AccountLogin is one of the hub's accounts and when its login runs out, so the operator must log it in again.
 type AccountLogin struct {
-	// Name is the account as views name it: its hub letters and its number.
+	// Name is the account, named by its hub letters and its number.
 	Name string
 	// EndsAt is when the account's login runs out, the zero time when that is not known.
 	EndsAt time.Time
@@ -117,9 +118,11 @@ type HubAccount struct {
 type HubAccountWindow struct {
 	// Label names the window briefly.
 	Label string
-	// Read reports that a reading of the window is stored; without one the reading's fields are zero.
+	// Read reports that a reading of the window is stored.
+	// Without one, the reading's fields are zero.
 	Read bool
-	// Absent reports that the account's stored reading holds other windows but not this one, so its plan has no such window.
+	// Absent reports that the account's stored reading holds other windows but not this one.
+	// The account's plan has no such window.
 	Absent bool
 	// Stale reports that the reading is older than the window's length.
 	Stale bool
@@ -129,7 +132,8 @@ type HubAccountWindow struct {
 	ResetsAt time.Time
 	// ReadAt is when the reading was taken, the zero time when that is not known.
 	ReadAt time.Time
-	// Forecast is the percentage the window reaches at its horizon at the account's current burn; 0 for an absent window.
+	// Forecast is the percentage the window reaches at its horizon at the account's current burn.
+	// It is 0 for an absent window.
 	Forecast float64
 }
 
@@ -137,9 +141,9 @@ type HubAccountWindow struct {
 type SettingValue struct {
 	Value string
 	// SetBy is the slug of the worktree whose own files set Value.
-	// RootSubject stands for the prime.
-	// MachineSubject stands for this machine's own config.
-	// It is empty when no worktree sets it, so a default decides: the template, or for beam.max_runs the hub's default file.
+	// RootSubject stands for the prime and MachineSubject for this machine's own config, neither a slug.
+	// It is empty when no worktree sets it, so a default decides:
+	// the template, or for beam.max_runs the hub's default file.
 	SetBy string
 	// Unread reports that the value did not read, so the board files say so in its place.
 	Unread bool
@@ -152,7 +156,7 @@ const MachineSubject = "(machine)"
 // BeamModeReader reads the BeamModes of the root and of the beams named, for the hub whose board directory is boardDir.
 type BeamModeReader func(boardDir string, beams []string) (BeamModes, error)
 
-// installedBeamModeReader holds the reader Config.Outputs hands every render, nil while none is installed.
+// installedBeamModeReader holds the reader every board render reads through, nil while none is installed.
 var installedBeamModeReader atomic.Pointer[BeamModeReader]
 
 // InstallBeamModeReader makes reader the one every board render of this process reads the beam modes through.
@@ -169,9 +173,9 @@ func installedReader() BeamModeReader {
 	return nil
 }
 
-// readBeamModes reads the modes of the root and of the open beams among tasks through out's reader.
-// It returns nil when out has no reader or the read fails, which it logs,
-// so the render shows no Settings section and no mode line.
+// readBeamModes returns the modes of the root and of the open beams among tasks through out's reader,
+// or nil when none are read.
+// A failure is only logged.
 func readBeamModes(boardPath string, tasks []Task, out Outputs) *BeamModes {
 	if out.BeamModes == nil {
 		return nil
@@ -213,7 +217,7 @@ const (
 
 // The texts of the intake row saying whether intake runs on its own.
 const (
-	// intakeAutomaticText says the prime's dobby starts the intake agent on its timer.
+	// intakeAutomaticText says intake starts on its own, without the operator's asking.
 	intakeAutomaticText = "automatic, since the root's autonomy is full"
 	// intakeManualText says intake runs only when the operator asks.
 	intakeManualText = "on the operator's word"
@@ -272,8 +276,8 @@ const (
 	blockedText = "blocked until"
 )
 
-// settingsSection is the README's Settings section and the blank line after it, empty when the render has no modes.
-// It names the machine the settings were read on, since a machine's own layers decide some of them.
+// settingsSection returns the README's Settings section and the blank line after it, empty when the render has no modes.
+// It names the machine the settings were read on.
 // Its table holds a row for each open beam and for the root, in the order their README sections stand.
 // Each row ends in the hub's max runs, the same in every row, a beam not read on this machine included.
 // A second table under it holds the other settings the hub holds once.
@@ -295,7 +299,7 @@ func (b boardView) settingsSection() []string {
 	return append(append(lines, ""), b.hubSettingsTable()...)
 }
 
-// machineText names the machine the settings were read on: its name in a code span, or a statement that it did not read.
+// machineText returns the machine the settings were read on: its name in a code span, or a statement that it did not read.
 func (b boardView) machineText() string {
 	if b.modes.Machine == "" {
 		return unnamedMachineText
@@ -325,7 +329,7 @@ func (b boardView) beamMode(project Task) (mode BeamMode, own string, found bool
 	return mode, project.Slug, found
 }
 
-// settingCells are the Settings table's cells of project, the root or an open beam, one per setting label.
+// settingCells returns the Settings table's cells of project, the root or an open beam, one per setting label.
 func (b boardView) settingCells(project Task) []string {
 	mode, own, found := b.beamMode(project)
 	if !found {
@@ -341,12 +345,11 @@ func (b boardView) settingCells(project Task) []string {
 	return cells
 }
 
-// hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
-// Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
-// The farm row shows its value with the place that set it, as the beams' table does.
-// The last row, the re-login row, names when each of the hub's accounts on this machine needs a new login.
-// The README is pushed to the Bolt remote, which may be public,
-// so the table holds no farm address and no account usage, and the re-login row alone names this machine's accounts.
+// hubSettingsTable returns the hub settings table and the blank line after it.
+// The table's farm row shows its value with the place that set it.
+// Its re-login row names when each of the hub's accounts on this machine needs a new login.
+// The README is pushed to a remote that may be public, so the table holds no farm address and no account usage,
+// and the re-login row alone names this machine's accounts.
 func (b boardView) hubSettingsTable() []string {
 	hub := b.modes.Hub
 	slots := unreadText
@@ -368,11 +371,11 @@ func (b boardView) hubSettingsTable() []string {
 	return append(lines, "")
 }
 
-// intakeText is the intake row's value.
+// intakeText returns the intake row's value.
 // It shows the minutes between two issue listings and the hours a bug note waits for triage.
 // It also shows whether intake runs on its own.
-// It does while the intake row, under the root's cell overrides, gives the autonomy module the step.
-// A root whose cell overrides did not read answers the narrowest verdict the cell allows, the operator at full.
+// It does while the root's autonomy, with its cell overrides, gives intake to the autonomy module.
+// Without cell readings, the verdict is the narrowest the cell allows: the operator at full.
 func (b boardView) intakeText() string {
 	hub := b.modes.Hub
 	interval, wait, mode := "interval "+unreadText, "triage wait "+unreadText, intakeManualText
@@ -382,7 +385,7 @@ func (b boardView) intakeText() string {
 	if !hub.TriageWaitH.Unread {
 		wait = "triage wait " + codeSpan(hub.TriageWaitH.Value) + " h"
 	}
-	// A value that is no level never reaches Decide, which panics on one.
+	// Never pass a value that is no level to Decide, which panics on one.
 	switch root := b.modes.Root.Autonomy; {
 	case root.Unread:
 		mode = "automatic intake " + unreadText
@@ -404,7 +407,7 @@ func (b boardView) intakeText() string {
 	return interval + ", " + wait + "; " + mode
 }
 
-// defaultProfilesText names each recipe's default run profile, by recipe name.
+// defaultProfilesText returns each recipe's default run profile, by recipe name.
 func (b boardView) defaultProfilesText() string {
 	hub := b.modes.Hub
 	if hub.DefaultProfilesUnread {
@@ -420,7 +423,7 @@ func (b boardView) defaultProfilesText() string {
 	return strings.Join(named, ", ")
 }
 
-// loginsText names each of the hub's accounts with the moment its login runs out.
+// loginsText returns each of the hub's accounts with the moment its login runs out.
 // It leads that moment with the time left until then, as of the render.
 // A login whose end is not known reads as not known, never as run out.
 func (b boardView) loginsText() string {
@@ -446,7 +449,7 @@ func (b boardView) loginsText() string {
 	return strings.Join(named, "; ")
 }
 
-// AccountUsageLines is account's usage at now as plain text lines, without the account's name:
+// AccountUsageLines returns account's usage at now as plain text lines, without the account's name:
 // a line for an active usage limit's block, then one line per window led by the window's label.
 // A read window's line gives its use, the age of the reading, whether the reading is stale, the forecast,
 // and the time left to its reset with the reset's date and time.
@@ -462,7 +465,7 @@ func AccountUsageLines(account HubAccount, now time.Time) []string {
 	return lines
 }
 
-// accountWindowText is window's usage at now, as its line shows it after the window's label.
+// accountWindowText returns window's usage at now, as its line shows it after the window's label.
 func accountWindowText(window HubAccountWindow, now time.Time) string {
 	switch {
 	case window.Absent:
@@ -482,11 +485,11 @@ func accountWindowText(window HubAccountWindow, now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
-// modeLines are project's mode line and the blank line after it, for the root or an open beam.
+// modeLines returns project's mode line and the blank line after it, for the root or an open beam.
 // The line names a beam's parent branch and links its recorded pull request.
-// With withSettings, as a board file's header carries it, the line leads with the project's settings.
-// A board file's header of an open beam the modes do not hold says its settings were not read.
-// They are empty for any other project, for a line with nothing to show and for a render with no modes.
+// With withSettings, the line leads with the project's settings.
+// For an open beam the modes do not hold, the line says its settings were not read, when withSettings is set.
+// It returns nil for any other project, for a line with nothing to show and when the render has no modes.
 func (b boardView) modeLines(project Task, withSettings bool) []string {
 	if b.modes == nil || (project.Slug != "" && !project.Beam) {
 		return nil
@@ -516,9 +519,9 @@ func (b boardView) modeLines(project Task, withSettings bool) []string {
 	return []string{strings.Join(parts, " · "), ""}
 }
 
-// settingText is setting's value as a cell or mode line shows it:
+// settingText returns setting's value as a cell or mode line shows it:
 // bold when own set it, else italic with the place it is inherited from in brackets.
-// A value that did not read says so.
+// An unread value shows as not read.
 func (b boardView) settingText(setting SettingValue, own string) string {
 	if setting.Unread {
 		return unreadText
@@ -529,7 +532,7 @@ func (b boardView) settingText(setting SettingValue, own string) string {
 	return "_" + cellText(setting.Value) + "_ (" + b.sourceText(setting.SetBy) + ")"
 }
 
-// sourceText names the place setBy as an inherited value's source.
+// sourceText returns the place setBy as an inherited value's source.
 // That is a project's handle, the root's P0 or this machine's config.
 // A worktree with no handle on the board is named by its slug.
 // An empty setBy names a default.

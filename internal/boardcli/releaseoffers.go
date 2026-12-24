@@ -16,8 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// releaseOffersCommand builds `release-offers` over the board board returns.
-// It reads the config and worktree *config and *location hold once PersistentPreRunE resolved them.
+// releaseOffersCommand returns the `release-offers` command for the board that board returns.
+// Its config and location are read through the pointers when the command runs, not when it is built.
 func releaseOffersCommand(board func() *boardengine.Board, config *boardengine.Config, location **lymcwd.Location) *cobra.Command {
 	return &cobra.Command{
 		Use:         "release-offers",
@@ -49,7 +49,6 @@ Examples:
 }
 
 // releaseOffers prints the plan of the releases the autonomy module of location's worktree offers the orch.
-// It reads each entry's level from the entry's board chain.
 func releaseOffers(out io.Writer, board *boardengine.Board, config boardengine.Config, location *lymcwd.Location) int {
 	if location == nil {
 		return outputError(out, "the release offers are planned only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")

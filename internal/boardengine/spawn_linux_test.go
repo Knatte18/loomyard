@@ -1,5 +1,4 @@
 // spawn_linux_test.go — tests the registration of the detached board sync child in the owner record.
-// It drives a harmless real child that the test reaps.
 
 package boardengine
 
@@ -19,13 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSpawnSync_RegistersUnderTheHubOwner covers what SpawnSync, the call of every board sync caller, starts:
-// the board pusher's command line with no push-now mark, registered under the hub owner with role sync.
-// A record directory that cannot be written logs a warning and still spawns the child.
-// With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it spawns no child and registers none.
-// With a hosted start installed it calls that with the board's path, and spawns no child.
-// It is not parallel: it replaces package variables, sets the environment and captures the process-wide logger.
 func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
+	// Not parallel: it replaces package variables, sets the environment and captures the process-wide logger.
 	tiergate.Require(t, 0)
 	truePath, err := exec.LookPath("true")
 	if err != nil {

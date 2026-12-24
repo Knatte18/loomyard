@@ -1,6 +1,5 @@
 // render.go turns the entry list into the board's output files:
 // README.md, a board file per project and the root, a design file per entry with a body, board-data.js and board.html.
-// RenderToDisk writes them and removes the files the previous render produced and this one does not.
 
 package boardengine
 
@@ -21,13 +20,11 @@ import (
 )
 
 // renderManifestFile is the name of the sidecar that records the filenames the last render produced.
-// `ensureBoardIgnores` gitignores it, so it adds no commit churn, and it is never a member of the rendered file set.
+// It is gitignored, so it adds no commit churn, and it is never a member of the rendered file set.
 const renderManifestFile = fabriclayout.BoardRenderManifestFile
 
 // RenderToDisk renders the board as of now and writes its output files under boardPath.
 // It rewrites an existing output file in place, keeping its inode.
-// VS Code's file watcher reports a file replaced by rename as created, not changed.
-// VS Code's markdown preview refreshes only on a change.
 // It removes the files the previous render recorded in the manifest that this render does not produce.
 // An entry flagged discussed whose decision record file is missing from boardPath renders as undiscussed,
 // so no board file links a missing record.
@@ -49,6 +46,7 @@ func RenderToDisk(boardPath string, tasks []Task, primeOwner string, holds []Hol
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 			return fmt.Errorf("write %s: %w", relPath, err)
 		}
+		// Never replace a file by rename: VS Code reports that as created, and its markdown preview refreshes only on change.
 		if err := os.WriteFile(fullPath, []byte(content), 0o600); err != nil {
 			return fmt.Errorf("write %s: %w", relPath, err)
 		}
@@ -112,7 +110,7 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 // Render produces the board output files from the entries, measuring every age as of now.
 // primeOwner is the machine that owns the hub's prime, or "" when none is recorded.
 // holds are the board's adopt holds, and a task one of them holds gets no start number in the board files.
-// Every project, open or done, gets a file named by projectFileName, and the root project gets rootProjectFile.
+// Every project, open or done, and the root project get a board file each, named project-<slug>.md.
 // Neither the README nor a project's file lists a done entry.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
 // BoardDataFile holds the board's view projection beside the README, and BoardPageFile the viewer page.
@@ -122,7 +120,7 @@ func Render(tasks []Task, primeOwner string, holds []Hold, out Outputs, now time
 }
 
 // renderFiles renders every board file from rendered, and the view projection's revisions from stored.
-// The two differ only where RenderToDisk clears the discussed flag of an entry whose decision record is missing,
+// The two differ only in the discussed flag of an entry whose decision record is missing, cleared in rendered,
 // so an entry's revision covers its stored copy while its files follow the copy rendered.
 // holds are the board's adopt holds, which the start order counts.
 // modes are the beam modes the files show, nil for none.
@@ -187,7 +185,6 @@ var leadingNoteTypes = []string{UserType, SketchType, LabelResearch}
 var typeHeadings = map[string]string{LabelResearch: "Research", SketchType: "Sketches", UserType: "Operator steps"}
 
 // projectFilePrefix starts the file name of a project's own board file, which its slug and .md complete.
-// The replayer in replay.go recognises the same prefix.
 const projectFilePrefix = "project-"
 
 // rootTitle is the H1 of README.md, the overview of every project, and the text of a link up to it.
@@ -231,7 +228,7 @@ const laneLabel = "Lane"
 // beamMarker ends a beam project's heading, so a reader tells a beam from a plain project.
 const beamMarker = " · BEAM"
 
-// beamSuffix ends a beam's heading: the beam marker and how it is driven, empty for any other entry.
+// beamSuffix returns the end of a beam's heading: the beam marker and how it is driven, empty for any other entry.
 func beamSuffix(t Task) string {
 	if t.Beam {
 		return beamMarker + " · " + DrivenText(t)
@@ -252,7 +249,6 @@ const recipeProfileSeparator = " · "
 const runningState = "running"
 
 // The rows of a run's recipe at which the run parks ahead of a dependency.
-// The render reads them to tell a parked run from one planning ahead.
 const (
 	AheadAwaitRow      = "Ahead-Await"
 	DependencyAwaitRow = "Dependency-Await"
@@ -282,18 +278,18 @@ const cellBullet = cellBreak + "• "
 // maxHeadingLevel is the deepest markdown heading level; a section nested deeper renders at this level.
 const maxHeadingLevel = 6
 
-// heading is a markdown heading of the given level, capped at maxHeadingLevel, holding text.
+// heading returns a markdown heading of the given level, capped at level 6, holding text.
 func heading(level int, text string) string {
 	return strings.Repeat("#", min(level, maxHeadingLevel)) + " " + text
 }
 
-// countedHeading is a board heading of the given level, its name followed by the number of entries the section lists.
+// countedHeading returns a board heading of the given level,
+// its name followed by the number of entries the section lists.
 func countedHeading(level int, name string, count int) string {
 	return heading(level, fmt.Sprintf("%s (%d)", name, count))
 }
 
-// typeHeading is the section heading of a note type label.
-// It is the label's entry in `typeHeadings` when it has one.
+// typeHeading returns a note type label's section heading: its irregular one, such as "Operator steps", if it has one.
 // Otherwise it is the label capitalised with an s appended, and an empty label gives "s".
 func typeHeading(typeLabel string) string {
 	if heading, irregular := typeHeadings[typeLabel]; irregular {
@@ -305,7 +301,7 @@ func typeHeading(typeLabel string) string {
 	return strings.ToUpper(typeLabel[:1]) + typeLabel[1:] + "s"
 }
 
-// notesTypeOrder is the order of the note sections.
+// notesTypeOrder returns the order of the note sections.
 // The leading note types come first, in their configured order.
 // The other types follow in configured order, and "" for Other comes last.
 func notesTypeOrder(types []string) []string {
@@ -323,12 +319,12 @@ func notesTypeOrder(types []string) []string {
 	return append(order, "")
 }
 
-// projectFileName is the name of the board file that renders the project slug and the entries under it.
+// projectFileName returns the name of the board file that renders the project slug and the entries under it.
 func projectFileName(slug string) string {
 	return projectFilePrefix + slug + ".md"
 }
 
-// noteType is the first configured type label t carries, in types order, or "" when it carries none.
+// noteType returns the first configured type label t carries, in types order, or "" when it carries none.
 func noteType(t Task, types []string) string {
 	for _, typeLabel := range types {
 		if slices.Contains(t.Labels, typeLabel) {
@@ -338,7 +334,7 @@ func noteType(t Task, types []string) string {
 	return ""
 }
 
-// metaLine is `slug` · [middle ·] [labels ·] [status ·] [ahead text], the design doc header's metadata line.
+// metaLine returns the design doc header's metadata line: `slug` · [middle ·] [labels ·] [status ·] [ahead text].
 func metaLine(t Task, middle ...string) string {
 	parts := append([]string{"`" + t.Slug + "`"}, middle...)
 	if len(t.Labels) > 0 {
@@ -363,7 +359,7 @@ type readmeTable struct {
 }
 
 // readmeOwners returns the effective owner of each rendered entry by slug.
-// A parent resolves through ParentBeam over the rendered entries, and primeOwner is the root's.
+// An entry's parent is its parent beam among the rendered entries, and primeOwner is the root's owner.
 func readmeOwners(ordered []TaskWithLayer, primeOwner string) func(slug string) string {
 	tasks := make([]Task, len(ordered))
 	for i, twl := range ordered {
@@ -420,13 +416,13 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 	}
 }
 
-// startOrder judges each released task of entries as its parent's next start would.
-// It returns, by slug, the 1-based start place of each released task nothing here holds.
-// The places run in release-queue order and are counted within each parent, the beam ParentBeam names or the prime.
+// startOrder returns, by slug, the 1-based start place of each released task of entries that nothing here holds,
+// judged as its parent's next start would.
+// The places run in release-queue order and are counted within each parent, a beam or the prime.
 // A task has no place while a pending dependency or one of the adopt holds holds it.
 // It has none either while the open front task of its parent holds it.
 // An open front task, released or running, holds its parent's other tasks while it has no place itself.
-// A pause entry and another machine's ownership are not read here, so they take no place away.
+// A pause entry and another machine's ownership take no place away.
 func (b boardView) startOrder(entries []Task, holds []Hold) map[string]int {
 	adoptHolds := Owners{Holds: holds}
 	ordered := QueueOrder(entries)
@@ -460,8 +456,8 @@ func (b boardView) startOrder(entries []Task, holds []Hold) map[string]int {
 	return places
 }
 
-// upLink is a markdown link to the board file that project's file links up to.
-// It is the parent's project file, or the README titled `rootTitle` when the parent is not on the board.
+// upLink returns a markdown link to the board file that project's file links up to.
+// It is the parent's project file, or the README titled Board when the parent is not on the board.
 func (b boardView) upLink(project Task) string {
 	parent, onBoard := b.bySlug[project.Project]
 	if !onBoard {
@@ -470,12 +466,12 @@ func (b boardView) upLink(project Task) string {
 	return projectLink(parent.Task)
 }
 
-// projectLink is a markdown link to project's own board file, its text the project's handle and title.
+// projectLink returns a markdown link to project's own board file, its text the project's handle and title.
 func projectLink(project Task) string {
 	return "[" + cellText(project.Handle+" "+project.Title) + "](" + projectFile(project) + ")"
 }
 
-// projectFile is the name of project's own board file, the root's included.
+// projectFile returns the name of project's own board file, the root's included.
 func projectFile(project Task) string {
 	if project.Slug == "" {
 		return rootProjectFile
@@ -483,12 +479,12 @@ func projectFile(project Task) string {
 	return projectFileName(project.Slug)
 }
 
-// renderedLine is the line every board file states its render time on.
+// renderedLine returns the line every board file states its render time on.
 func (b boardView) renderedLine() string {
 	return "Rendered " + b.now.UTC().Format(renderedTimeLayout) + "; every age below is as of then."
 }
 
-// fileHeader is the opening of project's board file.
+// fileHeader returns the opening of project's board file.
 // It holds the heading, the render time and a link up to the file above.
 // The facts line, the mode line, the brief and the body follow.
 func (b boardView) fileHeader(project Task) []string {
@@ -504,7 +500,7 @@ func (b boardView) fileHeader(project Task) []string {
 	return append(append(lines, projectBodyLines(project.Body)...), "")
 }
 
-// projectFacts is the line naming project's slug, its age as of the render time and its effective owner.
+// projectFacts returns the line naming project's slug, its age as of the render time and its effective owner.
 // The slug links to its design doc when the project has a body.
 // The age is left out when the created date is unknown.
 // A plain project's own account follows the age when it sets one; a beam keeps its account in its beam.yaml.
@@ -578,7 +574,7 @@ func (b boardView) openMembers(project Task) int {
 	return members
 }
 
-// projectSectionContent is what a section of project at heading level level holds under its heading:
+// projectSectionContent returns what a section of project at heading level level holds under its heading:
 // its facts line, its mode line for the root or a beam, its brief when it has one, and its body.
 func (b boardView) projectSectionContent(project Task, level int) []string {
 	lines := []string{b.projectFacts(project), ""}
@@ -614,7 +610,7 @@ func joinLines(lines []string) string {
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
 }
 
-// table is one markdown table, a row per entry in the order given, followed by a blank line.
+// table returns one markdown table, a row per entry in the order given, followed by a blank line.
 func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 	lead := []string{columnHandle}
 	if table.priority {
@@ -757,7 +753,7 @@ func (b boardView) queueCell(t Task) string {
 	return strconv.Itoa(place)
 }
 
-// primeOwnerText is a board file's statement of the prime owner: the machine in a code span, or none recorded.
+// primeOwnerText returns a board file's statement of the prime owner: the machine in a code span, or none recorded.
 func primeOwnerText(primeOwner string) string {
 	if primeOwner == "" {
 		return "none recorded"
@@ -765,7 +761,7 @@ func primeOwnerText(primeOwner string) string {
 	return codeSpan(primeOwner)
 }
 
-// layerHeading is the section heading of a computed dependency layer.
+// layerHeading returns the section heading of a computed dependency layer.
 func layerHeading(layer string) string {
 	switch layer {
 	case isolatedLayer:
@@ -788,7 +784,7 @@ func cellText(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(s, "\r\n", "\n")), " ")
 }
 
-// slugCell is the slug as a code span, linked to its design doc when the entry has a body.
+// slugCell returns the slug as a code span, linked to its design doc when the entry has a body.
 func slugCell(t Task, designPrefix string) string {
 	if t.Body != "" {
 		return fmt.Sprintf("[`%s`](%s%s.md)", t.Slug, designPrefix, t.Slug)
@@ -802,12 +798,13 @@ const sketchLinkText = "Sketch"
 // recordLinePrefix opens the design doc line that links a discussed entry's decision record.
 const recordLinePrefix = "Decision record: "
 
-// sketchLink is a markdown link to the decision record of the entry slug.
+// sketchLink returns a markdown link to the decision record of the entry slug.
 func sketchLink(slug string) string {
 	return "[" + sketchLinkText + "](" + DecisionFileName(slug) + ")"
 }
 
-// slugColumnCell is a table's Slug cell: slugCell, with a Sketch link to the decision record for a discussed entry.
+// slugColumnCell returns a table's Slug cell: the slug as a code span, linked to its design doc when it has a body,
+// with a Sketch link to the decision record for a discussed entry.
 // The link stacks under the slug, so the mark adds no column.
 func slugColumnCell(t Task, designPrefix string) string {
 	cell := slugCell(t, designPrefix)
@@ -817,7 +814,7 @@ func slugColumnCell(t Task, designPrefix string) string {
 	return cell + cellBreak + sketchLink(t.Slug)
 }
 
-// priorityCell is H for a high priority, L for a low one and empty for normal.
+// priorityCell returns H for a high priority, L for a low one and empty for normal.
 func priorityCell(priority string) string {
 	switch priority {
 	case PriorityHigh:
@@ -828,7 +825,7 @@ func priorityCell(priority string) string {
 	return ""
 }
 
-// ageCell is the entry's age as of now above the time since its last revision, empty when both dates are unknown.
+// ageCell returns the entry's age above the time since its last revision, empty when both dates are unknown.
 func ageCell(t Task, now time.Time) string {
 	age, revised := FormatAge(t.Created, now), FormatAge(t.Revised, now)
 	if age == "" && revised == "" {
@@ -837,7 +834,8 @@ func ageCell(t Task, now time.Time) string {
 	return age + cellBreak + revised
 }
 
-// entryCell is the bold title, led by a `draft` code span for a draft task and a `parked` one when a park holds t.
+// entryCell returns the bold title, led by a `draft` code span for a draft task
+// and a `parked` one when a park holds t.
 // The park t stands under follows as one bullet when one holds it, and the brief as one bullet when there is one.
 // Then come one code-span bullet per run field the entry sets and one per run setting.
 func (b boardView) entryCell(t Task) string {
@@ -876,7 +874,7 @@ func (b boardView) parkText(t Task) string {
 	return parkedLabel + " by " + projectLink(b.bySlug[parkedBy].Task)
 }
 
-// runFieldLines is one `<key>: <value>` line per field of t that changes how its run goes, in a fixed order.
+// runFieldLines returns one `<key>: <value>` line per field of t that changes how its run goes, in a fixed order.
 // It leaves out the run settings and the Recipe cell.
 // on_land names the action that runs once the task lands.
 // A field left empty gives no line.
@@ -888,7 +886,7 @@ func runFieldLines(t Task) []string {
 	return lines
 }
 
-// accountCell is the account a running t runs on as the README shows it, as a code span such as `A [1]`.
+// accountCell returns the account a running t runs on as the README shows it, as a code span such as `A [1]`.
 // A failed read is plain text, and an entry the render's modes hold no account for has an empty cell.
 func (b boardView) accountCell(t Task) string {
 	account, found := b.listedAccount(t)
@@ -901,7 +899,8 @@ func (b boardView) accountCell(t Task) string {
 	return codeSpan(account.Cell())
 }
 
-// accountText is the account a running t runs on as board.html shows it, plain text in accountCell's terms.
+// accountText returns the account a running t runs on as board.html shows it, as plain text.
+// It is empty for an entry the render's modes hold no account for.
 func (b boardView) accountText(t Task) string {
 	if account, found := b.listedAccount(t); found {
 		return account.Cell()
@@ -918,7 +917,7 @@ func (b boardView) listedAccount(t Task) (ListedAccount, bool) {
 	return account, found
 }
 
-// settingLines is one `<module>: <key path> <value>` line per leaf of a task's run settings.
+// settingLines returns one `<module>: <key path> <value>` line per leaf of a task's run settings.
 // Nested keys join with dots, and the lines come back sorted.
 func settingLines(settings map[string]any) []string {
 	var lines []string
@@ -949,7 +948,7 @@ func appendSettingLeaves(lines []string, module, path string, value any) []strin
 	return append(lines, line+" "+settingValue(value))
 }
 
-// settingValue is a string setting as itself and any other value as its compact JSON, the form the board stores it in.
+// settingValue returns a string setting as itself and any other value as compact JSON without HTML escaping.
 func settingValue(value any) string {
 	if s, ok := value.(string); ok {
 		return s
@@ -982,7 +981,7 @@ func codeSpan(s string) string {
 	return fence + s + fence
 }
 
-// recipeCell is the recipe the task runs, followed by the run profile it names, if any.
+// recipeCell returns the recipe the task runs, followed by the run profile it names, if any.
 // An empty recipe field falls back to the default recipe of out.
 // A task naming no profile takes the profile its run resolves for it, so the cell shows the recipe alone.
 func recipeCell(t Task, out Outputs) string {
@@ -993,12 +992,13 @@ func recipeCell(t Task, out Outputs) string {
 	return recipe + recipeProfileSeparator + cellText(t.Profile)
 }
 
-// atCell is atText of t as one table cell.
+// atCell returns the At cell of t, which must have a status:
+// that status, without a running state, followed by what its run plans or parks ahead of, if anything.
 func atCell(t Task) string {
 	return cellText(atText(t))
 }
 
-// labelsCell lists the labels of t that are not type labels; the section shows a note's type.
+// labelsCell returns the labels of t that are not type labels; the section shows a note's type.
 func labelsCell(t Task, types []string) string {
 	var labels []string
 	for _, label := range t.Labels {

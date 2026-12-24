@@ -34,8 +34,8 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// siteLabelPrefix starts every holder and wait record this verb writes.
-// It lets `lym loom status` name the command that holds or waits for a slot.
+// siteLabelPrefix starts the site label of every holder and wait record this verb writes,
+// so that a record names the command that holds or waits for a slot.
 const siteLabelPrefix = "lym gate test"
 
 // buildRoot returns the directory whose `cmd/lym` a run builds: the worktree root inside a hub, dir outside one.
@@ -345,7 +345,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	return exitAfterSignal(caught, code)
 }
 
-// runLabel names a run in the closing line of failed runs: its tier.
+// runLabel names a run by its tier.
 // A guard run's label starts with `guard`, and a vet run's with `vet`.
 func runLabel(run tierRun) string {
 	switch {
@@ -358,7 +358,7 @@ func runLabel(run tierRun) string {
 }
 
 // flagShapeRefusal returns the refusal for a malformed combination of flags, or "" when the call is well-formed.
-// It needs no config and runs before hub resolution.
+// It needs neither a config nor a hub.
 func flagShapeRefusal(request testRequest) string {
 	if request.copies < 0 {
 		return fmt.Sprintf("gate test: --copies %d names no count; way forward: pass 1 or more copies, or drop --copies, then re-run the same command", request.copies)
@@ -418,14 +418,14 @@ func flagShapeRefusal(request testRequest) string {
 
 // tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
 // It returns "" for any other call.
-// Only a hub whose scoper takes Go's extras has a tmux tier, gateslot.TmuxTier.
+// Only a hub that takes Go's extras has a tmux tier.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
 // A call that asks for the farm is refused too:
 // tests a passing farm run skipped for what the farm lacks still run on this machine.
 // The refusal names the parent as the way to a whole run of the tier,
 // so an agent that needs one hands it on instead of stalling.
-// A tier the hub does not declare is left to planning's refusal.
+// A tier the hub does not declare is not refused here.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
 	if !request.runAgent || !cfg.GoExtras() || !runsTmuxTier(request) || namesPackage(request) {
 		return ""
@@ -519,10 +519,10 @@ type execution struct {
 	// keptOff are the entries of this machine's peer record that keep the hub's language row off it, empty for none.
 	// A run of such a row that may leave this machine waits for a peer and never runs here.
 	keptOff []string
-	// startListener starts the hub's farm listener again once a drain has ended; nil means ensureFarmListener.
+	// startListener starts the hub's farm listener again once a drain has ended; nil means the default start.
 	startListener func(location *lymcwd.Location) error
 	// reportLag is how long a failed lease request waits for its farm's queue report to show a refusal.
-	// 0 means refusalReportBound.
+	// 0 means the default bound.
 	reportLag time.Duration
 	// pool is the hub's slot pool; nil outside a hub, where the tiers run unslotted.
 	pool *gateslot.Pool
@@ -564,12 +564,12 @@ type execution struct {
 	// peerLeasers asks for the slots of the live peer each key names; a peer it does not name asks the hub's farm listener.
 	peerLeasers map[string]farmLeaser
 	// choicePeriod is how often a run that waits for slots weighs the two machines and reads a redialing farm;
-	// 0 means choiceInterval.
+	// 0 means the default interval.
 	choicePeriod time.Duration
 	// startReported is set when a farm run that ran nothing has told the observer the tier run started.
 	// The run of it on local slots then reports no second start.
 	startReported bool
-	// listUntracked lists the untracked files a local attempt is checked against; nil means gaterun.UntrackedFiles.
+	// listUntracked lists the untracked files a local attempt is checked against; nil means the default listing.
 	listUntracked func(root string) (map[string]bool, error)
 	// budget is the call's package time budget.
 	budget budgetPolicy
@@ -604,6 +604,7 @@ type slotWait struct {
 	start, held time.Time
 }
 
+// slotNow returns the moment a tier's wait for its slots is timed by.
 func (e *execution) slotNow() time.Time {
 	if e.slotClock != nil {
 		return e.slotClock()
@@ -928,6 +929,8 @@ func tierHolder(location *lymcwd.Location, request testRequest, tier string, pri
 	}
 }
 
+// releaseSlot releases lease.
+// A failure is only logged, naming dir.
 func releaseSlot(lease *gateslot.Lease, dir string) {
 	if err := lease.Release(); err != nil {
 		logger.Warn("gate test: could not release the gate slot", "dir", dir, "cause", err)

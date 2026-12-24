@@ -18,9 +18,9 @@ const (
 	chaseInterval = 15 * time.Minute
 	// maxChases is how many chases one message gets before it is settled unanswered.
 	maxChases = 2
-	// chaseProbeCeiling is the longest a chaser waits between probes while the holder's clock is stopped.
+	// chaseProbeCeiling is the longest wait between checks of a holder's clock while the clock is stopped.
 	chaseProbeCeiling = 8 * time.Minute
-	// ChaserProgram is the program name creel signs its chases and sender notices with.
+	// ChaserProgram is the program name that chases and sender notices are signed with.
 	ChaserProgram = "CREEL"
 )
 
@@ -49,8 +49,8 @@ const (
 // isOpenQuestion reports whether msg is a question its holder has yet to answer or settle:
 // it expects a reply, no reply, unanswered outcome or return to its sender is recorded,
 // and a strand holds it, or a program holds it and the question carries a Fallback.
-// The holder's answer, the chase clock, or the removal of the holder or the sender settles it,
-// and a program holder settles it with SettleUnanswered.
+// The holder's answer, the chase clock, or the removal of the holder or the sender settles it;
+// a program holder may also settle it itself.
 func isOpenQuestion(msg *Message) bool {
 	if !msg.ExpectReply || msg.Replied || msg.Unanswered != "" || msg.EndedUnreadBy != "" {
 		return false
@@ -69,7 +69,7 @@ func storedFallback(receiver, fallback string) string {
 
 // isChaseable reports whether the chase clock runs on msg:
 // it expects a reply, its strand holder read it and has not answered it, and no unanswered outcome is recorded.
-// A chase carries no mark, so it is never chaseable itself, and a message a program holds is never chased.
+// A chase is never chaseable itself, and a message a program holds is never chased.
 func isChaseable(msg *Message) bool {
 	return msg.ExpectReply && msg.Status == StatusRead && !msg.Replied && msg.Unanswered == "" && isStrandName(msg.Holder)
 }
@@ -117,7 +117,7 @@ func (s *Store) chasePending(holder string) bool {
 }
 
 // seedChaseClock records what the journal already holds of the chase clocks, as the store opens.
-// A chaseable message whose next step was already due keeps the clock at this opening as the base of that step.
+// A chaseable message whose next step was already due counts that step from the clock at this opening.
 // So overdue steps go one interval of running time apart after the restart.
 func (s *Store) seedChaseClock() {
 	for id, msg := range s.state.messages {
@@ -131,7 +131,7 @@ func (s *Store) seedChaseClock() {
 	}
 }
 
-// repairChases writes the chased record a crash between a chase's post and its chased record left missing.
+// repairChases writes the chased records that are missing for chases already posted.
 func (s *Store) repairChases() error {
 	return s.do(func() error {
 		var ids []int64
@@ -188,8 +188,9 @@ func (s *Store) persistChaseAged(holder string) error {
 }
 
 // stepChases takes the chase steps that are due for holder's chaseable messages:
-// a step is due when the message's clock reaches its base plus chaseInterval.
-// Steps one and two send a chase; the step after the second settles the message unanswered.
+// a step is due when the message's clock reaches its base plus one chase interval.
+// Steps one and two send a chase;
+// the step after the second settles the message unanswered.
 func (s *Store) stepChases(holder string) error {
 	listing := s.listStrands()
 	return s.do(func() error {
@@ -216,7 +217,7 @@ func (s *Store) stepChases(holder string) error {
 	})
 }
 
-// chaserSender returns the sender creel signs a chase or a sender notice with.
+// chaserSender returns the sender that chases and sender notices are signed with.
 func (s *Store) chaserSender() (Sender, error) {
 	name, err := agentname.FormatProgram(s.geom.Shortname, ChaserProgram)
 	if err != nil {
@@ -248,14 +249,14 @@ func (s *Store) postChaseLocked(msg *Message) error {
 	return s.deliverMailLocked(id, msg.Holder)
 }
 
-// strandListing is one reading of the hub's strands, taken before the store mutex is held.
-// A slow listing then never stalls a store verb.
+// strandListing is one reading of the hub's strands, taken before the store's lock is held.
+// A slow read then stalls no other store operation.
 type strandListing struct {
 	strands []Strand
 	err     error
 }
 
-// listStrands reads the hub's strands once and keeps a failure in the listing for the notice that needs it.
+// listStrands reads the hub's strands once and keeps the read's error, if any, in the listing.
 func (s *Store) listStrands() strandListing {
 	strands, err := s.readStrands()
 	return strandListing{strands: strands, err: err}
@@ -263,8 +264,7 @@ func (s *Store) listStrands() strandListing {
 
 // settleUnansweredLocked journals that message id ended without a reply.
 // It tells the sender, when the sender will read the notice, and answers every wait on the message's reply.
-// The listing, read before the mutex was taken, decides whether a strand sender is still listed.
-// A notice that fails to store is logged and never undoes the record.
+// A failed notice is only logged, and never undoes the record.
 func (s *Store) settleUnansweredLocked(id int64, reason string, listing strandListing) error {
 	msg := s.state.messages[id]
 	if err := s.writer.append(record{Event: eventUnanswered, ID: id, To: msg.Holder, Reason: reason}); err != nil {
@@ -278,8 +278,8 @@ func (s *Store) settleUnansweredLocked(id int64, reason string, listing strandLi
 }
 
 // noticeUnansweredLocked posts msg's sender a notice that the message got no reply.
-// Only a strand the delivery seam lists and a program that has read get one;
-// EXTERNAL, a program that never read, and a strand the seam does not list get none.
+// Only a strand the hub lists, or a program that has read, gets one;
+// every other sender gets none.
 func (s *Store) noticeUnansweredLocked(msg *Message, reason string, listing strandListing) error {
 	if isStrandName(msg.From) {
 		if listing.err != nil {
@@ -310,11 +310,9 @@ func (s *Store) noticeUnansweredLocked(msg *Message, reason string, listing stra
 	return s.deliverMailLocked(id, msg.From)
 }
 
-// SettleUnanswered lets a program settle unanswered an open question it holds, with the reason UnansweredHolderSettled.
+// SettleUnanswered lets a program settle unanswered an open question it holds, recorded as settled by its holder.
 // The asker's wait and turn-end hold end as they do when the chase clock settles a question.
-// It refuses a sender that is no program, an id that names no message, a message the sender does not hold,
-// and a message that is no open question.
-// Each refusal names its way forward.
+// The sender must be a program that holds the open question with the given id.
 func (s *Store) SettleUnanswered(sender Sender, id int64) error {
 	if sender.Kind != KindProgram {
 		return fmt.Errorf("creel: %s may not settle a question unanswered, since only a program that holds one may; way forward: a strand answers with lym creel post --reply %d \"<text>\"", sender.Name, id)
@@ -334,7 +332,7 @@ func (s *Store) SettleUnanswered(sender Sender, id int64) error {
 	})
 }
 
-// chaser ticks the chase clock of one holder's chaseable messages and takes the steps that fall due.
+// chaser is the chase clock of one holder's chaseable messages, and takes the steps that fall due.
 type chaser struct {
 	scheduler *Scheduler
 	holder    string
@@ -344,14 +342,11 @@ type chaser struct {
 	lastError map[string]string
 }
 
-// run probes the holder once when it starts and counts that reading as the previous tick's.
-// While the clock runs it ticks every agedPersistInterval.
-// A tick whose probe and the previous one both read the clock running charges one whole interval.
-// That tick also takes the steps that fall due.
-// While the clock is stopped each tick doubles the next wait up to chaseProbeCeiling, and charges nothing.
-// A running tick, or a wake of the holder during a backed-off wait, returns the wait to agedPersistInterval;
-// a wake during a running wait keeps the tick's deadline.
-// The chaser ends when the holder holds nothing chaseable, and journals the clock it counted when the scheduler stops.
+// Runs the holder's chase clock until the holder holds nothing chaseable or the scheduler stops.
+// A check charges one interval of running time only when it and the previous check both found the clock running.
+// The first check compares with the clock as it was when run started.
+// Chase steps that fall due are taken on those checks.
+// On a stop, it journals the chase clock it has counted.
 func (c *chaser) run() {
 	defer c.scheduler.wg.Done()
 	store, clock := c.scheduler.store, c.scheduler.clock
@@ -392,8 +387,8 @@ func (c *chaser) run() {
 	}
 }
 
-// retire removes the chaser once its holder holds nothing chaseable.
-// It reports whether the chaser was removed; false means something chaseable remains and the chaser carries on.
+// retire removes the chaser once its holder holds nothing chaseable or the scheduler is stopping,
+// and reports whether it did.
 func (c *chaser) retire() bool {
 	scheduler := c.scheduler
 	scheduler.mu.Lock()
@@ -406,7 +401,7 @@ func (c *chaser) retire() bool {
 }
 
 // probe reports whether the holder's clock runs: the holder is listed, live and no pause covers it.
-// An error reading the strands or the pause counts as stopped.
+// A failed read counts as stopped.
 func (c *chaser) probe() bool {
 	delivery := c.scheduler.delivery
 	strands, err := delivery.Strands()

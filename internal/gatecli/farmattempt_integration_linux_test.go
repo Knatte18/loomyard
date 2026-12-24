@@ -1,8 +1,6 @@
 // farmattempt_integration_linux_test.go covers the result a farm attempt makes of what a real farm sends back,
 // and the data an attempt sends under its lease.
-// Each result row has a command or a file in the worktree that provokes its outcome on a real listener and farm server.
-// The rows run in turn on the one live farm the lease flows start.
-// The attempts sample and wait out a command's pipes at short periods, so no row waits a production duration.
+// The rows of runAttemptRows run in turn on one live farm, with short timing periods instead of production durations.
 
 package gatecli
 
@@ -80,7 +78,7 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The dotnet source's program answers the one question an archive asks it, where the global packages folder is.
+	// The fake dotnet stands in for the real one, which an archive asks only for its global packages folder.
 	script := filepath.Join(programs, "script")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'global-packages: "+packages+"'\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -127,8 +125,7 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	}
 }
 
-// hookedTree is the worktree's tree with a call after it is written.
-// It passes every call to the real tree.
+// hookedTree is a `worktreeTree` that calls `after`, when it is set, after each successful write.
 type hookedTree struct {
 	worktreeTree
 	after func()
@@ -152,7 +149,7 @@ type attemptCase struct {
 	request testRequest
 	env     []string
 	tree    hookedTree
-	// build is the hub's build the attempt runs first; the zero farmBuildStep runs none.
+	// build is the hub's build the attempt runs first; its zero value runs no build.
 	build farmBuildStep
 	// ctx is the call's context, and cancel cancels the call.
 	ctx    context.Context
@@ -170,7 +167,7 @@ func (c *attemptCase) attempt(t *testing.T, out io.Writer) tierResult {
 	return runFarmAttempt(c.ctx, out, c.run, c.env, c.request, c.build, lease, c.tree)
 }
 
-// command replaces the tier's command with the shell piece, which the targets follow as no words of it.
+// command sets the tier's command to the shell piece, whose run ignores the targets.
 func (c *attemptCase) command(piece string) {
 	c.run.tier.Command = piece + "; : {targets}"
 }
@@ -215,7 +212,7 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			},
 		},
 		{
-			// The command stands in for vitest, needing no Node: it copies a recording to the file its results word names.
+			// The command stands in for vitest, so the row needs no Node.
 			name: "a vitest tier's JUnit file comes back over the request's results format and counts as a local one",
 			prepare: func(t *testing.T, c *attemptCase) {
 				recording, err := os.ReadFile(filepath.Join("testdata", "junit", "vitest-failed.xml"))

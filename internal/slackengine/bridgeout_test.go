@@ -1,5 +1,4 @@
 // bridgeout_test.go covers the relay's sending of machine mail to the bridge channels and the bridge poll.
-// It runs over the in-memory Slack, mailbox and hub of rig_test.go, with the relay's files in temp directories.
 
 package slackengine_test
 
@@ -24,7 +23,7 @@ import (
 )
 
 const (
-	// bridgeName is the name of the bridge channel of primeOrch and the peer's prime orch.
+	// bridgeName is the name of the bridge channel of this machine's prime orch and the peer's prime orch.
 	bridgeName = "bridge-neve-ly-orch--osl-ly-orch"
 	// peerOrch is the full address of the orch the test messages are for.
 	peerOrch = "osl::ly:orch"
@@ -51,6 +50,7 @@ type bridgeRun struct {
 	sender *slackengine.BridgeSender
 }
 
+// newBridgeRun returns a bridge sender over a configured hub with no approved peer.
 func newBridgeRun(t *testing.T) *bridgeRun {
 	t.Helper()
 	h := newBareHarness(t)
@@ -64,7 +64,7 @@ func (b *bridgeRun) restart() {
 	b.sender = slackengine.NewBridgeSender(b.geom, b.mailbox, b.slack, b.clock, b.keeper)
 }
 
-// approvePeer records the approval of machine osl, whose bot is peerBot.
+// approvePeer records the approval of machine osl and its bot.
 func approvePeer(t *testing.T, geom slackengine.Geometry, now time.Time) {
 	t.Helper()
 	err := slackengine.UpdatePeers(geom.PeersPath, func(peers *slackengine.Peers) error {
@@ -76,22 +76,24 @@ func approvePeer(t *testing.T, geom slackengine.Geometry, now time.Time) {
 	}
 }
 
+// approve records the approval of machine osl and its bot.
 func (b *bridgeRun) approve() {
 	b.t.Helper()
 	approvePeer(b.t, b.geom, b.clock.Now())
 }
 
-// message returns the machine message id from primeOrch to the peer's orch.
+// message returns the machine message id from the prime orch to the peer's orch.
 func (b *bridgeRun) message(id int64, body string) creelengine.MachineOutbound {
 	return creelengine.MachineOutbound{ID: id, From: primeOrch, To: peerOrch, ReceivingMachine: "osl", Body: body, Posted: b.clock.Now()}
 }
 
+// send makes one send of the pending mail and reports whether it posted a message, along with the send's error.
 func (b *bridgeRun) send() (bool, error) {
 	b.t.Helper()
 	return b.sender.Send(context.Background())
 }
 
-// mustSend sends and fails the test on an error.
+// mustSend makes one send of the pending mail, fails the test on an error and reports whether it posted a message.
 func (b *bridgeRun) mustSend() bool {
 	b.t.Helper()
 	posted, err := b.send()
@@ -116,7 +118,7 @@ func (b *bridgeRun) bridgeMap() slackengine.BridgeMap {
 	return bridgeMap
 }
 
-// wantReports fails the test unless the reports creel received are exactly reasons, each for message id.
+// wantReports fails the test unless the reports made are exactly reasons, each for message id.
 func (b *bridgeRun) wantReports(id int64, reasons ...string) {
 	b.t.Helper()
 	var want []machineCall
@@ -129,7 +131,7 @@ func (b *bridgeRun) wantReports(id int64, reasons ...string) {
 	}
 }
 
-// wantNotices fails the test unless the relay mailed the orch exactly n notices.
+// wantNotices fails the test unless the orch was mailed exactly n relay notices, and returns the notices mailed to it.
 func (b *bridgeRun) wantNotices(n int) []string {
 	b.t.Helper()
 	notices := b.relayNotices()
@@ -139,7 +141,7 @@ func (b *bridgeRun) wantNotices(n int) []string {
 	return notices
 }
 
-// envelopeText is the text the relay posts for message id from primeOrch with body.
+// envelopeText returns the text posted for message id from the prime orch with body.
 func envelopeText(id int64, body string) string {
 	return fmt.Sprintf("[lym-bridge] from=%s::%s to=%s id=%d\n%s", testMachine, primeOrch, peerOrch, id, body)
 }

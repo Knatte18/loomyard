@@ -25,7 +25,8 @@ var timingStopKinds = []string{StopKindStop, StopKindBounce, StopKindBattenHalt}
 
 // RenderTimingMarkdown renders r as one document:
 // the selection and sleep note, then the run, phase-median, bucket and stops-by-settler tables.
-// Every duration is spelled through durfmt.FormatSeconds, and a figure the report holds as nil renders as no data.
+// Every duration is spelled in one format,
+// and a figure the report holds as nil renders as no data.
 func RenderTimingMarkdown(r TimingReport) string {
 	var b strings.Builder
 	b.WriteString("# Timing report\n\n")
@@ -70,7 +71,7 @@ func RenderTimingMarkdown(r TimingReport) string {
 	return b.String()
 }
 
-// formatSeconds spells a duration of whole seconds through durfmt.FormatSeconds, no data when nil.
+// formatSeconds spells a duration of whole seconds, no data when nil.
 func formatSeconds(seconds *int64) string {
 	if seconds == nil {
 		return noData
@@ -92,6 +93,8 @@ func formatAttempts(figure AttemptFigure) string {
 	return fmt.Sprintf("%d (%s)", figure.Count, formatSeconds(figure.Seconds))
 }
 
+// timingRunRows returns one row of cell texts for each run, in the order of runs.
+// The cells follow the columns of the runs table.
 func timingRunRows(runs []TimingRun) [][]string {
 	rows := make([][]string, len(runs))
 	for i, run := range runs {
@@ -109,6 +112,9 @@ func timingRunRows(runs []TimingRun) [][]string {
 	return rows
 }
 
+// phaseMedianRows returns one row of cell texts for each recipe and phase that medians has an entry for,
+// even one without seconds.
+// Rows follow the recipe order, then the phase order; the result is nil when there is no entry.
 func phaseMedianRows(medians map[string]map[string]*PhaseMedian) [][]string {
 	var rows [][]string
 	for _, recipe := range runRecipes {
@@ -121,6 +127,7 @@ func phaseMedianRows(medians map[string]map[string]*PhaseMedian) [][]string {
 	return rows
 }
 
+// timingBucketRows returns one row of cell texts for each bucket, in the order of buckets.
 func timingBucketRows(buckets []TimingBucket) [][]string {
 	rows := make([][]string, len(buckets))
 	for i, bucket := range buckets {
@@ -137,6 +144,8 @@ func timingBucketRows(buckets []TimingBucket) [][]string {
 	return rows
 }
 
+// settlerRows returns one row of cell texts for each settler and stop kind that a bucket holds a count for.
+// Rows follow the bucket order, then the stop kinds in report order, then the settler names sorted.
 func settlerRows(buckets []TimingBucket) [][]string {
 	var rows [][]string
 	for _, bucket := range buckets {

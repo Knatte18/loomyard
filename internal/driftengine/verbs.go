@@ -1,7 +1,4 @@
-// verbs.go — the rule of the `lym drift defer` verb: what it admits from the run's status, and the records it writes.
-//
-// Defer takes the run's status as a VerbStatus the caller read, so the rule runs on a fake.
-// A refusal opens "drift defer refused:" or "drift:" and names its way forward; a refused verb writes nothing.
+// verbs.go — the rule of Defer: what it admits from the run's status, and the records it writes.
 
 package driftengine
 
@@ -15,33 +12,31 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// verifyRow is the row Drift-Verify runs at, one of the rows a halt can ask the parent to defer or amend at.
+// verifyRow is the row Drift-Verify runs at, one of the rows whose halts a deferral may settle.
 const verifyRow = "Drift-Verify"
 
 // VerbStatus is what a drift verb judges: the run status and the facts read beside it.
 // The zero VerbStatus is a run with no current row, which every verb refuses.
 type VerbStatus struct {
-	// Status is the run's status file.
-	Status shedengine.Status
-	// CaptureHeld is true when the capture lock is held.
+	Status      shedengine.Status
 	CaptureHeld bool
 }
 
 // errNoScope is the refusal of a verb that needs a recorded scope.
 var errNoScope = errors.New("drift: no scope is recorded yet; way forward: lym loom status shows the row the run is at")
 
-// deferHaltRows are the rows past Drift-Await that a halt naming `lym drift defer`, or a failed baseline check, blocks:
+// deferHaltRows are the rows past Drift-Await whose halts a deferral may settle,
+// when the halt names `lym drift defer` or the baseline check fails:
 // Drift-Expect, the writer rows, Drift-Verify and Drift-Recheck.
 var deferHaltRows = []string{expectRow, darnWriteRow, weaveRow, verifyRow, recheckRow}
 
-// Defer settles the baseline wait with no baseline taken,
-// so the run goes on to code changes, and records `awaited_at` and `deferred` in the drift records.
-// It is admitted while the run is blocked at Drift-Await, or at a Drift-Baseline or Dependency-Await capture halt.
-// It is also admitted at a blocked halt of Drift-Expect, a writer row, Drift-Verify or Drift-Recheck.
-// For those halts, the error must open with the defer halt prefix, optionally after a decision halt prefix.
-// A run whose scope is neither off nor deferred is also admitted when its baseline check fails.
-// A scope-off run has no baseline directory, so it never admits a deferral that way.
-// It refuses while the capture lock is held, which captures and checks take.
+// Defer settles the baseline wait with no baseline taken, so the run goes on to code changes.
+// It marks the scope as deferred and records when the wait was settled.
+// The run must be blocked at Drift-Await, or at a capture halt on Drift-Baseline or Dependency-Await.
+// It also settles a blocked halt on Drift-Expect, a writer row, Drift-Verify or Drift-Recheck,
+// when the halt's reason opens with the defer halt prefix, optionally after the decision halt prefix.
+// It also settles such a halt when the scope is neither off nor deferred and the baseline check fails.
+// The capture lock must be free, because captures and checks hold it.
 func Defer(d Deps, st VerbStatus) error {
 	admitted, err := deferAdmitted(d, st)
 	if err != nil {

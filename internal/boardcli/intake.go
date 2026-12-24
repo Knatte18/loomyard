@@ -1,12 +1,6 @@
-// intake.go holds the `lym board intake` verb group: list, import and close against the hub's own repository, and start.
-//
-// It does the mechanics of intake and never triages: the caller decides what each issue becomes.
-// boardengine owns the store side and hubissues the GitHub side; this file only wires the two.
-// Every GitHub read runs before the board write and passes its trust verdict in.
+// intake.go holds the `lym board intake` verbs, list, import, close and start, over the hub's own repository.
+// They do the mechanics of intake and never triage: the caller decides what each issue becomes.
 // No write waits on GitHub under the board lock.
-// The board is written before GitHub is touched again, and GitHub is touched after the board lock is released.
-// For the intake agent's strand each verb is bounded to the strand's listing,
-// and each read writes its verdicts into the intake record before any issue text prints or the board is written.
 
 package boardcli
 
@@ -53,7 +47,7 @@ start starts the intake agent, which triages every open issue in its own window.
 		RunE: clihelp.GroupRunE,
 	}
 
-	// caller resolves the session a verb runs for; only an intake strand's verbs need the record's path.
+	// Only an intake strand's verbs need the record's path, so for any other session caller resolves no geometry.
 	caller := func() (intakeCaller, error) {
 		strand := intakeCaller{strandName: strandNameFromEnv()}
 		if !strand.isIntakeStrand() {
@@ -280,7 +274,7 @@ type intakeCommentView struct {
 }
 
 // intakeList prints the open issues of repo that no board entry records, as number and title unless full is set.
-// With full set it also prints each issue's comments, fetching them only for an issue GitHub counts comments on.
+// With full set it also prints each issue's comments.
 // For an intake strand it prints only the issues of the strand's listing, once their verdicts are in the intake record.
 // It then names the issues that wait for the operator's vetting by number alone.
 func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full bool, caller intakeCaller) int {
@@ -330,7 +324,7 @@ func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full 
 }
 
 // unrecordedOpenIssues reads the open issues of repo that no entry in recorded records.
-// With withComments set it reads the comments of each one GitHub counts comments on.
+// With withComments set, each issue comes with its comments.
 func unrecordedOpenIssues(repo *hubissues.Repo, recorded map[int][]string, withComments bool) ([]hubissues.IssueRead, error) {
 	issues, err := repo.ListOpenIssues()
 	if err != nil {
@@ -400,7 +394,7 @@ func splitStrandListing(open []hubissues.IssueRead, listed func(number int) bool
 	return reads, waiting, verdicts
 }
 
-// decodeIntakePayload decodes payload into a map, refusing any key keys does not declare.
+// decodeIntakePayload decodes payload, a JSON object holding only keys that keys declares, into a map.
 func decodeIntakePayload(payload string, keys payloadKeys) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
@@ -479,7 +473,7 @@ const (
 )
 
 // importNextStep picks the step of an import.
-// It reads how many board entries record the issue.
+// recorded is how many board entries record the issue.
 func importNextStep(recorded int) importStep {
 	if recorded > 0 {
 		return importAnswersRecorded
@@ -499,10 +493,11 @@ func closeRefusal(number int, issue hubissues.Issue) string {
 }
 
 // intakeImport records the issue of repo named by payload on the board, then comments on it and closes it as completed.
-// One fresh read fetches the issue's text and judges its authors.
-// An issue an outsider wrote to is refused unless the payload carries the number of comments the operator vetted.
-// A number other than the fresh read's is refused too.
-// For an intake strand the issue must be in its listing, and the read's verdict is written into the intake record first.
+// An issue an entry already records is only answered with the recording entries, and GitHub is left untouched.
+// For an issue an outsider wrote to, the payload must carry the number of comments the operator vetted.
+// A number the payload carries must be the issue's number of comments as freshly read.
+// For an intake strand the issue must be in its listing,
+// and its trust verdict is written into the intake record before the board is written.
 func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
 	fields, err := decodeIntakePayload(payload, intakeImportPayload)
 	if err != nil {
@@ -617,8 +612,8 @@ func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payl
 }
 
 // issueToClose reads the issue of repo a close by caller names.
-// For an intake strand the read judges the issue's authors too and writes the verdict into the intake record.
-// It then refuses an issue an outsider has written to since the listing.
+// For an intake strand it also writes the issue's trust verdict into the intake record,
+// and the issue must be one no outsider has written to, the time since the listing included.
 func issueToClose(repo *hubissues.Repo, number int, caller intakeCaller) (hubissues.Issue, error) {
 	if !caller.isIntakeStrand() {
 		return repo.GetIssue(number)

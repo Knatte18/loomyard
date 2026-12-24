@@ -1,5 +1,5 @@
 // reinterpret_test.go covers DropSkipFileArguments over hub drift.yaml bytes.
-// It also covers the carries across the change of drift.judge_ask_parent's default:
+// It also covers the carries of drift.judge_ask_parent:
 // the drops over the hub file, the profiles' blocks and an entry's run settings, and the carry of the local layers.
 
 package driftengine_test
@@ -30,9 +30,6 @@ type stepCommands struct {
 	} `yaml:"compare"`
 }
 
-// TestDropSkipFileArguments pins which uses of {skip_file} the rewrite removes and which it flags.
-// An argument handing the placeholder over as a variable or a long option's value is removed, the rest kept whole;
-// a command with any other use is left whole and is flagged naming the command's key.
 func TestDropSkipFileArguments(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -130,7 +127,7 @@ func writeLocalDrift(t *testing.T, anchor, content string) string {
 	return path
 }
 
-// yamlDocument parses data into out, failing the test when it does not parse.
+// yamlDocument parses data into out; data must be a YAML document.
 func yamlDocument(t *testing.T, data []byte, out any) {
 	t.Helper()
 	if err := yaml.Unmarshal(data, out); err != nil {
@@ -138,16 +135,14 @@ func yamlDocument(t *testing.T, data []byte, out any) {
 	}
 }
 
-// TestDropJudgeAskParentFalse pins what the carry of the hub drift.yaml does with judge_ask_parent and judge_interactive.
-// A top-level false is removed and reported, and a true is kept.
-// A true judge_interactive is flagged and kept, in the hub file and in a told worktree's local file alike.
 func TestDropJudgeAskParentFalse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name string
-		// hub is the hub file's content; absent passes nil bytes instead.
-		hub    string
+		// hub is the hub file's content.
+		hub string
+		// absent passes nil bytes instead of hub.
 		absent bool
 		// local is the content of the local drift.yaml of one told worktree, none when empty.
 		local       string
@@ -215,8 +210,6 @@ func TestDropJudgeAskParentFalse(t *testing.T) {
 	}
 }
 
-// TestDropProfileJudgeAskParentFalse pins which blocks of a hub profiles.yaml lose drift.judge_ask_parent.
-// A false is removed from its block and reported by the block's name, and a true is kept.
 func TestDropProfileJudgeAskParentFalse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -276,9 +269,6 @@ func TestDropProfileJudgeAskParentFalse(t *testing.T) {
 	}
 }
 
-// TestDropRunSettingsJudgeAskParentFalse pins what the carry of an entry's run settings does with judge_ask_parent.
-// A false is removed, and a drift map it empties goes with it.
-// A true, and settings with no drift map, come back as they were.
 func TestDropRunSettingsJudgeAskParentFalse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -326,9 +316,6 @@ func TestDropRunSettingsJudgeAskParentFalse(t *testing.T) {
 	}
 }
 
-// TestCarryJudgeAskParentDefault pins what the carry of the local layers does with a local drift.yaml's judge_ask_parent.
-// A false in a worktree other than the prime is removed and reported by the file's path.
-// A false in the prime stays and is flagged with the command that removes it, and a true is left alone.
 func TestCarryJudgeAskParentDefault(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -350,7 +337,7 @@ func TestCarryJudgeAskParentDefault(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			anchor := t.TempDir()
-			// A worktree's anchor holds its config directory, which a local-layer write looks for.
+			// A worktree's anchor holds its config directory.
 			if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
 				t.Fatal(err)
 			}

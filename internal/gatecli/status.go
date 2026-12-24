@@ -46,7 +46,7 @@ Outside every hub it answers in_hub false, since the tiers run unslotted there.`
 	}
 }
 
-// runStatus writes the status of the gate-slot pool of the hub that contains the seam cwd.
+// runStatus writes the status of the gate-slot pool of the hub that contains the working directory in ctx.
 // It returns the verb's exit code.
 func runStatus(ctx context.Context, out io.Writer) int {
 	cwd, err := lymcwd.CwdFrom(ctx)

@@ -26,7 +26,8 @@ func TestJudgeRunSettingsCaller(t *testing.T) {
 		name     string
 		facts    callerFacts
 		wantRead callerRead
-		// wantErr is the whole refusal; empty means none.
+		// wantErr is the whole refusal.
+		// Empty means none.
 		wantErr string
 	}{
 		{"NoSlugPasses", callerFacts{strandName: "ly:orch", links: []string{""}}, callerReadNothing, ""},

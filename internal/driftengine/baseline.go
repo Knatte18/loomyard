@@ -31,7 +31,8 @@ type DriftBaseline struct {
 
 var _ shedengine.ShedProducer = (*DriftBaseline)(nil)
 
-// NewDriftBaseline returns the Drift-Baseline producer named name; the name prefixes its errors.
+// NewDriftBaseline returns the Drift-Baseline producer named name;
+// the name prefixes its errors.
 func NewDriftBaseline(name string, row Row, deps Deps) *DriftBaseline {
 	return &DriftBaseline{name: name, row: row, deps: deps}
 }
@@ -83,7 +84,8 @@ func (p *DriftBaseline) Call(ctx context.Context) (shedengine.Outcome, shedengin
 	return commitOnExit(p.name, d.Commit, []string{DirRel()}, outcome, pointer, err)
 }
 
-// drive runs one pass without the commit; it sets commitAll once a capture has ended in this process.
+// drive runs one pass without the commit;
+// it sets commitAll once a capture has ended in this process.
 func (p *DriftBaseline) drive(ctx context.Context, commitAll *bool) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
 
@@ -175,13 +177,14 @@ func (p *DriftBaseline) captureAgain(ctx context.Context, commitAll *bool) (shed
 	return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
 }
 
-// startMainCapture checks the main capture's precondition and starts the capture for the row named name.
-// The capture is a detached child, which it leaves running once the child's record exists;
-// when a detached start is refused breakaway, the capture runs in this process.
-// ran reports a capture run in this process, and record is its final record.
-// reason is the Stuck reason of a refused capture, or of a child that ended or stalled before it recorded its start;
-// it opens with CaptureHaltPrefix and DeferHaltPrefix and names its ways forward.
-// A start that fails for any other reason, and a failed read of the precondition's facts, is the error.
+// startMainCapture starts the capture for the row named name, or gives the reason it cannot.
+// The capture is a detached child, which it leaves running once the child's record exists.
+// When a detached start is refused breakaway, the capture runs in this process instead.
+// ran is true only when this process runs the capture, and record is then its final record.
+// A non-empty reason is the Stuck reason of a refused capture,
+// or of a child that ended or stalled before it recorded its start.
+// It opens with CaptureHaltPrefix and DeferHaltPrefix and names its ways forward.
+// Any other failure comes back as the error.
 func startMainCapture(ctx context.Context, name string, d Deps) (reason string, ran bool, record CaptureRecord, err error) {
 	refusal, err := checkMainCaptureFacts(d)
 	if err != nil {
@@ -211,9 +214,7 @@ func startMainCapture(ctx context.Context, name string, d Deps) (reason string, 
 	return "", true, record, nil
 }
 
-// checkMainCaptureFacts reads the run's status, HEAD, branch point and dirty paths.
-// It returns the main capture's refusal, or nil when it may run.
-// A failed read is the error.
+// checkMainCaptureFacts returns the main capture's refusal, or nil when it may run.
 func checkMainCaptureFacts(d Deps) (refusal, err error) {
 	status, err := d.Status()
 	if err != nil {

@@ -1,7 +1,4 @@
-// template.go — board.yaml template accessor.
-//
-// It provides the default YAML template for board configuration.
-// The template is embedded directly from template.yaml at build time.
+// template.go provides the default board.yaml template for board configuration.
 
 package boardengine
 

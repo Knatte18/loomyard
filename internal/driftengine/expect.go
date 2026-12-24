@@ -1,5 +1,5 @@
-// expect.go implements the Drift-Expect producer, which seals the changes the expect agent expects a task to make.
-// It also holds the `expectation` gate entry that the agent's table runs.
+// expect.go implements the Drift-Expect producer, which seals the changes a task is expected to make.
+// It also holds the gate of the `expectation` entry.
 
 package driftengine
 
@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// DriftExpect is the ShedProducer that runs the expect agent and seals the changes it expects.
+// DriftExpect is the producer that seals the changes a task is expected to make.
 type DriftExpect struct {
 	name        string
 	row         Row
@@ -33,7 +33,7 @@ type DriftExpect struct {
 var _ shedengine.ShedProducer = (*DriftExpect)(nil)
 
 // NewDriftExpect returns the Drift-Expect producer identified as name.
-// expectation is the row's resolved `expectation` gate entry, which the agent's table runs at each turn end.
+// expectation is the row's resolved `expectation` gate entry.
 func NewDriftExpect(name string, row Row, expectation shuttleengine.GateEntry, deps Deps) *DriftExpect {
 	return &DriftExpect{name: name, row: row, expectation: expectation, deps: deps}
 }
@@ -75,12 +75,12 @@ func (p *DriftExpect) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 	return p.pass(ctx)
 }
 
-// haltForParent returns a Stuck whose reason opens with shedadapters.DecisionHaltPrefix, so the stop chain hands it to the run's parent.
+// haltForParent returns a Stuck whose reason opens with `shedadapters.DecisionHaltPrefix`.
 func haltForParent(reason string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return shedengine.Stuck, shedengine.OutputPointer{Reason: shedadapters.DecisionHaltPrefix + reason}, nil
 }
 
-// pass runs one Drift-Expect pass once drift is switched on, ending in a seal, a halt, or a run of the expect agent.
+// pass returns the outcome of one Drift-Expect pass; drift must be switched on.
 func (p *DriftExpect) pass(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
 	rec, err := ReadRecords(d)
@@ -207,7 +207,7 @@ func (p *DriftExpect) now() time.Time {
 	return p.deps.Now()
 }
 
-// setSession records the expect agent's session mark through the records guard.
+// setSession stores mark as the scope record's expect session.
 func (p *DriftExpect) setSession(mark SessionMark) error {
 	return WriteRecords(p.deps, func(scope *ScopeRecord, _ *JudgedRecord) error {
 		scope.ExpectSession = mark
@@ -215,9 +215,8 @@ func (p *DriftExpect) setSession(mark SessionMark) error {
 	})
 }
 
-// runAgent writes the listing, opens the session mark if needed, and runs the agent or resumes its live chair.
-// It closes the mark when the context is still live, and seals the expectation when the agent is Done.
-// The mark stays open when the context ended, which leaves a possibly live agent for the next entry to reattach to.
+// runAgent returns the outcome of one expectation run for scope, and seals expected.yaml when that outcome is Done.
+// When `ctx` has ended, the session mark stays open so the next entry can reattach to a possibly live agent.
 func (p *DriftExpect) runAgent(ctx context.Context, scope ScopeRecord, unguarded bool) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
 	patterns, err := CompileKeyPatterns(scope.KeyPatterns)
@@ -261,9 +260,10 @@ func (p *DriftExpect) runAgent(ctx context.Context, scope ScopeRecord, unguarded
 	return p.seal(unguarded)
 }
 
-// seal records the metadata marks of a validating expected.yaml in the scope record, when it holds any.
-// It then commits expected.yaml with its seal trailer.
-// When unguarded is true, no commit has recorded the baseline digest yet, so it is added as a second trailer.
+// seal commits a validating expected.yaml with its seal trailer and returns Done.
+// It also stores expected.yaml's metadata marks in the scope record when there are any.
+// When unguarded is true, the commit also carries the baseline digest as a second trailer,
+// because no commit has recorded it yet.
 func (p *DriftExpect) seal(unguarded bool) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
 	_, expectation, _, err := readExpectationFile(d)
@@ -294,10 +294,7 @@ func (p *DriftExpect) seal(unguarded bool) (shedengine.Outcome, shedengine.Outpu
 }
 
 // NewExpectationGate returns the gate of the `expectation` entry of Drift-Expect's row.
-// It parses expected.yaml with ParseExpectation against the cases of the baseline listing.
-// The diff mode and key patterns come from the scope record, or from the config when the record holds none.
-// A parse failure fails the gate with the parser's message, which re-prompts the agent.
-// A missing file fails the gate asking for it.
+// The gate passes only when expected.yaml exists and validates.
 func NewExpectationGate(d Deps) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		present, _, findings, err := readExpectationFile(d)
@@ -315,7 +312,7 @@ func NewExpectationGate(d Deps) shuttleengine.Gate {
 }
 
 // readExpectationFile reports whether expected.yaml exists and, when it does, parses it.
-// findings is the parser's refusal of the file, empty when it validates.
+// findings holds why the file does not validate, and is empty when the file validates.
 func readExpectationFile(d Deps) (present bool, expectation Expectation, findings string, err error) {
 	if err := requireSeams("the expectation check", seam{"Config", d.Config != nil}); err != nil {
 		return false, Expectation{}, "", err
@@ -367,15 +364,15 @@ type listingCase struct {
 	Lines []listingLine `yaml:"lines,omitempty"`
 }
 
-// listingFile is the identity listing the expect agent reads.
+// listingFile is the identity listing of the baseline cases under one diff mode.
 type listingFile struct {
 	Mode  string        `yaml:"mode"`
 	Cases []listingCase `yaml:"cases"`
 }
 
-// writeListing writes the listing of every case under baselineDir to path.
-// Under diff lines it writes each line's identity and text, minus the lines volatile names, which the diff ignores.
-// Under diff command it writes the case names alone.
+// writeListing writes the listing of the cases under baselineDir to path.
+// Under diff lines it writes each line's identity and text, minus the cases and lines volatile names.
+// Under diff command it writes the name of every case, and nothing else.
 func writeListing(path, mode, baselineDir string, patterns []*regexp.Regexp, volatile Volatile) error {
 	listings, err := ListCaptures(baselineDir, patterns)
 	if err != nil {

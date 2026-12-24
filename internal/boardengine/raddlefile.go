@@ -26,16 +26,17 @@ const (
 	raddleRecordFileName       = "decision-record.md"
 )
 
-// RaddleFileProducer is the producer half of the run status the Raddle-File row writes on its run's entry.
-// The name is duplicated here, since this package imports no recipe package; loomshed's test pins it to its row.
+// RaddleFileProducer is the producer half of the run status that filing a raddle run's parts writes on its entry.
+// Changing it needs the same change in the recipe package, since this package imports none.
 const RaddleFileProducer = "Raddle-File"
 
 // ErrRaddleRecheck is the error a raddle filing wraps when its re-check refuses the write.
 // A caller matches it with errors.Is to tell that refusal from a failed write.
 var ErrRaddleRecheck = errors.New("the board moved since the raddle proposal was checked")
 
-// ErrRaddleRepointRefused is wrapped by a raddle filing that the board refused.
-// The refused part is moving an entry's dependency off the run's entry; the wrapped refusal names the entry.
+// ErrRaddleRepointRefused is the error a raddle filing wraps when the board refuses a dependency move.
+// The move takes an entry's dependency off the run's entry,
+// and the error names that entry.
 // A caller matches it with errors.Is to tell that refusal, which no new split settles, from a failed write.
 var ErrRaddleRepointRefused = errors.New("the board refuses to move an entry's dependency off the raddle run's entry")
 
@@ -45,13 +46,16 @@ type RaddleEntry struct {
 	Title string
 	// Kind is KindTask or KindProject.
 	Kind string
-	// Labels holds the entry's type label and its module labels; a filed entry never carries the sketch label.
+	// Labels holds the entry's type label and its module labels;
+	// a filed entry never carries the sketch label.
 	Labels []string
-	// Recipe and Profile are the task's run recipe and run profile; both are empty for a project.
+	// Recipe and Profile are the task's run recipe and run profile;
+	// both are empty for a project.
 	Recipe  string
 	Profile string
-	// DependsOn lists the slugs the entry waits on; a slug that is no longer on the board when the entry is filed is dropped.
-	// A `<hub shortname>:<slug>` wait on another hub's entry is kept, for the write's check of such waits to judge.
+	// DependsOn lists the slugs the entry waits on;
+	// a slug that is no longer on the board when the entry is filed is dropped.
+	// A `<hub shortname>:<slug>` wait on another hub's entry is kept.
 	DependsOn []string
 	Body      string
 	// Record is the entry's decision record, written as decision-<slug>.md in the write that files the entry.
@@ -60,7 +64,8 @@ type RaddleEntry struct {
 
 // RaddleFiling holds the board and store writes that file a Sketch whose raddle proposal was approved.
 type RaddleFiling struct {
-	// Sketch is the Sketch's slug, which names the store directory, and Created is the Sketch's created stamp.
+	// Sketch is the Sketch's slug, which names the store directory,
+	// and Created is the Sketch's created stamp.
 	Sketch  string
 	Created time.Time
 	// Project is the Sketch's own project field, the level the entries are filed at; empty for the top level.
@@ -79,43 +84,32 @@ type RaddleFiling struct {
 	Proposal     []byte
 	ColdProposal []byte
 	SketchRecord []byte
-	// Check is the re-check run inside the write over the entries and the store as they stand; a refusal stops the write.
+	// Check is the re-check run inside the write over the entries and the store as they stand;
+	// a refusal stops the write.
 	Check func(tasks []Task, store RaddleStore) error
 	// ReleaseParts has the write release every part that stands under no park.
 	// False files every part draft, for a caller that releases them later.
 	ReleaseParts bool
 }
 
-// releasedFiling is the result of a write that files tasks and may release them in the same write;
+// releasedFiling is the result of a write that files tasks and may release them;
 // released lists the slugs of those it releases.
-// Every dependency such a write moves on an entry the board held is the board's own rewrite, not its session's.
 type releasedFiling struct {
 	released []string
 }
 
 // FileRaddle files the entries of f and its raddle store in one write under the board lock.
-// It writes nothing when the store already holds a directory for the Sketch with the filing's created stamp and hash.
-// That record is the done marker of the filing.
-// When the board already holds every filed entry of the Sketch, it skips the check and the entry writes.
-// That is the state a crash or a failed store write leaves after board.json was saved.
-// The write then only writes the store.
-// Otherwise it runs f.Check, wrapping a refusal in ErrRaddleRecheck.
-// It then adds the project and the parts as discussed entries.
-// Every open entry that depends on the run's entry is moved onto the filed parts no other part depends on;
-// a refusal of that move, such as a run lock on the entry, is wrapped in ErrRaddleRepointRefused.
-// Each entry's decision-<slug>.md is written before board.json is saved.
-// When the write fails, those record files are removed.
-// After the save it writes the store directory, store.json last, so the write leaves its own done marker.
-// With f.ReleaseParts the write releases every part that stands under no park,
-// and a parked part stays draft until the write that lifts its park releases it;
-// without it every part is filed draft.
-// A filing with a project and without f.ReleaseParts holds its parts for a beam:
-// no lifted park releases one before that project is a beam.
-// The run's entry stays open.
-// It returns the steps warning of the filing, one line per kind and filed task.
-// A line names steps a run's session is refused, or gate calls the hub's gate refuses a run's agents.
-// A retry that finds every entry filed returns it too, so a failed store write does not lose it;
-// a filing whose done marker is present returns none.
+// It writes nothing when the store already holds a directory for the Sketch with f's created stamp and hash;
+// that directory's store.json is the done marker of the filing.
+// When the board already holds every entry of the filing, it writes only the store and skips f.Check.
+// Otherwise it runs f.Check, then adds the project, if f has one, and the parts as discussed entries.
+// Each open entry that depends on the run's entry moves that dependency onto the parts no other part depends on;
+// an open raddle task only drops it.
+// With f.ReleaseParts, every part under no park is released, and a parked part is released when its park lifts.
+// Without it every part is filed draft; with a project, the parts also wait until the project is a beam.
+// It returns the steps warning of the filing, one line per kind and filed task,
+// which names the steps a run's session is refused, or the gate calls the hub's gate refuses a run's agents.
+// The warning is empty when the done marker is present.
 func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 	var recordFiles []string
 	var filed []string
@@ -179,8 +173,8 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 }
 
 // fileRaddleEntry adds one filed entry to store as a discussed entry, under project when project is not empty.
-// It writes the entry's decision record file and appends the file's path to recordFiles,
-// and it stamps the entry's record_body_sha256 with the sha256 of the filed body.
+// It writes the entry's decision record file,
+// and it sets the entry's record body hash to the sha256 of the filed body.
 // A dependency on the run's entry or on a slug the store does not hold is dropped;
 // a dependency on another hub's entry is kept.
 func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry, project string, recordFiles *[]string) error {
@@ -243,17 +237,13 @@ func unparkedParts(store *Store, parts []RaddleEntry) []string {
 	return slugs
 }
 
-// releaseUnparkedRaddleParts releases each raddle-filed draft task whose park the write from loaded to after lifts.
-// Such a task is a draft in both with no release stamp in either.
-// It stands under a park in loaded and under none in after, and store lists it as filed.
-// A released task keeps its stamp, so one set back to draft stays draft.
+// releaseUnparkedRaddleParts releases, in after, each raddle-filed draft task whose park the write from loaded to after lifts.
+// Such a task is a draft in both, with no release stamp in either.
+// It stands under a park in loaded and under none in after,
+// and store lists it as filed.
 // A part held for a beam stays draft while its filing's project is no beam in after.
-// So none starts before its beam exists.
+// storeErr is the error from reading store, and store is only consulted when storeErr is nil.
 // It returns the released slugs in after's order.
-// A raddle filing holds a part under a park draft, since the board refuses to release a parked task,
-// so the write that lifts the park releases the part in the filing's place.
-// While the store is unreadable, a write that lifts a park over a never-released draft task is refused.
-// The refusal wraps storeErr, since whether the write owes a release cannot be judged.
 func releaseUnparkedRaddleParts(loaded, after []Task, store RaddleStore, storeErr error) ([]string, error) {
 	loadedBySlug := make(map[string]Task, len(loaded))
 	for _, task := range loaded {
@@ -290,17 +280,12 @@ func releaseUnparkedRaddleParts(loaded, after []Task, store RaddleStore, storeEr
 	return released, nil
 }
 
-// releaseReplayedRaddleParts releases each raddle-filed draft task whose park a board replay lifted.
-// It stamps each release with now.
-// The park lift and the filing may each come from either side of the replay,
-// so a task counts as parked before when origin's pre-replay entries or the commit's entries put it under a park.
-// A park on the commit's side counts only when the commit's parent held it.
-// A park the commit adds may not land, and then it lifts nothing.
-// after is the board the replay leaves, changed in place.
-// The raddle store is read from boardDir, where the replay has already applied the commit's store files.
+// releaseReplayedRaddleParts releases, in after, each raddle-filed draft task whose park a board replay lifts.
+// Each release in after is stamped with now.
+// A task counts as parked before when origin or the commit's entries put it under a park;
+// a park in the commit's entries counts only when the commit's parent also parked the task.
+// The raddle store is read from boardDir, which already holds the commit's store files.
 // It returns the released slugs.
-// A lifted park over such a task while the store is unreadable releases nothing.
-// It returns the read error wrapped then.
 func releaseReplayedRaddleParts(origin, parent, commit, after []Task, boardDir string, now time.Time) ([]string, error) {
 	store, storeErr := ReadRaddleStore(boardDir)
 	parentParked := make(map[string]string, len(parent))
@@ -331,8 +316,7 @@ func releaseReplayedRaddleParts(origin, parent, commit, after []Task, boardDir s
 }
 
 // ReleaseRaddleParts releases, in one write, every draft task among slugs that stands under no park.
-// A raddle filing that holds its tasks draft until its project is made a beam releases them through it.
-// It writes nothing when no such task is left, so a retry after a landed release is a no-op.
+// It writes nothing when no such task is left.
 func (b *Board) ReleaseRaddleParts(slugs []string) error {
 	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		parks := NewParks(store.tasks)
@@ -368,9 +352,9 @@ func raddleSinkParts(parts []RaddleEntry) []string {
 	return sinks
 }
 
-// repointDependents moves every open entry's dependency on runEntry onto sinks, in place.
+// repointDependents moves each open entry's dependency on runEntry onto sinks, in place,
+// except that an open raddle task, which takes no new wait, only drops it.
 // Each entry keeps its other dependencies in their order and names each slug once.
-// An open raddle task only drops its dependency on runEntry, since a raddle task takes no new wait.
 // A dependent a run holds, or one the board refuses as written, refuses the move with ErrRaddleRepointRefused naming it.
 func repointDependents(store *Store, runEntry string, sinks []string) error {
 	for i, task := range store.tasks {
@@ -446,8 +430,8 @@ func RaddlePartBodyPrefix(sketch string) string {
 	return fmt.Sprintf("Filed from the Sketch `%s`", sketch)
 }
 
-// RaddleProjectBodyPrefix returns the text a filed project's body begins with.
-// The text names the Sketch whose entries the project groups.
+// RaddleProjectBodyPrefix returns the text a filed project's body begins with,
+// which names the Sketch whose entries the project groups.
 func RaddleProjectBodyPrefix(sketch string) string {
 	return fmt.Sprintf("Groups the entries filed from the Sketch `%s`", sketch)
 }
@@ -486,8 +470,7 @@ func raddleFilingHeld(get func(slug string) (Task, bool), sketch string, slugs [
 
 // HoldsRaddleFiling reports whether the board holds every slug of slugs as a discussed entry.
 // Each such entry's body must mark it as filed from the Sketch named sketch.
-// A retry uses it to tell a filing whose board write landed from one that did not.
-// With no slugs it reports false, and it returns an error when a board read fails.
+// With no slugs it reports false.
 func (b *Board) HoldsRaddleFiling(sketch string, slugs []string) (bool, error) {
 	if len(slugs) == 0 {
 		return false, nil
@@ -505,7 +488,7 @@ func (b *Board) HoldsRaddleFiling(sketch string, slugs []string) (bool, error) {
 }
 
 // EndRaddleEntry marks the entry slug done in one write.
-// The run lock admits the write since status is no scope.
+// The write goes through while a run holds the entry, since status is no scope for the run lock.
 // It writes nothing for an absent or done entry.
 func (b *Board) EndRaddleEntry(slug string) error {
 	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {

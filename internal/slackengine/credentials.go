@@ -1,5 +1,4 @@
 // credentials.go holds the machine's credential file and the hub's setup file, and the check that both are complete.
-// The credential file holds the bot token, the app-level token and the id of the Slack app they belong to.
 
 package slackengine
 
@@ -16,7 +15,7 @@ import (
 // Credentials is the machine's Slack credential file: the two tokens and the app they belong to.
 type Credentials struct {
 	// BotToken is the bot token (`xoxb-`), which makes the Web API calls.
-	// It stays under the key `token`, so an older binary still reads it.
+	// Keep the key `token`: older binaries read it, and a file already written under it would lose its bot token.
 	BotToken string `json:"token"`
 	// AppToken is the app-level token (`xapp-`), which opens the Socket Mode connection.
 	AppToken string `json:"app_token"`
@@ -36,8 +35,8 @@ func (c Credentials) Missing() []string {
 	return missing
 }
 
-// Setup is the hub's operator record: the one operator whose messages the relay forwards.
-// The channels live in the hub's channel map, not here.
+// Setup is the hub's record of the one operator whose messages the hub accepts.
+// Channels are not part of it; they live in the hub's channel map.
 type Setup struct {
 	// OperatorID is the Slack user id of the operator.
 	OperatorID string `json:"operator_id"`
@@ -52,8 +51,8 @@ func ReadCredentials(path string) (Credentials, error) {
 	return credentials, nil
 }
 
-// WriteCredentials stores credentials at path atomically, creating the directory private to the user.
-// The file is private to its user too, as the atomic write creates it.
+// WriteCredentials stores credentials at path atomically.
+// The file is private to the user, and so is its directory when the call creates it.
 func WriteCredentials(path string, credentials Credentials) error {
 	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
 		return fmt.Errorf("slack: create the directory of the credential file %s: %w", path, err)
@@ -73,7 +72,8 @@ func ReadSetup(path string) (Setup, bool, error) {
 	return setup, found, nil
 }
 
-// WriteSetup stores setup at path atomically, creating the directory private to the user.
+// WriteSetup stores setup at path atomically.
+// The file is private to the user, and so is its directory when the call creates it.
 func WriteSetup(path string, setup Setup) error {
 	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
 		return fmt.Errorf("slack: create the directory of the setup file %s: %w", path, err)
@@ -85,8 +85,8 @@ func WriteSetup(path string, setup Setup) error {
 }
 
 // SetOperator records operator as the setup's operator at path, creating the directory private to the user.
-// It reads and writes the file under one lock and keeps every other key,
-// so a key this binary does not know survives.
+// Keys in the file that Setup does not declare are kept.
+// Concurrent calls do not overwrite each other's changes.
 func SetOperator(path, operator string) error {
 	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
 		return fmt.Errorf("slack: create the directory of the setup file %s: %w", path, err)
@@ -101,9 +101,8 @@ func SetOperator(path, operator string) error {
 	return nil
 }
 
-// RequireConfigured returns the machine's credentials and the setup of the hub in geom.
-// It refuses a machine missing either token and a hub with no setup file.
-// Each refusal names the `lym slack` verb that writes the missing piece as the way forward.
+// RequireConfigured returns the machine's credentials and the setup of the hub in geom,
+// with both tokens set and the setup file present.
 func RequireConfigured(geom Geometry) (Credentials, Setup, error) {
 	credentials, err := ReadCredentials(geom.TokenPath)
 	if err != nil {

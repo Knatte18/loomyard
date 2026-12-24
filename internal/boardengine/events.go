@@ -1,4 +1,4 @@
-// events.go records the board's writes, its intake closes and the Bolt replays' losses in the hub's event record.
+// Records the board's writes, its intake closes and the Bolt replays' losses in the hub's event record.
 
 package boardengine
 
@@ -83,7 +83,7 @@ func (b *Board) WithWhy(why string) *Board {
 
 // RecordIntakeClose records that the session closed issue on GitHub, as completed or as not planned.
 // The event carries reason as its why.
-// It takes the board write lock with a bounded wait, and a failed record is logged and never fails the close.
+// A failure is only logged.
 func (b *Board) RecordIntakeClose(issue int, completed bool, reason string) {
 	outcome := "not planned"
 	if completed {
@@ -98,10 +98,10 @@ func (b *Board) RecordIntakeClose(issue int, completed bool, reason string) {
 }
 
 // AppendReplayLosses records each local Bolt change a replay lost or refused as one event in the hub's event record.
-// actor names who ran the pull or push; empty reads the session's strand, or the operator when the session has none.
-// A finding of the board's own replay whose entry is a slug the local board holds names that entry by handle and slug.
-// It takes the board write lock with a bounded wait, and a failed record is logged and never fails its caller.
-// BOARD_SKIP_GIT writes the lines and commits nothing.
+// actor names who ran the replay; an empty actor reads the session's strand, or the operator when the session has none.
+// A finding of the board's own replay names an entry the local board holds by handle and slug.
+// A failure is only logged.
+// With the skip-git setting on, the lines are written and nothing is committed.
 func AppendReplayLosses(boardDir, actor string, losses []fabricengine.ReplayLoss) {
 	if len(losses) == 0 {
 		return
@@ -131,19 +131,18 @@ func AppendReplayLosses(boardDir, actor string, losses []fabricengine.ReplayLoss
 	RecordEvents(boardDir, drafts...)
 }
 
-// RecordEvents appends drafts to the hub's event record in the Bolt checkout at boardDir and starts the board's pusher.
-// It takes the board write lock with a bounded wait.
-// A failed record is logged and returned for a caller that acts on it, and fails nothing else.
-// BOARD_SKIP_GIT writes the lines and commits nothing.
+// RecordEvents appends drafts to the hub's event record in the Bolt checkout at boardDir.
+// The commit is then pushed in the background.
+// It returns the error of a failed record, for the caller to act on.
+// With the skip-git setting on, the lines are written and nothing is committed.
 func RecordEvents(boardDir string, drafts ...hubevents.Draft) error {
 	return eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).Append(drafts...)
 }
 
-// RecordWebLookups appends drafts to the hub's web log and starts the board's pusher.
-// The web log stands beside the event record in the Bolt checkout at boardDir.
-// It takes the board write lock with a bounded wait.
-// A failed record is logged and returned for a caller that acts on it, and fails nothing else.
-// BOARD_SKIP_GIT writes the lines and commits nothing.
+// RecordWebLookups appends drafts to the hub's web log in the Bolt checkout at boardDir, beside the event record.
+// The commit is then pushed in the background.
+// It returns the error of a failed record, for the caller to act on.
+// With the skip-git setting on, the lines are written and nothing is committed.
 func RecordWebLookups(boardDir string, drafts ...hubevents.Draft) error {
 	return eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).AppendWeb(drafts...)
 }
@@ -166,7 +165,7 @@ func replayLossText(loss fabricengine.ReplayLoss) string {
 }
 
 // eventRecorder returns the recorder of the event record in the Bolt checkout at boardPath.
-// With startPusher set an append starts the board's background pusher, which pushes the record's commit.
+// With startPusher set, each append also pushes the record's commit in the background.
 func eventRecorder(boardPath string, skipGit, startPusher bool) hubevents.Recorder {
 	recorder := hubevents.Recorder{BoltDir: boardPath, SkipGit: skipGit}
 	if startPusher {
@@ -191,7 +190,7 @@ func (b *Board) eventActor() string {
 // It reports false for a write that changed no entry and no stored decision record.
 // loaded holds the entries before the write, under the slugs a rename gave them.
 // An intake import is named by its issue.
-// Any other write lists each entry it created, changed or removed, and the decision record it replaced.
+// Any other write lists each entry it created, renamed, changed or removed, and the decision record it replaced.
 // A merge names each entry it removed as merged into the entry it upserted,
 // and a merge that removed entries names that entry.
 // Any other event names the entry when the write touched exactly one.

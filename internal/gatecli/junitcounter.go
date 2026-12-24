@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
-// junitRunner is what a JUnit counter knows of the test runner that writes its files.
+// junitRunner holds what is known of a test runner that writes JUnit XML files.
 type junitRunner struct {
 	// name names the runner in the run's messages.
 	name string
@@ -22,13 +22,14 @@ type junitRunner struct {
 	exitMeanings map[int]string
 }
 
-// pytestRunner is pytest, which ends with exit code 5 when it collected no test.
+// pytestRunner describes pytest, which ends with exit code 5 when it collected no test.
 var pytestRunner = junitRunner{
 	name: "pytest", noTestsExit: 5,
 	exitMeanings: map[int]string{2: "an interrupt", 3: "an internal error", 4: "a usage error"},
 }
 
-// vitestRunner is vitest, which ends with exit code 1 for a failed test, a file that fails to load or no test found.
+// vitestRunner describes vitest, which ends with exit code 1 for a failed test,
+// a file that fails to load or no test found.
 var vitestRunner = junitRunner{name: "vitest"}
 
 // unreadJUnitFile is a JUnit XML file an invocation was meant to write and the gate could not read.
@@ -38,15 +39,15 @@ type unreadJUnitFile struct {
 }
 
 // junitCounter passes every line through and parses none.
-// Its counts and failures come only from the JUnit XML files readInvocation reads, one per invocation, added up.
+// Its counts and failures come only from the JUnit XML files, one per invocation, added up.
 type junitCounter struct {
 	runner   junitRunner
 	lines    lineReader
 	counts   tierCounts
 	failures []runFailure
-	// exits holds the non-zero exit codes readInvocation judged, in order.
+	// exits holds the non-zero exit codes each invocation is judged by, in order.
 	exits []int
-	// unread holds the files readInvocation could not read, in order.
+	// unread holds the JUnit files that could not be read, in order.
 	unread []unreadJUnitFile
 }
 
@@ -59,12 +60,12 @@ func newJUnitCounter(runner junitRunner, out io.Writer) *junitCounter {
 
 // readInvocation adds the counts and failures of the JUnit XML file at path, which one invocation wrote.
 // exit is the invocation's exit code, and it returns the code the invocation is judged by.
-// A file that was read judges the code by judgedExit.
-// A file that is missing or cannot be decoded keeps the code, and turns 0 and the runner's no-tests code into 1,
-// so the tier fails.
-// It records one cause per unread file.
-// It also records one per code that failed the invocation other than the 1 an unread file gives.
-// RunMessages returns them.
+// A file that was read gives 0 when exit is the runner's no-tests code and the file holds no test,
+// and exit otherwise.
+// A file that is missing or cannot be decoded gives 1, so the tier fails,
+// when exit is 0 or the runner's no-tests code; otherwise it gives exit.
+// An unread file is kept with its cause for the run's messages.
+// Each code it returns that is not 0 is kept too, except the 1 an unread file gives.
 func (c *junitCounter) readInvocation(path string, exit int) int {
 	results, err := readJUnitResults(path)
 	c.lines.mu.Lock()
@@ -128,6 +129,7 @@ func (c *junitCounter) RunMessages(tier string) []string {
 	return messages
 }
 
+// Write implements io.Writer.
 func (c *junitCounter) Write(p []byte) (int, error) { return c.lines.Write(p) }
 
 func (c *junitCounter) Flush() error { return c.lines.Flush() }
@@ -169,7 +171,7 @@ func (c *junitCounter) ToolSkips() []toolSkip { return nil }
 // Outcomes returns nil: a JUnit run reports no test by package.
 func (c *junitCounter) Outcomes() map[testKey]tierCounts { return nil }
 
-// handle runs under the line reader's lock.
+// handle runs under the line reader's lock, so it takes no lock of its own.
 func (c *junitCounter) handle(line []byte, terminated bool) error {
 	return c.lines.passThrough(line, terminated)
 }

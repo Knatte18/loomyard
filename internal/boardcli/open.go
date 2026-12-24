@@ -31,8 +31,8 @@ func refuseRunAgent(strandName string) error {
 		"way forward: ask your orch or the operator to run lym board open", strandName)
 }
 
-// refuseBoardVerb refuses `lym board open` for a run agent, then for a run that resolved no hub worktree.
-// The PersistentPreRunE leaves location nil under --board-path.
+// refuseBoardVerb refuses `lym board open` for a run agent, then for a nil location,
+// which is what --board-path gives.
 func refuseBoardVerb(location *lymcwd.Location) error {
 	if err := refuseRunAgent(strandNameFromEnv()); err != nil {
 		return err
@@ -45,7 +45,7 @@ func refuseBoardVerb(location *lymcwd.Location) error {
 }
 
 // openCommand builds `lym board open`.
-// location is read when the verb runs, after the PersistentPreRunE resolved it.
+// It reads location only when the command runs.
 func openCommand(location func() *lymcwd.Location) *cobra.Command {
 	return &cobra.Command{
 		Use:         "open",

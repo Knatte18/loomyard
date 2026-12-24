@@ -23,7 +23,7 @@ import (
 const ForeignRefSeparator = ":"
 
 // ParseForeignRef splits a depends_on value of the form `<hub shortname>:<slug>` into the shortname and the slug.
-// It reports false for a dependency on an entry of the board's own hub, which holds no separator.
+// It reports whether the value names an entry of another hub, rather than one of the board's own.
 func ParseForeignRef(dependency string) (hub, slug string, foreign bool) {
 	return strings.Cut(dependency, ForeignRefSeparator)
 }
@@ -47,19 +47,19 @@ type ForeignEntry struct {
 	// State is ForeignOpen, ForeignDone or ForeignGone, empty while no read of the hub's board has succeeded.
 	State string `json:"state,omitempty"`
 	// Unread is why this machine's last read of the hub's board failed, empty when it succeeded.
-	// It is a fact of the machine, so board.json does not store it.
+	// It describes this machine, not the board, so the stored record leaves it out.
 	Unread string `json:"-"`
 }
 
 // ForeignRecord is the record of the other hubs' entries that this board's entries wait on, keyed by depends_on value.
-// board.json stores each entry's handle and state, so every machine judges and names a wait alike.
+// `board.json` keeps each entry's handle and state, so every machine judges and names a wait alike.
 // An empty record counts every such wait open.
 type ForeignRecord struct {
 	Entries map[string]ForeignEntry
 }
 
-// Shown returns how the board files and the listings name the dependency ref:
-// the hub's shortname and the entry's handle at the last read that found it, such as `ten:T3`.
+// Shown returns how the board files and the listings name the dependency ref,
+// with the slug replaced by the entry's handle at the last read that found it, such as `ten:T3`.
 // An entry no read has found yet is named by its slug.
 // A gone entry is marked gone, and one whose hub's board did not read at the last try is marked unread.
 func (r ForeignRecord) Shown(ref string) string {
@@ -84,14 +84,17 @@ type ForeignBoard struct {
 	Err     error
 }
 
-// Refreshed returns the record of the dependencies refs after the reads in boards, keyed by hub shortname.
-// A dependency whose hub's board read takes the entry's handle and state:
-// done once the entry is done or was seen done; open while the board holds it otherwise;
-// gone once the board no longer holds an entry no read saw done.
-// A plain project whose landing members are all done counts as done.
-// One with no done status is open again while a landing member of it is not done, whatever was seen before.
-// A dependency whose hub's board did not read, or that boards lacks, keeps its handle and state and records why.
-// The record keeps no dependency that refs does not name.
+// Refreshed returns the record of the dependencies in refs after the reads in boards, keyed by hub shortname.
+// A dependency whose hub's board read takes the handle and state of its entry, when the board holds that entry.
+// The state is done when the entry is done,
+// or when it is a plain project that has a landing member and every landing member is done;
+// otherwise it is open while the board holds the entry,
+// and gone once the board no longer holds it and no read saw it done.
+// A dependency seen done stays done, except that a plain project with no done status is open again
+// while a landing member of it is not done, whatever was seen before.
+// A dependency whose hub's board did not read, or that boards lacks,
+// keeps its handle and state, and its unread mark gives the reason.
+// The record names no dependency that refs does not name.
 func (r ForeignRecord) Refreshed(refs []string, boards map[string]ForeignBoard) ForeignRecord {
 	indexes := make(map[string]Dependencies, len(boards))
 	for hub, board := range boards {
@@ -146,7 +149,7 @@ func ForeignRefs(entries []Task) []string {
 	return slices.Sorted(maps.Keys(refs))
 }
 
-// readForeignBoards reads the board of each hub that refs name, once per hub.
+// readForeignBoards returns, keyed by hub shortname, the read of each hub's board that the refs name, reading each board once.
 func readForeignBoards(refs []string, read func(hub string) ([]Task, error)) map[string]ForeignBoard {
 	boards := map[string]ForeignBoard{}
 	for _, ref := range refs {
@@ -159,7 +162,7 @@ func readForeignBoards(refs []string, read func(hub string) ([]Task, error)) map
 	return boards
 }
 
-// stored returns the entries board.json keeps: each one a read has given a state, and nil for none.
+// stored returns the entries of r that have a state, the ones `board.json` keeps, or nil for none.
 func (r ForeignRecord) stored() map[string]ForeignEntry {
 	stored := maps.Clone(r.Entries)
 	maps.DeleteFunc(stored, func(_ string, entry ForeignEntry) bool { return entry.State == "" })
@@ -228,18 +231,18 @@ type foreignMarks struct {
 	RenderOwed int `json:"render_owed,omitempty"`
 }
 
-// foreignMarksPaths returns the path of the marks beside the board at boardDir and of the lock beside it.
-// The board directory is the hub's Bolt checkout, so its parent is the hub.
+// foreignMarksPaths returns the path of the marks beside the board at boardDir and of the lock beside it,
+// both kept in the hub that holds that board.
 func foreignMarksPaths(boardDir string) (path, lockPath string) {
 	path = fabriclayout.ForeignWaitsFile(filepath.Dir(boardDir))
 	return path, path + ".lock"
 }
 
-// foreignMarkReads guards the read of the marks, which a cache's reader never fails on.
+// foreignMarkReads tracks failed reads of the marks, so each episode of failure is logged once.
 var foreignMarkReads logger.Episode
 
-// readForeignMarks reads the marks beside the board at boardDir.
-// Marks that do not read are logged once per episode and read as empty.
+// readForeignMarks returns the marks beside the board at boardDir, or empty marks when they cannot be read.
+// A failure is only logged, once per episode.
 func readForeignMarks(boardDir string) foreignMarks {
 	path, lockPath := foreignMarksPaths(boardDir)
 	marks, _, err := state.ReadJSON[foreignMarks](path, lockPath)
@@ -263,8 +266,9 @@ func writeForeignMarks(boardDir string, marks foreignMarks) error {
 	return nil
 }
 
-// clearForeignRenderOwed records that the board files hold what the refresh that counted owed saved.
-// A later refresh raised the count, and its own render stays owed.
+// clearForeignRenderOwed records that the board files hold the render counted as owed,
+// unless a later refresh raised the count.
+// The later refresh's own render stays owed.
 func clearForeignRenderOwed(boardDir string, owed int) error {
 	path, lockPath := foreignMarksPaths(boardDir)
 	err := state.UpdateJSON(path, lockPath, func(marks foreignMarks, _ bool) (foreignMarks, error) {
@@ -279,14 +283,15 @@ func clearForeignRenderOwed(boardDir string, owed int) error {
 	return nil
 }
 
-// RefreshForeignWaits reads the boards of the other hubs that hold the dependencies waitsOn names, once per hub.
-// waitsOn picks from the board's entries the dependencies on other hubs' entries that this caller refreshes.
-// Every other waited-on dependency keeps what the record holds.
-// Callers that name different ones, on whatever machines, therefore never overwrite each other's reads.
+// RefreshForeignWaits returns the record after refreshing the dependencies on other hubs' entries that waitsOn picks,
+// reading the board of each such hub once.
+// waitsOn returns the dependencies to refresh, taken from the board's entries.
 // read returns the entries of the board of the hub that a shortname names.
-// It saves what it found in board.json and renders the board files again.
-// It does so only when that changed a handle, a state or an unread mark, or an earlier refresh's render failed.
-// It returns the record, with an error when the board files could not be written;
+// A dependency that waitsOn does not name keeps its record, unless no open entry of the board still names it.
+// So callers that name different ones, on whatever machines, never overwrite each other's reads.
+// The record is saved to board.json, and the board files are rendered again,
+// only when a handle, a state or an unread mark changed, or when an earlier refresh's render is still owed.
+// The record comes back with an error when the board files could not be written;
 // the render then stays owed, so the next refresh tries it again.
 // The record is empty when nothing was saved over an error.
 func (b *Board) RefreshForeignWaits(read func(hub string) ([]Task, error), waitsOn func(entries []Task) []string) (ForeignRecord, error) {
@@ -330,7 +335,8 @@ func (b *Board) RefreshForeignWaits(read func(hub string) ([]Task, error), waits
 // seedForeignWaits records in store what the other hubs' boards hold of the dependencies a write adds.
 // The write's own render then names each such entry by its handle.
 // before holds the entries as they stood ahead of the write.
-// A hub whose board does not read records nothing, and a board with no reader of other hubs reads none.
+// Only hubs whose board reads are recorded;
+// a board with no reader of other hubs records none.
 func (b *Board) seedForeignWaits(before []Task, store *Store) {
 	if b.foreignEntries == nil {
 		return
@@ -349,19 +355,19 @@ func (b *Board) seedForeignWaits(before []Task, store *Store) {
 	store.foreign = seeded
 }
 
-// foreignRecordReads guards the read of the record for a judgement of waits, which never fails on it.
+// foreignRecordReads tracks failed reads of the record, so each episode of failure is logged once.
 var foreignRecordReads logger.Episode
 
-// DependenciesAt indexes entries of the board at boardDir.
-// It judges a dependency on another hub's entry by that board's record.
-// A record that does not read is logged once per episode, and every such dependency then counts as pending.
+// DependenciesAt indexes entries,
+// judging each dependency on another hub's entry by the record of the board at boardDir.
+// A record that does not read is only logged, once per episode, and then every such dependency counts as pending.
 func DependenciesAt(boardDir string, entries []Task) Dependencies {
 	return NewDependencies(entries).WithForeign(readForeignRecordLogged(boardDir))
 }
 
-// readForeignRecordLogged reads the record of the board at boardDir and adds this machine's unread marks.
+// readForeignRecordLogged returns the record of the board at boardDir, with this machine's unread marks added.
 // An empty boardDir gives an empty record.
-// A board that does not read is logged once per episode and gives an empty record.
+// A board that does not read is only logged, once per episode, and gives an empty record.
 func readForeignRecordLogged(boardDir string) ForeignRecord {
 	if boardDir == "" {
 		return ForeignRecord{}
@@ -375,9 +381,9 @@ func readForeignRecordLogged(boardDir string) ForeignRecord {
 	return store.foreign.withUnread(readForeignMarks(boardDir).Unread)
 }
 
-// checkForeignWaits refuses a write that gives an entry a dependency on another hub's entry it did not have before.
-// It passes one that names a hub and a valid slug when listed reports the hub as one `lym creel hubs` lists.
-// A nil listed refuses every such new dependency, since the board then has no list to judge it by.
+// checkForeignWaits returns an error for a write that gives an entry a new dependency on another hub's entry,
+// unless the dependency names a hub and a valid slug, and listed reports that hub as one `lym creel hubs` lists.
+// A nil listed gives an error for every such new dependency, since the board then has no list to judge it by.
 func checkForeignWaits(before, after []Task, listed func(hub string) error) error {
 	held := map[string][]string{}
 	for _, entry := range before {

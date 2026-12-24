@@ -1,5 +1,5 @@
 // hookread_test.go pins the exit decisions of the hidden hook-read and hook-wait verbs.
-// It also pins hook-wait's wake, which only a hook-driven CLI run reaches in pieces.
+// It also pins hook-wait's wake.
 
 package creelcli
 
@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHookVerbDecisions pins the exit decisions of hook-wait and hook-read and hook-wait's wake.
-// They are the decisions the CLI rows reach only in part.
 func TestHookVerbDecisions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,9 +21,6 @@ func TestHookVerbDecisions(t *testing.T) {
 	t.Run("HookReadExit", testHookReadExit)
 }
 
-// testHookWaitExit pins the exit code of hook-wait:
-// a refused or lost confirmation after the lines were written still wakes the session,
-// and an acknowledgement that was never sent does not.
 func testHookWaitExit(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("creel: the daemon refused the confirmation")
@@ -53,7 +48,7 @@ func testHookWaitExit(t *testing.T) {
 	}
 }
 
-// rewakeRenderer is an engine whose idle waiter wakes the session by writing the text to stderr and exiting 2.
+// rewakeRenderer is a test engine that wakes the session through its hook exit.
 type rewakeRenderer struct{}
 
 func (rewakeRenderer) HookInput([]byte) (shuttleengine.HookInput, error) {
@@ -64,10 +59,10 @@ func (rewakeRenderer) HookOutput(shuttleengine.HookEvent, string, string) ([]byt
 	return nil, nil
 }
 
+// RewakeOutput returns the text followed by a newline, with wake code 2.
 func (rewakeRenderer) RewakeOutput(text string) ([]byte, int) { return []byte(text + "\n"), 2 }
 
-// queueingRenderer is an engine whose idle waiter starts the woken turn itself;
-// it records what it was asked to wake with and answers err.
+// queueingRenderer is a test engine that wakes the session itself through WakeIdle.
 type queueingRenderer struct {
 	rewakeRenderer
 	err     error
@@ -75,15 +70,12 @@ type queueingRenderer struct {
 	text    string
 }
 
+// WakeIdle records the payload and text it is given, and returns the error it was built with.
 func (r *queueingRenderer) WakeIdle(payload []byte, text string) error {
 	r.payload, r.text = string(payload), text
 	return r.err
 }
 
-// testWakeSession pins hook-wait's wake of a rung session.
-// An engine woken by a hook's exit gets its wake text on stderr and its wake code.
-// An engine that wakes the session itself is handed the hook payload and the mail and ends the hook with 0.
-// Its failure is returned so the mail stays unread.
 func testWakeSession(t *testing.T) {
 	t.Parallel()
 	payload, mail := []byte(`{"session_id":"thread-1"}`), "[creel] #1\n[creel] #2"
@@ -116,16 +108,14 @@ func testWakeSession(t *testing.T) {
 }
 
 // sendError wraps a failed write of the acknowledgement.
-// Unwrap exposes the wrapped error, so errors.Is matches it through the chain.
 type sendError struct{ err error }
 
+// Error returns the wrapped error's text, prefixed with `write failed:`.
 func (e *sendError) Error() string { return "write failed: " + e.err.Error() }
 
+// Unwrap returns the wrapped error.
 func (e *sendError) Unwrap() error { return e.err }
 
-// testHookReadExit pins the exit code and whether the error is printed for the decisions no CLI row reaches:
-// an acknowledgement failing after the block was written, a daemon failure before the write;
-// and a failed tool-boundary claim.
 func testHookReadExit(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("creel: the daemon failed")

@@ -25,7 +25,6 @@ type orchForwarding struct {
 
 // ReadForwarding returns the creel names of the hub's orchs whose slack button is on, sorted.
 // A missing file holds none.
-// An orch gets a channel, and its mail reaches Slack, only while its button is on.
 func ReadForwarding(path string) ([]string, error) {
 	record, _, err := state.ReadJSON[forwardingRecord](path, recordLockPath(path))
 	if err != nil {
@@ -67,7 +66,8 @@ func ForwardingOn(path, orch string) (bool, error) {
 }
 
 // WriteForwarding records whether the slack button of the orch with creel name orch is on, with now as its change time.
-// It reports whether the stored state changed; a repeat leaves the file unwritten, so it wakes no relay that watches it.
+// It reports whether the stored state changed.
+// A repeat leaves the file unwritten.
 func WriteForwarding(path, orch string, on bool, now time.Time) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
 		return false, fmt.Errorf("slack: create the directory of the forwarding file %s: %w", path, err)
@@ -91,7 +91,6 @@ func WriteForwarding(path, orch string, on bool, now time.Time) (bool, error) {
 }
 
 // dropForwarding removes the orch's entry from the forwarding file.
-// An orch that retired thereby leaves no button on behind it.
 func dropForwarding(path, orch string) error {
 	err := state.UpdateJSON(path, recordLockPath(path), func(current forwardingRecord, _ bool) (forwardingRecord, error) {
 		delete(current.Orchs, orch)

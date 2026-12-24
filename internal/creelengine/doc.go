@@ -3,14 +3,12 @@
 // It delivers them into agent panes when they are idle.
 // Mail is also delivered at a working strand's next tool boundary through its provider's hook.
 // The engine is told its Geometry and a delivery seam and derives no path of its own.
-// `internal/creelcli` wires it to the hub and carries the `lym creel` verbs.
+// Its verbs are those of `lym creel`.
 //
 // # Layering
 //
 // Creel decides what is delivered and when.
-// Shuttle knows the provider and its idle check and safe send, and reed knows the pane and does the keystrokes.
-// The chain is creel → shuttle → reed → tmux.
-// The engine imports neither reed nor shuttle, and every keystroke goes through the Delivery seam;
+// The engine must import neither reed nor shuttle, since every keystroke goes through the Delivery seam;
 // `PATTERN-reed-panes` pins that with an import scan.
 // Each strand the seam lists carries `CreelHooks` when its session runs creel's hook delivery;
 // every strand without it is a pane-mail strand, whatever its engine.
@@ -24,10 +22,10 @@
 //
 // One daemon serves a hub,
 // and any verb that finds none down starts it detached with `lym creel daemon --hub-path <hub>`.
-// Run takes a single-instance lock on Geometry.LockPath and returns ErrDaemonRunning when another daemon holds it.
+// Run returns ErrDaemonRunning when another daemon holds the single-instance lock on Geometry.LockPath.
 // The socket is creel.sock alone in the hub's directory <shortname>-<h> under the creel root of the host's lymtemp root;
 // <h> is the first eight hex digits of the hub path's hash, so two hubs sharing a shortname never meet.
-// A daemon of an older binary binds another path and holds the hub's lock until its binary-replaced poll,
+// A daemon of an older binary binds another path and holds the hub's lock until it ends for its replaced binary,
 // so a daemon that finds the lock held while none answers on its own socket waits up to Options.LockWait for it.
 // DialSocket is the connect to a daemon's socket:
 // it follows no symbolic link at the socket or at its hub's directory.
@@ -39,9 +37,9 @@
 //
 // # Peers
 //
-// A peer whose pidfd poll fails, or shows it exited before the daemon read it, is served deliver and confirm alone.
-// The daemon holds the peer's process by its SO_PEERPIDFD and polls it after every read of the peer's /proc entries,
-// so a pid reused after the sender exits never stands for it; a kernel that hands out no pidfd skips the poll.
+// A peer that exited before the daemon read it, or whose process cannot be checked, is served deliver and confirm alone,
+// so a pid reused after the sender exits never stands for it.
+// A kernel that hands out no pidfd gets no such check.
 // The protocol is JSON lines: a request line, and one or more response lines.
 // Every response carries the hub path, and the client refuses a socket that answers for another hub.
 // A waiting verb gets a pending response with its id at once and its outcome as a later response.
@@ -49,14 +47,14 @@
 // A read's response is acknowledged on the same connection,
 // and the daemon answers the acknowledgement with one confirming line once it is journaled.
 // A replaced binary ends the daemon after its sends in flight settle, and the next verb starts the new binary.
-// The config is the hub-wide creel.yaml, which `internal/creelconfig` loads.
+// The config is the hub-wide creel.yaml.
 // creel.trusted_hubs lists repository names, owner/repo, never shortnames.
 //
 // # Sender identity
 //
 // A sender is a strand, a program with an upper-case name such as ly:BATTEN, or EXTERNAL.
-// On Linux the daemon reads the connecting process from SO_PEERCRED and walks its ancestry;
-// a process inside a live strand's pane process tree is that strand, whatever its environment says.
+// On Linux a connecting process inside a live strand's pane process tree is that strand,
+// whatever its environment says.
 // A $LYM_STRAND_NAME that names another strand is refused,
 // and a claim never raises a pane's privilege: a program name is accepted from an orch strand's pane only.
 // PaneOf and IsOrchStrand let a caller outside the daemon decide a pane as the daemon does.
@@ -82,19 +80,17 @@
 //
 // # Storage
 //
-// The pool is never stored as state; it is folded from an append-only journal under Geometry.JournalDir.
-// An append syncs before it returns, and only the daemon writes the journal.
-// An append whose write or sync fails is cut back off the file, so no partial line merges with the next append.
-// When the cut itself fails, every later write and day roll is refused until a restart.
-// A new day file opens with a high-water record of the largest id issued so far,
-// so an id is never reused, also after retention deleted the files holding the largest ones.
+// The pool is never stored as state; its source is an append-only journal under Geometry.JournalDir.
+// An append is synced when it returns, and only the daemon writes the journal.
+// A failed append leaves no partial line to merge with the next one.
+// When a partial line cannot be cut off, every later write and day roll is refused until a restart.
+// An id is never reused, also after retention deleted the files holding the largest ones.
 // A reader ignores keys and event names it does not know, so a newer binary's records never stop an older one.
 // A torn last line in the newest file is skipped with one warning and cut when the journal opens.
 // A malformed line anywhere else fails the load naming the file and line, since skipping it could drop a message.
-// An inject with a sending event and no outcome folds as unconfirmed, so one in flight at a crash is never typed again.
-// At a UTC day change the writer carries what is still live out of files older than seven days;
-// it then syncs, and only then deletes them.
-// The fold is idempotent by id, so a crash between the carry and the deletion folds to one entry.
+// An inject with a sending event and no outcome is unconfirmed, so one in flight at a crash is never typed again.
+// At a UTC day change files older than seven days are deleted, after what is still live in them is carried forward.
+// A crash during that change loses no live entry and doubles none.
 //
 // # Mail
 //
@@ -141,7 +137,7 @@
 // # Tool-boundary delivery
 //
 // While a strand holds unread mail, the daemon keeps an empty flag file for it in Geometry.FlagDir.
-// A provider hook that runs after each tool call tests the flag and, while it stands, runs the claim verb.
+// While the flag stands, a provider hook that runs after each tool call is to run the claim verb.
 // ClaimAtBoundary hands the strand its unread mail no read has reserved, oldest first and agent mail included.
 // The mail is journaled read only when the client acknowledges it on the same connection.
 // Under a hold it hands out only the owner's mail, and while a pause covers the strand nothing.
@@ -170,7 +166,7 @@
 // Once a ring has reached the caller's handler, a lost connection ends the call.
 // A call whose acknowledgement line could not be written returns an error matching ErrAckUnsent.
 //
-// A worker rings the waiter, answering it `ring`, when all of these hold:
+// The waiter is rung, answered `ring`, when all of these hold:
 // the strand's claimable messages are non-empty and differ from those of its last ring;
 // a waiter is registered;
 // and the delivery reads no turn in progress, whatever the input box holds.
@@ -188,7 +184,7 @@
 // such mail reaches the model altered.
 //
 // The operator sees the ring's mail as an echo, since the wake reaches the model alone.
-// The echo lives in memory and is handed out under EchoHeading by the strand's next claim, before its mail.
+// The echo is handed out under EchoHeading by the strand's next claim, before its mail.
 // A pause, a hold, the Stop cap and an unknown Stop count keep mail back and never the echo,
 // and a claim that hands out an echo alone continues no turn.
 // A strand owed an echo keeps its mail flag.
@@ -196,8 +192,8 @@
 // and a restart of the daemon or a session that ends first drops it.
 //
 // A user interrupt fires no Stop, so a hook strand can sit idle with mail no waiter reaches.
-// The worker then types a fixed bell line into its pane that carries no sender text.
-// It types the bell for a claimable set only once:
+// A fixed bell line that carries no sender text is then typed into its pane.
+// The bell is typed for a claimable set only once:
 // when no waiter is live and none has been for 5 seconds, or when a ring went unanswered past its 30-second window.
 // The bell goes through the guarded send, so a draft, a too-short pane or a missing input box holds it,
 // and a pause silences it.
@@ -207,7 +203,7 @@
 // # Delivery log
 //
 // The daemon logs each hook delivery attempt as a `creel claim` line and each bell send as a `creel bell` line.
-// The daemon logs through internal/logger, so the daemon log shows what reached a session.
+// So the daemon log shows what reached a session.
 // The claim line's `outcome` is `acknowledged`, `ack-failed` or `released`,
 // and a claim that hands out nothing logs at Debug with outcome `nothing` and a `reason`.
 // Bound: a hook that never reaches the daemon is not logged by it.
@@ -241,7 +237,7 @@
 // A command inject carries a Command instead of a line: a neutral name and the argument that name takes.
 // The name comes from the closed set clear, compact, reload-plugins, load-skills and remote-control.
 // A journal can hold a command inject whose name is outside the set;
-// the first probe that reaches it journals it expired and types nothing.
+// it is journaled expired when its delivery is first tried, and nothing is typed.
 // The engine knows no slash spelling or key name.
 // The Delivery seam's Command operation maps the name onto the provider.
 // It has the same ErrBusy and ErrNotLanded contract as the typing of a line.
@@ -299,7 +295,7 @@
 // it also freezes the TTL of the strand's injects until it is lifted.
 // post still stores the mail.
 // The Delivery seam answers whether a pause covers a strand.
-// The delivery worker only reads that answer; the interrupt alone claims a covered strand into its pause.
+// Delivery only reads that answer; the interrupt alone claims a covered strand into its pause.
 //
 // # Removed holders
 //
@@ -377,9 +373,8 @@
 //
 // # Delivery loop
 //
-// The Scheduler runs one worker per receiver with a queued inject or unread mail, with at most one delivery in flight.
-// It also runs one chaser per holder of a chaseable message.
-// An inject expires when its TTL runs out, not at the next backed-off probe.
+// The Scheduler has at most one delivery in flight per receiver.
+// An inject expires as soon as its TTL runs out, also while delivery to its receiver is backed off.
 // The inject TTL keeps running while a strand is stalled, live and unpaused.
 // Every wait goes through the Clock, so a test never waits out an interval.
 //
@@ -391,8 +386,8 @@
 //
 // # Mail across hubs
 //
-// The journal has events for mail between the hubs of one machine, and the fold gives each its place.
-// An outbound message lives in its own map and never in the mail pool;
+// The journal has events for mail between the hubs of one machine.
+// An outbound message is never in the mail pool;
 // no flag, delivery worker, reminder, sweep, chase or settle acts on it.
 // The engine reaches the other hubs only through the told HubDirectory;
 // a daemon with a nil HubDirectory serves no other hub, and a failed record of this hub never stops it serving its own.
@@ -418,10 +413,10 @@
 // The reply is refused unless it names a message this hub sent from its receiver to that strand.
 // So a strand the replying hub forwarded the message to may answer it, and its reply ends the asker's wait.
 //
-// The Scheduler delivers an outbound message with one worker per receiving hub.
-// The worker starts the receiving hub's daemon through the HubDirectory when none answers.
+// The Scheduler delivers an outbound message,
+// and starts the receiving hub's daemon through the HubDirectory when none answers.
 // The hour from the message's journaled post time bounds delivery, so it counts across a restart.
-// At or past the hour, the worker makes one more call.
+// At or past the hour, one more call is made.
 // It journals `outbound-returned` only when the call answers something other than `accepted`.
 // A return answers a wait on the message's reply as returned and posts a `CREEL` notice to the sender.
 //
@@ -435,8 +430,8 @@
 //
 // # Mail across machines
 //
-// The journal has five events for mail between orchs of two machines, and the fold gives each its place.
-// A machine-outbound message lives in its own map, apart from the mail pool and from mail across hubs,
+// The journal has five events for mail between orchs of two machines.
+// A machine-outbound message is apart from the mail pool and from mail across hubs,
 // so no per-hub worker, flag, reminder, sweep, chase or settle acts on it.
 // A binary that does not know these events or `of` values reads each such message as an id alone.
 //
@@ -445,7 +440,7 @@
 // One of two carriers takes the message.
 // The peer service takes it over a link that reaches the machine, and the Slack relay otherwise.
 // The engine learns this machine's names and whether an orch may send through the told MachineBridge.
-// That is the daemon's machine bridge, which every daemon `lym creel` starts has.
+// Every daemon `lym creel` starts has one.
 // A delivery from another machine reads only this machine's names through it.
 // The hub's orch or a beam's orch sends over a link that carries mail to the machine, without Slack.
 // Otherwise it sends only with its slack button on and Slack set up.
@@ -465,7 +460,7 @@
 // So any of them can make the `SLACK` or `PEER` claim and take, settle or deliver bridge mail.
 // This is the bound a program claim has for every program.
 //
-// A message unsettled an hour after its post is returned by a scheduler timer that runs whether or not a carrier runs.
+// A message unsettled an hour after its post is returned, whether or not a carrier runs.
 //
 // `machine-deliver` takes one message from an orch of another machine, from a carrier's program alone.
 // A delivery whose sender address and sending id creel already stored is answered with the id it gave and stores nothing,

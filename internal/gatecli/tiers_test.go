@@ -41,7 +41,10 @@ func withManualTier3(cfg *gateslot.Config) {
 // It joins one `dir=… …` part per invocation with ` | `, and renders no invocations as `none`.
 // An invocation that carries terms adds ` terms=<terms>`, a partial one ` partial` and a narrowed share's ` share`.
 // The guard step adds ` guard`.
-// A run with args adds ` args=<args>`, and one with watch skips adds ` skip=<names>`.
+// A build-only run adds ` buildonly`.
+// A run with args adds ` args=<args>`,
+// and one with watch skips adds ` skip=<names>`.
+// A run with held tests adds ` held=<names> recorded=<args>`.
 func describe(run tierRun) string {
 	parts := make([]string, len(run.invocations))
 	for i, invocation := range run.invocations {
@@ -79,7 +82,7 @@ func describe(run tierRun) string {
 }
 
 // requestScope returns the scope of a request that names explicit targets, or of one that names none.
-// For both forms the scope is fixed, so no computation changes it.
+// For both forms the scope is fixed.
 func requestScope(request testRequest) scope {
 	if len(request.targets) > 0 {
 		return scope{form: scopeTargets}
@@ -146,9 +149,11 @@ func TestPlanTierRuns(t *testing.T) {
 		want  []string
 		// wantStderr is text the plan must print to stderr.
 		wantStderr string
-		// wantOtherTiers are the otherTiers every run of the plan must hold; nil leaves them unchecked.
+		// wantOtherTiers are the otherTiers every run of the plan must hold;
+		// nil leaves them unchecked.
 		wantOtherTiers []int
-		// wantBuildsFirst is whether each run needs the shared build before its command; nil leaves it unchecked.
+		// wantBuildsFirst is whether each run needs the shared build before its command;
+		// nil leaves it unchecked.
 		wantBuildsFirst []bool
 	}{
 		{name: "the default is tier0 over its all_targets in its dir", want: []string{"tier0 all dir=. ./..."}},

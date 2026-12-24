@@ -40,8 +40,8 @@ type WakeSource struct {
 	Total int            `json:"total"`
 }
 
-// AlignmentOutcome counts the alignment attempts of one point that ended in one verdict word.
-// It also counts how many of them Go applied.
+// AlignmentOutcome counts the alignment attempts of one point that ended in one verdict word,
+// and how many of them Go applied.
 type AlignmentOutcome struct {
 	Point   string `json:"point"`
 	Verdict string `json:"verdict"`
@@ -78,7 +78,7 @@ func filesOfDir(records Reader, rev, dir string) (map[string][]byte, error) {
 
 // readWakes fills the run's wake sources, automatic steps and paused count from the records at tag.
 // A source the run lacks stays nil under its name in Wakes;
-// a record that does not decode is a finding, and the run's other sources still count.
+// a record that does not decode comes back as a finding, and the run's other sources still count.
 func (row *RunRow) readWakes(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	row.Wakes = map[string]*WakeSource{SourceBatten: nil, SourceParentReview: nil, SourceAlignment: nil, SourceLandReadyTasks: nil}
 
@@ -96,7 +96,7 @@ func (row *RunRow) readWakes(records Reader, tag gitrepo.TagRef) ([]Finding, err
 	return append(reviewFindings, alignmentFindings...), nil
 }
 
-// classifyBatten classifies the batten snapshots under the rules batten runs with in production.
+// classifyBatten fills row's wakes, automatic steps, paused count and changes from its battenSnapshots.
 func (row *RunRow) classifyBatten(records Reader, rev string) error {
 	if len(row.battenSnapshots) == 0 {
 		return nil

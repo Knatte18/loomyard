@@ -1,7 +1,6 @@
-// ownerplan.go holds the decisions of the owner write, of the registration it carries and of the adopt hold's setters.
-// None does I/O.
-// A plan function changes a loaded Store in memory, and a settle function judges the owners re-read after a push.
-// The push outcomes the writes turn into errors are decided here too.
+// ownerplan.go holds the decisions of the owner write, its registration and the adopt hold's setters, none doing I/O.
+// Plan functions work on a loaded Store in memory, and settle functions judge the owners re-read after a push.
+// Which push outcomes become errors is decided here too.
 
 package boardengine
 
@@ -23,12 +22,11 @@ import (
 const holdWaitWayForward = "wait for that machine's adopt to finish, and if that machine has stopped, ask the operator"
 
 // planOwnerWrite sets on store the owners req asks for, the prime and the owners its replace set selects included.
-// When req carries an identity with an ID, it checks the registration against the store's registry first.
-// It then registers the machine in the same change.
+// When req.Identity has an ID, the machine is registered in the same change.
 // It returns the names it wrote, OwnerWritePrime among them, and whether the registry changed.
-// An entry left alone for an owner elsewhere is added to lost with that owner.
-// A refused registration returns its refusal with the store unchanged.
-// So does the beam flag of req.Beam over a named project that holds an account or run settings.
+// Unless req.Takeover is set, an entry that another machine owns is left alone and added to lost with that owner.
+// A refused registration or beam flag leaves store unchanged.
+// With req.Beam set, no named project that is not yet a beam may hold an account or run settings.
 func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (written []string, registered bool, err error) {
 	registration := Registration{Identity: req.Identity}
 	registers := req.Identity.ID != ""
@@ -81,14 +79,12 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 		}
 		isBeam := entry.Kind == KindProject && entry.Beam
 		switch {
-		// A claim writes only the run status: a task or a beam project takes it, and any other project keeps its status.
 		case req.Claim != "":
 			if entry.Kind != KindTask && !isBeam {
 				continue
 			}
 			claim := req.Claim
 			entry.Status = &claim
-		// A root-drive write turns a self-driven beam root-driven, and leaves every other entry alone.
 		case req.RootDrive:
 			if !isBeam || entry.RootDriven {
 				continue
@@ -105,8 +101,8 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 		}
 		written = append(written, slug)
 	}
-	// The replace set compares recorded owners, never effective ones, and skips the owned-elsewhere check:
-	// its names are this machine's former names, whose owners the sweep takes over.
+	// The replace names are this machine's former names, whose recorded owners are taken over.
+	// They match recorded owners, never effective ones, and skip the owned-elsewhere check.
 	replaced := func(owner string) bool { return owner != "" && slices.Contains(req.Replace, owner) }
 	if replaced(store.primeOwner) {
 		store.primeOwner = req.Machine
@@ -125,9 +121,9 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 	return written, registered, nil
 }
 
-// refuseBeamFlagOverEntrySettings refuses the beam flag on a project slugs names that holds an account or run settings.
-// A beam keeps both in its beam.yaml, so the refusal names how to clear them and where to set them.
-// A project that is a beam already is left alone.
+// refuseBeamFlagOverEntrySettings checks that the projects in slugs can take the beam flag,
+// given their account and run settings.
+// A beam keeps its account and run settings in its beam.yaml, so a project already a beam is not checked.
 func refuseBeamFlagOverEntrySettings(tasks []Task, slugs []string) error {
 	for _, task := range tasks {
 		if task.Kind != KindProject || task.Beam || !slices.Contains(slugs, task.Slug) {
@@ -176,10 +172,9 @@ func ownerWriteMessage(req OwnerRequest) string {
 	return fmt.Sprintf("board: owner %s for %s", req.Machine, strings.Join(subjects, ", "))
 }
 
-// settleOwnerWrite judges each name an owner write wrote against owners, the board re-read after its push.
-// A name whose owner reads as req.Machine is recorded, and any other is added to lost with the owner that stands.
-// A claim records no owner, and neither does a root-driven beam,
-// so each stands while the entry's effective owner reads, through the registry, as no other machine.
+// settleOwnerWrite judges the names written against owners, the board re-read after its push.
+// It returns the OwnerWrite that records the names that stand with this machine and reports the others in lost, each with the owner that stands.
+// A claim or a root-driven beam is judged by its effective owner, and any other name by its recorded owner.
 // lost must not be nil; it is returned as nil when it stays empty.
 func settleOwnerWrite(owners Owners, req OwnerRequest, written []string, lost map[string]string) (OwnerWrite, error) {
 	here := req.Identity
@@ -218,7 +213,6 @@ func settleOwnerWrite(owners Owners, req OwnerRequest, written []string, lost ma
 
 // boltSkipError returns the error of a pull-first Bolt write whose pull reported skipped and detail, nil for no skip.
 // A failed fetch is ErrOwnerOriginUnreachable wrapped with the detail.
-// Any other skip is refused, refusal naming the write and detail what stopped the pull.
 func boltSkipError(skipped fabriclayout.BoltSkip, detail, refusal string) error {
 	switch skipped {
 	case "":
@@ -232,7 +226,6 @@ func boltSkipError(skipped fabriclayout.BoltSkip, detail, refusal string) error 
 
 // ownerPushError returns the error of a board write's failed push, err being the push's own error.
 // A transport failure is ErrOwnerOriginUnreachable.
-// Any other failure keeps the commit locally and carries its way forward.
 // For a claim, a push origin rejected as not a fast-forward also wraps ErrClaimPushRefused.
 func ownerPushError(err error, claim bool) error {
 	var failed *fabricengine.PushFailedError
@@ -248,14 +241,11 @@ func ownerPushError(err error, claim bool) error {
 }
 
 // afterOwnerPush judges the attempt-th push of a board write that returned with no error.
-// ahead reports whether the board is still ahead of origin, as when a held lock deferred the push.
-// It reports whether to push once more after the retry wait.
-// A claim still ahead after its retry stands committed.
-// startPusher then asks for the board's background pusher to carry it.
-// Any other write still ahead after its retry pushes again, up to ownerPushAttempts pushes in all.
-// A deferred push is the board's own pending work, and a burst of board writes ends.
-// Still ahead after the last of them, it ends in the returned error, which names the way forward.
-// That error wraps ErrPushDeferred.
+// ahead reports whether the board is still ahead of origin, such as after a held lock deferred the push.
+// retry reports whether to push once more.
+// startPusher reports whether a claim still ahead after its retry stands committed and is handed to the background pusher.
+// Any other write still ahead is pushed again, up to ownerPushAttempts pushes in all;
+// after the last of them it returns an error wrapping ErrPushDeferred, which names the way forward.
 func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, err error) {
 	switch {
 	case !ahead:
@@ -272,7 +262,8 @@ func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, er
 }
 
 // sameMachine reports whether the recorded names a and b name one machine.
-// Two names an entry resolves to the same id name one machine; other names name one only when they are equal.
+// Two names that resolve to the same id name one machine.
+// Other names name one machine only when they are equal.
 func (r Registry) sameMachine(a, b string) bool {
 	if a == b {
 		return true
@@ -296,7 +287,7 @@ func sameSubjectSet(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
-// otherMachineRefusal refuses a write over the hold of another machine.
+// otherMachineRefusal returns the refusal of a write over the hold of another machine.
 // The refusal names that machine and when its hold was written.
 func otherMachineRefusal(standing Hold, ownStands bool) *HoldRefusal {
 	return &HoldRefusal{
@@ -307,12 +298,12 @@ func otherMachineRefusal(standing Hold, ownStands bool) *HoldRefusal {
 	}
 }
 
-// adoptAgainWayForward is the way forward that writes the hold again and checks again.
+// adoptAgainWayForward returns the way forward of running the adopt over subjects again.
 func adoptAgainWayForward(subjects []string) string {
 	return "run `lym adopt " + strings.Join(subjects, " ") + "`"
 }
 
-// adoptSubjects returns the subjects req adopts: its beam slugs, then RootSubject when the prime is one.
+// adoptSubjects returns the subjects req adopts: its beam slugs, then the root subject when the prime is one.
 func adoptSubjects(req AdoptRequest) []string {
 	subjects := slices.Clone(req.Slugs)
 	if req.Prime {
@@ -382,11 +373,10 @@ func planAdoptHold(store *Store, registry Registry, req AdoptRequest, subjects [
 }
 
 // planAdopt sets on store the adopt req asks for over subjects.
-// It writes the hold, each subject's owner and this machine's registry entry.
-// The hold names each subject's owner before the adopt.
+// It writes the hold, the owner of each subject and this machine's registry entry.
+// The hold records each subject's owner from before the adopt.
 // It returns the subjects whose owner it wrote, OwnerWritePrime for the root, and whether the store changed.
-// kept reports that this machine's hold over the same subjects stood already and was kept as it stood.
-// A registration the registry refuses returns its *RegistrationError, and a hold in the way its *HoldRefusal.
+// kept reports that this machine's hold over the same subjects already stood and was kept as it was.
 func planAdopt(store *Store, req AdoptRequest, subjects []string) (written []string, kept, changed bool, err error) {
 	registration := Registration{Identity: req.Identity}
 	if err := store.machines.Check(registration); err != nil {
@@ -414,10 +404,9 @@ func planAdopt(store *Store, req AdoptRequest, subjects []string) (written []str
 }
 
 // planFixHold rewrites this machine's hold on store to kind adopt-fix naming fixTask, with FixMachine here's name.
-// Each subject's Tries comes from tries, and a subject absent from it keeps its own.
+// Each subject's Tries comes from tries,
+// and a subject absent from it keeps its own.
 // It returns the hold as written and whether the store changed.
-// A hold of another machine is refused naming that machine.
-// No hold standing is refused with the adopt of the subjects tries names.
 func planFixHold(store *Store, here machinename.Identity, fixTask string, tries map[string]int) (Hold, bool, error) {
 	own := -1
 	for i, standing := range store.holds {
@@ -447,7 +436,6 @@ func planFixHold(store *Store, here machinename.Identity, fixTask string, tries 
 }
 
 // planClearHold removes this machine's hold from store and returns the subjects it covered and whether a hold stood.
-// A hold of another machine is refused naming that machine, with the store unchanged.
 func planClearHold(store *Store, here machinename.Identity) (subjects []string, cleared bool, err error) {
 	for _, standing := range store.holds {
 		if !store.machines.ReadsAsHere(standing.Machine, here) {
@@ -478,10 +466,9 @@ func holdsOf(owners Owners, here machinename.Identity) (own []Hold, other *Hold)
 }
 
 // settleAdopt judges an adopt over subjects against owners, the board re-read after its push.
-// written is the subjects whose owner the adopt wrote, and kept whether this machine's hold stood already.
-// It refuses, naming the winner, when another machine's hold stands.
-// It refuses the same way when a written subject's owner reads as another machine.
-// It refuses with the adopt to run again when this machine's hold over the subjects no longer stands.
+// It returns the AdoptWrite of this machine's hold over the subjects.
+// Its Kept reports whether that hold stood already,
+// and its Recorded is the subjects written.
 func settleAdopt(owners Owners, here machinename.Identity, subjects, written []string, kept bool) (AdoptWrite, error) {
 	own, other := holdsOf(owners, here)
 	if other != nil {
@@ -514,9 +501,7 @@ func settleAdopt(owners Owners, here machinename.Identity, subjects, written []s
 }
 
 // settleFixHold judges a fix-hold write of want against owners, the board re-read after its push.
-// It returns the hold when this machine's hold stands as written.
-// Another machine's hold standing is refused naming that machine.
-// A hold that does not stand as written is refused with the adopt of want's subjects.
+// It returns this machine's hold when it stands as written.
 func settleFixHold(owners Owners, here machinename.Identity, want Hold) (Hold, error) {
 	own, other := holdsOf(owners, here)
 	if other != nil {
@@ -534,10 +519,8 @@ func settleFixHold(owners Owners, here machinename.Identity, want Hold) (Hold, e
 	}
 }
 
-// settleClearHold judges the removal of this machine's hold over subjects against owners.
-// owners is the board re-read after the removal's push.
-// Another machine's hold standing is refused naming that machine.
-// This machine's hold still standing is refused with the adopt of subjects.
+// settleClearHold judges the removal of this machine's hold over subjects against owners, the board re-read after the removal's push.
+// It returns nil when no hold stands.
 func settleClearHold(owners Owners, here machinename.Identity, subjects []string) error {
 	own, other := holdsOf(owners, here)
 	if other != nil {

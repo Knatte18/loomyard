@@ -16,26 +16,27 @@ import (
 // machineFileWayForward is the way forward of a machine file that does not yield a name.
 const machineFileWayForward = "run `lym machine name <name>`, which rewrites the file, or remove the file"
 
-// machineFileLocator is machinename.FilePath's shape: the machine file's path, its lock's path and whether they resolve.
+// machineFileLocator is the type of a function that returns a machine file's path,
+// its lock's path and whether they resolve.
 type machineFileLocator func() (file, lock string, ok bool, err error)
 
 // EnsureIdentity returns this machine's identity, writing a new id into the machine file when it holds none.
-// A missing file is created holding the hostname rule's name.
-// The id is written under the file's lock and every other key of the file is kept.
-// With no directory to hold the file it returns a *RegistrationError naming the variable to set.
-// An unreadable file or one holding an invalid name is an error naming its way forward.
+// A missing file is created with the hostname rule's name.
+// Other keys of the file are kept, and an id another writer has set stands.
+// A failure is returned as an error.
 func EnsureIdentity() (machinename.Identity, error) {
 	return ensureIdentityWith(machinename.FilePath, machinename.FromThisHost)
 }
 
-// IdentityRefusal returns the refusal EnsureIdentity would return for a machine file directory that does not resolve.
-// It reads no file and writes none, and returns nil when the directory resolves.
+// IdentityRefusal returns the error EnsureIdentity returns for a machine file directory
+// that does not resolve, or nil when it does.
+// It reads and writes no file.
 func IdentityRefusal() error {
 	return identityRefusal(machinename.FilePath)
 }
 
-// identityRefusal builds the refusal of a machine file directory that does not resolve, nil when it does.
-// An error of locate, a relative variable, is returned as it is.
+// identityRefusal returns the error for a machine file directory that does not resolve, or nil when it does.
+// An error from locate is returned unchanged.
 func identityRefusal(locate machineFileLocator) error {
 	_, _, ok, err := locate()
 	if err != nil {
@@ -54,7 +55,8 @@ func identityRefusal(locate machineFileLocator) error {
 	}
 }
 
-// ensureIdentityWith is EnsureIdentity over the machine file locate names and the hostname rule's name hostname returns.
+// ensureIdentityWith returns this machine's identity, using the machine file that locate names
+// and the name that hostname returns.
 func ensureIdentityWith(locate machineFileLocator, hostname func() (string, error)) (machinename.Identity, error) {
 	if refusal := identityRefusal(locate); refusal != nil {
 		return machinename.Identity{}, refusal

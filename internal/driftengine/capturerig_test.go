@@ -1,8 +1,7 @@
 //go:build !windows
 
-// capturerig_test.go — the rig of the driftengine tests that spawn commands:
-// capture and compare requests over a temp pool.
-// It also holds the polling and lock helpers those tests share.
+// capturerig_test.go holds the rig for capture and compare requests that spawn commands over a temp pool.
+// It also holds the polling and lock helpers.
 
 package driftengine
 
@@ -16,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// captureFixture is a CaptureRequest over a temp worktree and a one-slot pool.
+// captureFixture is a capture request over a temp worktree and a one-slot pool.
 type captureFixture struct {
 	req  CaptureRequest
 	pool *gateslot.Pool
@@ -65,7 +64,7 @@ func newCompareFixture(t *testing.T, command string) (CompareRequest, *gateslot.
 	}, f.pool
 }
 
-// eventually polls cond until it holds or the deadline passes.
+// eventually returns once cond holds, and fails the test if it does not hold within ten seconds.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -87,7 +86,7 @@ func slotFree(t *testing.T, pool *gateslot.Pool) bool {
 	return len(holders) == 0
 }
 
-// holdLock takes the lock at path, creating its directory.
+// holdLock returns the write lock held on path, creating the directory that holds path.
 func holdLock(t *testing.T, path string) *lock.FileLock {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

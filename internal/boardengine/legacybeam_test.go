@@ -1,5 +1,4 @@
-// legacybeam_test.go pins BeamSettingsByEntry.
-// It reads each entry's beam settings from board.json for the hub reconcile.
+// legacybeam_test.go pins BeamSettingsByEntry, which reads each entry's beam settings from board.json.
 
 package boardengine_test
 
@@ -20,7 +19,8 @@ func TestBeamSettingsByEntry(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// body is board.json; empty leaves the file absent.
+		// body is the content of board.json.
+		// An empty body leaves the file absent.
 		body string
 		want map[string]boardengine.EntryBeamSettings
 	}{

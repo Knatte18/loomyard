@@ -1,7 +1,5 @@
-// owners.go — the owner records of a board.json and the effective owner of an entry.
-//
-// An entry's owner is the machine that may start, resume and land its run;
-// ParseOwners reads the records from board bytes, and Effective resolves the owner an entry reads as.
+// owners.go holds the owner records of a board.json and the owner each entry reads as.
+// An entry's owner is the machine that may start, resume and land its run.
 
 package boardengine
 
@@ -17,7 +15,8 @@ import (
 // EntryOwnedElsewhere reports whether another machine owns the entry slug, as the machine here judges it.
 // An entry the board does not hold yet reads as owned by the owner of project when the board holds that.
 // Otherwise it reads as owned by the owner of the prime.
-// An owner of "" is no other machine's, and so is every entry of a board directory that does not exist yet.
+// An owner of "" is no other machine's.
+// Every entry of a board directory that does not exist yet is owned by no other machine.
 func (b *Board) EntryOwnedElsewhere(slug, project string, here machinename.Identity) (bool, error) {
 	if _, err := os.Stat(b.boardPath); os.IsNotExist(err) {
 		return false, nil
@@ -45,7 +44,7 @@ func (s *Store) hasEntry(slug string) bool {
 	return found
 }
 
-// RootSubject is what `lym adopt` takes to move the ownership of the root project.
+// RootSubject is the subject that moves the ownership of the root project.
 // The board's prime owner records that project.
 const RootSubject = "root"
 
@@ -55,20 +54,17 @@ const ProjectRecipe = "pawl"
 // OwnerEntry is what the owner rules read of one board entry.
 type OwnerEntry struct {
 	// Owner is the recorded owner machine of a beam project, empty when none is recorded and for every other entry.
-	Owner string
-	// IsTask reports whether the entry is a task.
-	IsTask bool
-	// IsProject reports whether the entry is a project.
+	Owner     string
+	IsTask    bool
 	IsProject bool
-	// Beam reports whether the entry is marked as a beam.
-	Beam bool
+	Beam      bool
 	// BeamColor is the colour a beam project records, empty when none is recorded and for every other entry.
 	BeamColor string
 	// RootDriven reports whether the entry is a beam project marked root-driven, which records no owner of its own.
 	RootDriven bool
-	// Done reports whether the entry is marked done.
-	Done bool
-	// RunHeld reports whether a run status stands on the entry; it does not change whose owner the entry reads.
+	Done       bool
+	// RunHeld reports whether a run status stands on the entry.
+	// It does not change whose owner the entry reads.
 	RunHeld bool
 }
 
@@ -91,7 +87,7 @@ type Owners struct {
 }
 
 // ParseOwners decodes board.json bytes into Owners.
-// Empty input is a board with no entry, and undecodable input is an error.
+// Blank input is a board with no entry.
 func ParseOwners(boardJSON []byte) (Owners, error) {
 	if len(bytes.TrimSpace(boardJSON)) == 0 {
 		return Owners{}, nil
@@ -175,10 +171,10 @@ func checkOwnerPayload(s *Store, fields map[string]any) error {
 
 // Effective returns the owner machine the entry slug reads as, where "" means owned by no other machine.
 // A slug the board does not hold reads as "".
-// A beam project reads its recorded owner, else its parent's;
-// every other entry reads its parent's owner, and a task or grouping project records none.
-// parentOf names the slug of the entry's parent pair, or "" for the root, whose owner is the prime owner;
-// an error from it is returned.
+// A beam project reads its recorded owner, else its parent's.
+// Every other entry reads its parent's owner,
+// and a task or grouping project records none.
+// parentOf names the entry's parent slug, or "" for the root, whose owner is the prime owner.
 func (o Owners) Effective(slug string, parentOf func(slug string) (string, error)) (string, error) {
 	entry, held := o.Entries[slug]
 	if !held {
@@ -197,12 +193,12 @@ func (o Owners) Effective(slug string, parentOf func(slug string) (string, error
 	return o.Effective(parent, parentOf)
 }
 
-// AdoptSubject returns what `lym adopt` takes to move the ownership of the entry slug:
-// the slug itself for a self-driven beam project, else the nearest self-driven beam project above it, else RootSubject.
-// An open root-driven beam records no owner and moves with the worktree above it.
-// So it and every entry under it take the subject above it.
+// AdoptSubject returns the subject that moves the ownership of the entry slug:
+// the slug itself for a beam project that is not an open root-driven one,
+// else the nearest such beam project above it, else RootSubject.
+// An open root-driven beam records no owner, so it is never its own subject.
 // A slug the board does not hold is its own subject.
-// parentOf names the entry's parent slug, or "" for the root, and an error from it is returned.
+// parentOf names the entry's parent slug, or "" for the root.
 func (o Owners) AdoptSubject(slug string, parentOf func(slug string) (string, error)) (string, error) {
 	entry, held := o.Entries[slug]
 	if !held || (entry.isBeamProject() && !(entry.RootDriven && !entry.Done)) {
@@ -218,8 +214,9 @@ func (o Owners) AdoptSubject(slug string, parentOf func(slug string) (string, er
 	return o.AdoptSubject(parent, parentOf)
 }
 
-// OwnedElsewhere reports whether owner names a machine other than here, reading the name through registry.
-// An owner recorded under a former name of the machine here reads as here; an empty owner is owned by no other machine.
+// OwnedElsewhere reports whether owner names a machine other than here, as registry reads the names.
+// An owner recorded under a former name of here reads as here.
+// An empty owner is owned by no other machine.
 func OwnedElsewhere(owner string, registry Registry, here machinename.Identity) bool {
 	return owner != "" && !registry.ReadsAsHere(owner, here)
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// The type labels lym reads by name, as the board's default type vocabulary holds them.
+// The type labels the package reads by name, as the board's default type vocabulary holds them.
 const (
 	// LabelBug marks an entry that fixes a defect.
 	LabelBug = "bug"
@@ -25,11 +25,13 @@ const (
 	LabelResearch = "research"
 )
 
-// validateLabels refuses an entry whose labels the vocabulary does not accept; label order is preserved as given.
-// It also refuses the sketch type label on a task whose recipe is not raddle and on a project.
-// It refuses the user type label on a task and on a project too.
-// prior is the snapshot's entry of the same slug, nil for a new entry.
-// The sketch rule judges only a write that adds the label, changes the kind, or changes the recipe,
+// Returns nil for an entry whose labels are configured, each listed once, and meet the type rules below.
+// A note carries exactly one type label, and a task or a project carries at least one.
+// The user type label is allowed only on a note.
+// A project may not carry the sketch type label, and a task may carry it only with recipe raddle.
+// It does not change the order of the labels.
+// prior is the entry the board held under the same slug, or nil for a new entry.
+// The sketch rule judges only a write that adds the sketch label, changes the kind, or changes the recipe,
 // so a legacy task that already carries the label keeps taking writes that leave all three alone.
 func validateLabels(t Task, prior *Task, v Vocabulary) error {
 	seen := make(map[string]bool, len(t.Labels))
@@ -67,8 +69,6 @@ func validateLabels(t Task, prior *Task, v Vocabulary) error {
 
 // checkSketchLabel refuses a project, and a task whose recipe is not raddle, that carries the sketch type label.
 // It refuses only a write that adds the label, changes the entry's kind, or changes its recipe.
-// A promotion of a discussed note names the plain promote as the way forward, which gives it recipe raddle,
-// and any other write names the upsert.
 func checkSketchLabel(t Task, prior *Task) error {
 	if (t.Kind != KindTask && t.Kind != KindProject) || !slices.Contains(t.Labels, SketchType) {
 		return nil

@@ -1,4 +1,4 @@
-// picklists.go builds the read-only verbs a session consults to fill in an entry:
+// picklists.go builds the read-only verbs that print what a session reads to fill in an entry:
 // labels, profiles, entry-types and the board policy's topics.
 
 package boardcli
@@ -17,8 +17,8 @@ import (
 )
 
 // pickListCommands builds the labels, profiles and entry-types verbs and the policy group.
-// config, profiles and location are read when a verb runs, after the board's configuration is resolved;
-// location returns nil under --board-path, where entry-types and the policy verbs are refused.
+// The verbs read `config`, `profiles` and `location` when they run, after the configuration is resolved.
+// `location` may return nil under --board-path.
 func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Profiles, error),
 	location func() *lymcwd.Location) []*cobra.Command {
 	labelsCmd := &cobra.Command{

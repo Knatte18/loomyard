@@ -1,16 +1,13 @@
-// parentbeam.go resolves the beam an entry belongs to and the beam whose dobby drives it.
-// Both are read from the project links of the board's entries.
-// It also names how a beam is driven in the board's views.
+// parentbeam.go finds the beam an entry belongs to and the beam that drives it.
+// Both follow the project links between the board's entries.
+// It also gives the text that names how a beam is driven.
 
 package boardengine
 
 import "os"
 
-// ParentBeam returns the slug of the beam the entry slug belongs to, the empty slug meaning the prime.
-// It walks the entry's project links upward and returns the nearest open project whose beam flag is set.
-// Done projects and projects that are not beams are skipped.
-// It returns the empty slug for a slug tasks does not hold, an entry with no project, or a chain with no open beam.
-// A chain that loops back on itself also yields the empty slug, which a write cannot store but a hand edit can.
+// ParentBeam returns the slug of the nearest open beam above the entry slug, the empty slug meaning the prime.
+// A slug that tasks does not hold gives the prime, and so does a chain that loops back on itself.
 func ParentBeam(tasks []Task, slug string) string {
 	bySlug := make(map[string]Task, len(tasks))
 	for _, task := range tasks {
@@ -39,9 +36,9 @@ func ParentBeam(tasks []Task, slug string) string {
 	return nearest
 }
 
-// DrivingBeam returns the slug of the beam whose dobby and orch drive the entry slug, the empty slug meaning the prime.
-// It is the nearest open beam above the entry that is self-driven, so a root-driven beam is passed for the one above it.
-// It returns the empty slug wherever ParentBeam does.
+// DrivingBeam returns the slug of the beam that drives the entry slug, the empty slug meaning the prime.
+// It is the nearest open self-driven beam above the entry.
+// Root-driven beams are passed over.
 func DrivingBeam(tasks []Task, slug string) string {
 	rootDriven := RootDrivenBeams(tasks)
 	beam := ParentBeam(tasks, slug)
@@ -63,9 +60,9 @@ func RootDrivenBeams(tasks []Task) map[string]bool {
 }
 
 const (
-	// RootDrivenText names a root-driven beam in the board's views.
+	// RootDrivenText names a root-driven beam.
 	RootDrivenText = "root-driven"
-	// SelfDrivenText names a self-driven beam in the board's views.
+	// SelfDrivenText names a self-driven beam.
 	SelfDrivenText = "self-driven"
 )
 
@@ -80,8 +77,8 @@ func DrivenText(t Task) string {
 	return SelfDrivenText
 }
 
-// ReadTasks returns the entries the local board.json under boardDir holds, for callers that hold no open board.
-// It reads under the swap lock and writes nothing.
+// ReadTasks returns the entries the local board.json under boardDir holds.
+// It writes nothing.
 // An absent board file is an empty list.
 func ReadTasks(boardDir string) ([]Task, error) {
 	store := NewStore(boardDir)
@@ -91,9 +88,8 @@ func ReadTasks(boardDir string) ([]Task, error) {
 	return store.ListTasksFull(), nil
 }
 
-// ParentBeamOf returns the beam the entry slug belongs to, "" meaning the prime, persisting nothing.
-// When a parent function is configured, it gives the answer;
-// otherwise the answer comes from the entries the board holds.
+// ParentBeamOf returns the slug of the beam the entry slug belongs to,
+// the empty slug meaning the prime, persisting nothing.
 func (b *Board) ParentBeamOf(slug string) (string, error) {
 	if b.parentOf != nil {
 		return b.parentOf(slug)
@@ -108,11 +104,10 @@ func (b *Board) ParentBeamOf(slug string) (string, error) {
 	return ParentBeam(store.tasks, slug), nil
 }
 
-// BeamUnder returns the beam an entry whose project link is project belongs to, "" meaning the prime, persisting nothing.
+// BeamUnder returns the slug of the beam an entry with the project link project belongs to,
+// the empty slug meaning the prime, persisting nothing.
 // It is project itself when project is an open beam project, and otherwise the beam that project belongs to.
 // An empty project, and one the board does not hold, read as the prime.
-// It reads project as the board stores it,
-// so it answers for a new entry or one whose project link a write is about to change.
 func (b *Board) BeamUnder(project string) (string, error) {
 	if project == "" {
 		return "", nil

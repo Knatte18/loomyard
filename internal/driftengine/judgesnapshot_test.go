@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The records paths loom writes during a row, relative to the records checkout's root.
+// The records paths written during a row, relative to the records checkout's root.
 const (
 	testRunDirRel      = "_lym/shed/run1"
 	testStatusRel      = testRunDirRel + "/status.json"
@@ -28,15 +28,17 @@ const (
 	testConfigRel      = "_lym/config/beam.yaml"
 )
 
-// testAskedAt is when every test ask is made; each stays open for an hour.
+// testAskedAt is when every test ask is made;
+// each stays open for an hour.
 var testAskedAt = time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
 
-// Decision records the parent's decision verb and other edits leave behind.
+// Decision records the parent's decisions and other edits leave behind.
 const (
 	testRecord      = "## Goal\n\nDo it.\n\n## Decisions\n\n## Constraints\n"
 	testRecordEntry = "## Goal\n\nDo it.\n\n## Decisions\n\n### Added after Discussion (parent, 2026-11-18): Retry\n\nDecision: retry.\n\nRationale: flaky.\n\n## Constraints\n"
 	testRecordEdit  = "## Goal\n\nDo more.\n\n## Decisions\n\n### Added after Discussion (parent, 2026-11-18): Retry\n\nDecision: retry.\n\nRationale: flaky.\n\n## Constraints\n"
-	// testRecordReplaced is the record a `lym loom decision replace` of testRecord wrote; testRecordEdit appends to it.
+	// testRecordReplaced is the record a `lym loom decision replace` of testRecord wrote;
+	// testRecordEdit appends to it.
 	testRecordReplaced = "## Goal\n\nDo more.\n\n## Decisions\n\n## Constraints\n"
 
 	testRecordRisks       = "## Goal\n\nDo it.\n\n## Decisions\n\n## Open risks\n\n<!-- lym:carry-over Plan-Review -->\n- Plan-Review, round 1: converged.\n<!-- /lym:carry-over Plan-Review -->\n\n## Constraints\n"
@@ -44,8 +46,6 @@ const (
 	testRecordRisksEntry  = "## Goal\n\nDo it.\n\n## Decisions\n\n### Added after Discussion (parent, 2026-11-18): Retry\n\nDecision: retry.\n\nRationale: flaky.\n\n## Open risks\n\n<!-- lym:carry-over Plan-Review -->\n- Plan-Review, round 1: converged.\n<!-- /lym:carry-over Plan-Review -->\n\n## Constraints\n"
 )
 
-// TestJudgeSnapshot covers what the snapshot names as the judge's change and what it leaves out.
-// It also covers the snapshot's record on disk.
 func TestJudgeSnapshot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -273,7 +273,8 @@ func TestJudgeSnapshot(t *testing.T) {
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(_ *testing.T, f *judgeFixture) {
-				// A commit changed the file, and its content was then written back by hand, uncommitted.
+				// A commit changed the file,
+				// and its content was then written back by hand, uncommitted.
 				f.records.Head, f.records.Changed, f.recordsChanged = "records-2", []string{testConfigRel}, []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}}
 			},
@@ -395,7 +396,8 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"DecisionRecordRolledBackToAReplaceBeforeTheSnapshotIsNamed",
 			func(t *testing.T, f *judgeFixture) {
-				// The replace was committed at the snapshot's records head, and the entry added after it is in the snapshot's copy.
+				// The replace was committed at the snapshot's records head,
+				// and the entry added after it is in the snapshot's copy.
 				writeTestFile(t, f.records.Root, testRecordRel, testRecordEdit)
 				f.replaced, f.replacedAt = testRecordReplaced, "records-1"
 			},

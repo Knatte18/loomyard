@@ -77,7 +77,7 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 }
 
 // dotnetEnv returns the entries that keep the SDK's telemetry, banner and first-run setup out of a gate run.
-// They also turn off the background workload update check, whose switch the SDK ignores unless it is `true`.
+// They also turn off the background workload update check; the SDK ignores any value but `true`.
 func dotnetEnv() []string {
 	return []string{
 		"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
@@ -86,7 +86,6 @@ func dotnetEnv() []string {
 }
 
 // dotnetProbe is this test binary's one probe of the .NET SDK and its NuGet global-packages folder.
-// Each probe starts dotnet more than once, a restore among them, so the binary's .NET tests share one.
 var dotnetProbe struct {
 	once                sync.Once
 	framework, packages string
@@ -95,8 +94,8 @@ var dotnetProbe struct {
 }
 
 // requireDotnetTestPackages returns the target framework of this machine's .NET SDK and its NuGet global-packages folder.
-// It fails the test when dotnet has no SDK, the folder lacks the test packages dotnetPackageReferences names,
-// or any probe's `dotnet` errors: a skip covers only a missing program, which the caller checks for.
+// When the probe fails, it fails the test rather than skipping it:
+// a skip covers only a missing program, which the caller checks for.
 // The test binary probes once, with the dotnet of its first call.
 func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages string) {
 	t.Helper()
@@ -110,8 +109,7 @@ func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages
 }
 
 // probeDotnetTestPackages returns the target framework of the .NET SDK dotnet runs and its NuGet global-packages folder.
-// It returns a failure instead when dotnet has no SDK, the folder lacks the test packages dotnetPackageReferences names,
-// or any probe's `dotnet` errors.
+// Its failure result is empty when the probe succeeds.
 func probeDotnetTestPackages(dotnet string) (framework, packages, failure string) {
 	probeDir, err := lymtemp.MkdirTemp("dotnet-probe-")
 	if err != nil {
@@ -138,8 +136,7 @@ func probeDotnetTestPackages(dotnet string) (framework, packages, failure string
 		return "", "", fmt.Sprintf("dotnet nuget locals printed %q; want the global-packages folder", listing)
 	}
 
-	// The probe restores a copy of the test packages outside every fixture.
-	// A missing package then fails the test before it leaves an obj/ in a tree the gate diffs.
+	// Restoring inside a fixture would leave an obj/ in a tree the gate diffs when a package is missing.
 	probeProject := `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>` + framework + `</TargetFramework>

@@ -30,10 +30,12 @@ type figures struct {
 	failures  map[string]int
 }
 
+// figuresOf returns the wake and stop figures of run.
 func figuresOf(run RunRow) figures {
 	return figures{run.Wakes, run.Automatic, run.Paused, run.ParentReviewPings, run.Alignment, run.Stops, run.Failures}
 }
 
+// String implements fmt.Stringer: it returns the figures as one JSON object.
 func (f figures) String() string {
 	data, _ := json.Marshal(map[string]any{
 		"wakes": f.wakes, "automatic": f.automatic, "paused": f.paused, "pings": f.pings,
@@ -42,7 +44,7 @@ func (f figures) String() string {
 	return string(data)
 }
 
-// sourceOf is a wake source holding kinds, its total the sum of their counts.
+// sourceOf returns a wake source holding kinds, its total the sum of their counts.
 func sourceOf(kinds map[string]int) *WakeSource {
 	source := &WakeSource{Kinds: kinds}
 	for _, count := range kinds {
@@ -56,15 +58,19 @@ func wakesOf(batten, parentReview, alignment *WakeSource) map[string]*WakeSource
 	return map[string]*WakeSource{SourceBatten: batten, SourceParentReview: parentReview, SourceAlignment: alignment, SourceLandReadyTasks: nil}
 }
 
+// intPtr returns a pointer to a new int holding n.
 func intPtr(n int) *int { return &n }
 
+// frictionDirRel returns the relative path of the loom friction directory, with forward slashes.
 func frictionDirRel() string { return filepath.ToSlash(loomengine.LoomFrictionDirRel()) }
 
-// wakeCases are the Compute rows of the wake sources, automatic steps, alignment outcomes, stops and failure classes.
+// wakeCases returns the test cases covering the wake sources, automatic steps,
+// alignment outcomes, stops and failure classes.
 func wakeCases() []computeCase {
 	running, awaiting, blocked, failed := shedengine.StateRunning, shedengine.StateAwaiting, shedengine.StateBlocked, shedengine.StateFailed
 	archiveDir := filepath.Base(frictionDirRel()) + "-20261012T101500Z"
 
+	// row is one wake case: its name, how its run is set up, and the figures and findings it expects.
 	type row struct {
 		name     string
 		setup    func(w *world)

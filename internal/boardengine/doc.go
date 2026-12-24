@@ -1,5 +1,5 @@
 // Package boardengine provides a one-shot, daemonless file-locked task tracker.
-// Board is the only entry point callers use.
+// Reads and writes go through a Board, or through package functions that take a board directory.
 // Anyone adds notes, the orchestrator curates.
 //
 // # Entries
@@ -18,7 +18,7 @@
 // A write is refused when it gives a project another of those fields, another run_settings key or another recipe.
 // The refusal names the entry and the field to drop.
 // A task or a note may depend on any other entry: a task, a note, a project or an action.
-// Dependencies judges a dependency met once that entry is done:
+// A dependency is met once that entry is done:
 // a task, an action or a beam when its status is done,
 // and a plain project when its status is done or every landing member is done.
 // A dependency on a note is met only once the note is promoted and lands, or is removed or pruned, whatever its status.
@@ -34,8 +34,8 @@
 // board.json stores it under the top-level key `foreign_waits`,
 // so every machine judges and names the wait alike and a pruned entry seen done stays done.
 // The write that adds the dependency seeds it through Config.ForeignEntries,
-// and the dobby refreshes it through Board.RefreshForeignWaits.
-// Each dobby refreshes only the waits of the entries it drives.
+// and Board.RefreshForeignWaits refreshes it.
+// Each machine refreshes only the waits of the entries it drives.
 // Machines that drive different entries therefore never overwrite each other's reads.
 // Such a dependency is met once the record holds the entry seen done, and an entry gone unseen done keeps the wait.
 // The board files and the listings name it by its hub's shortname and handle, such as `ten:T3`.
@@ -68,7 +68,7 @@
 // Board.EndBeam clears it for a beam that ends with no landing, leaving a plain project with its members.
 //
 // The account field names the Claude account an entry's runs take: `auto` or a hub letter A to Z.
-// An older build's `default` and account number from 1 to 26 still pass, and a number above 26 is refused.
+// `default` and an account number from 1 to 26 pass too, and a number above 26 is refused.
 // It is stored as text, empty for unset.
 // A task, a note and a plain project carry it, a note keeps it on promotion, and a beam project carries none.
 // It is no scope change, so a run-held entry takes it, and the replay merges it as a field.
@@ -180,15 +180,14 @@
 // It pulls the board level with its upstream, writes one commit, and pushes it.
 // Without Takeover, it leaves an entry whose effective owner is another machine untouched.
 // The exception is an entry whose recorded owner Replace names, which it reports in OwnerWrite.Lost.
-// Only `lym adopt` passes Takeover, and only `lym machine name` passes Replace.
 // A competing write origin already holds wins the replay of a rejected push.
 // An origin that does not answer is ErrOwnerOriginUnreachable,
 // and a push a held lock keeps deferring is refused naming `lym board sync`, bar a claim's.
 // An upsert payload may carry owner_machine only as the entry's effective owner, which is dropped as a no-op;
 // any other value is refused naming `lym adopt`.
 // Board.EndBeam is the one other write of an owner: it clears the owner of a beam whose life ends with no landing.
-// It takes the ordinary write and detached sync.
-// That is enough because the cancel that ends such a beam has already refused one another machine owns.
+// It does not wait for its push.
+// The caller must already have refused a beam another machine owns.
 //
 // # Machine registry and holds
 //
@@ -227,7 +226,7 @@
 // Each is in whole UTC seconds, and the write critical section stamps them from Config.Clock.
 // Scope is what the run lock guards, so a status change revises nothing.
 // A promote keeps the note's dates, and a merge gives the upserted entry the oldest created date among its entries.
-// No view stores an age; the README and `lym board list --text` compute each as they render, through FormatAge.
+// No view stores an age; FormatAge gives the age the README and `lym board list --text` show.
 //
 // # Unknown keys
 //
@@ -239,13 +238,11 @@
 // A load folds a task's `pull_request` and `notify_on_land` into the task's `beam` run settings.
 // They become `beam.pull_request` and `beam.land_notice` there, and both keys are dropped.
 // A `pull_request` of `off` carries no value.
-// The old resolver still opened a pull request for it under a required or merge parent.
 // A value the run settings already hold wins, and the next save writes the fold.
 // A project has no run settings, so its two keys stay among its kept keys and every save writes them back.
 // `BeamSettingsByEntry` reads each entry's beam settings from the file as it is:
 // the run settings' `beam.pull_request` and `beam.land_notice`, and the retired keys while they remain.
-// The hub reconcile uses it to carry them into the worktrees of runs already past their seeding, a project's included.
-// It also reports a retired `pull_request` of `off`, which the reconcile flags with its way forward instead of carrying.
+// It also reports a retired `pull_request` of `off`.
 //
 // # README
 //
@@ -273,8 +270,7 @@
 // Its entry cell also leads the title with a `parked` code span, after the `draft` one of a parked draft.
 //
 // RenderToDisk reads the beam modes through the BeamModeReader its Outputs carry.
-// Config.Outputs takes that reader from InstallBeamModeReader;
-// the lym root installs it, and a test binary installs none.
+// Config.Outputs takes that reader from InstallBeamModeReader, and gets none where that was never called.
 // With modes, the README's header carries a Settings section naming the machine the settings were read on.
 // Its table has a row for each open beam and for the root.
 // A row shows autonomy, the triage cadence and types, the pull-request setting, the window mode in force and max runs.
@@ -310,13 +306,13 @@
 // The page lists each override read as unset and each place that did not read, with its way forward.
 // An override set under `beam.autonomy_cells` in the prime shows at the render a write of that key causes,
 // and a hand edit of the file shows at the next board write.
-// The replay claims the page as an overview, so a replayed push of it names no entry change.
+// A replayed push of the page names no entry change.
 // board-data.js is the board's view projection as `window.BOARD = <JSON>;`.
 // An entry in it also carries its priority, profile, dependencies, front flag and parent beam.
 // It also carries the park it stands under and whose park it is.
 // An entry in the Running section also carries where its run stands.
 // A project also carries its owner, creation time, beam flag, lane and the park it stands under.
-// Each entry in it carries a revision, the SHA-256 of its stored encoding, which Board.View and the render both take.
+// Each entry in it carries a revision, the SHA-256 of its stored encoding, the same one Board.View gives.
 //
 // ComputeLayers names each task's section, and the same name is the layer field of `lym board list`:
 // Running, Ready, the dependency layers A, B and on, Independent, or Draft.
@@ -335,7 +331,6 @@
 // Intake reads the hub's own GitHub repository.
 // An issue reaches the board as an imported note or folded into an existing entry, and is then closed.
 // An entry records the issues it came from in its issues field, and an issue already recorded is never imported twice.
-// boardengine imports nothing GitHub-specific.
 // The caller converts a fetched issue into InboxIssue and makes every network call outside the board lock.
 // The hub trusts the account of its token and each login `board.intake_trusted_logins` lists.
 // An issue any other account wrote to is refused with WaitsForVetting until the operator vets it.
@@ -355,7 +350,7 @@
 // "<state> · <producer> · <detail>", which RunStatusProducer leaves out of the producer.
 // Before the save, the write critical section refuses any write whose net change on a held entry removes it.
 // The same refusal applies to a net change that touches a field other than status.
-// The net change runs from the entries as loaded under the board file lock to the entries after the whole mutation,
+// The net change is that of the whole write,
 // so a batch or merge that clears the status early and then edits the entry is still refused, and nothing reaches disk.
 // A status-only net change passes.
 // The discussed flag is no scope either, and only StoreDecisionRecord writes it.
@@ -379,7 +374,6 @@
 // `RunHolds` answers the first, and `IsRunStatus` the second.
 // They differ for a beam project whose pawl run stands at a row before Finalize.
 // That project is in flight and holds nothing.
-// `boardengine` imports no recipe package, so the recipe's own test pins the rows.
 // Such a beam project refuses only its removal and a change of `project`, `kind`, `recipe` or `beam`.
 // The refusal is a *BeamRunLockedError that matches ErrRunLocked.
 // `ProjectRecordHeld` is true once the pawl run stands past Preflight.
@@ -390,7 +384,6 @@
 // It names `lym loom decision add <slug>` and the operator or an orch as the writer of a wording correction.
 // A replayed commit names no writer.
 // Onto an entry that holds its project record, its body change passes only when the commit's parent held the record too.
-// The replay takes that parent as the state the local write was judged against.
 // From Finalize on the full run lock applies.
 //
 // # Draft
@@ -399,10 +392,10 @@
 // after the mutation, each entry of either kind whose status is empty (IsEmptyStatus) becomes `draft`.
 // An entry that was a task or an action before the write keeps an empty status the write left untouched.
 // A task or an action is released by a null status, through `lym board set-status`, an upsert or a merge's `set_status`.
-// Board.SetStatusReleasingProject, which `lym board set-status` alone calls, also releases a project's family:
+// Board.SetStatusReleasingProject, behind `lym board set-status`, also releases a project's family:
 // each direct draft member task, validated as its own release, and one failing refuses the whole write.
 // No other write releases a member.
-// A write may release the tasks it makes: the draft rule skips the slugs it is told.
+// A write may release the tasks it makes, naming their slugs.
 // The owner write and the replay of a local commit run no draft rule.
 // A write that releases an arras task with no stored decision record is refused.
 // The recipe is the task's own or the board's default.
@@ -487,7 +480,7 @@
 // and the cell names it by its hub's shortname and handle.
 // It also leaves out a task an adopt hold holds (Owners.HoldOf).
 // A task its parent's open front task holds is left out too; a front task that is running or itself held does so.
-// A pause entry and another machine's ownership do not take a number away, since the render reads neither.
+// A pause entry and another machine's ownership do not take a number away.
 // A task left out has an empty Queue cell, and its release place stays out of sight.
 //
 // # Run agents file notes, never tasks
@@ -497,7 +490,7 @@
 // A name carrying a task slug under any role but the orch's is a run agent's; every other name is unrestricted.
 // The triage strand a triage record names is the one run agent that creates tasks, within its guard below.
 // A run of another hub that owns this board's hub as a sandbox creates tasks too, as Config.SandboxOwnerRun reports.
-// Board.SandboxOwnerRun answers the same report to a caller that judges a write the board does not guard.
+// Board.SandboxOwnerRun gives the same report, for judging a write the board does not guard.
 // The write critical section refuses a run agent's net change that leaves a task whose slug held no task before.
 // The refusal names the session, the entry and the way forward, a note with "kind":"note".
 // A dobby's run relay, signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`, writes only a user note:
@@ -572,13 +565,12 @@
 // An entry whose run's Discussion was approved carries the discussed flag.
 // Its decision record is the file `decision-<slug>.md` beside board.json, at the Bolt root.
 // The file follows its entry through a rename, and a remove, a prune or a merge that drops the slug removes it.
-// The file is no render output, so RenderToDisk's manifest never holds it and a render never deletes it.
+// The file is no render output, so a render never deletes it.
 // RenderToDisk renders a flagged entry whose file is missing as unflagged, so no board file links a missing record.
 // Only lym writes the flag and the file, and a payload may carry discussed only as the entry's stored value.
 // Every write of the record file stamps `record_body_sha256` with the sha256 of the body the write leaves.
 // A payload naming that key is refused.
-// StoreDecisionRecord writes the file before it saves board.json,
-// so a crash leaves a file with no flag and never a flag with no file.
+// A crash during StoreDecisionRecord can leave a file with no flag, never a flag with no file.
 // It bypasses the run lock for the flag, the stamp and the file alone.
 // It refuses an absent entry and a done entry, and the done refusal matches ErrRecordEntryDone.
 // Board.DecisionRecord reads without the lock and answers found only when the entry exists, is flagged and has the file.
@@ -590,7 +582,7 @@
 // Board.UpsertTaskWithRecord, behind `lym board upsert --record-file`, replaces an existing entry's stored record.
 // It refuses a run agent's session, a new entry, an entry with no stored record, a done entry and an entry a run holds.
 // It also refuses an entry whose task worktree stands in the hub or whose weft branch its caller's probe reports live.
-// The guard reads no batten liveness, so a run started after its check, or on another machine, is not seen.
+// The guard does not see a run started after its check.
 //
 // # Sketch
 //
@@ -630,21 +622,20 @@
 // A store file that cannot be read refuses only a write that makes a slug.
 // The refusal names the file and `git -C <bolt> checkout -- <path>` as the way forward.
 // The Bolt replayer never runs this rule.
-// PlanReleases plans the draft releases the autonomy module offers the orch.
+// PlanReleases plans the draft releases to offer the orch.
 // It leaves out a draft the store lists as filed.
 // A board commit from a machine that had not yet pulled the store can land an entry under a held slug on origin;
-// only a raddle entry is caught, by batten's start guard.
+// only a raddle entry is caught, at its run's start.
 //
 // Board.MergeTasks refuses a merge that removes an open entry a Sketch filed while losing a decision id of its record.
 // Such an id is lost when no record of an entry the Sketch filed and the merge leaves on the board holds it.
 // The entry the merge keeps counts as one, whatever Sketch filed it.
-// The decision ids are read through internal/discussionparser.
 //
-// A raddle run writes the board through these Board methods, each one write under the board lock.
+// The Board methods of a raddle run, named below, are each one write.
 // FileRaddle files a Sketch's approved entries.
 // It writes nothing when its done marker is present.
 // Otherwise it re-checks the entries and the store, wrapping a refusal in ErrRaddleRecheck.
-// It releases every part that stands under no park, so the parent's dobby starts each once its waits have landed;
+// It releases every part that stands under no park, so each can start once its waits have landed;
 // a parked part stays draft until the write that lifts its park releases it, and the run's own entry stays open.
 // A filing whose project is still to be made a beam files its parts draft.
 // ReleaseRaddleParts releases them once the beam exists.
@@ -695,26 +686,27 @@
 //
 // # Concurrency and sync
 //
-// Board sequences all mutating operations with a file lock:
-// lock → load → mutate → save board.json → move or remove decision record files → render → write files → commit.
-// The commit holds every file of the board with an uncommitted change, so no render is left for a later pull to trip on.
+// Board sequences all mutating operations with a file lock.
+// A write's commit holds every file of the board with an uncommitted change,
+// so no render is left for a later pull to trip on.
 // A render that fails after the save fails no write, since board.json already holds it:
 // the write returns its result and logs a warning naming `lym board rerender`.
-// The writes the board CLI and the hub view report on return that warning with the render's cause.
+// Some writes also return that warning, with the render's cause.
 // Those are the upserts, the batch upsert, the merge, the promote and SetDeps;
 // so are SetStatusReleasingProject, RemoveTaskReporting, Rename, Prune, ImportIssue and MoveInQueue.
-// The run claim, the owner write, a landing's `done` and the plan-ahead mark are exceptions to the background push.
-// After every other write, spawn.go starts the board's pusher.
-// That process pushes the write's commit to the remote, and the write returns without waiting for it.
+// The run claim, the owner write, a landing's `done`, the plan-ahead mark and the machine registry and hold writes
+// are exceptions to the background push.
+// After every other write, the board's pusher pushes the write's commit to the remote,
+// and the write returns without waiting for it.
 // A pull of the board commits first each board file a write left uncommitted, as one that ended before its commit does.
-// Those exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
+// Those exceptions each pull the Bolt first, commit and wait for their push.
 // The one exception to that wait is a run claim whose push is still deferred after its retry:
-// the claim stands committed, and the write starts the board's pusher to carry it.
-// Any other of them whose push stays deferred after its retry pushes on through a board sync of its own.
-// Those syncs run one wait apart, so a burst of other writes holding the lock is waited out.
+// the claim stands committed, and the board's pusher carries it.
+// Any other of them whose push stays deferred after its retry keeps trying,
+// so a burst of other writes holding the lock is waited out.
 // Only a push still deferred once a bounded number of attempts ran out returns an error wrapping ErrPushDeferred.
 // A board sync and a re-run of the write clear it.
-// Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
+// Read methods (Get/List) do not take the board's write lock and persist nothing.
 //
 // Board.Expecting returns a copy of the board that expects one entry's revision, which Board.View gave a viewer.
 // The write section checks it under the lock.
@@ -723,31 +715,28 @@
 // The check covers only the entry it names.
 //
 // The push path talks to git through fabricengine.Bolt, never hand-rolled gitexec calls.
-// The write starts the board's pusher, `lym loom pusher --board` or, in the dobby, the same pusher on a goroutine of it.
+// The board's pusher is `lym loom pusher --board` or, in the dobby, the same pusher inside it.
 // Its Board.PusherSync pushes once per interval in force.
 // It also commits what other writers of the Bolt checkout left uncommitted.
 // It waits for the board's push lock only for a bounded time,
 // and a lock still held leaves the push owed for its next attempt.
-// Its network gate is held under the hub scope, and under a pause it yields, leaving the change for the next start.
+// Under a pause it yields, leaving the change for the next start.
 // `lym board sync` is the operator's verb for a synchronous backup.
 // The board's owed push ends once the board is level with origin after a push of its checkout.
 // Such a push is one by that verb, a pushed write, a hub-wide config commit or the shortname record.
-// It removes the board's entry from the hub's push ledger, so the hub's sync age counts only what is still unpushed.
+// The hub's sync age therefore counts only what is still unpushed.
 //
 // # Event record
 //
 // A write through the write section that changes an entry appends one event to the hub's event record.
-// `internal/hubevents` owns that record.
-// It appends under the lock the section holds, after the save and the render.
 // The event carries the actor, the net change and the why WithWhy gave.
 // A replacement of an entry's stored decision record is part of that change, even when the entry stays as it was.
 // A merge names each entry it removed as merged into the entry it upserted, and its event names that entry.
 // An intake import names its issue, and whether it made a note or was folded into an entry.
 // SetRunStatus, a run's own status write, makes none, and neither do the pulled writes outside the section.
 // The board's pulls and pushes record each local change a Bolt replay lost or refused.
-// They record under a fresh lock with a bounded wait.
-// A change is recorded once, however many of them see the mutation record that holds it.
-// AppendReplayLosses is that writer, for the dobby's and the catch-up's Bolt pulls too.
+// A change is recorded once, however many of them see it.
+// AppendReplayLosses is that writer.
 // Each such event names the replayer, and names a board entry only for a change the board's own replayer reported.
 // RecordIntakeClose records an intake close with its reason as the why.
 // A failed record is logged and never fails the write that made the event.
@@ -755,7 +744,7 @@
 // # Storage
 //
 // Board lives at weft:main, never a separate repo.
-// fabricengine pairs every warp branch <branch> with a weft branch <branch>-weft, with no exceptions,
+// Every warp branch <branch> pairs with a weft branch <branch>-weft, with no exceptions,
 // so the unsuffixed name is never claimed by the pairing convention and is reserved for board.
 // The long-lived "prime" worktree is the only worktree that checks out two weft branches at once:
 // its own <name>-weft companion and weft:main.
@@ -765,10 +754,9 @@
 // # Replay
 //
 // FabricReplay is the board's Bolt replayer, named `board`.
-// It is also the run ledger through which fabricengine reads the ended set and the owners.
+// It is also the run ledger that gives the ended set and the owners.
 // It claims `board.json`, the render outputs and the `design-<slug>.md` and `decision-<slug>.md` files at the Bolt root.
 // It also claims the files directly in a raddle store directory.
-// The by-entry merge of fields is `internal/entrymerge`'s.
 // Apply re-applies a local board commit onto the board checked out at origin's tip, one change at a time.
 // A change passes the kind, label and dependency checks and the run lock, and an add passes the slug rule too.
 // The record of other hubs' entries merges by dependency: what the commit added or changed lands on origin's.
@@ -790,6 +778,4 @@
 // A change a check refuses is reported refused, and so is a later change depending on an entry a refused change added.
 // A commit whose holds differ from its parent's is refused whole when origin gained a hold of another machine.
 // The replay takes neither the board lock nor the push lock, spawns no sync, and writes nothing when no change survives.
-//
-// The package's tests hold fabric's flows that rest on the board's replay.
 package boardengine

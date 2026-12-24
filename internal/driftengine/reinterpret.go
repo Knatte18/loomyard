@@ -27,7 +27,6 @@ var skipFileValue = regexp.QuoteMeta(skipFilePlaceholder)
 // The assignment or value may be quoted, and a quote is part of the match only when both quotes are there.
 // The quote closing an enclosing `sh -c '...'` string is therefore never taken,
 // and an argument that ends such a string stays.
-// Its first group holds the whitespace before the argument and its second what ends the argument.
 var skipFileArgument = regexp.MustCompile(`(^|\s+)(?:` +
 	`(?:-e|--env)(?:\s+|=)` + eitherQuoted(`\w+=`+skipFileValue) +
 	`|--[A-Za-z0-9][\w-]*=` + eitherQuoted(skipFileValue) +
@@ -40,10 +39,9 @@ func eitherQuoted(pattern string) string {
 }
 
 // DropSkipFileArguments carries a hub drift.yaml across the retirement of the {skip_file} placeholder.
-// Drift no longer writes a skip file, so a run refuses to execute a capture or compare command holding the placeholder.
-// It removes each whole argument of either command that hands the placeholder over.
-// One kind assigns it to a variable, as `-e NAME={skip_file}` does.
-// The other is a long option's value, written `--name={skip_file}`,
+// Drift no longer writes a skip file, so a capture or compare command that still holds the placeholder must not run.
+// It removes each whole argument of either command that hands the placeholder over:
+// a variable assignment, as `-e NAME={skip_file}` does, or a long option's value, written `--name={skip_file}`,
 // or `--skip-file {skip_file}` where the option's name says it takes a skip file.
 // The command then runs as it ran with an empty skip file.
 // Any other use of the placeholder is flagged, since what the command means by it is unknown;
@@ -115,8 +113,8 @@ func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// withoutSkipFileArguments returns command with every argument skipFileArgument matches removed.
-// One pass consumes the whitespace between two adjacent arguments, so it repeats until nothing matches.
+// withoutSkipFileArguments returns command with every argument that hands over the skip-file placeholder removed.
+// Arguments that stand next to each other are all removed.
 func withoutSkipFileArguments(command string) string {
 	for {
 		kept := skipFileArgument.ReplaceAllStringFunc(command, argumentRemainder)

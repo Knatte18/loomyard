@@ -1,7 +1,4 @@
-// registrysetter.go holds the machine registry's setter, the only writer of board.json's `machines` map.
-//
-// Registry.Check judges a registration against the registry and refuses a clash with the way forward;
-// Registry.apply sets this machine's entry; RegisterMachine makes the pull-first Bolt commit and pushes it.
+// registrysetter.go sets a machine's entry in the `machines` map of board.json.
 
 package boardengine
 
@@ -25,18 +22,16 @@ type Registration struct {
 	Forget []string
 	// Context carries the network gate the registration's pull and push go through, ahead of the process's;
 	// nil carries none.
-	// A wait there that the carried gate's context ends fails the registration with that context's error.
-	// The end of the context also ends a remote git call that runs under it.
+	// A wait there that the context ends fails the registration with that context's error.
+	// The end of the context also cancels the pull and the push.
 	Context context.Context
 }
 
 // RegistrationError is the refusal of a registration or of a missing machine file directory.
 type RegistrationError struct {
-	// Reason says what clashes.
 	Reason string
 	// Machine is the registered machine's current name the registration clashes with, empty when none is involved.
-	Machine string
-	// WayForward says what the operator does next.
+	Machine    string
 	WayForward string
 }
 
@@ -50,9 +45,8 @@ func (r Registry) sortedIDs() []string {
 	return slices.Sorted(maps.Keys(r))
 }
 
-// Check refuses a registration that would take a name another registered machine holds, or that a copied file makes.
-// The refusal is a *RegistrationError naming the clashing machine and the way forward.
-// A registration that passes may still change nothing; apply reports that.
+// Check returns nil when reg may be registered in r, and otherwise a *RegistrationError describing the refusal.
+// A registration that passes may still change nothing.
 func (r Registry) Check(reg Registration) error {
 	identity := reg.Identity
 	if identity.ID == "" {
@@ -125,13 +119,14 @@ func (r Registry) apply(reg Registration) (Registry, bool) {
 	return next, changed
 }
 
-// RegisterMachine registers reg in the board at boardDir, the only write of its `machines` map besides an owner write.
-// It makes one pull-first Bolt commit, judging reg with Registry.Check against the registry the pull brought.
-// It pushes the commit before it returns.
-// It reports whether it wrote: a registration the registry already holds writes and pushes nothing.
+// RegisterMachine registers reg in the board at boardDir, and reports whether it wrote.
+// A registration the registry already holds writes and pushes nothing.
+// Otherwise it commits the change and pushes it before it returns.
 // A refusal is a *RegistrationError and writes nothing.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
-// BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
+// An unreachable origin returns an error that wraps ErrOwnerOriginUnreachable with its detail.
+// Skip settings in the environment leave out steps:
+// `BOARD_SKIP_GIT` writes the board file with no pull, commit or push,
+// and `BOARD_SKIP_PUSH` commits with no pull or push.
 func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 	wrote := false
 	write := func() ([]string, error) {
@@ -164,13 +159,12 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 	return wrote, nil
 }
 
-// commitBoardWriteAndPush runs write as one pull-first Bolt commit with message and pushes it synchronously.
-// It is the owner write's commit path for a write that has no retry hook of its own.
-// beforePush runs once between the commit and the first push, and a nil one runs nothing.
+// commitBoardWriteAndPush commits the change write makes to the board at boardDir with message,
+// and pushes the commit before it returns, unless a skip setting leaves the push out.
+// beforePush, when not nil, runs once after the commit and before the push, and not at all under a skip setting.
 // The pull and the pushes go through the pause gate ctx carries, else the process's.
 // The end of ctx also ends a remote git call that runs under it.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail;
-// a pull that cannot bring the board up to date and a push that stays deferred are refused with their way forward.
+// An unreachable origin returns an error that wraps ErrOwnerOriginUnreachable with its detail.
 func commitBoardWriteAndPush(ctx context.Context, boardDir, message string, write func() ([]string, error), beforePush func()) error {
 	cfg := ApplySkipEnv(Config{Path: boardDir})
 	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush, Context: ctx}

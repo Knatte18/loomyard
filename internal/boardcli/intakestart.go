@@ -1,4 +1,4 @@
-// intakestart.go holds `lym board intake start` and the intake wiring the verbs share.
+// `intakestart.go` holds `lym board intake start` and the intake wiring the verbs share.
 // The wiring says where the intake agent's files lie under the prime and which session an intake verb runs for.
 
 package boardcli
@@ -35,7 +35,7 @@ type intakeGeometry struct {
 	reportDir  string
 }
 
-// resolveIntakeGeometry places the intake agent's files under the prime of location's hub.
+// resolveIntakeGeometry returns where the intake agent's files lie under the prime of location's hub.
 func resolveIntakeGeometry(location *lymcwd.Location) (intakeGeometry, error) {
 	prime, err := hubgeom.PrimeWithoutGit(location)
 	if err != nil {
@@ -65,7 +65,7 @@ func (c intakeCaller) isIntakeStrand() bool {
 	return intakeagent.IsStrand(c.strandName)
 }
 
-// record reads the intake record, refusing when it does not name the caller's strand.
+// record returns the intake record, which names the caller's strand.
 func (c intakeCaller) record() (intakeagent.Record, error) {
 	record, found, err := intakeagent.ReadRecord(c.recordPath)
 	if err != nil {
@@ -77,14 +77,14 @@ func (c intakeCaller) record() (intakeagent.Record, error) {
 	return record, nil
 }
 
-// unnamed is the refusal of a verb from an intake strand the record no longer names.
+// unnamed returns the refusal of a verb from an intake strand the record no longer names.
 func (c intakeCaller) unnamed() error {
 	return fmt.Errorf("the intake record no longer names the intake strand %s, so it reads and writes no issue; "+
 		"way forward: end this strand, since its intake has been concluded", c.strandName)
 }
 
-// checkListed refuses an issue outside the caller's listing and one a read saw untrusted.
-// It also refuses a caller the record does not name.
+// checkListed returns nil when the caller may import or close issue number:
+// the record names the caller, lists the issue and does not mark it untrusted.
 func (c intakeCaller) checkListed(number int) error {
 	record, err := c.record()
 	if err != nil {
@@ -100,7 +100,7 @@ func (c intakeCaller) checkListed(number int) error {
 	return nil
 }
 
-// recordVerdicts writes one read's trust verdicts into the intake record, refusing when the write fails.
+// recordVerdicts writes one read's trust verdicts into the intake record.
 func (c intakeCaller) recordVerdicts(verdicts map[int]bool) error {
 	err := intakeagent.RecordVerdicts(c.recordPath, c.strandName, verdicts)
 	switch {
@@ -118,7 +118,7 @@ var intakeStartPayload = payloadKeys{optional: []string{"leave_out", "named_wait
 
 // intakeLeaveOut is what `intake start` leaves out of the agent's listing.
 type intakeLeaveOut struct {
-	// LeaveOut holds issues left out while they stand open, such as those an earlier agent reported failed.
+	// LeaveOut holds issues left out while they stand open, such as issues that failed.
 	LeaveOut []int `json:"leave_out"`
 	// NamedWaiting holds issues already named as waiting for vetting, left out while they read untrusted.
 	NamedWaiting []int `json:"named_waiting"`
@@ -130,7 +130,8 @@ type leftOutIssue struct {
 	Untrusted bool `json:"untrusted"`
 }
 
-// readIntakeLeaveOut reads the optional payload of `intake start`; no payload leaves nothing out.
+// readIntakeLeaveOut reads the optional payload of `intake start`.
+// With no payload, nothing is left out.
 func readIntakeLeaveOut(args []string) (intakeLeaveOut, error) {
 	var leave intakeLeaveOut
 	if len(args) == 0 {
@@ -156,9 +157,8 @@ func readIntakeLeaveOut(args []string) (intakeLeaveOut, error) {
 // It starts no agent over such issues alone.
 // With more untrusted open issues than the flood threshold it starts no agent, trusted issues included.
 // Left-out issues count toward that threshold.
-// It then prints the flood with the first of those issues and their count, so a flood costs no agent run.
-// It refuses on any machine but the prime's owner, and while the intake record names a live strand.
-// A refusal after the listing prints the waiting and left-out issues beside its error.
+// In a flood it prints the first untrusted issues and a summary of all of them.
+// It never runs while another machine owns the prime, or while the intake record names a live strand.
 func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, places intakeGeometry, leave intakeLeaveOut) int {
 	if err := refuseOffPrimeOwner(places.prime); err != nil {
 		return outputError(out, err.Error())
@@ -242,7 +242,8 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 	})
 }
 
-// refuseOffPrimeOwner refuses when another machine owns the hub's prime, naming it and the prime's orch there.
+// refuseOffPrimeOwner returns nil when no other machine owns the hub's prime.
+// When one does, the error names that machine and the prime's orch there.
 func refuseOffPrimeOwner(prime *lymcwd.Location) error {
 	boardDir := fabriclayout.BoardDir(prime.HubPath)
 	owners, err := boardengine.ReadOwners(boardDir)
@@ -266,7 +267,7 @@ func refuseOffPrimeOwner(prime *lymcwd.Location) error {
 		"way forward: ask the prime's orch there, %s, to run `lym board intake start`", owners.Prime, agentname.FormatMachineAddress(owners.Prime, orch))
 }
 
-// resolveModel resolves the model spec against the model registry of the config layers dirs.
+// resolveModel returns the model choice that spec names in the model registry under dirs.
 func resolveModel(dirs configengine.Dirs, spec string) (shuttleengine.ModelChoice, error) {
 	parsed, err := modelspec.Parse(spec)
 	if err != nil {

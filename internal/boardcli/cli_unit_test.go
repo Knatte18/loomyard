@@ -12,10 +12,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 )
 
-// runCLI runs the board command through clihelp.Execute in-process.
-// It returns the exit code plus the JSON the command wrote.
-// The caller must have called seedCwd, or otherwise set up the cwd and the git repo, before calling runCLI.
-// BOARD_SKIP_GIT must be set by the caller.
+// runCLI runs the board command with args and returns its exit code and the JSON it wrote.
+// The caller must first call `seedCwd`, or otherwise set up the working directory and a repository,
+// and must set the environment variable `BOARD_SKIP_GIT`.
 func runCLI(t *testing.T, args ...string) (exitCode int, stdout string) {
 	t.Helper()
 

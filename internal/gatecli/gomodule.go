@@ -22,8 +22,7 @@ import (
 // moduleTiers are the tiers whose dir names the Go module, lowest first.
 var moduleTiers = []int{0, 1}
 
-// errNoGoModule is the cause of goModuleOf's error when the hub declares no tier that names a module,
-// or the tier's dir inside the worktree holds no go.mod.
+// errNoGoModule is the cause of goModuleOf's error when the hub declares neither tier, or the tier's dir inside the worktree holds no go.mod.
 var errNoGoModule = errors.New("no Go module is known")
 
 // sourceTree reads the files of one tree: the working tree, or the tree a commit stores.
@@ -92,7 +91,7 @@ func inModule(moduleRel, dir string) bool {
 }
 
 // isModulePackage reports whether the worktree-relative slash directory dir is a package of the module at moduleRel.
-// It is one a package walk enters: no testdata, and no directory whose name opens with a dot or an underscore.
+// Its path in the module has no segment named testdata and no segment that opens with a dot or an underscore.
 func isModulePackage(moduleRel, dir string) bool {
 	if !inModule(moduleRel, dir) {
 		return false
@@ -187,7 +186,8 @@ func moduleOfPackage(modules []goModule, importPath string) goModule {
 	return holder
 }
 
-// testreachModule returns module as the testreach package names it.
+// testreachModule returns module as a value of another package's module type,
+// with the same directory, relative path and import path.
 func testreachModule(module goModule) testreach.Module {
 	return testreach.Module{Dir: module.dir, Rel: module.rel, Path: module.path}
 }

@@ -1,6 +1,7 @@
-// dotnetscope.go computes the scope of a call under the dotnet scoper: the test projects and class filter terms each listed tier narrows to.
+// dotnetscope.go computes the scope of a call under the dotnet scoper:
+// the test projects and class filter terms each listed tier narrows to.
 // It also names the selected test projects that no run of the call reaches.
-// It holds the per-directory diff derivation that every language scoper's scope shares.
+// It holds the per-directory diff scope, which takes the derivation as a parameter.
 
 package gatecli
 
@@ -26,14 +27,12 @@ type dirGroup struct {
 	tiers []int
 }
 
-// dotnetScope returns the scope of the computed, --base or --card form under the dotnet scoper.
-// A computed or --base scope groups the listed tiers by base and derives once per base and tier directory;
-// a --card scope derives once per tier directory from seeds, the seeds of the named cards.
-// A derivation that cannot narrow gives its tiers a whole share, naming the reason on request.stderr.
-// A narrowed share holds one module target per selected project;
-// a derivation that finds no test class gives its tiers an empty share.
+// dotnetScope returns the scope of a call under the dotnet scoper, in the computed, --base or --card form.
+// The --card form derives from the seeds of the named cards;
+// the computed and --base forms derive from the diff from each tier's base.
+// A tier whose derivation cannot narrow runs whole, and the reason is named on request.stderr.
+// A tier whose derivation finds no test class gets a share that selects no test.
 // The scope plans no guard step and no vet step.
-// A cancelled ctx is returned as the derivation's error.
 func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, seeds []planparser.Seed, green *greenRun) (scope, error) {
 	shares := map[int]tierScope{}
 	if form == scopeCard {
@@ -74,7 +73,7 @@ func dotnetShare(dir string, derived dotnetimpact.Scope) derivedShare {
 }
 
 // shareUnderTierFilter returns what the tier runs of share under its test filter.
-// That filter is the call's own `--filter` expressions, or the tier's gate.tiers.<tier>.filter when it gives none.
+// That filter is the call's own `--filter` expressions, or the tier's `gate.tiers.<tier>.filter` when it gives none.
 // A share the filter empties is named on request.stderr.
 func shareUnderTierFilter(number int, tier gateslot.Tier, request testRequest, share tierScope) tierScope {
 	_, callerFilters := takeCallerFilters(request.args)
@@ -102,12 +101,11 @@ type derivedShare struct {
 	fallback string
 }
 
-// diffScopeByDir returns the computed or --base scope of a scoper that derives one share per tier directory.
-// It groups the listed tiers by base, then by directory, and derives each group's share once.
+// diffScopeByDir returns the scope of a call in the computed or --base form,
+// for a scoper that derives one share per tier directory.
 // A tier with no base runs whole.
-// It names each derivation on request.stderr, and the reason of each share that falls back to whole.
+// Each derivation is named on request.stderr, with the reason of each share that falls back to whole.
 // The scope plans no guard step and no vet step.
-// A derive error, a cancelled ctx, is returned.
 func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun,
 	derive func(ctx context.Context, dir, base string) (derivedShare, error),
 ) (scope, error) {
@@ -130,7 +128,7 @@ func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 }
 
 // groupByDir groups numbers by the directory their tier runs in, in the order each directory first appears.
-// A tier the config does not declare is left out, since the run planning refuses such a tier.
+// A tier the config does not declare is left out.
 func groupByDir(cfg gateslot.Config, numbers []int) []dirGroup {
 	var groups []dirGroup
 	for _, number := range numbers {
@@ -171,11 +169,10 @@ var (
 )
 
 // unrunProjectLines returns one stderr line per test project of sc that no run of runs reaches, in path order.
-// It reads only the projects a narrowed share selected for a run whose command holds no target placeholder.
-// Such a run runs whole and is passed none of them.
-// Each line says the pass is not green for its project.
-// Its way forward runs the lowest declared tier, not manual, whose command reaches the project.
-// With no such tier it names the prime's `lym config gate` step of adding {targets} to a tier's command.
+// It considers only the projects selected for runs whose command takes no targets.
+// Each line says the pass is not green for its project, and names the way forward:
+// running the lowest declared tier, not manual, whose command reaches the project.
+// With no such tier, the way forward is to add `{targets}` to a tier's command with `lym config gate`.
 func unrunProjectLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
 	var projects []string
 	for _, run := range runs {
@@ -218,9 +215,9 @@ func runReachesProject(run tierRun, projectPath string) bool {
 	return slices.ContainsFunc(run.invocations, func(inv invocation) bool { return namesProject(inv.targets, projectPath) })
 }
 
-// lowestTierReaching returns the lowest declared tier, not manual, whose command reaches the project at projectPath.
-// holdsTargets reports whether that command takes targets, which reach every project.
-// found is false when no such tier exists.
+// lowestTierReaching returns the lowest declared tier, not manual, whose command reaches the project at projectPath,
+// and whether that command takes targets, which reach every project.
+// The last result is false when no such tier exists.
 func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, holdsTargets, found bool) {
 	numbers := make([]int, 0, len(cfg.Tiers))
 	for key := range cfg.Tiers {
@@ -242,11 +239,11 @@ func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, ho
 }
 
 // namesProject reports whether words, a command's words or a run's targets, run the test project at projectPath.
-// Words naming a solution file, or naming no project, solution or built assembly file, count as running it:
-// lym reads neither a solution, a built assembly's project, nor the directory a bare `dotnet test` runs in.
-// A built assembly names a specific target of its own and runs the project it is named after,
-// so a command naming only other assemblies runs no project.
-// Otherwise the words run it when one of the project files they name is that project.
+// Words naming a solution file, or naming no project, solution or built assembly file, run it,
+// because lym cannot tell which projects such words reach.
+// A built assembly named among the words runs the project of the same name;
+// words naming only other assemblies run no project.
+// Otherwise they run it when one of the project files they name is that project.
 func namesProject(words []string, projectPath string) bool {
 	project := strings.ToLower(strings.ReplaceAll(projectPath, `\`, "/"))
 	namesAny := false

@@ -10,14 +10,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/rustimpact"
 )
 
-// deriveRustScope returns the computed, --base or --card scope over the crates of a Cargo workspace a change reaches.
-// A computed or --base scope groups the listed tiers by base and derives once per base and tier directory;
-// a --card scope derives once per tier directory from the files the named cards seed.
+// deriveRustScope returns the scope of a call over the crates of a Rust workspace.
+// A computed or --base scope covers the crates that a change from each base reaches.
+// A --card scope covers the crates that a change to the files the named cards seed reaches.
 // A --card call whose plan seeds nothing on the hub's row runs whole and names the reason.
 // A derivation that cannot narrow gives its tiers a whole share, naming the reason on the call's stderr.
-// A narrowed share runs a tier once in its directory, over the `--package` words of the crates it reaches.
 // The scope plans no guard step and no vet step.
-// A cancelled ctx is returned as the derivation's error.
 func deriveRustScope(ctx context.Context, call scopeCall) (scope, error) {
 	seeds, whole, err := cardSeeds(call)
 	if err != nil {

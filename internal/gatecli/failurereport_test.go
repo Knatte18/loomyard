@@ -316,7 +316,8 @@ func TestTierFailedRun(t *testing.T) {
 		name string
 		// module makes the run's directory a Go module at `sub` under the root.
 		module bool
-		// dotnet runs the row under the dotnet row; every other row runs under the go row.
+		// dotnet picks the dotnet row.
+		// Every other row takes the go row.
 		dotnet bool
 		result tierResult
 		// want is the failed run without its label and log, which every row shares.
@@ -397,7 +398,8 @@ func TestReplayStdout(t *testing.T) {
 	long := strings.Repeat("=== RUN   TestA\n", replayStdoutBytes/8)
 	tests := []struct {
 		name string
-		// content is the stdout file's content; nil leaves no file.
+		// content is the stdout file's content.
+		// nil leaves no file.
 		content    []byte
 		wantOut    string
 		wantStderr []string

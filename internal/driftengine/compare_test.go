@@ -1,6 +1,6 @@
 //go:build !windows
 
-// compare_test.go — tier 1 tests for RunCompare, driven by fake sh commands against a temp gate-slot pool.
+// compare_test.go tests RunCompare at tier 1, with stand-in sh commands and a temporary pool of gate slots.
 
 package driftengine
 
@@ -53,7 +53,8 @@ func requireMarker(t *testing.T, p Paths, want bool) {
 	}
 }
 
-// seenBy is a row whose command echoes placeholder, and which checks the command saw want of the request's paths.
+// seenBy returns a compare row whose command echoes a placeholder into seen.txt in the anchor directory,
+// and whose check passes only when that file holds the path that want picks from the request's paths.
 func seenBy(name, command string, want func(Paths) string) compareCase {
 	return compareCase{
 		name:    name,
@@ -67,9 +68,6 @@ func seenBy(name, command string, want func(Paths) string) compareCase {
 	}
 }
 
-// TestRunCompare is the flow over the compare.
-// It covers success, failure, a timeout's tree kill, a held marker and a held slot,
-// and each way the compare wires its directories, placeholders and refusals.
 func TestRunCompare(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

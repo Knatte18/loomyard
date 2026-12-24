@@ -1,4 +1,4 @@
-// aftercell.go names the dependencies an entry still waits on, as the board files' After cells and the viewer show them.
+// aftercell.go names the dependencies an entry still waits on, as the After cell of a row shows them.
 
 package boardengine
 

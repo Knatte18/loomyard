@@ -1,5 +1,5 @@
-// receive.go implements the receiving half of mail across hubs: the deliver and confirm verbs.
-// It also asks the sending hub's daemon to confirm mail, stamps trust, and drops unconfirmed mail.
+// `receive.go` implements the receiving half of mail across hubs: the deliver and confirm verbs.
+// It also asks the sending hub to confirm mail, stamps trust, and drops unconfirmed mail.
 
 package creelengine
 
@@ -16,12 +16,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// The verbs the daemons of two hubs call on each other.
-// Neither resolves a sender: the calling daemon runs in no pane, and the confirmation alone settles who sent.
+// The verbs that carry mail between hubs.
+// Neither verb resolves a sender, since no pane is involved.
+// The confirmation alone settles who sent.
 const (
-	// VerbDeliver offers a receiving daemon one message from a strand of another hub.
+	// VerbDeliver offers a receiving hub one message from a strand of another hub.
 	VerbDeliver = "deliver"
-	// VerbConfirm asks a sending daemon whether it posted the message the tuple names.
+	// VerbConfirm asks a sending hub whether it posted the message the tuple names.
 	VerbConfirm = "confirm"
 )
 
@@ -34,13 +35,13 @@ const (
 )
 
 const (
-	// confirmTimeout bounds one confirm to the sending hub's daemon, on the store's clock.
+	// confirmTimeout bounds one confirm to the sending hub, on the store's clock.
 	confirmTimeout = 10 * time.Second
 	// dropWindowLength is how long a hub's drops share one window of notices.
 	dropWindowLength = time.Hour
 	// dropNoticesPerWindow is how many drops from one hub post a notice to the orch in one window.
 	dropNoticesPerWindow = 5
-	// dropReason is the journaled reason of a message the sending hub's daemon did not confirm.
+	// dropReason is the journaled reason of a message the sending hub did not confirm.
 	dropReason = "the sending hub's daemon did not confirm that its strand posted it"
 )
 
@@ -58,17 +59,16 @@ type HubMail struct {
 	// Only a reply from a strand that message was forwarded to sets it,
 	// so a hub that does not know the field confirms every other mail unchanged.
 	DeliveredTo string `json:"delivered_to,omitempty"`
-	// ExpectReply marks a message whose sender expects a reply.
-	ExpectReply bool `json:"expect_reply,omitempty"`
+	ExpectReply bool   `json:"expect_reply,omitempty"`
 	// Posted is when the sending hub posted the message.
 	Posted time.Time `json:"posted"`
-	// Body is the message body, and BodyHash its SHA-256 in hex.
-	Body     string `json:"body,omitempty"`
+	Body   string    `json:"body,omitempty"`
+	// BodyHash is the SHA-256 of the body in hex.
 	BodyHash string `json:"body_hash,omitempty"`
 }
 
-// DeliverAnswer is a receiving daemon's answer to a deliver:
-// accepted with the id it gave the message, or refused with the reason.
+// DeliverAnswer is the answer a receiving hub gives to a deliver.
+// It is accepted with the id the hub gave the message, or refused with the reason.
 type DeliverAnswer struct {
 	Delivery string
 	Reason   string
@@ -84,7 +84,8 @@ func bodyHash(body string) string {
 // dropWindow is the notices posted for the drops of one sending hub in the current hour.
 type dropWindow struct {
 	start time.Time
-	// notices counts the notices this window posted, and undisclosed the drops journaled since the last notice.
+	// notices counts the notices this window posted.
+	// undisclosed counts the drops journaled since the last notice.
 	notices     int
 	undisclosed int
 }
@@ -113,7 +114,6 @@ func (d *daemon) serveHubCall(conn net.Conn, req Request) error {
 }
 
 // Confirm reports whether this hub's journal holds a pending outbound message that the whole tuple of mail names.
-// The body is compared by its hash, since a confirm carries no body.
 func (s *Store) Confirm(mail HubMail) bool {
 	confirmed := false
 	_ = s.do(func() error {
@@ -126,16 +126,14 @@ func (s *Store) Confirm(mail HubMail) bool {
 	return confirmed
 }
 
-// Deliver takes one message from a strand of another hub.
-// Nothing reaches an agent until the sending hub's own daemon confirms the whole tuple.
-// A reply is refused unless it names a message this hub sent from its receiver to the strand the reply names as holder.
-// That holder is the strand the message was delivered to, or the reply's sender when the reply names none.
-// So a strand the replying hub forwarded the message to may answer it.
-// The sending hub's confirm checks that holder against its journal.
-// A sending hub that does not know the field confirms without it;
-// there only its rule that the replier holds the message bounds the holder.
-// Mail it does not confirm is journaled as a drop.
-// A refusal is an answer; an error is transient, so the sending daemon retries.
+// Deliver takes one message from a strand of another hub and returns the answer for it.
+// Mail reaches no agent until the sending hub confirms the whole mail as a post of its strand,
+// and mail the sending hub does not confirm is journaled as a drop.
+// A reply is refused unless this hub sent the message it answers from the reply's receiver to the holder.
+// The holder is the strand the answered message was delivered to, or the reply's sender when the reply names none.
+// So a strand the replying hub forwarded the message to may answer it,
+// and the sending hub checks the holder against its journal.
+// A refusal is an answer, not an error.
 func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
 	mail.BodyHash = bodyHash(mail.Body)
 	senderName, reason := s.refuseDeliveredNames(mail)
@@ -235,10 +233,9 @@ func (s *Store) refuseDeliveredNames(mail HubMail) (agentname.Name, string) {
 	return senderName, ""
 }
 
-// heldLocked finds the message this hub holds from the hub at sendingHub under mail's sending id.
-// It returns the held message when the other fields of mail match:
-// sender, receiver, reply-to id, expect-reply flag, post time to the nanosecond, and body hash.
-// Any difference returns the clash reason, which names the ids this hub holds from that hub.
+// heldLocked returns the message this hub holds from the hub at sendingHub under mail's sending id, if it matches mail.
+// A match has the same sender, receiver, reply-to id, expect-reply flag, post time to the nanosecond and body hash.
+// A difference returns clash, the reason, which names the ids this hub holds from that hub.
 func (s *Store) heldLocked(sendingHub string, mail HubMail) (held *Message, clash string) {
 	var (
 		found    *Message
@@ -266,9 +263,8 @@ func (s *Store) heldLocked(sendingHub string, mail HubMail) (held *Message, clas
 	return nil, fmt.Sprintf("creel: id clash: this hub holds ids %d-%d from that hub; a post succeeds once its ids pass %d or those messages pass the seven-day retention", low, top, top)
 }
 
-// confirmWithSender asks the daemon of the sending hub whether its strand posted the message.
-// It does not start that daemon.
-// A confirm that fails, times out or answers neither yes nor no is an error, so the sender retries.
+// confirmWithSender reports whether the sending hub confirms that its strand posted the message.
+// It does not start that hub.
 func (s *Store) confirmWithSender(sendingHub string, mail HubMail) (bool, error) {
 	geometry, err := s.hubs.Geometry(sendingHub)
 	if err != nil {
@@ -289,8 +285,7 @@ func (s *Store) confirmWithSender(sendingHub string, mail HubMail) (bool, error)
 	return false, fmt.Errorf("creel: the sending hub's daemon answered the confirm with %q, neither yes nor no", resp.Confirmed)
 }
 
-// sendingRepository answers the repository name of the hub at sendingHub, or "" when it has none.
-// A hub with no repository name, such as one with no origin remote, is ordinary, so the reason is logged at Debug.
+// sendingRepository returns the repository name of the hub at sendingHub, or "" when it has none.
 func (s *Store) sendingRepository(sendingHub string) string {
 	repository, err := s.hubs.RepositoryName(sendingHub)
 	if err != nil {
@@ -300,10 +295,11 @@ func (s *Store) sendingRepository(sendingHub string) string {
 	return repository
 }
 
-// trustedSender reports whether sender is the orch of a hub whose repository this hub's creel.yaml lists.
-// repository is the sending hub's repository name, and an empty one is never trusted.
-// It answers only on Linux, where the sending hub's identity rests on the kernel.
-// A trusted-hubs read that fails logs one warning and counts as untrusted.
+// trustedSender reports whether sender is the orch of a hub whose repository this hub's `creel.yaml` lists.
+// repository is the sending hub's repository name.
+// An empty repository is never trusted.
+// It reports false on any system other than Linux, where the sending hub's identity rests on the kernel.
+// A failed read of the trusted hubs is only logged, and the sender counts as untrusted.
 func (s *Store) trustedSender(sender, repository string) bool {
 	name, err := agentname.Parse(sender)
 	if err != nil || name.Role != agentname.RoleOrch || s.goos != "linux" || repository == "" {
@@ -318,7 +314,7 @@ func (s *Store) trustedSender(sender, repository string) bool {
 }
 
 // storeInboundLocked journals mail from the hub at sendingHub as unread, stamped with its trust and its repository name.
-// It then delivers the mail to its receiver.
+// It delivers the mail to its receiver.
 // A reply also ends a wait on the outbound message it answers, and still reaches the receiver as mail.
 func (s *Store) storeInboundLocked(sendingHub, sendingRepository string, mail HubMail, trusted bool) (int64, error) {
 	kind := kindMail
@@ -340,7 +336,6 @@ func (s *Store) storeInboundLocked(sendingHub, sendingRepository string, mail Hu
 
 // dropLocked journals mail that was never delivered to any agent.
 // It tells this hub's orch of the drop within the hub's notice window.
-// A journal write that fails returns its error and posts no notice, so the drop is journaled on the sender's retry.
 func (s *Store) dropLocked(shortname, sendingHub string, mail HubMail, reason string) error {
 	if err := s.writer.append(record{
 		Event: eventDropped, ID: s.state.newID(), From: mail.Sender, To: mail.Receiver,
@@ -353,8 +348,7 @@ func (s *Store) dropLocked(shortname, sendingHub string, mail HubMail, reason st
 }
 
 // noticeDropLocked posts the notice of a drop to this hub's orch while the hub's window holds notices.
-// A notice that fails to store is logged and spends no notice slot, so the next notice counts its drops.
-// The window is kept in memory per sending hub path, so a flood of claimed strands from one hub still costs one entry.
+// A failed notice is only logged, and its drops count toward the next notice.
 func (s *Store) noticeDropLocked(shortname, sendingHub string, mail HubMail, reason string) {
 	now := s.clock.Now()
 	window := s.dropWindows[sendingHub]
@@ -383,14 +377,14 @@ func (s *Store) noticeDropLocked(shortname, sendingHub string, mail HubMail, rea
 		body += "; further drops from that hub this hour are journaled without a notice, listed by lym creel log --since 1h"
 	}
 	if err := s.postDropNoticeLocked(body); err != nil {
-		// Restored so the slot is not spent and the next notice counts these drops too.
+		// A failed notice spends no notice slot.
 		window.notices = noticesBefore
 		window.undisclosed = counted
 		logger.Warn("creel: could not post the notice of a dropped message", "error", err)
 	}
 }
 
-// postDropNoticeLocked posts body as a CREEL notice to this hub's orch.
+// postDropNoticeLocked posts body as a notice to this hub's orch.
 func (s *Store) postDropNoticeLocked(body string) error {
 	orch, err := agentname.Format(s.geom.Shortname, "", agentname.RoleOrch)
 	if err != nil {

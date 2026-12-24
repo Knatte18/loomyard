@@ -1,4 +1,4 @@
-// redfirstdotnet_test.go covers the dotnet path of `lym gate red-first` with its git read and tier runs stood in for.
+// redfirstdotnet_test.go covers the dotnet path of `lym gate red-first`, with its git reads of the base and the tier runs replaced by fakes.
 // It pins the selection of the changed test methods, the base's checkout and the verdict.
 
 package gatecli
@@ -22,7 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// tierSummary returns the summary line a tier run prints to stderr, which a captured output holds.
+// tierSummary returns the summary line of a tier0 run that discovered the given number of tests
+// and exited with the given code, followed by a newline.
 func tierSummary(discovered, exitCode int) string {
 	return gateslot.TierSummaryLine(gateslot.RunRecord{Tier: 0, ScopeForm: "--base main", Discovered: discovered, ExitCode: exitCode}, "/l/tier0.log") + "\n"
 }
@@ -113,7 +114,7 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 	}
 }
 
-// The fixture worktree of the call test: a production project Calc and a test project Calc.Tests.
+// The fixture worktree: a production project Calc and a test project Calc.Tests.
 // The diff changes Calc.cs, adds the test AddsTwo to CalcTests.cs and changes the test project's data.json.
 const (
 	dotnetBaseTests = "namespace Calc.Tests;\n\npublic class CalcTests\n{\n    [Test]\n    public void Kept() { }\n}\n"
@@ -126,13 +127,13 @@ const (
 	dotnetOverloadTests = "namespace Calc.Tests;\n\npublic class CalcTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
 		"    [Test]\n    public void Zeta() { }\n\n    [Test]\n    public void Alpha() { }\n\n" +
 		"    [TestCase(1)]\n    public void Mid(int x) { }\n\n    [TestCase(\"a\")]\n    public void Mid(string x) { }\n}\n"
-	// The second test project of the two-project rows.
+	// The second test project's file Other.Tests/OtherTests.cs, in the base and in the diff.
 	otherBaseTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n}\n"
 	otherHeadTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
 		"    [Test]\n    public void Mul() { Assert.That(Calc.Mul(2, 3), Is.EqualTo(6)); }\n}\n"
 )
 
-// tierRunWant is one tier run the call makes: the test project's path and the filter terms of its tests.
+// tierRunWant is one expected tier run: the test project's path and the filter terms of its tests.
 type tierRunWant struct {
 	project string
 	terms   []string
@@ -146,9 +147,11 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 	addsTwoRun := []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{"FullyQualifiedName~Calc.Tests.CalcTests.AddsTwo"}}}
 	rows := []struct {
 		name string
-		// command is tier0's command; empty takes `dotnet test {targets} {filter}`.
+		// command is tier0's command.
+		// empty takes `dotnet test {targets} {filter}`.
 		command string
-		// headTests is CalcTests.cs in the working tree; empty takes dotnetHeadTests.
+		// headTests is CalcTests.cs in the working tree.
+		// empty takes dotnetHeadTests.
 		headTests string
 		// extraFiles are written into the working tree before the call.
 		extraFiles map[string]string
@@ -163,7 +166,8 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		tierOutput   string
 		wantExit     int
 		wantContains []string
-		// wantRuns are the tier runs the call makes, in order; none means the call runs no tier.
+		// wantRuns are the tier runs, in order.
+		// None means no tier runs.
 		wantRuns []tierRunWant
 		// wantAbsent are checkout files that the tier runs must find missing.
 		wantAbsent []string

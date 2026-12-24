@@ -1,4 +1,5 @@
-// dependency_test.go — when a depends_on dependency is met (dependency.go), for every kind of entry that lands.
+// `dependency_test.go` tests when a depends_on dependency is met, as `dependency.go` judges it,
+// for every kind of entry that lands.
 
 package boardengine_test
 
@@ -10,13 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDependenciesPending pins which dependencies hold a task back.
-// An entry holds a task back until it is done, and a beam until it landed.
-// A plain project holds it until it is marked done or every landing member is done.
-// A stored membership loop holds a task back and ends the walk.
-// Such a loop covers two projects naming each other, or one naming itself.
-// A note holds it back whatever its status, bar an operator step, which holds it until it is closed done.
-// Another hub's entry holds it until the record of those entries holds it done.
 func TestDependenciesPending(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

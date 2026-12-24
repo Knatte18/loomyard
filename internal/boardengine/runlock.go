@@ -20,7 +20,6 @@ func RunStatus(state, producer string) string {
 }
 
 // RunStatusShowing composes a run status that shows detail after the producer: `<state> · <producer> · <detail>`.
-// The implementer row shows its implementer this way.
 // The detail is display only, and an empty detail composes the status RunStatus does.
 func RunStatusShowing(state, producer, detail string) string {
 	if detail == "" {
@@ -52,20 +51,16 @@ func RunStatusProducer(status *string) (string, bool) {
 }
 
 // holdFreeProducers are the producer rows at which a beam project's run holds nothing of its entry.
-// They are batten's claim row and the pawl run's rows before Finalize.
-// A halt at any of them holds nothing either, since the hold is judged from the producer half of the status alone.
+// A halt at any of them holds nothing either.
 var holdFreeProducers = []string{"Worktree-Create", "Preflight", "Record-Write", "Beam-Up", "Beam-Await"}
 
-// recordFreeProducers are the producer rows at which a beam project's run has not yet begun its project record: batten's claim row and the pawl run's Preflight.
+// recordFreeProducers are the producer rows at which a beam project's run has not yet begun its project record.
 var recordFreeProducers = []string{"Worktree-Create", "Preflight"}
 
-// RunHolds reports whether the run behind task's status holds the entry.
+// RunHolds reports whether the run recorded in `task`'s status holds the entry.
 // A holding run keeps the entry's members from joining, forking from or running inside it.
 // Its scope fields take no edit.
-// It is true for every entry with a run status, except a beam project whose producer half is a hold-free row.
-// The pawl run stands at those rows from Worktree-Create through Beam-Await, and holds its beam from Finalize on.
-// The hold-free names are duplicated here, since this package imports no recipe package.
-// The recipe's own test pins them to `battenrecipe`'s claim row and the pawl recipe's rows.
+// It is true for every entry with a run status, except a beam project whose producer is one of `holdFreeProducers`.
 func RunHolds(task Task) bool {
 	producer, ok := RunStatusProducer(task.Status)
 	if !ok {
@@ -75,15 +70,12 @@ func RunHolds(task Task) bool {
 }
 
 // ProjectRecordHeld reports whether task is a beam project whose run has begun its project record.
-// Its scope then changes only through the record, and its body takes a correction from the operator or an orch alone.
-// It is true for a beam project whose run status has a producer half past the record-free rows, a halt included.
-// The pawl run writes the record from the body at Record-Write,
-// and only `lym loom decision add` or `lym loom decision replace` on the beam's slug changes the record after that.
-// The hold is judged from the status alone, since this package reads no record file.
-// A run sent back to Preflight with a goto lifts it.
-// Record-Write keeps the record it finds, so a body edit made in that window never reaches the record.
-// The record-free names are duplicated here, since this package imports no recipe package.
-// The recipe's own test pins them to the pawl recipe's rows.
+// Its scope then changes only through that record,
+// and its body takes a correction of its wording from the operator or an orch alone.
+// It is true for a beam project whose run status has a producer outside `recordFreeProducers`, whatever the state.
+// A run sent back to Preflight with a goto lifts it,
+// and a body edit made then never reaches the record, since Record-Write keeps the record it finds.
+// Only the task's own fields decide the result.
 func ProjectRecordHeld(task Task) bool {
 	producer, ok := RunStatusProducer(task.Status)
 	return ok && task.Kind == KindProject && task.Beam && !slices.Contains(recordFreeProducers, producer)
@@ -98,8 +90,7 @@ type RunLockedError struct {
 	Status string
 }
 
-// Error names the entry and its status, and the ways forward:
-// a note for a new finding, the batten status unlock, or the batten cancel that abandons the run.
+// Error names the entry and its status, and what to do next.
 func (e *RunLockedError) Error() string {
 	return fmt.Sprintf("entry %q is held by a run (status %q) and takes no scope edits: "+
 		"record the new finding as a note of its own with `lym board upsert` and \"kind\":\"note\"; "+
@@ -120,7 +111,7 @@ type BeamRunLockedError struct {
 	Status string
 }
 
-// Error names the entry, its status and the batten cancel that ends the run first.
+// Error names the entry and its status, and what to do next.
 func (e *BeamRunLockedError) Error() string {
 	return fmt.Sprintf("beam project %q has a run (status %q) and cannot be removed, or have its project, kind, recipe or beam changed, while it stands: "+
 		"end the run first with `lym batten cancel %s` from the hub's prime worktree",
@@ -133,15 +124,12 @@ func (e *BeamRunLockedError) Is(target error) bool {
 }
 
 // ProjectRecordLockedError is the refusal of a write that changes the body of a beam project whose run holds its project record.
-// A write gets it from a session other than the operator's or an orch's.
-// So does a replayed body change whose writer was never checked.
 type ProjectRecordLockedError struct {
 	Slug   string
 	Status string
 }
 
-// Error names the entry, its status, the verb that records a change of the project's scope,
-// and the writers that may correct the body's wording.
+// Error names the entry and its status, and what to do next.
 func (e *ProjectRecordLockedError) Error() string {
 	return fmt.Sprintf("beam project %q has a project record (status %q), so this edit of its body is refused: "+
 		"record a scope change with `lym loom decision add %s` from the orch that drives the beam, "+
@@ -268,7 +256,7 @@ func cloneSettings(settings map[string]any) map[string]any {
 	return cloned
 }
 
-// cloneSettingsValue deep-copies the maps and lists a decoded JSON value holds.
+// cloneSettingsValue returns a deep copy of the maps and lists a decoded JSON value holds.
 func cloneSettingsValue(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:

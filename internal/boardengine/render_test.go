@@ -1,7 +1,6 @@
-// render_test.go unit-tests what RenderToDisk does on disk, the age format the board files share,
-// and the start places they number.
-// For the disk it covers rewriting a file in place, the output paths accepted and refused,
-// and the manifest-based cleanup of outputs a render no longer produces.
+// render_test.go tests what `RenderToDisk` writes to disk, which covers rewriting a file in place,
+// the output paths accepted and refused, and cleanup of outputs no longer produced.
+// It also tests the age format the board files share (`FormatAge`) and the start places `StartPlaces` numbers.
 
 package boardengine_test
 
@@ -21,8 +20,7 @@ import (
 // renderTime is the time every render in these tests reads its ages as of.
 var renderTime = time.Date(2026, 10, 12, 9, 30, 0, 0, time.UTC)
 
-// seedManifest writes a .board-rendered.json manifest into dir listing names,
-// simulating the sidecar that a prior render would have left behind.
+// seedManifest writes a `.board-rendered.json` manifest into dir that lists names.
 func seedManifest(t *testing.T, dir string, names []string) {
 	t.Helper()
 	data, err := json.Marshal(names)
@@ -34,8 +32,6 @@ func seedManifest(t *testing.T, dir string, names []string) {
 	}
 }
 
-// TestRenderToDiskRewritesAnExistingFileInPlace pins that a re-render keeps each output file's inode,
-// so a file watcher reports the rewrite as a change rather than a creation.
 func TestRenderToDiskRewritesAnExistingFileInPlace(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,6 +55,7 @@ func TestRenderToDiskRewritesAnExistingFileInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat after second render: %v", err)
 	}
+	// A file watcher reports a replaced file as a creation, so the file must be rewritten in place.
 	if !os.SameFile(before, after) {
 		t.Errorf("proposal-a.md was replaced by a new file; want the same file rewritten in place")
 	}
@@ -67,8 +64,6 @@ func TestRenderToDiskRewritesAnExistingFileInPlace(t *testing.T) {
 	}
 }
 
-// TestRenderToDiskOutputPaths pins that an output path under a subdirectory of the board is created and written,
-// and that a path escaping the board directory is refused with no file written.
 func TestRenderToDiskOutputPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -97,22 +92,15 @@ func TestRenderToDiskOutputPaths(t *testing.T) {
 	})
 }
 
-// TestRenderToDiskManifestCleanup covers RenderToDisk's outputs and the manifest-based cleanup:
-// a seeded orphan removed under a custom design prefix; renamed outputs removed across consecutive renders;
-// body loss removing a design doc; a removed project dropping its board file; unrelated files left untouched;
-// and graceful degradation for missing or corrupt manifests.
 func TestRenderToDiskManifestCleanup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("SeededManifestRemovesOrphanAndWritesOutputs", func(t *testing.T) {
 		dir := t.TempDir()
 		tasks := []boardengine.Task{
 			{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Body: "proposal A"},
-			// No body, so no design-doc file.
 			{ID: 1, Slug: "b", Title: "B", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
 		}
 
-		// A stale design doc from a previous render, pre-seeded into the manifest, so the one RenderToDisk call removes it.
-		// A first render with no prior manifest removes nothing.
 		ghost := filepath.Join(dir, "prop-ghost.md")
 		if err := os.WriteFile(ghost, []byte("old"), 0o644); err != nil {
 			t.Fatal(err)
@@ -153,14 +141,11 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		dir := t.TempDir()
 		tasks := []boardengine.Task{{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}}}
 
-		// First render produces Home.md and seeds the manifest with it.
 		out1 := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out1, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
 
-		// Second render uses Index.md; the manifest from the first render lists Home.md,
-		// so it is removed because the new output set does not contain it.
 		out2 := boardengine.Outputs{Readme: "Index.md", DesignPrefix: "proposal-"}
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out2, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
@@ -177,7 +162,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		dir := t.TempDir()
 		tasks := []boardengine.Task{{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Body: "body"}}
 
-		// First render with prefix "proposal-" produces proposal-a.md.
 		out1 := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out1, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
@@ -186,8 +170,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 			t.Fatalf("proposal-a.md should exist after first render: %v", err)
 		}
 
-		// Second render with prefix "task-" produces task-a.md; manifest cleanup
-		// removes proposal-a.md because it is no longer in the output set.
 		out2 := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "task-"}
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out2, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
@@ -205,7 +187,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		task := boardengine.Task{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Body: "original body"}
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 
-		// First render: task has a body → proposal-a.md is produced and recorded in the manifest.
 		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
@@ -213,8 +194,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 			t.Fatalf("proposal-a.md should exist after first render: %v", err)
 		}
 
-		// Second render: task loses its body → proposal-a.md is absent from the new
-		// output set but present in the manifest, so the manifest cleanup removes it.
 		task.Body = ""
 		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
@@ -229,7 +208,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		project := boardengine.Task{ID: 0, Handle: "P1", Slug: "group", Title: "Group", Kind: boardengine.KindProject}
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 
-		// First render: the project gets its own board file, recorded in the manifest.
 		if err := boardengine.RenderToDisk(dir, []boardengine.Task{project}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
@@ -237,7 +215,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 			t.Fatalf("project-group.md should exist after first render: %v", err)
 		}
 
-		// Second render: the project is gone, so the manifest cleanup removes its file.
 		if err := boardengine.RenderToDisk(dir, nil, "", nil, out, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
@@ -250,18 +227,15 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		dir := t.TempDir()
 		tasks := []boardengine.Task{{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}}}
 
-		// A hand-added file in the board dir that was never produced by a render.
 		readme := filepath.Join(dir, "NOTES.md")
 		if err := os.WriteFile(readme, []byte("# Notes"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
-		// First render seeds the manifest with the rendered files (not NOTES.md).
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
-		// Second render triggers cleanup; NOTES.md was never in the manifest so it is untouched.
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
@@ -274,7 +248,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		dir := t.TempDir()
 		tasks := []boardengine.Task{{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}}}
 
-		// A proposal file that no manifest records, as on a board rendered before any manifest existed.
 		stale := filepath.Join(dir, "proposal-stale.md")
 		if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
 			t.Fatal(err)
@@ -282,8 +255,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 
-		// First render with no prior manifest: nothing is removed (graceful degradation),
-		// and the manifest is seeded with the current output set.
 		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Fatalf("RenderToDisk should not fail when no manifest exists: %v", err)
 		}
@@ -299,8 +270,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		dir := t.TempDir()
 		tasks := []boardengine.Task{{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}}}
 
-		// Write a corrupt manifest; RenderToDisk must treat it as absent (no cleanup)
-		// and overwrite it with the current render set.
 		if err := os.WriteFile(filepath.Join(dir, ".board-rendered.json"), []byte("not valid json {{{"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -315,8 +284,6 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 	})
 }
 
-// TestRender_AheadOfMark pins the plan-ahead text beside a run's status:
-// the Running table's At cell and the design doc's metadata line state it, "parked" at the two park rows.
 func TestRender_AheadOfMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -366,10 +333,6 @@ func TestRender_AheadOfMark(t *testing.T) {
 	}
 }
 
-// TestRender_ParkMark pins that the README shows the park each open entry stands under.
-// An entry's cell leads its title with a `parked` code span, after a draft's `draft` one.
-// It shows its own park with the reason, and a member's cell links the parked project.
-// A project's facts line shows its own park.
 func TestRender_ParkMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -429,8 +392,6 @@ func TestRender_ParkMark(t *testing.T) {
 	}
 }
 
-// TestStartPlaces pins which released tasks get a start number, that a task behind a held one moves up,
-// and that the adopt holds given to a render reach the files it writes.
 func TestStartPlaces(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -489,7 +450,6 @@ func TestStartPlaces(t *testing.T) {
 	})
 }
 
-// TestFormatAge pins the unit boundaries, the unknown-date blank and the clamp of a future date.
 func TestFormatAge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

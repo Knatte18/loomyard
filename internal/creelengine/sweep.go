@@ -1,4 +1,4 @@
-// sweep.go runs the removed-holder sweep: mail held by a strand that no reed state holds goes back along its path.
+// `sweep.go` runs the removed-holder sweep: mail held by a strand that no reed state holds goes back along its path.
 // Injects queued for that strand expire.
 
 package creelengine
@@ -17,13 +17,13 @@ const (
 	sweepBackoffBase = 30 * time.Second
 	// sweepBackoffCeiling is the longest the wait between sweeps grows to while the strand set holds.
 	sweepBackoffCeiling = 50 * time.Second
-	// sweepConfirmInterval is the wait after a sweep that missed a holder for the first time, so the confirming sweep follows fast.
+	// sweepConfirmInterval is the short wait after a sweep that missed a holder for the first time.
 	sweepConfirmInterval = 10 * time.Second
 	// goneAfterSweeps is how many successful sweeps in a row must miss a holder before it counts as gone.
 	goneAfterSweeps = 2
 )
 
-// sweeper is the sweep loop's memory between sweeps.
+// sweeper is the memory kept between sweeps.
 type sweeper struct {
 	// absent counts the successful sweeps in a row that found a holder in no reed state.
 	absent map[string]int
@@ -49,7 +49,7 @@ func (s *Scheduler) sweepLoop() {
 	wait := sweepBackoffBase
 	var seq uint64
 	// idle is set while nothing needs sweeping.
-	// The mail that makes sweeping needed starts a period at its own sequence number.
+	// seq is the last mail sequence the loop has seen; a wake moves the wait only when the sequence differs from it.
 	idle := true
 	for {
 		if !s.store.sweepNeeded() {
@@ -115,10 +115,9 @@ func (s *Scheduler) sweepLoop() {
 }
 
 // sweepOnce moves the mail a program left untended to its fallback strand.
-// It then lists the strands and moves what the gone holders hold.
+// It also moves what the gone holders hold.
 // It reports whether the listing succeeded and whether the strand-name set changed since the last successful sweep.
 // It also reports whether some holder was missed for the first time.
-// A failed listing moves nothing of a gone holder's and counts toward no streak.
 func (s *Scheduler) sweepOnce(state *sweeper) (ok, changed, firstMiss bool) {
 	s.store.fallBack(s.clock.Now())
 	strands, err := s.delivery.Strands()
@@ -165,6 +164,7 @@ func (s *Scheduler) sweepOnce(state *sweeper) (ok, changed, firstMiss bool) {
 	return true, changed, firstMiss
 }
 
+// contains reports whether name is one of names.
 func contains(names []string, name string) bool {
 	for _, other := range names {
 		if other == name {
@@ -194,8 +194,7 @@ func (s *Store) waitsForHubOrch(msg *Message) bool {
 }
 
 // isOpenQuestionOfThisHub reports whether msg is an open question sent by a strand of this hub.
-// A question from another hub or machine names a sender this hub's strand listing never holds.
-// It is therefore never the sweep's to settle.
+// The sweep must never settle a question from another hub or machine: this hub's strand listing never holds its sender.
 func isOpenQuestionOfThisHub(msg *Message) bool {
 	return isOpenQuestion(msg) && isStrandName(msg.From) && msg.SendingHub == "" && msg.SendingMachine == ""
 }
@@ -231,9 +230,10 @@ func (s *Store) sweepSubjects() []string {
 // releaseGoneHolder moves what a removed strand held.
 // Each unread message goes one step back along its path, to the last forwarder or else the sender.
 // It is marked with the receiver that ended unread.
-// A message whose step is not a strand, or that another hub sent and no strand here forwarded, is journaled undelivered.
+// A message whose step is not a strand, or that another hub sent and no strand here forwarded, is recorded as undelivered.
 // A reply wait on it is answered as returned.
-// Unread program mail to a hub orch that no strand forwarded is not returned; it stays for the orch's strand.
+// Unread program mail to a hub orch that no strand forwarded is not returned;
+// it stays for the orch's strand.
 // Each message the strand read and left unanswered while it expected a reply is settled unanswered, with no chase sent.
 // Each open question the strand itself sent is settled unanswered too, so a later strand of the same name inherits none.
 // Each inject queued for the strand expires.

@@ -1,4 +1,4 @@
-// projectrelease_test.go covers the release of a project with its draft member tasks in projectrelease.go.
+// `projectrelease_test.go` covers the release of a project with its draft member tasks in `projectrelease.go`.
 
 package boardengine_test
 
@@ -39,9 +39,6 @@ func statusOf(t *testing.T, b *boardengine.Board, slug string) string {
 	return *task.Status
 }
 
-// TestSetStatusReleasingProject_ReleasesDraftMembers pins the release of a project with an empty status.
-// A null status releases the project and its direct draft member tasks, in one write.
-// Released, run-held and done members, a nested project's members and outsiders stay as they were.
 func TestSetStatusReleasingProject_ReleasesDraftMembers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -82,10 +79,6 @@ func TestSetStatusReleasingProject_ReleasesDraftMembers(t *testing.T) {
 	}
 }
 
-// TestSetStatusReleasingProject_Refusals pins that a refused project release writes nothing.
-// A member failing its own release's validation is named in the refusal.
-// A project with a run status or done is refused too.
-// That refusal names each draft member's release as the way forward, or says there is none to release.
 func TestSetStatusReleasingProject_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,7 +87,7 @@ func TestSetStatusReleasingProject_Refusals(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// project is the entry "p"; members and extra follow it on the board, and members stay draft after the refusal.
+		// project is the JSON entry of the project p; members and extra follow it on the board.
 		project string
 		members []string
 		extra   []string
@@ -155,10 +148,6 @@ func TestSetStatusReleasingProject_Refusals(t *testing.T) {
 	}
 }
 
-// TestSetStatusReleasingProject_OtherWritesReleaseNoMember pins which writes release members.
-// Only a null status on a project with an empty status does.
-// A plain status write, an upsert, a non-null status and a null status on a task release none.
-// Nor does a project with a hand-set status.
 func TestSetStatusReleasingProject_OtherWritesReleaseNoMember(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

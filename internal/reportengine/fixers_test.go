@@ -21,7 +21,6 @@ func fixerRecordsFile(visit, entry string) string {
 	return path.Join(filepath.ToSlash(shedrun.KeptGateFixerDirRel()), visit, entry, "records.json")
 }
 
-// TestComputeFixers covers the window's per-row tallies, total and findings, and the per-slug tally.
 func TestComputeFixers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -41,7 +40,8 @@ func TestComputeFixers(t *testing.T) {
 	}
 }
 
-// windowFixers builds tagged runs with kept fixer records and checks ComputeFixers over them.
+// windowFixers builds tagged runs with kept fixer records in w.
+// It returns the check of the window's tallies, total and findings.
 func windowFixers(w *world) func(t *testing.T) {
 	darn := `[
 		{"strandGuid":"a","spawnedAt":"2026-11-25T10:00:00Z","status":"done","endedAt":"2026-11-25T10:10:00Z","verdict":"passed"},
@@ -103,9 +103,9 @@ func windowFixers(w *world) func(t *testing.T) {
 	}
 }
 
-// slugFixers builds a slug's tag and records branch and checks ComputeSlugFixers over them.
+// slugFixers builds a slug's tag and records branch in w.
+// It returns the check of the per-slug tally and its findings.
 func slugFixers(w *world) func(t *testing.T) {
-	// The landed run kept a and b; its later records branch keeps them again, b now handed back, beside c.
 	landed := `[
 		{"strandGuid":"a","spawnedAt":"2026-01-05T10:00:00Z","status":"done","endedAt":"2026-01-05T10:10:00Z","verdict":"passed"},
 		{"strandGuid":"b","spawnedAt":"2026-01-05T11:00:00Z"}
@@ -115,7 +115,7 @@ func slugFixers(w *world) func(t *testing.T) {
 		{"strandGuid":"b","spawnedAt":"2026-01-05T11:00:00Z","status":"dead","deadReason":"timeout","endedAt":"2026-01-05T11:30:00Z","verdict":"handed-back"},
 		{"strandGuid":"c","spawnedAt":"2026-01-05T12:00:00Z","status":"done","endedAt":"2026-01-05T12:05:00Z","verdict":"passed"}
 	]`
-	// An episode spawned before the start time is dropped.
+	// Spawned before the start time, so it is left out.
 	early := `[{"strandGuid":"d","spawnedAt":"2026-01-01T09:00:00Z","status":"done","endedAt":"2026-01-01T09:05:00Z"}]`
 	w.tagWith("kept", "sha-kept", at(13), "", "", map[string]string{
 		fixerRecordsFile("Darn-Write-3-0", "verify"): landed,
@@ -125,7 +125,7 @@ func slugFixers(w *world) func(t *testing.T) {
 		fixerRecordsFile("Darn-Write-3-0", "verify"): inFlight,
 		fixerRecordsFile("Darn-Write-4-0", "verify"): `{"strandGuid":`,
 	})
-	// A slug the caller does not name is not read.
+	// Not among the named slugs, so its records are left out.
 	w.tagWith("other", "sha-other", at(13), "", "", map[string]string{
 		fixerRecordsFile("Darn-Write-1-0", "verify"): landed,
 	})

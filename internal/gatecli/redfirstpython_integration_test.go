@@ -1,8 +1,6 @@
-// redfirstpython_integration_test.go drives the python path of `lym gate red-first` over a real export of the base.
-// The rows share a hubforge hub whose prime worktree holds the base's commit.
-// Each row leaves its diff uncommitted on top.
-// Only the tier runs are stood in for, with copies of the recordings under testdata/junit.
-// It is Tier 1: it builds a hub and spawns git.
+// redfirstpython_integration_test.go tests the python path of `lym gate red-first` against a real export of the base.
+// Its tier runs are stand-ins that write recorded JUnit files,
+// and the test is Tier 1.
 
 package gatecli
 
@@ -30,11 +28,11 @@ import (
 const pythonVenvConfig = "home = /usr/bin\n"
 
 // pythonTierRuns stands in for the tier runs of a python call.
-// A run of a tier writes a copy of the recording the test names for it, and checks the request and the checkout it gets.
 type pythonTierRuns struct {
 	t       *testing.T
 	fixture pythonCallFixture
-	// recordings maps a tier to the file under testdata/junit its run writes unchanged; a tier it lacks writes none.
+	// recordings maps a tier to the file under testdata/junit its run writes unchanged;
+	// a tier it lacks writes none.
 	recordings map[int]string
 	// exit is the exit code of every run.
 	exit int
@@ -45,6 +43,9 @@ type pythonTierRuns struct {
 	files []string
 }
 
+// run returns the exit code the type holds, for a request that names one tier and no carry.
+// It records the tier and the JUnit file, and writes a fixed line to out.
+// When the tier has a recording, it writes that recording to the request's JUnit file.
 func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testRequest) int {
 	r.t.Helper()
 	checkout := request.checkoutRoot
@@ -107,7 +108,8 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		testFile: "test_broken.py", baseTests: "def test_kept():\n    pass\n", headTests: "def test_kept():\n    pass\n\n\ndef test_never_collected():\n    pass\n",
 	}
 	// class-parametrized.xml fails the case [3] of TestHalves.test_halves_evenly in test_halves.py.
-	// It passes the method of that name in test_other_halves.py; both modules lie under the rootdir app.
+	// It passes the method of that name in test_other_halves.py;
+	// both modules lie under the rootdir app.
 	const halvesClass = "class TestHalves:\n    def test_kept(self):\n        pass\n"
 	const parametrizedHalves = "\n    @pytest.mark.parametrize(\"value\", [2, 3])\n    def test_halves_evenly(self, value):\n        assert value % 2 == 0\n"
 	addsParametrizedMethod := pythonCallFixture{testFile: "test_halves.py", baseTests: halvesClass, headTests: halvesClass + parametrizedHalves}
@@ -117,7 +119,8 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 
 	rows := []struct {
 		name string
-		// tiers are the key's tiers; nil takes tier0 alone.
+		// tiers are the key's tiers.
+		// nil takes tier0 alone.
 		tiers   []int
 		fixture pythonCallFixture
 		// noJUnitTier sets the key's tiers to write no JUnit file.
@@ -126,11 +129,13 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		exportFails bool
 		// buildsVenv leaves the working tree without a virtual environment and gives the hub a build that makes one.
 		buildsVenv bool
-		// recordings is the recording each tier's run writes, by tier; a tier it lacks writes none.
+		// recordings is the recording each tier's run writes, by tier;
+		// a tier it lacks writes none.
 		recordings map[int]string
 		tierExit   int
 		wantTests  []string
-		// wantRuns are the tiers the call runs, in order; none means the call runs no tier.
+		// wantRuns are the tiers the call runs, in order;
+		// none means the call runs no tier.
 		wantRuns     []int
 		wantExit     int
 		wantContains []string

@@ -23,7 +23,7 @@ const farmTokenBytes = 32
 var errInvalidFarmToken = errors.New("holds no farm token")
 
 // ensureFarmToken returns the token the file at path holds in hex.
-// With no file it first writes a new token read from random, readable by its owner alone.
+// With no file it writes a new token read from random, readable by its owner alone.
 // Concurrent calls on one path return one token.
 func ensureFarmToken(path string, random io.Reader) ([]byte, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -42,7 +42,7 @@ func ensureFarmToken(path string, random io.Reader) ([]byte, error) {
 	if _, err := io.ReadFull(random, token); err != nil {
 		return nil, fmt.Errorf("draw a farm token: %w", err)
 	}
-	// The atomic write leaves no partial token behind, and its file is readable by its owner alone.
+	// The token file is readable by its owner alone.
 	if err := fsx.AtomicWriteBytes(path, []byte(hex.EncodeToString(token))); err != nil {
 		return nil, fmt.Errorf("write the farm token: %w", err)
 	}
@@ -50,8 +50,8 @@ func ensureFarmToken(path string, random io.Reader) ([]byte, error) {
 }
 
 // readFarmToken returns the token the file at path holds in hex.
-// With no file it returns an error wrapping fs.ErrNotExist.
-// A file that holds no token gives an error wrapping errInvalidFarmToken.
+// A missing file gives an error that `errors.Is` matches with `fs.ErrNotExist`.
+// A file that holds no farm token gives an error wrapping `errInvalidFarmToken`.
 func readFarmToken(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

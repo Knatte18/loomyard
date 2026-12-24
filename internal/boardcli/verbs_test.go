@@ -1,6 +1,4 @@
-// verbs_test.go tests the board verbs beyond the store verbs:
-// promote, rename, prune, find, the --text listing on list and find, and list's --sort.
-// The steps run from TestCLI in cli_test.go, which also defines cliFixture; runCLI is in cli_unit_test.go, same package.
+// verbs_test.go tests the board verbs beyond the store verbs' basics, such as promote and find, with their flags.
 
 package boardcli_test
 
@@ -65,6 +63,8 @@ func slugsOf(t *testing.T, result map[string]any) []string {
 	return slugs
 }
 
+// stepPromote pins that promote makes a task of an entry selected by slug or id, and leaves a task unchanged.
+// --recipe and depends_on take effect in the promoting write, and upsert demotes a task to a note.
 func stepPromote(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"p","title":"P","labels":["bug"]}`)
 
@@ -115,6 +115,7 @@ func stepPromote(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepPromote_Refusals pins that promote refuses a malformed payload and a missing one.
 func stepPromote_Refusals(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"p","title":"P","labels":["bug"]}`)
 
@@ -289,6 +290,7 @@ func stepRename(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepPrune pins that a bare prune only reports the done entries, and that prune --apply removes them.
 func stepPrune(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"keep","title":"Keep","labels":["bug"]}`)
 	mustUpsert(t, `{"slug":"gone","title":"Gone","labels":["bug"]}`)
@@ -321,6 +323,8 @@ func stepPrune(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepFind pins that find matches its search text in a slug, title, brief or body, done entries included,
+// and takes several arguments as one search text.
 func stepFind(t *testing.T, f *cliFixture) {
 	mustUpsertBatch(t,
 		`{"slug":"needle-slug","title":"A","labels":["bug"]}`,
@@ -353,6 +357,8 @@ func seedUndecidedLabel(t *testing.T, cwd string) {
 	seedHubBoardConfig(t, filepath.Dir(cwd), "readme: Home.md\ndesign_prefix: proposal-\nlabels:\n  undecided: Not yet triaged\n")
 }
 
+// stepListAndFindLabelFilter pins that list and find keep only the entries carrying every --label given,
+// and refuse a label that board.yaml does not configure and no entry carries.
 func stepListAndFindLabelFilter(t *testing.T, f *cliFixture) {
 	seedUndecidedLabel(t, f.cwd)
 	mustUpsertBatch(t,
@@ -378,6 +384,7 @@ func stepListAndFindLabelFilter(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepFind_NoArgumentRefused pins that find with no argument is refused.
 func stepFind_NoArgumentRefused(t *testing.T, f *cliFixture) {
 
 	result := runJSON(t, 1, "find")
@@ -397,6 +404,8 @@ func textListingRows(stdout string) (firstLine string, handles []string) {
 	return lines[0], handles
 }
 
+// stepListAndFindText pins the --text listings of list and find, list's --sort,
+// and the empty prime_owner of a board that records none.
 func stepListAndFindText(t *testing.T, f *cliFixture) {
 	seedUndecidedLabel(t, f.cwd)
 	mustUpsert(t, `{"slug":"later","title":"Later thing","kind":"note","labels":["enhancement","undecided"]}`)
@@ -455,7 +464,8 @@ func stepListAndFindText(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepListShowsASketch asserts the hub's board takes a note of the built-in sketch type, whatever its board.yaml lists,
+// stepListShowsASketch pins that the hub's board takes a note of the built-in sketch type,
+// whatever its board.yaml lists,
 // and that list --text lists it with handle S1.
 func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"sketched","title":"Sketched thing","kind":"note","labels":["sketch"]}`)
@@ -472,6 +482,8 @@ func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	t.Errorf("list --text = %q; want an S1 row for the sketched note", stdout)
 }
 
+// stepGetAndRemoveByID pins that get and remove select an entry by its id,
+// and that get carries its kind, labels and recipe.
 func stepGetAndRemoveByID(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"by-id","title":"By ID","kind":"task","labels":["bug"],"recipe":"tapestry"}`)
 
@@ -495,12 +507,12 @@ func stepGetAndRemoveByID(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepOwners seeds a board.json that records a prime owner and a beam project's owner.
-// It writes the file directly, since the owner setter is not the subject.
-// It reads the owners back through get and list.
+// stepOwners pins the owners get and list read from a board.json
+// that records a prime owner and a beam project's owner.
 // A task outside every beam reads as the prime's owner, a member of the beam as the beam's, and a note carries none;
 // list prints the prime owner as prime_owner and opens its --text listing with it.
 func stepOwners(t *testing.T, f *cliFixture) {
+	// The board file is written directly, since the owner setter is not the subject.
 	seedBoardFile(t, f.cwd, `{"version":1,"prime_owner":"neve","entries":[`+
 		`{"id":0,"slug":"plain","title":"P","kind":"task","labels":["bug"]},`+
 		`{"id":1,"slug":"owned","title":"O","kind":"task","labels":["bug"],"project":"beamed"},`+
@@ -529,7 +541,7 @@ func stepOwners(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepFrontTask drives the front and on_land guards through a seeded released front task.
+// stepFrontTask pins the front and on_land guards on a seeded released front task.
 // Every payload verb refuses a value other than the stored one and accepts the stored one unchanged.
 // A change of the front task's project, kind or slug is refused with a removal command the remove verb accepts.
 func stepFrontTask(t *testing.T, f *cliFixture) {
@@ -575,7 +587,9 @@ func stepFrontTask(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepRemoveCommandParses runs the remove verb with the payload of each command boardengine.RemoveCommand renders, and expects it to remove the entry the slug names.
+// stepRemoveCommandParses pins that the remove verb,
+// run with the payload of each command boardengine.RemoveCommand renders,
+// removes the entry the slug names.
 func stepRemoveCommandParses(t *testing.T, f *cliFixture) {
 	slugs := []string{"fix", "adopt-fix-alpha-t1", "a-b-c-d"}
 	entries := make([]string, len(slugs))
@@ -613,10 +627,11 @@ func stepProjectRelease(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepProjects drives the project kind through a seeded hub:
+// stepProjects pins the project kind on a seeded hub:
 // list and get carry parent_beam.
 // It is root under a grouping project, and it names the beam once the project is hand-marked a beam.
-// A task slug ending in the records suffix, or one equal to a configured junction name, is refused with fabric's reason.
+// A task slug ending in the records suffix, or one equal to a configured junction name,
+// is refused with an error that says why.
 // A member's project change is refused while a worktree stands at its pair path;
 // the refusal names `lym batten cancel <slug> --remove`.
 // A plain directory at another entry's pair path is no pair, so its project change and rename go through.
@@ -698,7 +713,7 @@ func stepProjects(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepProjectMembers drives the verbs that say what a project holds.
+// stepProjectMembers pins what the verbs say a project holds.
 // get on the project lists its members, open apart from done.
 // list --project keeps only its members, in JSON and --text.
 // list --text shows each member's project; remove refuses the project while a member is open, naming it.
@@ -773,7 +788,8 @@ func formatNumber(f float64) string {
 	return string(b)
 }
 
-// stepUpsertBodyFile drives --body-file with a path and with stdin, then reads the body back with get.
+// stepUpsertBodyFile pins that upsert --body-file stores the body from a path and from stdin,
+// and refuses a body given twice.
 func stepUpsertBodyFile(t *testing.T, f *cliFixture) {
 
 	path := filepath.Join(t.TempDir(), "body.md")
@@ -800,7 +816,8 @@ func stepUpsertBodyFile(t *testing.T, f *cliFixture) {
 	runJSON(t, 1, "upsert", "-", "--body-file", "-")
 }
 
-// stepMergeBodyFile drives merge --body-file with a path and with stdin, and refuses a body given twice.
+// stepMergeBodyFile pins that merge --body-file stores the body from a path and from stdin,
+// and refuses a body given twice.
 func stepMergeBodyFile(t *testing.T, f *cliFixture) {
 
 	path := filepath.Join(t.TempDir(), "body.md")
@@ -835,7 +852,8 @@ func stepMergeBodyFile(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepGetBody prints bodies byte-for-byte, an empty body as nothing, and refuses an absent target.
+// stepGetBody pins that get --body prints a body byte for byte and an empty body as nothing,
+// and refuses an absent target.
 func stepGetBody(t *testing.T, f *cliFixture) {
 
 	for slug, body := range map[string]string{
@@ -868,7 +886,8 @@ func stepGetBody(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepGetBodyRoundTrip feeds the bytes of get --body back through upsert --body-file and finds the body unchanged.
+// stepGetBodyRoundTrip pins that the bytes of get --body, fed back through upsert --body-file,
+// leave the body unchanged.
 func stepGetBodyRoundTrip(t *testing.T, f *cliFixture) {
 
 	body := "# Heading\n\n- item \"one\"\n- item two\n\ntail\n"
@@ -891,8 +910,6 @@ func stepGetBodyRoundTrip(t *testing.T, f *cliFixture) {
 
 // stepGetRecord pins the discussed flag in the get envelope and the record that get --record prints.
 // The record prints byte for byte, and each case with no record to print is refused.
-// The record is stored through the board engine on the fixture's hub board.
-// The engine honours the BOARD_SKIP_GIT the test sets and spawns no sync.
 func stepGetRecord(t *testing.T, f *cliFixture) {
 	hub := filepath.Dir(f.cwd)
 	mustUpsert(t, `{"slug":"talked","title":"T","labels":["bug"]}`)
@@ -962,8 +979,7 @@ func writeTempFile(t *testing.T, content string) string {
 
 // seedDiscussedSketch files the Sketch slug titled "Old" with body.
 // It then stores record as the Sketch's decision record, which flags it discussed.
-// The record is stored through the board engine on the fixture's hub board.
-// That board honours the BOARD_SKIP_GIT that TestCLI sets.
+// The caller must have set BOARD_SKIP_GIT, so that storing the record spawns no sync.
 func seedDiscussedSketch(t *testing.T, f *cliFixture, slug, body, record string) {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{"slug": slug, "title": "Old", "kind": "note", "labels": []string{"sketch"}, "body": body})
@@ -983,8 +999,7 @@ func seedDiscussedSketch(t *testing.T, f *cliFixture, slug, body, record string)
 // stepUpsertRecordFile pins upsert --record-file at the CLI:
 // a valid file replaces the stored record in the write that lands the payload,
 // and each refusal writes nothing and names its way forward.
-// The file checks, the probe wiring, the session guard and the absent entry stand for the engine's refusals;
-// the engine's other refusals are covered in boardengine.
+// The file checks, the probe wiring, the session guard and the absent entry stand for the engine's refusals.
 func stepUpsertRecordFile(t *testing.T, f *cliFixture) {
 	const slugPayload = `{"slug":"sketched","title":"New"}`
 	stored := decisionRecordText("Stored goal")
@@ -1184,6 +1199,8 @@ func userPair(t *testing.T, result map[string]any) [2]string {
 	return pairs[len(pairs)-1]
 }
 
+// stepLabelsMapShapedPrintsFileOrderWithDescriptions pins that labels prints map-shaped types and labels
+// in file order with their descriptions, the listed types between the built-in sketch and user types.
 func stepLabelsMapShapedPrintsFileOrderWithDescriptions(t *testing.T, f *cliFixture) {
 	cwd := f.cwd
 	content := "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  enhancement: A new capability\n  bug: Something broken\nlabels:\n  quarry: The code index\n  board: The task board\n"
@@ -1200,6 +1217,8 @@ func stepLabelsMapShapedPrintsFileOrderWithDescriptions(t *testing.T, f *cliFixt
 	}
 }
 
+// stepLabelsListShapedPrintsNamesWithEmptyDescriptions pins that labels prints list-shaped types and labels
+// with empty descriptions, the listed types between the built-in sketch and user types.
 func stepLabelsListShapedPrintsNamesWithEmptyDescriptions(t *testing.T, f *cliFixture) {
 	cwd := f.cwd
 	content := "readme: Home.md\ndesign_prefix: proposal-\ntypes: [bug, enhancement]\nlabels: [quarry]\n"

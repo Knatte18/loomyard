@@ -1,7 +1,6 @@
 // judgeparent.go implements the drift judge's ask to the run's parent orch, a gate entry on the judge's table.
 // The entry mails the parent the judge's proposed rulings.
 // It holds the judge until the parent agrees to those rulings, or the ask's deadline passes.
-// The ask lives in burlerengine's never-tracked ask record, beside the review rounds' asks.
 
 package driftengine
 
@@ -40,10 +39,12 @@ const ParentAgreementEntryName = "parent-agreement"
 const (
 	// judgeAskSeedPrefix leads the seed of a judge's ask, followed by the spawn id, so each spawn has its own asks.
 	judgeAskSeedPrefix = "drift-judge "
-	// judgeAskRound is the round of a spawn's first ask; each later ask of the spawn counts one more.
+	// judgeAskRound is the round of a spawn's first ask.
+	// Each later ask of the spawn counts one more.
 	judgeAskRound = 1
 	// parentAgreementAttempts is the re-prompt budget of the parent agreement entry.
-	// An ask costs one attempt to hold the judge, and a findings answer one more until the judge rewrites its rulings.
+	// An ask costs one attempt to hold the judge.
+	// A findings answer costs one more, until the judge rewrites its rulings.
 	parentAgreementAttempts = 6
 	// judgeDeadlineLayout renders an ask's deadline in the line as a wall-clock time.
 	judgeDeadlineLayout = "2006-01-02 15:04:05 MST"
@@ -60,7 +61,7 @@ func judgeAskSeed(spawnID string) string {
 
 // judgeAskLimit returns the latest deadline an ask of the judge run started at startedAt may carry:
 // the run's timeout less judgeParentMargin.
-// The zero time, which a judge that has not started gives, has no limit.
+// A zero startedAt, meaning the run has not started, has no limit.
 func judgeAskLimit(startedAt time.Time) time.Time {
 	if startedAt.IsZero() {
 		return time.Time{}
@@ -69,7 +70,7 @@ func judgeAskLimit(startedAt time.Time) time.Time {
 }
 
 // rulingsDigest returns the digest of judgement's rulings, which names what an ask put to the parent.
-// It reads the parsed rulings, so a rewrite of the file that changes no ruling or reason keeps the digest.
+// A rewrite of the file that changes only its comments or formatting keeps the digest.
 func rulingsDigest(judgement Judgement) (string, error) {
 	encoded, err := json.Marshal(judgement)
 	if err != nil {
@@ -90,26 +91,22 @@ func (s *JudgeParentSeat) heldJudgeAsk(spawnID string) (bool, error) {
 }
 
 // ParentAgreementGateEntry returns the gate entry that holds the judge until the run's parent orch answers its rulings.
-// It follows the judgement entry, so it reads a judgement.yaml at judgementPath that parses against want.
-// An ask records the digest of the rulings it presented.
-// A spawn's first evaluation records an ask whose deadline is wait from now, or limit when that is earlier.
-// It mails the parent the rulings and fails, telling the judge to await the answer.
-// A limit at or before now leaves the parent no time: the ask is recorded not-sent and the entry passes.
-// The zero limit sets none.
-// An ask still open before its deadline fails the same way, and one at or past its deadline is set timeout and passes.
-// A done ask whose report holds findings fails while judgement.yaml still holds the rulings it answered.
+// The judgement at judgementPath must parse against want.
+// Each new ask sends its rulings to the parent unless the limit leaves no time or no parent orch can be found.
+// The ask's deadline is wait from now, or limit when that is earlier, and a zero limit sets none.
+// A set limit at or before now leaves the parent no time: the ask is not sent and the entry passes.
+// An unanswered ask fails the entry before its deadline, and at the deadline it times out and the entry passes.
+// A done ask with findings fails the entry while the judgement still holds the rulings it answered.
 // A judgement that differs from the one the latest ask presented has no answer to pass on:
 // an open ask is set timeout, and a new ask naming the new rulings goes out in its place.
-// A satisfied answer to the current rulings passes, and so does an ask that never reached the parent:
-// the judge goes on without it.
-// A held ask that was cleared answers nothing, so a new ask of the next round goes out in its place.
+// A satisfied answer to the current rulings passes, and so does an ask the parent never received.
+// A cleared ask answers nothing, so a new ask of the next round goes out in its place.
 func ParentAgreementGateEntry(seat *JudgeParentSeat, want JudgementWant, judgementPath string, wait time.Duration, limit time.Time, now func() time.Time) shuttleengine.GateEntry {
 	return shuttleengine.GateEntry{Name: ParentAgreementEntryName, Gate: seat.agreementGate(want, judgementPath, wait, limit, now), Attempts: parentAgreementAttempts}
 }
 
-// agreementGate returns the closure of the parent agreement entry; see ParentAgreementGateEntry.
-// An unreadable judgement, ask record or report is a gate error.
-// The entry runs only after the judgement parsed, and the record and report are lym's own files.
+// agreementGate returns the closure of the parent agreement entry.
+// Each call reads the judgement at judgementPath and parses it against want.
 func (s *JudgeParentSeat) agreementGate(want JudgementWant, judgementPath string, wait time.Duration, limit time.Time, now func() time.Time) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		data, err := os.ReadFile(judgementPath)
@@ -160,12 +157,11 @@ func (s *JudgeParentSeat) agreementGate(want JudgementWant, judgementPath string
 	}
 }
 
-// sendJudgeAsk records the spawn's ask for round under seed, presenting the rulings with digest, and posts its line.
+// sendJudgeAsk records the spawn's ask for round under seed, presenting the rulings with digest.
 // It returns the ask as it then stands.
-// The deadline is wait from now, or limit when that is earlier.
-// A limit at or before now records the ask not-sent.
-// A parent that does not resolve, or records no orch strand, records it no-parent.
-// Neither posts anything.
+// Its deadline is wait from now, or limit when that is earlier.
+// The line is posted only when the ask is pending delivery.
+// In any other state, such as no-parent or not-sent, the line is not posted.
 func (s *JudgeParentSeat) sendJudgeAsk(seed string, round int, digest string, wait time.Duration, limit, now time.Time, line func(burlerengine.ParentAsk) string) (burlerengine.ParentAsk, error) {
 	ask := burlerengine.ParentAsk{Round: round, Seed: seed, Tag: JudgeAskLineTag, Digest: digest, AskedAt: now}
 	deadline := now.Add(wait)
@@ -199,7 +195,7 @@ func (s *JudgeParentSeat) sendJudgeAsk(seed string, round int, digest string, wa
 }
 
 // postJudgeAsk posts line to the strand ask records and returns ask set open.
-// A failed post sets the ask undelivered with the error as its reason, and the judge goes on without the parent.
+// When the post fails, the ask is returned set undelivered, with the error as its reason.
 func (s *JudgeParentSeat) postJudgeAsk(ask burlerengine.ParentAsk, line string) burlerengine.ParentAsk {
 	if err := s.Post(ask.Strand, line); err != nil {
 		reason := fmt.Sprintf("the request was not delivered: %s", err)
@@ -260,8 +256,8 @@ func awaitParentFindings(slug, judgementPath string, ask burlerengine.ParentAsk)
 }
 
 // JudgeAskLine renders the one creel line that asks the parent to agree with the rulings in judgementPath under ask.
-// It names the slug, the ask number, the judgement file, summary and the deadline as a wall-clock time.
-// It also names the answer verb with its --ask flag filled in, in both forms.
+// The line names the slug, the ask number and the judgement file, and gives the deadline as a wall-clock time.
+// It carries summary of the rulings, and gives the answer command for ask in its agree and findings forms.
 func JudgeAskLine(slug, judgementPath, summary string, ask burlerengine.ParentAsk) string {
 	answer := fmt.Sprintf("lym loom parent-review answer %s --ask %d", slug, ask.Number)
 	return fmt.Sprintf(`%s %s ask %d: the drift judge proposes these rulings, each with its reason in %s: %s. Answer by %s with "%s --satisfied" to agree, or "%s --findings-file <path>" whose findings each name a cell, case or file id and the ruling it should have`,

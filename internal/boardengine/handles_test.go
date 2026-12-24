@@ -126,8 +126,6 @@ func TestHandles_AssignedLowestFreeAndStable(t *testing.T) {
 	}
 }
 
-// TestHandles_AssignedOnLoad pins that a board.json written before handles reads with them in id order.
-// It pins that a valid stored handle is kept, that a duplicate is reassigned, and that the first write persists them.
 func TestHandles_AssignedOnLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -172,8 +170,6 @@ func TestHandles_AssignedOnLoad(t *testing.T) {
 	}
 }
 
-// TestHandles_UndecidedLetterKeepsNoDuplicate pins that a note with an unconfigured type label keeps its stored handle.
-// It pins that the note loses the handle when an entry of lower id already holds it.
 func TestHandles_UndecidedLetterKeepsNoDuplicate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -193,8 +189,6 @@ func TestHandles_UndecidedLetterKeepsNoDuplicate(t *testing.T) {
 	}
 }
 
-// TestTitleWithHandle pins that a name opens with its entry's handle,
-// and that it stands alone when the board cannot give one.
 func TestTitleWithHandle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -227,8 +221,6 @@ func TestTitleWithHandle(t *testing.T) {
 	}
 }
 
-// TestWorkspaceFolderNames pins that an entry in a project is named after its project's handle,
-// and that an entry the board cannot give a project handle is left out.
 func TestWorkspaceFolderNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -279,8 +271,6 @@ func TestWorkspaceFolderNames(t *testing.T) {
 	}
 }
 
-// TestWindowTitles pins the VS Code and terminal window titles of the prime, a beam and a task,
-// and that a part the hub or board does not give is left out.
 func TestWindowTitles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -303,7 +293,7 @@ func TestWindowTitles(t *testing.T) {
 		// board is the board.json the board directory holds; empty means none.
 		board string
 		slug  string
-		// noPrime passes an empty primeName, as a caller that cannot resolve the prime does.
+		// noPrime passes an empty primeName.
 		noPrime bool
 		want    string
 	}{
@@ -353,8 +343,6 @@ func TestWindowTitles(t *testing.T) {
 	}
 }
 
-// TestRecipeWindowTitle pins that a run's status window takes the worktree's console title.
-// The recipe stands where the slug does.
 func TestRecipeWindowTitle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

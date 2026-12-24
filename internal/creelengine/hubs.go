@@ -1,4 +1,4 @@
-// hubs.go declares the told seam to the other hubs of the machine and the recording of this daemon's hub.
+// hubs.go declares the told seam to the other hubs of the machine and the recording of this engine's hub.
 
 package creelengine
 
@@ -13,27 +13,26 @@ import (
 )
 
 // HubDirectory is the seam through which the engine reaches the other hubs of the machine.
-// A nil HubDirectory means a daemon that serves no other hub.
+// A nil HubDirectory means an engine that serves no other hub.
 type HubDirectory interface {
 	// Record records this hub in the machine record, so the hubs of the machine can address it.
 	Record() error
 	// Lookup answers the path of the one hub that recorded shortname.
-	// An error matching ErrHubUnresolved means no hub or several hubs read it.
-	// Any other error is a fault of reading the record.
+	// shortname must name exactly one hub of the machine;
+	// errors.Is matches ErrHubUnresolved otherwise.
 	Lookup(shortname string) (string, error)
 	// Geometry builds the geometry of the hub at hubPath.
 	Geometry(hubPath string) (Geometry, error)
-	// Spawn starts the daemon of the hub at hubPath, with its stderr appended to the log at logPath.
+	// Spawn starts the engine of the hub at hubPath, with its stderr appended to the log at logPath.
 	Spawn(hubPath, logPath string) (Spawn, error)
 	// TrustedHubs reads the repository names, owner/repo, of the hubs whose orch this hub obeys, at each call.
 	TrustedHubs() ([]string, error)
 	// RepositoryName answers the repository name, owner/repo, of the hub at hubPath.
-	// It is read from that hub's origin remote.
 	// An error means the hub has no repository name, and its text says why.
 	RepositoryName(hubPath string) (string, error)
 }
 
-// ListsRepository reports whether listed names repository, ignoring case as GitHub does.
+// ListsRepository reports whether listed names repository, ignoring case.
 // An empty repository is in no list, so a hub with no repository name is never trusted.
 func ListsRepository(listed []string, repository string) bool {
 	return repository != "" && slices.ContainsFunc(listed, func(entry string) bool { return strings.EqualFold(entry, repository) })
@@ -45,31 +44,34 @@ var ErrHubUnresolved = errors.New("creel: shortname does not name exactly one hu
 // hubUnresolved is a refusal that carries its own text and matches the unresolved-hub sentinel under errors.Is.
 type hubUnresolved string
 
+// Error implements error.
 func (e hubUnresolved) Error() string { return string(e) }
 
+// Is reports whether target is ErrHubUnresolved.
 func (e hubUnresolved) Is(target error) bool { return target == ErrHubUnresolved }
 
 // NewHubUnresolved returns an error with the given text that matches the unresolved-hub sentinel under errors.Is.
 func NewHubUnresolved(text string) error { return hubUnresolved(text) }
 
-// hubRecordInterval is how soon after a record that succeeded the daemon records its hub again at a served local verb.
+// hubRecordInterval is how soon after a record that succeeded the engine records its hub again at a served local verb.
 const hubRecordInterval = time.Minute
 
-// hubRecordState is what the daemon remembers of recording its hub.
+// hubRecordState is what the engine remembers of recording its hub.
 type hubRecordState struct {
 	mu sync.Mutex
-	// recorded is true while the last record succeeded, and at is the clock time of that record.
+	// recorded is true while the last record succeeded,
+	// and at is the clock time of that record.
 	recorded bool
 	at       time.Time
-	// warned is true while a failing record's Warn for the current episode is out.
+	// warned is true from a logged failure of a record until a record succeeds.
 	warned bool
 }
 
-// recordHub records this daemon's hub in the machine record.
+// recordHub records this engine's hub in the machine record.
 // After a record that succeeded, it records at most once per hubRecordInterval.
 // After one that failed, it records at the next call.
-// A failed record logs one Warn per episode.
-// The daemon serves on, since a hub that cannot be addressed must not lose its own mail.
+// A failure is logged once per episode.
+// A failure does not stop the engine from serving, since a hub that cannot be addressed must not lose its own mail.
 func (d *daemon) recordHub() {
 	hubs := d.opts.Hubs
 	if hubs == nil {
@@ -93,7 +95,7 @@ func (d *daemon) recordHub() {
 	state.recorded, state.at, state.warned = true, now, false
 }
 
-// SetHubs sets the seam to the other hubs and the platform the daemon runs on.
+// SetHubs sets the seam to the other hubs and the platform the engine runs on.
 // It is called once, before the scheduler starts.
 // A nil seam keeps a store that serves no other hub.
 func (s *Store) SetHubs(hubs HubDirectory, goos string) {

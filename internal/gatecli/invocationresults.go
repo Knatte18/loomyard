@@ -21,10 +21,8 @@ const junitFileName = "gate.xml"
 // Its finish then only returns the exit code it is given.
 type invocationResults struct {
 	// tier is the name of the tier whose invocation this is, for the log lines.
-	tier string
-	// kind is the gate's code for the run's counter kind.
-	kind counterKind
-	// format is the results format the tier sets.
+	tier   string
+	kind   counterKind
 	format langtable.ResultsFormat
 	// dir is the temp directory the gate made for the invocation's results, empty when it made none.
 	dir string
@@ -32,20 +30,17 @@ type invocationResults struct {
 	path string
 }
 
-// startInvocationResults prepares the results of one invocation of run, which counter will read.
-// The counter kind marks the invocation's start first.
-// A summary or a failure block the last invocation left open then ends here.
-// A tier with a results format opens the invocation's {args} with the words of its counter kind that write the results.
+// startInvocationResults returns the results handling of one invocation of run, which counter will read.
+// It also returns the args the command renders with.
+// It marks the invocation's start in counter, which also ends a summary or failure block the last invocation left open.
+// For a tier with a results format, the args begin with the counter kind's words that write the results.
 // A TRX format writes them into a fresh temp directory.
-// A JUnit format writes them to run.junitFile when the caller set one.
-// Otherwise it writes them to gate.xml in a fresh temp directory.
-// share marks an invocation that runs a narrowed share of the tier, whose {args} then take the kind's share words too.
-// It refuses nothing: a call whose own args hold a word the gate owns is refused before the run.
-// A kind that prepares its results, as nextest writes a tool config file, does so once the path is known.
-// It returns the args the command renders with.
-// A directory that cannot be made, or results that cannot be prepared, is logged,
-// and the invocation runs with no results words.
-// A vstest run then keeps its console counts, and a JUnit run fails for want of a results file.
+// A JUnit format writes them to `run.junitFile` when the caller set one.
+// Otherwise it writes them to `gate.xml` in a fresh temp directory.
+// With share set, the invocation runs a narrowed share of the tier.
+// The args then also take the kind's share words before their own.
+// A counter kind that prepares files for its results does so once the results path is known.
+// A failure to make or prepare the results is only logged, and the invocation then runs with no results words.
 func startInvocationResults(run tierRun, counter counter, share bool) (invocationResults, []string) {
 	results := invocationResults{tier: tierName(run.number), kind: counterKindOf(run.tier), format: run.tier.ResultsFormat()}
 	if results.kind.startInvocation != nil {
@@ -85,13 +80,12 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 	return results, slices.Concat(results.kind.resultsWords(results.path), args)
 }
 
-// finish reads the results of the invocation whose command ended with exit into counter, and removes what it made.
-// It flushes counter first.
-// A last console line without a newline is still pending, and would count on top of the file's results.
-// The counter kind then reads the results and judges exit:
-// the TRX files replace the counts and failures a vstest invocation's console output gave,
-// and a JUnit file gives the counts and failures of its invocation.
-// It returns the exit code the tier is judged by.
+// finish reads the results of the invocation whose command ended with exit into counter,
+// and returns the exit code the tier is judged by.
+// It flushes counter first: a last console line without a newline would otherwise count on top of the file's results.
+// A TRX file replaces the counts and failures that the console output gave the invocation.
+// A JUnit file gives the counts and failures of its invocation.
+// The results directory is removed after the counter kind reads it.
 // A JUnit file the caller named stays.
 func (r invocationResults) finish(counter counter, exit int) int {
 	if r.format == langtable.ResultsNone || r.kind.readInvocation == nil {

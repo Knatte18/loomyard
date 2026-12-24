@@ -20,20 +20,21 @@ const (
 	// heldByOrchPrefix and heldByHubPrefix open the answer of heldElsewhere, which says what holds a channel.
 	heldByOrchPrefix = "orch "
 	heldByHubPrefix  = "hub "
-	// maxArchivedNameTries bounds how many dated names a retiring channel tries before it gives up.
+	// maxArchivedNameTries bounds how many dated names a retiring channel tries.
 	maxArchivedNameTries = 50
 	// nameTakenCode is the code Slack answers a create or a rename of a taken name with.
 	nameTakenCode = "name_taken"
 )
 
-// errChannelRefused marks a channel the keeper will not make or adopt, so a caller tells it from a transient failure.
+// errChannelRefused marks a channel the keeper will not make or adopt.
 var errChannelRefused = errors.New("slack: the channel was refused")
 
-// errForwardingOff marks an orch whose slack button is off and that holds no open channel, so the keeper makes none.
+// errForwardingOff marks an orch whose slack button is off and that holds no open channel.
 var errForwardingOff = errors.New("slack: the orch's slack button is off, so it gets no channel")
 
 // channelKeeper keeps the Slack channel of each orch of one hub.
-// It is safe for concurrent use; one orch's channel is ensured by one goroutine at a time.
+// It is safe for concurrent use.
+// One orch's channel is ensured by one goroutine at a time.
 type channelKeeper struct {
 	geom     Geometry
 	slack    SlackClient
@@ -42,8 +43,7 @@ type channelKeeper struct {
 	mailbox  Mailbox
 	clock    Clock
 
-	mu sync.Mutex
-	// orchLocks holds the mutex that serializes ensuring one orch's channel.
+	mu        sync.Mutex
 	orchLocks map[string]*sync.Mutex
 	// refused holds the orchs whose retirement Slack refused.
 	refused map[string]bool
@@ -55,7 +55,8 @@ type channelKeeper struct {
 	bridgeHolds map[string]bridgeHold
 }
 
-// newChannelKeeper returns a keeper over the seams; it panics on a nil LiveHubs, which the relay's wiring always sets.
+// newChannelKeeper returns a keeper over the seams.
+// The LiveHubs seam must not be nil: the keeper reads the live hubs through it.
 func newChannelKeeper(geom Geometry, slack SlackClient, hub Hub, liveHubs LiveHubs, mailbox Mailbox, clock Clock) *channelKeeper {
 	if liveHubs == nil {
 		panic("slackengine: the channel keeper needs the live-hub seam")
@@ -87,11 +88,10 @@ func (k *channelKeeper) orchLock(orch string) *sync.Mutex {
 	return lock
 }
 
-// ensure returns the open channel entry of the orch, making the channel when the map holds none or an archived one.
-// It makes a channel only for an orch whose slack button is on;
-// for any other it returns an error wrapping errForwardingOff.
+// ensure returns the open channel entry of the orch, making the channel when none is open.
+// It makes a channel only for an orch whose slack button is on.
 // An open entry that records another operator than the setup's, or none, is invited for the setup's operator.
-// The setup is read at each ensure, so a changed operator applies at the next trigger.
+// A changed operator applies from the next call.
 func (k *channelKeeper) ensure(ctx context.Context, orch string) (ChannelEntry, error) {
 	lock := k.orchLock(orch)
 	lock.Lock()
@@ -140,9 +140,8 @@ func slugOf(orch string) (string, error) {
 }
 
 // create makes the orch's channel under its name and records it with an empty cursor, replacing an archived entry.
-// The name carries the project the orch runs, which the hub names.
-// The entry stands before the operator's invite, so the operator's first message is routable.
-// A name Slack reports taken goes on to adopt.
+// The name carries the project the orch runs.
+// A name Slack reports taken leads to adopting that channel.
 func (k *channelKeeper) create(ctx context.Context, orch string) (ChannelEntry, error) {
 	slug, err := slugOf(orch)
 	if err != nil {
@@ -163,6 +162,7 @@ func (k *channelKeeper) create(ctx context.Context, orch string) (ChannelEntry, 
 	if info.Name == "" {
 		info.Name = name
 	}
+	// The entry must be recorded before the operator is invited, so the operator's first message is routable.
 	if err := k.record(orch, ChannelEntry{ID: info.ID, Name: info.Name}); err != nil {
 		return ChannelEntry{}, err
 	}
@@ -180,12 +180,12 @@ func (k *channelKeeper) record(orch string, entry ChannelEntry) error {
 	})
 }
 
-// adopt takes over the live channel called name, which a create found taken.
-// It does so when this machine's bot made the channel and no other orch holds it.
+// adopt takes over the channel called name for orch and records it in the channel map.
+// It does so when the channel is not archived, this machine's bot made it, and no other orch or hub holds it.
 // The bot joins it first when it is no member.
-// The entry's cursor and thread floor start at the channel's newest message.
-// An archived channel, another creator's and one another orch or hub holds are refused with one notice per episode.
-// Each refusal returns an error that wraps errChannelRefused.
+// The entry's cursor and thread floor start at the channel's newest message,
+// or at the current time when it has none.
+// It returns the orch's entry.
 func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEntry, error) {
 	info, found, err := k.slack.FindChannel(ctx, name)
 	if err != nil {
@@ -252,11 +252,10 @@ func (k *channelKeeper) refuse(key, name, line string) error {
 }
 
 // heldElsewhere answers what holds the channel for an orch other than orch.
-// The answer is `orch <creel name>` for another orch of this hub, `hub <path>` for another live hub,
-// and the empty string when none does.
-// A map that cannot be read, or a failed live-hub read, fails closed:
-// the error is returned and the hub's orch gets one notice naming the map's path or carrying the live-hub error as it is.
-// The test sees only the hubs the live-hub list names, so a hub missing from it is unseen until it records itself.
+// The answer is `orch <creel name>` for another orch of this hub,
+// `hub <path>` for another live hub, or the empty string when none does.
+// It sees only the hubs the live-hub list names:
+// an unlisted hub stays unseen until it records itself.
 func (k *channelKeeper) heldElsewhere(orch, channelID string) (string, error) {
 	ownKey := "map:" + k.geom.ChannelMapPath
 	own, err := ReadChannelMap(k.geom.ChannelMapPath)
@@ -303,7 +302,7 @@ func (k *channelKeeper) heldElsewhere(orch, channelID string) (string, error) {
 }
 
 // join makes the bot a member of the orch's open channel after a post or a read was refused with `not_in_channel`.
-// It joins only when heldElsewhere clears the channel.
+// It joins only when no other orch or hub holds the channel.
 func (k *channelKeeper) join(ctx context.Context, orch string) error {
 	entry, err := k.openEntry(orch)
 	if err != nil {
@@ -329,9 +328,9 @@ func (k *channelKeeper) join(ctx context.Context, orch string) error {
 
 // inviteOperator invites the setup's operator into the orch's open channel.
 // It records the operator in the entry once the invite stands.
-// It does nothing when the setup names no operator or the entry already records it.
+// It does nothing when the setup names no operator, or the entry is archived or already records the setup's operator.
 // An invite Slack refuses mails the hub's orch one notice per episode.
-// The notice names the code and `lym slack setup --operator <user-id>`.
+// The notice names the refusal's code and `lym slack setup --operator <user-id>`.
 func (k *channelKeeper) inviteOperator(ctx context.Context, orch string) error {
 	setup, found, err := ReadSetup(k.geom.SetupPath)
 	if err != nil {
@@ -368,7 +367,7 @@ func (k *channelKeeper) inviteOperator(ctx context.Context, orch string) error {
 
 // inviteOperators invites the setup's operator into every open entry that records another operator or none.
 // Bridge channels are included.
-// A refused invite into a bridge channel mails one notice per episode, as for an orch channel.
+// A refused invite into a bridge channel mails one notice per episode.
 // It returns the joined errors of the invites that failed.
 func (k *channelKeeper) inviteOperators(ctx context.Context) error {
 	channelMap, err := ReadChannelMap(k.geom.ChannelMapPath)
@@ -521,7 +520,7 @@ func (k *channelKeeper) retireEntry(ctx context.Context, orch string, entry Chan
 	return k.updateEntry(orch, entry.ID, func(current *ChannelEntry) { current.Archived = true })
 }
 
-// retireBridges renames and archives each of the bridge channels, whose entries bridgeMap holds.
+// retireBridges renames and archives each of the bridge channels with the given IDs.
 // It returns the joined errors of the channels that failed.
 func (k *channelKeeper) retireBridges(ctx context.Context, bridgeMap BridgeMap, ids []string) error {
 	var failures []error
@@ -552,7 +551,7 @@ func (k *channelKeeper) retireBridge(ctx context.Context, channelID string, entr
 	return k.updateBridgeEntry(channelID, func(current *BridgeEntry) { current.Archived = true })
 }
 
-// updateBridgeEntry applies change to the bridge channel's entry.
+// updateBridgeEntry applies a change to the bridge channel's entry when the map still holds the channel.
 func (k *channelKeeper) updateBridgeEntry(channelID string, change func(*BridgeEntry)) error {
 	return UpdateBridgeMap(k.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
 		if current, held := bridgeMap.Channels[channelID]; held {
@@ -579,7 +578,7 @@ func (k *channelKeeper) renameDated(ctx context.Context, channelID, baseName str
 	return "", fmt.Errorf("slack: rename the channel %s: every dated name up to attempt %d is taken", baseName, maxArchivedNameTries)
 }
 
-// updateEntry applies change to the orch's entry when it still holds the channel id.
+// updateEntry applies a change to the orch's entry when it still holds the channel id.
 func (k *channelKeeper) updateEntry(orch, channelID string, change func(*ChannelEntry)) error {
 	return UpdateChannelMap(k.geom.ChannelMapPath, func(channelMap *ChannelMap) error {
 		if current, held := channelMap.Channels[orch]; held && current.ID == channelID {
@@ -590,7 +589,8 @@ func (k *channelKeeper) updateEntry(orch, channelID string, change func(*Channel
 	})
 }
 
-// botIdentity returns this machine's bot, its user id and its bot id, which auth.test gives; it is read once and kept.
+// botIdentity returns this machine's bot, its user id and its bot id, which auth.test gives.
+// It is read once and kept.
 func (k *channelKeeper) botIdentity(ctx context.Context) (Identity, error) {
 	k.mu.Lock()
 	known := k.bot
@@ -608,8 +608,8 @@ func (k *channelKeeper) botIdentity(ctx context.Context) (Identity, error) {
 	return identity, nil
 }
 
-// notice mails the hub's orch one `[slack relay]` notice with line for the episode key.
-// Until endNotice ends the episode, a later notice of the same key does nothing.
+// notice mails the hub's orch one `[slack relay]` notice with the given text.
+// Later notices of the same episode do nothing until endNotice ends it.
 func (k *channelKeeper) notice(key, line string) {
 	k.mu.Lock()
 	if k.noticed[key] {

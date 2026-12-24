@@ -13,7 +13,8 @@ import (
 
 // withWatchPathTiers returns sc with the share of each kept tier of request that sets gate.tiers.<tier>.watch_paths.
 // A --gate call of a key of scope card, diff or own runs such a tier whole for a change that touches a matched file.
-// It runs none of the tier otherwise, and a line on request.stderr says which.
+// It runs none of the tier otherwise,
+// and a line on request.stderr says which.
 // Under --no-carry or a tier's carry false the tier runs whole on any change.
 // The change is the diff from the merge base with the parent branch to the working tree, untracked files included,
 // and a change that cannot be read runs the tier whole.

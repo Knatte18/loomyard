@@ -1,9 +1,6 @@
-// registry.go — the machine registry and the adopt holds.
-// They are the two top-level records of a board.json that no entry carries.
-//
-// The registry maps a machine id to its current name and the names it replaced;
-// ReadsAsHere is the one comparison of a recorded machine name with this machine.
-// A hold records an adopt in flight for the whole hub; HoldOf answers whether it holds a slug.
+// registry.go defines the machine registry and the adopt holds, top-level records of a board.json that no entry carries.
+// The registry maps each machine id to its current name and the names it replaced.
+// A hold records an adopt in flight for the whole hub.
 
 package boardengine
 
@@ -41,7 +38,7 @@ type MachineEntry struct {
 // machineEntryKeys is the set of lower-cased JSON keys MachineEntry declares.
 var machineEntryKeys = jsonKeySet(reflect.TypeFor[MachineEntry]())
 
-// MarshalJSON encodes the known fields, then the Unknown members after them in key order.
+// MarshalJSON encodes the known fields, with the Unknown members after them in key order.
 func (e MachineEntry) MarshalJSON() ([]byte, error) {
 	type plain MachineEntry
 	object, err := json.Marshal(plain(e))
@@ -103,7 +100,7 @@ func (r Registry) ReadsAsHere(name string, here machinename.Identity) bool {
 	return name == here.Name || slices.Contains(here.Former, name)
 }
 
-// Hold is one adopt hold in a board.json: an adopt in flight that holds runs hub-wide.
+// Hold is one adopt hold in a `board.json`: an adopt in flight that holds runs hub-wide.
 // Unknown holds the keys this binary does not know, written back after the known ones in key order.
 type Hold struct {
 	// Kind is HoldKindAdopt or HoldKindAdoptFix.
@@ -123,7 +120,7 @@ type Hold struct {
 
 // HoldSubject is one adopted subject of a hold.
 type HoldSubject struct {
-	// Subject is what `lym adopt` took: a beam project's slug or the root subject.
+	// Subject is the adopted subject: a beam project's slug or the root subject.
 	Subject string `json:"subject"`
 	// PriorOwner is the subject's owner before the adopt, empty when unknown.
 	PriorOwner string `json:"prior_owner,omitempty"`
@@ -134,7 +131,7 @@ type HoldSubject struct {
 // holdKeys is the set of lower-cased JSON keys Hold declares.
 var holdKeys = jsonKeySet(reflect.TypeFor[Hold]())
 
-// MarshalJSON encodes the known fields, then the Unknown members after them in key order.
+// MarshalJSON encodes the known fields, with the Unknown members after them in key order.
 func (h Hold) MarshalJSON() ([]byte, error) {
 	type plain Hold
 	object, err := json.Marshal(plain(h))

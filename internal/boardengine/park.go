@@ -50,9 +50,9 @@ func (p Parks) Of(slug string) (reason, parkedBy string) {
 }
 
 // checkParkChanges refuses a write from the session strandName that parks an entry or lifts a park.
-// The operator, who writes with no strand name, and an orch thread, which writes the operator's park, pass.
-// An entry whose park after differs from the one loaded holds under its slug counts, and so does a new parked entry.
-// A write that removes a parked entry lifts its park, unless the entry is done.
+// A write from the operator, who has no strand name, or from an orch passes.
+// A change to an entry's park counts, and so does a new entry that carries one.
+// Removing a parked entry lifts its park, unless the entry is done.
 // It returns the first refusal in loaded's order, then after's.
 func checkParkChanges(strandName string, loaded, after []Task) error {
 	if isOperatorOrOrchSession(strandName) {
@@ -90,7 +90,7 @@ func parkChangeRefusal(strandName, slug string) error {
 }
 
 // checkParkedReleases refuses a write that releases a task or an action standing under a park, as after reads.
-// A write releases a task as stampReleases judges it, so a task back at an empty status from a run is no release.
+// A write releases a task as `stampReleases` judges it; a task back at an empty status from a run is no release.
 // The refusal names the park's reason and the entry carrying it.
 // It returns the first refusal in after's order.
 func checkParkedReleases(loaded, after []Task) error {

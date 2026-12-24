@@ -1,7 +1,6 @@
 // farmthrottle.go implements `lym gate farm throttle`, which holds a farm machine at one slot and a parallel of 2.
 // The throttle is machine state in the farm machine's directory under the per-user lym state directory.
-// The file also lists this machine's farm machines with whether each is paired with a hub.
-// It keeps this machine's runs on a throttled one to one at a time, and renders the farm field of reed's status bar.
+// The file also lists this machine's farm machines with their hub pairing, and renders the status bar's farm field.
 
 package gatecli
 
@@ -205,7 +204,7 @@ func throttleOf(paired []pairedFarmMachine, now time.Time) (activeThrottle, erro
 
 // reachedAt reports whether the machine is the farm machine that destination, an SSH destination, names.
 // A record that names the destination it was last paired at matches by user, host and port.
-// A record from before the destination was kept matches by its directory's name, the host and port joined by a dash.
+// A record that names no destination matches by its directory's name, the host and port joined by a dash.
 // A record that cannot be read matches none.
 // A destination whose host ssh resolves to another name than it is written with matches no record of the second kind.
 func (m pairedFarmMachine) reachedAt(destination string) bool {
@@ -226,7 +225,7 @@ func (m pairedFarmMachine) reachedAt(destination string) bool {
 }
 
 // hubThrottle returns the throttle that holds at now over the farm machine at destination, for the hub at hubPath.
-// It reads the records under stateDir, and returns none when no machine the hub is paired with is at destination.
+// It returns none when no farm machine under stateDir that the hub is paired with is at destination.
 func hubThrottle(stateDir, hubPath, destination string, now time.Time) (activeThrottle, error) {
 	machines, err := listPairedFarmMachines(stateDir)
 	if err != nil {
@@ -259,9 +258,10 @@ func (e *execution) farmThrottle(peer string) activeThrottle {
 }
 
 // holdThrottleSlot takes this machine's one slot on the throttled farm machine whose directory is dir.
-// Waiting runs take the slot in the order their lock tries win it, not by the farm queue's priority.
-// A run waiting on the lock is in no farm queue report, so the machine choice of other runs does not count it.
-// It tries the slot's lock once each every, while ctx lasts and holds reports the throttle still on.
+// It waits for a held slot while ctx lasts and holds reports the throttle still on,
+// and notices a freed slot or an ended throttle within every, a positive duration.
+// Waiting runs get the slot in no set order, whatever their priority in the farm queue.
+// A run waiting for the slot is in no farm queue report, so the machine choice of other runs does not count it.
 // It returns no lock and no error once the throttle ends first, since the run then needs no slot of this machine's.
 // It returns neither too once dir is gone, as when the farm machine's directory moves to another name.
 // A cancelled ctx returns its error.
@@ -296,14 +296,16 @@ type throttledLease struct {
 	release func() error
 }
 
-// Release implements farmLease, giving the throttled farm machine's slot up with the lease.
+// Release gives up the lease and, with it, the throttled farm machine's slot.
 func (l throttledLease) Release() error {
 	return l.release()
 }
 
 // requestFarmLease asks leaser for the slots request names.
-// Under throttle it first waits for this machine's one slot on the throttled farm machine, trying it once each every.
+// Under throttle it first waits for this machine's one slot on the throttled farm machine,
+// and notices a freed slot or an ended throttle within every, a positive duration.
 // The lease then holds that slot until it is released.
+// When the throttle ends before the slot is taken, the lease holds no slot of this machine's.
 func requestFarmLease(ctx context.Context, leaser farmLeaser, request farmwire.LeaseRequest, throttle activeThrottle, every time.Duration) (farmLease, error) {
 	if !throttle.on() {
 		return leaser.Request(ctx, request)
@@ -333,8 +335,7 @@ func requestFarmLease(ctx context.Context, leaser farmLeaser, request farmwire.L
 	})}, nil
 }
 
-// throttleEnd renders until as the bar and the verbs show a throttle's end:
-// its local time of day, with the weekday when it is not on now's day.
+// throttleEnd renders until, a throttle's end, as its local time of day, with the weekday when it is not on now's day.
 func throttleEnd(until, now time.Time) string {
 	until, now = until.Local(), now.Local()
 	if until.Year() == now.Year() && until.YearDay() == now.YearDay() {
@@ -343,7 +344,7 @@ func throttleEnd(until, now time.Time) string {
 	return until.Format("Mon 15:04")
 }
 
-// The states the farm field of reed's status bar shows of a hub's farm.
+// The states the farm field of the status bar shows of a hub's farm.
 const (
 	farmBarUp = "up"
 	// farmBarIdle is a farm whose listener does not run, which the hub's next gate call starts.
@@ -366,7 +367,7 @@ func farmBarState(record farmlisten.State, live bool, readErr error) string {
 	return farmBarUp
 }
 
-// farmBarText returns the farm field of reed's status bar.
+// farmBarText returns the farm field of the status bar.
 // It says farmState, then gateHost, the hub's beam.gate_host, which is empty when unread.
 // A throttle that holds follows, with its end.
 func farmBarText(farmState, gateHost string, throttle activeThrottle, now time.Time) string {
@@ -380,15 +381,13 @@ func farmBarText(farmState, gateHost string, throttle activeThrottle, now time.T
 	return strings.Join(parts, " · ")
 }
 
-// FarmBarLine returns the farm field of reed's status bar for the hub at hubPath at now.
+// FarmBarLine returns the farm field of the status bar for the hub at hubPath at now.
 // It is empty for a hub that no farm machine on this machine is paired with and whose listener names no peer.
-// Such a hub draws no field.
 // A peer with no SSH destination has no farm machine record,
 // so a listener that names a peer draws the field with no throttle part.
 // The field says whether a farm is connected to the hub's listener, the prime's beam.gate_host,
 // and the throttle of the hub's farm machine with its end while one holds.
 // A part that cannot be read is left out or reads as down, logged at Debug, since the bar is display only.
-// Reed's watchdog computes it and pushes it into the bar, so a redraw starts no process.
 func FarmBarLine(hubPath string, now time.Time) string {
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -432,7 +431,8 @@ func primeGateHost(hubPath string) string {
 	return host
 }
 
-// throttleClick names the reed status bar a click ran a throttle verb from; the zero throttleClick is a terminal's call.
+// throttleClick names the status bar a click ran a throttle verb from;
+// the zero throttleClick is a terminal's call.
 type throttleClick struct {
 	socket, tmux, client string
 }
@@ -450,7 +450,7 @@ It is machine state under the per-user lym state directory, never a config edit,
 While no throttle is on, the farm machine's pool of slots and ` + keyName(gateslot.FarmTierParallelKey) + ` apply.
 ` + "`lym gate farm throttle on`" + ` sets one, ` + "`lym gate farm throttle off`" + ` ends it,
 and ` + "`lym gate farm throttle status`" + ` lists each paired farm machine's.`,
-		// ArbitraryArgs lets a mistyped subcommand reach GroupRunE, which names it.
+		// A mistyped subcommand must pass the argument check, so that the group's error can name it.
 		Args: cobra.ArbitraryArgs,
 		RunE: clihelp.GroupRunE,
 	}
@@ -590,7 +590,7 @@ func setFarmThrottle(stateDir, hubPath, name string, until time.Time) (pairedFar
 // runFarmThrottleSet turns on the throttle of the farm machine name names for duration, and returns the verb's exit code.
 // With on false it ends the throttle instead.
 // A change that succeeds asks every hub paired with the machine to refresh its status bar.
-// A run from a click on reed's status bar also shows the outcome on the clicking client's bar.
+// A run from a click on the status bar also shows the outcome on the clicking client's bar.
 func runFarmThrottleSet(ctx context.Context, out io.Writer, name string, on bool, duration time.Duration, click throttleClick) int {
 	hubPath := ""
 	if cwd, err := lymcwd.CwdFrom(ctx); err == nil {
@@ -637,7 +637,10 @@ func requestPairedBarRefreshes(machine pairedFarmMachine) {
 	}
 }
 
-// applyFarmThrottle sets the throttle runFarmThrottleSet asks for, from now, in the per-user lym state directory.
+// applyFarmThrottle turns on the throttle of the farm machine name names for duration, a positive one, from now.
+// With on false it ends the throttle instead.
+// The machine is one paired under the per-user lym state directory, and it is returned.
+// hubPath is the hub the verb runs in, empty outside every hub, whose farm machine an empty name picks.
 func applyFarmThrottle(hubPath, name string, on bool, duration time.Duration, now time.Time) (pairedFarmMachine, error) {
 	if on && duration <= 0 {
 		return pairedFarmMachine{}, fmt.Errorf("--%s %s is no positive duration; way forward: pass one such as --%s 2h", throttleForFlag, duration, throttleForFlag)

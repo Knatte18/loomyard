@@ -1,5 +1,6 @@
-// deliver_test.go pins delivery into panes through the fake seam:
-// reminders, injects, the probe and sweep intervals, the removed-holder sweep and the chase clock.
+// deliver_test.go pins delivery to strands over the fake delivery and clock:
+// reminders, injects, the probe and sweep intervals, the removed-holder sweep,
+// the hook wake, the chase clock and the daemon log lines of claims and bells.
 
 package creelengine_test
 
@@ -24,12 +25,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// isProbeWait, isSweepWait and isChaseWait tell the waits apart on the shared fake clock:
-// those of the delivery workers, the sweep and the chasers.
+// isProbeWait reports whether d, a wait on the shared fake clock, is a delivery worker's,
+// or the last 8 seconds or less of a sweep's confirm wait.
 func isProbeWait(d time.Duration) bool { return d <= 8*time.Second }
 
+// isSweepWait reports whether d, a wait on the shared fake clock, is the sweep's and longer than 8 seconds.
 func isSweepWait(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second }
 
+// isChaseWait reports whether d, a wait on the shared fake clock, is a chaser's.
 func isChaseWait(d time.Duration) bool { return d >= time.Minute && d <= 8*time.Minute }
 
 // start runs a scheduler over the env's store and stops it when the test ends.
@@ -41,8 +44,10 @@ func (e *env) start(t *testing.T) {
 	t.Cleanup(scheduler.Stop)
 }
 
+// probeWaits waits until the clock has recorded at least n probe waits and returns all it has recorded.
 func (e *env) probeWaits(n int) []time.Duration { return e.clock.AwaitWaitsWhere(n, isProbeWait) }
 
+// sweepWaits waits until the clock has recorded at least n sweep waits and returns all it has recorded.
 func (e *env) sweepWaits(n int) []time.Duration { return e.clock.AwaitWaitsWhere(n, isSweepWait) }
 
 // tick moves the clock by d and waits until one worker has probed and gone back to sleep.
@@ -59,13 +64,15 @@ func (e *env) sweepStep() {
 	e.sweepWaits(len(waits) + 1)
 }
 
-// sweepLast moves the clock by the sweep's current wait for the sweep that ends the work, after which the sweep rearms nothing.
+// sweepLast moves the clock by the sweep's current wait for the sweep that ends the work,
+// after which the sweep rearms nothing.
 func (e *env) sweepLast() {
 	waits := e.sweepWaits(1)
 	e.clock.Advance(waits[len(waits)-1])
 }
 
-// awaitOutcome waits for the answer to a registered wait; the real-time deadline only bounds a failing test.
+// awaitOutcome waits for the answer to a registered wait;
+// the real-time deadline only bounds a failing test.
 func awaitOutcome(t *testing.T, waiter *creelengine.Waiter) creelengine.Outcome {
 	t.Helper()
 	select {
@@ -103,11 +110,10 @@ func awaitTyped(t *testing.T, e *env, strandName string, want ...string) {
 
 // awaitMarkedProbe waits once the caller took mark:
 // until the receiver's worker has begun the probe after the first one that read the pause.
-// It returns the clock time it advanced and the passes that took.
+// It returns the clock time it advanced and the passes that took, one probe ceiling of clock time each.
 // A caller takes seen, the probe-wait count, before the post that wakes the worker;
 // it takes mark, the receiver's pause-read count, after that post returned.
-// Each pass waits for one more probe wait than the pass before, then advances the clock by the probe ceiling,
-// so a probe that comes only after a clock advance is reached without the caller advancing first.
+// The caller need not advance the clock first for a probe that comes only after a clock advance.
 // The real-time deadline only bounds a failing test.
 func (e *env) awaitMarkedProbe(t *testing.T, receiver string, mark, seen int) (advanced time.Duration, passes int) {
 	t.Helper()
@@ -215,6 +221,7 @@ func orchStrandIsRemindedAndTypedInto(name string) func(t *testing.T, e *env) {
 	}
 }
 
+// seconds returns each n as a duration of that many seconds.
 func seconds(n ...int) []time.Duration {
 	waits := make([]time.Duration, len(n))
 	for i, v := range n {
@@ -1456,7 +1463,7 @@ func TestSweep_RemovedHolders(t *testing.T) {
 		}
 		e.del.SetStrands(kept...)
 	}
-	// holder reads the message as its holder without consuming it, so a test can see where it ended up.
+	// holderOf reads the message as its holder without consuming it, so a test can see where it ended up.
 	holderOf := func(t *testing.T, e *env, as string) []creelengine.Message {
 		t.Helper()
 		reading, err := e.store.Read(strand(as), "")
@@ -1805,14 +1812,6 @@ func TestSweep_RemovedHolders(t *testing.T) {
 	}
 }
 
-// TestScheduler_HookWake drives a store over the fake delivery and clock with hook strands.
-// It pins when the daemon rings a strand's idle waiter and when it types the bell.
-// A strand's waiter is answered once per claimable set.
-// It is answered only while no turn is in progress, whatever the input box holds.
-// The bell rings once per set that no waiter reaches.
-// It rings after the grace of 5 seconds, or after a ring unanswered for 30.
-// Within 30 seconds of a ring, the bell is also held while no turn end was read after it.
-// The woken turn's Stop hands out the mail.
 func TestScheduler_HookWake(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -2737,7 +2736,7 @@ func TestScheduler_Chases(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const creel = "ly:CREEL"
-	// seeded is a marked message from beta to alpha that alpha read, as journal lines a store folds at open.
+	// seeded returns the journal lines of a marked message from beta to alpha that alpha read, followed by extra.
 	seeded := func(extra ...string) []string {
 		return append([]string{
 			`{"event":"posted","at":"2026-10-01T12:00:00Z","id":1,"from":"` + beta + `","to":"` + alpha + `","kind":"mail","body":"question","expect_reply":true}`,
@@ -3206,9 +3205,7 @@ func TestScheduler_Chases(t *testing.T) {
 	}
 }
 
-// TestStore_ClaimLog pins the daemon log line of each hook delivery attempt and each bell send.
-// It checks the level, path, ids, echo ids, outcome and reason of each line.
-// It is not parallel because it redirects the process-global logger.
+// TestStore_ClaimLog is not parallel because it redirects the process-global logger.
 func TestStore_ClaimLog(t *testing.T) {
 	tiergate.Require(t, 0)
 	logs := logcapture.Capture(t)
@@ -3263,7 +3260,8 @@ func TestStore_ClaimLog(t *testing.T) {
 		}
 		logs.Reset()
 	}
-	// untilBellAttempt steps probes until a bell was sent into alpha; the fake-time minute only bounds a failing test.
+	// untilBellAttempt steps probes until a bell was sent into alpha;
+	// the fake-time minute only bounds a failing test.
 	untilBellAttempt := func(t *testing.T, e *env) {
 		t.Helper()
 		start := e.clock.Now()
@@ -3286,7 +3284,8 @@ func TestStore_ClaimLog(t *testing.T) {
 	tests := []struct {
 		name string
 		run  func(t *testing.T, e *env)
-		// msg is the one log message the row expects exactly once; fields is what its line carries, the level included.
+		// msg is the one log message the row expects exactly once;
+		// fields is what its line carries, the level included.
 		msg    string
 		fields map[string]string
 	}{

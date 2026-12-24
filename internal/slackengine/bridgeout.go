@@ -1,7 +1,5 @@
-// bridgeout.go is the relay's sending of machine mail.
-// It posts each message creel holds for another machine's orch to the bridge channel of its pair.
-// It leaves a young message to a peer link that carries mail to its machine.
-// It holds what cannot be posted yet, and settles each message with creel.
+// bridgeout.go posts the machine mail addressed to an orch on another machine to the bridge channel of its pair.
+// It holds the mail that cannot be posted yet.
 
 package slackengine
 
@@ -23,15 +21,13 @@ import (
 	"github.com/Knatte18/lymnet/peerservice"
 )
 
-// peerHandover is how long the relay leaves a message to a peer link that carries mail to its machine.
-// The link offers a letter again each minute it stays unanswered, so a link that holds has carried it by then.
-// A link that does not, or a meeting record the peer service left stale, delays the message by this much alone.
+// peerHandover is the age from which a message to a machine that a peer link carries mail to is posted here.
 const peerHandover = 2 * time.Minute
 
 const (
 	// peerUnapprovedReason is the hold reason for mail to a machine the operator has not approved.
 	peerUnapprovedReason = "peer-unapproved"
-	// buttonOffReason is the reason reported for mail of an orch whose slack button is off.
+	// buttonOffReason is the reason reported for mail of an orch whose button is off.
 	buttonOffReason = "button-off"
 	// bridgeNameTakenReason is the hold reason for a bridge channel name that someone else's channel holds.
 	bridgeNameTakenReason = "bridge-name-taken"
@@ -45,29 +41,28 @@ const (
 // sendHoldKinds are the kinds of the send-side notices whose episode ends with the hold.
 var sendHoldKinds = []string{peerUnapprovedReason, bridgeNameTakenReason, bridgeArchivedReason, peerNotInvitedKind}
 
-// bridgeSender posts the machine mail creel holds to the bridge channels.
-// One goroutine runs it.
+// bridgeSender posts the machine mail to the bridge channels.
+// It is not safe for concurrent use.
 type bridgeSender struct {
 	geom    Geometry
 	mailbox Mailbox
 	slack   SlackClient
 	clock   Clock
 	keeper  *channelKeeper
-	// peerDirs returns the directories of this machine's peer link, whose meeting record says which links carry mail.
+	// peerDirs returns the directories of this machine's peer link.
 	peerDirs func() (peerengine.Dirs, error)
 	// held holds the notice keys of the holds the current send met.
 	held map[string]bool
 }
 
-// newBridgeSender returns a sender over the seams, reading the current user's peer link.
+// newBridgeSender returns a sender of machine mail for the current user's peer link.
 func newBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *channelKeeper) *bridgeSender {
 	return &bridgeSender{
 		geom: geom, mailbox: mailbox, slack: slack, clock: clock, keeper: keeper, peerDirs: netstate.PeerDirs, held: map[string]bool{},
 	}
 }
 
-// linkCarriedMachines returns the machines an open peer link carries mail to, as the peer service's meeting record says.
-// A record that does not read carries mail to none, so the relay posts every message itself.
+// linkCarriedMachines returns the machines an open peer link carries mail to.
 func (s *bridgeSender) linkCarriedMachines() map[string]bool {
 	dirs, err := s.peerDirs()
 	var meetings []peerservice.Meeting
@@ -81,15 +76,15 @@ func (s *bridgeSender) linkCarriedMachines() map[string]bool {
 	return peerservice.MailMachines(meetings)
 }
 
-// relayProgramSender is the sender of the relay's own lines: its creel program name on the machine, and the program icon.
+// relayProgramSender returns the sender of this program's own lines:
+// its name on this machine, and the program icon.
 func relayProgramSender(geom Geometry) Sender {
 	name := agentname.FormatMachineAddress(geom.Machine, geom.Shortname+":"+SlackProgram)
 	return Sender{Username: name, IconEmoji: programIcon}
 }
 
-// settleAccepted settles delivered every message the post record holds as accepted by Slack.
-// An entry goes once creel answers, a refusal included, since creel refuses an id it no longer holds.
-// An entry stays on a lost connection, for the next try.
+// settleAccepted settles as delivered each message the post record holds as accepted.
+// An entry is dropped once its settle gets a reply, a refusal included.
 func (s *bridgeSender) settleAccepted() error {
 	posts, err := readBridgePosts(s.geom.BridgePostsPath)
 	if err != nil {
@@ -109,8 +104,8 @@ func (s *bridgeSender) settleAccepted() error {
 	return errors.Join(failures...)
 }
 
-// settleDelivered settles message id delivered with Slack's timestamp ts, and drops it from the accepted posts.
-// It keeps the entry and returns the error when creel did not answer.
+// settleDelivered settles message id as delivered at Slack's timestamp ts,
+// and drops it from the accepted posts once the settle gets a reply, a refusal included.
 func (s *bridgeSender) settleDelivered(posts *bridgePosts, id int64, ts string) error {
 	err := s.mailbox.SettleMachineDelivered(id, ts)
 	if err != nil && !creelengine.IsDaemonRefusal(err) {
@@ -120,15 +115,14 @@ func (s *bridgeSender) settleDelivered(posts *bridgePosts, id int64, ts string) 
 	return writeBridgePosts(s.geom.BridgePostsPath, *posts)
 }
 
-// send settles the accepted posts of the record, takes the machine mail creel holds and posts each message, oldest first.
+// send posts the machine mail it takes to the bridge channels, oldest first.
+// It also settles the accepted posts the record still holds.
 // It reports whether it posted any.
-// A message the post record still holds as accepted, because its settle failed, is never posted again.
-// The next send's settle takes it up.
-// A held message creel returned at its hour is no longer taken, so it is never posted.
-// A message to a machine an open peer link carries mail to is left to the link until it is peerHandover old.
-// The refusal counts of messages creel no longer holds are dropped.
-// So is the notice mark of each hold no taken message meets any more.
-// A rate limit ends the send; any other failure of one message leaves the rest to go on.
+// A message the record holds as accepted, whose settle has not yet succeeded, is not posted again.
+// A held message the mail store returns at its hour is no longer taken, so it is never posted.
+// A message to a machine that an open link carries mail to is skipped until it is two minutes old.
+// The refusal counts of messages no longer held are dropped.
+// A send with no failure also clears the notice marks of holds that no taken message meets any more.
 func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 	settleErr := s.settleAccepted()
 	messages, err := s.mailbox.TakeMachine()
@@ -170,7 +164,7 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 	return posted, errors.Join(failures...)
 }
 
-// dropStaleRefusals drops the refusal counts of ids the messages do not hold, and returns the failure of saving that.
+// dropStaleRefusals drops from the post record the refusal counts of the ids the messages do not hold.
 func (s *bridgeSender) dropStaleRefusals(posts *bridgePosts, messages []creelengine.MachineOutbound) []error {
 	taken := map[int64]bool{}
 	for _, message := range messages {
@@ -215,15 +209,12 @@ func (s *bridgeSender) clearEndedNotices() error {
 	return errors.Join(failures...)
 }
 
-// sendOne posts one message from the local orch to its peer, or reports or holds it, and reports whether it posted.
-// The first of these decides:
-// the orch's slack button is off, which reports `button-off`;
-// the peer's machine has no approval, which holds `peer-unapproved`;
-// the pair has no open bridge channel and ensureBridge holds the pair back;
-// the peer's bot is not invited and Slack refuses the invite, which holds with Slack's code.
-// A post Slack accepted is written to the post record before creel is told, so a restart never posts it again.
-// A post Slack refuses with a code counts toward refusalCap, where the message is settled returned with the code.
-// A transport failure or a rate limit counts toward nothing and is returned.
+// sendOne posts one message from the local orch to its peer and reports whether it posted.
+// The message is held, not posted, when the orch's button is off, when the peer's machine is not approved,
+// or when the pair cannot yet have a bridge channel; the first of these that applies gives the hold its reason.
+// The peer's bot is invited into the channel first, unless the bridge map already marks it invited.
+// A refused invite holds the message with Slack's code as its reason.
+// A post Slack accepts is written to the post record before creel is told, so a restart never posts it again.
 func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineOutbound, posts *bridgePosts) (bool, error) {
 	peer, err := agentname.ParseMachineAddress(message.To, nil, machinename.CheckName)
 	if err != nil {
@@ -284,7 +275,7 @@ func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineO
 }
 
 // channelOf returns the id of the open bridge channel of the message's pair.
-// It makes or adopts the channel when the map holds none.
+// It sets up the pair's channel when the map holds none.
 // It reports held true, with the hold made, when the pair cannot have a channel yet.
 func (s *bridgeSender) channelOf(ctx context.Context, message creelengine.MachineOutbound, local, peer agentname.MachineAddress, pin Peer) (string, bool, error) {
 	peerAddress := formatBridgeAddress(peer)
@@ -306,7 +297,7 @@ func (s *bridgeSender) channelOf(ctx context.Context, message creelengine.Machin
 	return "", true, s.hold(ctx, message, reason, bridgeNoticeKey(reason, message.From, peerAddress), bridgeHoldLine(reason, name))
 }
 
-// bridgeHoldLine is the notice of a hold on a pair's channel name: what holds it and the way forward.
+// bridgeHoldLine returns the notice of a hold on a pair's channel name: what holds it and the way forward.
 func bridgeHoldLine(reason, name string) string {
 	if reason == bridgeArchivedReason {
 		return fmt.Sprintf("the bridge channel %s is archived and the relay never unarchives it; "+
@@ -317,8 +308,9 @@ func bridgeHoldLine(reason, name string) string {
 		"way forward: rename that channel in Slack, which frees the name, and the next try creates the bridge channel", name)
 }
 
-// invitePeerBot invites the peer's bot into the channel and records the invite in the bridge map.
-// A refusal Slack gives holds the message with Slack's code as its reason, and invited is false.
+// invitePeerBot invites the peer's bot into the channel and marks the channel's entry in the bridge map as invited.
+// It reports whether the bot is invited.
+// A refused invite holds the message with Slack's code as its reason.
 func (s *bridgeSender) invitePeerBot(ctx context.Context, message creelengine.MachineOutbound, channelID string, peer agentname.MachineAddress, pin Peer) (bool, error) {
 	if err := s.slack.Invite(ctx, channelID, pin.BotUserID); err != nil {
 		refusal, refused := isAPIError(err)
@@ -339,12 +331,10 @@ func (s *bridgeSender) invitePeerBot(ctx context.Context, message creelengine.Ma
 	return err == nil, err
 }
 
-// postRefused handles the error of a post to a bridge channel and returns the error the send reports.
-// A post Slack refused with a code counts in the post record.
-// `is_archived` and `channel_not_found` also drop the channel from the bridge map.
-// The next send then makes or finds it again.
-// At refusalCap the message is settled returned with the code.
-// Any other error counts toward nothing.
+// postRefused returns the error to report for a failed post of a message to a bridge channel.
+// A post Slack refuses with a code counts in the post record;
+// once refusals reach the limit, the message is settled returned with that code.
+// For `is_archived` and `channel_not_found`, it also drops the channel from the bridge map.
 func (s *bridgeSender) postRefused(message creelengine.MachineOutbound, channelID string, posts *bridgePosts, postErr error) error {
 	refusal, refused := isAPIError(postErr)
 	if !refused {
@@ -377,8 +367,8 @@ func (s *bridgeSender) postRefused(message creelengine.MachineOutbound, channelI
 	return errors.Join(failures...)
 }
 
-// report tells creel the relay holds message id for reason.
-// A report creel refuses, for an id it no longer holds, is logged and skipped; the next take decides.
+// report records message id as held for reason.
+// For a message no longer held, it returns no error.
 func (s *bridgeSender) report(id int64, reason string) error {
 	err := s.mailbox.ReportMachine(id, reason)
 	if creelengine.IsDaemonRefusal(err) {
@@ -392,8 +382,8 @@ func (s *bridgeSender) report(id int64, reason string) error {
 }
 
 // hold reports the message held for reason and, once per episode of noticeKey, tells the local orch why.
-// The notice is posted in the orch's channel and mailed to the orch as a `[slack relay]` notice.
-// A hold counts toward no refusal cap: it lasts until it clears or creel returns the message at its hour.
+// The notice is posted in the orch's channel and mailed to the orch.
+// A hold counts toward no refusal cap and lasts until it clears or creel returns the message at its hour.
 func (s *bridgeSender) hold(ctx context.Context, message creelengine.MachineOutbound, reason, noticeKey, line string) error {
 	s.held[noticeKey] = true
 	if err := s.report(message.ID, reason); err != nil {

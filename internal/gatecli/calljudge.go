@@ -1,4 +1,4 @@
-// calljudge.go judges, over a hub's gate config, a `lym gate test` call written into text.
+// calljudge.go judges, over a hub's gate config, a test gate call written into text.
 
 package gatecli
 
@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// RunAgentCallJudge returns the judge of a `lym gate test` call, given the words after `test`.
+// RunAgentCallJudge returns the judge of a test gate call, given the words after `test`.
 // The judge reports whether the gate of the hub at location refuses a run's agent that call.
 // It loads the hub's gate config once, on its first call.
 // A config that does not load is logged once and refuses no call, since the board write that asks the judge goes on.

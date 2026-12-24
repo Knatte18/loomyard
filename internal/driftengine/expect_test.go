@@ -43,9 +43,6 @@ func requireExpectDone(t *testing.T, outcome shedengine.Outcome, err error) {
 	}
 }
 
-// TestDriftExpect covers the passes that need no agent and the agent's table with the seal that follows it.
-// It also covers the sessions an earlier entry left and the stops for the run's parent.
-// It also covers the diff mode recorded once, an exhausted entry, and the expectation gate alone.
 func TestDriftExpect(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -316,7 +313,8 @@ func TestDriftExpect(t *testing.T) {
 			name    string
 			seed    func(*ScopeRecord)
 			prepare func(*expectFixture)
-			// prefix is what the reason opens with, and the decision halt prefix then the defer prefix when empty.
+			// prefix is the opening the reason must have;
+			// when empty, the reason must open with the decision halt prefix, then the defer halt prefix.
 			prefix    string
 			fragments []string
 		}{

@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// threadQuote is the line that opens a forwarded thread reply under a parent whose text is line.
+// threadQuote returns the line that opens a forwarded thread reply under a parent whose text is line.
 func threadQuote(line string) string {
 	return "> in reply to: " + line + "\n"
 }

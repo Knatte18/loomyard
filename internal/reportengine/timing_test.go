@@ -1,5 +1,6 @@
 // timing_test.go tests ComputeTiming over a fake records repository:
-// which runs it covers, each run's span and phases, machine sleep, the day and week buckets and the phase medians.
+// which runs it covers, each run's span, phases, waits, stops and attempts, machine sleep, the day and week buckets
+// and the phase medians. It also tests RenderTimingMarkdown.
 
 package reportengine
 
@@ -28,16 +29,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
+// secondsAfter returns the time the given number of seconds after base.
 func secondsAfter(base time.Time, seconds int) time.Time {
 	return base.Add(time.Duration(seconds) * time.Second)
 }
 
-// entryAt is a done history entry of producer stamped when.
+// entryAt returns a done history entry of producer stamped when.
 func entryAt(producer string, when time.Time) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: shedengine.Done, At: when.Format(time.RFC3339)}
 }
 
-// changeAt is the Run-Shed entry batten records for the child's state change output, stamped when.
+// changeAt returns the batten history's Run-Shed entry for the child's state change output, stamped when.
 func changeAt(output string, when time.Time) shedengine.HistoryEntry {
 	entry := entryAt(battenrecipe.NameRunShed, when)
 	entry.Output = output
@@ -45,7 +47,7 @@ func changeAt(output string, when time.Time) shedengine.HistoryEntry {
 	return entry
 }
 
-// batchStateJSON is the text of an implementer state file holding one batch with status, terminal when status is done.
+// batchStateJSON returns the text of an implementer state file holding one batch with status, terminal when status is done.
 func batchStateJSON(t *testing.T, status string) string {
 	t.Helper()
 
@@ -57,7 +59,7 @@ func batchStateJSON(t *testing.T, status string) string {
 	return string(data)
 }
 
-// seedStartedAt is the text of a loom seed started at start.
+// seedStartedAt returns the text of a loom seed started at start.
 func seedStartedAt(start time.Time) string {
 	return fmt.Sprintf(`{"recipe":"tapestry","driver":"go","started_at":%q}`, start.Format(time.RFC3339))
 }
@@ -96,14 +98,14 @@ func alignmentSpawnedFiles(t *testing.T, slug, point string, number int, spawned
 	}
 }
 
-// stuckAt is a stuck history entry of producer stamped when.
+// stuckAt returns a stuck history entry of producer stamped when.
 func stuckAt(producer string, when time.Time) shedengine.HistoryEntry {
 	entry := entryAt(producer, when)
 	entry.Outcome = shedengine.Stuck
 	return entry
 }
 
-// gotoAt is a goto history entry of producer stamped when, written by the caller labelled by.
+// gotoAt returns a goto history entry of producer stamped when, written by the caller labelled by.
 func gotoAt(producer string, when time.Time, by string) shedengine.HistoryEntry {
 	entry := entryAt(producer, when)
 	entry.Outcome = shedengine.OutcomeGoto
@@ -111,7 +113,7 @@ func gotoAt(producer string, when time.Time, by string) shedengine.HistoryEntry 
 	return entry
 }
 
-// settleRecord is a settle record at the stop key (producer, length, state) by settler taking action.
+// settleRecord returns a settle record at the stop key (producer, length, state) by settler taking action.
 func settleRecord(producer string, length int, state, settler, action string) shedrun.SettleRecord {
 	return shedrun.SettleRecord{
 		StopKey: shedrun.StopKey{CurrentProducer: producer, HistoryLength: length, State: state},
@@ -137,7 +139,7 @@ func settleFile(t *testing.T, records ...shedrun.SettleRecord) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// blockedNote is the files of the halt note file name for a blocked halt at producer.
+// blockedNote returns the files of the halt note file name for a blocked halt at producer.
 func blockedNote(name, producer string) map[string]string {
 	return haltNoteFiles("", name, haltnote.Note{Producer: producer, State: "blocked", Anomaly: "watchdog", Reason: "stalled"})
 }
@@ -176,7 +178,8 @@ func wantSettlers(t *testing.T, run TimingRun, kind string, want ...string) {
 	}
 }
 
-// wantWaits asserts the run's waits hold exactly want seconds, every kind not in want being zero.
+// wantWaits asserts the run's waits hold exactly want seconds, every kind not in want being zero,
+// and that its active, wait and sleep seconds sum to its span.
 func wantWaits(t *testing.T, run TimingRun, want map[string]int64) {
 	t.Helper()
 	for _, kind := range timingWaitKinds {
@@ -207,12 +210,12 @@ func wantFigure(t *testing.T, name string, got AttemptFigure, count int, wantSec
 	}
 }
 
-// battenRecordOf is a batten status whose history is exactly entries, the first being the worktree-create row.
+// battenRecordOf returns a batten status whose history is exactly entries, the first being the worktree-create row.
 func battenRecordOf(entries ...shedengine.HistoryEntry) shedengine.Status {
 	return shedengine.Status{State: shedengine.StateDone, History: entries}
 }
 
-// seconds is the pointer a TimingRun.Phases value holds.
+// seconds returns a pointer to n, the form a TimingRun.Phases value takes.
 func seconds(n int64) *int64 { return &n }
 
 // runOf returns the run of slug in report.
@@ -242,6 +245,7 @@ func wantPhases(t *testing.T, run TimingRun, want map[string]int64) {
 	}
 }
 
+// describe returns the number n points to as text, or "nil" when n is nil.
 func describe(n *int64) string {
 	if n == nil {
 		return "nil"
@@ -261,7 +265,8 @@ func bucketOf(t *testing.T, report TimingReport, label string) TimingBucket {
 	return TimingBucket{}
 }
 
-// wantFindings asserts the report holds exactly len(want) findings, the i-th naming tag and containing the i-th text.
+// wantFindings asserts the report holds exactly len(want) findings,
+// the i-th having the tag want[i][0] and an error containing want[i][1].
 func wantFindings(t *testing.T, report TimingReport, want ...[2]string) {
 	t.Helper()
 	if len(report.Findings) != len(want) {
@@ -644,7 +649,7 @@ func TestComputeTiming(t *testing.T) {
 				done := map[string]string{stateRel: batchStateJSON(w.t, runplan.DigestStatusDone)}
 				w.tagOver("waited", "t1", "ws3", at(3), seedStartedAt(run), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: loom}), done)
 
-				// Weaver commits the waiting batch, then next commits it at the end of the resumed attempt.
+				// wv1 holds the batch waiting, and wv2, the next commit of that state, stands for the end of the resumed attempt.
 				rewoven := at(50)
 				w.repo.commitOnChain("wv1", secondsAfter(rewoven, 900), map[string]string{weaverengine.StateRel(): batchStateJSON(w.t, runplan.DigestStatusWaiting)})
 				resumed, err := json.Marshal(weaverengine.State{
@@ -1113,7 +1118,7 @@ func TestComputeTiming(t *testing.T) {
 				w.taggedRun("reuse", "t1", 150, seedText("tapestry"),
 					[]shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(149))}, nil,
 					battenRecordOf(entryAt(battenrecipe.NameWorktreeCreate, at(148))))
-				// Teardown removes the earlier run's batten record, so the next one is a fresh seed.
+				// This deletion stands for the earlier run's teardown, so the next batten record is a fresh seed.
 				w.battenDeleted("reuse-del", 160, "reuse")
 				w.battenRecord("reuse-b", 195, "reuse", battenRecordOf(
 					entryAt(battenrecipe.NameWorktreeCreate, at(198)),

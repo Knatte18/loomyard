@@ -27,12 +27,12 @@ const nextestProfile = "lym-gate"
 // nextestToolName names the gate as the tool whose config file cargo-nextest reads.
 const nextestToolName = "lym"
 
-// nextestToolConfigName is the base name of the tool config file the gate writes beside the JUnit file.
+// nextestToolConfigName is the base name of the tool config file, written beside the JUnit file.
 const nextestToolConfigName = "nextest-tool.toml"
 
 // nextestCounterKind returns the nextest counter kind's code:
 // the JUnit counter, with a tool config file written before each invocation.
-// On the farm the farm writes that file, from the text the run's request carries.
+// On a farm run, the farm writes that file, from the text the run's request carries.
 func nextestCounterKind() counterKind {
 	kind := junitCounterKind(nextestRunner, nextestResultsWords, nextestOwnedResultsWord, nil)
 	kind.prepareResults = writeNextestToolConfig
@@ -46,7 +46,7 @@ func nextestToolConfigPath(file string) string {
 }
 
 // nextestResultsWords returns the words that make cargo-nextest write its JUnit XML file at file:
-// the tool config file writeNextestToolConfig writes for file, and the profile it declares.
+// the tool config file beside file, and the profile it declares.
 func nextestResultsWords(file string) []string {
 	return nextestConfigWords(nextestToolConfigPath(file))
 }
@@ -59,14 +59,14 @@ func nextestConfigWords(config string) []string {
 }
 
 // nextestToolConfig returns the tool config file that declares the gate's profile with file as its JUnit path.
-// The path goes into a TOML literal string, which holds no quote and no control character.
+// file must hold no quote and no control character, since a TOML literal string cannot hold them.
 func nextestToolConfig(file string) string {
 	return "[profile." + nextestProfile + ".junit]\npath = '" + file + "'\n"
 }
 
 // writeNextestToolConfig writes the tool config file that declares the gate's profile with file as its JUnit path.
-// cargo-nextest joins that path onto its store directory, and an absolute path replaces the directory.
-// A relative path, or one holding a quote or a control character, is an error.
+// file must be an absolute path, since cargo-nextest joins a relative one onto its store directory.
+// file must hold no quote and no control character, since a TOML literal string cannot hold them.
 func writeNextestToolConfig(file string) error {
 	if !filepath.IsAbs(file) || strings.ContainsFunc(file, func(r rune) bool { return r == '\'' || unicode.IsControl(r) }) {
 		return fmt.Errorf("the JUnit file %q is no absolute path a TOML literal string can hold", file)
@@ -74,7 +74,7 @@ func writeNextestToolConfig(file string) error {
 	return os.WriteFile(nextestToolConfigPath(file), []byte(nextestToolConfig(file)), 0o600)
 }
 
-// nextestFarmResults returns the results words of a farm run and the tool config file the farm writes for them.
+// nextestFarmResults returns the results words of a farm run and the tool config file for them.
 // The words name the file by the variable the farm sets to its path.
 // The file's JUnit path is the placeholder the farm replaces with its own JUnit file's path.
 func nextestFarmResults() ([]string, farmwire.ResultsConfig) {
@@ -84,7 +84,8 @@ func nextestFarmResults() ([]string, farmwire.ResultsConfig) {
 
 // nextestOwnedResultsWord returns the first word of args that picks a profile or a tool config file.
 // Such a word is the option alone or with `=<value>`, or `-P` with its profile joined.
-// Either takes the run off the profile that names the gate's JUnit file, and cargo-nextest refuses a second profile.
+// Either takes the run off the profile that names the gate's JUnit file,
+// and cargo-nextest refuses a second profile.
 func nextestOwnedResultsWord(args []string) string {
 	for _, arg := range args {
 		if name, _, _ := splitOptionWord(arg); name == "--profile" || name == "--tool-config-file" || strings.HasPrefix(arg, "-P") {

@@ -35,7 +35,8 @@ type RaddleStoreEntry struct {
 	Hash string `json:"hash"`
 	// Filed lists every slug the run filed, the project's included.
 	Filed []string `json:"filed"`
-	// Project is the slug of the project the run filed, set only for the project and beam shapes; it is also in Filed.
+	// Project is the slug of the project the run filed, set only for the project and beam shapes;
+	// it is also in Filed.
 	Project string `json:"project,omitempty"`
 	// HeldForBeam reports that the run filed its parts draft until Project is a beam.
 	HeldForBeam bool `json:"held_for_beam,omitempty"`
@@ -84,10 +85,11 @@ func (s RaddleStore) offBoard(tasks []Task) []string {
 	return sketches
 }
 
-// RaddleProposal returns the approved proposal.yaml of the store directory that holds slug, reading without the lock.
-// slug is the Sketch's own slug or any slug the Sketch's run filed, and found is false when the store holds neither.
-// The store stays until a prune leaves neither the Sketch nor any entry it filed on the board,
-// so the answer holds after the Sketch alone is pruned.
+// RaddleProposal returns the approved proposal.yaml of the store directory that holds slug.
+// slug is the Sketch's own slug or any slug the Sketch's run filed.
+// The second result reports whether the store holds slug.
+// It takes no lock.
+// The store keeps the proposal while the Sketch or any slug it filed is on the board.
 func (b *Board) RaddleProposal(slug string) ([]byte, bool, error) {
 	store, err := ReadRaddleStore(b.boardPath)
 	if err != nil {
@@ -104,10 +106,10 @@ func (b *Board) RaddleProposal(slug string) ([]byte, bool, error) {
 	return proposal, true, nil
 }
 
-// checkMergeKeepsDecisionIDs refuses a merge into kept that would lose a decision id of a removed filed entry.
-// The removed entry is open and filed by a Sketch, and the id is lost when no record the merge keeps holds it.
-// A kept record is kept's own, or that of another entry the Sketch filed that the merge leaves on the board.
-// The removed entry loses its record file in the merge, so its decisions would reach no run.
+// checkMergeKeepsDecisionIDs returns nil when a merge into kept keeps the decision ids
+// of every open entry it removes that a Sketch filed.
+// The merge keeps an id when a record it keeps holds it:
+// kept's own record, or the record of another entry the Sketch filed that the merge leaves on the board.
 func (s *Store) checkMergeKeepsDecisionIDs(removeSlugs []string, kept string) error {
 	store, err := ReadRaddleStore(s.boardDir)
 	if err != nil {
@@ -172,7 +174,7 @@ func RaddleStoreDir(boardDir, sketch string) string {
 	return filepath.Join(boardDir, raddleStoreDirName, sketch)
 }
 
-// RaddleStoreRootRel returns the slash-separated path of the raddle store root relative to the board checkout's root, for a read of a board commit's tree.
+// RaddleStoreRootRel returns the slash-separated path of the raddle store root relative to the board checkout's root.
 func RaddleStoreRootRel() string {
 	return raddleStoreDirName
 }
@@ -207,9 +209,9 @@ func ParseRaddleStoreEntry(data []byte) (RaddleStoreEntry, error) {
 	return entry, nil
 }
 
-// ReadRaddleStore reads every store.json under boardDir's raddle store root; an absent root holds none.
+// ReadRaddleStore reads every store.json under boardDir's raddle store root.
+// An absent root holds none.
 // A store directory without a store.json holds nothing.
-// A store.json that cannot be read or decoded is an error that names the file and the git checkout that restores it from the Bolt's history.
 func ReadRaddleStore(boardDir string) (RaddleStore, error) {
 	root := filepath.Join(boardDir, raddleStoreDirName)
 	directories, err := os.ReadDir(root)

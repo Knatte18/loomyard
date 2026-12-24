@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// maxBodyBytes caps the body of a reply to EXTERNAL, which only a post waiting with --wait-reply receives.
+	// maxBodyBytes caps the body of a reply to EXTERNAL.
 	maxBodyBytes = 64 << 10
 	// defaultInjectTTL is how long an inject lives when its sender names no TTL.
 	defaultInjectTTL = 10 * time.Minute
@@ -24,8 +24,8 @@ const (
 	maxHoldDuration = time.Hour
 )
 
-// Store is the pool of one hub: the state folded from the journal, the journal writer and the clock behind one mutex.
-// Every mutating verb appends and syncs its journal line before it changes the pool and before it answers.
+// Store is the pool of one hub: the state recorded in its journal.
+// Every mutating verb is journaled and synced before it changes the pool or answers.
 // A Store is safe for concurrent use.
 type Store struct {
 	mu       sync.Mutex
@@ -43,42 +43,50 @@ type Store struct {
 	mailSeq uint64
 	// agedWritten maps an inject id to the consumed seconds its last aged event recorded.
 	agedWritten map[int64]int64
-	// stalls maps a receiver to its standing stall, the clock time the stall began and the clock time a probe last read it.
+	// stalls maps a receiver to its standing stall: the clock time it began and the clock time a probe last read it.
 	stalls map[string]stallNote
 	// paneLocks maps a receiver to the mutex that serialises an interrupt of its pane with its deliveries.
 	paneLocks map[string]*sync.Mutex
 	// flags holds the file names of the flags the flag directory holds, as this store last set or found them.
 	flags map[string]bool
-	// stopBlocks maps a strand to its Stop claims that handed out mail this turn, not journaled; no entry means at the cap.
+	// stopBlocks maps a strand to its Stop claims that handed out mail this turn, not journaled.
+	// No entry means at the cap.
 	stopBlocks map[string]int
 	// wakeMarks maps a hook strand to its last ring: its claimable and bell sets, clock time and answer; memory only.
 	wakeMarks map[string]wakeMark
-	// echoes maps a strand to the ring mail its operator is owed, oldest first; memory only, so a restart drops it.
+	// echoes maps a strand to the ring mail its operator is owed, oldest first.
+	// It lives in memory only, so a restart drops it.
 	echoes map[string][]echoItem
-	// opened is the clock time the store opened; a strand whose hook waiter never registered counts its grace from it.
+	// opened is the clock time the store opened.
+	// A strand whose hook waiter never registered counts its grace from it.
 	opened time.Time
 	// waiterEnds maps a hook strand to the clock time its last hook waiter ended.
 	waiterEnds map[string]time.Time
 	// chaseWritten maps a message id to the whole seconds of its chase clock its last chase-aged record recorded.
 	chaseWritten map[int64]int64
-	// chaseBase maps a message id whose chase step was due at opening to the clock then, the base its next step counts from.
+	// chaseBase maps a message id whose chase step was due at opening to the clock then.
+	// That clock time is the base its next step counts from.
 	chaseBase map[int64]time.Duration
-	// hubs reaches the other hubs of the machine, nil when none is served; goos is the platform the daemon runs on.
+	// hubs reaches the other hubs of the machine, nil when none is served.
+	// goos is the platform the store runs on.
 	hubs HubDirectory
 	goos string
-	// dropWindows maps the path of a sending hub to its window of drop notices; it is kept in memory alone.
+	// dropWindows maps the path of a sending hub to its window of drop notices.
+	// It is kept in memory alone.
 	dropWindows map[string]*dropWindow
-	// outboundHook takes a hub path when a message to that hub is queued; outboundWakes holds paths until it runs.
+	// outboundHook takes a hub path when a message to that hub is queued.
+	// outboundWakes holds paths until it runs.
 	outboundHook  func(hubPath string)
 	outboundWakes []string
-	// bridge is the daemon's machine bridge.
-	// It tells the store this machine's names and whether an orch may post to another machine.
-	// It is nil in a daemon started without the machine bridge.
+	// bridge tells the store this machine's names and whether an orch may post to another machine.
+	// It is nil when the store runs without a machine bridge.
 	bridge MachineBridge
-	// machineHook is called when a message to another machine was journaled; machineWake holds that signal until it runs.
+	// machineHook is called when a message to another machine was journaled.
+	// machineWake holds that signal until it runs.
 	machineHook func()
 	machineWake bool
-	// recordEvent receives a hub event draft for each post stored to the Slack relay program; nil records nothing.
+	// recordEvent receives a hub event draft for each post stored to the Slack relay program.
+	// A nil recordEvent records nothing.
 	recordEvent func(hubevents.Draft)
 	// fallbackAfter is how long a program may leave mail that carries a fallback untended before the sweep moves it.
 	// Zero moves none.
@@ -100,7 +108,8 @@ func (s *Store) paneLock(receiver string) *sync.Mutex {
 }
 
 // stallNote is the stall standing for a receiver.
-// at is when the stall began, the time every note and answer prints, and readAt is when a probe last read it.
+// at is when the stall began, the time every note and answer prints,
+// and readAt is when a probe last read it.
 type stallNote struct {
 	stall  Stall
 	at     time.Time
@@ -113,8 +122,8 @@ type stallNote struct {
 const stallFreshness = 2 * probeBackoffCeiling
 
 // freshStallLocked returns receiver's standing stall when a probe read it no longer ago than stallFreshness.
-// A stale stall is dropped from the standing map,
-// so its next reading journals a new stalled record, and nothing is returned.
+// Otherwise it returns no stall.
+// A stale stall is dropped, so its next reading journals a new stalled record.
 func (s *Store) freshStallLocked(receiver string) (stallNote, bool) {
 	note, ok := s.stalls[receiver]
 	if !ok {
@@ -127,7 +136,7 @@ func (s *Store) freshStallLocked(receiver string) (stallNote, bool) {
 	return note, true
 }
 
-// OpenStore folds the journal under geom.JournalDir into a pool and opens the journal for appending.
+// OpenStore returns the store for the journal under geom.JournalDir, with the journal open for appending.
 func OpenStore(geom Geometry, delivery Delivery, clock Clock) (*Store, error) {
 	state, err := foldJournal(geom.JournalDir)
 	if err != nil {
@@ -180,12 +189,13 @@ func (s *Store) SetWakeHook(hook func(receiver string)) {
 	s.wakeHook = hook
 }
 
-// do runs fn under the mutex.
-// Once the mutex is free, it calls the wake hook for each receiver fn signalled.
-// It then calls the outbound hook for each receiving hub.
-// It calls the machine hook when fn journaled a message to another machine.
-// When fn journaled a record, the strands' mail flags follow the pool before the mutex is freed.
-// This holds even when fn failed after it journaled.
+// do runs fn under the store's mutex and returns the error fn returns.
+// When fn journaled a record, the strands' mail flags follow the pool before the mutex is freed,
+// even when fn failed after it journaled.
+// Each receiver fn signalled gets one wake hook call.
+// Each hub fn queued a message to gets one outbound hook call.
+// The machine hook is called once when fn journaled a message to another machine.
+// The hooks run once the mutex is freed, so they may call back into the store.
 func (s *Store) do(fn func() error) error {
 	s.mu.Lock()
 	appended := s.writer.appended
@@ -228,7 +238,6 @@ func (s *Store) wakeLocked(receiver string) {
 }
 
 // readStrands lists the hub's strands.
-// A failure is wrapped so the verb reports what could not be read instead of an unknown name.
 func (s *Store) readStrands() ([]Strand, error) {
 	strands, err := s.delivery.Strands()
 	if err != nil {
@@ -255,16 +264,14 @@ func isExternalName(full string) bool {
 
 // isHubOrchName reports whether full is the fixed name of an orch of this hub.
 // That name is `<shortname>:orch` for the prime's orch and `<shortname>:<slug>:orch` for a beam's.
-// Such a name takes mail while no strand of that name is listed,
-// so a notice to an orch that is down waits for its strand to come back.
 func (s *Store) isHubOrchName(full string) bool {
 	name, err := agentname.Parse(full)
 	return err == nil && name.Shortname == s.geom.Shortname && name.Role == agentname.RoleOrch
 }
 
-// checkReceiverLocked refuses a name that is no receiver.
-// EXTERNAL is always refused.
-// Any other name must be a strand, a program that has posted or read, or the fixed name of an orch of this hub.
+// checkReceiverLocked returns nil when name may receive mail.
+// A receiver is a strand, a program that has posted or read, or the fixed name of an orch of this hub.
+// EXTERNAL is never one.
 func (s *Store) checkReceiverLocked(strands []Strand, name string) error {
 	if isExternalName(name) {
 		return fmt.Errorf("creel: %s is never a receiver: it has no address; an external sender waits for its answer with `lym creel post --wait-reply`, and a reply reaches it with `--reply`", name)
@@ -313,9 +320,9 @@ const (
 	OutcomeUnanswered OutcomeKind = "unanswered"
 	// OutcomeMail means the waited-on holder now holds unread mail.
 	OutcomeMail OutcomeKind = "mail"
-	// OutcomeRing means the daemon woke the idle strand whose waiter this was.
+	// OutcomeRing means the waiter's idle strand was woken.
 	// A ring to a waiter marked as taking mail carries the claimed mail in Outcome.Reading.
-	// One to an unmarked waiter carries none.
+	// A ring to an unmarked waiter carries none.
 	OutcomeRing OutcomeKind = "ring"
 	// OutcomeSuperseded means a newer waiter of the same strand replaced this one.
 	OutcomeSuperseded OutcomeKind = "superseded"
@@ -325,7 +332,8 @@ const (
 // Message is the reply or the returned message, and zero for the others.
 // Stall and StallAt are the receiver's fresh stall and the time it began, when an inject expired.
 // Both are empty and zero when no stall stood.
-// Reading is the claim a ring to a marked waiter carries, reserved until its taker acknowledges or releases it.
+// Reading is the claim a ring to a marked waiter carries,
+// and it stays reserved until it is acknowledged or released.
 // Reading is nil for every other outcome.
 type Outcome struct {
 	Kind    OutcomeKind
@@ -341,6 +349,7 @@ type StallNote struct {
 	At    time.Time
 }
 
+// waitKind is the kind of wait a waitKey names.
 type waitKind int
 
 const (
@@ -358,18 +367,22 @@ type waitKey struct {
 	holder string
 }
 
-// Waiter is one registered wait; its channel receives the outcome once, and the wait ends there.
+// Waiter is one registered wait.
+// Its channel receives the outcome once,
+// and the wait ends there.
 type Waiter struct {
 	// C receives the outcome.
 	C <-chan Outcome
-	// Progress receives the stall of the inject's receiver each time it changes; only a wait on an inject has one,
-	// and a newer note replaces an unread older one.
+	// Progress receives the stall of the inject's receiver each time it changes.
+	// Only a wait on an inject has one.
+	// A newer note replaces an unread older one.
 	Progress <-chan StallNote
 	ch       chan Outcome
 	progress chan StallNote
 	store    *Store
 	key      waitKey
-	// told is the stall the waiter was last told, empty when none; a reading that differs from it is notified.
+	// told is the stall the waiter was last told, empty when none.
+	// A reading that differs from it is notified.
 	told Stall
 	// takesMail marks an idle waiter whose ring carries the strand's claimed mail;
 	// it is set under the store's mutex when the waiter registers.
@@ -377,7 +390,7 @@ type Waiter struct {
 }
 
 // notify hands note to the waiter's progress channel, replacing a note nobody has read.
-// It runs under the store's mutex, the only place that sends, so the slot is free after a drain.
+// Call it only under the store's mutex: it is the channel's only sender, so the slot is free after a drain.
 func (w *Waiter) notify(note StallNote) {
 	for {
 		select {
@@ -466,8 +479,8 @@ func (s *Store) answerLocked(key waitKey, outcome Outcome) int {
 }
 
 // settledOutcomeLocked reports an outcome that already stands in the pool for key.
-// A reply waiting undelivered for an EXTERNAL sender is handed over here and journaled delivered;
-// a reply to any other sender is handed over without a record.
+// A reply waiting undelivered for an EXTERNAL sender is handed over and marked delivered.
+// A reply to any other sender is handed over without being marked delivered.
 func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 	switch key.kind {
 	case waitReply:
@@ -565,13 +578,13 @@ func (s *Store) unreadLocked(holder, from string) []*Message {
 	return unread
 }
 
-// wakeMark is the record of a hook strand's last ring and bell:
-// the claimable message ids the ring was for, the clock time of the ring and whether the ring was answered.
-// A ring is answered by acknowledging its own claim or by a claim that handed out mail.
-// A probe that reads a turn in progress after the ring answers it too.
-// The time and the answer stay until the next ring replaces them, whatever the set does meanwhile.
-// bellIDs are the claimable ids the typed bell was for, empty when none was typed;
-// a different set is a set no bell was typed for.
+// wakeMark is the record of a hook strand's last ring and bell.
+// ids are the claimable message ids the ring was for, and at is the clock time of the ring.
+// answered becomes true when the ring's own claim is acknowledged or a claim hands out mail,
+// or when a read after the ring finds a turn in progress.
+// at and answered stay until the next ring replaces them, whatever the claimable set does meanwhile.
+// bellIDs are the claimable ids the typed bell was for, empty when none was typed.
+// A claimable set that differs from bellIDs had no typed bell.
 type wakeMark struct {
 	ids      []int64
 	at       time.Time

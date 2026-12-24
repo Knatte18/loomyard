@@ -20,8 +20,8 @@ const (
 	shuttleImportPath = "github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// deliverySeamImportFindings parses data's imports.
-// It returns one message per import of reedengine, of shuttleengine, or of any path under it.
+// deliverySeamImportFindings returns one message per import in data whose path is forbidden.
+// The shuttle path forbids every path beneath it too.
 func deliverySeamImportFindings(filename string, data []byte) ([]string, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, data, parser.ImportsOnly)
@@ -41,7 +41,6 @@ func deliverySeamImportFindings(filename string, data []byte) ([]string, error) 
 	return findings, nil
 }
 
-// TestCreelStore_DeliverySeamImports enforces that internal/creelengine reaches a pane only through its Delivery seam.
 func TestCreelStore_DeliverySeamImports(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("detector", func(t *testing.T) {

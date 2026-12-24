@@ -1,4 +1,4 @@
-// buildercap_test.go caps the fixture builder call sites in this package's test files,
+// `buildercap_test.go` caps the fixture builder call sites in this package's test files,
 // so a new rule test goes to a rule table or a flow instead of building its own hub or repository.
 
 package boardengine_test

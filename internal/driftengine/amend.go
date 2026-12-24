@@ -1,4 +1,4 @@
-// amend.go — the parent's amendment of the sealed expectation and the drift records: the rules `lym drift amend` runs, over the records guard.
+// amend.go implements the parent's amendment of the sealed expectation and the drift records.
 
 package driftengine
 
@@ -46,12 +46,12 @@ type AmendRequest struct {
 	Restore bool
 	// Discard sets the whole expectation aside.
 	Discard bool
-	// Accept takes the current state of each named path into the judge snapshot, so the judge guard passes its change.
-	// Each names its path as the guard's halt does: `code:<path>`, `records:<path>` or `scratch:<path>`.
+	// Accept takes the current state of each named path into the judge snapshot.
+	// Each is written as `code:<path>`, `records:<path>` or `scratch:<path>`.
 	Accept []string
 }
 
-// Check refuses a request that holds none or several of Entries, Restore, Discard and Accept, naming every flag.
+// Check returns an error unless the request holds exactly one of Entries, Restore, Discard and Accept.
 func (r AmendRequest) Check() error {
 	held := 0
 	for _, form := range []bool{r.Entries != "", r.Restore, r.Discard, len(r.Accept) > 0} {
@@ -65,27 +65,16 @@ func (r AmendRequest) Check() error {
 	return nil
 }
 
-// Amend records one amendment of the sealed expectation or the records in one WriteRecords commit.
-// It never edits the seal commit.
-// It is admitted only at a blocked writer row, Drift-Verify or Drift-Recheck.
-// At a blocked Drift-Expect it is admitted for Restore alone, and Accept only at a blocked Drift-Verify or Drift-Recheck.
-// It refuses a request that holds none or several of the forms before it reads anything.
-// Entries are parsed by ParseExpectation under the recorded diff mode against the baseline's listing,
-// and an entry the parser refuses is refused with its message.
-// The stored rulings they cover are dropped so they are judged again:
-// under diff command, each case ruling of a case they name;
-// otherwise, each cell ruling they cover.
-// Restore writes back whatever failed its check:
-// the seal commit's copy over an edited expected.yaml, and RestoreRecords over records that differ from their commit.
-// It is refused when neither failed.
-// Discard records that the expectation is set aside.
-// The seal check is skipped, and containment reads an empty expectation and every amendment.
-// Accept records the named paths.
-// Once that amendment is committed, it takes their current state into the open judge session's snapshot.
-// It is refused over records that differ from their commit, which no amendment can be committed over.
-// An amendment only adds coverage, restores the sealed file and records, or sets the whole expectation aside.
-// An accept only takes a path's state as the judge guard's baseline.
-// No amendment can remove one entry or change the seal.
+// Amend records the request as one amendment of the sealed expectation or the records, in one commit.
+// No amendment removes one entry, edits the seal commit or is committed over records that differ from their commit.
+// The run must be blocked at a writer row, Drift-Verify or Drift-Recheck, or at Drift-Expect for Restore alone.
+// Accept is admitted only at Drift-Verify or Drift-Recheck.
+// Entries add coverage: the stored rulings they cover are dropped so they are judged again,
+// under diff command, each case ruling of a case they name; otherwise, each cell ruling they cover.
+// Restore writes back the seal commit's expected.yaml when it was edited after the seal,
+// and the records when they differ from their newest commit.
+// Discard sets the whole expectation aside.
+// Accept takes the named paths' current state into the open judge session's snapshot, once committed.
 func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 	if err := req.Check(); err != nil {
 		return err
@@ -145,9 +134,9 @@ func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 	return writeAcceptedJudgeSnapshot(d, accepted, req.Accept)
 }
 
-// admitAmend refuses an amendment at a row it is not admitted at, or at an admitted row that is not blocked.
-// At Drift-Expect it admits only Restore, since no expectation is sealed yet.
-// It admits Accept only at Drift-Verify and Drift-Recheck, the rows that run the judge guard.
+// admitAmend returns an error unless the run's current row admits the amendment and the run is blocked there.
+// At Drift-Expect only Restore is admitted, since no expectation is sealed yet.
+// Accept is admitted only at Drift-Verify and Drift-Recheck.
 func admitAmend(st VerbStatus, req AmendRequest) error {
 	row, runState := st.Status.CurrentProducer, st.Status.State
 	switch {
@@ -163,8 +152,8 @@ func admitAmend(st VerbStatus, req AmendRequest) error {
 	return nil
 }
 
-// parseAmendedEntries parses entries under the recorded diff mode against the baseline's listing.
-// A refusal of the parser is wrapped with the way forward of correcting the entries file.
+// parseAmendedEntries returns the expectation the entries make under the scope's recorded diff mode.
+// Under line diffs, the entries are read against the baseline's listing.
 func parseAmendedEntries(d Deps, records Records, entries string) (Expectation, error) {
 	mode := records.Scope.Diff
 	if mode == "" {
@@ -207,7 +196,7 @@ func dropCoveredRulings(judged *JudgedRecord, expectation Expectation, mode stri
 // restoreFailed writes back whatever failed its check:
 // the records from their newest commit when they differ from it;
 // the seal commit's copy over an expected.yaml edited after the seal.
-// It refuses when neither failed, naming where the halt's own ways forward are.
+// Something must have failed its check.
 func restoreFailed(d Deps, records Records) error {
 	restored := false
 	if records.Mismatch {

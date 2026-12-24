@@ -1,8 +1,6 @@
-// green_integration_test.go covers the green-record rules that need a real git repository.
-// A pass is recorded in the worktree and hub records, unless its tier sets carry: false.
-// A pass the hub record holds carries in another worktree on the same tree.
-// A detached runner takes the dirty paths its front read while HEAD's tree matches them.
-// A whole tier carries over inert-only history, for Finalize's gate key only from a pass that ran on the ancestor's tree.
+// green_integration_test.go tests the green record against real git repositories.
+// It covers which passes are recorded, which carry to another worktree,
+// and which carry over inert-only commits.
 
 package gatecli
 
@@ -72,8 +70,7 @@ func TestGreenRunRecordPass(t *testing.T) {
 	})
 
 	tests := []struct {
-		name string
-		// noCarry declares the tier with carry: false.
+		name        string
 		noCarry     bool
 		wantEntries int
 	}{
@@ -98,7 +95,6 @@ func TestGreenRunRecordPass(t *testing.T) {
 	}
 }
 
-// TestGreenRunSubtract_InertCarry covers which ancestor's whole pass carries a tier over a commit after it.
 func TestGreenRunSubtract_InertCarry(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -108,12 +104,14 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 	fingerprint := tierFingerprint(tier, gateslot.BuildStep{}, cfg.InertPaths)
 	tests := []struct {
 		name string
-		// exactTreeOnly makes the call one of Finalize's gate key.
+		// Set when the call uses the finalize gate key.
 		exactTreeOnly bool
-		// ranOnAncestor marks the ancestor's entry as passed by a run on its tree; unset, an earlier carry wrote it.
+		// ranOnAncestor marks the ancestor's entry as passed by a run on its tree.
+		// When unset, an earlier carry wrote the entry.
 		ranOnAncestor bool
 		// changed is the file the newest commit after the ancestor adds.
-		// Rows that change the same file stand together, and a source file comes last, since no later row can be inert.
+		// Rows that change the same file stand together.
+		// A source file comes last, since no later row can be inert.
 		changed     string
 		wantCarried bool
 	}{

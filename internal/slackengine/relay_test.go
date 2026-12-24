@@ -86,7 +86,7 @@ func holdRelayLock(t *testing.T, geom slackengine.Geometry) *lock.FileLock {
 	return held
 }
 
-// bridgePollClock is the clock RunRelay gets: the bridge poll's waits go to a manual clock no row advances,
+// bridgePollClock is a relay's clock: the bridge poll's waits go to a manual clock no row advances,
 // so they never mix with the outbound read's and the wake loop's waits, which go to the main one.
 // A wait is the bridge poll's when a bridgePoll method is on the calling stack.
 type bridgePollClock struct {
@@ -163,6 +163,7 @@ func newRelayRun(t *testing.T) *relayRun {
 	return r
 }
 
+// setPID makes the relay of each later start report pid as its process id.
 func (r *relayRun) setPID(pid int) { r.deps.PID = func() int { return pid } }
 
 // start runs the relay in a goroutine.
@@ -182,7 +183,7 @@ func (r *relayRun) start() {
 	}()
 }
 
-// end cancels the run in progress and waits for RunRelay to return.
+// end cancels the run in progress and waits for it to return.
 func (r *relayRun) end() {
 	r.mu.Lock()
 	cancel, done := r.cancel, r.done
@@ -198,7 +199,7 @@ func (r *relayRun) end() {
 	}
 }
 
-// result returns what RunRelay returned.
+// result returns what the run returned.
 func (r *relayRun) result() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -221,13 +222,13 @@ func (r *relayRun) finish() error {
 }
 
 // awaitOutboundWait blocks until the outbound loop is parked at a wait, and returns that wait.
-// The loop takes its waits from the floor up to the ceiling.
-// No other wait of the relay equals one of them but the holder's ping.
 func (r *relayRun) awaitOutboundWait() time.Duration {
 	r.t.Helper()
 	var found time.Duration
 	eventually(r.t, "the outbound loop to park at a wait", func() bool {
 		for _, wait := range r.clock.pending() {
+			// Only the holder's ping is told apart from the outbound loop's waits:
+			// any other wait of the floor or longer, such as a retry of the first read, is taken for one of them.
 			if wait >= slackengine.Floor && wait != slackengine.PingInterval {
 				found = wait
 				return true
@@ -245,7 +246,7 @@ func (r *relayRun) settle() time.Duration {
 	return r.awaitOutboundWait()
 }
 
-// stop ends the relay once the outbound loop is parked at a wait, and returns what RunRelay returned.
+// stop ends the relay once the outbound loop is parked at a wait, and returns what the run returned.
 func (r *relayRun) stop() error {
 	r.t.Helper()
 	r.awaitOutboundWait()
@@ -267,6 +268,7 @@ func (r *relayRun) driveUntil(what string, condition func() bool) {
 	})
 }
 
+// relayState returns the stored relay state.
 func (r *relayRun) relayState() slackengine.RelayState {
 	r.t.Helper()
 	relayState, _, err := slackengine.ReadRelayState(r.geom)
@@ -320,6 +322,7 @@ func TestRunRelay(t *testing.T) {
 	t.Run("RefusedHubMailsTheOperatorOnceAndExitsWithTheRefusal", func(t *testing.T) {
 		t.Parallel()
 		bothTokens := slackengine.Credentials{BotToken: "xoxb-secret", AppToken: "xapp-secret", AppID: "A1"}
+		// withNoChannelMap removes the channel map of r's hub.
 		withNoChannelMap := func(r *relayRun) {
 			if err := os.Remove(r.geom.ChannelMapPath); err != nil {
 				r.t.Fatalf("Remove = %v", err)
@@ -552,6 +555,7 @@ func TestRunRelay(t *testing.T) {
 				failed(errors.New("exec: permission denied"))
 			}
 		}
+		// logged returns the content of r's relay log.
 		logged := func(t *testing.T, r *relayRun) string {
 			t.Helper()
 			data, err := os.ReadFile(r.geom.LogPath)
@@ -1138,6 +1142,7 @@ type fakeSpawn struct {
 	onSpawn func(n int)
 }
 
+// spawn records one spawn with args and wait, and returns err.
 func (f *fakeSpawn) spawn(_ slackengine.Geometry, args []string, wait bool) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, spawnCall{args: args, wait: wait})
@@ -1149,6 +1154,7 @@ func (f *fakeSpawn) spawn(_ slackengine.Geometry, args []string, wait bool) erro
 	return err
 }
 
+// spawned returns the recorded spawns, in order.
 func (f *fakeSpawn) spawned() []spawnCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1162,6 +1168,7 @@ type ensureHarness struct {
 	starter slackengine.Starter
 }
 
+// newEnsureHarness returns a starter over a configured hub, with a fake spawn that succeeds.
 func newEnsureHarness(t *testing.T) *ensureHarness {
 	t.Helper()
 	h := newHarness(t)
@@ -1169,10 +1176,12 @@ func newEnsureHarness(t *testing.T) *ensureHarness {
 	return &ensureHarness{harness: h, spawn: spawn, starter: slackengine.NewStarter(spawn.spawn, h.clock, func() int { return 4242 })}
 }
 
+// away asks the starter for a start in the while-away mode, and returns what it answered.
 func (e *ensureHarness) away() (slackengine.StartOutcome, error) {
 	return e.starter.Ensure(e.geom, "main", true)
 }
 
+// mustAway asks the starter for a start in the while-away mode, and fails the test unless the outcome is want.
 func (e *ensureHarness) mustAway(want slackengine.StartOutcome) {
 	e.t.Helper()
 	if got, err := e.away(); err != nil || got != want {
@@ -1186,6 +1195,7 @@ func (e *ensureHarness) setAway() {
 	e.harness.setAway(primeOrch, true)
 }
 
+// relayState returns the stored relay state.
 func (e *ensureHarness) relayState() slackengine.RelayState {
 	e.t.Helper()
 	relayState, _, err := slackengine.ReadRelayState(e.geom)
@@ -1203,6 +1213,7 @@ func (e *ensureHarness) update(mutate func(*slackengine.RelayState)) {
 	}
 }
 
+// wantSpawns reports a test error unless exactly n spawns were made.
 func (e *ensureHarness) wantSpawns(n int) {
 	e.t.Helper()
 	if got := len(e.spawn.spawned()); got != n {
@@ -1218,6 +1229,7 @@ func (e *ensureHarness) diesBeforeItsFirstRead() {
 func TestEnsureRelay(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// primeArgs returns the arguments of a relay spawn for the prime "main", followed by extra.
 	primeArgs := func(e *ensureHarness, extra ...string) []string {
 		return append([]string{"slack", "relay", "--hub-path", e.geom.HubPath, "--prime", "main"}, extra...)
 	}
@@ -1534,6 +1546,8 @@ func TestRelayWaits(t *testing.T) {
 		}
 	})
 
+	// liveRelayJSON returns a relay state naming the test process as the relay, with extra appended to its fields.
+	// It skips the test where the process start time is not readable.
 	liveRelayJSON := func(t *testing.T, extra string) string {
 		t.Helper()
 		pid := os.Getpid()

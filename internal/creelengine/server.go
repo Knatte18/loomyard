@@ -28,7 +28,7 @@ const (
 	// ackReadTimeout bounds how long a reading client may take to acknowledge the messages it was handed.
 	ackReadTimeout = 30 * time.Second
 	// PlacementLockWait is how long a daemon waits for the hub's lock when no daemon answers on its socket.
-	// A daemon of an older binary binds another socket path and holds the lock until its binary-replaced poll.
+	// A daemon whose binary was replaced holds the lock until it has seen that and finished its sends in flight.
 	PlacementLockWait = 2 * pollInterval
 )
 
@@ -37,43 +37,49 @@ type Options struct {
 	Geometry Geometry
 	Delivery Delivery
 	Clock    Clock
-	// ParentPID reports the parent of a process, which the peer's ancestry walk follows.
-	// When nil, the walk finds no parents.
+	// ParentPID reports the parent of process pid, and whether pid has one.
+	// When nil, no process has a parent.
 	ParentPID func(pid int) (parent int, ok bool)
-	// GOOS is the platform the daemon runs on; only "linux" resolves identity from process ancestry.
+	// GOOS is the platform the daemon runs on.
+	// Only "linux" resolves identity from process ancestry.
 	GOOS string
-	// LockWait is how long Run waits for a held hub lock while no daemon answers on the socket; zero waits not at all.
+	// LockWait is how long Run waits for a held hub lock while no daemon answers on the socket.
+	// Zero waits not at all.
 	LockWait time.Duration
-	// PollClock times the daemon's poll in place of Clock; nil means Clock times it.
-	// A test sets it to step the poll apart from the delivery's waits.
+	// PollClock times the daemon's poll in place of Clock.
+	// Nil means Clock times it.
+	// It keeps the poll's timing apart from the delivery's waits.
 	PollClock Clock
-	// Replaced reports whether the daemon's binary was replaced; nil never reports it.
+	// Replaced reports whether the daemon's binary was replaced.
+	// Nil never reports it.
 	Replaced func() bool
-	// Hubs reaches the other hubs of the machine and records this one; nil means a daemon that serves no other hub.
+	// Hubs reaches the other hubs of the machine and records this one.
+	// Nil means a daemon that serves no other hub.
 	Hubs HubDirectory
-	// Bridge is the daemon's machine bridge, which every daemon `lym creel` starts has.
-	// It tells the daemon this machine's names and whether an orch may post to another machine;
-	// nil means a daemon started without it, which refuses such a post.
+	// Bridge tells the daemon this machine's names and whether an orch may post to another machine.
+	// Nil means no bridge, so a post to another machine is refused.
 	Bridge MachineBridge
-	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
+	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program.
+	// Nil records none.
 	RecordEvent func(hubevents.Draft)
-	// FallbackAfter is how long a program may leave mail that carries a fallback untended.
-	// The sweep then moves the mail to that strand.
+	// FallbackAfter is how long mail that carries a fallback may stay untended before it moves to its fallback strand.
 	// Zero moves none.
 	FallbackAfter time.Duration
 	// Ready, when set, is called once the daemon listens on its socket.
 	Ready func()
-	// beforeOutcomeWait is a test seam, nil in production.
-	// It is called with each waiting verb's waiter and the channel its close watch closes.
-	// The call happens after the interim response and before the wait's select.
+	// beforeOutcomeWait is a test seam, nil unless set.
+	// When set, it is called with each waiting verb's waiter and a channel.
+	// That channel closes when the client closes its connection.
+	// The call comes after the interim response and before the outcome wait.
 	beforeOutcomeWait func(waiter *Waiter, clientClosed <-chan struct{})
 }
 
 // Run serves the hub until ctx ends or its binary is replaced, then returns nil.
 // It returns ErrDaemonRunning when another daemon holds the hub's lock.
-// While no daemon answers on the socket, it first waits up to opts.LockWait for the lock.
+// While no daemon answers on the socket, it waits up to `Options.LockWait` for the lock.
 // On a replaced binary it starts no new send.
-// It waits for the sends in flight and journals their outcomes, closes its listener and releases the lock.
+// Before it returns, the sends in flight finish and their outcomes are journaled.
+// Its listener is closed and the lock is released by then.
 func Run(ctx context.Context, opts Options) error {
 	if opts.ParentPID == nil {
 		opts.ParentPID = func(int) (int, bool) { return 0, false }
@@ -136,10 +142,9 @@ func Run(ctx context.Context, opts Options) error {
 	return nil
 }
 
-// takeDaemonLock takes the hub's single-instance lock, and returns ErrDaemonRunning when another daemon keeps it.
-// A held lock with a daemon answering on the socket is that daemon's.
-// A held lock with none answering may be a daemon of an older binary, bound at another socket path,
-// so the lock is waited for up to wait before the start counts as lost.
+// takeDaemonLock takes the hub's single-instance lock and returns ErrDaemonRunning when another daemon keeps it.
+// When no daemon answers on the socket, it waits up to wait for the lock to be freed.
+// The holder may be a daemon of an older binary, bound at another socket path.
 func takeDaemonLock(geom Geometry, wait time.Duration) (*lock.FileLock, error) {
 	held, acquired, err := lock.TryAcquireWriteLock(geom.LockPath)
 	if err != nil {
@@ -161,7 +166,8 @@ func takeDaemonLock(geom Geometry, wait time.Duration) (*lock.FileLock, error) {
 	return held, nil
 }
 
-// socketAnswers reports whether a listener accepts a connection on the socket at path; it closes the connection at once.
+// socketAnswers reports whether a listener accepts a connection on the socket at path.
+// It closes the connection at once.
 func socketAnswers(path string) bool {
 	conn, err := DialSocket(path)
 	if err != nil {
@@ -172,8 +178,7 @@ func socketAnswers(path string) bool {
 }
 
 // removeUnansweredSocket removes a socket file no listener answers.
-// It dials the path, and only on a refusal re-stats and removes the same file,
-// so a daemon that just bound is never unlinked.
+// A socket that a listener has just bound is never removed.
 func removeUnansweredSocket(path string) error {
 	first, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -211,8 +216,9 @@ type daemon struct {
 	// done is closed when the daemon shuts down, which ends every waiting connection.
 	done chan struct{}
 	wg   sync.WaitGroup
-	// hubRecord is what the daemon remembers of recording its hub.
-	// The daemon records its hub at startup and again on each request that resolves a sender.
+	// hubRecord is what the daemon last recorded of its hub.
+	// The hub is recorded at startup and on a request that resolves a sender,
+	// at most once per hubRecordInterval after a record that succeeded.
 	hubRecord hubRecordState
 }
 
@@ -241,6 +247,7 @@ func (d *daemon) poll(ctx context.Context, stop context.CancelFunc, lastDay stri
 	}
 }
 
+// accept serves each connection the listener accepts, until the listener is closed.
 func (d *daemon) accept(listener *net.UnixListener) {
 	defer d.wg.Done()
 	for {
@@ -289,9 +296,9 @@ func (d *daemon) serve(conn *net.UnixConn) {
 	}
 }
 
-// resolve decides who sent the request from the connecting peer and its claim.
-// It refuses a peer whose process exited before the daemon read it, reaped or not.
-// The exit is polled after every read of the peer's process, so a pid reused since never stands for the peer.
+// resolve returns who sent req, from the connecting peer and its claim.
+// A peer whose process has exited before its request is read is not resolved, reaped or not,
+// even when its pid was reused since, where the platform can tell that the process has exited.
 func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	peer, err := readPeer(conn)
 	if err != nil {
@@ -324,7 +331,7 @@ func (d *daemon) write(conn net.Conn, resp Response) error {
 	return err
 }
 
-// fail answers a refusal, with the code of the refusals a Go caller tells apart.
+// fail answers a refusal, with the code of each refusal that has one.
 func (d *daemon) fail(conn net.Conn, err error) {
 	resp := Response{OK: false, Error: err.Error()}
 	if errors.Is(err, ErrStrandClaimOutsidePane) {
@@ -343,6 +350,7 @@ type closeWatcher struct {
 	exited chan struct{}
 }
 
+// watchClose returns a closeWatcher that signals when the client closes conn.
 func watchClose(conn net.Conn, reader *bufio.Reader) *closeWatcher {
 	watcher := &closeWatcher{conn: conn, reader: reader, closed: make(chan struct{}), exited: make(chan struct{})}
 	go func() {
@@ -536,7 +544,8 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 	return d.write(conn, ok)
 }
 
-// postStamp is what a waiting post's responses carry about its receiver beside the outcome; other waits carry none.
+// postStamp is what a waiting post's responses carry about its receiver beside the outcome.
+// Other waits carry none.
 type postStamp struct {
 	interrupted  bool
 	receiverLive *bool
@@ -545,8 +554,8 @@ type postStamp struct {
 }
 
 // awaitOutcome answers a waiting verb with an interim response that carries the id at once.
-// A stamp's warning follows at once as a progress response.
-// It then sends a progress response for each stall note of a waiting inject.
+// A warning from the post follows at once as a progress response.
+// Each stall note of a waiting inject follows as a progress response.
 // The outcome follows when the waiter is answered.
 // The interim and final responses carry the resolved sender's name.
 // They also carry whether the verb stopped the receiver's turn and whether the receiver was live.
@@ -605,7 +614,7 @@ func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waite
 	}
 }
 
-// progressResponse is the interim response that carries a stall note of the inject id.
+// progressResponse returns the interim response that carries a stall note of the inject id.
 func progressResponse(id int64, note StallNote) Response {
 	return Response{OK: true, Progress: true, ID: id, Stall: note.Stall, StallAt: note.At}
 }
@@ -636,7 +645,6 @@ func (d *daemon) read(conn *net.UnixConn, reader *bufio.Reader, sender Sender, r
 
 // handOut answers the messages of reading.
 // It journals them read only once the client acknowledges them on the same connection.
-// Any other answer, or none in time, releases them.
 func (d *daemon) handOut(conn *net.UnixConn, reader *bufio.Reader, sender Sender, reading *Reading) error {
 	resp := Response{OK: true, Sender: sender.Name, Messages: reading.Messages, Echo: reading.Echo, AckRequired: len(reading.ids) > 0 || len(reading.echoIDs) > 0}
 	if err := d.write(conn, resp); err != nil {
@@ -670,7 +678,7 @@ func (d *daemon) awaitAck(conn net.Conn, reader *bufio.Reader, sender Sender, re
 	return d.write(conn, Response{OK: true, Sender: sender.Name})
 }
 
-// waitFor blocks until the waiter is answered, and reports false when the client left or the daemon is shutting down.
+// waitFor reports whether the waiter is answered before the client leaves or the daemon shuts down.
 func (d *daemon) waitFor(conn net.Conn, reader *bufio.Reader, waiter *Waiter) bool {
 	defer waiter.Cancel()
 	watcher := watchClose(conn, reader)

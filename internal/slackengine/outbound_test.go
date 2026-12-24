@@ -1,4 +1,4 @@
-// outbound_test.go covers the outbound read of the relay's mailbox over the in-memory seams of rig_test.go.
+// outbound_test.go covers the outbound read of the relay's mailbox.
 
 package slackengine_test
 
@@ -41,11 +41,13 @@ func (h *outboundHarness) mailFrom(id int64, from, body string) creelengine.Mess
 	return creelengine.Message{ID: id, From: from, Body: body, Kind: "mail", Posted: h.clock.Now().Add(-time.Minute)}
 }
 
+// read runs one outbound read and returns its wait and error.
 func (h *outboundHarness) read() (time.Duration, error) {
 	h.t.Helper()
 	return h.out.Read(context.Background())
 }
 
+// mustRead runs one outbound read and returns its wait, and fails the test on an error.
 func (h *outboundHarness) mustRead() time.Duration {
 	h.t.Helper()
 	wait, err := h.read()
@@ -55,6 +57,7 @@ func (h *outboundHarness) mustRead() time.Duration {
 	return wait
 }
 
+// wantAcks fails the test unless the mailbox acknowledged exactly want, the ids of one read each, in order.
 func (h *outboundHarness) wantAcks(want ...[]int64) {
 	h.t.Helper()
 	if got := h.mailbox.acknowledged(); !cmp.Equal(got, append([][]int64(nil), want...)) && !(len(got) == 0 && len(want) == 0) {
@@ -105,12 +108,12 @@ func (s *fakeSlack) postedTexts() []postedText {
 	return append([]postedText(nil), s.posted...)
 }
 
-// orchSender is the sender of a post for the orch strand called name: the creel name behind the machine's name.
+// orchSender returns the sender of a post for the orch strand called name: the creel name behind the machine's name.
 func orchSender(name string) slackengine.Sender {
 	return slackengine.Sender{Username: testMachine + "::" + name, IconEmoji: ":robot_face:"}
 }
 
-// programSender is the sender of a post for the program called name, or of the relay's own line.
+// programSender returns the sender of a post for the program called name, or of the relay's own line.
 // The machine's name comes first.
 func programSender(name string) slackengine.Sender {
 	return slackengine.Sender{Username: testMachine + "::" + name, IconEmoji: ":gear:"}

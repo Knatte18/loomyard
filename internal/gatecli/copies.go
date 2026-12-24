@@ -1,5 +1,5 @@
-// copies.go runs the concurrent copies of one tier that `lym gate test --copies` asks for.
-// It sizes the slot lease a copies call takes, runs each copy as a tier run of its own, and merges their results.
+// copies.go runs the concurrent copies of one tier and merges their results.
+// It also sizes the slot lease that the copies take from the pool.
 
 package gatecli
 
@@ -22,8 +22,8 @@ func copyLabel(run string, index int) string {
 }
 
 // copyLease returns the slot count a call of asked copies of a tier holding tierSlots slots takes of the pool.
-// It also returns how many copies the pool's poolSlots hold.
-// A tier with a slot count of 0 needs every slot per copy, so its lease asks every slot and one copy runs.
+// It also returns how many copies run: the asked copies that fit in poolSlots, and at least one.
+// A tier with a slot count of 0 needs every slot per copy, so the count is 0 and one copy runs.
 func copyLease(asked, tierSlots, poolSlots int) (count, ran int) {
 	if tierSlots == 0 {
 		return 0, 1
@@ -32,28 +32,30 @@ func copyLease(asked, tierSlots, poolSlots int) (count, ran int) {
 	return count, max(1, min(count, poolSlots)/tierSlots)
 }
 
-// copiesClampLine is the line a copies call prints when the pool's slots hold fewer copies of tier than were asked for.
+// copiesClampLine returns the notice for a tier when the pool's slots hold fewer copies than were asked for,
+// naming the tier and both copy counts.
 func copiesClampLine(asked, ran int, tier string) string {
 	return fmt.Sprintf("gate test: --copies asked for %d copies of %s and %d ran, as the pool's slots hold no more", asked, tier, ran)
 }
 
-// lockedWriter serialises the writes of the copies that share one stderr.
+// lockedWriter wraps an io.Writer so that concurrent Write calls run one at a time.
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
+// Write implements io.Writer.
 func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
 }
 
-// runTierCopies runs request.copiesRun copies of run side by side, each a tier run of its own, and waits on all of them.
+// runTierCopies runs request.copiesRun copies of run side by side, each a tier run, and returns the merged result.
 // Each copy runs under the tier's own counter, timeout, CPU watchdog and memory guard.
 // A tier that asks for a prebuilt `lym` builds it once for all the copies, when a test they run may use it.
-// A copy's stdout is kept in its log only, so the copies never interleave their output.
-// A failed run whose prebuilt binary is gone once the copies end prints and logs a notice of it.
+// Each copy's stdout is kept in its log only, so the copies never interleave their output.
+// Once the copies end, a notice goes to stderr and the log when the prebuilt binary is gone after a failed run.
 func runTierCopies(ctx context.Context, run tierRun, env []string, request testRequest) tierResult {
 	var bin string
 	if len(run.invocations) > 0 && needsPrebuiltLym(run, request) {
@@ -102,10 +104,10 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 }
 
 // mergeCopies folds the results of the copies of one tier run into the tier run's result.
-// The merged record totals the copies' counts and launches and takes the first failing exit code.
+// The merged record sums the copies' counts, joins their launches, and takes the first failing exit code.
 // It lists every copy's guard kills, copy by copy.
-// The merged result keeps the copies' own results, so the report can name each copy.
-// It is a slice-pressure stop when one copy was and every other copy passed or was one too.
+// The merged result keeps each copy's own result.
+// It is a slice-pressure stop when a copy hit slice pressure and no copy failed otherwise.
 func mergeCopies(results []tierResult) tierResult {
 	merged := tierResult{record: results[0].record, copies: results}
 	merged.record.Launches = slices.Clone(merged.record.Launches)
@@ -176,8 +178,9 @@ func (e *execution) printStartedLines(run tierRun, result tierResult) {
 	}
 }
 
-// addFailedRuns adds the failed run of the tier run that ended red as result to the call's failed runs, one per red copy.
-// The stray-file failure belongs to the copies together, so a copies run lists it as one more failed run.
+// addFailedRuns adds the failed run of the tier run that ended red as result
+// to the execution's failed runs, one per red copy.
+// A copies run adds its stray-file failure once, under the run's own label, rather than once per copy.
 func (e *execution) addFailedRuns(run tierRun, result tierResult, logPath string) {
 	if len(result.copies) == 0 {
 		e.failed = append(e.failed, tierFailedRun(run, result, logPath, e.request.root, e.cfg.Language()))

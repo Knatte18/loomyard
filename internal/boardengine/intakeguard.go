@@ -9,11 +9,12 @@ import (
 	"strings"
 )
 
-// IntakeListing is the part of the intake agent's record the board judges the intake strand's writes by.
+// IntakeListing is the part of an intake agent's record that names its strand and the issues of its listing.
+// The board judges the intake strand's writes by it.
 type IntakeListing struct {
 	// AgentName is the full agent name of the strand the record names.
 	AgentName string
-	// Untrusted maps each issue number of the strand's listing to whether a read saw an author the hub does not trust.
+	// Untrusted maps each issue number of the listing to true when a read saw an author the hub does not trust.
 	Untrusted map[int]bool
 }
 
@@ -35,16 +36,15 @@ func (l IntakeListing) numbers() string {
 const intakeOutcomes = "way forward: take each issue of the listing to one of its four outcomes: " +
 	"a new note or a fold into a note with `lym board intake import`, or a close as noise or as already fixed with `lym board intake close`"
 
-// checkIntakeStrand refuses a net change from the intake strand that its listing does not allow.
-// A board with no intake listing reader judges nothing, which is every board but an intake strand's.
-// The strand passes only while the record names it, and then only with three changes.
-// It may add a new note naming issues of its listing.
-// It may add module labels to a note and change nothing else.
-// It may import an issue of its listing as a new note or a fold into a note.
-// An issue of the listing a read saw untrusted passes none of them.
-// importedIssue is the issue the write imports, 0 for a write that imports none.
-// renamedFrom is the slug a rename moved, empty for a write that renames none.
-// The net change runs from loaded to the store's entries, so the order of a write's steps cannot hide a change.
+// Returns nil for a write of the intake strand whose net change its listing allows, and for any write on a board without an intake listing reader.
+// The write passes only while the intake record names the strand, and only when its change is one of three:
+// a new note naming issues of the listing,
+// labels that are not type labels added to a note,
+// or an issue of the listing imported as a new note or folded into a note.
+// An issue of the listing that a read saw untrusted passes none of them.
+// importedIssue is the issue the write imports, or 0 when it imports none.
+// renamedFrom is the slug the write renames, or empty when it renames none.
+// It judges the write's net change, so the order of its steps cannot hide a change.
 func (b *Board) checkIntakeStrand(loaded []Task, store *Store, importedIssue int, renamedFrom string) error {
 	if b.intakeListing == nil {
 		return nil
@@ -95,8 +95,9 @@ func (b *Board) checkIntakeStrand(loaded []Task, store *Store, importedIssue int
 	return nil
 }
 
-// judgeIntakeAdd refuses an entry the intake strand adds unless it is a note naming only issues of the listing.
-// It also refuses a note that names an issue a read saw untrusted.
+// judgeIntakeAdd returns nil for an entry the intake strand adds only when it is a note
+// naming at least one issue, all of them in the listing and none that a read saw untrusted,
+// and when it sets no field a new note may not carry.
 func (b *Board) judgeIntakeAdd(task Task, listing IntakeListing) error {
 	if task.Kind != KindNote {
 		return b.intakeTaskRefusal(task.Slug)
@@ -123,8 +124,9 @@ func (b *Board) judgeIntakeAdd(task Task, listing IntakeListing) error {
 	return nil
 }
 
-// judgeIntakeChange refuses a change the intake strand makes to an existing entry.
-// It passes one that adds module labels to a note or is the import of importedIssue folded into a note.
+// judgeIntakeChange returns nil for a change the intake strand makes to an existing note
+// when that change only adds module labels to it, or folds importedIssue into it.
+// A fold may also change the note's body and issues.
 // Passing here does not let such a change through to a recurring note, whose filed fields the strand may not change.
 func (b *Board) judgeIntakeChange(prior, task Task, importedIssue int) error {
 	if task.Kind == KindTask && prior.Kind != KindTask {
@@ -163,7 +165,8 @@ func (b *Board) judgeIntakeChange(prior, task Task, importedIssue int) error {
 	return nil
 }
 
-// intakeTaskRefusal is the refusal of an intake strand's write that makes slug a task.
+// intakeTaskRefusal returns the error for an intake strand's write that makes slug a task,
+// since only the operator decides what becomes a task.
 func (b *Board) intakeTaskRefusal(slug string) error {
 	return fmt.Errorf("the intake strand %s cannot make %q a task: only the operator decides what becomes a task; "+
 		"way forward: file it as a new note with \"kind\":\"note\"", b.strandName, slug)

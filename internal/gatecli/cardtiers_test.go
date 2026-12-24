@@ -62,12 +62,12 @@ func TestWithEditedTiers(t *testing.T) {
 		files   map[string]string
 		changed []string
 		request testRequest
-		// unread marks a scope whose changes could not be read.
-		unread bool
+		unread  bool
 		// noArgsTier1 swaps in a config whose tier1 command holds no {args}.
 		noArgsTier1 bool
 		want        map[int][]moduleTargets
-		// wantStderr is a line the call must print; empty leaves stderr unchecked.
+		// wantStderr is a line the call must print.
+		// Empty leaves stderr unchecked.
 		wantStderr string
 	}{
 		{
@@ -216,9 +216,9 @@ func TestUnrunEditedTestLines(t *testing.T) {
 		name    string
 		files   map[string]string
 		changed []string
-		// unread marks a scope whose changes could not be read.
-		unread bool
-		// plan are the call's runs; nil stands for tier0 and tier1 runs over every package of the scope.
+		unread  bool
+		// plan are the call's runs.
+		// Nil stands for tier0 and tier1 runs over every package of the scope.
 		plan     []tierRun
 		guardDir string
 		guards   map[int]map[string][]string

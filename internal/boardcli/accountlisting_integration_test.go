@@ -19,10 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestListedAccountCells pins the account cell the listing reads for each entry.
-// A task with a row shows the row's account number with the hub letter that maps to it now.
-// The letter the row recorded, and the row's setting or pin, change nothing.
-// A task with no row, an entry that is no task and the root show none.
 func TestListedAccountCells(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

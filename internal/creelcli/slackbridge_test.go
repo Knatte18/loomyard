@@ -29,7 +29,7 @@ func TestSlackBridge_RelayPostReady(t *testing.T) {
 		sender string
 		// buttonOrch is the orch whose slack button is on, none when empty.
 		buttonOrch string
-		// relayLive holds the relay's lock, so the relay reads as running.
+		// relayLive is whether the relay runs during the row.
 		relayLive bool
 		wantLive  bool
 		wantErr   string
@@ -109,9 +109,9 @@ func TestSlackBridge(t *testing.T) {
 		orch  string
 		beams []string
 		slack slackSetup
-		// meeting is the one meeting the peer service's record holds, none when nil.
+		// meeting is the one meeting the row records, none when nil.
 		meeting *peerservice.Meeting
-		// unreadable makes the meeting record fail to read.
+		// unreadable is whether the row's meeting record cannot be read.
 		unreadable bool
 		wantErr    []string
 		// forbid is a phrase the refusal must not hold, none when empty.
@@ -238,7 +238,7 @@ func TestSlackBridge(t *testing.T) {
 	})
 }
 
-// slackSetup is what a TestSlackBridge row holds of Slack.
+// slackSetup is what one row holds of Slack.
 // It holds the orch's button, the machine's app token and the hub's setup.
 // The zero value is a machine with no Slack at all.
 type slackSetup struct {

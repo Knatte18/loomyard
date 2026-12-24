@@ -49,7 +49,6 @@ const (
 )
 
 // Clock is the relay's source of time.
-// Tests supply their own so that no test waits out a production duration.
 type Clock interface {
 	// Now returns the current time.
 	Now() time.Time
@@ -72,7 +71,8 @@ type Mailbox interface {
 	Post(receiver, body string) (int64, error)
 	// ReadAll reads every unread message without waiting and hands them to handle, which acknowledges them by returning nil.
 	ReadAll(handle func([]creelengine.Message) error) error
-	// ReadWait blocks until there is unread mail, hands it to handle and acknowledges it when handle returns nil; timeout bounds the wait, the handler and the confirmation together.
+	// ReadWait blocks until there is unread mail, hands it to handle and acknowledges it when handle returns nil;
+	// timeout bounds the wait, the handler and the confirmation together.
 	ReadWait(timeout time.Duration, handle func([]creelengine.Message) error) error
 	// TakeMachine answers the pending messages to orchs of other machines, oldest first.
 	TakeMachine() ([]creelengine.MachineOutbound, error)
@@ -95,19 +95,24 @@ type SlackClient interface {
 	Replies(ctx context.Context, channel, thread, oldest string) ([]Message, error)
 	// Latest returns the timestamp of the channel's newest message, found false for an empty channel.
 	Latest(ctx context.Context, channel string) (string, bool, error)
-	// PostAs posts text to the channel under the sender's name and icon; a Sender field left empty leaves Slack's default.
+	// PostAs posts text to the channel under the sender's name and icon;
+	// a Sender field left empty leaves Slack's default.
 	PostAs(ctx context.Context, channel, text string, sender Sender) error
-	// CreateChannel creates a public channel called name; a name that is taken is an *APIError with the code `name_taken`.
+	// CreateChannel creates a public channel called name;
+	// a name that is taken is an *APIError with the code `name_taken`.
 	CreateChannel(ctx context.Context, name string) (ChannelInfo, error)
 	// FindChannel finds the public channel called name, archived ones included, and reports found false when there is none.
 	FindChannel(ctx context.Context, name string) (ChannelInfo, bool, error)
 	// Join makes the bot a member of the public channel.
 	Join(ctx context.Context, channel string) error
-	// Invite adds the Slack user to the channel; a user who is already a member counts as invited.
+	// Invite adds the Slack user to the channel;
+	// a user who is already a member counts as invited.
 	Invite(ctx context.Context, channel, user string) error
-	// Rename renames the channel to name; a name that is taken is an *APIError with the code `name_taken`.
+	// Rename renames the channel to name;
+	// a name that is taken is an *APIError with the code `name_taken`.
 	Rename(ctx context.Context, channel, name string) error
-	// Archive archives the channel; a channel that is already archived counts as archived.
+	// Archive archives the channel;
+	// a channel that is already archived counts as archived.
 	Archive(ctx context.Context, channel string) error
 	// AuthTest checks the token and tells who it belongs to.
 	AuthTest(ctx context.Context) (Identity, error)
@@ -137,13 +142,13 @@ type Hub struct {
 	// An empty handle means the board holds no entry for the beam.
 	Project func(slug string) (handle, project string, err error)
 	// MachineNames reads this machine's current name and its former names.
-	// The relay always sets it.
+	// It is never nil.
 	MachineNames func() (current string, former []string, err error)
 	// MentionWindow reads `slack.remind_after_min`, within which a repeat of one knock-off mentions the operator no more.
 	// A nil MentionWindow reads no window, so every knock-off post mentions the operator.
 	MentionWindow func() (time.Duration, error)
 	// OpenKnockOffs lists the knock-offs the hub's dobbies hold open until their end events.
-	// The relay reads the thread of each, and of its reminder lines, past threadRetention while it stays open.
+	// The relay reads the thread of each, and of its reminder lines, past 24 hours while it stays open.
 	// A nil OpenKnockOffs lists none.
 	OpenKnockOffs func() ([]OpenKnockOff, error)
 }
@@ -157,7 +162,8 @@ type owedRead struct {
 	thread string
 	// scan adds the 24-hour scan of the channel's threads to a top-level read.
 	scan bool
-	// notBefore is the earliest time to make the read, zero for none; a rate limit's retry wait sets it.
+	// notBefore is the earliest time to make the read, zero for none;
+	// a rate limit's retry wait sets it.
 	notBefore time.Time
 }
 
@@ -271,7 +277,7 @@ func openOrchs(channelMap ChannelMap) []string {
 }
 
 // start owes every open channel of the hub's map a read with its thread scan.
-// retryOwed makes the reads.
+// It makes none of the reads itself.
 func (in *inbound) start() {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -429,7 +435,7 @@ func (in *inbound) noteBridgeHint(bridgeMap BridgeMap, name string) bool {
 	return true
 }
 
-// takeBridgeSignals answers whether a hint named a bridge channel and whether one asked for a bridge resync.
+// takeBridgeSignals reports whether a hint named a bridge channel and whether one asked for a bridge resync.
 // It clears both.
 func (in *inbound) takeBridgeSignals() (bool, bool) {
 	in.mu.Lock()
@@ -440,8 +446,9 @@ func (in *inbound) takeBridgeSignals() (bool, bool) {
 }
 
 // readsForHint returns the reads the hint called name asks for.
-// A resync asks for every open channel's read; any other hint asks for one channel's or thread's.
-// It never sees a hint of a bridge channel, which takeHints takes first.
+// A resync asks for every open channel's read;
+// any other hint asks for one channel's or thread's.
+// name must not be a hint of a bridge channel.
 func readsForHint(channelMap ChannelMap, name string) []owedRead {
 	if name == resyncHint {
 		var reads []owedRead
@@ -468,6 +475,7 @@ func readsForHint(channelMap ChannelMap, name string) []owedRead {
 // A read that fails stays owed.
 // After a rate limit it is owed from the end of the retry wait.
 // A Slack refusal or a refused channel is not owed, since retrying does not clear it.
+// It reports whether any message of the operator was done with.
 func (in *inbound) attempt(ctx context.Context, setup Setup, read owedRead) (bool, error) {
 	var handled bool
 	var err error
@@ -574,7 +582,7 @@ func (in *inbound) readWithJoin(ctx context.Context, orch string, scan bool, rea
 // readChannel handles the orch's top-level messages after the channel's cursor, oldest first.
 // It moves the cursor past each.
 // With scan it then reads the replies of the threads the last 24 hours' messages and the open knock-offs started.
-// It reports whether anything was forwarded or answered.
+// It reports whether any message of the operator was done with.
 // An error leaves the cursor before the message it concerns, so the read can be made again.
 func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, scan bool) (bool, error) {
 	entry, open, err := in.pruneEntry(orch)
@@ -609,6 +617,7 @@ func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, sc
 // scanThreads reads the replies of each thread that has a reply past its cursor.
 // It reads the threads started within the last 24 hours,
 // and an older thread whose parent is the header or a reminder line of a knock-off the dobbies hold open.
+// It reports whether any message of the operator was done with.
 func (in *inbound) scanThreads(ctx context.Context, setup Setup, orch, channelID string) (bool, error) {
 	retention := slackTimestamp(in.clock.Now().Add(-threadRetention))
 	standing := in.openKnockOffs()
@@ -661,7 +670,7 @@ func (in *inbound) openKnockOffs() []OpenKnockOff {
 // readThread handles the replies of the thread after its cursor, oldest first, and moves the thread's cursor past each.
 // It forwards neither the thread's own first message nor a `thread_broadcast`, which the channel's read forwards.
 // A parent that opens with a knock-off header or is a dobby reminder line is quoted before each reply forwarded.
-// It reports whether anything was forwarded or answered.
+// It reports whether any message of the operator was done with.
 func (in *inbound) readThread(ctx context.Context, setup Setup, orch, thread string) (bool, error) {
 	entry, open, err := in.pruneEntry(orch)
 	if err != nil || !open {
@@ -716,7 +725,7 @@ func (in *inbound) readFailed(orch string, err error) error {
 	return err
 }
 
-// handle handles one message of the orch's channel and reports whether it forwarded or answered anything.
+// handle handles one message of the orch's channel and reports whether it was the operator's and is done with.
 // It forwards the setup's operator's message of no subtype, `file_share` or `thread_broadcast`;
 // any other subtype, a bot's message and anyone else's are skipped.
 // A relay command, `lym away`, `lym back`, `lym status`, `lym approve` or `lym revoke`, is answered and not forwarded;
@@ -784,6 +793,7 @@ func (in *inbound) awayOnOperatorMessage(orch, ts string) {
 // A state that was not written is retried.
 // A mail that was not posted is not: the answer says so.
 // A return is dated when the command was written, so a later message read with it still sets the operator away.
+// It reports whether the message is done with.
 func (in *inbound) setAway(ctx context.Context, orch, channel string, message Message, on bool) (bool, error) {
 	at := in.clock.Now()
 	if !on {
@@ -816,6 +826,7 @@ func awayAnswer(orch string, away bool) string {
 // status answers a `lym status` command in the channel of orch.
 // It says whether the operator is away from that orch, and gives this machine's app id.
 // The operator compares the app id with the other machine's before approving it.
+// It reports whether the message is done with.
 func (in *inbound) status(ctx context.Context, orch, channel string, message Message) (bool, error) {
 	away, err := ReadAway(in.geom.AwayPath, orch)
 	if err != nil {
@@ -836,12 +847,12 @@ func (in *inbound) status(ctx context.Context, orch, channel string, message Mes
 
 // forward posts a message of the operator to orch, the orch of the channel it was written in.
 // The text goes as it stands, an `@<slug>` prefix included, followed by a line per attached file.
-// A thread reply under a knock-off or reminder line opens with that line, parent, after threadParentPrefix.
+// A thread reply under a knock-off or reminder line opens with that line, parent, after `> in reply to: `.
 // The body carries no marker of its own: the sender `<shortname>:SLACK` already names Slack as its source.
 // It reports whether the message is done with.
 // A message with no text and no files is done with and not posted.
 // So is a message over the body limit.
-// So is a message given up on after retryWindow.
+// So is a message given up on after the retry window.
 func (in *inbound) forward(ctx context.Context, orch, channel string, message Message, text, parent string) (bool, error) {
 	body := strings.TrimPrefix(text+fileLines(message.Files), "\n")
 	if strings.TrimSpace(body) == "" {
@@ -873,7 +884,7 @@ func (in *inbound) forward(ctx context.Context, orch, channel string, message Me
 }
 
 // retryOrGiveUp handles a message that could not be handled:
-// it returns err, leaving the cursor before the message, until the message's first failure is retryWindow old;
+// it returns err, leaving the cursor before the message, until the message's first failure is as old as the retry window;
 // then it answers in the channel with reason and err and reports the message handled,
 // so it holds the channel's later messages no longer than that.
 func (in *inbound) retryOrGiveUp(ctx context.Context, channel string, message Message, reason string, err error) (bool, error) {
@@ -891,7 +902,8 @@ func (in *inbound) retryOrGiveUp(ctx context.Context, channel string, message Me
 }
 
 // failingWindow returns when the retry window of the failing message key started and whether it is given up at now.
-// failingKey and failingSince are the last failure on record; another key starts a new window at now.
+// failingKey and failingSince are the last failure on record;
+// another key starts a new window at now.
 func failingWindow(failingKey, key string, failingSince, now time.Time) (since time.Time, givenUp bool) {
 	since = failingSince
 	if failingKey != key {

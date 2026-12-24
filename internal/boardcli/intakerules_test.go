@@ -1,4 +1,4 @@
-// intakerules_test.go tables the decisions of the intake verbs over read facts:
+// `intakerules_test.go` tables the decisions of the intake verbs over read facts:
 // the strand's listing split, the step after an import and the refusal of a close.
 
 package boardcli

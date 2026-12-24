@@ -4,5 +4,5 @@
 
 package creelengine
 
-// runPeerHelperWhenAsked does nothing, since no test off Linux runs the binary as a helper.
+// runPeerHelperWhenAsked does nothing.
 func runPeerHelperWhenAsked() {}

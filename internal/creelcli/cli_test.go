@@ -1,8 +1,5 @@
-// cli_test.go drives the `lym creel` verbs through clihelp.ExecuteIn over a hubforge hub.
-// The daemon runs in process on a fake delivery and fake clocks.
-// The rows set the strand name in the environment and replace the package's client seam.
-// That seam is process-global state, so the test does not run in parallel.
-// It also holds the tier1 test of the hub directory's recorded repository, which needs a git repository.
+// cli_test.go tests the `lym creel` verbs over a hub, with the daemon in process on a fake delivery and fake clocks.
+// It also tests the hub directory's recorded repository.
 
 package creelcli
 
@@ -57,16 +54,17 @@ import (
 
 var epoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
-// isProbeWait and isSweepWait tell the delivery workers' waits from the sweep's, on the daemon's clock.
-// Workers wait 1 to 8 seconds; the sweep waits longer than the probe ceiling.
+// isProbeWait reports whether d, a wait on the daemon's clock, is a delivery worker's.
+// Workers wait 1 to 8 seconds.
 func isProbeWait(d time.Duration) bool { return d <= 8*time.Second }
 
+// isSweepWait reports whether d, a wait on the daemon's clock, is the sweep's.
+// The sweep waits longer than the probe ceiling.
 func isSweepWait(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second }
 
-// TestHubDirectoryRecordsRepository covers that Record writes the repository the hub's origin remote names.
-// It needs a git repository, so it runs at tier1.
-// It reads the package's client seam, which is process-global state, so it does not run in parallel.
 func TestHubDirectoryRecordsRepository(t *testing.T) {
+	// It needs a git repository, so it runs at tier1.
+	// It reads the package's client seam, which is process-global state, so it does not run in parallel.
 	tiergate.Require(t, 1)
 
 	root, registry := t.TempDir(), t.TempDir()
@@ -90,7 +88,8 @@ func TestHubDirectoryRecordsRepository(t *testing.T) {
 	}
 }
 
-// isChaseWait tells the chase timer's waits, from one minute to eight, from the workers' and the sweep's.
+// isChaseWait reports whether d, a wait on the daemon's clock, is the chase timer's.
+// The chase timer waits from one minute to eight.
 func isChaseWait(d time.Duration) bool { return d >= time.Minute && d <= 8*time.Minute }
 
 // cliRun is one verb's exit code and the JSON envelope it printed.
@@ -100,12 +99,13 @@ type cliRun struct {
 	raw    string
 }
 
-// errorText is the envelope's error message, empty when it carries none.
+// errorText returns the envelope's error message, empty when it carries none.
 func (r cliRun) errorText() string {
 	text, _ := r.fields["error"].(string)
 	return text
 }
 
+// runCreel runs the creel command in cwd with args and returns its run.
 func runCreel(cwd string, args ...string) cliRun {
 	var out bytes.Buffer
 	code := clihelp.ExecuteIn(Command(), cwd, &out, args)
@@ -120,20 +120,22 @@ type lockedBuffer struct {
 	data bytes.Buffer
 }
 
+// Write implements io.Writer.
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.data.Write(p)
 }
 
+// String implements fmt.Stringer.
 func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.data.String()
 }
 
-// runCreelSplit runs the creel command as runCreel does and returns the stdout run.
-// Stderr goes to the writer it is handed.
+// runCreelSplit runs the creel command in cwd with args, writes its stderr to stderr,
+// and returns the run of its stdout.
 func runCreelSplit(cwd string, stderr io.Writer, args ...string) cliRun {
 	var out bytes.Buffer
 	cmd := Command()
@@ -146,7 +148,7 @@ func runCreelSplit(cwd string, stderr io.Writer, args ...string) cliRun {
 	return run
 }
 
-// The hook inputs Claude Code passes a creel hook on standard input, as far as the engine's parse reads them.
+// Minimal forms of the hook inputs Claude Code passes a creel hook on standard input.
 const (
 	postToolUseInput         = `{"hook_event_name":"PostToolUse"}`
 	stopInput                = `{"hook_event_name":"Stop"}`
@@ -154,7 +156,8 @@ const (
 	subagentStopInput        = `{"hook_event_name":"Stop","agent_id":"agent-1"}`
 )
 
-// runCreelHook runs the creel command as runCreelSplit does with stdin as its standard input.
+// runCreelHook runs the creel command in cwd with args and stdin as its standard input, writes its stderr to stderr,
+// and returns the run of its stdout.
 func runCreelHook(cwd, stdin string, stderr io.Writer, args ...string) cliRun {
 	var out bytes.Buffer
 	cmd := Command()
@@ -168,25 +171,26 @@ func runCreelHook(cwd, stdin string, stderr io.Writer, args ...string) cliRun {
 	return run
 }
 
-// runHookAsync starts runCreelHook in its own goroutine, for a hook verb that waits.
+// runHookAsync starts the creel command in cwd with args and stdin as its standard input, for a hook verb that waits,
+// writes its stderr to stderr, and returns a channel that delivers the run of its stdout.
 func runHookAsync(cwd, stdin string, stderr io.Writer, args ...string) <-chan cliRun {
 	results := make(chan cliRun, 1)
 	go func() { results <- runCreelHook(cwd, stdin, stderr, args...) }()
 	return results
 }
 
-// hookLine is the line a claim hands out for message id from sender with the given body.
+// hookLine returns the line a claim hands out for message id from sender with the given body.
 func hookLine(id int, sender, body string) string {
 	return fmt.Sprintf("[creel] #%d from \"%s\": %s", id, sender, body)
 }
 
-// hookBlock is what hook-read prints for text on event: the claude engine's hook output and a newline.
+// hookBlock returns what hook-read prints for the claude engine for text on event, with its newline.
 func hookBlock(t *testing.T, event shuttleengine.HookEvent, text string) string {
 	t.Helper()
 	return hookOutputLine(t, event, text, "")
 }
 
-// hookOutputLine is what hook-read prints for mail and echo on event: the claude engine's hook output and a newline.
+// hookOutputLine returns what hook-read prints for the claude engine for mail and echo on event, with its newline.
 func hookOutputLine(t *testing.T, event shuttleengine.HookEvent, mail, echo string) string {
 	t.Helper()
 	output, err := claudeengine.New().HookOutput(event, mail, echo)
@@ -199,15 +203,18 @@ func hookOutputLine(t *testing.T, event shuttleengine.HookEvent, mail, echo stri
 // failingWriter is an output that refuses every write.
 type failingWriter struct{}
 
+// Write implements io.Writer.
 func (failingWriter) Write(p []byte) (int, error) { return 0, errors.New("write refused") }
 
-// partialWriter is an output that takes the first half of its first write and then refuses it, and accepts and records every later write.
+// partialWriter is an output that takes the first half of its first write and then refuses it,
+// and accepts and records every later write.
 type partialWriter struct {
 	mu      sync.Mutex
 	data    bytes.Buffer
 	written bool
 }
 
+// Write implements io.Writer.
 func (w *partialWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -219,6 +226,7 @@ func (w *partialWriter) Write(p []byte) (int, error) {
 	return w.data.Write(p)
 }
 
+// String implements fmt.Stringer.
 func (w *partialWriter) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -236,8 +244,8 @@ func logHasEvent(run cliRun, event string) bool {
 	return false
 }
 
-// runCreelInto runs the creel command in cwd, prints to out, and writes stderr to the writer it is handed.
-// It returns the exit code.
+// runCreelInto runs the creel command in cwd with args, writes its stdout to out and its stderr to stderr,
+// and returns the exit code.
 func runCreelInto(cwd string, out, stderr io.Writer, args ...string) int {
 	cmd := Command()
 	cmd.SetOut(out)
@@ -246,7 +254,7 @@ func runCreelInto(cwd string, out, stderr io.Writer, args ...string) int {
 	return clihelp.RunRootCtx(lymcwd.WithCwd(context.Background(), cwd), cmd, out)
 }
 
-// awaitStderr polls the buffer until it holds want, under a real-time deadline that only bounds a failing test.
+// awaitStderr waits until stderr holds want; the real-time deadline only bounds a failing test.
 func awaitStderr(t *testing.T, stderr *lockedBuffer, want string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -259,6 +267,7 @@ func awaitStderr(t *testing.T, stderr *lockedBuffer, want string) {
 	t.Fatalf("stderr = %q; want it to hold %q", stderr.String(), want)
 }
 
+// runAsync starts the creel command in cwd with args and returns a channel that delivers its run.
 func runAsync(cwd string, args ...string) <-chan cliRun {
 	results := make(chan cliRun, 1)
 	go func() { results <- runCreel(cwd, args...) }()
@@ -279,8 +288,7 @@ func awaitRun(t *testing.T, results <-chan cliRun) cliRun {
 
 // advanceUntilReturned steps clock by each newly recorded wait that keep accepts.
 // It stops once the async verb returns and returns its run.
-// Each new wait is stepped on as it is recorded,
-// so a wait an earlier verb's worker recorded late is never taken for one this verb's own work caused.
+// A wait an earlier verb's worker recorded late is never taken for one this verb's own work caused.
 func advanceUntilReturned(t *testing.T, clock *creelfake.Clock, keep func(time.Duration) bool, results <-chan cliRun) cliRun {
 	t.Helper()
 	returned := make(chan struct{})
@@ -337,9 +345,11 @@ func readySlackBridge(t *testing.T, short string) *slackBridge {
 	}
 }
 
+// name returns the full name of the hub's strand with the given role.
 func (r *rig) name(role string) string { return r.short + ":" + role }
 
-// newHubRig builds the rig over the hub and replaces the client seam with a fake clock and a spawn that starts nothing.
+// newHubRig builds the rig over the hub and, until the test ends, replaces the client seam
+// with a fake clock, a temporary registry directory and a spawn that starts nothing.
 func newHubRig(t *testing.T, hub *hubforge.Hub) *rig {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
@@ -366,7 +376,7 @@ func newHubRig(t *testing.T, hub *hubforge.Hub) *rig {
 }
 
 // peerHub returns a rig over a second hub, with that hub's geometry, delivery and clock.
-// The hub's shortname record is rewritten, since hubforge hubs share one shortname.
+// The hub's shortname record is rewritten to shortname, since hubs copied for a test share one shortname.
 // The new rig shares the receiver's seam and client clock, and starts no daemon.
 func (r *rig) peerHub(t *testing.T, hub *hubforge.Hub, shortname string) *rig {
 	t.Helper()
@@ -431,8 +441,8 @@ func (r *rig) startDaemon(t *testing.T) {
 	}
 }
 
-// awaitLogged polls `creel log` until an event carries subject, which says the daemon journaled the message;
-// no signal reaches the test, so it polls on a short tick under a real-time deadline.
+// awaitLogged waits until an event of `creel log` carries subject, which says the daemon journaled the message;
+// the real-time deadline only bounds a failing test.
 func (r *rig) awaitLogged(t *testing.T, subject string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -494,6 +504,7 @@ func TestCreelCLI(t *testing.T) {
 			}
 			return byName
 		}
+		// recordHubs records the hubs in the client seam's registry directory.
 		recordHubs := func(t *testing.T, hubs ...*rig) {
 			t.Helper()
 			registry, err := seam.registryDir()
@@ -725,7 +736,8 @@ func TestCreelCLI(t *testing.T) {
 			if text := messageStderr.String(); code != 1 || !strings.HasPrefix(text, "creel: ") || !strings.Contains(text, "write refused") || !strings.Contains(text, "unread") {
 				t.Errorf("creel read of a message into a failing writer = (%d, %q); want exit 1 and a creel: line holding the write's error and unread", code, text)
 			}
-			// The daemon releases the dropped read's reservation only once it sees the connection close, so the retry runs under a real-time deadline.
+			// The daemon releases the dropped read's reservation only once it sees the connection close,
+			// so the retry runs under a real-time deadline.
 			deadline := time.Now().Add(10 * time.Second)
 			for {
 				read := runCreel(r.cwd, "read", "--envelope")
@@ -1449,7 +1461,8 @@ func TestCreelCLI(t *testing.T) {
 		if got := awaitRun(t, runHookAsync(r.cwd, postToolUseInput, failingWriter{}, "hook-wait", "claude")); got.code != 0 || got.raw != "" {
 			t.Fatalf("hook-wait over a refusing stderr = (%d, %q); want exit 0 printing nothing", got.code, got.raw)
 		}
-		// The daemon releases the ring's claim on its own goroutine once it reads the closed connection, so a hook-read before that prints nothing and claims nothing.
+		// The daemon releases the ring's claim only once it reads the closed connection,
+		// so a hook-read before that prints nothing and claims nothing.
 		want := hookBlock(t, shuttleengine.HookEventToolBoundary, hookLine(1, alpha, "mail"))
 		deadline := time.Now().Add(10 * time.Second)
 		for {
@@ -1619,17 +1632,21 @@ func TestCreelCLI(t *testing.T) {
 		r.delivery.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta))
 		r.startDaemon(t)
 
+		// lost runs the verb into a failing writer and returns its exit code and its stderr without the last newline.
 		lost := func(args ...string) (int, string) {
 			var stderr lockedBuffer
 			code := runCreelInto(r.cwd, failingWriter{}, &stderr, args...)
 			return code, strings.TrimSuffix(stderr.String(), "\n")
 		}
+		// wantLine checks that the verb, run into a failing writer, exits 1 with want on stderr.
 		wantLine := func(args []string, want string) {
 			t.Helper()
 			if code, line := lost(args...); code != 1 || line != want {
 				t.Errorf("creel %v into a failing writer = (%d, %q); want exit 1 and %q", args, code, line, want)
 			}
 		}
+		// wantIDLine checks that the verb, run into a failing writer, exits 1 with a stderr line matching pattern,
+		// and returns what the pattern's first group matched, empty when the check fails.
 		wantIDLine := func(args []string, pattern string) string {
 			t.Helper()
 			code, line := lost(args...)
@@ -1640,6 +1657,7 @@ func TestCreelCLI(t *testing.T) {
 			}
 			return match[1]
 		}
+		// wantStored checks that the log lists a posted event for id.
 		wantStored := func(id string) {
 			t.Helper()
 			if !logHasEvent(runCreel(r.cwd, "log", "--id", id), "posted") {

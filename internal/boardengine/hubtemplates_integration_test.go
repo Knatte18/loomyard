@@ -1,6 +1,6 @@
-// hubtemplates_integration_test.go declares the hub templates that several tests or table rows of this package copy.
-// Each template is built once per test binary, so a test that copies one starts with its pairs made.
-// It also holds the pair publishing, the board entries and the run record writes the hub flows share.
+// hubtemplates_integration_test.go declares the hub templates for the integration tests and the helpers they share.
+// Each template is built once per test binary, and a copy of it starts with its pairs made.
+// The helpers publish pairs, build board entries and write run records.
 
 package boardengine_test
 
@@ -24,7 +24,7 @@ func titledEntryJSON(slug, title, extra string) string {
 	return fmt.Sprintf(`{"slug":%q,"title":%q,"kind":"task","labels":["bug"],"issues":[],"depends_on":[]%s}`, slug, title, extra)
 }
 
-// entryJSON is titledEntryJSON for an entry titled by its slug.
+// entryJSON returns the board entry of the task slug, titled by the slug, with extra appended to its fields.
 func entryJSON(slug, extra string) string {
 	return titledEntryJSON(slug, slug, extra)
 }
@@ -39,7 +39,7 @@ func addPublishedPair(tb testing.TB, h *hubforge.Hub, slug, parent string) {
 	gitkit.Git(tb, records, "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, records))
 }
 
-// publishReconcilePairs puts the prime's records branch of h on origin, then adds the pairs under the prime in order.
+// publishReconcilePairs puts the prime's records branch of h on origin and adds the pairs under the prime in order.
 func publishReconcilePairs(tb testing.TB, h *hubforge.Hub, pairs ...string) {
 	tb.Helper()
 	gitkit.Git(tb, h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, h.PrimeRecords()))
@@ -64,8 +64,8 @@ func writeRunStatus(tb testing.TB, prime *lymcwd.Location, slug, producer string
 	}
 }
 
-// reconcileTaskHub is the prime-anchored hub with the prime's records branch on origin and the published pair "task".
-// The pair sits under the prime, with its code branch's upstream set and its records branch on origin.
+// reconcileTaskHub is the prime-anchored hub with the prime's records branch on origin.
+// It holds the pair "task" under the prime, with its code branch's upstream set and its records branch on origin.
 var reconcileTaskHub = hubforge.Registration{
 	Key:  "boardengine-reconcile-task",
 	Base: hubforge.Shape{Anchor: "."},
@@ -74,8 +74,9 @@ var reconcileTaskHub = hubforge.Registration{
 	},
 }
 
-// reconcileTaskFinishedHub is the prime-anchored hub with the prime's records branch on origin and two published pairs.
-// The pairs "task" and "finished" sit under the prime, in that order, each published as in reconcileTaskHub.
+// reconcileTaskFinishedHub is the prime-anchored hub with the prime's records branch on origin.
+// It holds the pairs "task" and "finished" under the prime, in that order.
+// Each has its code branch's upstream set and its records branch on origin.
 var reconcileTaskFinishedHub = hubforge.Registration{
 	Key:  "boardengine-reconcile-task-finished",
 	Base: hubforge.Shape{Anchor: "."},
@@ -84,11 +85,10 @@ var reconcileTaskFinishedHub = hubforge.Registration{
 	},
 }
 
-// pushedPairSlug is the slug of the pair pushedPairHub holds.
+// pushedPairSlug is the slug of the pair pushedPairHub holds, whose code and records branches are on origin.
 const pushedPairSlug = "pushedpair"
 
-// pushedPairHub is the prime-anchored hub with the pair pushedPairSlug.
-// A priming pair push has put both of the pair's branches on origin.
+// pushedPairHub is the prime-anchored hub with one pair whose code and records branches are both on origin.
 var pushedPairHub = hubforge.Registration{
 	Key:  "boardengine-pushed-pair",
 	Base: hubforge.Shape{Anchor: ".", Pairs: []string{pushedPairSlug}},

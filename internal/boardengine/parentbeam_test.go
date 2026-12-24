@@ -1,5 +1,5 @@
 // parentbeam_test.go covers ParentBeam over a list of entries.
-// It also covers the parent_beam that a Board's list and ParentBeamOf carry.
+// It also covers the parent_beam of a board's listing and the beam a board reports for one entry.
 
 package boardengine_test
 
@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParentBeam pins the beam an entry resolves to over a plain list.
-// It also pins the parent_beam that a Board's list and ParentBeamOf carry from the Config.ParentOf seam.
 func TestParentBeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

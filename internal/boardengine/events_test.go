@@ -14,11 +14,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone pins which replay losses are filed under an entry,
-// and that each event names the replayer that lost or refused the change.
 func TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone(t *testing.T) {
 	tiergate.Require(t, 0)
-	// Not parallel: it sets the environment that keeps the append off git.
+	// Not parallel: the environment is shared by every test in the process.
 	t.Setenv("BOARD_SKIP_GIT", "1")
 	b, dir := newTestBoard(t)
 	if _, err := b.UpsertTask(map[string]any{"slug": "my-task", "title": "Mine", "kind": "task", "labels": bugLabels}); err != nil {
@@ -53,10 +51,6 @@ func TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone(t *testing.
 	}
 }
 
-// TestBoardWritesRecordEvents pins one event per write that changes an entry.
-// The event carries the write's actor, net change and why.
-// It also pins that a run's own status write makes no event,
-// and that a merge's event names the entry each removed entry was folded into.
 func TestBoardWritesRecordEvents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,5 +1,5 @@
 // help_test.go pins the documented payload schema visible via --help for every board leaf command.
-// Each test drives clihelp.Execute with --help and asserts that the Long output contains the documented field names.
+// Each test checks that the help text of a leaf command names its documented fields.
 // It also asserts that no removed token (id_or_slug, phase, group) appears, since one would signal a stale description.
 
 package boardcli_test
@@ -16,9 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// runHelp runs clihelp.Execute for a leaf command with --help and returns the combined stdout.
+// runHelp returns the help text of a leaf command, with --help added to args.
 // The leaf command is named by one or more path segments, e.g. "upsert" or "set-status".
-// Help output needs no seeded cwd, because cobra intercepts --help before PersistentPreRunE executes.
+// The help text needs no seeded working directory.
 func runHelp(t *testing.T, args ...string) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -26,10 +26,6 @@ func runHelp(t *testing.T, args ...string) string {
 	return buf.String()
 }
 
-// TestHelpSchema_LeafCommands asserts that each leaf command's --help names its documented fields.
-// It also asserts that none of the removed tokens (id_or_slug, phase, group) appears.
-// Every slug-taking verb's help states the limit from boardengine.MaxSlugLength, so it cannot drift from validation.
-//
 //testtiming:keep pins every leaf command's documented field names, removed tokens, the slug-limit sentence and the sibling-warning sentence in --help, which its covering test does not assert
 func TestHelpSchema_LeafCommands(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -38,9 +34,10 @@ func TestHelpSchema_LeafCommands(t *testing.T) {
 	removedTokens := []string{"id_or_slug", "phase", "group"}
 
 	tests := []struct {
-		name           string
-		args           []string
-		mustContain    []string // field names or tokens that must appear in the Long
+		name string
+		args []string
+		// field names or tokens that must appear in the help text
+		mustContain    []string
 		mustNotContain []string // overrides removedTokens for a specific command (merged)
 	}{
 		{

@@ -1,6 +1,4 @@
-// smoke_tmux_test.go proves creel's delivery on a real tmux pane that runs a shell script standing in for a provider.
-// The script draws a ready marker and an input box line, echoes each line it reads and redraws idle,
-// and a fake shuttle engine reads those frames.
+// smoke_tmux_test.go proves creel's delivery in a real tmux pane running a stand-in provider script.
 
 package creelcli
 
@@ -24,7 +22,8 @@ const (
 	fakeProviderBox = "[ input ]"
 )
 
-// fakeProviderScript draws the ready marker and the input box line, echoes each line it reads and redraws idle.
+// fakeProviderScript is the shell script that runs as the fake provider.
+// It shows the ready marker and the input box, and echoes each input line as `GOT: <line>`.
 const fakeProviderScript = `#!/bin/sh
 draw() { printf 'READY>\n[ input ] '; }
 draw
@@ -34,8 +33,8 @@ while IFS= read -r line; do
 done
 `
 
-// scriptProviderEngine is a shuttle engine over the fake provider's frames:
-// ready once the marker is drawn, idle when the last line is the empty input box.
+// scriptProviderEngine reports the fake provider's frames as ready once the ready marker is drawn,
+// and as idle while the last line is the empty input box.
 type scriptProviderEngine struct {
 	shuttlefake.Engine
 }
@@ -74,11 +73,6 @@ func (e *scriptProviderEngine) CompactSessionSequence(string) []shuttleengine.Pa
 
 func (e *scriptProviderEngine) ReloadPluginsSequence() []shuttleengine.PaneInput { return nil }
 
-// TestSmokeCreelFakeProviderPane runs the real daemon on the real socket.
-// The hub's one strand is the fake provider.
-// The strand carries the provider tag `script` and no `CreelHooks` mark, so it is a pane-mail strand.
-// A post is acknowledged and its carried line is typed into the pane.
-// A privileged inject is typed and reported injected, and the log shows the events.
 func TestSmokeCreelFakeProviderPane(t *testing.T) {
 	tiergate.Require(t, 2)
 	// The strand name in the environment is process-global state, set by newSmokeHub.
@@ -99,7 +93,7 @@ func TestSmokeCreelFakeProviderPane(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("lym creel post = %d; output: %s", code, posted)
 	}
-	// The test process posts as EXTERNAL, whose mail is carried in its own line rather than reminded.
+	// The test process posts as EXTERNAL, so its mail is awaited as a carried line.
 	if capture, ok := smoke.awaitPane(t, guid, "[creel] #1 from "); !ok {
 		t.Fatalf("the carried line was not typed into the pane; pane:\n%s", capture)
 	}

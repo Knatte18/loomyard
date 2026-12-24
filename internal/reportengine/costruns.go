@@ -11,11 +11,15 @@ import (
 )
 
 // RunCost is the cost of one landed or live run.
-// Landed is the commit time of the run's archive tag, absent for a live run, which has no tag and so no Tag.
-// CostUSD is nil when any session's cost is unknown or the run has none, as a cell's run figure is.
-// KnownUSD sums the known session costs and UnpricedSessions counts the sessions of unknown cost.
-// Hours is nil when none is known; a live run has none.
-// Sized says the landed-size record exists, and LinesAdded and LinesDeleted are then its counts.
+// Landed is the commit time of the run's archive tag, absent for a live run.
+// A live run has no tag, so Tag is empty.
+// CostUSD is nil when any session's cost is unknown or the run has none.
+// KnownUSD sums the known session costs,
+// and UnpricedSessions counts the sessions of unknown cost.
+// Hours is nil when none is known.
+// A live run has no hours.
+// Sized says the landed-size record exists,
+// and LinesAdded and LinesDeleted are then its counts.
 // Rows holds one entry for each run row that spawned a session.
 type RunCost struct {
 	Slug             string       `json:"slug"`
@@ -50,7 +54,8 @@ type RunCostRow struct {
 }
 
 // runCostOf builds the cost of the run slug from its usage and the figures priced from it.
-// The dollars, hours and size are the figures', so a run agrees with its cell.
+// The total cost and the hours come from the figures, the known cost sums the sessions' known costs,
+// and the line counts come from the usage when the figures are sized.
 // The caller sets Landed.
 func runCostOf(slug, tag string, usage shedrun.RunUsage, figures costRun) RunCost {
 	run := RunCost{
@@ -77,6 +82,9 @@ func runCostOf(slug, tag string, usage shedrun.RunUsage, figures costRun) RunCos
 // runCostRows groups sessions by their row, in the order of each row's first session start.
 // A row none of whose sessions has a valid start stamp comes after the rows that have one, in the order it first appears.
 func runCostRows(sessions []shedrun.SessionUsageRecord) []RunCostRow {
+	// group is a row under construction.
+	// first is the earliest valid start among its sessions,
+	// and hasStart reports whether one exists.
 	type group struct {
 		row      RunCostRow
 		first    time.Time
@@ -131,7 +139,8 @@ func newestFirst(runs []RunCost) {
 }
 
 // liveRunCosts returns the cost of each run of live whose slug is not in tagged, the highest known cost first.
-// A live run has no tag, no landing time and no hours, and its sessions so far give its dollars.
+// A live run has no tag, no landing time and no hours,
+// and its sessions so far give its dollars.
 func liveRunCosts(live []liveRun, tagged map[string]bool) []RunCost {
 	costs := []RunCost{}
 	for _, run := range live {

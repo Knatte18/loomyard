@@ -1,5 +1,4 @@
 // cost.go declares the cost report's options and result types, and ComputeCost, which prices landed runs.
-// Each run's figures come from the usage records it keeps in its tree.
 
 package reportengine
 
@@ -22,11 +21,11 @@ import (
 // CostNoteTooFewRuns is the note of a cell holding fewer runs than its minimum run count, which then carries no figure.
 const CostNoteTooFewRuns = "too few runs"
 
-// secondsPerHour converts a run's seconds into the hours the report states.
+// secondsPerHour is the number of seconds in an hour.
 const secondsPerHour = 3600
 
-// CostOptions shapes a cost report.
-// The engine runs no process and reads no clock, so the caller supplies every input.
+// CostOptions holds the inputs of a cost report.
+// The caller supplies every one.
 type CostOptions struct {
 	// Since is the UTC date the window opens at: a run enters when its archive tag is committed on or after it.
 	Since time.Time
@@ -35,7 +34,7 @@ type CostOptions struct {
 	MinRuns int
 
 	// Live lists the slugs of the runs in flight, whose sessions so far enter the by-day aggregate.
-	// Nil reads no branch.
+	// A nil list adds no run.
 	Live []string
 }
 
@@ -76,14 +75,13 @@ type CostCell struct {
 	HoursFit     *CostFit `json:"hours_fit"`
 }
 
-// CostReport is the result of ComputeCost.
-// ByRole, ByModel and ByRoleModel split the landed runs' spend by session role, by model and by both.
-// Each lists the highest cost first.
+// CostReport is the cost of the runs in a time window, with the landed runs' spend split by session role, by model and by both.
+// ByRole, ByModel and ByRoleModel each list their highest cost first.
 // Warnings holds one line per model of ByModel with sessions of unknown cost, in ByModel's order, and is never nil.
 // Days is the cost of every session of every run read, landed or not, by UTC day and model, oldest day first.
-// Unpriced lists the sessions of unknown cost the days count, and Undated counts the sessions with no day.
+// Unpriced lists the sessions of unknown cost that Days counts, and Undated counts the sessions with no day.
 // Runs is the cost of each landed run, the latest landed first.
-// Live is the cost of each run of CostOptions.Live that has no archive tag in the window, the highest known cost first.
+// Live is the cost of each run in flight that the caller names and that has no archive tag in the window, the highest known cost first.
 type CostReport struct {
 	Selection   CostSelection     `json:"selection"`
 	Cells       []CostCell        `json:"cells"`
@@ -108,7 +106,8 @@ type costCellKey struct {
 
 // costRun is one landed run's figures.
 // usd and hours are nil when the run has no such figure.
-// sized says the run's landed diff size is known; size is its changed lines per 100.
+// sized says the run's landed diff size is known.
+// size is its changed lines per 100.
 type costRun struct {
 	usd   *float64
 	hours *float64
@@ -116,29 +115,24 @@ type costRun struct {
 	size  float64
 }
 
-// ComputeCost prices the landed runs of src whose archive tag is committed on or after opts.Since.
-// Runs of every recipe are priced.
-// A run's figures are parsed by shedrun.ParseRunUsage from the usage files at its tag's commit;
-// they never come from a review round's usage record.
-// A run with no run record, or with a usage file that does not decode, is skipped and listed as a finding.
+// ComputeCost prices the landed runs of every recipe in src whose archive tag is committed on or after opts.Since.
+// A run's figures come from its usage at its tag's commit, never from a review round's usage record.
 // A run is landed when its usage holds a landed-size record.
 // For a recipe with no Finalize row, a run is landed when its status at the tag is done.
-// Any other run is left out.
 // A tapestry run whose stored-record flag is set counts in the arras cell of its profile and flag.
 // Such a run walked arras's rows from a record stored before it started.
-// A run's dollars are the sum of its sessions' costs;
-// they are absent when it has no session or any session has an unknown cost.
-// A run's hours are its active time from the timing report when that report times the run;
-// otherwise they are the union of its sessions' spans.
-// The same landed runs feed the splits by role and model, which no minimum run count hides.
-// There each fork a session's record lists counts under the fork's own role, and the rest under the session's role;
-// a session whose record lists no forks counts wholly under its role.
+// A run's dollars are the sum of its sessions' costs,
+// absent when it has no session or any session has an unknown cost.
+// A run's hours are its active time when the timing covers the run, otherwise the union of its sessions' spans,
+// absent when those spans cover no time.
+// The landed runs also feed the splits by role and by model, which no minimum run count hides.
+// A session's record that lists forks counts each fork under the fork's own role and the rest under the session's role;
+// a session with no forks counts wholly under its role.
 // A session that ran on several models counts each model's cost under that model.
-// The by-day aggregate counts every run whose usage reads, landed or not:
-// each archive tag in the window, and the runs in flight named by opts.Live.
-// A session with no end or start stamp is no finding; Undated counts them.
-// Each landed run, and each live run with no archive tag in the window, also gets a RunCost row.
-// An error is a failed read of the repositories themselves.
+// Days counts every run whose usage reads, landed or not:
+// each archive tag in the window, and each run in flight that opts.Live names.
+// A session with no end or start stamp is no finding and counts in Undated.
+// Each landed run gets a row in Runs, and each run in flight with no archive tag in the window a row in Live.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	since := opts.Since.UTC()
 	report := CostReport{
@@ -250,7 +244,7 @@ func costCellRecipe(rec shedrun.RunUsageRecord) string {
 	return rec.Recipe
 }
 
-// readRunUsage reads the usage directory at tag's commit and parses it.
+// readRunUsage reads the run's usage at tag's commit.
 // A finding, and no usage, comes back for a file that does not decode and for a directory holding no run record.
 func readRunUsage(records Reader, tag gitrepo.TagRef) (shedrun.RunUsage, *Finding, error) {
 	files, err := readUsageFiles(records, tag)
@@ -293,7 +287,8 @@ func readUsageFiles(records Reader, ref gitrepo.TagRef) (map[string][]byte, erro
 
 // terminalRowDone reports whether the run's status at tag's commit is done.
 // A done status is the landed mark of a recipe with no Finalize row.
-// A status that does not decode is a finding and not done, and an absent status is not done.
+// A status that does not decode is not done and gives a finding.
+// An absent status is not done.
 func terminalRowDone(records Reader, tag gitrepo.TagRef, slug string) (bool, *Finding, error) {
 	rels, err := shedrun.TreeRunRels(slug)
 	if err != nil {
@@ -314,7 +309,8 @@ func terminalRowDone(records Reader, tag gitrepo.TagRef, slug string) (bool, *Fi
 }
 
 // priceRun reduces a landed run's usage to its dollar and hour figures and its landed size.
-// A run the timing report timed takes its active seconds from activeSeconds, keyed by tag.
+// Its hours are its active seconds when activeSeconds holds its tag,
+// and otherwise the time its sessions span, or none when that is zero.
 func priceRun(usage shedrun.RunUsage, activeSeconds map[string]int64, tag string) costRun {
 	var run costRun
 
@@ -363,7 +359,8 @@ func sessionSpans(sessions []shedrun.SessionUsageRecord) time.Duration {
 }
 
 // costCell builds the cell of key over its runs.
-// Under minRuns it keeps only the run count and sets the note; otherwise it fills the means and the fits.
+// Under minRuns it keeps only the run count and sets the note.
+// Otherwise it fills the means and the fits.
 func costCell(key costCellKey, runs []costRun, minRuns int) CostCell {
 	cell := CostCell{Recipe: key.recipe, Profile: key.profile, StoredRecord: key.storedRecord, Runs: len(runs)}
 	if len(runs) < minRuns {

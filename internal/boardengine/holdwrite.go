@@ -18,20 +18,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
-// holdSetterBeforePushHooks maps a board directory to a func() that FixHold and ClearHold over that board run once.
-// It runs between their commit and their first push, and it is empty in production.
-// A test stores one under its own board to plant another clone's write there, so tests over other boards run beside it.
+// holdSetterBeforePushHooks maps a board directory to a func() that runs once,
+// between the commit and the first push of a FixHold or ClearHold over that board.
+// It is empty in production; a test stores one for its own board to plant another clone's write.
 var holdSetterBeforePushHooks sync.Map
 
 // runHoldSetterHook removes the hook stored for boardDir and runs it, and does nothing when none is stored.
-// A setter passes it as its before-push step, so a stored hook is taken only when the push is reached.
+// A stored hook is taken only when the push is reached.
 func runHoldSetterHook(boardDir string) {
 	if hook, stored := holdSetterBeforePushHooks.LoadAndDelete(boardDir); stored {
 		hook.(func())()
 	}
 }
 
-// HoldWrite reports what WriteHold did.
+// HoldWrite describes the outcome of a hold write.
 type HoldWrite struct {
 	// Wrote reports whether the hold was appended and pushed.
 	Wrote bool
@@ -39,16 +39,14 @@ type HoldWrite struct {
 	Standing *Hold
 }
 
-// WriteHold appends hold to the board at boardDir in one pull-first Bolt commit and pushes it before it returns.
-// After the pull it judges the holds that stand.
-// A hold of another machine stands, so nothing is written and it is returned in Standing.
-// A hold of the same machine with the same kind and subjects stands too, so nothing is written, and Standing is nil.
+// WriteHold writes hold to the board at boardDir in one commit and pushes it before it returns.
+// A hold of another machine that stands is returned in Standing and nothing is written.
+// A hold of the same machine with the same kind and subjects already stands, so nothing is written and Standing is nil.
 // A hold of the same machine with another kind or other subjects is appended beside the standing one.
-// A re-run of a cut write is therefore idempotent, and a hold another machine pushed meanwhile wins.
-// The machines are compared through the registry the pull brought,
-// so a hold under a former name reads as the same machine.
-// A kind that is neither HoldKindAdopt nor HoldKindAdoptFix, or an adopt-fix hold with no FixTask, is refused.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
+// A hold another machine pushes in the meantime wins over this write.
+// A machine under a former name counts as the same machine.
+// The hold's Kind must be HoldKindAdopt or HoldKindAdoptFix, with a FixTask for the latter.
+// With origin unreachable, the error matches ErrOwnerOriginUnreachable under errors.Is.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 	if hold.Kind != HoldKindAdopt && hold.Kind != HoldKindAdoptFix {
@@ -88,7 +86,8 @@ func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 }
 
 // judgeHoldWrite judges the write of hold against the holds that stand.
-// It returns the first hold of another machine as standing, as sameMachine reads two machine names.
+// It returns the first hold of another machine as standing;
+// sameMachine decides whether two machine names are one machine.
 // With none, repeated reports whether a standing hold has hold's kind and the same subjects in the same order.
 func judgeHoldWrite(holds []Hold, sameMachine func(a, b string) bool, hold Hold) (standing *Hold, repeated bool) {
 	for _, held := range holds {
@@ -131,7 +130,7 @@ func (e *HoldRefusal) Error() string {
 	return fmt.Sprintf("adopt hold refused: %s; way forward: %s", e.Reason, e.WayForward)
 }
 
-// AdoptRequest describes the one-commit write of `lym adopt`.
+// AdoptRequest describes the one-commit write of an adopt.
 type AdoptRequest struct {
 	// Machine is this machine's name, the owner and the hold's machine to record.
 	Machine string
@@ -150,10 +149,11 @@ type AdoptRequest struct {
 	// Now is the time the hold is written at.
 	Now time.Time
 	// BeforePush runs once between the commit and the first push; nil in production.
+	// A nil BeforePush runs nothing.
 	BeforePush func()
 }
 
-// AdoptWrite reports what WriteAdopt left standing.
+// AdoptWrite describes the outcome of an adopt write.
 type AdoptWrite struct {
 	// Hold is the hold that stands after the push.
 	Hold Hold
@@ -163,18 +163,16 @@ type AdoptWrite struct {
 	Recorded []string
 }
 
-// WriteAdopt writes the adopt in one pull-first Bolt commit and pushes it before it returns:
-// the hold, the owner of each subject, and this machine's registry entry.
-// Over the store the pull brought, with no hold standing it appends an adopt hold naming each subject's prior owner.
-// This machine's hold over the same subjects is kept as it stands, its kind, fix task and try counts included.
-// This machine's hold over other subjects, an overlapping set included, is refused, naming its subjects.
-// Another machine's hold is refused, naming that machine and when it wrote the hold.
-// With TakeHold that machine's hold over the same subjects is rewritten to name this machine.
-// It keeps kind, fix task, try counts and prior owners; over other subjects it is refused.
-// A rejected push replays the commit onto origin's tip, which refuses it whole over a hold another machine wrote.
-// After the push it re-reads the local board.
-// It refuses, naming the winner, when a subject's owner or the hold reads as another machine.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
+// WriteAdopt writes the adopt in one commit and pushes it before it returns:
+// the hold, the owner of each subject and this machine's registry entry.
+// With no hold standing, it appends an adopt hold naming each subject's prior owner.
+// This machine's hold over the same subjects is kept as it stands, with its kind, fix task and try counts.
+// This machine must hold nothing over other subjects, an overlapping set included.
+// Another machine's hold must not stand, unless TakeHold rewrites it over the same subjects to name this machine.
+// The rewrite keeps the hold's kind, fix task, try counts and prior owners.
+// After the push, the adopt is final only when each subject's owner and the hold read as this machine.
+// A hold another machine pushes in the meantime wins over this write.
+// With origin unreachable, the error matches ErrOwnerOriginUnreachable under errors.Is.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 	subjects := adoptSubjects(req)
@@ -205,14 +203,14 @@ func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 	return settleAdopt(owners, req.Identity, subjects, written, kept)
 }
 
-// FixHold rewrites this machine's hold to kind adopt-fix naming fixTask, with FixMachine this machine's name.
-// Each subject's Tries comes from tries, and a subject absent from it keeps its own.
-// It pushes in one pull-first Bolt commit and re-reads the local board after the push:
-// it returns the hold only when this machine's hold stands as written.
-// No hold standing is refused with the adopt that writes one.
-// A hold of another machine is refused naming that machine.
-// A replay that lost the change, or one a take-hold refused, is refused the same way after the push.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
+// FixHold rewrites this machine's hold to kind adopt-fix naming fixTask, with FixMachine set to this machine's name.
+// It pushes in one commit.
+// Each subject's Tries comes from tries,
+// and a subject absent from tries keeps its own.
+// The hold is returned only when this machine's hold still stands as written after the push.
+// This machine's hold must already stand, written by an adopt,
+// and another machine's hold is never rewritten.
+// With origin unreachable, the error matches ErrOwnerOriginUnreachable under errors.Is.
 func FixHold(boardDir string, here machinename.Identity, fixTask string, tries map[string]int) (Hold, error) {
 	var want Hold
 	write := func() ([]string, error) {
@@ -239,12 +237,11 @@ func FixHold(boardDir string, here machinename.Identity, fixTask string, tries m
 	return settleFixHold(owners, here, want)
 }
 
-// ClearHold removes this machine's hold in one pull-first Bolt commit, pushes it, and reports whether a hold stood.
-// It returns false, writing nothing, when no hold stands.
-// A hold of another machine is left and refused, naming that machine.
-// It re-reads the local board after the push and refuses when a hold of this machine, or another machine's, still stands:
-// a replay that lost the removal, or one a take-hold refused.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
+// ClearHold removes this machine's hold in one commit, pushes it, and reports whether a hold stood.
+// With no hold standing, nothing is written.
+// Another machine's hold is never removed.
+// The removal is final only when no hold of this machine or of another machine still stands after the push.
+// With origin unreachable, the error matches ErrOwnerOriginUnreachable under errors.Is.
 func ClearHold(boardDir string, here machinename.Identity) (bool, error) {
 	var cleared bool
 	var subjects []string

@@ -23,7 +23,8 @@ func TestRegistryCheck(t *testing.T) {
 		name     string
 		registry Registry
 		reg      Registration
-		// wantRefusal is the refusal's Error text; empty requires the registration to pass.
+		// wantRefusal is the refusal's Error text.
+		// Empty requires the registration to pass.
 		wantRefusal string
 		wantMachine string
 		wantWay     string

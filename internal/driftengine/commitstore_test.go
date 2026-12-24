@@ -1,6 +1,5 @@
-// commitstore_test.go — the rig of the driftengine tier 0 tests:
-// the in-memory records store and each verb's fixture over it.
-// It also holds the tree writers, readers and config seeders those tests share.
+// commitstore_test.go — the rig of the driftengine tier 0 tests: the in-memory records store, each verb's fixture over it,
+// and the tree writers, readers and config seeders those tests share.
 // The store fakes the three seams that commit with trailers, find a trailer's commit and read a file at a commit.
 
 package driftengine
@@ -43,7 +42,8 @@ type fakeRecordsCommit struct {
 // It starts from the previous commit's tree.
 type commitStore struct {
 	root string
-	// codeHead is the code HEAD the Head seam reports; a test sets it between commits.
+	// codeHead is the code HEAD the Head seam reports;
+	// a test sets it between commits.
 	codeHead string
 
 	mu      sync.Mutex
@@ -250,7 +250,7 @@ func (f *baselineFixture) seedScopeRecord(rec ScopeRecord) {
 	}
 }
 
-// seedBaseline writes a baseline directory with one file, which Drift-Await digests when it counts a capture.
+// seedBaseline writes a baseline directory with one file, for a counted capture to digest.
 func (f *baselineFixture) seedBaseline() {
 	f.t.Helper()
 	writeTree(f.t, f.paths.BaselineDir, map[string]string{"a.txt": "x=1\n"})
@@ -390,7 +390,7 @@ func (f *checkFixture) seal(expected string) {
 	}
 }
 
-// edit overwrites a file after it was committed, which the guards read as a change.
+// edit overwrites a file after it was committed, to give the guards a change to find.
 func (f *checkFixture) edit(path, content string) {
 	f.t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -411,7 +411,8 @@ type expectFixture struct {
 	// commits is what CommitsSince answers, and liveChair whether a probe finds the agent's chair.
 	commits   []string
 	liveChair bool
-	// agentFile is what the scripted agent writes to expected.yaml at each arrival; it writes none when empty.
+	// agentFile is what the scripted agent writes to expected.yaml at each arrival;
+	// it writes none when empty.
 	agentFile string
 	// listings holds the listing file at each agent arrival, and listingPaths the path each ExpectTable call was handed.
 	listings     []string
@@ -451,7 +452,7 @@ func newExpectFixture(t *testing.T) *expectFixture {
 	return f
 }
 
-// agentArrives is the scripted agent's action at each arrival: it reads the listing and writes agentFile.
+// agentArrives reads the listing and writes agentFile, as the scripted agent's action at each arrival.
 func (f *expectFixture) agentArrives() {
 	if listing, err := os.ReadFile(f.paths.Listing); err == nil {
 		f.listings = append(f.listings, string(listing))
@@ -535,13 +536,15 @@ type verifyFixture struct {
 	// row is the row the Status seam reports.
 	row    string
 	config Config
-	// current holds the next capture's files; captureDir is the last capture's directory, captureFails fails the next.
+	// current holds the next capture's files;
+	// captureDir is the last capture's directory, captureFails fails the next.
 	current      map[string]string
 	captureDir   string
 	captureFails bool
 	captures     int
 	compares     int
-	// compare is what the Compare seam returns; caseRulings is the ruling the judge gives each failing case by name.
+	// compare is what the Compare seam returns;
+	// caseRulings is the ruling the judge gives each failing case by name.
 	compare     CompareResult
 	caseRulings map[string]Ruling
 	// endedRoles holds the roles of each call of EndRoles.
@@ -553,7 +556,8 @@ type verifyFixture struct {
 	// checkoutsErr, when set, is what the checkouts read fails with, so taking the judge snapshot fails.
 	checkoutsErr   error
 	recordsChanged []string
-	// reviewBase is what the ReviewBase seam answers; changedFiles and commitMessages are what the range's reads answer.
+	// reviewBase is what the ReviewBase seam answers;
+	// changedFiles and commitMessages are what the range's reads answer.
 	// addedDiff is the diff of the files the range adds, which the full range diff holds after the changed files' diffs.
 	// changedFilesBases, commitMessagesBases and rangeDiffBases hold the base each of those reads was called with.
 	reviewBase          string
@@ -563,17 +567,21 @@ type verifyFixture struct {
 	changedFilesBases   []string
 	commitMessagesBases []string
 	rangeDiffBases      []string
-	// fileRulings maps a listed file's path to the loosened checks the judge rules on it; a file with none is ruled none.
+	// fileRulings maps a listed file's path to the loosened checks the judge rules on it;
+	// a file with none is ruled none.
 	fileRulings map[string][]LoosenedRuling
 	// fileCarriedBy maps a listed file's path to the files the judge names as carrying its removed checks.
 	fileCarriedBy map[string][]string
-	// rulings maps a cell's "<case> <key>" to its ruling, which defaults to matching; rangeChecked is the open-range note.
+	// rulings maps a cell's "<case> <key>" to its ruling, which defaults to matching;
+	// rangeChecked is the open-range note.
 	rulings      map[string]Ruling
 	rangeChecked string
-	// onArrival runs at each judge arrival before the judgement is written; badJudgement makes it unparsable.
+	// onArrival runs at each judge arrival before the judgement is written;
+	// badJudgement makes it unparsable.
 	onArrival    func()
 	badJudgement bool
-	// reasonOf, when set, gives the reason the judge writes for each cell; it defaults to a fixed sentence.
+	// reasonOf, when set, gives the reason the judge writes for each cell;
+	// it defaults to a fixed sentence.
 	// reverseCells makes the judge write its rulings in the reverse of the request's order.
 	reasonOf     func(cell JudgeCell) string
 	reverseCells bool
@@ -878,7 +886,7 @@ func (f *verifyFixture) judgementGone() bool {
 	return os.IsNotExist(err)
 }
 
-// commit is the action of the judge committing on the code side.
+// commit returns the action of the judge committing on the code side.
 func (f *verifyFixture) commit() func() { return func() { f.codeCheckout.Head = "code-2" } }
 
 // judgeFixture holds the fake code and records checkouts and a scratch directory.
@@ -891,7 +899,8 @@ type judgeFixture struct {
 	recordsCommits []RecordsCommit
 	// sinceRevs records each revision RecordsChangedSince, RecordsCommitsSince and RecordsFileAt were asked about.
 	sinceRevs []string
-	// recordsAt maps a records path to its content at the snapshot's records head; a path it lacks is absent there.
+	// recordsAt maps a records path to its content at the snapshot's records head;
+	// a path it lacks is absent there.
 	recordsAt map[string]string
 	// replaced is what ReplacedDecisionRecord answers, and empty answers found false.
 	// replacedAt is the records head that replace was committed at, and the seam finds it only when asked since another head.
@@ -899,13 +908,16 @@ type judgeFixture struct {
 	replaced      string
 	replacedAt    string
 	replacedSince []string
-	// lockHeld says the decision lock is held; unlockedReads counts the checkout reads made without it.
+	// lockHeld says the decision lock is held;
+	// unlockedReads counts the checkout reads made without it.
 	lockHeld      bool
 	unlockedReads int
 	scratch       string
 	deps          Deps
 }
 
+// newJudgeFixture returns a fixture over fresh checkouts, at the heads code-1 and records-1.
+// The code checkout's scope record holds an open judge-session mark under spawn-1.
 func newJudgeFixture(t *testing.T) *judgeFixture {
 	t.Helper()
 	f := &judgeFixture{
@@ -976,7 +988,7 @@ type spawnFixture struct {
 	ends int
 }
 
-// newSpawnFixture returns a fixture whose fake child is the test process, so its runproc record stays alive.
+// newSpawnFixture returns a fixture whose fake child is the test process, so its process record stays alive.
 // The onSpawn callback runs inside the seam and returns the child's exit channel.
 func newSpawnFixture(t *testing.T, onSpawn func(f *spawnFixture, spec childSpawn) (<-chan struct{}, error)) *spawnFixture {
 	t.Helper()
@@ -1054,7 +1066,8 @@ func writeVerdictRecords(t *testing.T, d Deps, scope ScopeRecord, judged JudgedR
 	}
 }
 
-// expectationBaseline is a baseline with a keyed case holding `Test #3` twice and an unkeyed case.
+// expectationBaseline returns a baseline with a keyed case holding `Test #3` twice, an unkeyed case
+// and a case with no lines.
 func expectationBaseline() []CaseListing {
 	return []CaseListing{
 		{Case: "keyed.txt", Lines: []ListedLine{
@@ -1111,7 +1124,7 @@ func removeTestFile(t *testing.T, root, rel string) {
 	}
 }
 
-// readFileString returns a file's content as a string, failing the test when it cannot be read.
+// readFileString returns a file's content as a string.
 func readFileString(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

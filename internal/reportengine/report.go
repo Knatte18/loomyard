@@ -12,20 +12,21 @@ type Options struct {
 	// FreshDays is how many days a fix may trail the landing it repairs and still count as repairing fresh code.
 	FreshDays int
 
-	// HaltChaseMin is the minutes of beam.halt_chase_min: an orch-settled stop that took longer counts as over chase.
+	// HaltChaseMin is the minutes beyond which an orch-settled stop counts as over chase.
 	// Zero counts no stop as slow.
 	HaltChaseMin int
 
 	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
 	// It also leaves each run's own records unread past its seed and status.
 	// Every mapped landing keeps the kind of no labels,
-	// and the board is read only until each time-join window that holds an unclaimed commit has found its close.
-	// It serves a caller that reads only which commit landed each run.
+	// and the board is read only until each time-join window that holds an unclaimed commit has closed.
+	// It is for learning only which commit landed each run.
 	joinOnly bool
 
-	// joinSlug, when set, is the one slug whose landings the caller reads.
-	// The time join then maps another slug's window only when it may claim a commit one of that slug's windows claims,
-	// so that bound changes none of that slug's landings over its span, and other slugs' landings may be left unmapped.
+	// joinSlug, when set, is the one slug whose landings are read.
+	// Another slug's window is mapped only when it may claim a commit that one of this slug's windows claims.
+	// That bound changes none of this slug's landings over its span;
+	// other slugs' landings may be left unmapped.
 	joinSlug string
 }
 
@@ -41,7 +42,7 @@ type Selection struct {
 	FreshDays     int       `json:"fresh_days"`
 }
 
-// Finding is a record that could not be read: the run's tag, the tree-relative file and the error.
+// Finding is one record that could not be read, identified by its run's tag and tree-relative file, with the error.
 type Finding struct {
 	Tag   string `json:"tag"`
 	File  string `json:"file"`
@@ -64,14 +65,14 @@ type Report struct {
 	Absent   map[string]int `json:"absent"`
 	Findings []Finding      `json:"findings"`
 
-	// inputs holds the data that run selection hands the landing join.
+	// inputs holds the data the landing join reads.
 	inputs landingInputs
 }
 
-// Compute selects the finished runs of src and reads each run's sources.
+// Compute returns a report of the finished runs of src, with each run's sources read.
 // Under Options.joinOnly it reads no run's sources past its seed and status.
-// An unreadable record is recorded as a finding, never returned as an error.
-// An error means a failed read of the repositories themselves.
+// A record that does not decode is listed in Findings, not returned as an error.
+// A failed read of the repositories themselves is returned as the error.
 func Compute(src Sources, opts Options) (Report, error) {
 	report := Report{
 		Selection: Selection{

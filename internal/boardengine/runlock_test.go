@@ -20,8 +20,6 @@ import (
 
 func strPtr(s string) *string { return &s }
 
-// TestRunLock pins the run-status form and which writes a run-held entry refuses.
-// A refused row leaves board.json byte-identical.
 func TestRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -364,12 +362,12 @@ func TestRunLock(t *testing.T) {
 	})
 }
 
-// TestRunLock_BeamKindAndBeamChange pins the refusal of a kind or beam change on a beam project.
-// Its run holds nothing, and no board write reaches the refusal: the write's own check refuses it first.
 func TestRunLock_BeamKindAndBeamChange(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The beam project's run holds nothing at this status.
+	// No board write reaches the refusal of a kind or beam change: the write's own check refuses it first.
 	status := "running · Beam-Await"
 	before := boardengine.Task{Slug: "locked", Kind: boardengine.KindProject, Beam: true, Recipe: boardengine.ProjectRecipe, Status: &status}
 	tests := []struct {
@@ -391,7 +389,6 @@ func TestRunLock_BeamKindAndBeamChange(t *testing.T) {
 	}
 }
 
-// TestRunHolds pins which entries a run status holds: all of them, bar a beam project at a hold-free producer.
 func TestRunHolds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -491,11 +488,12 @@ func setPrimeOwner(t *testing.T, boardPath, owner string) {
 	}
 }
 
-// runAgent is the agent name of a run's session, whose write the board judges as a run agent's.
+// runAgent is the agent name of a run's session, for a write made as a run agent.
 const runAgent = "ly:task-a:loom"
 
-// upsertBodyWarning changes the locked entry's body through the reporting upsert.
-// It fails unless the write's record warning names the verb that records a scope change on the project record.
+// upsertBodyWarning changes the locked entry's body,
+// and returns nil only when the write succeeds and its record warning names the verb
+// that records a scope change on the project record.
 func upsertBodyWarning(b *boardengine.Board) error {
 	result, err := b.UpsertTaskReporting(map[string]any{"slug": "locked", "body": "new"})
 	if err != nil {

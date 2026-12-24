@@ -26,7 +26,7 @@ func (s *Store) otherHub(name string) (string, bool) {
 
 // refuseOtherHub refuses verb for a receiver that names another hub or another machine.
 // It answers nil for every other name.
-// It needs no lookup of other hubs, so it holds for a daemon that serves no other hub too.
+// It looks up no other hub, so it holds for a daemon that serves no other hub too.
 func (s *Store) refuseOtherHub(receiver, verb string) error {
 	if err := refuseMachineAddress(receiver, verb); err != nil {
 		return err
@@ -37,11 +37,11 @@ func (s *Store) refuseOtherHub(receiver, verb string) error {
 	return fmt.Errorf("creel: %s is a name of another hub, and %s stays inside one hub; way forward: lym creel post %s \"<text>\"", receiver, verb, receiver)
 }
 
-// longestRepositoryName is the longest owner/repo GitHub allows: a 39-character owner and a 100-character repository.
+// longestRepositoryName is the longest GitHub owner/repo name: a 39-character owner and a 100-character repository.
 var longestRepositoryName = strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100)
 
 // widestStampedLine renders the longest line a message from sender from with body can take.
-// It uses the marked form with the longer, untrusted stamp, led by the longest repository name.
+// It measures an untrusted message.
 func widestStampedLine(from, body string) string {
 	return MessageLine(Message{
 		ID: math.MaxInt64, From: from, Body: body, ExpectReply: true,
@@ -49,7 +49,7 @@ func widestStampedLine(from, body string) string {
 	})
 }
 
-// validateStampedLine refuses an empty body and one whose stamped line does not fit one hook delivery.
+// validateStampedLine returns nil when body is not empty and its stamped line fits the cap.
 func validateStampedLine(from, body string) error {
 	if err := validateBodyPresent(body); err != nil {
 		return err
@@ -62,7 +62,8 @@ func validateStampedLine(from, body string) error {
 
 // postOtherHub journals a strand's post to a strand of the hub shortname as an outbound message in this hub's journal.
 // It answers the id of that message.
-// It refuses a non-strand sender or receiver, a shortname that does not resolve to one hub, and a line over the cap.
+// The sender and the receiver must be strands, shortname must resolve to one hub,
+// the body must not be blank, and its stamped line must fit the cap.
 // Nothing is delivered here.
 func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, opts PostOptions) (int64, *Waiter, error) {
 	if sender.Kind != KindStrand {
@@ -103,9 +104,11 @@ func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, op
 
 // replyOtherHubLocked journals sender's reply to original as an outbound message to the strand that sent it.
 // original is a message from another hub, and answers is the local id the reply answers.
-// A reply from a strand the message was forwarded to names the strand the message was delivered to;
-// the delivered-to strand's own reply leaves it empty, so an asking hub that does not know the field confirms it.
-// It refuses a line over the cap, wakes the delivery to the sending hub, and answers the id of the new message.
+// The reply names the strand original was delivered to,
+// except when sender is that strand: the field is then left empty,
+// so an asking hub that does not know the field still confirms the reply.
+// text must not be blank, and its stamped line must fit the cap.
+// It wakes delivery to the sending hub and answers the id of the new message.
 func (s *Store) replyOtherHubLocked(sender Sender, original *Message, answers int64, text string) (int64, error) {
 	if err := validateStampedLine(sender.Name, text); err != nil {
 		return 0, err

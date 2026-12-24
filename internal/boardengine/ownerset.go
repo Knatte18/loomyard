@@ -1,8 +1,5 @@
-// ownerset.go holds the owner write, which alone records a beam project's owner machine and the hub's prime owner.
-//
-// SetOwners records a machine as the owner of named beam projects in one pull-first Bolt commit and pushes it;
-// ReadOwners reads the owners a board directory's local board.json records;
-// PullBolt brings the Bolt level with origin before a read that needs it.
+// `ownerset.go` holds the owner write, which records a beam project's owner machine and the hub's prime owner.
+// It also reads those owners back from a board directory's `board.json`, and brings the Bolt level with its upstream.
 
 package boardengine
 
@@ -22,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// OwnerWritePrime is the key under which OwnerWrite names the hub's prime owner in Recorded and Lost.
+// OwnerWritePrime is the key of the hub's prime owner in an owner write's results.
 const OwnerWritePrime = "prime"
 
 // ownerPushRetryWait is how long a board write waits between pushes while a held lock defers them.
@@ -30,32 +27,31 @@ const OwnerWritePrime = "prime"
 const ownerPushRetryWait = time.Second
 
 // ownerPushAttempts bounds the pushes of a board write other than a claim while a held lock keeps deferring them.
-// It waits out a burst of other board writes, one retry wait apart, before the write refuses.
 const ownerPushAttempts = 20
 
-// ErrOwnerOriginUnreachable is returned, wrapped, by an owner write that needs origin and found it unreachable.
-// Callers match it with errors.Is.
+// ErrOwnerOriginUnreachable means origin could not be reached, so an owner write was not pushed.
+// An owner write returns it wrapped, so check it with `errors.Is`.
 var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the owner write was not pushed")
 
-// ErrClaimPushRefused is returned, wrapped, by a claim write committed locally and not pushed.
-// Origin refused its push over a moved ref.
-// A sync of the board and a retry of the claim can clear it; callers match it with errors.Is.
+// ErrClaimPushRefused means origin refused the push of a committed claim over a moved ref.
+// The claim stays committed locally.
+// A board sync or a retry of the claim can clear it.
+// An owner write returns it wrapped, so check it with `errors.Is`.
 var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
-// ErrPushDeferred is returned, wrapped, by a board write whose push a held board lock deferred past every retry.
-// A claim never returns it.
-// The commit stands locally, so a board sync carries it and a re-run of the write goes through.
-// Callers match it with errors.Is.
+// ErrPushDeferred means a held board lock deferred the push of a board write past every retry.
+// The commit stays local, so a board sync pushes it.
+// A re-run of the write then goes through.
+// An owner write other than a claim returns it wrapped, so check it with `errors.Is`.
 var ErrPushDeferred = errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin")
 
-// PullBolt brings the Bolt at boardDir level with its upstream through a pull-first write of nothing.
-// Each local change the pull's replay lost or refused is recorded in the hub's event record.
-// BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip the owner write's.
-// An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable.
-// A Bolt that cannot be brought level returns an error naming the detail.
-// The pull goes through the pause gate ctx carries, else the process's,
-// and a wait there that the carried gate's context ends returns that context's error.
-// The end of the context also ends a remote git call that runs under it.
+// PullBolt brings the Bolt at boardDir level with its upstream.
+// It returns nil without pulling when BOARD_SKIP_GIT or BOARD_SKIP_PUSH is set to 1.
+// A local change the pull loses or refuses is recorded in the hub's event record.
+// Use `errors.Is` with ErrOwnerOriginUnreachable to tell an unreachable origin from other errors.
+// The pull goes through the pause gate that ctx carries, or else the process's.
+// A wait at that gate stops when that gate's context ends.
+// The end of ctx also stops a remote git call that runs under it.
 func PullBolt(ctx context.Context, boardDir string) error {
 	skip := ApplySkipEnv(Config{})
 	if skip.SkipGit || skip.SkipPush {
@@ -75,56 +71,61 @@ func PullBolt(ctx context.Context, boardDir string) error {
 // It records Machine as the owner of the root project and of beam projects, or claims one entry for it.
 // With Replace it instead takes over the prime and the open beam projects recorded under the names Replace lists.
 type OwnerRequest struct {
-	// Machine is the owner to record, this machine's name; empty is refused.
+	// Machine is the owner to record, this machine's name.
+	// It must not be empty.
 	Machine string
-	// Identity is this machine's identity.
-	// When its ID is set, the write registers the machine in the same commit, after a check against the registry it pulled.
+	// When its ID is set, the write also registers the machine, in the same commit.
 	// Its Name must equal Machine.
-	// A request with no Identity registers nothing.
+	// Without an ID, nothing is registered.
 	Identity machinename.Identity
-	// Slugs names the entries to write; an absent, done or note entry is left alone.
+	// Slugs names the entries to write.
+	// An absent, done or note entry is left alone.
 	// Only a beam project records an owner, so a task or grouping project named without Claim or Beam is not written.
 	Slugs []string
 	// Prime records Machine as the hub's prime owner, the root project's, as well.
 	Prime bool
 	// Takeover writes over an owner that reads as another machine.
-	// Without it such an entry the request names is left alone and reported in OwnerWrite.Lost.
-	// Replace takes only entries whose recorded owner it names.
+	// Without it, such an entry the request names is left alone and reported in OwnerWrite.Lost.
 	Takeover bool
-	// Replace names the machine names whose recorded owners the write takes over.
-	// They are this machine's former names, and only `lym machine name`'s sweep passes them.
-	// After the write's pull it selects the prime and every open beam project whose recorded owner is one of the names.
-	// It goes with no Slugs, Prime, Claim or Takeover.
+	// Replace lists this machine's former names, whose recorded owners the write takes over.
+	// Replace goes with no Slugs, Prime, Claim or Takeover.
 	// Empty entries select nothing.
 	Replace []string
-	// Claim is a run status written on the one slug in the same commit; it records no owner and needs exactly one slug.
-	// Only a task or beam project takes a claim, and an entry another machine owns is reported in OwnerWrite.Lost.
+	// Claim is a run status written on the one slug in the same commit.
+	// It records no owner, and needs exactly one slug.
+	// Only a task or beam project takes a claim.
+	// An entry another machine owns is reported in OwnerWrite.Lost.
 	Claim string
 	// Beam sets the beam flag and the project recipe on each project the write records, in the same commit as the owner.
 	Beam bool
 	// RootDriven, with Beam, marks each project the write makes a beam as root-driven, and records no owner on it.
 	// A project that is a beam already keeps its mark.
-	// Without Takeover, a root-driven beam the request names keeps no owner;
-	// with it, the write records the owner and makes the beam self-driven, as `lym adopt` of the beam does.
+	// Without Takeover, a root-driven beam the request names keeps no owner.
+	// With Takeover, the write records the owner and makes the beam self-driven.
 	RootDriven bool
-	// RootDrive clears the recorded owner of each named open beam project and marks it root-driven,
-	// so it reads the owner of the worktree above it, whose dobby and orch then drive its tasks.
+	// RootDrive clears the recorded owner of each named open beam project and marks it root-driven.
+	// Such a project then reads the owner of the worktree above it, whose agents drive its tasks.
 	// A named entry that is no beam, or is root-driven already, is left alone.
-	// It goes with Slugs alone: no Prime, Claim, Takeover, Replace or Beam.
+	// RootDrive goes with Slugs alone, with no Prime, Claim, Takeover, Replace or Beam.
 	RootDrive bool
-	// BeamColor picks the colour of a beam without one, given the colours the other open beams hold; nil records none.
+	// BeamColor picks the colour for a beam that has none, given the colours the other open beams hold.
+	// Nil records no colour.
 	BeamColor func(held []string) string
-	// ParentOf gives an entry's parent slug, "" for the prime, as a read judges it; nil reads every parent as the prime.
+	// ParentOf gives an entry's parent slug, "" for the prime, as a read judges it.
+	// Nil makes every entry's parent the prime.
 	ParentOf func(slug string) (string, error)
-	// Sleep waits out the retry delay after a held lock deferred the push; nil sleeps.
+	// Sleep waits between the retries of a push that a held lock deferred.
+	// Nil sleeps in real time.
 	Sleep func(time.Duration)
-	// BackoffSleep sleeps one delay of the push backoff between the retries of the push to origin; nil sleeps.
+	// BackoffSleep sleeps one delay of the push backoff between the retries of a push to origin.
+	// Nil sleeps in real time.
 	BackoffSleep func(time.Duration)
-	// BeforePush runs once between the commit and the first push; nil in production.
+	// BeforePush runs once, between the commit and the first push.
+	// Nil skips it.
 	BeforePush func()
-	// Context carries the network gate the write's pull and pushes go through, ahead of the process's; nil carries none.
-	// A wait there that the carried gate's context ends fails the write with that context's error.
-	// The end of the context also ends a remote git call that runs under it.
+	// Context carries the network gate the write's pull and pushes go through, ahead of the process's.
+	// Nil carries none.
+	// Its end also stops a wait at that gate and a remote git call running under it.
 	Context context.Context
 }
 
@@ -138,25 +139,17 @@ type OwnerWrite struct {
 }
 
 // SetOwners records req.Machine as owner of the beam projects among req.Slugs, and of the prime if req.Prime is set.
-// It makes one commit of the board at boardDir, then pushes it.
+// It writes the board at boardDir into one commit and pushes it.
+// BOARD_SKIP_GIT=1 writes board.json with no pull, commit or push.
+// BOARD_SKIP_PUSH=1 commits with no pull or push.
 // With req.Claim it writes the run status of the one slug instead, and records no owner.
-// The commit is made after the board is brought up to date with its upstream, so a stale copy is never written over.
-// Without req.Takeover, a named entry whose effective owner is another machine is neither written nor claimed,
-// and it is reported in Lost; req.Replace selects only entries whose recorded owner it names.
-// With req.Beam a named project that holds an account or run settings is refused, and nothing is written.
-// With req.Identity it also registers the machine in the same commit and push,
-// and a registration the registry refuses returns that refusal with nothing written.
-// A competing write that origin already holds wins over the replay of this one,
-// and the re-read after the push reports what stands.
-// Each local change the pull's or the push's replay lost or refused is recorded in the hub's event record.
-// An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
-// A pull that cannot bring the board up to date is refused with an error naming the way forward.
-// A push a held lock defers is pushed again, as a board sync pushes it, until it lands or a bound runs out.
-// A push still deferred then is refused the same way, bar a claim's.
-// A claim's push that stays deferred is left to the board's background pusher.
-// The claim then stands as written, so a start beside another run's board write goes on.
-// A claim push that origin refuses over a moved ref returns ErrClaimPushRefused, wrapped with the push's error.
-// BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
+// Without req.Takeover, a named entry another machine effectively owns is left alone and reported in OwnerWrite.Lost.
+// With req.Beam, a named project that is not yet a beam and holds account or run settings
+// makes the write refuse, and nothing is written.
+// With req.Identity, the machine is registered in the same commit and push.
+// Local changes that the pull or the push loses or refuses are recorded in the hub's event record.
+// It returns the entries it recorded and those another owner keeps.
+// Check its errors with errors.Is against ErrOwnerOriginUnreachable, ErrClaimPushRefused and ErrPushDeferred.
 func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	if req.Machine == "" {
 		return OwnerWrite{}, errors.New("board: the owner write names no machine: take this machine's name from internal/machinename.Name, which fails when the name cannot be read")
@@ -222,13 +215,11 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	return settleOwnerWrite(owners, req, written, lost)
 }
 
-// writeOwners sets the owners req asks for on the board at boardDir, then saves and renders it.
-// The owners include those its replace set selects.
+// writeOwners sets the owners req asks for on the board at boardDir, then saves it with its rendered outputs.
 // It returns the names it wrote, OwnerWritePrime among them, and the board-relative paths it changed.
 // An entry left alone for an owner elsewhere is added to lost with that owner.
-// A request with an identity is checked against the registry before any owner is touched.
-// It registers the machine in the same save.
-// The caller holds the board write lock.
+// With an identity it also registers the machine in the same save.
+// The caller must hold the board write lock.
 func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (written, paths []string, err error) {
 	store := NewStore(boardDir)
 	store.parentOf = req.ParentOf
@@ -246,9 +237,9 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 	return written, paths, nil
 }
 
-// renderOwnerWrite renders the board's output files from store when its config loads.
+// `renderOwnerWrite` renders the board's output files from `store` when its config loads.
 // It returns the paths the render wrote or removed.
-// A board whose config does not load is left unrendered, and the next write renders it.
+// When the board's config does not load, nothing is rendered and the failure is only logged.
 func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 	tasks, primeOwner, holds := store.Tasks(), store.primeOwner, store.holds
 	cfg, err := LoadConfig(configengine.Dirs{Board: boardDir}, "board")
@@ -278,19 +269,12 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 	return paths, nil
 }
 
-// pushOwnerCommit pushes the committed board write, an owner, a claim or a status, of the Bolt at boardDir.
-// When a held lock deferred the first push, it pushes once more after sleep.
-// A claim whose second push is still deferred is committed all the same:
-// it starts the board's background pusher to carry the commit and returns nil.
-// Any other write still deferred runs a board sync after each sleep, until the board is level or the attempts run out.
-// That sync commits what other writers left uncommitted, then pushes.
-// Each local change a push's replay lost or refused is recorded in the hub's event record, the push's error or not.
-// An unreachable origin is ErrOwnerOriginUnreachable wrapped with the push's error,
-// and any other failed push is returned wrapped with its way forward.
-// For a claim, a push rejected over a moved ref also wraps ErrClaimPushRefused.
-// A push that the end of its context stopped starts the board's background pusher to carry the commit,
-// and it still returns its error.
+// pushOwnerCommit pushes the committed board write of the Bolt at boardDir, an owner, a claim or a status.
+// A claim's commit may be left for a later push of the board,
+// and so may one whose context ends during the push.
+// Each local change the push loses or refuses is recorded in the hub's event record, whether or not the push fails.
 // A push that leaves the board level with origin removes the board's entry from the hub's push ledger.
+// Check its errors with errors.Is against ErrOwnerOriginUnreachable, and for a claim against ErrClaimPushRefused.
 func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
 	startBoardPusher := func() {
 		if err := SpawnSync(boardDir); err != nil {
@@ -307,7 +291,7 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 			return ownerPushError(err, claim)
 		}
 		ahead, err := bolt.HasUnpushed()
-		// Appended after the read, since the append's own commit leaves the board ahead until the pusher it starts pushes it.
+		// The read must come before the append, since the append's own commit leaves the board ahead.
 		AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 		if err != nil {
 			return fmt.Errorf("board: read whether the owner commit was pushed: %w", err)
@@ -327,9 +311,9 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 	}
 }
 
-// pushOwnerAttempt makes the attempt-th push of a board write's commit.
-// The first two push the Bolt's commits, and a later one runs a board sync that waits a bounded time for its locks.
-// A sync whose locks stay held returns nil, so the caller reads the board as still ahead.
+// `pushOwnerAttempt` makes the attempt-th push of a board write's commit.
+// After the second attempt, a held lock that defers the board sync makes it return nil.
+// The board may then still be ahead of origin.
 func pushOwnerAttempt(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, attempt int) error {
 	if attempt <= 2 {
 		return bolt.PushRecorded(opts, rec)
@@ -341,7 +325,8 @@ func pushOwnerAttempt(boardDir string, bolt *fabricengine.Bolt, opts fabricengin
 	return err
 }
 
-// ReadOwners reads the owners the local board.json at boardDir records, and an empty Owners when the board has none.
+// `ReadOwners` reads the owners the local `board.json` at `boardDir` records.
+// It returns an empty `Owners` when the board has none.
 func ReadOwners(boardDir string) (Owners, error) {
 	path := filepath.Join(boardDir, boardFile)
 	if !fileExists(path) {

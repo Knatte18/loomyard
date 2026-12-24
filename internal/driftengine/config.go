@@ -37,12 +37,12 @@ const expectModelKey = "expect_model"
 // ExpectModel names the setting holding the model-spec of the session that seals a task's expectation.
 var ExpectModel = shuttleengine.ModelKey{Module: ConfigModule, Key: expectModelKey}
 
-// baselineDirPlaceholder is the placeholder a declared command holds for the baseline directory.
-// A capture writes that directory, and a compare reads it.
+// baselineDirPlaceholder is the placeholder a declared command holds for the baseline directory it reads or writes.
 const baselineDirPlaceholder = "{baseline_dir}"
 
 // metaDirPlaceholder is the optional placeholder a declared command holds for the capture's metadata directory.
-// A capture writes its provenance there, such as the commit it ran at and its capture time, and drift never compares it.
+// A capture writes its provenance there, such as the commit it ran at and its capture time,
+// and drift never compares it.
 const metaDirPlaceholder = "{meta_dir}"
 
 // Step names of the two command steps.
@@ -53,7 +53,7 @@ const (
 
 // The values of the `drift.diff` key.
 const (
-	// DiffLines compares the two capture directories line by line in Go, against the expectation the expect agent writes.
+	// DiffLines compares the two capture directories line by line, against the expectation the expect agent writes.
 	DiffLines = "lines"
 	// DiffCommand runs the declared compare command and judges its result.
 	DiffCommand = "command"
@@ -67,7 +67,8 @@ const hubOnlyWayForward = "set it in the hub's drift.yaml with lym config drift 
 type CommandStep struct {
 	// Command is the shell command the step runs, holding the {baseline_dir} placeholder and optionally {meta_dir}.
 	Command string `yaml:"command"`
-	// Dir is the run directory, absolute or relative to the worktree root; empty means the worktree's anchored directory.
+	// Dir is the run directory, absolute or relative to the worktree root.
+	// Empty means the worktree's anchored directory.
 	Dir string `yaml:"dir"`
 	// Env is the environment the command runs with, over the process environment.
 	Env map[string]string `yaml:"env"`
@@ -85,7 +86,8 @@ type Config struct {
 	Compare CommandStep
 	// Diff is how a run compares a capture with the baseline: DiffLines or DiffCommand.
 	Diff string
-	// KeyPatterns are regular expressions, tried in order, that key a captured line; each has the groups `key` and `value`.
+	// KeyPatterns are regular expressions, tried in order, that key a captured line.
+	// Each has the groups `key` and `value`.
 	KeyPatterns []string
 	// Volatile is what the diff ignores under DiffLines, from the keys `drift.volatile_files` and `drift.volatile_keys`.
 	Volatile Volatile
@@ -97,10 +99,11 @@ type Config struct {
 	JudgeInteractive bool
 	// JudgeAskParent has the judge ask the run's parent orch to agree with its rulings before they are stored.
 	JudgeAskParent bool
-	// JudgeParentTimeoutMin is the minutes from the judge's ask to the parent to its deadline; it is a positive integer.
+	// JudgeParentTimeoutMin is the minutes from the judge's ask to the parent to its deadline.
+	// It is a positive integer.
 	JudgeParentTimeoutMin int
-	// Scope is the task's regression scope, ScopeOff or ScopeFull, which Drift-Baseline records with no agent.
-	// An empty scope records full.
+	// Scope is the task's regression scope: ScopeOff, ScopeFull or empty.
+	// A baseline capture records an empty scope as ScopeFull.
 	Scope string
 }
 
@@ -126,7 +129,8 @@ type configFile struct {
 	Scope                 string `yaml:"scope"`
 }
 
-// stepFile is a command step as drift.yaml spells it; TimeoutMin is a pointer so a missing key reads apart from a zero.
+// stepFile is a command step as drift.yaml spells it.
+// TimeoutMin is a pointer so a missing key reads apart from a zero.
 type stepFile struct {
 	Command    string            `yaml:"command"`
 	Dir        string            `yaml:"dir"`
@@ -135,7 +139,6 @@ type stepFile struct {
 }
 
 // ConfigOpenMaps returns the drift.yaml keys whose value is the operator's own mapping.
-// configengine carries such a value whole through reconcile and --set.
 func ConfigOpenMaps() []string {
 	return []string{stepCapture, stepCompare}
 }
@@ -143,13 +146,10 @@ func ConfigOpenMaps() []string {
 // ConfigSpec returns drift's layered-load spec.
 // drift.capture and drift.compare run commands, so they are executable keys and closed to the local layer.
 // drift.diff, drift.key_patterns, drift.volatile_files and drift.volatile_keys decide what counts as drift,
-// so they are guard keys.
-// A task's run settings that set one are refused, with the hub's drift.yaml as the way forward.
-// Both steps carry the shape their decode gives them.
-// `--set` writes a step whole, such as `capture={command: ..., timeout_min: 30}`.
-// It also reaches one key inside a step, such as `capture.env.NAME`, and refuses a key a step lacks.
-// skip and verify_max_runs are retired keys.
-// The load drops one that a task's run settings still carry, and a reconcile prunes it from a hub base.
+// so they are guard keys, which only the hub's drift.yaml sets.
+// Both steps are open maps whose keys take the shape of a command step.
+// A step can be set whole, or one of its own keys at a time.
+// skip and verify_max_runs are retired keys, and a load drops them.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     ConfigModule,
@@ -265,7 +265,8 @@ func refuseKey(key, want string) error {
 	return fmt.Errorf("config key %q: %s; way forward: fix it with lym config drift", keyName(key), want)
 }
 
-// checkVolatile refuses a blank entry of either list and a file pattern that is no valid glob.
+// checkVolatile returns nil when no entry of either list is blank,
+// and every file pattern is a valid glob.
 func checkVolatile(files, keys []string) error {
 	for _, pattern := range files {
 		if strings.TrimSpace(pattern) == "" {
@@ -283,8 +284,7 @@ func checkVolatile(files, keys []string) error {
 	return nil
 }
 
-// checkScope refuses a scope other than empty, off or full, a stored partial included.
-// The refusal names the key and its ways forward, the task's run_settings among them, since a task sets its scope there.
+// checkScope returns nil when scope is empty, ScopeOff or ScopeFull; a stored partial is refused.
 func checkScope(scope string) error {
 	switch scope {
 	case "", ScopeOff, ScopeFull:
@@ -314,10 +314,8 @@ func decodeStep(name string, file stepFile) (CommandStep, error) {
 	return CommandStep{Command: file.Command, Dir: file.Dir, Env: file.Env, TimeoutMin: *file.TimeoutMin}, nil
 }
 
-// CheckDirs loads the drift config under dirs and refuses a declared step whose dir is no existing directory.
+// CheckDirs returns nil when the dir of every step the drift config under dirs declares is an existing directory.
 // The dir is resolved in the worktree at worktreeRoot, whose anchored directory is anchorDir.
-// A hub-wide drift config write runs it against the prime.
-// So a dir that would fail every capture or compare is refused when it is written.
 func CheckDirs(dirs configengine.Dirs, worktreeRoot, anchorDir string) error {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {
@@ -338,11 +336,9 @@ func CheckDirs(dirs configengine.Dirs, worktreeRoot, anchorDir string) error {
 	return nil
 }
 
-// CheckRetiredPlaceholders loads the drift config under dirs and, while drift is enabled, refuses a retired placeholder.
-// It refuses a step a run executes that still holds {skip_file}, with the refusal the step itself would meet.
-// Preflight runs it, so a leftover the reconcile could not remove stops a run before its first agent.
-// The stop comes there, not at a Drift row.
-// The compare runs only under diff command, so under diff lines its command is left alone.
+// CheckRetiredPlaceholders returns nil when the drift config under dirs is disabled,
+// or when no step a run executes still holds the retired {skip_file} placeholder.
+// The compare command runs only under diff command, so under diff lines it is not checked.
 func CheckRetiredPlaceholders(dirs configengine.Dirs) error {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {
@@ -361,7 +357,7 @@ func CheckRetiredPlaceholders(dirs configengine.Dirs) error {
 }
 
 // Step returns the declared capture or compare step.
-// An undeclared step is refused with the way to declare it, so no row or verb runs an empty command.
+// The name is `capture` or `compare`.
 func (c Config) Step(name string) (CommandStep, error) {
 	var step CommandStep
 	switch name {
@@ -378,9 +374,10 @@ func (c Config) Step(name string) (CommandStep, error) {
 	return step, nil
 }
 
-// StepWithHubEnv returns the declared capture or compare step, its env laid over the env config module's variables.
-// The variables are loaded under dirs, so the command runs with both and the step's value wins a name both hold.
-// A refused step and an env config that fails to load are errors.
+// StepWithHubEnv returns the declared capture or compare step,
+// with its env laid over the environment variables loaded under dirs.
+// The command runs with both,
+// and the step's value wins a name both hold.
 func (c Config) StepWithHubEnv(name string, dirs configengine.Dirs) (CommandStep, error) {
 	step, err := c.Step(name)
 	if err != nil {

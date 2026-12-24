@@ -1,7 +1,6 @@
-// steprun.go runs one drift command in the gate slot its caller holds, through a shell.
-// It writes the command's output to the log file, and it kills the command's tree on timeout.
-//
-// The drift commands describe their run as a stepRun and share this body.
+// steprun.go runs one drift command through a shell, in a gate slot already taken for it.
+// It writes the command's output to the log file,
+// and it kills the command's tree on timeout.
 
 package driftengine
 
@@ -45,16 +44,14 @@ type stepRun struct {
 	AnchorDir string
 	// Name is the step's drift.yaml key, capture or compare, which a refusal of its dir names.
 	Name string
-	// Step is the declared command.
 	Step CommandStep
-	// Pool is the gate-slot pool the run takes one slot of.
 	Pool *gateslot.Pool
 	// WaitDir is where the run's wait record is written while it waits for a slot.
 	WaitDir string
 	// InheritedSlot is the lock path of the slot a gate holds around the run;
 	// when it is held, the run runs in that slot instead of taking one.
 	InheritedSlot string
-	// Slot is the slot the run's command runs in, which the caller takes before the run and releases after it.
+	// Slot is the gate slot the run's command runs in, taken before the run and released after it.
 	Slot heldSlot
 	// Site labels the slot holder and the wait record.
 	Site string
@@ -78,7 +75,6 @@ type stepRun struct {
 type stepOutcome struct {
 	// ExitCode is the command's exit code, -1 when a signal ended it.
 	ExitCode int
-	// TimedOut is true when the timeout killed the command's tree.
 	TimedOut bool
 	// Dir is the absolute directory the command ran in.
 	Dir string
@@ -96,11 +92,10 @@ type heldSlot struct {
 	release func()
 }
 
-// runStep runs the command in the slot the caller holds and returns once its whole tree is gone.
-// The caller takes the slot before runStep runs and releases it after runStep returns.
-// This lets a capture hold its slot before it takes the capture lock.
-// A step whose dir is no existing directory is refused with a stepRefusal before its command starts,
-// so a shell never fails to start in a missing directory.
+// runStep runs the command in the gate slot already taken for the run,
+// and returns its outcome once its whole tree is gone.
+// A step whose dir is no existing directory is refused before its command starts.
+// The slot must be released after runStep returns.
 func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	command, err := renderCommand(run)
 	if err != nil {
@@ -171,13 +166,14 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 // outputTailLines is how many of a finished command's last non-empty output lines a failure's reason quotes.
 const outputTailLines = 3
 
-// outputTailMaxRunes bounds the quoted output, so a reason stays one readable line; a longer tail keeps its end.
+// outputTailMaxRunes bounds the quoted output, so a reason stays one readable line.
+// A longer tail keeps its end.
 const outputTailMaxRunes = 400
 
-// outputTailReadBytes bounds how much of the end of a command's log commandReport reads.
+// outputTailReadBytes bounds how much of the end of a command's log is read.
 const outputTailReadBytes = 64 * 1024
 
-// readLogTail returns the last outputTailReadBytes bytes of the file at path, or all of it when it is shorter.
+// readLogTail returns the last bytes of the file at path, up to the read limit, or all of it when it is shorter.
 // A cut file starts at a line boundary when its read window holds one,
 // and a line the window begins inside is dropped.
 func readLogTail(path string) ([]byte, error) {
@@ -211,11 +207,12 @@ func readLogTail(path string) ([]byte, error) {
 }
 
 // commandReport returns the clause that ends a failed command's reason.
-// The clause names the directory the command ran in, and quotes the last non-empty lines of its log.
-// When the log holds no such lines, it says the command printed nothing.
-// A tail over the output bound is cut from its start, so the last line, which usually states the cause, stays.
-// A log that cannot be read is named with its error,
-// so the clause still says where the command ran.
+// The clause names dir, the directory the command ran in,
+// and quotes the last few non-empty lines of the log at logPath.
+// The quote is one line, with its lines separated by slashes.
+// When the log has no non-empty line, the clause says the command printed nothing.
+// A quote over the length limit is cut from its start and keeps its end, marked with a leading ellipsis.
+// A log that cannot be read is named with its error, and the clause still names dir.
 func commandReport(dir, logPath string) string {
 	data, err := readLogTail(logPath)
 	if err != nil {
@@ -239,7 +236,8 @@ func foldOneLine(text string) []rune {
 	return []rune(strings.Join(strings.Fields(text), " "))
 }
 
-// boundOneLine folds text onto one line and cuts it to maxRunes from its end, marking a cut with a trailing ellipsis.
+// boundOneLine folds text onto one line and cuts it to maxRunes from its end.
+// A cut is marked with a trailing ellipsis.
 func boundOneLine(text string, maxRunes int) string {
 	runes := foldOneLine(text)
 	if len(runes) <= maxRunes {
@@ -269,7 +267,7 @@ func (e *stepRefusal) Error() string { return e.cause.Error() }
 // Unwrap returns the failure the refusal wraps.
 func (e *stepRefusal) Unwrap() error { return e.cause }
 
-// missingDirRefusal is the refusal of a step whose dir is no existing directory.
+// missingDirRefusal returns the refusal of a step whose dir is no existing directory.
 // It names the config key and the resolved path.
 // Its way forward names the config write that fixes the key from the prime, where hub-wide config is written.
 // Then it names the verbs that run the step again from its site.
@@ -282,11 +280,11 @@ func missingDirRefusal(run stepRun, cause error) error {
 }
 
 // acquireSlot returns the slot the run's command runs in.
-// The pool reports whether this process or an ancestor of it holds the run's InheritedSlot.
-// A run whose slot is so held takes that slot and acquires none.
-// A command inside a gate is such a run.
-// Otherwise it writes a wait record, waits for one slot with no deadline and removes the record.
-// The caller releases the returned slot once the command ended.
+// When the run's InheritedSlot is held by this process or an ancestor of it,
+// the returned slot is that inherited slot and none is acquired.
+// Otherwise a wait record sits in WaitDir while the call waits for one slot, with no deadline of its own.
+// The record is removed when the wait ends.
+// The returned slot must be released once the command has ended.
 func acquireSlot(ctx context.Context, run stepRun) (heldSlot, error) {
 	limits, err := run.Pool.Limits()
 	if err != nil {
@@ -315,7 +313,7 @@ func acquireSlot(ctx context.Context, run stepRun) (heldSlot, error) {
 }
 
 // renderCommand returns the step's command with {baseline_dir} and {meta_dir} replaced by their quoted directories.
-// A command holding the {skip_file} placeholder is refused, since nothing fills it.
+// A command holding the {skip_file} placeholder must not be rendered, since nothing fills it.
 func renderCommand(run stepRun) (string, error) {
 	if err := refuseSkipFilePlaceholder(run.Site, run.Name, run.Step.Command); err != nil {
 		return "", err
@@ -334,7 +332,7 @@ func renderCommand(run stepRun) (string, error) {
 // skipFilePlaceholder is the {skip_file} placeholder, which drift does not render, so a command holding it is refused.
 const skipFilePlaceholder = "{skip_file}"
 
-// refuseSkipFilePlaceholder returns the stepRefusal of a command at the site that holds the {skip_file} placeholder.
+// refuseSkipFilePlaceholder returns the refusal of a command at the site that holds the {skip_file} placeholder.
 // The refusal names the hand edit of the step that removes the placeholder.
 // That edit is a hub-wide write, refused from a task or beam session,
 // so the way forward hands it to the operator or the hub orch.
@@ -367,7 +365,7 @@ func killTree(tied *proc.Tied, site string) {
 	}
 }
 
-// exitCodeOf returns the exit code a Wait error carries, 0 for a nil error.
+// exitCodeOf returns the exit code waitErr carries, 0 for a nil waitErr.
 // An error that carries no exit status is returned unchanged.
 func exitCodeOf(waitErr error) (int, error) {
 	if waitErr == nil {

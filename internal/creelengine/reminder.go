@@ -15,19 +15,21 @@ import (
 )
 
 const (
-	// reminderBackoffBase is how long a receiver that ended a reminder turn with the same unread set waits for its next reminder.
+	// reminderBackoffBase is how long a receiver that ended a reminder turn with the same unread set
+	// waits for its next reminder.
 	reminderBackoffBase = 5 * time.Minute
 	// reminderBackoffCeiling is the longest the reminder backoff grows to.
 	reminderBackoffCeiling = time.Hour
-	// maxReminderMessages is how many unread messages a reminder lists; the rest are counted.
+	// maxReminderMessages is how many unread messages a reminder lists;
+	// the rest are counted.
 	maxReminderMessages = 5
 	// maxNoticeBytes is the longest body a message may have and still be carried in full in its own line.
 	maxNoticeBytes = 4096
 )
 
 // isNotice reports whether msg is carried in full on its own line instead of being reminded.
-// A notice is a message from a program or EXTERNAL that is not an agent strand, with a body of at most maxNoticeBytes.
-// Mail from an agent strand is never carried, so an agent's text cannot pose as an instruction in another agent's pane.
+// A notice is a message from a program or EXTERNAL that is not an agent strand, with a body of at most 4096 bytes.
+// That way an agent's text cannot pose as an instruction in another agent's pane.
 func isNotice(msg *Message) bool {
 	return agentname.IsProgram(msg.From) && len(msg.Body) <= maxNoticeBytes
 }
@@ -37,8 +39,9 @@ func isNotice(msg *Message) bool {
 // A bare slash command is the exception, since a prefix would keep the session from running it.
 const LinePrefix = "[creel]"
 
-// checkInjectText refuses a text no inject may carry: one holding a control character,
-// and a blank one when command is unset, since the text is then what is typed.
+// checkInjectText returns nil for a text that can be sent as an inject:
+// a single line with no control characters, which may be blank only when command is set.
+// With no command the text is what is typed.
 func checkInjectText(text string, command Command) error {
 	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
 		return errors.New("creel: an inject is a single line without control characters")
@@ -72,9 +75,8 @@ func isBareSlashCommand(text string) bool {
 }
 
 // MessageLine renders the one line that carries a message in full.
-// It is typed as a notice into an idle pane, or handed over as mail at a tool boundary.
-// The line starts with the message id, so the receiver can reply without a read, then gives the sender and the body.
-// Every run of control characters and line breaks in the body becomes one space.
+// The line starts with the message id, then gives the sender and the body.
+// Every run of control characters and line breaks in the body becomes one space, and the body is trimmed.
 // A message that expects a reply also says so, with the command that answers it.
 // A message from another hub carries its stamp after the sender.
 func MessageLine(msg Message) string {
@@ -99,8 +101,9 @@ func reminderBackoff(step int) time.Duration {
 	return min(wait, reminderBackoffCeiling)
 }
 
-// reminderDue decides whether a reminder for the unread ids goes out at now, and at which step.
-// An unread set that differs from the last reminder's is reminded at once; an unchanged one waits out the backoff.
+// reminderDue reports whether a reminder for the unread ids goes out at now, and at which step.
+// An unread set that differs from the last reminder's is reminded at once;
+// an unchanged one waits out the backoff.
 func reminderDue(last reminderEntry, hasLast bool, unread []int64, now time.Time) (due bool, step int) {
 	if !hasLast || !slices.Equal(last.Unread, unread) {
 		return true, 0

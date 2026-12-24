@@ -19,7 +19,7 @@ const (
 	RecurMonthly = "monthly"
 )
 
-// recurKey is the board.json and upsert payload key of Task.Recur.
+// recurKey is the key of `Task.Recur` in `board.json` and in task writes.
 const recurKey = "recur"
 
 // recurFiledKey is the board.json key of Task.RecurFiled.
@@ -51,12 +51,13 @@ func recurPeriodKey(period string, at time.Time) string {
 // recurGuardedFields names the board.json fields that decide how often a recurring note files a task and what it holds.
 var recurGuardedFields = []string{recurKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project"}
 
-// checkRecurChanges judges a write from the session strandName against the recurring notes it leaves.
-// It refuses one that makes a note recur, takes such a note out of done, or changes its period or a filed field.
-// Such a note files a released task with no further act, so only the operator, who writes with no strand name,
-// and an orch thread pass.
+// checkRecurChanges returns nil when the session strandName may make every change in after,
+// else an error for the first note in after it may not change.
+// A session may not set or change the recur of a note, take a recurring note out of done,
+// or change a field that the task it files copies.
+// Such a note files a released task each period with no further act.
+// The operator, who writes with no strand name, and an orch thread may make any change.
 // Clearing recur passes for every session.
-// It returns the first refusal in after's order.
 func checkRecurChanges(strandName string, loaded, after []Task) error {
 	if isOperatorOrOrchSession(strandName) {
 		return nil
@@ -82,9 +83,9 @@ func checkRecurChanges(strandName string, loaded, after []Task) error {
 	return nil
 }
 
-// checkRecur refuses a recurring entry that is no note or names a period this build does not know.
-// It also refuses a recurring Sketch,
-// and a recurring note whose slug leaves no room within MaxSlugLength for the slug of a task it files.
+// checkRecur returns nil for a task with no recur, and for a note that is not a Sketch,
+// names a known period in recur, and leaves its slug room within the slug length limit
+// for the slug of a task it files.
 func checkRecur(t Task) error {
 	if t.Recur == "" {
 		return nil
@@ -110,7 +111,7 @@ func checkRecur(t Task) error {
 
 // recurDue returns the key of the period at now that note owes a task, and whether it owes one.
 // It owes one when it is a note, not done, naming a period this build knows and standing under no park in parks.
-// Its stamp must also name another period.
+// Its `RecurFiled` must also differ from that key.
 func recurDue(note Task, parks Parks, now time.Time) (string, bool) {
 	if note.Kind != KindNote || isDone(note) {
 		return "", false
@@ -125,10 +126,10 @@ func recurDue(note Task, parks Parks, now time.Time) (string, bool) {
 	return key, true
 }
 
-// FileRecurring files the task each recurring note owes the period that holds at now, one write per note.
-// It returns the slugs of the tasks it filed.
-// A period no call fell in gets no task.
-// A note whose write is refused stays owed, and the refusals are returned joined once every other note's write ran.
+// FileRecurring files the task each recurring note owes the period that holds at now.
+// It returns the slugs of the tasks it filed, along with any error.
+// A period that no call falls in gets no task.
+// A note whose write is refused stays owed for the next call.
 func (b *Board) FileRecurring(now time.Time) ([]string, error) {
 	tasks, err := b.ListTasksFull()
 	if err != nil {
@@ -152,9 +153,9 @@ func (b *Board) FileRecurring(now time.Time) ([]string, error) {
 	return filed, errors.Join(refusals...)
 }
 
-// fileRecurringTask files the task the recurring note noteSlug owes the period at now, in one write.
+// fileRecurringTask files the task the recurring note noteSlug owes the period at now.
 // It returns the task's slug, or "" when it filed none.
-// The write judges the note due again under the board lock and writes nothing when it no longer is.
+// Nothing is written when the note is no longer due.
 // It stamps the period on the note, and it files and releases the task unless the board already holds its slug.
 // The task carries the note's outsider mark.
 func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error) {
@@ -198,8 +199,7 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 	return filed, nil
 }
 
-// recurringTaskFields returns the upsert fields of the task slug that note files:
-// a task with the note's title, brief, body, labels, recipe, motif_reason, run_settings, profile, account and project.
+// recurringTaskFields returns the fields of the task named slug that note files, taken from the note's content, recipe, motif reason and settings.
 func recurringTaskFields(note Task, slug string) map[string]any {
 	fields := map[string]any{
 		"slug": slug, "kind": KindTask, "title": note.Title, "brief": note.Brief, "body": note.Body, "labels": slices.Clone(note.Labels),

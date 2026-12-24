@@ -1,7 +1,4 @@
 // replay_test.go — FabricReplay, the by-entry merge of a local board commit onto origin's board.
-//
-// Every row builds origin's board directory, the merge base, the commit's parent and the commit.
-// It applies the commit and reads the board directory back.
 
 package boardengine
 
@@ -35,60 +32,77 @@ func replayEntry(slug string, options ...func(*Task)) Task {
 	return task
 }
 
+// withTitle gives the entry title as its title.
 func withTitle(title string) func(*Task) {
 	return func(task *Task) { task.Title = title }
 }
 
+// withHandle gives the entry handle as its handle.
 func withHandle(handle string) func(*Task) {
 	return func(task *Task) { task.Handle = handle }
 }
 
+// withBody gives the entry body as its body.
 func withBody(body string) func(*Task) {
 	return func(task *Task) { task.Body = body }
 }
 
+// withStatus gives the entry status as its status.
 func withStatus(status string) func(*Task) {
 	return func(task *Task) { task.Status = &status }
 }
 
+// withLabels gives the entry labels in place of the ones it has.
 func withLabels(labels ...string) func(*Task) {
 	return func(task *Task) { task.Labels = labels }
 }
 
+// withDependsOn gives the entry slugs as the entries it depends on.
 func withDependsOn(slugs ...string) func(*Task) {
 	return func(task *Task) { task.DependsOn = slugs }
 }
 
+// withHolds gives the entry slugs as the entries it holds.
 func withHolds(slugs ...string) func(*Task) {
 	return func(task *Task) { task.Holds = slugs }
 }
 
+// withIssues gives the entry numbers as its issue numbers.
 func withIssues(numbers ...int) func(*Task) {
 	return func(task *Task) { task.Issues = numbers }
 }
 
+// asIsolated marks the entry isolated.
 func asIsolated(task *Task) { task.Isolated = true }
 
+// asNote turns the entry into a note.
 func asNote(task *Task) { task.Kind = KindNote }
 
+// withOwner gives the entry owner as its owner machine.
 func withOwner(owner string) func(*Task) {
 	return func(task *Task) { task.OwnerMachine = owner }
 }
 
+// asProject turns the entry into a project.
 func asProject(task *Task) { task.Kind = KindProject }
 
+// withProject gives the entry project as its project.
 func withProject(project string) func(*Task) {
 	return func(task *Task) { task.Project = project }
 }
 
+// withOrder gives the entry slugs as its order.
 func withOrder(slugs ...string) func(*Task) {
 	return func(task *Task) { task.Order = slugs }
 }
 
+// asBeam marks the entry as a beam.
 func asBeam(task *Task) { task.Beam = true }
 
+// asDiscussed marks the entry discussed.
 func asDiscussed(task *Task) { task.Discussed = true }
 
+// asOutsider marks the entry as holding outsider text.
 func asOutsider(task *Task) { task.OutsiderText = true }
 
 // asAction turns the entry into an action at status.
@@ -98,6 +112,7 @@ func asAction(status string) func(*Task) {
 	}
 }
 
+// withRecordStamp gives the entry stamp as its record body SHA-256.
 func withRecordStamp(stamp string) func(*Task) {
 	return func(task *Task) { task.RecordBodySHA256 = stamp }
 }
@@ -122,22 +137,27 @@ func withUnknownKey(key, raw string) func(*Task) {
 	return func(task *Task) { task.Unknown = map[string]json.RawMessage{key: json.RawMessage(raw)} }
 }
 
+// withBeamColor gives the entry color as its beam colour.
 func withBeamColor(color string) func(*Task) {
 	return func(task *Task) { task.BeamColor = color }
 }
 
+// withParked gives the entry reason as the reason it is parked.
 func withParked(reason string) func(*Task) {
 	return func(task *Task) { task.Parked = reason }
 }
 
+// withTriageSkip gives the entry reason as the reason triage skips it.
 func withTriageSkip(reason string) func(*Task) {
 	return func(task *Task) { task.TriageSkip = reason }
 }
 
+// withAheadOf gives the entry slugs as the entries it is ahead of.
 func withAheadOf(slugs ...string) func(*Task) {
 	return func(task *Task) { task.AheadOf = slugs }
 }
 
+// withReleased gives the entry released as its release stamp.
 func withReleased(released time.Time) func(*Task) {
 	return func(task *Task) { task.Released = released }
 }
@@ -196,7 +216,7 @@ func withForeignWaits(t *testing.T, data []byte, waits map[string]ForeignEntry) 
 }
 
 // recordJSON encodes a holds list, a registry or a record of other hubs' entries for comparison.
-// It returns an empty string when that holds none.
+// It returns an empty string when empty is true, which the caller sets for a record that holds none.
 func recordJSON(t *testing.T, record any, empty bool) string {
 	t.Helper()
 	if empty {
@@ -226,15 +246,18 @@ func hubWithBoardConfig(t *testing.T) string {
 // replayRow is one scenario.
 // It holds origin's board and files, the three sides of the local commit, and the checks after the replay.
 type replayRow struct {
-	name        string
+	name string
+	// extraLabel adds the label area to the board config.
 	extraLabel  bool
 	origin      []Task
 	base        []Task
 	parent      []Task
 	commit      []Task
 	originFiles map[string]string
-	designs     []fabriclayout.ReplayFile
-	// originPrime, basePrime, parentPrime and commitPrime are each side's prime_owner; wantPrime is held afterwards.
+	// designs are the files the commit changes beside board.json.
+	designs []fabriclayout.ReplayFile
+	// originPrime, basePrime, parentPrime and commitPrime are each side's prime_owner;
+	// wantPrime is held afterwards.
 	originPrime, basePrime, parentPrime, commitPrime, wantPrime string
 	wantEmpty                                                   bool
 	// originHolds, baseHolds, parentHolds and commitHolds are each side's holds, nil leaving the key absent.

@@ -10,13 +10,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
-// outputGetTask writes {"ok":true,"task":{...},"parent_beam":"..."} with task as a pointer.
-// A nil task writes null and omits parent_beam.
-// parentBeam is the slug of the beam the entry belongs to, empty when the prime is its parent;
-// the envelope prints the prime as boardengine.RootSubject, since an empty value reads as no beam.
-// The task carries "discussed": true when its run's Discussion was approved, and no discussed key otherwise.
-// A beam project also writes "driven", root-driven or self-driven.
-// A non-nil members is written as "members", and a nil one writes no members key.
+// outputGetTask writes the `get` envelope to out, with task as its `task` value.
+// A nil task writes `null` and no `parent_beam`.
+// Otherwise `parent_beam` is the slug of the beam the entry belongs to, or the root subject when the prime is its parent.
+// A beam project's task also writes `driven`, with the value `root-driven` or `self-driven`.
+// A task's own fields are written as they are, except that `discussed` is written only as `true`,
+// when its run's Discussion was approved; otherwise there is no `discussed` key.
+// A non-nil `members` is written under the `members` key.
+// A nil one writes no `members` key.
 func outputGetTask(out io.Writer, task *boardengine.Task, parentBeam string, members *projectMembers) int {
 	envelope := map[string]any{"task": task}
 	if task != nil {

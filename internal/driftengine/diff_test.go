@@ -1,6 +1,5 @@
-// diff_test.go — tier 0 unit tests for driftengine's capture diff: CompileKeyPatterns, ListCaptures and DiffCaptures.
-//
-// Seeds capture directories under t.TempDir(); no hub, no git spawn.
+// diff_test.go holds the tier 0 unit tests for driftengine's capture diff:
+// `CompileKeyPatterns`, `ListCaptures` and `DiffCaptures`.
 
 package driftengine
 
@@ -15,14 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// defaultTestKeyPatterns are the `name = value` and `name: value` patterns the diff tests key lines with.
+// defaultTestKeyPatterns holds the key patterns for `name = value` and `name: value` lines.
 var defaultTestKeyPatterns = []string{
 	`^\s*(?P<key>[^=:]+?)\s*=\s*(?P<value>.*?)\s*$`,
 	`^\s*(?P<key>[^=:]+?)\s*:\s*(?P<value>.*?)\s*$`,
 }
 
-// TestDiffCaptures pins the diff of two capture directories: the cell kinds and identity pairing.
-// It also pins line normalisation, the case leave-out, the compile refusals and the listing identities.
 func TestDiffCaptures(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -183,8 +180,6 @@ func TestDiffCaptures(t *testing.T) {
 	})
 }
 
-// TestVolatile covers which cells the volatile lists drop.
-// It also covers that the expect agent's listing leaves out what the lists name under diff lines alone.
 func TestVolatile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

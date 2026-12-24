@@ -1,7 +1,6 @@
-// green_test.go covers the green record.
-// It tests a tier's fingerprint and what an entry covers.
-// It tests how a call subtracts an entry from a tier run.
-// It also tests how writes to the worktree and hub records merge and prune, and how a malformed file reads.
+// green_test.go covers the green record:
+// a tier's fingerprint, what an entry covers and how a call subtracts an entry from a tier run,
+// how writes to the worktree and hub records merge and prune, and how a malformed file reads.
 
 package gatecli
 
@@ -31,9 +30,6 @@ func withTier(tier gateslot.Tier, change func(*gateslot.Tier)) gateslot.Tier {
 	return tier
 }
 
-// TestGreenRecord covers which fields the fingerprint ignores and which args an entry covers.
-// It also covers the none scoper carrying only a whole entry and the pruning of old trees.
-// A malformed file reads as empty.
 func TestGreenRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -384,11 +380,12 @@ func TestGreenRecord(t *testing.T) {
 	})
 }
 
-// TestGreenRun_WholeBase covers which commit a tier with a nested module may diff from.
-// Only one whose pass was whole in every module qualifies, since an older base runs more and a newer one skips code.
 func TestGreenRun_WholeBase(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	// A tier with a nested module may diff only from a commit whose pass was whole in every module,
+	// since an older base runs more and a newer one skips code.
 
 	fingerprint := tierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
 	whole := func(commit, module string) greenEntry {
@@ -424,10 +421,6 @@ func TestGreenRun_WholeBase(t *testing.T) {
 	}
 }
 
-// TestGreenRecord_NewestWholeAncestor covers which entries become a diff base.
-// Only a whole pass with empty args qualifies.
-// It must match the tier's current fingerprint and module directory, and it must lie on an ancestor.
-// The base is the newest of them.
 func TestGreenRecord_NewestWholeAncestor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

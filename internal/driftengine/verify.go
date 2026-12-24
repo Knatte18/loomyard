@@ -1,6 +1,5 @@
 // verify.go implements the Drift-Verify producer, which checks the captured code changes against the sealed expectation.
-// One judge rules on the expected changes that no stored ruling covers.
-// It also rules on each loosened check of the review range's files that no stored ruling covers.
+// One judge rules on the expected changes and the review range's loosened checks that no stored ruling covers.
 
 package driftengine
 
@@ -24,14 +23,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// The recipe rows that edit code; a Stuck's way forward routes the parent back to one of them.
+// The recipe rows that edit code, one of which a Stuck's way forward routes the parent back to.
 const (
 	darnWriteRow      = "Darn-Write"
 	samplerSessionRow = "Sampler-Session"
 	weaveRow          = "Weave"
 )
 
-// Reasons of Stuck passes that name no changed value; each states the parent's way forward.
+// Reasons of Stuck passes that name no changed value, each stating the parent's way forward.
 const (
 	recordsMismatchReason = "the drift records on disk differ from their newest committed copy; way forward: the parent runs lym drift amend <slug> --restore, then lym loom resume"
 	neverCountedReason    = "the baseline capture never counted, so there is no baseline to check against; way forward: the parent runs lym drift defer, then lym loom resume"
@@ -39,21 +38,20 @@ const (
 )
 
 // DriftVerify is the Drift-Verify ShedProducer, which checks the captured code changes against the sealed expectation.
-// The Drift-Recheck row runs the same engine.
 type DriftVerify struct {
 	name      string
 	row       Row
 	judgement shuttleengine.GateEntry
 	deps      Deps
 	// judgeStartedAt is when the judge run of the pass in progress starts; the zero time before any judge run.
-	// A fresh spawn and an attach to a live chair each start a fresh run deadline.
+	// An attach to a live chair starts a judge run as a fresh spawn does.
 	judgeStartedAt time.Time
 }
 
 var _ shedengine.ShedProducer = (*DriftVerify)(nil)
 
 // NewDriftVerify returns the Drift-Verify producer identified as name.
-// judgement is the row's resolved `judgement` gate entry, which the judge's table runs at each turn end.
+// judgement is the row's resolved `judgement` gate entry.
 func NewDriftVerify(name string, row Row, judgement shuttleengine.GateEntry, deps Deps) *DriftVerify {
 	return &DriftVerify{name: name, row: row, judgement: judgement, deps: deps}
 }
@@ -128,7 +126,7 @@ func scopeOffReason(scope ScopeRecord) string {
 	return "the scope is off"
 }
 
-// pass reads the records, decides the pass from them, and then checks the captured changes.
+// pass returns the outcome of a pass with drift switched on, and records what the pass settles.
 func (p *DriftVerify) pass(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
 	rec, err := ReadRecords(d)
@@ -223,9 +221,9 @@ func (p *DriftVerify) recordDiffMode() (Records, error) {
 }
 
 // recordUnsealed marks the scope `Unsealed` once, for a run with neither a seal commit nor an expected.yaml.
-// The mark makes containment read the empty expectation.
-// A run with an expected.yaml and no seal commit stays unmarked, so the seal check faults on it.
-// A run whose row is not past Drift-Expect also stays unmarked, and the check refuses such a run.
+// The mark stands for an empty expectation.
+// A run with an expected.yaml and no seal commit stays unmarked, since that is a seal fault.
+// A run whose row is not past Drift-Expect also stays unmarked, since such a run is refused.
 func (p *DriftVerify) recordUnsealed(rec Records) error {
 	d := p.deps
 	if rec.Scope.Unsealed {
@@ -316,7 +314,7 @@ func (p *DriftVerify) checkAndJudge(ctx context.Context, rec Records, head strin
 }
 
 // passWithoutJudge records result with the loosened checks the stored file rulings hold, when no judge is needed.
-// A stored check with no measured cause turns the pass into a Stuck; otherwise the pass is Done for why.
+// The pass is Done for why, unless a stored check with no measured cause turns it into a Stuck.
 func (p *DriftVerify) passWithoutJudge(result CheckResult, listed listedFiles, why string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	checks := listed.allChecks(nil)
 	uncaused := uncausedChecks(checks)
@@ -351,7 +349,7 @@ func (p *DriftVerify) faultReason(report CheckReport) string {
 // every holds one finding per ruled cell or case, and shown the findings as the reason carries them.
 // The reason opens with lead, the count of findings and the way forward:
 // the parent's amendment and the route that fixes code.
-// It then carries shown, capped at haltFindingsLimit characters.
+// It then carries shown, capped at a set number of characters.
 // It names the findings file by its worktree-relative path.
 func (p *DriftVerify) noMatchReason(lead string, every, shown []string) (string, error) {
 	rel, err := writeFindingsFile(p.deps, lead, every)
@@ -363,7 +361,8 @@ func (p *DriftVerify) noMatchReason(lead string, every, shown []string) (string,
 }
 
 // cellsNoMatchReason words a Stuck over cells ruled not to match.
-// The reason carries the cells grouped by case, key, kind and reason, and the findings file holds each cell.
+// The reason carries the cells grouped by case, key, kind and reason,
+// and the findings file holds each cell.
 func (p *DriftVerify) cellsNoMatchReason(lead string, ruled []ruledCell) (string, error) {
 	every := make([]string, len(ruled))
 	for i, item := range ruled {
@@ -374,7 +373,7 @@ func (p *DriftVerify) cellsNoMatchReason(lead string, ruled []ruledCell) (string
 
 // fixRoute returns the parent's route to the row that edits code.
 // That row is Darn-Write or Sampler-Session when the run's rows hold it.
-// Otherwise it is Weave, whose implementer meets the cells in its run-level drift entry.
+// Otherwise it is Weave.
 func (p *DriftVerify) fixRoute() string {
 	row := weaveRow
 	for _, writer := range []string{darnWriteRow, samplerSessionRow} {
@@ -419,7 +418,7 @@ func (p *DriftVerify) checkResult(report CheckReport, head string, passed bool, 
 	return result
 }
 
-// recordCheck writes result as the last check through WriteRecords, applying change first when it is not nil.
+// recordCheck writes result as the last check, applying change first when it is not nil.
 // A passing result also records its head and the amendment count as the last pass.
 func (p *DriftVerify) recordCheck(result CheckResult, change func(scope *ScopeRecord, judged *JudgedRecord)) error {
 	return WriteRecords(p.deps, func(scope *ScopeRecord, judged *JudgedRecord) error {
@@ -451,8 +450,7 @@ func (p *DriftVerify) now() time.Time {
 
 // judge spawns the judge on cells that no stored ruling covers and on the files listed leaves unruled.
 // It stores the judge's rulings.
-// A fresh session removes a stale judgement.yaml and writes the request under a new spawn id.
-// It then takes the snapshot of both checkouts and opens the session mark.
+// A fresh session has a new spawn id and a new snapshot of both checkouts.
 // A session an earlier entry left open keeps its spawn id and snapshot.
 // It takes a new snapshot only when the records say the old one was lost.
 // A judge ask that ended unanswered halts it before the rulings are stored,
@@ -487,7 +485,7 @@ func newSpawnID() (string, error) {
 	return "judge-" + hex.EncodeToString(raw[:]), nil
 }
 
-// judgeCellID is the id the judge rules on the cell at index in the request.
+// judgeCellID returns the id under which the judge rules on the cell at index in the request.
 func judgeCellID(index int) string {
 	return fmt.Sprintf("c%d", index+1)
 }
@@ -574,7 +572,7 @@ func amendmentsText(amendments []Amendment) string {
 
 // openJudgeSession starts a judge session.
 // It removes a stale judgement.yaml and writes the request.
-// It takes the snapshot of both checkouts and of scratchDir, and it opens the session mark.
+// It takes the snapshot of both checkouts and of scratchDir and opens the session mark.
 // The snapshot comes first,
 // so an open mark always has one and a pass that dies between the two leaves no session to recover.
 func (p *DriftVerify) openJudgeSession(request JudgeRequest, scratchDir string) error {
@@ -630,8 +628,8 @@ func (p *DriftVerify) removeJudgement() error {
 // settleOpenSession returns why the session mark, which an earlier entry left open, may not go on;
 // it returns empty when the session may.
 // A snapshot that is gone guards nothing once no chair is live,
-// so it is recorded as lost and the pass goes on to take a new one;
-// under a live chair the reason is snapshotGoneReason, since what that session changed cannot be told.
+// so it is recorded as lost, for a new one to be taken;
+// under a live chair the session may not go on, since what that session changed cannot be told.
 func (p *DriftVerify) settleOpenSession(mark SessionMark) (string, error) {
 	d := p.deps
 	snapshot, found, err := ReadJudgeSnapshot(d)
@@ -654,7 +652,7 @@ func (p *DriftVerify) settleOpenSession(mark SessionMark) (string, error) {
 	return "", nil
 }
 
-// judgeChairLive reports whether a probe finds the judge's chair.
+// judgeChairLive reports whether the judge's chair is live.
 func (p *DriftVerify) judgeChairLive() (bool, error) {
 	table, err := p.tableFor()
 	if err != nil {
@@ -879,12 +877,11 @@ func (p *DriftVerify) runJudgeSession(ctx context.Context, rec Records, request 
 
 // reaskParent asks the parent about the stored rulings of the open session of request and waits for the answer.
 // No judge is spawned.
-// held is the spawn's ask that askToRepeat answered.
-// An ended one is cleared.
-// The agreement entry then sends a new ask of the next round over the unchanged rulings, with no limit.
+// An ended held ask is cleared,
+// and a new ask of the next round then goes over the unchanged rulings, with no limit.
 // An open one is waited on as it stands.
-// The wait goes through Deps.Sleep from one second and doubles to a minute while the ask record is unchanged.
-// A cancelled context ends it with the context's error.
+// Deps.Sleep must be set.
+// A cancelled context ends the wait.
 // A satisfied answer returns the stored rulings as a session with no strand, since no judge ran.
 // An ask that ends unanswered again returns the same halt as a judge run would.
 // Findings in the parent's report return no session, no outcome and no error: the judge has to rewrite its rulings.
@@ -960,7 +957,7 @@ func (p *DriftVerify) storedJudgement(request JudgeRequest) (Judgement, error) {
 type judgeSession struct {
 	// Judgement is the parsed judgement.yaml.
 	Judgement Judgement
-	// Strand is the guid of the judge's strand, the one identity a seat result carries.
+	// Strand is the guid of the judge's strand.
 	Strand string
 }
 
@@ -974,12 +971,14 @@ func (r *strandRecorder) Probe(table seatengine.Table) (seatengine.LiveTable, er
 	return r.inner.Probe(table)
 }
 
+// Resume resumes the live chair of table and keeps its strand guid.
 func (r *strandRecorder) Resume(table seatengine.Table, live seatengine.LiveTable) (seatengine.Result, error) {
 	result, err := r.inner.Resume(table, live)
 	r.strand = result.Chair.StrandGUID
 	return result, err
 }
 
+// Run runs table and keeps the strand guid of its chair.
 func (r *strandRecorder) Run(table seatengine.Table) (seatengine.Result, error) {
 	result, err := r.inner.Run(table)
 	r.strand = result.Chair.StrandGUID
@@ -994,7 +993,7 @@ func (r *strandRecorder) Run(table seatengine.Table) (seatengine.Result, error) 
 // A judge that ended with no live chair also records its end on the mark.
 func (p *DriftVerify) runAgent(ctx context.Context, request JudgeRequest) (shedengine.Outcome, shedengine.OutputPointer, *judgeSession, error) {
 	d := p.deps
-	// The judge of either diff mode runs here, and the table's parent agreement caps its ask by this start.
+	// The table's parent agreement caps the judge's ask by this start.
 	p.judgeStartedAt = p.now()
 	seats := &strandRecorder{inner: d.Seats}
 	table := func() (seatengine.Table, error) { return p.tableWithParent(request) }
@@ -1064,7 +1063,7 @@ func (p *DriftVerify) recordJudgeEnded() error {
 
 // storeRulings stores the judge's rulings in judged.json as exact tuples:
 // each listed open range that the request covers is stored with the request's why and the judge's sentence.
-// It closes the session mark and records the check in one write; then it removes judgement.yaml.
+// It closes the session mark and records the check in one write before removing judgement.yaml.
 // It also stores each file ruling as a JudgedFile and records every loosened check on the check.
 // Any ruling other than matches is a Stuck naming the cells and their reasons.
 // So is a loosened check with no measured cause, whose reason follows the cells'.

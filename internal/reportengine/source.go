@@ -20,7 +20,7 @@ type Geometry struct {
 	BoardBranch   string
 }
 
-// Reader is the read set the engine uses over one git repository.
+// Reader reads one git repository: its files and directories at a revision, and its commit log and line blame.
 type Reader interface {
 	FileAtRevision(rev, relPath string) ([]byte, error)
 	FilesInDirAtRevision(rev, dir string) ([]string, error)
@@ -32,7 +32,8 @@ type Reader interface {
 }
 
 // Sources is one snapshot of the repositories a report reads.
-// The tips and the archive tags are resolved once, so every later read sees the same history while runs land concurrently.
+// The tips and the archive tags are resolved once,
+// so every later read sees the same history while runs land concurrently.
 type Sources struct {
 	Code    Reader
 	Records Reader
@@ -56,11 +57,9 @@ type Sources struct {
 	SnapshotAt time.Time
 }
 
-// Open builds a reader per repository of g and takes one snapshot of their refs.
-// It lists the archive tags the records repository or its origin holds, fetching the commits only origin holds.
-// It then resolves each branch tip and lists the records repository's local branches.
-// It stamps SnapshotAt after the last ref is resolved.
-// A branch that does not resolve is an error naming it, and so is a failed read of origin's config, listing or fetch.
+// Open takes one snapshot of the repositories g names and returns it with a reader for each.
+// The snapshot holds the tip of each branch g names, the archive tags,
+// the local branches of the records repository and the time it was taken.
 func Open(g Geometry) (Sources, error) {
 	tags, err := fabricengine.RecordsArchiveTags(g.RecordsRepo)
 	if err != nil {

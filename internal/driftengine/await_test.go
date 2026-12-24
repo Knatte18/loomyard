@@ -1,4 +1,4 @@
-// await_test.go — tier 0 tests for the Drift-Await producer over the fake Deps the baseline tests use.
+// await_test.go tests the Drift-Await producer at tier 0, over the fake dependencies of the baseline fixture.
 
 package driftengine
 
@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriftAwait covers every way out of the row: Done, Stuck, a deferral, and the pass with drift switched off.
-// It also checks the wait on a held capture lock, the awaited_at stamp, and the durable directory commit on every pass.
 func TestDriftAwait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,13 +22,12 @@ func TestDriftAwait(t *testing.T) {
 	deferPath := "lym drift defer followed by lym loom resume"
 
 	tests := []struct {
-		name        string
-		setup       func(f *baselineFixture)
-		want        shedengine.Outcome
-		wantReason  []string
-		wantNoWays  []string
-		wantAwaited bool
-		// wantNoCommit is true for a pass that commits nothing.
+		name         string
+		setup        func(f *baselineFixture)
+		want         shedengine.Outcome
+		wantReason   []string
+		wantNoWays   []string
+		wantAwaited  bool
 		wantNoCommit bool
 		check        func(t *testing.T, f *baselineFixture)
 	}{

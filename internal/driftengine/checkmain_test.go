@@ -10,9 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckMainCapture covers each admitted row and state.
-// It also covers a blocked status at another row and a moved HEAD.
-// It also covers a dirty tree at Drift-Baseline and at a Drift-Await halt.
 func TestCheckMainCapture(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

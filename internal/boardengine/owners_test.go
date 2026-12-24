@@ -1,4 +1,4 @@
-// owners_test.go — ParseOwners, Owners.Effective and OwnedElsewhere.
+// owners_test.go tests the owner records of a board.json and the owner each entry reads as.
 
 package boardengine
 
@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBoard_EntryOwnedElsewhere pins whose owner each kind of entry reads.
-// The kinds are a held entry, a new entry in a project and a new entry with no project.
 func TestBoard_EntryOwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

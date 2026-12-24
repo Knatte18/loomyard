@@ -47,20 +47,23 @@ type blameCall struct {
 // fakeRepo is an in-memory Reader.
 type fakeRepo struct {
 	commits map[string]fakeCommit
-	// chain lists the main line's commits, oldest first; its last commit is the tip Log is asked for.
+	// chain lists the main line's commits, oldest first;
+	// its last commit is the line's tip.
 	chain []string
 	// preImages and blames stand in for PreImageLines and BlameLines, keyed by commit and by revision and path.
 	preImages map[string]map[string][]int
 	blames    map[string]map[int]string
 	// blameCalls logs every BlameLines call in order.
 	blameCalls []blameCall
-	// fileReads counts the FileAtRevision calls per known commit, and logQueries logs every Log query in order.
+	// fileReads counts the FileAtRevision calls per known commit,
+	// and logQueries logs every Log query in order.
 	// pathReads counts the same calls per commit and path, keyed "<commit>:<path>".
 	fileReads  map[string]int
 	pathReads  map[string]int
 	logQueries []gitrepo.LogQuery
 }
 
+// newFakeRepo returns a fakeRepo that holds no commits.
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{commits: map[string]fakeCommit{}, preImages: map[string]map[string][]int{}, blames: map[string]map[int]string{}, fileReads: map[string]int{}, pathReads: map[string]int{}}
 }
@@ -110,6 +113,7 @@ func (f *fakeRepo) setTree(sha, tree string) {
 	f.commits[sha] = commit
 }
 
+// tree returns the commit rev names.
 func (f *fakeRepo) tree(rev string) (fakeCommit, error) {
 	commit, ok := f.commits[rev]
 	if !ok {
@@ -118,6 +122,7 @@ func (f *fakeRepo) tree(rev string) (fakeCommit, error) {
 	return commit, nil
 }
 
+// FileAtRevision also counts the call in fileReads and pathReads.
 func (f *fakeRepo) FileAtRevision(rev, relPath string) ([]byte, error) {
 	commit, err := f.tree(rev)
 	if err != nil {
@@ -209,6 +214,7 @@ func (f *fakeRepo) changedPaths(sha string) []string {
 	return changed
 }
 
+// Log also records q in logQueries.
 func (f *fakeRepo) Log(tip string, q gitrepo.LogQuery) ([]gitrepo.LogCommit, error) {
 	if _, known := f.commits[tip]; !known {
 		return nil, fmt.Errorf("fakeRepo: unknown commit %q", tip)
@@ -254,6 +260,7 @@ func (f *fakeRepo) PreImageLines(sha string) (map[string][]int, error) {
 	return f.preImages[sha], nil
 }
 
+// BlameLines also records the call in blameCalls.
 func (f *fakeRepo) BlameLines(rev, relPath string, lines []int) (map[int]string, error) {
 	f.blameCalls = append(f.blameCalls, blameCall{rev: rev, path: relPath, lines: slices.Clone(lines)})
 	attributed := map[int]string{}
@@ -297,7 +304,7 @@ func statusJSON(t *testing.T, status shedengine.Status) string {
 	return string(data)
 }
 
-// stateChange is the history entry batten records for a child state change at hour.
+// stateChange is the batten history entry for a child state change at hour.
 func stateChange(from, to shedengine.State, producer string, hour int) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{
 		Producer:     "Run-Shed",
@@ -335,7 +342,8 @@ func reviewFiles(segment string, names ...string) map[string]string {
 }
 
 // parentRoundFiles returns the files of parent-review round number.
-// The delivery is stamped with the delivery time when delivered, and it records pings keep-alives.
+// The delivery is stamped with the delivery time when delivered,
+// and it records pings keep-alives.
 // An alignment record in state alignmentState is written unless that is empty.
 // A verdict of kind verdictKind is written unless that is empty.
 func parentRoundFiles(number int, delivered bool, pings int, alignmentState, verdictKind string) map[string]string {
@@ -358,7 +366,8 @@ func parentRoundFiles(number int, delivered bool, pings int, alignmentState, ver
 }
 
 // arbiterAttemptFiles returns the files of attempt number of slug's arbiter.
-// The attempt.json file holds attempt, and a verdict.yaml file holds verdictYAML unless that is empty.
+// The attempt.json file holds attempt,
+// and a verdict.yaml file holds verdictYAML unless that is empty.
 // An applied mark is written when applied is true.
 func arbiterAttemptFiles(t *testing.T, slug string, number int, attempt loomengine.ArbiterAttempt, verdictYAML string, applied bool) map[string]string {
 	t.Helper()
@@ -416,7 +425,7 @@ func (w *world) taggedRun(slug, sha string, hour int, seed string, loom []sheden
 	w.tagWith(slug, sha, at(hour), seed, statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: loom}), extra)
 }
 
-// wakeRun adds the one full run of slug wakeSlug that a wakes row builds.
+// wakeRun adds the one full run of slug wakeSlug.
 func (w *world) wakeRun(snapshots []shedengine.Status, entries []shedengine.HistoryEntry, extra map[string]string) {
 	w.fullRun(wakeSlug, "t1", 100, snapshots, entries, extra)
 }
@@ -428,7 +437,8 @@ func motifRun(w *world, slug string, hour int, extra map[string]string) {
 }
 
 // exactRun adds a full tapestry run of slug tagged sha at hour.
-// Its records history ends in a commit naming task in its trailer, and its loom history is the given history.
+// Its records history ends in a commit naming task in its trailer,
+// and its loom history is the given history.
 func (w *world) exactRun(slug, sha string, hour int, task string, history []shedengine.HistoryEntry) {
 	w.recordsCommit("r-"+sha, hour-1, task)
 	w.tagOver(slug, sha, "r-"+sha, at(hour), seedText("tapestry"), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: history}), nil)
@@ -446,7 +456,8 @@ func (w *world) fullRun(slug, sha string, hour int, snapshots []shedengine.Statu
 }
 
 // alignmentAttemptFiles returns the files of attempt number of slug's alignment agent at point.
-// The attempt.json file records applied, and a verdict file is written unless verdict is empty.
+// The attempt.json file records applied,
+// and a verdict file is written unless verdict is empty.
 func alignmentAttemptFiles(t *testing.T, slug, point string, number int, applied, verdict string, superseded ...string) map[string]string {
 	t.Helper()
 
@@ -508,9 +519,10 @@ type world struct {
 	board *fakeRepo
 }
 
-// recordsBranchName and snapshotAt are the name of the records main line's branch and the time the world's snapshot is taken.
+// recordsBranchName is the name of the records main line's branch.
 const recordsBranchName = "records"
 
+// snapshotAt is the time the world's snapshot is taken.
 var snapshotAt = at(200)
 
 // newWorld returns a world whose records, parent and board main lines each hold one empty base commit, so every tip exists.
@@ -528,7 +540,8 @@ func trailerKey() string {
 	return strings.ToUpper(token[:1]) + token[1:] + "-SHA"
 }
 
-// recordsCommit commits to the records main line at hour; its message names task in the trailer when task is not empty.
+// recordsCommit commits to the records main line at hour;
+// its message names task in the trailer when task is not empty.
 func (w *world) recordsCommit(sha string, hour int, task string) {
 	message := "records"
 	if task != "" {
@@ -657,7 +670,7 @@ func (w *world) pairBranch(slug, sha string, when time.Time, seed, status string
 }
 
 // sources returns the Sources the world presents:
-// tags ordered as an archive tag listing orders them, and branches by name.
+// tags in archive tag listing order, oldest first, and branches by name.
 func (w *world) sources() Sources {
 	tags := slices.Clone(w.tags)
 	sort.SliceStable(tags, func(i, j int) bool { return tags[i].Committed.Before(tags[j].Committed) })

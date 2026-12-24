@@ -1,4 +1,4 @@
-// brieftask.go defines BriefTask, the enriched read-only view of an entry that the store's list read returns.
+// `brieftask.go` defines `BriefTask`, the enriched read-only view of an entry.
 
 package boardengine
 
@@ -55,7 +55,7 @@ type BriefTask struct {
 	Holds []string `json:"holds,omitempty"`
 }
 
-// IsDone reports whether the entry is done, the state that sorts it after every open entry.
+// IsDone reports whether the entry is done.
 func (t BriefTask) IsDone() bool {
 	return t.Layer == doneLayer
 }

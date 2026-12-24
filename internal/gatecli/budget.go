@@ -1,7 +1,6 @@
-// budget.go holds the package time budget of a tier run.
-// It reads the policy from the call's gate config and judges each Go test package's measured time against it.
-// The test count check and the cost ratchet judge the packages after it.
-// It also re-runs the touched packages over their budget once and renders the budget line that closes a call.
+// budget.go holds the gate config's package time budget and judges a tier run's measured Go test package times by it.
+// It also judges the run's test counts and costs, re-runs the touched packages past their budget or baseline once,
+// and renders the budget line that closes a call.
 
 package gatecli
 
@@ -25,7 +24,8 @@ import (
 
 // packageTime is one Go test package's measured time in a tier run.
 type packageTime struct {
-	// seconds sums the elapsed time of the package's test binary runs; builds and cached results add nothing.
+	// seconds sums the elapsed time of the package's test binary runs;
+	// builds and cached results add nothing.
 	seconds float64
 	// measured is set once a test binary of the package ran and passed outside the test cache.
 	measured bool
@@ -33,7 +33,8 @@ type packageTime struct {
 	failed bool
 	// tests sums each top-level test's elapsed time over its passes outside the test cache.
 	tests map[string]float64
-	// cost sums the cost lines of the test binary runs that added to seconds; costed is set once one of them printed a line.
+	// cost sums the cost lines of the test binary runs that added to seconds;
+	// costed is set once one of them printed a line.
 	cost   testcost.Cost
 	costed bool
 }
@@ -43,7 +44,8 @@ const slowestTestsListed = 5
 
 // budgetPolicy is a call's package time budget.
 type budgetPolicy struct {
-	// off is set when the call checks no budget: the default budget is 0, or the call runs copies or a temp checkout.
+	// off is set when the call checks no budget: the default budget is 0,
+	// or the call runs copies or a temp checkout.
 	off        bool
 	defaultSec int
 	// exempt maps each package with a budget of its own to that budget.
@@ -105,7 +107,8 @@ type measurement struct {
 // touched holds the packages over their budget that the change under test touches.
 // rerun is their budget re-run, nil when none ran.
 // A package that failed or was never measured is not judged.
-// An untouched package over its budget gets a notice, and so does a touched one whose re-run came in within it.
+// An untouched package over its budget gets a notice,
+// and so does a touched one whose re-run came in within it.
 // A touched package whose lower time is over its budget is a finding;
 // a re-run that judged no time of it leaves the first time standing.
 // A farm time whose re-run neither machine could run is unconfirmed, and gets a notice instead.
@@ -285,8 +288,10 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 }
 
 // checkTimes judges first, the package times of result, the run of run whose verdict stands, against the call's budget.
-// touched holds the packages over their budget that the change under test touches, and rerun is their re-run.
+// touched holds the packages over their budget that the change under test touches,
+// and rerun is their re-run.
 // It writes the findings and notices into the result's record.
+// Each notice's line joins the result's log and goes to stderr.
 // The result then fails on a finding, as a budget-only result when nothing else failed it.
 // Each finding's line joins its causes and log.
 // A guard run, which times only the tests it names, gives no notice that an exemption can go.

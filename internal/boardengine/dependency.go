@@ -1,4 +1,5 @@
-// dependency.go — when a depends_on dependency is met, what a dependency on a project waits for, and the cycle walk.
+// `dependency.go` judges when a depends_on dependency is met, what a dependency on a project waits for,
+// and which entries form a cycle.
 
 package boardengine
 
@@ -10,24 +11,26 @@ import (
 )
 
 // Dependencies judges depends_on dependencies over one set of board entries.
-// A dependency is met once its entry is done, and a slug the entries do not hold was pruned as done.
-// A task or an action is done when its status is done, and so is a beam, whose landing into its parent sets that status.
-// A plain project is done when its status is done, or when it has a landing member and every landing member is done.
+// A dependency is met once its entry is done or removed.
+// A task, an action or a beam is done when its status is done;
+// a beam's landing sets that status.
+// A plain project is done when its status is done,
+// or when it has a landing member and every landing member is done.
 // A landing member is a task or a project whose project key names the project;
 // a note never lands, so it holds no project open.
-// A dependency on a note is not met whatever the note's status:
-// it is met once the note has been promoted and landed, or removed.
-// An operator step, a note of the user type, is the exception: closing it done meets it.
+// A dependency on a note is met only once the note is promoted and landed or is removed,
+// or once an operator step, a note of the user type, is closed done.
 // A dependency on another hub's entry is met once the record WithForeign gives holds it seen done.
 type Dependencies struct {
 	bySlug  map[string]Task
 	members map[string][]string
-	// foreign is the record that judges each dependency on another hub's entry; an empty one counts each pending.
+	// foreign is the record that judges each dependency on another hub's entry.
+	// An empty one counts each pending.
 	foreign ForeignRecord
 }
 
-// NewDependencies indexes entries for judging the dependencies among them.
-// Every dependency on another hub's entry counts as pending until WithForeign gives the record of those entries.
+// NewDependencies returns a `Dependencies` for judging the dependencies among entries.
+// Every dependency on another hub's entry counts as pending until `WithForeign` gives the record of those entries.
 func NewDependencies(entries []Task) Dependencies {
 	dependencies := Dependencies{bySlug: make(map[string]Task, len(entries)), members: map[string][]string{}}
 	for _, entry := range entries {
@@ -57,7 +60,7 @@ func (d Dependencies) Pending(task Task) []string {
 	return pending
 }
 
-// shown returns how a listing names the dependency dep:
+// shown returns the name under which dependency `dep` is shown:
 // its slug, or for another hub's entry the shortname and handle the record gives it, such as `ten:T3`.
 func (d Dependencies) shown(dep string) string {
 	if _, _, foreign := ParseForeignRef(dep); foreign {
@@ -66,7 +69,7 @@ func (d Dependencies) shown(dep string) string {
 	return dep
 }
 
-// shownPending returns the dependencies of task that are not met as a listing names them, in depends_on order.
+// shownPending returns the dependencies of task that are not met, in depends_on order, each under its display name.
 func (d Dependencies) shownPending(task Task) []string {
 	var shown []string
 	for _, dep := range d.Pending(task) {
@@ -82,7 +85,7 @@ func (d Dependencies) met(slug string) bool {
 }
 
 // metBelow reports whether a dependency on slug is met, given the projects already being judged on the path to it.
-// A hand edit can store a membership loop, which reads as not met instead of recursing without end.
+// A membership loop in the stored entries reads as not met.
 func (d Dependencies) metBelow(slug string, judging map[string]bool) bool {
 	if _, _, foreign := ParseForeignRef(slug); foreign {
 		return d.foreign.Entries[slug].State == ForeignDone
@@ -150,7 +153,7 @@ func (d Dependencies) standsFor(slug string) []string {
 }
 
 // standsForBelow returns the entries a dependency on slug waits for, given the projects already listed on the path to it.
-// A project already on that path adds nothing, so a stored membership loop ends the walk.
+// A project already on that path adds nothing, so a stored membership loop contributes nothing more.
 func (d Dependencies) standsForBelow(slug string, listing map[string]bool) []string {
 	if listing[slug] {
 		return nil
@@ -172,11 +175,12 @@ func (d Dependencies) overlap(a, b string) bool {
 	return slices.ContainsFunc(d.standsFor(a), func(slug string) bool { return slices.Contains(waitedForByB, slug) })
 }
 
-// checkCycle refuses entries in which the entry slug waits, directly or through others, on an entry that waits on itself.
-// A project waits on its landing members, so a dependency on a project that one of them leads back to is a cycle.
+// checkCycle returns an error when a cycle is reachable from `slug` over what entries wait on, and nil otherwise.
+// A project waits on its landing members, so a dependency on a project that one of them leads back to closes a cycle.
 // An action that is not done counts as waiting for every open front task of the prime too,
 // and each open task it holds counts as waiting for the action.
-// A cycle made of project membership alone passes, since another rule refuses it naming the project field to correct.
+// A cycle made of project membership alone returns nil,
+// since another rule refuses it, naming the project field to correct.
 func checkCycle(entries []Task, slug string) error {
 	dependencies := NewDependencies(entries)
 	fronts := frontWaits(entries)
@@ -229,7 +233,7 @@ func addWaits(edges map[string][]string, from string, to ...string) {
 	edges[from] = slices.Concat(edges[from], to)
 }
 
-// findCycle walks adjacency depth-first from start and reports the first slug it meets again on its own path.
+// findCycle returns the first slug at which a cycle reachable from start closes, and reports whether one is reachable.
 func findCycle(adjacency map[string][]string, start string) (string, bool) {
 	const (
 		onPath   = 1

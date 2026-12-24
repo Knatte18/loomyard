@@ -1,11 +1,11 @@
-// scopes_integration_test.go drives `lym gate test` over a hubforge hub with a task pair.
-// The task pair's fabric origin record names the prime's branch as its parent.
+// scopes_integration_test.go drives `lym gate test` over a hub with a task pair.
+// The task pair records the prime's branch as its parent.
 // It covers what only a live rig shows.
 // That is process starts, the real git diff and `go list`, the slots taken and freed and the run-record fields.
 // It also covers the stand-in's invocation order and directory, and the refusals the live reads raise.
-// The scope decisions themselves are tier0 rows of gatecore.
-// Each test is one flow over one hub: its steps run one after another, and each starts from the seed with reset.
-// A flow's steps share a hub, so they are not parallel with each other; the flows are parallel.
+// It does not cover the scope decisions case by case.
+// Each test is one flow over one hub: its steps run one after another, and each starts from the seed.
+// A flow's steps share that hub, so they are not parallel with each other; the flows are parallel.
 
 package gatecli
 
@@ -46,10 +46,10 @@ const scopesTier1File = "//go:build tier1\n\npackage lib\n\nimport \"testing\"\n
 const scopesReplacingGoMod = "module example.com/scopes\n\ngo 1.21\n\nreplace example.com/scopes/nested => ./nested\n"
 
 // scopesTreeDirs are the top-level directories of the seed module and the files a step adds.
-// reset removes untracked files under them.
+// Resetting the tree removes untracked files under them.
 var scopesTreeDirs = []string{"lib", "user", "other", "guardpkg", "watched", "nested", "docs", "cs", "consumer", "tool", "heldpkg", "samename", "deep"}
 
-// vetSummary returns the summary line of tier1's vet run in output, failing the test when there is none.
+// vetSummary returns the summary line of tier1's vet run in output, which must hold one.
 func vetSummary(t *testing.T, output string) string {
 	t.Helper()
 	for _, line := range strings.Split(output, "\n") {
@@ -61,8 +61,6 @@ func vetSummary(t *testing.T, output string) string {
 	return ""
 }
 
-// TestGateTest_ScopeFlows runs the scope forms of a gate call over the live rig, one step per family of effects.
-// Each step takes a live read the scope decisions rest on: a real diff, `go list`, a plan, a parent branch or a module.
 func TestGateTest_ScopeFlows(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -510,8 +508,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 	f.greenCarrySteps(t)
 }
 
-// dotnetBuildSteps runs the shared build of a dotnet scope in tier0's slots and fails the call with its exit.
-// An inert or empty diff runs none, and a carry: false tier that opts into it runs it first.
+// dotnetBuildSteps runs the steps of a dotnet scope's shared build.
 func (f *scopesHub) dotnetBuildSteps(t *testing.T) {
 	t.Helper()
 	f.step(t, "a dotnet scope that selected no test class runs the build once in tier0's slots, runs no tier0 command and runs tier1 whole", func(t *testing.T) {
@@ -564,7 +561,6 @@ func (f *scopesHub) dotnetBuildSteps(t *testing.T) {
 }
 
 // greenCarrySteps runs the steps of the green record that only a live rig shows, with the real go command.
-// The tier0 rows of gatecore and the green record's own tests decide the rest.
 func (f *scopesHub) greenCarrySteps(t *testing.T) {
 	f.step(t, "a narrowed pass, an --all that runs the remainder and names both runs, and a third --all carried whole, until a new tree breaks the carry", func(t *testing.T) {
 		gitkit.CommitFile(t, f.pair, "lib/lib.go", "package lib\n\nfunc One() int { return 7 }\n", "change lib")
@@ -653,9 +649,6 @@ func (f *scopesHub) greenCarrySteps(t *testing.T) {
 	})
 }
 
-// TestGateTest_FailureAndObserverFlows runs a call's live failures, its shared build and the in-process gate.
-// They share one hub: a card tier that times out, a vet run that fails, a dotnet scope's shared build,
-// and the observer an in-process gate tells of each tier.
 func TestGateTest_FailureAndObserverFlows(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -670,7 +663,6 @@ func TestGateTest_FailureAndObserverFlows(t *testing.T) {
 				_ = (&os.Process{Pid: record.Grandchild}).Kill()
 			}
 		})
-		// The timed-out tier stops its own invocations, but not the guard step after it.
 		if got, want := g.tierArgs(t), [][]string{{"./lib", "./user"}, scopesGuardInvocation}; !reflect.DeepEqual(got, want) {
 			t.Errorf("tier invocations = %q; want the first module's run alone, killed before the second starts, then the guard step: %q", got, want)
 		}
@@ -751,7 +743,8 @@ func TestGateTest_FailureAndObserverFlows(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// runGate calls RunGate over the pair with finalize and returns its exit code and the observer's calls in order.
+		// runGate calls RunGate over the pair with finalize
+		// and returns its exit code, the observer's calls in order and the ended records.
 		runGate := func(t *testing.T) (int, []string, []gateslot.RunRecord) {
 			t.Helper()
 			var calls []string

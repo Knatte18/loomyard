@@ -38,7 +38,6 @@ const (
 type CheckoutSnapshot struct {
 	// Root is the checkout's absolute directory.
 	Root string `json:"root"`
-	// Head is the checkout's HEAD commit.
 	Head string `json:"head"`
 	// Changed maps each changed tracked path to the hash of its content, or to the absent marker for a deleted path.
 	Changed map[string]string `json:"changed,omitempty"`
@@ -48,9 +47,7 @@ type CheckoutSnapshot struct {
 
 // JudgeSnapshot is the state of both checkouts and the current capture's scratch directory when the judge was spawned.
 type JudgeSnapshot struct {
-	// Code is the state of the code checkout when the judge was spawned.
-	Code CheckoutSnapshot `json:"code"`
-	// Records is the state of the records checkout when the judge was spawned.
+	Code    CheckoutSnapshot `json:"code"`
 	Records CheckoutSnapshot `json:"records"`
 	// ScratchDir is the current capture's scratch directory.
 	ScratchDir string `json:"scratch_dir,omitempty"`
@@ -58,7 +55,7 @@ type JudgeSnapshot struct {
 	Scratch map[string]string `json:"scratch,omitempty"`
 }
 
-// RecordsCommit is one records commit the judge guard weighs.
+// RecordsCommit is one commit of the records checkout.
 type RecordsCommit struct {
 	// Paths are the records paths the commit changed, relative to the records checkout's root.
 	Paths []string
@@ -172,10 +169,8 @@ func judgeSnapshotLock(d Deps) string {
 // It also holds the path and hash of every file under scratchDir.
 // A copy of each untracked file lies beside the record.
 // So does a copy of the decision record Deps.DecisionRecord names when the records checkout holds it.
-// It holds the run's decision lock throughout, so the copy is never a decision verb's uncommitted write.
-// Only the copies are cleared first.
-// The earlier record stays until one atomic write replaces it,
-// so a reader never finds the snapshot gone while one is taken.
+// That copy is never a decision verb's uncommitted write.
+// The earlier record is replaced atomically, so a reader never finds the snapshot gone while one is taken.
 func TakeJudgeSnapshot(d Deps, scratchDir string) (JudgeSnapshot, error) {
 	err := requireSeams("the judge snapshot",
 		seam{"Checkouts", d.Checkouts != nil},
@@ -292,7 +287,7 @@ func parseAcceptSpec(spec string) (label, rel string) {
 // A spec names its path as the guard's halt does, a space after the colon allowed:
 // `code:<path>` or `records:<path>`, relative to that checkout's root, or `scratch:<path>` under the scratch directory.
 // Each spec must name a path the last guard halt on mark named, so a moved HEAD cannot be accepted.
-// It refuses when mark is not open, the snapshot is gone, or a spec has another form or names no such path.
+// mark must be open, and the judge snapshot must exist.
 func acceptedJudgeSnapshot(d Deps, mark SessionMark, specs []string) (JudgeSnapshot, error) {
 	if !mark.Open {
 		return JudgeSnapshot{}, errors.New("drift amend refused: --accept takes a path into the judge's snapshot, and no judge session is open; way forward: lym loom status shows the halt's own ways forward")
@@ -324,8 +319,8 @@ func acceptedJudgeSnapshot(d Deps, mark SessionMark, specs []string) (JudgeSnaps
 }
 
 // writeAcceptedJudgeSnapshot writes snapshot as the judge snapshot record.
-// The snapshot is what acceptedJudgeSnapshot returned for specs.
-// It first refreshes the snapshot's copy of each accepted untracked checkout path from the path's current file.
+// snapshot must hold the accepted state of each path specs names.
+// It also refreshes the snapshot's copy of each accepted untracked checkout path from the path's current file.
 // It removes the copy instead when the path is gone, so a restore from the copy writes back the accepted state.
 func writeAcceptedJudgeSnapshot(d Deps, snapshot JudgeSnapshot, specs []string) error {
 	for _, spec := range specs {
@@ -530,7 +525,6 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 }
 
 // reconciledPaths returns the records paths that only config reconcile commits changed since the records commit since.
-// A path any other commit since then also changed is left out.
 func reconciledPaths(d Deps, since string) (map[string]bool, error) {
 	commits, err := d.RecordsCommitsSince(since)
 	if err != nil {
@@ -579,7 +573,6 @@ func recordsCheckoutPath(d Deps, recordsRoot, path string) (string, error) {
 // Every entry and carry-over block the base held must be kept unchanged.
 // It returns empty when Deps.DecisionRecord is unset, neither base exists or the record is gone.
 // It also returns empty when the checkout lists the record as changed or untracked, which names an uncommitted write.
-// It also returns empty when the record differs in any other way.
 // Carry-over blocks the record gained are left out of the comparison, since lym settles them.
 func appendedDecisionRecord(d Deps, records fabriclayout.CheckoutState, snapshotHead string) (string, error) {
 	if d.DecisionRecord == "" {
@@ -628,11 +621,8 @@ func appendedDecisionRecord(d Deps, records fabriclayout.CheckoutState, snapshot
 
 // keptAsksDir returns the directory of the parent-review ask copies Deps.JudgeParent keeps.
 // The path is relative to the worktree root.
-// Only lym's ask machinery writes there, whichever session's ask it is.
-// It writes the copies on every ask write.
-// When the live ask record is missing, it rebuilds that record from the copies,
-// and it rewrites the live reports from the kept report copies.
-// A write by that machinery during a judge session is therefore no change of the judge's.
+// Only lym's ask machinery writes there,
+// so its write during a judge session is no change of the judge's, whichever session's ask it is.
 // An edit there by any other process goes unseen by the guard.
 // It returns empty when Deps.JudgeParent keeps no copies.
 func keptAsksDir(d Deps) (string, error) {
@@ -646,7 +636,7 @@ func keptAsksDir(d Deps) (string, error) {
 // They are the loom records entries and the drift logs.
 // The scope and judged records join them while both match their newest Drift-Records commit.
 // Every lym write of a guarded record lands in a Drift-Records commit,
-// so a guarded record that differs from that commit is no write of lym's and is left out.
+// so a guarded record that differs from that commit is no write of lym's.
 func lymWrittenRecords(d Deps) ([]string, error) {
 	logs, err := worktreeRel(d, d.Paths.LogsDir)
 	if err != nil {

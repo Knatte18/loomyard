@@ -9,10 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEndBeam pins the end of a beam without a landing.
-// The beam's flag, recipe, owner and colour are cleared, its status and member kept,
-// and the beam key the board refused on it before is a no-op after.
-// An entry that is no beam is left as it was.
 func TestEndBeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

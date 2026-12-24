@@ -1,13 +1,5 @@
 // replay.go implements FabricReplay, the board's Bolt replayer and run ledger:
 // the by-entry merge of a local board commit onto origin's board.
-//
-// It is the board's implementation of the registry fabricengine declares for a records replay.
-// A commit's entry-level changes are re-applied one by one onto the board at origin's tip.
-// Each passes the kind, label and dependency checks and the run lock, and an add also passes the slug rule.
-// A removal and a change of a project's kind pass the project removal rule.
-// A removal that lands leaves no ahead_of or order naming the removed entry.
-// A change only one side made never conflicts.
-// The by-entry merge itself is internal/entrymerge's.
 
 package boardengine
 
@@ -32,9 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// File names a replay recognises at the Bolt root:
-// the rendered overview, board-data.js and board.html, and the per-entry design and decision files.
-// Per-project overviews use projectFilePrefix, and the entry store is boardFile.
+// Names and name parts of the overview, design and decision files a replay recognises at the Bolt root.
 const (
 	overviewFile       = "README.md"
 	designFilePrefix   = "design-"
@@ -43,7 +33,7 @@ const (
 	decisionFileSuffix = ".md"
 )
 
-// FabricReplay is the board's Bolt replayer, named board, and fabricengine's run ledger over this package's store.
+// FabricReplay is the board's Bolt replayer, named board, and the run ledger over the board's store.
 // It holds no state: Apply takes the board config from the request's directory.
 type FabricReplay struct{}
 
@@ -109,7 +99,7 @@ func boardRecordSlug(path string) (string, bool) {
 
 // isBoardOverview reports whether path is a rendered overview file at the Bolt root:
 // `README.md`, `AUTONOMY.md` or a project's `project-<slug>.md`.
-// The board re-renders every overview after a replay, so none names an entry change.
+// An overview is re-rendered output and names no entry change.
 func isBoardOverview(path string) bool {
 	if path == overviewFile || path == AutonomyPageFile {
 		return true
@@ -267,7 +257,7 @@ func orNilSettings(settings map[string]any) map[string]any {
 	return settings
 }
 
-// statusText is the status an entry carries, empty when it carries none.
+// statusText returns the status an entry carries, empty when it carries none.
 func statusText(status *string) string {
 	if status == nil {
 		return ""
@@ -290,7 +280,8 @@ func parsePrimeOwner(data []byte) (string, error) {
 	return decoded.PrimeOwner, nil
 }
 
-// parseReplayBoard decodes a board.json read from a commit, an absent or empty file being a board with no entry.
+// parseReplayBoard decodes a board.json read from a commit into its entries, keyed by slug and in file order.
+// An absent or empty file is a board with no entry.
 func parseReplayBoard(data []byte) (map[string]Task, []Task, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return map[string]Task{}, nil, nil
@@ -457,21 +448,23 @@ func (r *replayRun) changeRegistry() {
 
 // Apply re-applies the request's commit onto the board directory:
 // its entries, design files, decision records and raddle store files.
-// It takes each file's content from the request by path, and reports what it kept and what it set aside.
+// It reports what it kept and what it set aside.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written;
 // every other record file lands by the design-file rule.
 // A raddle store file lands by the same rule;
 // unless the commit's store.json for its directory records as filed an entry whose add was refused or lost.
 // The directory's files are then all set aside and reported refused, naming the decision record.
-// Its staged store and part records stay in the raddle run's own committed `_lym/raddle/` records;
+// Its staged store and part records stay committed under `_lym/raddle/`;
 // so origin never holds a done marker without the entries it marks.
-// It loads the board config from the request's directory, and a store from origin's board.json there.
+// The request's directory holds origin's board.json and the board config.
 // It applies each change against its parent on its own, on the board as earlier kept changes left it.
 // Removals and the changes that take a project to another kind apply after the other entry changes.
-// A refused one runs again for as long as another of them lands, so their order in the commit decides nothing.
+// Their order in the commit decides nothing: one that another of them unblocks still lands.
 // The hub's prime_owner record replays like an entry field, reported lost under the entry name prime.
 // Where both sides changed the same field of an entry or the same design file since the merge base,
 // or the change touches an entry origin removed, origin's side is kept for that change and it is reported lost.
+// A change only one side made never conflicts.
+// A removal that lands leaves no ahead_of or order naming the removed entry.
 // A change the replay's checks refuse is reported refused.
 // They are the kind, label and dependency checks and the run lock;
 // an add also meets the slug rule, and a removal or a change of a project's kind the project rule.
@@ -482,15 +475,17 @@ func (r *replayRun) changeRegistry() {
 // The commit's holds and machine registry replay too.
 // A commit whose holds differ from its parent's is refused whole when origin gained a hold of another machine.
 // None of its board.json change is applied then.
-// A commit that changes neither key replays as before, even when origin gained a hold.
-// Once the store files are applied, it releases each raddle-filed draft task whose park the replay leaves lifted.
+// A commit that changes neither key is not refused, even when origin gained a hold.
+// It releases each never-released, raddle-filed draft task whose park the replay leaves lifted,
+// except a part held for a beam while its filing's project is no beam.
 // Such a task stood under a park in origin's entries or in the commit's,
 // so a filing and a park lift made on two machines meet here.
 // A park the commit itself adds counts as a standing park only when it was held in the commit's parent.
-// It stamps each release, and a raddle store it cannot read releases nothing and logs a warning.
+// It stamps each release.
+// A raddle store it cannot read releases nothing, and that failure is only logged as a warning.
 // It saves board.json and re-renders the board's output files when anything was applied;
 // and writes nothing otherwise.
-// It takes no lock and spawns no sync, since its caller holds the board and push locks.
+// The caller must hold the board and push locks: Apply takes no lock and spawns no sync.
 func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	cfg, err := LoadConfig(configengine.Dirs{Board: req.Dir}, "board")
 	if err != nil {
@@ -692,10 +687,13 @@ func (r *replayRun) storeSetAsideReason(files []fabriclayout.ReplayFile) (string
 	return "", false
 }
 
+// lost adds a lost finding for field of entry to the result, with reason.
+// local is the commit's value that was set aside, or empty.
 func (r *replayRun) lost(entry, field, reason, local string) {
 	r.result.Lost = append(r.result.Lost, fabriclayout.ReplayFinding{Entry: entry, Field: field, Reason: reason, Local: local})
 }
 
+// refuse adds a refused finding for field of entry to the result, with err's text as the reason.
 func (r *replayRun) refuse(entry, field string, err error) {
 	r.result.Refused = append(r.result.Refused, fabriclayout.ReplayFinding{Entry: entry, Field: field, Reason: err.Error()})
 }
@@ -721,7 +719,7 @@ func (r *replayRun) refusedDependency(entry Task) (string, bool) {
 }
 
 // addEntry appends commit's entry with a fresh id and no handle when origin holds no entry of its slug.
-// An entry whose slug ValidateEntrySlug refuses is reported refused.
+// An entry whose slug breaks the slug rule is reported refused.
 // Where origin holds one, each field commit's entry carries differently is reported lost.
 // The outsider mark is no loss, since it is sticky and the commit's entry sets it on origin's.
 func (r *replayRun) addEntry(commit Task) {
@@ -795,9 +793,9 @@ type replayStep struct {
 	apply func() (field string, err error)
 }
 
-// settle applies each step that passes its checks, and runs the refused ones again for as long as one more passes.
+// settle applies each step that passes its checks, including one that passes only after another step is applied.
 // A project that leaves with its members is thereby judged by the board the commit leaves, whatever its entry order.
-// A step still refused then is reported refused.
+// A step that never passes is reported refused.
 func (r *replayRun) settle(steps []replayStep) {
 	for len(steps) > 0 {
 		var waiting []replayStep
@@ -926,8 +924,8 @@ func (r *replayRun) removeEntry(before Task) error {
 }
 
 // dropRemovedReferences drops each removed slug from every remaining entry's ahead_of and order.
-// It runs once every removal is settled,
-// so an entry the commit also removes or changes still compares equal to the one the commit was made against.
+// Call it only once every removal is settled,
+// so that an entry the commit also removes or changes still compares equal to the one the commit was made against.
 func (r *replayRun) dropRemovedReferences() {
 	dropReferences(r.store.tasks, r.removed)
 }

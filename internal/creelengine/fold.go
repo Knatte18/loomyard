@@ -1,4 +1,5 @@
 // fold.go folds the journal's records into the pool state: messages, queued injects, holds and known program mailboxes.
+// It also defines what retention carries forward and prunes from that state.
 
 package creelengine
 
@@ -65,7 +66,8 @@ type Message struct {
 	// ChaseOf is the id of the message a chase concerns, 0 for every message that is no chase.
 	ChaseOf int64
 	// EndedUnreadBy is the receiver the message was returned from because it never read it.
-	// EndedUnreadAt is the time of that return; both are empty otherwise.
+	// EndedUnreadAt is the time of that return;
+	// both are empty otherwise.
 	EndedUnreadBy string
 	EndedUnreadAt time.Time
 	// SendingHub is the path of the hub that sent the message, empty for every local message.
@@ -86,7 +88,7 @@ type Message struct {
 	Topic    string
 	Run      string
 	Fallback string
-	// TurnReply marks the final text of an orch turn that the Slack turn-end hook posted as its reply to the operator.
+	// TurnReply marks the final text of an orch turn, posted at the turn's end as its reply to the operator over Slack.
 	TurnReply bool
 	// Marked is the time of the last mark the holding program put on the message, zero while it has none.
 	Marked time.Time
@@ -105,7 +107,6 @@ const (
 
 // HubStamp returns the stamp of a message from another hub or another machine, and the empty string for a local message.
 // The sending hub's repository name, when it had one, leads the stamp.
-// The line then names the repository beside the sender.
 // A message from another machine has the machine stamp and no repository name.
 func (m Message) HubStamp() string {
 	if m.SendingMachine != "" {
@@ -138,7 +139,7 @@ const (
 )
 
 // outboundEntry is a message a strand of this hub posted to a strand of another hub.
-// It lives only in the pool's outbound map, so no flag, worker, reminder, sweep, chase or settle acts on it.
+// It is kept apart from the pool's messages, so no flag, reminder, sweep, chase or settle-unanswered acts on it.
 type outboundEntry struct {
 	ID           int64
 	From         string
@@ -165,7 +166,7 @@ type outboundEntry struct {
 	origin string
 }
 
-// message builds the Message a wait on the outbound message is answered with.
+// message returns o as a Message whose Holder is the addressee and whose Status follows o's state.
 func (o *outboundEntry) message() Message {
 	status := StatusUnread
 	switch o.State {
@@ -181,8 +182,8 @@ func (o *outboundEntry) message() Message {
 }
 
 // machineOutboundEntry is a message an orch of this hub posted to an orch of another machine.
-// It lives only in the pool's machineOutbound map.
-// So no per-hub worker, flag, reminder, sweep, chase or settle acts on it.
+// It is kept apart from the pool's messages,
+// so no per-hub worker, flag, reminder, sweep, chase or settle-unanswered acts on it.
 type machineOutboundEntry struct {
 	ID int64
 	// From is the local orch and To the full <machine>::<name> address.
@@ -201,7 +202,7 @@ type machineOutboundEntry struct {
 	// DeliveredTo is the local orch the answered message was delivered to.
 	// Only a reply from an orch that message was forwarded to sets it.
 	DeliveredTo string
-	// HoldReason is the last reason the relay held the message, empty while none.
+	// HoldReason is the last reason the message was held, empty while none.
 	HoldReason string
 	// Reason is why the message returned.
 	Reason string
@@ -213,7 +214,7 @@ type machineOutboundEntry struct {
 	origin string
 }
 
-// message builds the Message a wait on the machine-outbound message is answered with.
+// message returns o as a Message whose Holder is the addressee and whose Status follows o's state.
 func (o *machineOutboundEntry) message() Message {
 	status := StatusUnread
 	switch o.State {
@@ -228,7 +229,8 @@ func (o *machineOutboundEntry) message() Message {
 	}
 }
 
-// Inject outcomes; an inject still queued has none.
+// Inject outcomes;
+// an inject still queued has none.
 const (
 	injectQueued      = ""
 	injectSending     = "sending"
@@ -273,7 +275,7 @@ type reminderEntry struct {
 }
 
 // pool is the state folded from the journal.
-// It is not safe for concurrent use: the store holds its mutex around every call.
+// It is not safe for concurrent use, so a caller must hold a lock around every call.
 type pool struct {
 	messages  map[int64]*Message
 	injects   map[int64]*injectEntry
@@ -294,6 +296,7 @@ type pool struct {
 	maxID int64
 }
 
+// newPool returns an empty pool.
 func newPool() *pool {
 	return &pool{
 		messages:  map[int64]*Message{},
@@ -315,9 +318,10 @@ func (p *pool) newID() int64 {
 	return p.maxID
 }
 
-// foldJournal folds the day files in dir, oldest first, into a pool; a missing or empty directory folds to an empty pool.
+// foldJournal folds the day files in dir, oldest first, into a pool;
+// a missing or empty directory folds to an empty pool.
 // A torn last line of the newest file is skipped with one Warn.
-// A malformed line anywhere else fails the load, since skipping it could drop a message silently.
+// Every other line that is not blank must be a valid record, since skipping one could drop a message silently.
 func foldJournal(dir string) (*pool, error) {
 	p := newPool()
 	names, err := listJournalFiles(dir)
@@ -352,8 +356,8 @@ func foldJournal(dir string) (*pool, error) {
 }
 
 // lastNonBlankLine returns the index of the last line whose trimmed text is not empty, or -1 when there is none.
-// The fold and the journal's tail repair share it,
-// so the line the fold skips as torn is the line the repair cuts.
+// Skipping a torn last line and cutting it from the file must both go by this index,
+// so that the line skipped is the line cut.
 func lastNonBlankLine(lines [][]byte) int {
 	last := len(lines) - 1
 	for last >= 0 && len(bytes.TrimSpace(lines[last])) == 0 {
@@ -363,7 +367,6 @@ func lastNonBlankLine(lines [][]byte) int {
 }
 
 // parseRecord decodes one journal line as a record.
-// A line that is valid JSON but not a record, such as an array, returns an error.
 func parseRecord(line []byte) (record, error) {
 	var rec record
 	err := json.Unmarshal(line, &rec)
@@ -495,6 +498,10 @@ func (p *pool) apply(rec record, day string) {
 	p.events = append(p.events, p.logEntryFor(rec, day))
 }
 
+// applyPosted folds a posted record as a queued inject or as unread mail or reply.
+// A mail or reply from a program with a mailbox makes that mailbox known.
+// A reply sets Replied on the message it answers when that message expects a reply.
+// A chase raises the chase count and chase times of the message it concerns.
 func (p *pool) applyPosted(rec record, day string) {
 	if rec.Kind == kindInject {
 		if p.injects[rec.ID] == nil {
@@ -525,7 +532,7 @@ func (p *pool) applyPosted(rec record, day string) {
 		chased.ChaseMark = max(chased.ChaseMark, time.Duration(rec.ConsumedSeconds)*time.Second)
 		chased.ChaseConsumed = max(chased.ChaseConsumed, chased.ChaseMark)
 	}
-	// Reply accepts a reply only from the message's current holder, so the expectation follows the holder through a forward.
+	// A reply comes only from the message's current holder, so the expectation follows the holder through a forward.
 	if kind == kindReply {
 		if original := p.messages[rec.ReplyTo]; original != nil && original.ExpectReply {
 			original.Replied = true
@@ -534,6 +541,7 @@ func (p *pool) applyPosted(rec record, day string) {
 }
 
 // applyOutbound folds an outbound record into the outbound map.
+// A sender that is a program with a mailbox has that mailbox made known.
 // An outbound reply sets Replied on the local message it answers when that message expects a reply,
 // so that message's chase stops.
 func (p *pool) applyOutbound(rec record, day string) {
@@ -629,6 +637,8 @@ func isChaserName(full string) bool {
 	return err == nil && name == ChaserProgram
 }
 
+// applyRead folds a read record, which marks its message read and clears the message's ended-unread return.
+// A reader that is a program with a mailbox has that mailbox made known, with the day of its first read.
 func (p *pool) applyRead(rec record, day string) {
 	if isProgramMailbox(rec.By) {
 		p.programs[rec.By] = true
@@ -720,12 +730,14 @@ func (p *pool) applyCarried(rec record, day string) bool {
 	return true
 }
 
+// setStatus sets the status of the message with the given id, when the pool holds it.
 func (p *pool) setStatus(id int64, status Status) {
 	if msg := p.messages[id]; msg != nil {
 		msg.Status = status
 	}
 }
 
+// setOutcome sets the outcome of the inject with the given id, when the pool holds it.
 func (p *pool) setOutcome(id int64, outcome string) {
 	if entry := p.injects[id]; entry != nil {
 		entry.Outcome = outcome
@@ -804,7 +816,8 @@ func carriedMessage(msg *Message) bool {
 	return msg.Status == StatusUnread || isChaseable(msg)
 }
 
-// carryRecords returns a carried record for every unread or chaseable message, queued inject, live hold, and read mark.
+// carryRecords returns a carried record for every unread or chaseable message, pending outbound message,
+// queued inject, live hold, and read mark.
 // Only an entry recorded in a file older than cutoffDay is carried.
 func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 	var carried []record

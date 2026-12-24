@@ -12,18 +12,18 @@ import (
 
 // SketchType is the built-in type label of a Sketch:
 // a note whose Discussion was approved and whose decision record is stored.
-// It never runs and waits for the triage that breaks it into tasks or a project.
-// Every board's vocabulary carries it, whatever board.yaml lists, since lym itself writes it.
+// It never runs and waits to be split into tasks or a project.
+// Every board's vocabulary carries it, even when `board.yaml` does not list it, since lym itself writes it.
 const SketchType = "sketch"
 
-// sketchTypeDescription is the description of the built-in sketch type label when board.yaml does not list it.
+// sketchTypeDescription is the description of the built-in sketch type label when `board.yaml` does not list it.
 const sketchTypeDescription = "a note whose Discussion was approved and whose decision record is stored, waiting for triage into tasks or a project"
 
 // ErrSketchRefused matches, through errors.Is, a MakeSketch the board refused as an invalid write.
-// Any other MakeSketch error is a failure of the write itself, after which the entry may or may not be a Sketch.
+// After any other MakeSketch error, the entry may or may not be a Sketch.
 var ErrSketchRefused = errors.New("board refuses the entry as a Sketch")
 
-// withSketchType returns types led by the built-in sketch type label, unless board.yaml already lists it.
+// withSketchType returns types led by the built-in sketch type label, unless types already has a label of that name.
 func withSketchType(types []Label) []Label {
 	if slices.ContainsFunc(types, func(l Label) bool { return l.Name == SketchType }) {
 		return types
@@ -38,8 +38,8 @@ func IsSketch(kind string, labels []string) bool {
 
 // sketchOf returns t made a Sketch:
 // a note whose labels are the sketch type label followed by t's labels that vocab does not report as type labels.
-// It clears the status and every field a run, a landing or the dependency graph reads.
-// Every other field, the discussed flag included, stays.
+// It clears the status, ahead_of, depends_on, isolated, recipe, profile and run settings.
+// Every other field, the discussed flag and the account included, stays.
 func sketchOf(t Task, vocab Vocabulary) Task {
 	labels := []string{SketchType}
 	for _, label := range t.Labels {
@@ -53,7 +53,7 @@ func sketchOf(t Task, vocab Vocabulary) Task {
 	return t
 }
 
-// withoutRunFields returns t with no status and with every field a run, a landing or the dependency graph reads cleared.
+// withoutRunFields returns t with its status, ahead_of, depends_on, isolated, recipe, profile and run settings cleared.
 func withoutRunFields(t Task) Task {
 	t.Status = nil
 	t.AheadOf = nil
@@ -67,7 +67,6 @@ func withoutRunFields(t Task) Task {
 
 // endsAsSketch reports whether the change from before to now turns a task into a Sketch:
 // with no status and no other scope change.
-// It is the change a Discussion-only run's end makes to the entry its run holds.
 // now must equal the sketch of before in every field the scope comparison reads.
 // A change to the title, body or any other scope field alongside it is therefore no such change.
 func endsAsSketch(before, now Task, vocab Vocabulary, removedDone map[string]bool) bool {
@@ -80,9 +79,8 @@ func endsAsSketch(before, now Task, vocab Vocabulary, removedDone map[string]boo
 // MakeSketch makes the entry slug a Sketch under the write lock.
 // It writes nothing when the entry is absent, done or already a Sketch.
 // It ends a Discussion-only run: the entry leaves its run status in the same write.
-// The run lock lets that write through, so the entry never reads as a released task.
 // An entry that another depends on becomes a Sketch too, and its dependents keep waiting.
-// A refusal of the write matches ErrSketchRefused.
+// The error of a write that fails validation matches `ErrSketchRefused` under `errors.Is`.
 func (b *Board) MakeSketch(slug string) error {
 	_, _, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		i, found := store.index(slug)
@@ -99,18 +97,15 @@ func (b *Board) MakeSketch(slug string) error {
 	return err
 }
 
-// SketchPromoteCommand returns the command that makes the Sketch slug a raddle run's entry:
-// a plain promote, which gives a Sketch recipe raddle.
-// A refusal of any other way to make a Sketch a task names it as the way forward.
+// SketchPromoteCommand returns the command for a plain promote of the Sketch slug, which gives it recipe raddle.
 func SketchPromoteCommand(slug string) string {
 	return fmt.Sprintf(`lym board promote '{"slug":"%s"}'`, slug)
 }
 
-// checkDiscussedPromotion refuses a write that makes a task of a discussed note whose decision record is stored:
-// the write passes only when the task carries recipe raddle, the discussed flag and the sketch label.
-// The rule keys on the flag and the stored record, never on the label,
-// so a note stripped of its sketch label by a note write is judged too.
-// loaded holds the entries before the write, under any rename the write made;
+// checkDiscussedPromotion refuses a write that makes a task of a discussed note whose decision record is stored,
+// unless the task carries recipe raddle, the discussed flag and the sketch label.
+// The discussed flag and the stored record decide, not the label, so a note that lost its sketch label is judged too.
+// loaded holds the entries before the write, each under the slug it has after any rename the write made;
 // after holds the entries the write leaves.
 // recordStored reports whether an entry's record file exists.
 func checkDiscussedPromotion(loaded, after []Task, recordStored func(slug string) bool) error {

@@ -1,4 +1,4 @@
-// delivery.go implements creelengine's Delivery seam over the hub's worktrees, reed's persisted state and shuttle.
+// delivery.go implements the delivery of strands over the hub's worktrees and their persisted state.
 
 package creelcli
 
@@ -27,14 +27,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// worktreeOps is the four calls made on one worktree's strand through a shuttle runner:
-// the idle probe, send, command and interrupt.
+// worktreeOps is the set of operations on the strands of one worktree.
 type worktreeOps interface {
 	// SessionIdle reports whether the strand with the guid can take typed input.
 	SessionIdle(guid string) (shuttleengine.IdleProbe, error)
 	// Send types text into the strand with the guid and confirms it landed.
 	Send(guid, text string) error
-	// RunCommand runs one command of creel's closed set in the session of the strand with the guid.
+	// RunCommand runs one command of the closed set in the session of the strand with the guid.
 	RunCommand(guid string, command creelengine.Command) error
 	// Interrupt sends the guarded interrupt to the strand with the guid.
 	Interrupt(guid string) error
@@ -43,29 +42,26 @@ type worktreeOps interface {
 // serverListing is one listing of the hub's tmux server, which reads the liveness of any worktree's strands.
 type serverListing interface {
 	// SessionStrands reports the liveness of each strand of st.
-	// st is the reed state of the worktree whose session is named session.
+	// st is the state of the worktree whose session is named session.
 	SessionStrands(session string, st *reedengine.ReedState) []reedengine.StrandLiveness
 }
 
-// hubDelivery is creelengine.Delivery over one hub.
-// It reads the worktrees git lists and each worktree's reed state.
-// It takes one listing of the hub's tmux server per strand listing.
-// It builds a shuttle runner per call.
+// hubDelivery is the delivery of the strands of one hub.
+// It covers every worktree the hub lists, reading the persisted strand state of each.
 type hubDelivery struct {
 	hubPath string
-	// wire builds the worktreeOps of a resolved worktree; a test replaces it with a stub.
+	// wire builds the worktreeOps of a resolved worktree.
 	wire func(location *lymcwd.Location) (worktreeOps, error)
 	// listServer lists the tmux server of the hub, reached through the resolved worktree.
-	// A test wraps it to count its calls or to change the worktree before one.
 	listServer func(location *lymcwd.Location) (serverListing, error)
-	// skippedMu guards skipped, since the delivery workers list the strands concurrently.
+	// skippedMu guards skipped, since calls to Strands may run concurrently.
 	skippedMu sync.Mutex
 	// skipped holds the worktree paths with a logged skip, until the path resolves again or the listing drops it.
 	skipped map[string]bool
 }
 
-// newHubDelivery returns the Delivery of the hub at hubPath, building each worktree's shuttle engines with enginesFor.
-// Each worktree's reed reaches what outside sets in place of the real thing.
+// newHubDelivery returns the strand delivery of the hub at hubPath, building each worktree's engines with enginesFor.
+// Each worktree reaches what outside sets in place of the real thing.
 func newHubDelivery(hubPath string, enginesFor func(shuttleengine.Config, configengine.Dirs) (shuttleengine.EngineSet, error), outside reedengine.Outside) *hubDelivery {
 	return &hubDelivery{
 		hubPath: hubPath,
@@ -86,22 +82,21 @@ func newHubDelivery(hubPath string, enginesFor func(shuttleengine.Config, config
 	}
 }
 
-// NewHubDelivery returns the Delivery of the hub at hubPath over every registered shuttle engine.
-// It is the Delivery the creel daemon runs.
-// It lists the strands reed's state holds in each worktree of the hub, live or not.
-// Each worktree's reed reaches what outside sets in place of tmux, the process table and the user manager;
+// NewHubDelivery returns the strand delivery of the hub at hubPath over every registered engine.
+// It lists the strands persisted in each worktree of the hub, live or not.
+// Each worktree reaches what outside sets in place of tmux, the process table and the user manager;
 // a zero outside reaches the real ones.
 func NewHubDelivery(hubPath string, outside reedengine.Outside) creelengine.Delivery {
 	return newHubDelivery(hubPath, shuttleengines.New, outside)
 }
 
-// shuttleOps is a worktree's reed engine and the shuttle runner over it.
+// shuttleOps is one worktree's engine and the runner over it.
 type shuttleOps struct {
 	reed   *reedengine.Engine
 	runner *shuttleengine.Runner
 }
 
-// wireReed builds the reed engine of the worktree at location from its reed config and geometry.
+// wireReed builds the engine of the worktree at location from its config and geometry.
 // It returns that geometry too.
 // The engine reaches what outside sets in place of the real thing.
 func wireReed(location *lymcwd.Location, outside reedengine.Outside) (*reedengine.Engine, reedengine.Geometry, error) {
@@ -116,7 +111,7 @@ func wireReed(location *lymcwd.Location, outside reedengine.Outside) (*reedengin
 	return reedengine.NewOver(reedCfg, reedGeom, shuttleengines.EnvScrub(), outside), reedGeom, nil
 }
 
-// wireShuttle builds the reed engine and shuttle runner of the worktree at location, from its configs and geometry.
+// wireShuttle builds the engine and the runner of the worktree at location, from its configs and geometry.
 // The reed engine reaches what outside sets in place of the real thing.
 func wireShuttle(location *lymcwd.Location, enginesFor func(shuttleengine.Config, configengine.Dirs) (shuttleengine.EngineSet, error), outside reedengine.Outside) (shuttleOps, error) {
 	configDirs := fabricengine.ConfigDirs(location)
@@ -137,7 +132,7 @@ func wireShuttle(location *lymcwd.Location, enginesFor func(shuttleengine.Config
 		return shuttleOps{}, err
 	}
 	runner := shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
-	// The pause record is the hub's, with no slug, so each send judges its target by the target's own strand name.
+	// The hub's pause record has no slug, so each send judges its target by the target's own strand name.
 	runner.SetPause(pauserecord.Geometry{RecordPath: pauseGeom.RecordPath})
 	return shuttleOps{reed: reed, runner: runner}, nil
 }
@@ -152,7 +147,7 @@ func (o shuttleOps) RunCommand(guid string, command creelengine.Command) error {
 	return runSessionCommand(sessionCommandOps{Runner: o.runner, reed: o.reed}, guid, command)
 }
 
-// sessionCommandOps is the shuttle runner's session commands, with the RC mark set through the worktree's reed engine.
+// sessionCommandOps is one worktree's session commands, with the RC mark set through its engine.
 type sessionCommandOps struct {
 	*shuttleengine.Runner
 	reed *reedengine.Engine
@@ -176,10 +171,9 @@ type sessionCommands interface {
 }
 
 // runSessionCommand runs command through ops.
+// command must be one of the closed set of commands.
 // compact takes its argument as the focus and load-skills as a space-separated skill list;
 // remote-control takes it as the remote session's name.
-// remote-control marks the strand's pane for the RC button only once the session records its connection.
-// A command outside the closed set is refused.
 func runSessionCommand(ops sessionCommands, guid string, command creelengine.Command) error {
 	switch command.Name {
 	case creelengine.CommandClear:
@@ -198,11 +192,10 @@ func runSessionCommand(ops sessionCommands, guid string, command creelengine.Com
 }
 
 // turnOnRemoteControl types the remote-control command named name into the strand guid's session.
-// It marks the strand's pane once the session records its remote control connecting.
-// That holds also when the paste was not seen to land and the session connected anyway.
-// The delivery error is still returned.
-// A connection the provider refuses, such as by an organization's policy, leaves the pane unmarked and the RC button dim.
-// A failed mark is logged and the command still succeeds, since it has landed and the mark is display only.
+// It marks the strand's pane once the session records its remote control connecting, also when it returns an error.
+// The pane stays unmarked when the session records no connection.
+// The returned error is the delivery error.
+// A failure to mark the pane is only logged, since the command has landed and the mark is display only.
 func turnOnRemoteControl(ops sessionCommands, guid, name string) error {
 	connected, err := ops.TurnOnRemoteControl(guid, name)
 	if connected {
@@ -218,22 +211,17 @@ func turnOnRemoteControl(ops sessionCommands, guid, name string) error {
 	return nil
 }
 
-// errWorktreeGone marks a worktree that no longer resolves as a worktree, so the listing skips it instead of failing.
+// errWorktreeGone marks a worktree that no longer resolves as a worktree.
 var errWorktreeGone = errors.New("creel: the worktree is gone")
 
 // worktreeGoneMessage is the log line of a skipped worktree.
 const worktreeGoneMessage = "creel: skipped a worktree that no longer resolves"
 
-// Strands lists every strand reed persists in any worktree of the hub.
-// It reads every strand's liveness from one listing of the hub's tmux server.
-// The listing is taken at the first worktree that persists a strand.
-// No server is listed when no worktree persists one.
-// A worktree that no longer resolves as a worktree is skipped, and its strands get no delivery until it resolves again.
-// That holds when the resolve fails as not a git repository.
-// It also holds when the worktree's directory is gone and the reed state read or the server listing fails.
-// Any other resolve failure fails the call.
-// A state read or listing failure with the directory present fails it too, naming the worktree.
-// So an unreadable strand is never mistaken for an absent one.
+// Strands returns every strand persisted in any worktree of the hub, each with its liveness.
+// A worktree that no longer resolves as a worktree is skipped,
+// and its strands get no delivery until it resolves again.
+// A worktree whose directory is gone is skipped too when its state read or its server listing fails.
+// Any other failure fails the call, so an unreadable strand is never mistaken for an absent one.
 func (d *hubDelivery) Strands() ([]creelengine.Strand, error) {
 	entries, err := fabricengine.List(d.primeWorktree())
 	if err != nil {
@@ -276,7 +264,7 @@ func (d *hubDelivery) Strands() ([]creelengine.Strand, error) {
 // noteSkippedWorktree logs the skip of the worktree at path.
 // The first skip of a path logs at Info when the worktree was torn down.
 // Otherwise it logs at Warn, so a cause that is no teardown shows.
-// A repeated skip of the same path logs at Debug, since the delivery workers list the strands on every probe.
+// A repeated skip of the same path logs at Debug.
 // A Warn line names the repair step when .git is a file, and names the cause when .git is a directory.
 func (d *hubDelivery) noteSkippedWorktree(path string, cause error) {
 	d.skippedMu.Lock()
@@ -319,7 +307,7 @@ func (d *hubDelivery) forgetSkippedWorktrees(forgets func(path string) bool) {
 
 // worktreeTornDown reports whether the worktree at path was torn down.
 // It was torn down when its directory is gone.
-// It was also torn down when .git is a file whose gitdir line names a directory that is gone.
+// It was also torn down when its .git file points to a directory that is gone.
 func worktreeTornDown(path string) bool {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return true
@@ -360,8 +348,7 @@ func (d *hubDelivery) primeWorktree() string {
 	return filepath.Join(d.hubPath, strings.TrimSuffix(filepath.Base(d.hubPath), fabriclayout.HubSuffix))
 }
 
-// worktreeStrands reads the strands persisted in one worktree.
-// It reads their liveness from the server listing listServer returns.
+// worktreeStrands reads the strands persisted in one worktree, each with its liveness.
 func (d *hubDelivery) worktreeStrands(entry fabriclayout.WorktreeEntry, listServer func(location *lymcwd.Location) (serverListing, error)) ([]creelengine.Strand, error) {
 	location, err := lymcwd.ResolveWorktree(entry.Path)
 	if errors.Is(err, lymcwd.ErrNotAGitRepo) {
@@ -405,7 +392,7 @@ func (d *hubDelivery) worktreeStrands(entry fabriclayout.WorktreeEntry, listServ
 	return strands, nil
 }
 
-// opsFor resolves the strand's worktree and wires it.
+// opsFor returns the worktreeOps of the strand's worktree.
 func (d *hubDelivery) opsFor(strand creelengine.Strand) (worktreeOps, error) {
 	location, err := lymcwd.ResolveWorktree(strand.Worktree)
 	if err != nil {
@@ -419,7 +406,7 @@ func (d *hubDelivery) opsFor(strand creelengine.Strand) (worktreeOps, error) {
 }
 
 // Idle reports whether the strand's agent can take typed input.
-// For a pane that is not idle, it also reports the stall the probe found.
+// For a pane that is not idle, it also reports the stall the pane is in.
 func (d *hubDelivery) Idle(strand creelengine.Strand) (creelengine.Idleness, error) {
 	ops, err := d.opsFor(strand)
 	if err != nil {
@@ -464,10 +451,10 @@ func (d *hubDelivery) Paused(strand creelengine.Strand) (bool, error) {
 }
 
 // ClaimPause records the strand in the live pause entry that covers it, under the record lock.
-// The prime's orch strand is recorded as the orch session, which its watcher finds owned,
-// so the watcher sends no interrupt of its own and still posts the resume line;
+// The prime's orch strand is recorded as the orch session, with no name or slug,
+// so its watcher finds it owned: it sends no interrupt of its own and still posts the resume line;
 // any other strand is recorded by name, guid and slug.
-// The claim's StillLive re-reads the record and reports whether the owning entry is still live.
+// The claim's StillLive reports whether the owning entry is still live.
 func (d *hubDelivery) ClaimPause(strand creelengine.Strand) (creelengine.PauseClaim, error) {
 	location, err := lymcwd.ResolveWorktree(strand.Worktree)
 	if err != nil {
@@ -512,7 +499,7 @@ func (d *hubDelivery) Send(strand creelengine.Strand, text string) error {
 	return mapDeliveryError(ops.Send(strand.GUID, text))
 }
 
-// Command runs one command of creel's closed set in the strand's session and confirms it landed.
+// Command runs one command of the closed set in the strand's session and confirms it landed.
 func (d *hubDelivery) Command(strand creelengine.Strand, command creelengine.Command) error {
 	ops, err := d.opsFor(strand)
 	if err != nil {
@@ -530,14 +517,15 @@ func (d *hubDelivery) Interrupt(strand creelengine.Strand) error {
 	return mapDeliveryError(ops.Interrupt(strand.GUID))
 }
 
-// mapDeliveryError maps shuttle's send and interrupt sentinels onto creel's, and passes any other error through.
+// mapDeliveryError maps the errors of a send or an interrupt onto the delivery errors the caller checks.
+// It passes any other error through unchanged.
 // A send refused because a pause covers the session maps onto creelengine.ErrBusy,
-// so the delivery worker requeues the inject and types it after the resume.
+// so it may be sent again after the resume.
+// ErrBusy means nothing was typed.
 // A send that failed after the paste maps onto creelengine.ErrNotLanded instead.
-// Its text sits in the operator's draft or among foreign text in the input box.
-// Requeueing such an inject would type it again, whereas ErrBusy means nothing was typed.
-// A command the provider took as a prompt passes through as a failed send, so creel requeues it.
-// Its retry types it again once the session is idle, unless the session has restarted for the command since.
+// Its text sits in the operator's draft or among foreign text in the input box,
+// so sending it again would type it again.
+// A command the provider took as a prompt passes through as a failed send.
 func mapDeliveryError(err error) error {
 	switch {
 	case errors.Is(err, shuttleengine.ErrSentTextInDraft), errors.Is(err, shuttleengine.ErrForeignBoxText):

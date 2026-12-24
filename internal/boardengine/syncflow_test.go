@@ -24,16 +24,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSyncFlow runs the sync's contract against one hub's board, in order.
-// The steps share the one checkout and its origin, so they run serially.
-// The unreachable-origin step runs last, since it leaves origin at a path that does not exist.
 func TestSyncFlow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	work := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}).PrimeRecords()
 	hubPath := filepath.Dir(work)
-	// The template's records repository stays unpushed, so the push here gives this copy its upstream.
+	// The template's records repository stays unpushed, so this copy has no upstream of its own yet.
 	gitkit.Git(t, work, "push", "-u", "origin", "HEAD")
 
 	sync := func(t *testing.T, skipGit, skipPush bool) {
@@ -75,6 +72,8 @@ func TestSyncFlow(t *testing.T) {
 		return held
 	}
 
+	// The steps share one checkout and its origin, so they run serially.
+	// Keep the unreachable-origin step last: it leaves origin at a path that does not exist.
 	steps := []struct {
 		name string
 		run  func(t *testing.T)
@@ -216,8 +215,6 @@ func TestSyncFlow(t *testing.T) {
 				}
 			}
 		}},
-		// A sync with nothing ahead of upstream must not contact origin, so an unreachable one is no error.
-		// With something to push, the same origin is an error.
 		{"NothingPendingNeverContactsOrigin", func(t *testing.T) {
 			gitkit.Git(t, work, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
 

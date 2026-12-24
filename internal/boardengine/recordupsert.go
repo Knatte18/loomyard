@@ -87,7 +87,10 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 	return result.(Task), report, nil
 }
 
-// judgeRecordReplace loads the board without the lock and judges the entry slug as judgeRecordReplaceIn does.
+// judgeRecordReplace returns nil when the board entry slug may have its stored decision record replaced,
+// and an error otherwise.
+// It changes nothing.
+// It runs without the board lock, so its answer is provisional until judged again under it.
 func (b *Board) judgeRecordReplace(slug string) error {
 	store, err := b.loadStore()
 	if err != nil {
@@ -96,9 +99,9 @@ func (b *Board) judgeRecordReplace(slug string) error {
 	return b.judgeRecordReplaceIn(store, slug)
 }
 
-// judgeRecordReplaceIn refuses an entry of store whose stored decision record an upsert may not replace.
-// It refuses a slug store does not hold, an entry with no stored record, a done entry and an entry a run holds.
-// It also refuses an entry whose task worktree stands in the hub.
+// judgeRecordReplaceIn returns nil when the entry slug in store may have its stored decision record replaced,
+// and an error otherwise.
+// It changes nothing.
 func (b *Board) judgeRecordReplaceIn(store *Store, slug string) error {
 	task, found := store.GetTask(slug)
 	switch {

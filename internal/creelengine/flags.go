@@ -1,5 +1,4 @@
-// flags.go keeps one flag file per strand that holds unread mail or is owed an echo, in Geometry.FlagDir.
-// A strand's tool-boundary hook tests that file before it asks the daemon for mail.
+// flags.go keeps one flag file per strand that holds unread mail or is owed an echo, in the flag directory.
 
 package creelengine
 
@@ -14,8 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// flaggedFilesLocked returns the flag file names the pool asks for.
-// It names one file per strand that holds unread mail a claim can hand out or is owed an echo, reserved or not;
+// flaggedFilesLocked returns the flag file names the store asks for.
+// It names one file per strand that holds unread mail that fits the hook field or is owed an echo, reserved or not;
 // it names none for a program.
 func (s *Store) flaggedFilesLocked() map[string]bool {
 	want := map[string]bool{}
@@ -30,9 +29,10 @@ func (s *Store) flaggedFilesLocked() map[string]bool {
 	return want
 }
 
-// syncFlagsLocked brings the flag directory in line with the flags the pool asks for.
-// It creates each missing flag and removes each flag the pool no longer asks for.
-// A failed create or removal is logged and not recorded, so the next sync tries it again.
+// syncFlagsLocked brings the flag directory in line with the flags the store asks for.
+// It creates each missing flag and removes each flag the store no longer asks for.
+// A failure is only logged,
+// and the flag is tried again at the next call.
 // A store with no flag directory keeps no flags.
 func (s *Store) syncFlagsLocked() {
 	if s.geom.FlagDir == "" {
@@ -61,10 +61,9 @@ func (s *Store) syncFlagsLocked() {
 	}
 }
 
-// ReconcileFlags makes Geometry.FlagDir hold exactly the flags the pool asks for.
+// ReconcileFlags makes the flag directory hold exactly the flags the store asks for.
 // It creates the directory and removes every other regular file in it.
-// The daemon runs it once at start,
-// and it puts right a flag an earlier daemon left behind for mail since read, or a flag lost with the directory.
+// It puts right a flag left behind for mail since read, or a flag lost with the directory.
 func (s *Store) ReconcileFlags() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

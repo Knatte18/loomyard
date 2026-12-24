@@ -1,6 +1,6 @@
 // testtargets_test.go covers a call's targets.
 // It covers the directory an explicit path is read from and how a stderr line names a list.
-// It also covers how a tier's {test_targets} narrows them to the packages holding a test of the tier.
+// It also covers how a tier's `{test_targets}` narrows them to the packages holding a test of the tier.
 
 package gatecli
 
@@ -172,7 +172,8 @@ func TestTierTestTargets(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// goBinary is the go command that lists a pattern's packages; empty means the default.
+		// goBinary is the go command that lists a pattern's packages.
+		// Empty means the default.
 		goBinary string
 		covers   []int
 		targets  []string

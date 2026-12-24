@@ -1,4 +1,4 @@
-// log.go implements the log verb's view of the journal: the entry a journal event folds to, the filter and the query.
+// `log.go` implements the log's view of the journal: the entry a journal event becomes, the filter and the query.
 
 package creelengine
 
@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// LogEntry is one event as the log verb shows it: ids, parties, time and subject, never a body.
+// LogEntry is one event as the log shows it: ids, parties, time and subject, never a body.
 type LogEntry struct {
 	Day      string
 	Event    string
@@ -65,12 +65,13 @@ func (entry LogEntry) RecordsInject() bool {
 	return entry.Event == eventPosted && entry.Kind == kindInject
 }
 
-// RecordsRead reports whether the entry records its By reading a message.
+// RecordsRead reports whether the entry records a message being read by its By.
 func (entry LogEntry) RecordsRead() bool {
 	return entry.Event == eventRead
 }
 
-// LogFilter narrows the log; a zero field filters nothing.
+// LogFilter narrows the log.
+// A zero field filters nothing.
 type LogFilter struct {
 	ID    int64
 	From  string
@@ -79,7 +80,6 @@ type LogFilter struct {
 }
 
 // Log returns the journal events matching the filter, oldest first.
-// Each event carries its ids, parties, time and subject, and never a body.
 // The id filter also keeps an event whose unread ids hold the id, such as a reminder.
 func (s *Store) Log(filter LogFilter) []LogEntry {
 	s.mu.Lock()

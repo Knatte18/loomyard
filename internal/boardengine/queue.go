@@ -1,5 +1,5 @@
-// queue.go — the release queue, which is the order a worktree's released tasks start in.
-// It holds the stamp a release writes and MoveInQueue, the write that moves a task in its queue.
+// `queue.go` — the release queue, which is the order a worktree's released tasks start in.
+// It holds the stamp a release writes and the write that moves a task in its queue.
 
 package boardengine
 
@@ -15,8 +15,9 @@ func Queued(t Task) bool {
 	return t.Kind == KindTask && IsEmptyStatus(t.Status)
 }
 
-// queueTime is the time t's place in its queue is judged by: its release stamp, else its creation date.
-// An entry released before the board stamped releases has the creation date alone.
+// queueTime returns the time that judges t's place in its queue:
+// its release stamp, or its creation date when it has none.
+// It is the zero time when t has neither.
 func queueTime(t Task) time.Time {
 	if !t.Released.IsZero() {
 		return t.Released
@@ -24,7 +25,9 @@ func queueTime(t Task) time.Time {
 	return t.Created
 }
 
-// compareQueued orders two queued tasks: a front task first, then the older queue time, a task with no queue time last.
+// compareQueued returns a negative number when a comes first, a positive one when b does, and zero on a tie.
+// A front task comes first, then the older queue time,
+// and a task with no queue time comes last.
 func compareQueued(a, b Task) int {
 	if a.Front != b.Front {
 		if a.Front {
@@ -60,7 +63,7 @@ func QueueOrder(tasks []Task) []Task {
 }
 
 // QueuePositions returns the 1-based place of each queued task in its parent's release queue, by slug.
-// A task's parent is the beam ParentBeam names over tasks, the prime for none.
+// A task's parent beam is what `ParentBeam` names over tasks, the prime for none.
 func QueuePositions(tasks []Task) map[string]int {
 	positions := map[string]int{}
 	counted := map[string]int{}
@@ -104,12 +107,13 @@ func releases(before Task, existed bool, task Task) bool {
 	return Queued(task) && (!existed || before.Kind != KindTask || isDraft(before) || isDone(before))
 }
 
-// QueuePlace says where MoveInQueue puts a task in its parent's release queue.
+// QueuePlace says where a queued task goes in its parent's release queue.
 type QueuePlace struct {
 	// Anchor selects the queued task the moved one goes next to: a slug, a numeric id or a Handle.
 	// A nil Anchor moves the task to an end of its queue.
 	Anchor any
-	// After puts the task after Anchor, or last when Anchor is nil; false puts it before Anchor, or first.
+	// After puts the task after Anchor, or last when Anchor is nil;
+	// false puts it before Anchor, or first.
 	After bool
 }
 
@@ -120,16 +124,15 @@ type QueueSlot struct {
 	Slug     string `json:"slug"`
 }
 
-// MoveInQueue moves the queued task selector names to place in its parent's release queue, under the write lock.
+// MoveInQueue moves the queued task that selector names to place in its parent's release queue, under the write lock.
 // It returns that queue as the move leaves it, its front task included.
-// It writes release stamps alone, so no entry's scope or dates change:
-// the moved task's, that of each later task the move would otherwise leave tied with or ahead of the one before it,
-// and that of each task ahead of the moved one that has neither stamp nor creation date.
-// It refuses every agent session but the orch's, an entry that is not queued and a front task.
-// It also refuses an anchor that is the task itself, a front task or a task outside the same queue.
+// Only the operator orders the queue, so the caller's session must be the operator's or the orch's.
+// selector must name a queued task that is not a front task.
+// place.Anchor, when set, must name another queued task of the same parent's queue, not a front task.
+// It changes only the release stamps the new order needs, never an entry's scope or creation date.
 // A move that leaves the order as it was writes nothing.
-// It also returns the warning of a render that failed after the save, which names the cause and `lym board rerender`,
-// and it is empty when the render wrote the files.
+// The returned warning is empty when the board's files were written.
+// Otherwise the move is saved, and the warning says why the files were not written.
 func (b *Board) MoveInQueue(selector any, place QueuePlace) ([]QueueSlot, string, error) {
 	result, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		if !isOperatorOrOrchSession(b.strandName) {
@@ -167,7 +170,7 @@ func (b *Board) MoveInQueue(selector any, place QueuePlace) ([]QueueSlot, string
 	return result.([]QueueSlot), renderWarning, nil
 }
 
-// checkMovable refuses a task MoveInQueue cannot move: one that is not queued, or a front task.
+// checkMovable returns nil when t can be moved in a release queue: a queued task that is not a front task.
 func checkMovable(t Task) error {
 	if !Queued(t) {
 		var held, wayForward string
@@ -210,7 +213,7 @@ func parentQueue(tasks []Task, parent string) []Task {
 }
 
 // moveTarget returns the index in rest, the moved task's queue without it, where place puts the moved task.
-// It refuses an anchor the store does not hold, the moved task itself, and one that does not stand in rest.
+// `place.Anchor`, when set, must name a task of rest other than moved.
 func moveTarget(store *Store, rest []Task, moved Task, place QueuePlace) (int, error) {
 	if place.Anchor == nil {
 		if place.After {
@@ -238,13 +241,11 @@ func moveTarget(store *Store, rest []Task, moved Task, place QueuePlace) (int, e
 
 // queueStamps returns the release stamps, by slug, that keep order sorted with the task at index at moved there.
 // order is the queue after the move, in whole seconds as stored.
-// The moved task takes the second halfway between its neighbours' times.
-// When no whole second lies between them, it takes one second past the one before it.
-// First, it takes one second before the next; last, one second past the one before it, or now when that is later.
-// A move to last may therefore stamp past now, when the task before it is stamped at now or later.
-// Each later task whose time is no longer past the one before it then takes one second past that one.
-// A task with no queue time is placed as if it had now.
-// One ahead of the moved task is stamped so, since unstamped it would sort behind the moved task.
+// A task with no queue time counts as now.
+// The result holds the moved task,
+// each later task the move would otherwise leave tied with or ahead of the one before it,
+// and each earlier task with no queue time, so that it does not sort behind the moved task.
+// A stamp may lie past now.
 func queueStamps(order []Task, at int, now time.Time) map[string]time.Time {
 	times := make([]time.Time, len(order))
 	stamps := map[string]time.Time{}

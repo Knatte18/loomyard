@@ -1,5 +1,4 @@
-// payload.go declares payloadKeys, the key declaration every board payload parser validates against,
-// and the payload keys of each store verb.
+// payload.go declares payloadKeys, the keys one payload object accepts, and the payload keys of each store verb.
 // It also declares payloadLegend, the one statement of the grammar for a payload command's `{…}` Use token.
 
 package boardcli
@@ -14,7 +13,7 @@ import (
 // payloadLegend states the grammar of a board payload command's `{…}` Use token.
 const payloadLegend = "A payload is one JSON object as a single quoted argument; ? marks an optional key, a|b exactly one of the keys, <task> stands for upsert's payload, and an unknown key is refused. A payload naming one entry by slug|id|handle may instead be the bare handle, such as B4, or the bare slug, such as my-task. A writing verb's \"why\" is one line saying why, which the hub's event record keeps with the write."
 
-// whyKey is the optional key of a writing verb's payload: one line saying why, kept in the hub's event record.
+// whyKey is the optional key holding one line that says why the write is made.
 const whyKey = "why"
 
 // withWhy returns keys with the optional why key added.
@@ -37,11 +36,9 @@ func takeWhy(fields map[string]any) (string, error) {
 	return why, nil
 }
 
-// payloadKeys declares the keys one payload object accepts, exactly as its command's Use token spells them.
+// payloadKeys declares the keys one payload object accepts, spelled as the `{…}` Use token spells them.
 type payloadKeys struct {
-	// required keys must be present.
 	required []string
-	// optional keys may be present.
 	optional []string
 	// exclusive holds groups of keys of which exactly one must be present.
 	exclusive [][]string
@@ -76,48 +73,49 @@ func refuseUnknownKey[V any](k payloadKeys, fields map[string]V) error {
 // entrySelector lists the keys, exactly one of which names the entry a payload addresses.
 var entrySelector = []string{"slug", "id", "handle"}
 
-// lookupPayload is the payload of the verbs that address one entry by its selector.
+// lookupPayload accepts exactly one of the keys slug, id or handle.
 var lookupPayload = payloadKeys{exclusive: [][]string{entrySelector}}
 
-// removePayload is the payload of remove.
+// removePayload accepts the optional why and exactly one of the keys slug, id or handle.
 var removePayload = withWhy(lookupPayload)
 
-// renamePayload is the payload of rename.
+// renamePayload requires the key to, accepts the optional why, and accepts exactly one of the keys slug, id or handle.
 var renamePayload = payloadKeys{required: []string{"to"}, optional: []string{whyKey}, exclusive: [][]string{entrySelector}}
 
-// setStatusPayload is merge's set_status object.
+// setStatusPayload requires the key status and accepts exactly one of the keys slug, id or handle.
 var setStatusPayload = payloadKeys{required: []string{"status"}, exclusive: [][]string{entrySelector}}
 
-// setStatusCommandPayload is the payload of set-status.
+// setStatusCommandPayload requires the key status, accepts the optional why,
+// and accepts exactly one of the keys slug, id or handle.
 var setStatusCommandPayload = withWhy(setStatusPayload)
 
-// setDepsPayload is the payload of set-deps.
+// setDepsPayload requires the key depends_on, accepts the optional why,
+// and accepts exactly one of the keys slug, id or handle.
 var setDepsPayload = payloadKeys{required: []string{"depends_on"}, optional: []string{whyKey}, exclusive: [][]string{entrySelector}}
 
-// promotePayload is the payload of promote.
+// promotePayload accepts the optional keys depends_on and why, and exactly one of the keys slug, id or handle.
 var promotePayload = payloadKeys{optional: []string{"depends_on", whyKey}, exclusive: [][]string{entrySelector}}
 
 // queuePlaceKeys lists the keys, exactly one of which says where a queue payload puts its task.
 var queuePlaceKeys = []string{"before", "after", "to"}
 
-// queuePayload is the payload of queue.
+// queuePayload accepts the optional why, exactly one of the keys slug, id or handle,
+// and exactly one of the keys before, after or to.
 var queuePayload = payloadKeys{optional: []string{whyKey}, exclusive: [][]string{entrySelector, queuePlaceKeys}}
 
-// upsertPayload is the task object of upsert, and of the task objects that upsert-batch and merge nest.
-// The store enforces it on every upsert path.
+// upsertPayload accepts one task object with the keys the upsert takes.
 var upsertPayload = func() payloadKeys {
 	required, optional := boardengine.UpsertPayloadKeys()
 	return payloadKeys{required: required, optional: optional}
 }()
 
-// upsertCommandPayload is the payload of upsert: the task object and the why.
-// The why is taken out before the store sees the object.
+// upsertCommandPayload accepts one task object and the optional why.
 var upsertCommandPayload = withWhy(upsertPayload)
 
-// upsertBatchPayload is the payload of upsert-batch.
+// upsertBatchPayload requires the key tasks, a list of task objects, and accepts the optional why.
 var upsertBatchPayload = payloadKeys{required: []string{"tasks"}, optional: []string{whyKey}, nested: map[string]payloadKeys{"tasks": upsertPayload}}
 
-// mergePayload is the payload of merge.
+// mergePayload requires the key upsert, a task object, and accepts the optional keys remove_slugs, set_status and why.
 var mergePayload = payloadKeys{
 	required: []string{"upsert"},
 	optional: []string{"remove_slugs", "set_status", whyKey},

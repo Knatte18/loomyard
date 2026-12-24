@@ -16,7 +16,6 @@ import (
 // testWindowOpened is when every test judge session of the window tests opens.
 var testWindowOpened = time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
 
-// TestJudgeChange covers which file modifications the guard lays at the judge session's door.
 func TestJudgeChange(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -82,7 +81,6 @@ func TestJudgeChange(t *testing.T) {
 	}
 }
 
-// TestJudgeAskSpans covers the spans the judge spawn sat waiting on its asks to the run's parent.
 func TestJudgeAskSpans(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

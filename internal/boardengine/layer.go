@@ -1,8 +1,5 @@
-// layer.go — derived task fields.
-//
-// ComputeLayers assigns each task its README subsection: Running, Ready, a dependency layer, Independent or Draft.
-// RenderOrder orders tasks for output.
-// The values are computed at read time and never stored.
+// layer.go holds the derived task fields: the layer of each task, which places it in the README, and the render order.
+// Layers are computed on each call and never stored on a task.
 
 package boardengine
 
@@ -22,22 +19,26 @@ const (
 	doneLayer     = "__done__"
 )
 
-// ComputeLayers assigns each task a bucket based on topological depth.
-// A task a run holds is runningLayer, by RunHolds as the run lock decides it.
-// An open project a run does not hold is projectLayer, never Ready or a letter.
-// A beam whose pawl run has not reached Finalize is projectLayer too.
-// An open draft task a run does not hold is draftLayer, whatever its dependencies or isolation.
-// Nothing starts a draft until it is released, so a dependency on one weighs as one on a ready task.
+// ComputeLayers returns the layer of each task, keyed by slug.
+// A done task is `__done__`.
+// An open task that a run holds is `Running`.
+// Otherwise an open project is `Project`, never `Ready` or a letter.
+// Otherwise an open action is `Action`.
+// Otherwise an open draft is `Draft`, whatever its dependencies or isolation.
+// Otherwise an open isolated task is `Z`.
 // An open task that is not a draft and has no open dependency is readyLayer.
-// Every other task is the letter of its depth:
-// A waits only on running, ready or draft tasks, B on something in A, and so on.
-// A met dependency adds no depth.
-// A dependency on a running task counts as one on a ready task, and cycle detection still follows running tasks.
-// A dependency on a project that is not done weighs as one on its deepest open landing member.
-// A project with no open landing member weighs as one on a ready task.
-// Cycle detection follows a project to its landing members.
-// An open action is actionLayer, and a dependency on it weighs as one on a task that waits as it does.
-// foreign judges a dependency on another hub's entry, and one that is not met weighs as one on a ready task.
+// Any other open task with an open dependency gets the letter one past its deepest open dependency:
+// `A` when that dependency weighs as a ready task, `B` when it is `A`, and so on up to `Y`.
+// A met dependency adds nothing.
+// A dependency on a running task, a draft or an isolated task weighs as one on a ready task,
+// unless that task is a project or an action.
+// Nothing starts a draft until it is released, so it weighs as ready.
+// A dependency on an open action weighs as one on a task with the same dependencies,
+// unless the action is a draft or a run holds it; then it weighs as one on a ready task.
+// A dependency on a project weighs as one on its deepest open landing member,
+// or as one on a ready task when it has none.
+// `foreign` judges a dependency on another hub's entry.
+// One that is not met weighs as one on a ready task.
 func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, error) {
 	dependencies := NewDependencies(tasks).WithForeign(foreign)
 	layerMap := make(map[string]string)
@@ -71,7 +72,7 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 	var detectCycleDFS func(slug string) error
 	detectCycleDFS = func(slug string) error {
 		if color[slug] == "black" {
-			return nil // Already processed.
+			return nil
 		}
 		if color[slug] == "gray" {
 			return fmt.Errorf("cycle detected involving %s", slug)
@@ -131,13 +132,15 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 		// An action's layer hides that it waits as a task does, so only a draft or running one weighs as ready.
 		waitsAsTask := layerMap[slug] == actionLayer && !isDraft(*t) && !isRunningAction(*t)
 		if layerMap[slug] != "" && !waitsAsTask {
-			depth[slug] = 0 // Special tasks don't contribute to depth.
+			// Special tasks don't contribute to depth.
+			depth[slug] = 0
 			return 0, nil
 		}
 
 		maxDepth := -1
 		for _, dep := range t.DependsOn {
-			// A met dependency adds no depth; a running one weighs as a ready one, at depth 0.
+			// A met dependency adds no depth.
+			// A running one weighs as a ready one, at depth 0.
 			if dependencies.met(dep) {
 				continue
 			}
@@ -155,7 +158,8 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 			}
 		}
 
-		// Depth 0 is ready, and depth n from 1 on is the nth letter, so the letters stop at Y.
+		// Depth 0 is ready,
+		// and depth n from 1 on is the nth letter, so the letters stop at Y.
 		d := maxDepth + 1
 		if d > 25 {
 			return 0, fmt.Errorf("layer depth exceeds A..Y cap")
@@ -167,7 +171,7 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 
 	for slug := range taskMap {
 		if _, ok := layerMap[slug]; ok {
-			continue // Skip already assigned.
+			continue
 		}
 		d, err := getDepth(slug)
 		if err != nil {
@@ -190,7 +194,8 @@ type TaskWithLayer struct {
 	Layer string
 }
 
-// kindRank orders the kinds: tasks, then actions, then projects, then notes.
+// kindRank returns the sort rank of a kind:
+// tasks first, then actions, projects and notes.
 func kindRank(kind string) int {
 	switch kind {
 	case KindAction:
@@ -209,7 +214,7 @@ func kindRank(kind string) int {
 // open actions, projects and notes order by handle, so each type's notes run by number;
 // done entries take the kinds in the same order, each by handle.
 // A handle orders by letter, then by number, and entries with equal handles by ID.
-// foreign judges the dependencies on other hubs' entries, as ComputeLayers takes it.
+// `foreign` judges which dependencies on other hubs' entries are met.
 func RenderOrder(tasks []Task, foreign ForeignRecord) ([]TaskWithLayer, error) {
 	layerMap, err := ComputeLayers(tasks, foreign)
 	if err != nil {
@@ -224,7 +229,6 @@ func RenderOrder(tasks []Task, foreign ForeignRecord) ([]TaskWithLayer, error) {
 		})
 	}
 
-	// Running, then ready, then the letters A..Y, isolated, draft and done.
 	bucketOrder := map[string]int{runningLayer: 0, readyLayer: 1, isolatedLayer: 27, draftLayer: 28, doneLayer: 29}
 	for letter := 'A'; letter <= 'Y'; letter++ {
 		bucketOrder[string(letter)] = 2 + int(letter-'A')
@@ -257,7 +261,7 @@ func RenderOrder(tasks []Task, foreign ForeignRecord) ([]TaskWithLayer, error) {
 	return result, nil
 }
 
-// kindName is the capitalised display name of an entry kind.
+// kindName returns the capitalised display name of an entry kind.
 func kindName(kind string) string {
 	switch kind {
 	case KindTask:

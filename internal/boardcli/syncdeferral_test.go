@@ -1,5 +1,5 @@
-// syncdeferral_test.go covers the board sync's deferrable flag under the process's network gate;
-// it runs against a board path that does not exist.
+// syncdeferral_test.go covers the board sync's deferrable flag under the process's network gate.
+// It runs against a board path that does not exist.
 
 package boardcli
 
@@ -16,13 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSync_DeferrableExitsUnderACoveringPause runs sync against a board path that does not exist,
-// so a sync that reaches the board errors:
-// a deferrable sync under a Defer gate a hub entry covers succeeds without touching the board;
-// a plain sync waits once at the gate, before the board's push lock, and reports the board error once the pause lifts;
-// and a deferrable sync with nothing covering proceeds to the board and reports the same error.
-// Serial: it installs the process's network gate.
 func TestSync_DeferrableExitsUnderACoveringPause(t *testing.T) {
+	// Not parallel: it installs the process's network gate.
 	tiergate.Require(t, 0)
 	missingBoard := filepath.Join(t.TempDir(), "no-board")
 
@@ -51,7 +46,7 @@ func TestSync_DeferrableExitsUnderACoveringPause(t *testing.T) {
 				t.Fatal(err)
 			}
 			waits := 0
-			// A wait lifts the pause, so a sync the gate holds goes on to the board.
+			// A sync the gate holds reaches the board once the pause lifts.
 			lift := func(context.Context, time.Duration) error {
 				waits++
 				_, err := pauserecord.Update(recordPath, now, func(r *pauserecord.Record) error {

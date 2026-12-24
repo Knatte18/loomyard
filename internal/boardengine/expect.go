@@ -1,5 +1,4 @@
-// expect.go implements the entry revision check a page's write carries into the board's write section.
-// Board.Expecting makes a board that checks one entry's revision, and StaleEntryError is the refusal.
+// expect.go holds the check that refuses a write whose expected entry revision no longer matches the board's.
 
 package boardengine
 
@@ -26,18 +25,19 @@ type StaleEntryError struct {
 // Error returns the refusal's message, which names the entry and the way forward.
 func (e *StaleEntryError) Error() string { return e.message }
 
-// Expecting returns a copy of the board whose writes first check, under the write lock, the revision of the entry slug.
+// Expecting returns a copy of the board whose writes first check the revision of the entry slug.
 // An empty revision expects no entry of that slug, a create.
-// The receiver is unchanged, so a board that never calls Expecting writes as it always did.
+// The receiver is unchanged.
 func (b *Board) Expecting(slug, revision string) *Board {
 	expecting := *b
 	expecting.expected = &expectedRevision{slug: slug, revision: revision}
 	return &expecting
 }
 
-// checkExpected refuses with a *StaleEntryError when the loaded entries do not hold the entry b expects.
-// loaded is the entries as the write section loaded them, so the revision is the one Board.View gives.
-// A board with no expectation passes.
+// checkExpected returns nil when the board has no expectation, or when loaded matches it.
+// loaded holds the board's entries, projects included.
+// An empty revision matches a missing entry; any other revision matches the entry at that revision.
+// Otherwise it returns an error, and the write must not be made.
 func (b *Board) checkExpected(loaded []Task, primeOwner string) error {
 	if b.expected == nil {
 		return nil

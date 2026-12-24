@@ -1,5 +1,5 @@
-// bridgerecords.go holds the hub's two records of the relay's bridge sending.
-// They are the posts Slack accepted and the notices sent.
+// bridgerecords.go holds the hub's two records of the relay's bridge sending:
+// the posts Slack accepted and the notices sent.
 
 package slackengine
 
@@ -13,7 +13,8 @@ import (
 // bridgePosts is the record of the machine mail the relay posted to bridge channels.
 // It is apart from the outbox record of orch mail, so a confirmed orch-mail read never clears it.
 type bridgePosts struct {
-	// Accepted maps the id of each message Slack accepted to the timestamp Slack gave it, until creel has settled it.
+	// Accepted maps the id of each accepted message to the timestamp Slack gave it,
+	// until the message is settled.
 	Accepted map[int64]string `json:"accepted,omitempty"`
 	// Refusals counts how often Slack refused each message with an error code.
 	Refusals map[int64]int `json:"refusals,omitempty"`
@@ -52,8 +53,7 @@ func readBridgeNotices(path string) (bridgeNotices, error) {
 	return notices, nil
 }
 
-// markBridgeNotice sets key in the bridge-notice record at path.
-// It answers true only when the key was unset, so the caller that gets true sends the notice.
+// markBridgeNotice reports whether key was unset in the bridge-notice record at path, and sets it.
 func markBridgeNotice(path, key string) (bool, error) {
 	marked := false
 	err := state.UpdateJSON(path, recordLockPath(path), func(current bridgeNotices, _ bool) (bridgeNotices, error) {
@@ -73,7 +73,7 @@ func markBridgeNotice(path, key string) (bool, error) {
 	return marked, nil
 }
 
-// clearBridgeNotice drops key from the bridge-notice record at path, so the next episode of the notice sends it again.
+// clearBridgeNotice drops key from the bridge-notice record at path, so a notice with key can be sent again.
 func clearBridgeNotice(path, key string) error {
 	err := state.UpdateJSON(path, recordLockPath(path), func(current bridgeNotices, _ bool) (bridgeNotices, error) {
 		delete(current.Marks, key)

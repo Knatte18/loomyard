@@ -1,9 +1,5 @@
-// report.go implements `lym gate report`, the totals of this machine's tier run records.
-// It totals them per slug, gate key and the machine the tiers ran on, and gives each gate call's test counts.
-// It also gives each Go test package's cost baseline beside its newest measured cost.
-// It lists each tier run's own figures and, per tier, the slowest tests of the newest whole-tree runs.
-// It also tallies the row gate fixers the runs of those slugs kept.
-// The tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
+// report.go implements `lym gate report`, the totals of this machine's tier run records per slug, gate key and host,
+// with test counts, package costs, slowest tests and row gate fixer tallies.
 
 package gatecli
 
@@ -82,8 +78,9 @@ It takes no slot and changes no branch or tag.`,
 	return cmd
 }
 
-// runReportVerb reads the tier run records of the location that holds the working directory from ctx and reports them.
-// A plain git worktree of a hub's repository reads the hub's records, where a gate test call in it writes them.
+// runReportVerb reads the tier run records of the location that holds the working directory from ctx,
+// reports them to out and returns the exit code.
+// A plain git worktree of a hub's repository reads the hub's records.
 func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.Time) int {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -138,7 +135,8 @@ type fixerSection struct {
 }
 
 // readSlugFixers tallies the row gate fixers the runs of slugs kept, from the records repository of location's hub.
-// It reads the slugs' archive tags the records repository or its origin holds.
+// The tally covers the slugs' archive tags the records repository or its origin holds,
+// and fetches the commits only origin holds.
 // A fixer spawned before since is dropped.
 func readSlugFixers(location *lymcwd.Location, slugs []string, since time.Time) (fixerSection, error) {
 	root, err := fabricengine.RecordsRepoRoot(location)
@@ -227,7 +225,8 @@ func recordLabel(record gateslot.RunRecord) string {
 	return fmt.Sprintf("tiers %s %s", strings.Join(tiers, ","), record.ScopeForm)
 }
 
-// runReport prints an ok envelope holding one row per slug, gate key and host of records, sorted in that order.
+// runReport prints to out an ok envelope holding one row per slug, gate key and host of records, sorted in that order,
+// and returns the exit code.
 // caller is this machine's name, the host of a record that names none.
 // A run that ended with no verdict counts in the row's no_verdict_runs alone.
 // One in which a Go toolchain program crashed also counts in toolchain_crashes.
@@ -245,7 +244,7 @@ func recordLabel(record gateslot.RunRecord) string {
 // A rerun that counts so replaces its first attempt in the call, while the row counts both.
 // A call also counts apart the tests and test binaries of its local runs of the tests a farm run skipped.
 // tier_runs lists, in record order, the figures of each run a row counts among its tier runs or partly carried tiers.
-// slowest_tests lists per tier the slowestTestsReported slowest tests of the newest whole-tree run of each package.
+// slowest_tests lists per tier the slowest tests of the newest whole-tree run of each package, up to a fixed cap.
 // A whole-tree run is one of scope form all that is no guard step and reuses no earlier pass.
 // droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
@@ -475,7 +474,7 @@ type slowTestRow struct {
 	Measured string  `json:"measured"`
 }
 
-// slowestTestRows returns the slowestTestsReported slowest tests of each tier newest holds.
+// slowestTestRows returns the slowest tests of each tier newest holds, up to a fixed cap per tier.
 // The rows come by tier, then slowest first, then by package and test among equals.
 func slowestTestRows(newest map[costKey]packageTestTimes) []slowTestRow {
 	rows := []slowTestRow{}

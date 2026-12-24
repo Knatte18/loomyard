@@ -22,8 +22,7 @@ type ChannelMap struct {
 // ChannelEntry is the Slack channel of one orch and how far the relay has read it.
 type ChannelEntry struct {
 	// ID is the channel's Slack id.
-	ID string `json:"id"`
-	// Name is the channel's name.
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Cursor is the timestamp of the newest top-level message handled.
 	Cursor string `json:"cursor"`
@@ -34,15 +33,12 @@ type ChannelEntry struct {
 	// Operator is the Slack user id of the operator invited to the channel, empty for none.
 	Operator string `json:"operator"`
 	// Renamed reports whether the channel carries the dated name a retiring channel takes before its archive.
-	Renamed bool `json:"renamed,omitempty"`
-	// Archived reports whether the channel is archived.
+	Renamed  bool `json:"renamed,omitempty"`
 	Archived bool `json:"archived"`
 }
 
 // ReadChannelMap reads the channel map at path, and reads a missing file as an empty map.
-// A file that does not decode is an error that names it and wraps state.ErrDecode.
-// The way forward is to move the file aside:
-// the relay then ensures the hub's channels anew and adopts the channels it made on `name_taken`.
+// A file that does not decode returns an error that wraps state.ErrDecode.
 func ReadChannelMap(path string) (ChannelMap, error) {
 	channelMap, _, err := state.ReadJSON[ChannelMap](path, recordLockPath(path))
 	if err != nil {
@@ -51,10 +47,10 @@ func ReadChannelMap(path string) (ChannelMap, error) {
 	return channelMap, nil
 }
 
-// UpdateChannelMap is the one writer of the channel map at path.
-// It reads the map, calls mutate on it and writes the result, all under the map's lock,
-// so a key an older binary does not know survives and two updates never lose one another's.
-// mutate makes no Slack call, since the lock is held while it runs.
+// UpdateChannelMap applies mutate to the channel map at path under the map's lock, and writes the result.
+// Keys the file holds that ChannelMap does not declare are kept.
+// Two updates never lose one another's changes.
+// mutate must make no Slack call, since the lock is held while it runs.
 func UpdateChannelMap(path string, mutate func(*ChannelMap) error) error {
 	err := state.UpdateJSON(path, recordLockPath(path), func(current ChannelMap, _ bool) (ChannelMap, error) {
 		if current.Channels == nil {
@@ -81,14 +77,14 @@ func (m ChannelMap) OrchOf(channelID string) (string, bool) {
 	return "", false
 }
 
-// Advance moves the entry's cursor to ts when ts is later; a cursor never moves back.
+// Advance moves the entry's cursor to ts when ts is later.
 func (e *ChannelEntry) Advance(ts string) {
 	if compareTS(ts, e.Cursor) > 0 {
 		e.Cursor = ts
 	}
 }
 
-// AdvanceThread moves the cursor of the thread to ts when ts is later; a cursor never moves back.
+// AdvanceThread moves the thread's cursor to ts when ts is later.
 func (e *ChannelEntry) AdvanceThread(thread, ts string) {
 	if current, ok := e.Threads[thread]; ok && compareTS(ts, current) <= 0 {
 		return
@@ -112,8 +108,9 @@ func (e ChannelEntry) ThreadStart(thread string) string {
 	return thread
 }
 
-// PruneThreads drops each thread cursor older than 24 hours before now and raises the thread floor to that time.
-// A reply that no read caught before the prune is therefore not recovered.
+// PruneThreads drops each thread cursor older than `threadRetention` before now,
+// and raises the thread floor to that time.
+// A reply that no read caught before the prune is not recovered.
 func (e *ChannelEntry) PruneThreads(now time.Time) {
 	cutoff := slackTimestamp(now.Add(-threadRetention))
 	for thread, cursor := range e.Threads {

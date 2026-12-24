@@ -16,13 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRenderToDisk_ShowsTheAccounts pins where the README and board.html show an account.
-// A running task the modes hold an account for shows it in its entry table's Account column:
-// the hub letter and the account number, or the number alone when no hub letter maps to it.
-// A task or note the modes lack shows no account, whatever its own account field names.
-// An open plain project shows its own in its facts line.
-// The root's own account and its tasks' account show in the Settings table.
-// board-data.js carries each entry's account, and board.html shows it.
 func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -97,10 +90,6 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	}
 }
 
-// TestRenderToDisk_ShowsTheHubSettingsRows pins the hub settings table's intake and farm rows.
-// The intake row shows the interval and the triage wait as the prime resolves them, and whether intake runs on its own.
-// It runs on its own only while the root's autonomy is full.
-// The farm row shows off or the root's beam.gate_host, with the place that set it.
 func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -109,7 +98,7 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 		autonomy string
 		farm     boardengine.SettingValue
 		want     string
-		// cells is the root's autonomy reading, rendered onto AUTONOMY.md when wantPage is set.
+		// cells is the root's autonomy reading, shown in the intake row and, when wantPage is set, on AUTONOMY.md.
 		cells stopclass.Reading
 		// wantPage is text AUTONOMY.md must hold; empty when the row passes no table keys, so no page is written.
 		wantPage string
@@ -207,12 +196,9 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 	}
 }
 
-// TestRenderToDisk_ReadsTheInstalledBeamModes pins that a render asks the installed reader for the open beams alone.
-// A done beam and a plain project are left out.
-// It pins that a reader's failure still renders the README.
-// It installs the process-wide reader, so it does not run in parallel.
 func TestRenderToDisk_ReadsTheInstalledBeamModes(t *testing.T) {
 	tiergate.Require(t, 0)
+	// It installs the process-wide reader, so it does not run in parallel.
 	done := boardengine.StatusDone
 	tasks := []boardengine.Task{
 		{ID: 0, Handle: "P1", Slug: "beam-a", Title: "Beam A", Kind: boardengine.KindProject, Beam: true},

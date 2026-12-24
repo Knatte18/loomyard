@@ -1,8 +1,6 @@
-// run_test.go covers the pure rules of a gate call in run.go:
-// how its failed runs become the closing line and the exit code.
-// It also covers how a halted call exits and which refusal a failed gate-config load becomes.
-// It covers the environment its children start from too, and that run records of two calls never share a name.
-// It spawns nothing.
+// run_test.go covers the pure rules of a gate call: how failed runs become the closing line and the exit code.
+// It also covers how a halted call exits, which refusal a failed gate-config load becomes, and the child environment.
+// It checks that run records of two calls never share a name, and spawns nothing.
 
 package gatecli
 
@@ -54,7 +52,8 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 	tests := []struct {
 		name  string
 		steps []step
-		// lint is the outcome of a lint step that found something, or empty when no lint ran.
+		// lint is the outcome of a lint step that found something,
+		// or empty when no lint ran.
 		lint        string
 		wantLabels  []string
 		wantCode    int
@@ -230,7 +229,7 @@ func TestGateLoadRefusal_NamesTheStepAndTheWayForward(t *testing.T) {
 		name string
 		step gateLoadStep
 		err  error
-		// wantLoadErr is whether a gate config is present and does not load, which the call also prints as a config refusal line.
+		// wantLoadErr is whether a gate config is present and does not load.
 		wantLoadErr bool
 		want        []string
 	}{

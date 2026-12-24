@@ -45,8 +45,7 @@ const (
 const LLMStepsLanding = "landing"
 
 const (
-	// firstHistoryPage is the page size of the first read of a walk down a tag's history;
-	// each later page doubles it.
+	// firstHistoryPage is the page size of the first read of a walk down a tag's history.
 	firstHistoryPage = 64
 
 	// boardStatusDone is the status a board entry carries once its task is done.
@@ -57,12 +56,16 @@ const (
 	labelEnhancement = boardengine.LabelEnhancement
 )
 
-// Landing is one first-parent commit of the parent branch.
-// Slug and Tag name the run that landed it, Join says how it was mapped and is empty for an unmapped commit.
-// Hand marks a commit landed without a finished run.
-// LandIncomplete is nil unless a tagged full run's Finalize is done and its batten record is present.
-// Then it reports whether the record never reaches Land.
-// Fresh is the fresh-code verdict of a fix or unmapped landing, and empty for any other kind.
+// Landing is one first-parent commit of the parent branch that the report keeps, named by its SHA.
+// Committed is its time in UTC, and Week its ISO week.
+// Kind is one of the LandingKind constants.
+// Slug names the run that landed the commit, and Tag is its tag, empty for a run without one.
+// Join is the join that mapped the commit to its run, and is empty for an unmapped commit.
+// Hand marks a commit landed without a finished run, and is set only for an exact join.
+// LandIncomplete is nil unless the claiming tag's full run has finished finalizing and has a record snapshot.
+// Its value is true when the last record snapshot holds no completed landing entry.
+// Fresh holds the fresh-code verdict of a fix or unmapped landing.
+// It is empty for any other kind and when the read rates none.
 type Landing struct {
 	Commit         string    `json:"commit"`
 	Committed      time.Time `json:"committed"`
@@ -77,7 +80,7 @@ type Landing struct {
 }
 
 // landingClaim is a run's claim on one parent-branch commit.
-// selected indexes `landingInputs.selected`, and is -1 for a slug with no archive tag to claim for.
+// selected is the index of the claiming tag among the selected tags, or -1 for a slug with no archive tag.
 type landingClaim struct {
 	slug     string
 	tag      string
@@ -91,7 +94,8 @@ type landingJoiner struct {
 	opts   Options
 	report *Report
 
-	// chain is the first-parent walk, oldest first, and position maps a commit to its index in it.
+	// chain is the first-parent walk, oldest first,
+	// and position maps a commit to its index in it.
 	chain    []gitrepo.LogCommit
 	position map[string]int
 
@@ -103,8 +107,8 @@ type landingJoiner struct {
 	// claimed maps a chain index to the claims on it.
 	claimed map[int][]landingClaim
 
-	// pairOpened maps the index in `landingInputs.selected` of a tag the exact join found no task commit for.
-	// The value is the committer time of the commit that opened its pair, zero when the history ended before one.
+	// pairOpened maps the index of each selected tag without a task commit to the opening of its pair.
+	// The value is the committer time of the commit that opened the pair, zero when the history ended before it.
 	pairOpened map[int]time.Time
 
 	// checkpoints are the committer times of the landing checkpoint commits per slug, oldest first.
@@ -124,12 +128,12 @@ func landingWalkStart(opts Options) time.Time {
 	return opts.Since.AddDate(0, 0, -opts.FreshDays)
 }
 
-// readLandings fills Report.Landings and each run's Landing and landing LLM step.
-// It reads each board commit at most once, oldest first.
-// The read starts at the parent walk's start or the oldest time-join window's opening, whichever is older.
-// A landing's slug that the board in effect at that start lacks takes its labels from older board commits.
-// Under Options.joinOnly no landing takes labels,
-// and the read ends once each time-join window that holds an unclaimed commit has found its close.
+// readLandings fills `Report.Landings` with one landing per first-parent commit of the parent branch
+// that is not before `Options.Since`, and skips the commits a fast-forwarded branch brought in.
+// It sets `Landing` on each run that a landing maps to.
+// Each run's `LLMSteps` entry for `LLMStepsLanding` is 1 for a hand landing and 0 otherwise.
+// Under `Options.joinOnly` a mapped landing is of kind `LandingKindOther`,
+// and no landing gets a fresh-code verdict.
 func readLandings(src Sources, opts Options, report *Report) error {
 	j := &landingJoiner{
 		src:        src,
@@ -253,9 +257,8 @@ type taskCommitSearch struct {
 }
 
 // taskCommitBelow returns the task commit named by the newest trailer in the first-parent history of tagCommit.
-// The walk stops at the commit that opened slug's pair.
-// A trailer below that commit is the parent's and names one of the parent's landings, so the walk never reads it.
-// It stops at a trailer, at the pair's opening commit, or at the end of the history.
+// The walk stops at that trailer, at the commit that opened slug's pair, or at the end of the history,
+// so a trailer below that commit, which belongs to the parent and names one of its landings, is never read.
 func (j *landingJoiner) taskCommitBelow(tagCommit, slug string) (taskCommitSearch, error) {
 	var search taskCommitSearch
 	err := walkTagHistory(j.src.Records, tagCommit, func(commit gitrepo.LogCommit) bool {
@@ -281,7 +284,6 @@ func opensPair(commit gitrepo.LogCommit, slug string) bool {
 
 // walkTagHistory calls visit on each commit of tagCommit's first-parent history in records, newest first.
 // It stops when visit reports true or the history ends.
-// It reads in growing pages, re-reading from the tag, so a walk that stops early reads little of a long history.
 func walkTagHistory(records Reader, tagCommit string, visit func(gitrepo.LogCommit) bool) error {
 	visited := 0
 	for limit := firstHistoryPage; ; limit *= 2 {
@@ -301,8 +303,8 @@ func walkTagHistory(records Reader, tagCommit string, visit func(gitrepo.LogComm
 	}
 }
 
-// landingOfTask returns the chain index of the first-parent commit that landed task:
-// the task commit itself, a merge having it as a parent, or a squash holding its tree.
+// landingOfTask returns the chain index of the first-parent commit that landed task, or -1 when none did.
+// A commit landed task when it is task itself, a merge with task as a parent, or a squash with task's tree.
 func (j *landingJoiner) landingOfTask(task string) int {
 	if index, ok := j.position[task]; ok {
 		return index
@@ -324,7 +326,7 @@ func (j *landingJoiner) landingOfTask(task string) int {
 	return -1
 }
 
-// joinExact maps each selected tag to the commit that landed its task commit.
+// joinExact maps each selected tag with a task commit to the commit that landed that task.
 // Two tags claiming one commit are both left unmapped and the clash is a finding.
 // The returned set holds the indexes of the tags whose exact join was attempted, whether or not it mapped.
 func (j *landingJoiner) joinExact() (map[int]bool, error) {
@@ -399,7 +401,7 @@ func newestCheckpoint(times []time.Time, floor, ceiling *time.Time) (time.Time, 
 	return time.Time{}, false
 }
 
-// windowOwner is a run the time join maps: its slug, its tag and index in `landingInputs.selected` when it has one,
+// windowOwner is a run the time join maps: its slug, its tag, its index among the selected tags or -1 when it has none,
 // and the landing checkpoint that opens its window.
 type windowOwner struct {
 	slug     string
@@ -409,8 +411,8 @@ type windowOwner struct {
 }
 
 // timeJoinOwners returns the runs the time join maps, each with the checkpoint that opens its window:
-// the tags the exact join left unmapped, and the slugs whose pair has checkpoints after their newest tag.
-// A tag whose exact join was attempted is not retried.
+// the tags whose exact join was never attempted,
+// and the slugs with a checkpoint after their newest tag, or with any checkpoint when they have no tag.
 func (j *landingJoiner) timeJoinOwners(attempted map[int]bool) []windowOwner {
 	var owners []windowOwner
 	taggedSlugs := map[string]bool{}
@@ -441,12 +443,14 @@ func (j *landingJoiner) timeJoinOwners(attempted map[int]bool) []windowOwner {
 	return owners
 }
 
-// joinTime maps each owner to the first unclaimed parent-branch commit in its window.
-// The window opens at the owner's opening.
-// It closes at the first board commit after it that shows the slug's entry done.
-// Two runs claiming one commit are both left unmapped, and the clash is a finding.
-// Under Options.joinSlug another slug's window is mapped only when it may claim a commit that slug's windows claim,
-// so a landing only such a window would claim is left unmapped.
+// joinTime maps each owner to the first parent-branch commit in its window.
+// A commit that an exact join claimed or a fast-forwarded branch absorbed is skipped.
+// A window opens at the owner's opening,
+// and closes at the time of the first board commit after that opening that shows the slug's entry done.
+// A window with no such board commit maps nothing.
+// Two slugs claiming one commit are both left unmapped, and the clash is a finding.
+// Under `Options.joinSlug`, another slug's window maps only when it may claim a commit
+// that the named slug's windows claim, so a landing that only such a window would claim is left unmapped.
 func (j *landingJoiner) joinTime(owners []windowOwner) error {
 	claims := map[int][]windowOwner{}
 	claim := func(owner windowOwner) error {
@@ -499,10 +503,8 @@ func (j *landingJoiner) joinTime(owners []windowOwner) error {
 	return nil
 }
 
-// windowCommit returns the chain index of the first commit in owner's window that no exact join claimed.
-// It returns -1 when the window holds none.
-// It asks the board for the window's close only once an unclaimed commit at or after the opening exists,
-// so a window with no such commit reads no board commit.
+// windowCommit returns the chain index of the first commit in owner's window that no exact join claimed,
+// or -1 when the window holds none or no board commit after its opening shows the slug's entry done.
 func (j *landingJoiner) windowCommit(owner windowOwner) (int, error) {
 	var closed *time.Time
 	for index, commit := range j.chain {
@@ -524,10 +526,8 @@ func (j *landingJoiner) windowCommit(owner windowOwner) (int, error) {
 }
 
 // mayClaim reports whether owner's window can claim the chain commit at target, whatever close the board gives it.
-// It cannot when target lies before the opening.
-// Nor can it when an earlier unclaimed commit at or after the opening is no newer than target.
-// Any close that lets the window reach target also lets it reach that earlier commit first.
-// It reads no board commit.
+// It reports false when target lies before the opening,
+// or when an earlier unclaimed commit at or after the opening is no newer than target.
 func (j *landingJoiner) mayClaim(owner windowOwner, target int) bool {
 	targetTime := j.chain[target].Committed
 	if targetTime.Before(owner.open) {
@@ -608,7 +608,8 @@ func (j *landingJoiner) applyRun(landing *Landing, claim landingClaim) {
 
 // judgeFreshness rates each fix and unmapped landing by whether its modified lines mostly came from freshly landed code.
 // Under Options.joinOnly it rates none.
-// Runs after assemble, so it also points each full run at its finished landing.
+// It runs after assemble, which builds the landings it reads.
+// It also points each full run at its landing.
 func (j *landingJoiner) judgeFreshness() error {
 	for i := range j.report.Landings {
 		landing := &j.report.Landings[i]
@@ -636,8 +637,10 @@ func (j *landingJoiner) judgeFreshness() error {
 	return nil
 }
 
-// freshnessOf blames the lines landing modifies or deletes in its first parent.
-// It rates the share of those lines that came from recent landings.
+// freshnessOf returns the verdict on the lines landing modifies or deletes in its first parent.
+// It returns FreshnessNoPreImage when the landing modifies no code outside tests and docs or has no parent.
+// Otherwise it returns FreshnessFresh when over half of those lines came from landings
+// within Options.FreshDays days before it, and FreshnessAged when not.
 func (j *landingJoiner) freshnessOf(landing Landing) (string, error) {
 	preImage, err := j.src.Code.PreImageLines(landing.Commit)
 	if err != nil {

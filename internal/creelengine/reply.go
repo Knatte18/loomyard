@@ -1,23 +1,26 @@
 // reply.go implements the reply verb: the answer to a held or read message, routed back to its sender,
-// and the checks a reply runs before it takes the store's lock.
+// and the checks a reply runs before it is posted.
 
 package creelengine
 
 import "fmt"
 
-// ReplyWith posts text as an answer to message id, addressed to the original sender, and answers what the reply did.
+// ReplyWith posts text as an answer to message id, addressed to the original sender,
+// and returns a PostResult with the reply's id.
 // The caller must hold or have read the message.
-// A reply to an EXTERNAL sender is handed to the wait registered on id, and journaled undelivered when none is.
+// A reply to an EXTERNAL sender is delivered to anything waiting on id,
+// and is recorded as undelivered when nothing waits.
 // A reply to a chase answers the message the chase chases, and only from that message's holder.
 // A reply to a message from another hub posts nothing here;
-// it is journaled as an outbound message to the sending strand.
+// it is recorded as an outbound message to the sending strand.
 // A reply from a strand the message was forwarded to also names the strand the message was delivered to.
-// A reply to a message from another machine runs the checks of a post to another machine first.
-// It is journaled as a machine-outbound message to the sending orch.
-// The line is validated with the longer stamped length, and the original message is marked replied.
+// A reply to a message from another machine must pass the checks of a post to another machine,
+// and is recorded as a machine-outbound message to the sending orch.
+// The text must fit the longer length of a stamped line,
+// and the original message is marked replied.
 // A sender notice from creel takes no reply, since creel holds no mailbox.
-// A reply to mail from this hub's Slack relay program runs the check of a post to that program,
-// so it is refused with nothing stored when the relay would drop it, and its result carries the relay's state.
+// A reply to mail from this hub's Slack relay program is refused, with nothing stored, when the relay would drop it,
+// and its result carries the relay's state.
 func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, error) {
 	repliedTo, relayLive, err := s.relayReplyCheck(sender, id)
 	if err != nil {
@@ -70,7 +73,8 @@ func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, err
 
 // repliedMessageLocked returns the message a reply by sender to message id answers.
 // That is the message itself, or for a chase the message the chase chases.
-// It refuses a message that is gone, one sender does not hold, and a creel notice.
+// The message must be in the pool and held by sender, and so must the message it chases.
+// A message that does not chase must not be a notice from the tool itself, since the tool has no mailbox to answer it.
 func (s *Store) repliedMessageLocked(sender Sender, id int64) (*Message, error) {
 	original := s.state.messages[id]
 	if original == nil {
@@ -95,13 +99,11 @@ func (s *Store) repliedMessageLocked(sender Sender, id int64) (*Message, error) 
 	return original, nil
 }
 
-// relayReplyCheck runs the Slack relay check of a post to the receiver for a reply by sender to message id.
-// It runs before the reply takes the store's lock.
-// The check reads files, so it runs with no lock held.
-// It answers the receiver the reply goes to and the relay's state, nil unless that receiver is this hub's relay program.
+// relayReplyCheck returns the receiver a reply by sender to message id goes to,
+// and the relay's state, nil unless that receiver is this hub's Slack relay program.
 // The receiver is the original sender, or for a chase the sender of the message the chase chases.
-// A reply to a message that takes none from sender is refused here.
-// A message from another hub or machine answers nil, and the reply itself routes it.
+// A message from another hub or machine has an empty receiver.
+// The caller must hold no lock: it takes the store's lock itself, and the relay check reads files.
 func (s *Store) relayReplyCheck(sender Sender, id int64) (string, *bool, error) {
 	s.mu.Lock()
 	original, err := s.repliedMessageLocked(sender, id)

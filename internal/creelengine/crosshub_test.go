@@ -33,7 +33,10 @@ const (
 	chaser = "lyt:CREEL"
 )
 
-func (p *hubPair) startSending()   { p.sendingRun = p.sending.start() }
+// startSending starts the sending side's daemon.
+func (p *hubPair) startSending() { p.sendingRun = p.sending.start() }
+
+// startReceiving starts the receiving side's daemon.
 func (p *hubPair) startReceiving() { p.receivingRun = p.receiving.start() }
 
 // unpark lets the sending side reach the receiving hub's geometry again.
@@ -84,6 +87,7 @@ func (p *hubPair) deliver(mail creelengine.HubMail) creelengine.Response {
 	return deliverTo(p.t, p.receiving, mail)
 }
 
+// deliverTo sends a deliver for mail by hand to the rig's daemon.
 func deliverTo(t *testing.T, r *rig, mail creelengine.HubMail) creelengine.Response {
 	t.Helper()
 	line, err := json.Marshal(creelengine.Request{Verb: creelengine.VerbDeliver, Mail: &mail})
@@ -101,6 +105,7 @@ func (p *hubPair) pending(body string) creelengine.HubMail {
 	return creelengine.HubMail{SendingID: resp.ID, Sender: alpha, Receiver: rcvAlpha, Posted: epoch, Body: body}
 }
 
+// hashOf returns the SHA-256 of body in hexadecimal.
 func hashOf(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])
@@ -123,7 +128,7 @@ type hubFake struct {
 // listenHubFake serves the rig's socket with answer, which may block until the row releases it.
 // answer returns a Response and a raw line.
 // A non-empty raw line is written verbatim with a line end in place of the Response,
-// so a row can reach the client's JSON decoder;
+// so a row can answer with malformed JSON;
 // otherwise the Response is written with the HubPath the answer set, or the rig's hub path if the answer left it empty.
 func listenHubFake(t *testing.T, r *rig, answer func(req creelengine.Request) (creelengine.Response, string)) *hubFake {
 	t.Helper()
@@ -148,6 +153,8 @@ func listenHubFake(t *testing.T, r *rig, answer func(req creelengine.Request) (c
 	return fake
 }
 
+// handle counts and answers the one request on conn, then closes conn.
+// A Response that names no hub path is sent with hubPath.
 func (f *hubFake) handle(conn net.Conn, hubPath string, answer func(creelengine.Request) (creelengine.Response, string)) {
 	defer conn.Close()
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
@@ -184,7 +191,8 @@ func (f *hubFake) requests(verb string) int {
 	return f.counts[verb]
 }
 
-// awaitArrivals waits until n more requests reached the fake; the real-time deadline only bounds a failing test.
+// awaitArrivals waits until n more requests reached the fake;
+// the real-time deadline only bounds a failing test.
 func (f *hubFake) awaitArrivals(t *testing.T, n int) {
 	t.Helper()
 	for range n {
@@ -196,14 +204,16 @@ func (f *hubFake) awaitArrivals(t *testing.T, n int) {
 	}
 }
 
-// deliveredAsync runs deliver in its own goroutine and returns the channel its response arrives on.
+// deliveredAsync sends a deliver for mail by hand to the receiving daemon without waiting for the answer,
+// and returns the channel its response arrives on.
 func (p *hubPair) deliveredAsync(mail creelengine.HubMail) <-chan creelengine.Response {
 	results := make(chan creelengine.Response, 1)
 	go func() { results <- p.deliver(mail) }()
 	return results
 }
 
-// awaitResponse waits for an async deliver; the real-time deadline only bounds a failing test.
+// awaitResponse waits for an async deliver;
+// the real-time deadline only bounds a failing test.
 func awaitResponse(t *testing.T, results <-chan creelengine.Response) creelengine.Response {
 	t.Helper()
 	select {
@@ -237,8 +247,8 @@ func wantAccepted(t *testing.T, resp creelengine.Response) int64 {
 	return resp.ID
 }
 
-// wantNotOK fails the test unless resp is a refusal of the request as a whole:
-// the transient answer a sending daemon retries.
+// wantNotOK fails the test unless resp is a refusal of the request as a whole whose error holds part:
+// the transient, retryable answer.
 func wantNotOK(t *testing.T, resp creelengine.Response, part string) {
 	t.Helper()
 	if resp.OK || !strings.Contains(resp.Error, part) {
@@ -393,7 +403,8 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 			})
 			forged := creelengine.HubMail{SendingID: 1, Sender: "xx:orch", Receiver: beta, Posted: epoch, Body: "forged"}
 			// The first write of a day file is its high-water record;
-			// the drop's own write passes after it, and the notice's write fails.
+			// the drop's own write passes after it,
+			// and the notice's write fails.
 			e.store.FailJournalWrites(2)
 			if answer, err := e.store.Deliver(forged); err != nil || answer.Delivery != "refused" {
 				t.Fatalf("a forged deliver = %+v, %v; want the refusal", answer, err)

@@ -1,5 +1,4 @@
 // changereach.go widens a targeted call to what its change can break beyond the packages its listed runs hold.
-// A vet run compiles the packages, with their tests, whose build or tests import the change's packages.
 // A --guards call over explicit targets also runs the tests that replay a recording in the packages the change reaches.
 // It reads the change as the diff from the merge base with the parent branch.
 
@@ -24,9 +23,8 @@ import (
 )
 
 // cardDependents returns module's packages and every package of that module whose build or tests reach one of them.
-// A test outside the cards' packages that asserts on what a card changes then runs in the same call.
-// When the module's packages cannot be listed it returns the cards' packages alone.
-// It then names the narrowing and its cause in the log and on stderr.
+// A failure returns the cards' packages alone;
+// the log and stderr name the narrowing and its cause.
 func cardDependents(ctx context.Context, root string, module planparser.ModulePackages, stderr io.Writer) []string {
 	dependents, err := impactset.DependentPackages(ctx, resolveRunDir(root, module.Dir), module.Packages)
 	if err != nil {
@@ -38,11 +36,9 @@ func cardDependents(ctx context.Context, root string, module planparser.ModulePa
 }
 
 // importersOf returns, per module of own, the packages whose build or tests reach a package of own, own's left out.
-// Test imports count, so a package whose test files alone import a changed package is among them.
-// An importer in another module than the package it imports is among them too, under its own module.
+// An importer in another module than the package it imports is listed under its own module.
 // own's targets are module-relative package arguments, and a module may appear in own more than once.
-// A module whose packages cannot be listed adds none, and a line on stderr says so.
-// A line on stderr names the packages returned, which a vet run compiles with their tests.
+// Any package it returns is also written to stderr.
 func importersOf(ctx context.Context, root string, own []moduleTargets, stderr io.Writer) []moduleTargets {
 	if len(own) == 0 {
 		return nil
@@ -71,7 +67,8 @@ func importersOf(ctx context.Context, root string, own []moduleTargets, stderr i
 	return importers
 }
 
-// packagesOutside returns the package arguments of packages that own does not name, compared by their cleaned spelling.
+// packagesOutside returns the package arguments of packages that own does not name,
+// compared after `path.Clean`.
 func packagesOutside(packages, own []string) []string {
 	var outside []string
 	for _, pkg := range packages {
@@ -93,7 +90,7 @@ func packageDirs(modules []moduleTargets) []string {
 	return dirs
 }
 
-// changedModules returns the per-module packages of a derived target set as a scope's per-module targets.
+// changedModules returns the modules of a derived target set as `moduleTargets`, with their directories and packages.
 func changedModules(modules []impactset.ModuleTargets) []moduleTargets {
 	converted := make([]moduleTargets, len(modules))
 	for i, module := range modules {
@@ -102,15 +99,15 @@ func changedModules(modules []impactset.ModuleTargets) []moduleTargets {
 	return converted
 }
 
-// targetsReach returns the scope of a --guards call over explicit targets, widened to what the task's change reaches.
+// targetsReach returns the scope for a request that names its targets explicitly, widened to what the change reaches.
 // The change is the diff from the merge base with the parent branch to the working tree, untracked files included.
-// Its impacted set counts within the module of the guard step alone.
-// A vet run compiles each package of that set the targets do not name, with its tests.
-// The guard step also runs the tests of that set that replay a recording, which only a replay shows stale.
-// A hub off the go scoper widens nothing.
-// A worktree with no parent branch, an unreadable merge base and a set that cannot be narrowed widen nothing either,
-// and a line on stderr says so.
-// A guard or watch scan error refuses with its file, line and way forward.
+// Only the module of the request's guard directory is widened.
+// The packages of that module that the change reaches and the targets do not name are added,
+// compiled with their tests.
+// Tests that replay a recording in the packages of that module that the change reaches are added too,
+// since only a replay shows them stale.
+// A configuration without Go extras widens nothing.
+// The packages added, and those whose recording tests are added, are also written to stderr.
 func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) (scope, error) {
 	sc := scope{form: scopeTargets}
 	if !cfg.GoExtras() {
@@ -161,10 +158,10 @@ func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	return sc, nil
 }
 
-// cardChanges returns the worktree-relative paths that differ from the parent branch's merge base.
-// The comparison is against the working tree.
-// It reports false when the worktree has no parent branch or the diff cannot be read.
-// Every watched test of the scope then runs, and the call names no unrun changed test.
+// cardChanges returns the worktree-relative paths that differ from the parent branch's merge base in the working tree,
+// and reports whether the change could be read.
+// A worktree with no parent branch reports false,
+// and a failure is only logged.
 func cardChanges(ctx context.Context, location *lymcwd.Location, root string) ([]string, bool) {
 	base, ok, err := parentMergeBase(location)
 	if err != nil {
@@ -188,10 +185,9 @@ func isOwnCall(cfg gateslot.Config, request testRequest) bool {
 }
 
 // withChangedTests returns sc with the change's files read from the parent merge base, for a --gate key of scope own.
-// Its modules become the packages that hold a changed `_test.go` file.
-// So the call can run the edited tier over them and name the changed tests it leaves unrun.
-// That holds whatever narrowing sc carries.
-// A call of another key, and one whose change cannot be read, return sc as it is.
+// Its modules become the packages that hold a changed `_test.go` file, whatever narrowing sc carries.
+// A call of another key returns sc unchanged.
+// When the change cannot be read, sc keeps its modules.
 func withChangedTests(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) scope {
 	if !isOwnCall(cfg, request) {
 		return sc
@@ -205,8 +201,10 @@ func withChangedTests(ctx context.Context, cfg gateslot.Config, location *lymcwd
 
 // changedTestModules returns the packages that hold a changed `_test.go` file of changed, per Go module.
 // The modules are the hub's tier module and those nested in it.
-// changed holds worktree-relative paths; a package is the module-relative target `./<dir>`, or `.` for the module root.
-// A test file in the deepest module holding its directory counts, and one outside every module or package does not.
+// changed holds worktree-relative paths.
+// A package is the module-relative target `./<dir>`, or `.` for the module root.
+// A test file in the deepest module holding its directory counts,
+// and one outside every module or package does not.
 func changedTestModules(cfg gateslot.Config, root string, changed []string) []moduleTargets {
 	module, err := goModuleOf(cfg, root)
 	if err != nil {
@@ -240,8 +238,9 @@ func changedTestModules(cfg gateslot.Config, root string, changed []string) []mo
 	return mergedModules(found)
 }
 
-// parentMergeBase returns the merge base of HEAD with the parent branch the pair's fabric origin record names.
-// A worktree with no origin record or no parent branch, such as the prime on main, reports false.
+// parentMergeBase returns the merge base of HEAD with the parent branch the worktree's fabric origin record names,
+// and reports whether the worktree has one.
+// The prime on main, for example, has no parent branch.
 func parentMergeBase(location *lymcwd.Location) (string, bool, error) {
 	origin, found, err := fabricengine.ReadOrigin(location)
 	if err != nil {

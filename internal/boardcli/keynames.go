@@ -1,4 +1,4 @@
-// keynames.go renders the full name of a board.yaml key a help text cites.
+// `keynames.go` renders the full name of a `board.yaml` key a help text cites.
 
 package boardcli
 

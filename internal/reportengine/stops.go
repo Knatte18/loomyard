@@ -32,10 +32,10 @@ const (
 )
 
 // Stop is one halt of a run.
-// Change is true when batten recorded the halt as a child state change.
+// Change is true when a child state change recorded the halt.
 // Note is the tree path of the halt note, empty when the stop has none.
 // Failure is the failure class of the note's reason.
-// It is empty for a deliberate stop, one lym made on purpose, which is a stop of its own class and no failure.
+// It is empty for a deliberate stop, one made on purpose, which is a stop of its own class and no failure.
 type Stop struct {
 	Class    string `json:"class"`
 	State    string `json:"state"`
@@ -91,9 +91,10 @@ func noteOrder(name string) int {
 }
 
 // readHaltNotes reads the halt notes of the tree at tag.
-// It reads each archived friction directory, then the live one, and each directory's notes come in suffix order.
+// The notes come from the archived friction directories first and the live directory last,
+// in suffix order within each directory.
 // present is false when the tree holds neither the friction directory nor an archived sibling of it.
-// A note that does not parse is a finding.
+// A note that does not parse is returned as a finding.
 func readHaltNotes(records Reader, tag gitrepo.TagRef) (notes []haltNote, findings []Finding, present bool, err error) {
 	durable := filepath.ToSlash(loomengine.LoomDurableDirRel())
 	siblings, err := records.SubdirsAtRevision(tag.Commit, durable)
@@ -146,7 +147,8 @@ func readHaltNotes(records Reader, tag gitrepo.TagRef) (notes []haltNote, findin
 	return notes, findings, present, nil
 }
 
-// noteStop is the stop a halt note makes; change says whether batten recorded the halt too.
+// noteStop is the stop a halt note makes.
+// change says whether a state change recorded the halt too.
 func noteStop(held haltNote, change bool) Stop {
 	class := held.note.Anomaly
 	if class == "" {
@@ -168,7 +170,7 @@ func noteStop(held haltNote, change bool) Stop {
 
 // readStops matches the run's recorded halts to its halt notes and fills Stops and Failures.
 // Both stay absent when the tree holds neither the friction directory nor an archived sibling.
-// This holds whatever the run's batten changes.
+// This holds whatever state changes the run recorded.
 func (row *RunRow) readStops(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	notes, findings, present, err := readHaltNotes(records, tag)
 	if err != nil {

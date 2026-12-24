@@ -1,4 +1,4 @@
-// socket_test.go covers the Socket Mode client against an httptest server that speaks Slack's side of the protocol.
+// socket_test.go covers the Socket Mode client against an httptest server that plays Slack's side of the protocol.
 
 package slackengine_test
 
@@ -32,8 +32,9 @@ type socketServer struct {
 	authorization chan string
 }
 
-// newSocketServer starts a server whose WebSocket runs serve once it accepted a connection.
-// With openReply nil, apps.connections.open names the server's own WebSocket; otherwise it answers openReply.
+// newSocketServer returns a running httptest server whose WebSocket runs serve once it accepted a connection.
+// A nil openReply makes apps.connections.open name the server's own WebSocket.
+// Otherwise the request is answered with openReply.
 func newSocketServer(t *testing.T, openReply *string, serve func(ctx context.Context, conn *websocket.Conn)) *socketServer {
 	t.Helper()
 	fake := &socketServer{authorization: make(chan string, 4)}

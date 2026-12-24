@@ -22,11 +22,11 @@ const RecordsTrailerKey = "Drift-Records"
 
 // Records is the two drift records as a reader may trust them.
 type Records struct {
-	// Scope is the scope record, and ScopeFound reports that the file exists.
-	Scope      ScopeRecord
+	Scope ScopeRecord
+	// ScopeFound reports whether the scope file exists in the copy read.
 	ScopeFound bool
-	// Judged is the stored rulings, and JudgedFound reports that the file exists.
-	Judged      JudgedRecord
+	Judged     JudgedRecord
+	// JudgedFound reports whether the judged file exists in the copy read.
 	JudgedFound bool
 	// Committed is true when the copies come from the newest Drift-Records commit;
 	// it is false when no such commit exists and the files are read as they are.
@@ -140,11 +140,12 @@ func ReadRecords(d Deps) (Records, error) {
 	return records, nil
 }
 
-// WriteRecords applies change to a copy of the records that ReadRecords returns.
-// It then writes both files and commits them together.
-// The commit ends in `Drift-Records: <digest of the written files>` and then the extra trailers.
-// It refuses while the files on disk differ from the newest Drift-Records commit;
-// a write would hide the difference, so only restoring them from that commit clears it.
+// WriteRecords applies change to a copy of the records that `ReadRecords` returns,
+// then writes both files and commits them together.
+// The commit carries the trailer `Drift-Records: <digest of the written files>`, followed by the extra trailers.
+// A difference between the files on disk and the newest Drift-Records commit is never written over,
+// because a write would hide that difference;
+// only restoring the files from that commit clears it.
 // A write interrupted before its commit leaves such a difference.
 func WriteRecords(d Deps, change func(scope *ScopeRecord, judged *JudgedRecord) error, extra ...fabriclayout.Trailer) error {
 	if err := requireSeams("the records guard", seam{"CommitWithTrailers", d.CommitWithTrailers != nil}); err != nil {
@@ -179,7 +180,7 @@ func WriteRecords(d Deps, change func(scope *ScopeRecord, judged *JudgedRecord) 
 	return nil
 }
 
-// writeRecord writes the record file called name through internal/state.
+// writeRecord writes the record file called name.
 // It keeps the keys of the replaced file that the value's type does not declare.
 func writeRecord[T any](p Paths, name, path string, value T) error {
 	lock, err := recordLock(p, name)

@@ -1,6 +1,6 @@
-// guardscan.go finds the //lym:guard tests a call's guard step runs:
-// the module it scans, the guard tests its listed runs leave out, and the watched ones its changes leave alone.
-// It also finds the tests that replay a recording, which the guard step runs beside them.
+// guardscan.go finds the `//lym:guard` tests of a module that a run leaves out.
+// It drops the watched ones a change leaves alone, and finds the tests that replay a recording,
+// which run as guards too.
 
 package gatecli
 
@@ -25,18 +25,19 @@ import (
 )
 
 // recordingKits are the module-relative import paths of the kits whose tests replay a recording of an outside program.
-// A change to what the code sends that program leaves the recording stale, and only a replay shows it.
+// A change to what the code sends that program leaves the recording stale.
+// Only a replay shows it.
 var recordingKits = []string{"internal/testkit/tmuxrec", "internal/testkit/ghrec"}
 
-// guardTierCap is the highest tier whose tests the guard step runs as guards; a higher tier's test drives a real program.
+// guardTierCap is the highest tier whose tests count as guards.
+// A test of a higher tier drives a real program.
 const guardTierCap = 1
 
 // recordingTests returns, per module-relative package directory, the tests of packages that replay a recording.
 // packages are module-relative package arguments of the module at moduleDir.
-// A test replays one when its tier is at most guardTierCap and its file imports a recording kit,
-// or it calls a helper of the directory's test files that reaches a kit.
+// A test replays a recording when it is in a guard tier and either its file imports a recording kit,
+// or it calls a function of the directory's test files that reaches a recording kit.
 // Each directory's tests are sorted by name.
-// A directory or test file that cannot be read or parsed adds none.
 func recordingTests(moduleDir string, packages []string) map[string][]gatecore.GuardTest {
 	recordings := map[string][]gatecore.GuardTest{}
 	for _, pkg := range packages {
@@ -71,7 +72,8 @@ func recordingTests(moduleDir string, packages []string) map[string][]gatecore.G
 	return recordings
 }
 
-// parseTestFiles parses the `_test.go` files directly in dir, leaving out what cannot be read or parsed.
+// parseTestFiles returns the parsed `_test.go` files directly in dir.
+// What cannot be read or parsed is left out.
 func parseTestFiles(dir string) []*ast.File {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -166,8 +168,8 @@ func callsAny(body *ast.BlockStmt, functions map[string]bool) bool {
 	return found
 }
 
-// guardScanDir returns the directory of the module the guard scan lists, relative to the worktree root unless absolute:
-// the scope's own guard directory, else the -C directory of explicit targets, else tier0's dir.
+// guardScanDir returns the module directory the guard scan lists, relative to the worktree root unless absolute:
+// the scope's own guard directory, else the -C directory of explicit targets, else the directory of tier 0.
 func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, error) {
 	switch {
 	case sc.guardDir != "":
@@ -185,13 +187,13 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 // scanGuards fills sc.guards with the guard tests the scope's listed runs leave out, grouped by their file's tier.
 // Those are the guard tests outside every package in which a listed run runs tests of their tier.
 // It scans the module at sc.guardDir.
-// A whole scope and an explicit-targets scope hold no package of that module, so every guard test counts as left out.
+// For a whole scope and for an explicit-targets scope, every guard test counts as left out,
+// since neither holds a package of that module.
 // A guard test of a tier outside sc.guardTiers is dropped, when the scope names those tiers.
 // The tests of sc.recordings join them.
-// It scans the guard packages for `//lym:watch` markers too.
+// A watched guard test is one that a `//lym:watch` marker covers.
 // When a narrower scope read its changes, it drops each watched guard test those changes leave alone.
-// A whole scope keeps them all, since it runs whole for want of knowing what the change reaches.
-// A scan error is returned as the refusal.
+// A whole scope keeps them all.
 func scanGuards(sc scope, root string) (scope, error) {
 	moduleDir := resolveRunDir(root, sc.guardDir)
 	all, err := impactset.ModuleGuardTests(moduleDir)
@@ -217,7 +219,8 @@ func scanGuards(sc scope, root string) (scope, error) {
 
 // dropUnconcernedWatched removes from guards, per package directory, each watched test that changes leave alone.
 // changes are slash-separated and relative to the module the guards were scanned in.
-// A guard test that no watch marker covers stays, and nothing is dropped when the changes were not read.
+// A guard test that no watch marker covers stays.
+// Nothing is dropped when the changes were not read.
 func dropUnconcernedWatched(guards map[string][]gatecore.GuardTest, watched map[string][]impactset.WatchedTest, changes []string, changesRead bool) {
 	if !changesRead {
 		return

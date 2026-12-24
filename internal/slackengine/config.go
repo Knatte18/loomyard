@@ -21,13 +21,13 @@ func ConfigTemplate() string {
 // configModule is the config module name slack.yaml is loaded under.
 const configModule = "slack"
 
-// remindAfterMinKey is the key holding the minutes between dobby's reminders of a run waiting on the operator.
-// The reminders apply while the operator is away.
+// remindAfterMinKey is the key holding the minutes between reminders of a run waiting on the operator,
+// while the operator is away.
 const remindAfterMinKey = "remind_after_min"
 
 // Config represents the resolved slack.yaml configuration.
 type Config struct {
-	// RemindAfterMin is the minutes between dobby's reminders of a run waiting on an operator who is away.
+	// RemindAfterMin is the minutes between reminders of a run waiting on an operator who is away.
 	RemindAfterMin int `yaml:"remind_after_min"`
 }
 
@@ -44,9 +44,9 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the slack module's configuration through the hub-wide layer stack under dirs.
+// LoadConfig returns the hub-wide configuration of the slack module under dirs.
 // A hub whose base file is absent resolves the template.
-// It refuses a slack.remind_after_min under 1, naming the key and the way forward.
+// The returned `RemindAfterMin` is at least 1.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

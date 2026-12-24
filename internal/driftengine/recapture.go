@@ -1,5 +1,5 @@
 // recapture.go takes the baseline capture again for a row that merged the parent into the task before any code change.
-// The capture moves the old baseline to a backup, so Drift-Await then counts the capture taken on the merged tree.
+// Afterwards the row counts only the capture taken on the merged tree.
 
 package driftengine
 
@@ -12,14 +12,13 @@ import (
 // Recapture takes the main capture again on tip, the parent tip the row named name merged into the task.
 // It returns the row's Stuck reason, or empty when the row goes on.
 // It takes none with drift switched off, with no scope recorded, or with a scope of off or a deferred one.
-// It waits while a capture holds the capture lock, and takes none when a passed capture on tip exists then.
-// Otherwise it starts the capture as Drift-Baseline does and waits until the capture lock reads free.
-// Only then does it read the capture record.
-// A refused, failed or unrecorded capture gives a reason that opens with CaptureHaltPrefix and DeferHaltPrefix.
-// That reason names its ways forward.
-// `lym drift capture` and `lym drift defer` are each admitted at the halt it leaves.
-// A drift config that fails to load is a reason naming lym loom resume.
-// The durable drift directory is committed on every way out past the scope read.
+// It waits for a running capture to end, and takes none when a passed capture on tip exists then.
+// It also waits for the capture it starts.
+// A capture that is refused, or that leaves no passed record on tip,
+// gives a reason that opens with the capture and defer halt prefixes and names its ways forward.
+// A drift config that fails to load, or that refuses the capture step, gives a reason without those prefixes,
+// which names lym loom resume.
+// Once a recorded scope calls for a capture, it commits the durable drift directory on every way out.
 func Recapture(ctx context.Context, name string, d Deps, tip string) (string, error) {
 	err := requireSeams(name,
 		seam{"Config", d.Config != nil},
@@ -57,7 +56,8 @@ func Recapture(ctx context.Context, name string, d Deps, tip string) (string, er
 	return reason, err
 }
 
-// recapture runs Recapture's capture step over a recorded scope, with no commit.
+// recapture runs the capture step on tip over a recorded scope and commits nothing.
+// It returns the row's Stuck reason, or empty when the row goes on.
 func recapture(ctx context.Context, name string, d Deps, cfg Config, tip string) (string, error) {
 	if err := awaitCaptureEnd(ctx, d.Paths, d.Sleep); err != nil {
 		return "", err

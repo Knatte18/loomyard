@@ -1,6 +1,5 @@
-// slackpost.go handles posts to the hub's Slack relay program.
-// It asks the bridge whether the relay runs before a post, notes the relay's state in the result,
-// and records one hub event for each post stored.
+// `slackpost.go` handles posts to the hub's Slack relay program.
+// It notes the relay's state in the result, and records one hub event for each post stored to the relay.
 
 package creelengine
 
@@ -29,7 +28,7 @@ const (
 	MergeReadyPhrase = "merge ready"
 	// SplitReadyPhrase names a split ready for approval.
 	SplitReadyPhrase = "split ready"
-	// LegacyKnockOffPhrase is the earlier name of a knock-off, which a sender on an earlier build or role text still writes.
+	// LegacyKnockOffPhrase is the earlier name of a knock-off, which a header may still use.
 	LegacyKnockOffPhrase = "severe halt"
 )
 
@@ -45,9 +44,9 @@ var slackKindPhrases = func() [][]string {
 	return phrases
 }()
 
-// slackRelayCheck asks the bridge about a post from sender to receiver when receiver is this hub's Slack relay program.
-// It answers whether the relay runs, or the bridge's refusal of a sender whose mail the relay would drop unposted.
-// It asks nothing and answers nil for any other receiver, for a program sender and in a daemon without the bridge.
+// slackRelayCheck reports whether the Slack relay is ready to post from sender,
+// when receiver is this hub's Slack relay program.
+// The result is nil for any other receiver, for a program sender and for a store without a bridge.
 func (s *Store) slackRelayCheck(sender Sender, receiver string) (*bool, error) {
 	bridge := s.bridge
 	if bridge == nil || sender.Kind == KindProgram {
@@ -70,8 +69,7 @@ func (r *PostResult) noteRelay(receiver string, live bool) {
 }
 
 // relayDownWarning says that the Slack relay receiver is not running, so its mail waits.
-// The relay posts the waiting mail only when it starts within a day, and drops older mail.
-// It names the command that starts the relay, and it is empty when the relay is live.
+// It is empty when the relay is live.
 func relayDownWarning(receiver string, live bool) string {
 	if live {
 		return ""
@@ -81,7 +79,8 @@ func relayDownWarning(receiver string, live bool) string {
 }
 
 // SetEventRecorder sets the function called with one hub event draft for each post stored to this hub's Slack relay.
-// It is called once, before the scheduler starts, and a nil function records nothing.
+// Call it before the scheduler starts.
+// A nil function records nothing.
 func (s *Store) SetEventRecorder(record func(hubevents.Draft)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -89,7 +88,7 @@ func (s *Store) SetEventRecorder(record func(hubevents.Draft)) {
 }
 
 // recordSlackPost records a post of body from sender to receiver when receiver is this hub's Slack relay program.
-// It runs after the post was stored and holds no lock while the recorder runs.
+// It holds no lock while the recorder runs.
 func (s *Store) recordSlackPost(sender Sender, receiver, body string) {
 	s.mu.Lock()
 	record := s.recordEvent
@@ -119,7 +118,7 @@ func openingSlug(body string) string {
 }
 
 var (
-	// slackMention matches the Slack mention of a user that opens a post the relay made, with the space after it.
+	// slackMention matches the Slack mention of a user that opens a post, with any whitespace after it.
 	slackMention = regexp.MustCompile(`^<@[A-Z0-9]+>\s*`)
 	// slackTextUnescape reverses the three escapes Slack applies to a post's text.
 	slackTextUnescape = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
@@ -130,7 +129,6 @@ var (
 type KnockOffHeader struct {
 	// Kind is the kind phrase, LegacyKnockOffPhrase included.
 	Kind string
-	// Slug is the board entry's slug.
 	Slug string
 	// Key is the halt's key of a knock-off, empty for a keyless knock-off and for every other kind.
 	Key string
@@ -149,10 +147,9 @@ func SlackPostFirstLine(text string) string {
 }
 
 // ParseKnockOffHeader reads the knock-off header from the first line of text.
-// text is a creel body, or a post's text as Slack holds it:
-// a leading Slack user mention is dropped and Slack's escapes are undone before the line is read.
+// text is a creel body, or a post's text as Slack holds it.
 // The slug is the first word after the kind phrase, and a knock-off's key the second, both before the first colon.
-// ok is false for a first line that opens with no kind phrase after OperatorMarker, or names no slug after it.
+// ok reports whether the first line opens with a kind phrase after OperatorMarker and names a slug.
 func ParseKnockOffHeader(text string) (KnockOffHeader, bool) {
 	words := strings.Fields(SlackPostFirstLine(text))
 	if len(words) == 0 || words[0] != OperatorMarker {
