@@ -1,11 +1,13 @@
-// format_test.go covers Format over a temporary worktree:
-// the in-process Go formatter, and the notes a missing or undeclared formatting program leaves.
+// format_test.go covers Format over a temporary worktree.
+// It covers the in-process Go formatter and the files rustfmt rewrites.
+// It covers the notes a missing, undeclared or failed formatting program leaves.
 
 package sourceformat_test
 
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -31,6 +33,8 @@ func TestFormat(t *testing.T) {
 	}
 	tests := []struct {
 		name string
+		// program is one the case runs from PATH; without it there, the case is skipped.
+		program string
 		// files are the worktree's files by slash path, with their content.
 		files   map[string]string
 		request []string
@@ -84,6 +88,26 @@ func TestFormat(t *testing.T) {
 			wantFiles: map[string]string{"a.ts": "let x=1\n"},
 		},
 		{
+			name:    "RustFiles_RewritesOnlyTheGivenOnes_UnderTheNearestConfig",
+			program: "rustfmt",
+			files: map[string]string{
+				"lib.rs":           "mod algo;\nfn  f( ) {}\n",
+				"algo.rs":          "fn  g( ) {}\n",
+				"sub/rustfmt.toml": "hard_tabs = true\n",
+				"sub/a.rs":         "fn h() {\nlet x = 1;\n}\n",
+				"bad.rs":           "fn (\n",
+			},
+			request:          []string{"lib.rs", "sub/a.rs", "bad.rs"},
+			wantRewritten:    []string{"lib.rs", "sub/a.rs"},
+			wantNotePrefixes: []string{"rust: rustfmt failed on bad.rs, so it was left as it is"},
+			wantFiles: map[string]string{
+				"lib.rs":   "mod algo;\nfn f() {}\n",
+				"algo.rs":  "fn  g( ) {}\n",
+				"sub/a.rs": "fn h() {\n\tlet x = 1;\n}\n",
+				"bad.rs":   "fn (\n",
+			},
+		},
+		{
 			name:      "FileNoRowHolds_AndAMissingFile_AreLeftAlone",
 			files:     map[string]string{"notes.txt": "x  y\n"},
 			request:   []string{"notes.txt", "gone.go"},
@@ -93,6 +117,11 @@ func TestFormat(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if tt.program != "" {
+				if _, err := exec.LookPath(tt.program); err != nil {
+					t.Skip(tt.program + " is not on PATH")
+				}
+			}
 			root := t.TempDir()
 			for name, content := range tt.files {
 				full := filepath.Join(root, filepath.FromSlash(name))

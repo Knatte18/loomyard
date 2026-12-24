@@ -10,7 +10,8 @@ const configModule = "gate"
 // busyQuitSecKey is the gate.yaml key the CPU watchdog reads.
 const busyQuitSecKey = "busy_quit_sec"
 
-// formatKey is the gate.yaml key that turns a run's format step, and the formatting of a card fixer's files, on or off.
+// formatKey is the gate.yaml key that turns on or off a run's format step, the formatting of a card fixer's files,
+// and the formatting of a rewritten block's source files by `lym rewrite check`.
 const formatKey = "format"
 
 // The gate.yaml keys of a run's removal of unused imports.

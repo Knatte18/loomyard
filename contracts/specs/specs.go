@@ -167,7 +167,7 @@ var GateTimedHostSpec []byte
 // GateTimedHostSpecName is the registered name of the timed-host rule, which a reader passes to stencilstore.
 const GateTimedHostSpecName = "gate-timed-host-spec"
 
-// RewriteCoordinatorSpec is the shipped-default instruction of a rewrite's coordinator and its leads.
+// RewriteCoordinatorSpec is the shipped-default instruction of a rewrite's coordinator, its leads and its checkers.
 // The body of the task `lym rewrite new` files points at its deployed path.
 //
 //go:embed rewrite-coordinator-spec.md

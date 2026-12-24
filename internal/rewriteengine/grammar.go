@@ -29,6 +29,13 @@ type grammar struct {
 	attributes []string
 	// docstrings is true when a docstring is the first string statement of a body, and no comment.
 	docstrings bool
+	// trailingCommas is true when a comma between the last element and the closing bracket is layout.
+	// The language's formatter adds and drops it as it breaks and joins lines.
+	trailingCommas bool
+	// macroKinds are the kinds whose commas a macro reads, so each is code.
+	macroKinds []string
+	// loneCommaKinds are the kinds in which the comma after an only element is code.
+	loneCommaKinds []string
 }
 
 var (
@@ -53,8 +60,11 @@ var (
 			"class_declaration", "abstract_class_declaration", "interface_declaration", "enum_declaration",
 			"type_alias_declaration", "function_declaration", "generator_function_declaration", "method_definition",
 		},
-		wrappers:   []string{"export_statement", "ambient_declaration"},
-		attributes: []string{"decorator"},
+		wrappers:       []string{"export_statement", "ambient_declaration"},
+		attributes:     []string{"decorator"},
+		trailingCommas: true,
+		// In a .tsx file `<T,>` opens a generic function, and `<T>` an element.
+		loneCommaKinds: []string{"type_parameters"},
 	}
 	rustGrammar = grammar{
 		languages: []func() unsafe.Pointer{rust.Language},
@@ -63,7 +73,10 @@ var (
 			"struct_item", "enum_item", "union_item", "trait_item", "type_item",
 			"function_item", "function_signature_item", "macro_definition",
 		},
-		attributes: []string{"attribute_item"},
+		attributes:     []string{"attribute_item"},
+		trailingCommas: true,
+		macroKinds:     []string{"token_tree", "token_tree_pattern", "token_repetition", "token_repetition_pattern"},
+		loneCommaKinds: []string{"tuple_expression", "tuple_type", "tuple_pattern"},
 	}
 )
 
@@ -132,13 +145,43 @@ func (w *grammarWalk) visit(node *treesitter.Node) {
 	for i := range node.ChildCount() {
 		child := node.Child(i)
 		writeBetween(at, child.StartByte())
-		w.visit(child)
+		if !w.isLayoutComma(node, i) {
+			w.visit(child)
+		}
 		at = child.EndByte()
 	}
 	if node.ChildCount() > 0 {
 		writeBetween(at, node.EndByte())
 	}
 	w.code.WriteString(")\n")
+}
+
+// isLayoutComma reports whether the child of node at index is a trailing comma that changes nothing of the code.
+func (w *grammarWalk) isLayoutComma(node *treesitter.Node, index uint) bool {
+	if !w.grammar.trailingCommas || node.Child(index).Kind() != "," || slices.Contains(w.grammar.macroKinds, node.Kind()) {
+		return false
+	}
+	before := node.Child(index).PrevSibling()
+	for before != nil && w.isComment(before) {
+		before = before.PrevSibling()
+	}
+	after := node.Child(index).NextSibling()
+	for after != nil && w.isComment(after) {
+		after = after.NextSibling()
+	}
+	// A comma after another comma, or after the opening bracket, is an elision.
+	if before == nil || !before.IsNamed() || after == nil || !slices.Contains([]string{")", "]", "}", ">"}, after.Kind()) {
+		return false
+	}
+	if !slices.Contains(w.grammar.loneCommaKinds, node.Kind()) {
+		return true
+	}
+	for i := range index {
+		if node.Child(i).Kind() == "," {
+			return true
+		}
+	}
+	return false
 }
 
 // isComment reports whether node is a comment.

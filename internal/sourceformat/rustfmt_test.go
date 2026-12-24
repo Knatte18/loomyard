@@ -1,4 +1,4 @@
-// rustfmt_test.go covers how the rustfmt formatter kind groups files by the edition their crate manifests name.
+// rustfmt_test.go covers which edition the rustfmt formatter kind gives each file by its crate manifests.
 
 package sourceformat
 

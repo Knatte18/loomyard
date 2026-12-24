@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -196,10 +197,15 @@ type Block struct {
 	// Tokens is the context the block is reckoned to take.
 	Tokens int `json:"tokens"`
 	// LargeFile is true for the block of one large file, whose worker takes the text of every source round.
-	LargeFile bool   `json:"large_file"`
-	Prompt    string `json:"prompt"`
+	LargeFile bool `json:"large_file"`
+	// Prompt is the short prompt the worker is started with, which sends it to PromptFile.
+	Prompt string `json:"prompt"`
+	// PromptFile is the absolute path of the worker's full prompt.
+	PromptFile string `json:"prompt_file"`
 	// Review is how the block's reviewer runs, nil for a block without one.
 	Review *Review `json:"review"`
+	// fullPrompt is the text of PromptFile, empty in a plan read back.
+	fullPrompt string
 }
 
 // Review is how the reviewer of one block runs, once the block's worker is done.
@@ -207,8 +213,13 @@ type Review struct {
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
 	// Diff is the absolute path at which the reviewer finds what the worker changed.
-	Diff   string `json:"diff"`
+	Diff string `json:"diff"`
+	// Prompt is the short prompt the reviewer is started with, which sends it to PromptFile.
 	Prompt string `json:"prompt"`
+	// PromptFile is the absolute path of the reviewer's full prompt.
+	PromptFile string `json:"prompt_file"`
+	// fullPrompt is the text of PromptFile, empty in a plan read back.
+	fullPrompt string
 }
 
 // Settings say how a round is divided and how its agents run.
@@ -250,7 +261,7 @@ func Divide(files []File, settings Settings) (Plan, error) {
 		}
 		blocks[ordinary].add(file, cost)
 	}
-	if err := settings.writePrompts(blocks); err != nil {
+	if err := settings.renderPrompts(blocks); err != nil {
 		return Plan{}, err
 	}
 	plan := Plan{Round: round.Name, Created: settings.Now, Engine: settings.Choice.Engine, Areas: []Area{}}
@@ -275,8 +286,8 @@ func (b *Block) add(file File, cost int) {
 	b.Tokens += cost
 }
 
-// writePrompts gives each of blocks its worker's prompt, and its review when the block gets a reviewer.
-func (s Settings) writePrompts(blocks []Block) error {
+// renderPrompts gives each of blocks its worker's prompts, and its review when the block gets a reviewer.
+func (s Settings) renderPrompts(blocks []Block) error {
 	workerTemplate, err := stencilstore.ReadForEngine(s.StencilsDir, s.Choice.Engine, workerStencil)
 	if err != nil {
 		return err
@@ -287,6 +298,8 @@ func (s Settings) writePrompts(blocks []Block) error {
 	}
 	for i := range blocks {
 		block := &blocks[i]
+		// The time keeps an agent from reading a file that an earlier plan left under the block's name.
+		stem := filepath.Join(s.Anchor, lymdirs.DotLymDirName, lymdirs.RewriteDirName, block.Name+s.Now.Format("-20060102T150405.000"))
 		values := map[string]string{
 			"skills":   strings.Join(s.Skills, ", "),
 			"worktree": s.Worktree,
@@ -300,24 +313,32 @@ func (s Settings) writePrompts(blocks []Block) error {
 		if err != nil {
 			return fmt.Errorf("render stencil %q: %w", workerStencil, err)
 		}
-		block.Prompt = openingLine(block.Name) + "\n\n" + stencil.StripLeadingComment(string(prompt))
+		block.PromptFile = stem + ".md"
+		block.Prompt = shortPrompt(openingLine(block.Name), block.PromptFile)
+		block.fullPrompt = stencil.StripLeadingComment(string(prompt))
 		if block.LargeFile || s.Round.ReviewerModel == "" {
 			continue
 		}
 		review := Review{
 			Model: s.Reviewer.Model, Effort: s.Reviewer.Effort,
-			// The time keeps a reviewer from reading the diff an earlier plan left under the block's name.
-			Diff: filepath.Join(s.Anchor, lymdirs.DotLymDirName, lymdirs.RewriteDirName, block.Name+s.Now.Format("-20060102T150405.000")+".diff"),
+			Diff: stem + ".diff", PromptFile: stem + "-review.md",
 		}
 		values["diff"] = review.Diff
 		prompt, err = stencil.Fill(reviewerTemplate, values)
 		if err != nil {
 			return fmt.Errorf("render stencil %q: %w", reviewerStencil, err)
 		}
-		review.Prompt = reviewOpeningLine(block.Name) + "\n\n" + stencil.StripLeadingComment(string(prompt))
+		review.Prompt = shortPrompt(reviewOpeningLine(block.Name), review.PromptFile)
+		review.fullPrompt = stencil.StripLeadingComment(string(prompt))
 		block.Review = &review
 	}
 	return nil
+}
+
+// shortPrompt returns the prompt that opens with the line opening and sends its agent to the full prompt at file.
+func shortPrompt(opening, file string) string {
+	return opening + "\n\nYour full prompt is the file " + file + ".\n" +
+		"Read it whole with your file-read tool before anything else, and do what it says.\n"
 }
 
 // openingLine is the first line of the prompt of the block's worker, by which its transcript is found.
@@ -333,10 +354,22 @@ func PlanPath(anchor, round string) string {
 	return filepath.Join(anchor, lymdirs.DotLymDirName, lymdirs.RewriteDirName, round+".json")
 }
 
-// WritePlan stores plan in the worktree anchored at anchor, in place of the round's earlier plan,
-// and records which large files its round takes whole.
+// WritePlan stores plan, one just divided, in the worktree anchored at anchor, in place of the round's earlier plan.
+// It also writes the full prompts of the plan's agents and records which large files its round takes whole.
 // include and exclude are the paths the plan's files were selected by.
 func WritePlan(anchor string, plan Plan, include, exclude []string) error {
+	for _, area := range plan.Areas {
+		for _, block := range area.Blocks {
+			if err := fsx.AtomicWriteBytes(block.PromptFile, []byte(block.fullPrompt)); err != nil {
+				return err
+			}
+			if review := block.Review; review != nil {
+				if err := fsx.AtomicWriteBytes(review.PromptFile, []byte(review.fullPrompt)); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	file := PlanPath(anchor, plan.Round)
 	if err := state.WriteJSON(file, file+".lock", plan); err != nil {
 		return err

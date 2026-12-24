@@ -329,7 +329,7 @@ const ParentReviewDirName = "parent-review"
 const ImplementerDirName = "implementer"
 
 // RewriteDirName is the directory under a worktree's `.lym` for a rewrite.
-// It holds the plan of each round, the diffs its reviewers read, the measurements of finished blocks
+// It holds the plan of each round, its agents' prompts, the diffs its reviewers read, the measurements of finished blocks
 // and the record of large files.
 const RewriteDirName = "rewrite"
 

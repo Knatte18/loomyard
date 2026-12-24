@@ -43,21 +43,21 @@ func TestCommentsOnlyTellsCommentsFromCode(t *testing.T) {
 		},
 		{
 			name: "TypeScript", kind: langtable.CommentsTypeScript, path: "a.ts",
-			before:   "/** Old. */\nexport function f(a: string) { return `// ${a} ${a}`; }\n",
-			comments: "/**\n * New.\n */\nexport function f(a: string) {\n  // new\n  return `// ${a} ${a}`;\n}\n",
-			code:     [][2]string{{"${a} ${a}", "${a}  ${a}"}, {"/** Old. */", "/// @ts-ignore"}},
+			before:   "/** Old. */\nexport function f(a: string) { return `// ${a} ${a}`; }\ng(\n  first, // old\n  second,\n);\nconst h = [,];\n",
+			comments: "/**\n * New.\n */\nexport function f(a: string) {\n  // new\n  return `// ${a} ${a}`;\n}\ng(first, second);\nconst h = [,];\n",
+			code:     [][2]string{{"${a} ${a}", "${a}  ${a}"}, {"/** Old. */", "/// @ts-ignore"}, {"[,]", "[]"}},
 		},
 		{
 			name: "TypeScriptWithJSX", kind: langtable.CommentsTypeScript, path: "a.tsx",
-			before:   "// Old.\nexport const A = () => <p>// text</p>;\n",
-			comments: "// New.\nexport const A = () => <p>// text</p>;\n",
-			code:     [][2]string{{"// text", "// other"}},
+			before:   "// Old.\nexport const A = () => <p>// text</p>;\nexport const f = <T,>(x: T) => x;\n",
+			comments: "// New.\nexport const A = () => <p>// text</p>;\nexport const f = <T,>(x: T) => x;\n",
+			code:     [][2]string{{"// text", "// other"}, {"<T,>", "<T>"}},
 		},
 		{
 			name: "Rust", kind: langtable.CommentsRust, path: "a.rs",
-			before:   "/// Old.\n#[inline]\nfn f() -> &'static str { \"// x\" }\n",
-			comments: "//! Crate.\n\n/// New\n/// text.\n#[inline]\nfn f() -> &'static str {\n    /* new */\n    \"// x\"\n}\n",
-			code:     [][2]string{{"#[inline]\n", ""}, {"// x", "// y"}},
+			before:   "/// Old.\n#[inline]\nfn f() -> &'static str { \"// x\" }\n// Calls.\nfn g(t: (u8,)) {\n    call(\n        first, // old\n        second,\n    );\n    m!(a, b,);\n}\n",
+			comments: "//! Crate.\n\n/// New\n/// text.\n#[inline]\nfn f() -> &'static str {\n    /* new */\n    \"// x\"\n}\n// Calls.\nfn g(t: (u8,)) {\n    call(first, second);\n    m!(a, b,);\n}\n",
+			code:     [][2]string{{"#[inline]\n", ""}, {"// x", "// y"}, {"b,)", "b)"}, {"(u8,)", "(u8)"}},
 		},
 	}
 	covered := map[langtable.CommentKind]bool{langtable.CommentsNone: true}

@@ -8,6 +8,7 @@ package rewritecli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -25,7 +26,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -34,6 +37,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/sourceformat"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
@@ -137,25 +141,27 @@ func divideCommand() *cobra.Command {
 		Long: fmt.Sprintf(`divide packs the files of a round into blocks, one per worker, and neighbouring
 blocks into areas, one per lead. It stores the plan in the worktree, in place
 of the round's earlier one, and prints its path and each block with the
-prompt, model and effort of its worker. It changes no file of the repository.
+prompt, model and effort of its worker. The prompt is short and names the
+prompt_file, which holds the full one. It changes no file of the repository.
 
 short takes comment blocks of at most 5 lines, long the longer ones and missing
 docstrings, doc the doc files. Generated files are left out. A block's context
 is reckoned as %d tokens plus a rate for each byte of its files. The rate is the
 highest that check measured in this worktree for the round on the same model
 and effort, leaving out blocks whose peak was mostly the start cost, and the
-round's default when none was measured. divide prints the rate and where it
-came from. The default model, context target and rate of each round:
+round's default when none was measured. The default model, context target and
+rate of each round:
 
 %s
 
 A block of short or long gets a reviewer after its worker: its review holds the
-reviewer's model, effort and prompt, and the file its diff is written to.
+reviewer's model, effort, prompt and prompt_file, and the file its diff is
+written to.
 
 A source file over %d bytes is a large file. It gets a block of its own,
 large_file, for one worker on %s that takes the text of short and long in one
-pass, with no reviewer, and the other round then leaves the file out. The tokens
-of its block follow a fixed rate, not the one printed.
+pass, with no reviewer, and the other round then leaves the file out. Its block's
+tokens follow a fixed rate.
 
 With --model naming another model than the round's default, the reviewers run on
 that model too, and a large file runs as any other. The default target and rate
@@ -337,16 +343,23 @@ func agentChoice(dirs configengine.Dirs, spec string) (none shuttleengine.ModelC
 func checkCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:         "check <block>",
-		Short:       "check one finished block of a rewrite",
+		Short:       "check one finished block of a rewrite and format its source files",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `check changes no file of the repository. It prints the peak context of a block's
-worker in tokens, and whether the block passes or each reason it fails:
+		Long: `check prints the peak context of a block's worker in tokens, and whether the
+block passes or each reason it fails:
   - no reviewer of a block that gets one started after its worker
   - a message of the worker or the reviewer ran on another model or effort
   - one of them did not load a skill before its first edit
-  - one of them did not read a file of the block, or the reviewer not the diff
+  - one of them did not read its full prompt or a file of the block, or the
+    reviewer not the diff
   - more than comments and docstrings changed in a source file since HEAD
 A directive comment, such as //go:build or # noqa, counts as code.
+
+Layout fails no block: check formats each source file of the block in which only
+comments and docstrings changed, with its language's formatter, unless the hub
+has formatting turned off. A note in notes names what was left unformatted: a
+file, or the language when its formatter is missing or failed. A language the
+repository declares no formatter for gets no note.
 
 The peak of a block that passes is stored in the worktree, in place of the
 block's earlier one, and divide takes its rate from the stored peaks.
@@ -360,6 +373,9 @@ Example:
 				return output.Err(out, "rewrite: "+err.Error())
 			}
 			fields := map[string]any{"block": args[0], "peak_context": verdict.PeakContext}
+			if len(verdict.Notes) > 0 {
+				fields["notes"] = verdict.Notes
+			}
 			if len(verdict.Reasons) > 0 {
 				fields["reasons"] = verdict.Reasons
 				return output.ErrFields(out, fmt.Sprintf("rewrite: the block %s fails its check", args[0]), fields)
@@ -369,7 +385,8 @@ Example:
 	}
 }
 
-// check checks the block of that name in the worktree of ctx's directory, and stores the peak of one that passes.
+// check checks the block of that name in the worktree of ctx's directory and formats its source files.
+// It stores the peak of a block that passes.
 func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
 	location, err := locate(ctx)
 	if err != nil {
@@ -379,17 +396,46 @@ func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
 	if err != nil {
 		return rewriteengine.Verdict{}, err
 	}
+	dirs := fabricengine.ConfigDirs(location)
+	format, err := formatterOf(ctx, dirs, location.WorktreePath())
+	if err != nil {
+		return rewriteengine.Verdict{}, err
+	}
 	repo := gitrepo.New(location.WorktreePath())
 	verdict, err := rewriteengine.Check(plan, block, rewriteengine.Sources{
 		Worktree:    location.WorktreePath(),
 		SessionDir:  location.AnchorPath(),
-		Transcripts: shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))[plan.Engine].Transcripts,
+		Transcripts: shuttleengines.RecordReaders(dirs)[plan.Engine].Transcripts,
 		Committed:   func(file string) ([]byte, bool, error) { return repo.FileAt("HEAD", file) },
+		Format:      format,
 	})
 	if err != nil || len(verdict.Reasons) > 0 || verdict.PeakContext == 0 {
 		return verdict, err
 	}
 	return verdict, rewriteengine.StorePeak(location.AnchorPath(), plan, block, verdict.PeakContext)
+}
+
+// formatterOf returns the function that formats files of the worktree at root in place and notes what it left.
+// A fixture under a `testdata` directory gets a note of its own.
+// It does nothing on a hub whose gate config turns formatting off.
+func formatterOf(ctx context.Context, dirs configengine.Dirs, root string) (func(files []string) []string, error) {
+	config, err := gateslot.LoadConfig(dirs)
+	absent := errors.Is(err, gateslot.ErrConfigAbsent)
+	if err != nil && !absent {
+		return nil, err
+	}
+	if !absent && !config.Format {
+		return func([]string) []string { return nil }, nil
+	}
+	return func(files []string) []string {
+		notes := sourceformat.Format(ctx, sourceformat.Request{Root: root, Files: files, Languages: langtable.Shipped()}).Notes
+		for _, file := range files {
+			if sourceformat.UnderTestdata(file) {
+				notes = append(notes, file+" is a fixture no formatter rewrites, so set right by hand only the lines the rewrite changed")
+			}
+		}
+		return notes
+	}, nil
 }
 
 // locate resolves the worktree that ctx's directory lies in.

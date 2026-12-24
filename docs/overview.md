@@ -496,7 +496,7 @@ github.com/Knatte18/loomyard/
 ├── internal/verifytree/         the one plan-verify function: clean-tree check, verified-tree record and running marker, used by landing, Weaver's gates and the row verify gates
 ├── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and `internal/cardverify`
 ├── internal/unusedimports/      the import remover kinds' code and the step that removes the unused imports of the files a branch changed, just before the formatting: checks the removal with one run of `gate.build`, commits it or puts it back; `gate.unused_imports.remove: true` turns it on
-└── internal/sourceformat/       the formatter kinds' code and the format step a run's code-writing rows run once their gates have passed: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to; `gate.format: false` turns off the step, and the formatting of the files a card gate's cold fixer left
+└── internal/sourceformat/       the formatter kinds' code and the format step a run's code-writing rows run once their gates have passed: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to; `gate.format: false` turns off the step, the formatting of the files a card gate's cold fixer left, and the formatting of a rewritten block's source files by `lym rewrite check`
 ```
 
 `cmd/lym` is `package main`;
@@ -1177,7 +1177,9 @@ User-facing modules each get one `lym <module>` namespace:
   `divide` packs the files of a round into blocks, one per worker, and the blocks into areas, one per lead, and stores the plan under the worktree's `.lym/rewrite`.
   A source file too large for the round's workers gets a block of its own, for one worker on a larger model that takes the text of `short` and `long` in one pass.
   Every other block of those two rounds gets a reviewer after its worker.
+  The plan holds a short prompt for each agent, which names the file beside the plan that holds its full one.
   `check` judges a finished block by the transcripts of its worker and reviewer and by whether only comments and docstrings changed.
+  It formats the block's source files with their language's formatter, unless `gate.format` is false.
   It stores the peak context of a block that passes, and `divide` sizes later blocks of the same round, model and effort from the stored peaks.
   ✅ Implemented. See the `internal/rewriteengine` package documentation.
 - **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).

@@ -48,6 +48,8 @@ type toolRun struct {
 	// args come before the files.
 	args  []string
 	files []string
+	// throughStdin makes the program run once per file, on the file's text on standard input, with no file argument.
+	throughStdin bool
 }
 
 // toolSkip is why a number of files are left unformatted.
@@ -80,7 +82,7 @@ func UnderTestdata(file string) bool {
 
 // Request names the files one Format call rewrites.
 type Request struct {
-	// Root is the worktree's absolute root; each formatting program runs from it.
+	// Root is the worktree's absolute root.
 	Root string
 	// Files are slash-separated paths relative to Root.
 	// A path that is not a regular file, such as a deleted file or a symlink, is passed over.
@@ -195,7 +197,7 @@ func formatInProcess(root string, files []string, before map[string][]byte, form
 	return notes
 }
 
-// runTool makes the program runs code answers for group's files from request's root.
+// runTool makes the program runs code answers for group's files under request's root.
 // It returns the notes that name a skip or a failure, none when every run was clean or no program was declared.
 func runTool(ctx context.Context, request Request, group *languageFiles, code formatter) []string {
 	language := group.row.Name
@@ -209,6 +211,10 @@ func runTool(ctx context.Context, request Request, group *languageFiles, code fo
 		notes = append(notes, fmt.Sprintf("%s: %s, so %s", language, skip.reason, unformatted))
 	}
 	for _, run := range runs {
+		if run.throughStdin {
+			notes = append(notes, formatThroughStdin(ctx, request.Root, language, run)...)
+			continue
+		}
 		words := slices.Concat([]string{run.program}, run.args, run.files)
 		if note := runProgram(ctx, request, language, words); note != "" {
 			notes = append(notes, note)

@@ -104,9 +104,11 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	worktree := h.PairCodeWorktree(hubforge.TemplatePairSlug)
 	long := strings.Repeat("// One more line.\n", 6)
 	padding := "\nconst padding = \"" + strings.Repeat("x", 8_000) + "\"\n"
+	// The formatter would sort the imports of src/b.go, which changes its code.
+	unsorted := "package src\n\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n\n// Old says b.\nfunc b() {}\n" + padding
 	for path, content := range map[string]string{
 		"src/a.go":           "package src\n\n// Old says a.\nfunc a() {}\n",
-		"src/b.go":           "package src\n\n// Old says b.\nfunc b() {}\n" + padding,
+		"src/b.go":           unsorted,
 		"src/c.go":           "package src\n\n// Old says c.\nfunc c() {}\n" + padding,
 		"src/large.go":       "package src\n\n// Old says large.\nfunc large() {}\n" + strings.Repeat(padding, 4),
 		"src/long.go":        "package src\n\n" + long + "func long() {}\n",
@@ -158,33 +160,49 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 		t.Fatalf("review of the first block = %+v; want one on haiku at medium", block.Review)
 	}
 
-	read := func(file string) [2]string {
-		return [2]string{"Read", `{"file_path":"` + filepath.Join(worktree, file) + `"}`}
+	readAt := func(path string) [2]string { return [2]string{"Read", `{"file_path":"` + path + `"}`} }
+	read := func(file string) [2]string { return readAt(filepath.Join(worktree, file)) }
+	requireText := func(path, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s holds %q (%v); want %q", path, got, err, want)
+		}
+	}
+	for file, prompt := range map[string]string{block.PromptFile: block.Prompt, block.Review.PromptFile: block.Review.Prompt} {
+		full, err := os.ReadFile(file)
+		if err != nil || !strings.Contains(string(full), "- src/a.go\n- src/b.go\n") || !strings.Contains(prompt, file) {
+			t.Errorf("the prompt %q does not lead to a full prompt that names the block's files; %s holds %q (%v)", prompt, file, full, err)
+		}
 	}
 	edit := [2]string{"Edit", `{"file_path":"` + filepath.Join(worktree, "src/a.go") + `"}`}
 	prose, quality := [2]string{"Skill", `{"skill":"scribe:prose"}`}, [2]string{"Skill", `{"skill":"scribe:code-quality"}`}
 
 	const haiku = "claude-haiku-5-5"
-	writeSubagent(t, home, worktree, subagent{"large", "claude-sonnet-5-6", large.Prompt, 60_000, [][2]string{prose, quality, read("src/large.go")}})
+	writeSubagent(t, home, worktree, subagent{"large", "claude-sonnet-5-6", large.Prompt, 60_000, [][2]string{readAt(large.PromptFile), prose, quality, read("src/large.go")}})
 	envelope.RequireOK(t, run(worktree, "check", large.Name))
 
-	writeSubagent(t, home, worktree, subagent{"worker", haiku, block.Prompt, 60_000, [][2]string{prose, quality, read("src/a.go"), read("src/b.go"), edit}})
-	writeFile(t, filepath.Join(worktree, "src/a.go"), "package src\n\n// a does nothing.\nfunc a() {}\n")
+	writeSubagent(t, home, worktree, subagent{"worker", haiku, block.Prompt, 60_000, [][2]string{readAt(block.PromptFile), prose, quality, read("src/a.go"), read("src/b.go"), edit}})
+	writeFile(t, filepath.Join(worktree, "src/a.go"), "package src\n\n  // a does nothing.\nfunc a()  {}\n")
 	noReviewer := `no reviewer started after the worker: no later fresh subagent has a prompt that opens with "Review the rewritten comments of block short-001."`
 	unreviewed := envelope.RequireErr(t, run(worktree, "check", block.Name), block.Name)
 	if want := []any{noReviewer}; !reflect.DeepEqual(unreviewed.Raw["reasons"], want) {
 		t.Errorf("reasons without a reviewer = %v; want %v", unreviewed.Raw["reasons"], want)
 	}
-	readDiff := [2]string{"Read", `{"file_path":"` + block.Review.Diff + `"}`}
-	writeSubagent(t, home, worktree, subagent{"reviewer", haiku, block.Review.Prompt, 90_000, [][2]string{prose, quality, read("src/a.go"), read("src/b.go")}})
+	readDiff, readReviewPrompt := readAt(block.Review.Diff), readAt(block.Review.PromptFile)
+	writeSubagent(t, home, worktree, subagent{"reviewer", haiku, block.Review.Prompt, 90_000, [][2]string{readReviewPrompt, prose, quality, read("src/a.go"), read("src/b.go")}})
 	diffUnread := envelope.RequireErr(t, run(worktree, "check", block.Name), block.Name)
 	if want := []any{"the reviewer never read " + block.Review.Diff}; !reflect.DeepEqual(diffUnread.Raw["reasons"], want) {
 		t.Errorf("reasons with the diff unread = %v; want %v", diffUnread.Raw["reasons"], want)
 	}
-	writeSubagent(t, home, worktree, subagent{"reviewer", haiku, block.Review.Prompt, 90_000, [][2]string{prose, quality, readDiff, read("src/a.go"), read("src/b.go")}})
+	writeSubagent(t, home, worktree, subagent{"reviewer", haiku, block.Review.Prompt, 90_000, [][2]string{readReviewPrompt, prose, quality, readDiff, read("src/a.go"), read("src/b.go")}})
 	passed := envelope.RequireOK(t, run(worktree, "check", block.Name))
 	if passed.Raw["peak_context"] != float64(60_000) {
 		t.Errorf("peak_context = %v; want the worker's 60000", passed.Raw["peak_context"])
+	}
+	requireText(filepath.Join(worktree, "src/a.go"), "package src\n\n// a does nothing.\nfunc a() {}\n")
+	requireText(filepath.Join(worktree, "src/b.go"), unsorted)
+	if notes, _ := passed.Raw["notes"].([]any); len(notes) != 1 || !strings.HasPrefix(notes[0].(string), "src/b.go: ") {
+		t.Errorf("notes = %v; want one on src/b.go", passed.Raw["notes"])
 	}
 
 	writeSubagent(t, home, worktree, subagent{"worker", haiku, block.Prompt, 60_000, [][2]string{prose, read("src/a.go"), edit, quality}})
@@ -192,6 +210,7 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	failed := envelope.RequireErr(t, run(worktree, "check", block.Name), block.Name)
 	want := []any{
 		"the worker did not load the skill scribe:code-quality before its first edit",
+		"the worker never read " + block.PromptFile,
 		"the worker never read src/b.go",
 		noReviewer,
 		"src/a.go: more than comments and docstrings changed",

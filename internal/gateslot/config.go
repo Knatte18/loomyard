@@ -61,6 +61,7 @@ type Config struct {
 	// Format is whether a run formats and commits the source files its branch changed.
 	// The run does so once the gates of a row that writes code have passed and no agent of the row edits again.
 	// It is also whether the files a card gate's cold fixer leaves are formatted before the gate runs again.
+	// It is also whether `lym rewrite check` formats the source files of the block it checks.
 	Format bool `yaml:"format"`
 	// UnusedImports is the run's removal of unused imports, made at the same point as the formatting.
 	UnusedImports UnusedImportsConfig `yaml:"unused_imports"`

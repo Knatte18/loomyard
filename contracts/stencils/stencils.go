@@ -765,12 +765,12 @@ var RetroTemplateTask []byte
 //go:embed rewrite/rewrite-template-task.md
 var RewriteTemplateTask []byte
 
-// RewriteTemplateWorker is the shipped-default prompt of the worker of one rewrite block, which a lead hands it.
+// RewriteTemplateWorker is the shipped-default full prompt of the worker of one rewrite block.
 //
 //go:embed rewrite/rewrite-template-worker.md
 var RewriteTemplateWorker []byte
 
-// RewriteTemplateReviewer is the shipped-default prompt of the reviewer of one rewrite block, which a lead hands it.
+// RewriteTemplateReviewer is the shipped-default full prompt of the reviewer of one rewrite block.
 //
 //go:embed rewrite/rewrite-template-reviewer.md
 var RewriteTemplateReviewer []byte

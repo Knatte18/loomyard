@@ -118,11 +118,12 @@ The rust row names the red-first kind `none`, so `lym gate red-first` leaves a R
 The row's formatter kind is `rustfmt`.
 Before a run's verify gate, lym runs `rustfmt` from PATH over the `.rs` files the task branch changed and commits the rewrite.
 Run on files alone, rustfmt parses them as the 2015 edition,
-so lym passes `--edition` per crate and runs `rustfmt` once per edition.
+so lym passes `--edition` per crate.
+It runs `rustfmt` once per file, on the file's text, from the file's directory.
 A file's edition is the one the nearest `Cargo.toml` above it names in its `[package]` table;
 a package that sets `edition.workspace = true` takes the one in the root manifest's `[workspace.package]` table.
 A manifest that names none leaves the edition to rustfmt and the repository's `rustfmt.toml`.
-rustfmt also formats the files a changed file declares as modules, and the step puts those back.
+The modules a changed file declares are left alone.
 A machine with no `rustfmt` on PATH formats no Rust file, and the step names the skip.
 
 ## Inert paths and gate keys

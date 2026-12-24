@@ -163,7 +163,8 @@
 // LoadConfig then warns once a process, naming the unset that removes it, and returns the count as RetiredFarmSlots.
 // A join on a machine with no pool of its own takes that count, the one the farm ran on before.
 // `gate.format` is true in the template.
-// False turns off a run's format step and the formatting of the files a card gate's cold fixer left.
+// False turns off a run's format step, the formatting of the files a card gate's cold fixer left,
+// and the formatting of a rewritten block's source files by `lym rewrite check`.
 // The step formats and commits the source files a branch changed.
 // It runs once the gates of a row that writes code have passed and no agent of the row edits again.
 // `gate.unused_imports.remove` is false in the template.

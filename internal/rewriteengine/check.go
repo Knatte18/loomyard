@@ -19,6 +19,8 @@ import (
 type Verdict struct {
 	// Reasons say why the block fails; a block with none passes.
 	Reasons []string
+	// Notes say which files were not formatted, and why; they fail no block.
+	Notes []string
 	// PeakContext is the most context tokens the worker held, zero when no transcript of it was found.
 	PeakContext int
 }
@@ -39,9 +41,14 @@ type Sources struct {
 	Transcripts shuttleengine.TranscriptReader
 	// Committed returns a file's last committed text, and whether it has one.
 	Committed func(file string) ([]byte, bool, error)
+	// Format rewrites the files in place to their languages' canonical formatting.
+	// It returns a note for each file or group of files it could not format.
+	Format func(files []string) (notes []string)
 }
 
-// Check judges block, a block of plan, and changes nothing.
+// Check judges block, a block of plan.
+// It formats each source file of the block whose code is as committed, whether the block passes or not.
+// A file whose formatting would change code is left as it is.
 // When several workers or reviewers had the block, the last one started counts.
 // A block with a review passes only when its reviewer started after its worker.
 func Check(plan Plan, block Block, sources Sources) (Verdict, error) {
@@ -53,7 +60,8 @@ func Check(plan Plan, block Block, sources Sources) (Verdict, error) {
 	}
 	worker, found := agents[workerLine]
 	if found {
-		duty := duty{role: "worker", model: block.Model, effort: block.Effort, skills: block.Skills, files: block.Files}
+		files := withPromptFile(block.PromptFile, block.Files)
+		duty := duty{role: "worker", model: block.Model, effort: block.Effort, skills: block.Skills, files: files}
 		verdict.PeakContext = verdict.checkTranscript(worker, duty, sources.Worktree)
 	} else {
 		verdict.add("no fresh subagent of a session in %s has a prompt that opens with %q", sources.SessionDir, workerLine)
@@ -61,30 +69,74 @@ func Check(plan Plan, block Block, sources Sources) (Verdict, error) {
 	if review := block.Review; review != nil {
 		reviewer, found := agents[reviewerLine]
 		if found && reviewer.Started.After(worker.Started) {
-			files := append(slices.Clone(block.Files), review.Diff)
+			files := append(withPromptFile(review.PromptFile, block.Files), review.Diff)
 			duty := duty{role: "reviewer", model: review.Model, effort: review.Effort, skills: block.Skills, files: files}
 			verdict.checkTranscript(reviewer, duty, sources.Worktree)
 		} else {
 			verdict.add("no reviewer started after the worker: no later fresh subagent has a prompt that opens with %q", reviewerLine)
 		}
 	}
-	for _, file := range block.Files {
+	if err := verdict.checkSourceFiles(block.Files, sources); err != nil {
+		return Verdict{}, err
+	}
+	return verdict, nil
+}
+
+// withPromptFile returns a new list of promptFile, unless it is empty, and then files.
+func withPromptFile(promptFile string, files []string) []string {
+	// A plan stored by an earlier build names no prompt file.
+	if promptFile == "" {
+		return slices.Clone(files)
+	}
+	return append([]string{promptFile}, files...)
+}
+
+// checkSourceFiles adds a reason for each source file among files whose code changed, and formats the others.
+func (v *Verdict) checkSourceFiles(files []string, sources Sources) error {
+	var rewritten []string
+	texts := map[string][]byte{}
+	for _, file := range files {
 		if _, isSource := readerOf(file); !isSource {
 			continue
 		}
 		before, committed, err := sources.Committed(file)
 		if err != nil {
-			return Verdict{}, err
+			return err
 		}
-		after, err := os.ReadFile(filepath.Join(sources.Worktree, filepath.FromSlash(file)))
+		after, err := os.ReadFile(sources.pathOf(file))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return Verdict{}, err
+			return err
 		}
 		if !committed || err != nil || !CommentsOnly(file, before, after) {
-			verdict.add("%s: more than comments and docstrings changed", file)
+			v.add("%s: more than comments and docstrings changed", file)
+			continue
 		}
+		rewritten = append(rewritten, file)
+		texts[file] = after
 	}
-	return verdict, nil
+	if len(rewritten) == 0 {
+		return nil
+	}
+	v.Notes = append(v.Notes, sources.Format(rewritten)...)
+	for _, file := range rewritten {
+		formatted, err := os.ReadFile(sources.pathOf(file))
+		if err != nil {
+			return err
+		}
+		if CommentsOnly(file, texts[file], formatted) {
+			continue
+		}
+		if err := os.WriteFile(sources.pathOf(file), texts[file], 0o644); err != nil {
+			return err
+		}
+		v.Notes = append(v.Notes, file+": its formatter would change code, so the file was left as it was")
+	}
+	return nil
+}
+
+// pathOf returns the absolute path of file, a slash-separated path that starts at the worktree.
+func (s Sources) pathOf(file string) string {
+	return filepath.Join(s.Worktree, filepath.FromSlash(file))
 }
 
 // lastStarted returns, by opening line, the transcript of the last fresh subagent started after plan was made
