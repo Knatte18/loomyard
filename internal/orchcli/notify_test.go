@@ -1,4 +1,5 @@
-// notify_test.go proves notifyPrime over fake creel clients: which identity posts the notice, when it falls back to the program, and what a refusal returns.
+// notify_test.go proves notifyPrime over fake creel clients:
+// which identity posts the notice, when it falls back to the program, and what a refusal returns.
 
 package orchcli
 
@@ -29,9 +30,6 @@ func (f fakePoster) PostTagged(receiver, body string, tags creelengine.PostTags)
 	return 1, f.err
 }
 
-// TestPostSigned_BuildsTheClientOfTheIdentityItSignsAs proves which client a signed post builds.
-// A non-orch strand claim builds the strand client first and the program client for an empty claim.
-// Outside a hub neither client builds, so the error carries the line and the hub refusal.
 func TestPostSigned_BuildsTheClientOfTheIdentityItSignsAs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -48,6 +46,7 @@ func TestPostSigned_BuildsTheClientOfTheIdentityItSignsAs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// Outside a hub neither client builds, so the error carries the line and the hub refusal.
 			err := postSigned("tst:orch", line, creelengine.PostTags{Run: "a-slug"}, tt.strandClaim, notifyClientsOf(&lymcwd.Location{}, "", "LOOM"))
 
 			if err == nil || !strings.Contains(err.Error(), line) || !strings.Contains(err.Error(), "not in one") {
@@ -57,8 +56,6 @@ func TestPostSigned_BuildsTheClientOfTheIdentityItSignsAs(t *testing.T) {
 	}
 }
 
-// TestPostNotice_PostsOnlyWhenTheOrchIsRecorded proves postNotice posts nothing for an orch with no recorded strand.
-// With a recorded strand it builds its clients from the location, so outside a hub it returns the line with the cause.
 func TestPostNotice_PostsOnlyWhenTheOrchIsRecorded(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -76,6 +73,8 @@ func TestPostNotice_PostsOnlyWhenTheOrchIsRecorded(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// The clients are built from the location,
+			// so outside a hub a recorded orch strand returns the line with the cause.
 			posted, err := postNotice(&lymcwd.Location{}, "", "BATTEN", line, creelengine.PostTags{}, func() (string, bool, error) { return "tst:orch", tt.recorded, nil })
 
 			if posted {

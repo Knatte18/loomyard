@@ -1,5 +1,5 @@
 // remote.go implements RemoteURL, RemoteFetchRefspecs and LocalConfig.
-// They are go-git-backed reads of a named remote and of the repository's own remote and branch keys.
+// They read a named remote and the repository's own remote and branch keys.
 
 package gitrepo
 
@@ -13,11 +13,9 @@ import (
 
 // LocalConfig returns the value of key in the repository's own config file, and false when the file does not set it.
 // It reads only a `remote.<name>.<key>` or `branch.<name>.<key>` key, which the repository's own file holds.
-// The read is in process with no git process, and global and system config are not read.
 // The section and the key's last part match without regard to case, and the name in between matches exactly, as git does.
-// Any other key is an error.
-// A repository whose ref storage go-git cannot open is read through git instead.
-// That read also covers global and system config.
+// Global and system config are not read,
+// except for a repository whose ref storage cannot be opened directly, where the read also covers them.
 func (r *Repo) LocalConfig(key string) (string, bool, error) {
 	section, rest, _ := strings.Cut(key, ".")
 	dot := strings.LastIndex(rest, ".")
@@ -81,10 +79,7 @@ func (r *Repo) RemoteFetchRefspecs(name string) ([]string, error) {
 	})
 }
 
-// RemoteURL returns the configured URL of the remote named name, read via go-git's local config.
-// It resolves state already on disk and spawns no git process,
-// so it is not among the methods that `PATTERN-gitrepo-client-boundary` pins to run or runChecked.
-// A remote that exists but carries no configured URL is an error, never an index panic.
+// RemoteURL returns the configured URL of the remote named name, from the repository's own config.
 func (r *Repo) RemoteURL(name string) (string, error) {
 	return readGoGit(r, func(repo *git.Repository) (string, error) {
 		remote, err := repo.Remote(name)

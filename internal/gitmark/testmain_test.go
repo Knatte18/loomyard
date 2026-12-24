@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs gitkit.HermeticGitEnv() before any test in this package spawns git.
+// TestMain makes the git environment hermetic before any test in this package spawns git.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

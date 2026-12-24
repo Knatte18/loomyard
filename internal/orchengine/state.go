@@ -1,7 +1,6 @@
 // state.go holds the orch module's persisted state: State, the Paths it reads, and PendingStep.
 //
-// State is the record the cycle state machine persists before each side effect.
-// `status` reports it, and a restarted watcher resumes from it.
+// State is persisted before each side effect, so that a restart resumes from it.
 // Every path is told through Paths and derived nowhere here (Told-Geometry Invariant).
 
 package orchengine
@@ -28,7 +27,7 @@ type Paths struct {
 	WatchLockPath    string // Lock held for the watcher's life.
 	StartLockPath    string // Lock serializing `start`.
 	CycleRequestPath string // Marker file a `refresh` or `distill` request writes.
-	ResumeMarkPath   string // Delivery mark the session-start hook's verb writes after rendering the pointer.
+	ResumeMarkPath   string // Mark that the session-start hook delivered the resume pointer.
 	HandoffsDir      string // One timestamped handoff file per cycle.
 	WatchLogPath     string // Detached watcher's stdout and stderr.
 
@@ -36,19 +35,20 @@ type Paths struct {
 	NoteTemplatePath string // Note template file rendered before every note request.
 	PrimeRoot        string // The prime's worktree root, which a relative note path resolves against.
 
-	// AwayPath is the hub's record of the orchs the operator is away from, which every rendered pointer reads.
+	// AwayPath is the hub's record of the orchs the operator is away from.
 	// An empty path leaves the pointers without the line that says where the operator is.
 	AwayPath string
 	// CreelName is the orch's creel name, the key of its entry in AwayPath.
 	CreelName string
 
-	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders:
+	// Requests answers, per request mail, whether it can reach the orch:
 	// the orch's own config or a released task's run settings turn it on.
+	// Its answers may differ from one render of the role to the next.
 	// nil reads every request mail as one that can.
 	Requests func() map[RoleRequest]bool
 }
 
-// PendingStep is one post or inject the watcher persisted before sending it to creel.
+// PendingStep is one post or inject to creel, persisted before it is sent.
 type PendingStep struct {
 	// Mail is true for a post of Text as mail and false for an inject.
 	Mail bool `json:"mail"`
@@ -57,7 +57,7 @@ type PendingStep struct {
 	Argument string `json:"argument"`
 	// Text is the mail body or the text inject's line; empty for a command inject.
 	Text string `json:"text"`
-	// PersistedAt is when the step was persisted, which a lookup of what creel journaled since then starts from.
+	// PersistedAt is when the step was persisted; nothing creel journaled for the step is older.
 	PersistedAt time.Time `json:"persisted_at"`
 	// ID is the id creel answered for the call that sent the step; zero until it answered.
 	ID int64 `json:"id"`
@@ -97,16 +97,16 @@ const (
 
 // State is the persisted orch record.
 type State struct {
-	Strand string `json:"strand"` // Guid of the orch strand, written by start.
+	Strand string `json:"strand"` // Guid of the orch strand.
 
 	// SessionID is the provider session id of the session Strand runs:
-	// written by start at every fresh launch and kept current by the watcher;
+	// set at every fresh launch and kept current after it;
 	// cleared when start binds another live strand.
 	// It is optional on read: a state file an older binary wrote decodes with it empty.
 	SessionID string `json:"session_id"`
 	// RunDir is the shuttle run directory of the launch that started Strand.
 	// Its record names the account the session runs under.
-	// Start writes it at every launch, and a resume of SessionID names it, so the resumed session stays on that account.
+	// It is set at every launch, and a resume of SessionID must name it to stay on that account.
 	// It is empty when start bound a live strand it did not launch, and in a state file an older binary wrote.
 	RunDir string `json:"run_dir"`
 	// ExitRelaunch is true when the session Strand runs is an exit relaunch:
@@ -121,13 +121,13 @@ type State struct {
 	PhaseStrand       string    `json:"phase_strand"`        // Strand the phase belongs to.
 	PhaseEnteredAt    time.Time `json:"phase_entered_at"`    // When the phase was entered.
 	PhaseEventsOffset int64     `json:"phase_events_offset"` // Events-file position at phase entry.
-	PhaseInjected     bool      `json:"phase_injected"`      // Whether the phase's step was sent and its inject typed; the pending step's own outcome is read until then.
+	PhaseInjected     bool      `json:"phase_injected"`      // Whether the phase's step was sent and its inject typed.
 	// CompactSendingAt is the newest sending record of the compacting phase's typed `/compact`;
 	// zero before it was typed and outside the phase.
 	// A turn end read after it with no compaction boundary found means the compact ended without completing.
 	CompactSendingAt time.Time `json:"compact_sending_at"`
 
-	// Pending is the step the watcher has persisted to send to the orch and not yet settled; nil when none.
+	// Pending is the step persisted to send to the orch and not yet settled; nil when none.
 	// Its ID is zero from the moment it is persisted until creel answers the call that sent it.
 	Pending *PendingStep `json:"pending_step"`
 	// RequestID is the id creel gave the newest mail asking for the note: the note request, or a refusal posted after it.
@@ -141,7 +141,7 @@ type State struct {
 	DeferRefusal DeferRefusal `json:"defer_refusal"`
 
 	PendingHandoff string `json:"pending_handoff"` // Handoff path the handoff-requested phase asked for.
-	PendingResume  string `json:"pending_resume"`  // Resume prompt rendered for PendingHandoff; resuming types it with the away state of that moment.
+	PendingResume  string `json:"pending_resume"`  // Resume prompt rendered for PendingHandoff; the away state is added when it is typed.
 	LastHandoff    string `json:"last_handoff"`    // Last completed handoff.
 
 	LastInjectionOffset int64 `json:"last_injection_offset"` // Events position read through at the last return to idle.
@@ -149,14 +149,13 @@ type State struct {
 	LastContextKnown    bool  `json:"last_context_known"`    // Whether LastContextTokens is a real reading.
 
 	// ReadingTurnEnd is the turn end the current reading was taken through.
-	// It lets a restarted watcher in compacting re-read the transcript without one in memory.
 	// It is nil when none.
 	ReadingTurnEnd *shuttleengine.Event `json:"reading_turn_end"`
 
 	CycleCount      int    `json:"cycle_count"`       // Cycles that reached /clear, plus compactions that completed.
 	LastAbortReason string `json:"last_abort_reason"` // Why the last cycle aborted.
 	// RestAfterAbort is true when a compact cycle aborted on a compact that never completed, and no cycle has started since.
-	// No turn end may follow such an abort, so a pending request starts without one, and creel's idle check guards the pane.
+	// No turn end may follow such an abort, so a pending request starts without one.
 	RestAfterAbort bool `json:"rest_after_abort"`
 	// Stuck is the stall reason creel last reported for the pending inject, or the creel failure holding the cycle;
 	// empty while neither stands.
@@ -166,15 +165,14 @@ type State struct {
 	StuckByCreel bool `json:"stuck_by_creel"`
 	// FreshLaunchFailure is the error text of a withdraw or release `start` made around a fresh launch that failed;
 	// empty when none did.
-	// While it is set the watcher retries both on every tick and posts and queues nothing.
+	// While it is set, both are retried on every tick and nothing is posted or queued.
 	FreshLaunchFailure string `json:"fresh_launch_failure"`
 	// ResumeLineWithdrawn is true when a withdraw removed the resume line but did not clear the pause record's noticed mark.
-	// That happens when the clear failed or a creel call before it did.
-	// A later withdraw answers an empty list, so this field stands in for the removed line until the clear succeeds.
+	// It stands in for the removed line until that clear succeeds.
 	ResumeLineWithdrawn bool   `json:"resume_line_withdrawn"`
 	WatcherExit         string `json:"watcher_exit"` // Why the last watcher exited; empty while one runs.
 	// WatcherStopping is set by a watcher that has received SIGINT or SIGTERM and not yet released watch.lock,
-	// so `start` waits for it instead of reading it as live.
+	// so that it is waited for instead of read as live.
 	WatcherStopping bool `json:"watcher_stopping"`
 	// WatcherSoftThresholdTokens and WatcherThresholdTokens are the context thresholds the running watcher acts on.
 	// Both are zero from a watcher's start until its first tick over a live strand records them.
@@ -195,7 +193,6 @@ type State struct {
 	// A clear and a compaction set it too, since they drop the role from the context.
 	// A turn end showing that the session read a pointer naming the role clears it.
 	// So does the session-start hook delivering that pointer.
-	// A pointer lost before the session read it is named again by the next restart.
 	RoleRereadOwed bool `json:"role_reread_owed"`
 	// RoleRereadOnLaunch is true when the launch LaunchedAt records handed the owed reread in its own pointer.
 	// The launched session's first turn end after LaunchedAt that no usage limit stopped then settles it.
@@ -219,13 +216,13 @@ type State struct {
 	// ReloadRetry is the skills the retry step still loads; empty outside it.
 	ReloadRetry []string `json:"reload_retry"`
 
-	// UsageLimitAt is when the watcher first read the orch's newest turn end as the provider's usage limit;
+	// UsageLimitAt is when the orch's newest turn end was first read as the provider's usage limit;
 	// zero while no limit stands.
-	// While it is set the watcher holds the orch's creel deliveries and starts no cycle.
+	// While it is set, the orch's creel deliveries are held and no cycle starts.
 	UsageLimitAt time.Time `json:"usage_limit_at"`
 	// UsageLimitResetsAt is when that limit resets as the limit message states; zero when it states no readable time.
 	UsageLimitResetsAt time.Time `json:"usage_limit_resets_at"`
-	// UsageLimitWakeAt is when the watcher next types the wake line into the orch; zero while no limit stands.
+	// UsageLimitWakeAt is when the wake line is next due to be typed into the orch; zero while no limit stands.
 	UsageLimitWakeAt time.Time `json:"usage_limit_wake_at"`
 }
 
@@ -258,10 +255,10 @@ func LoadState(p Paths) (State, error) {
 	return s, nil
 }
 
-// PeekState reads the persisted state without taking p.StateLockPath and without creating any directory or file.
-// So a status pane polling it never blocks the watcher.
-// Reading without the lock is safe because internal/state writes the file atomically.
-// An absent file returns a zero State, false and no error; a read or decode failure returns an error.
+// PeekState reads the persisted state without taking p.StateLockPath and without creating any directory or file,
+// so polling it never blocks a writer.
+// Reading without the lock is safe because the file is written atomically.
+// An absent file returns a zero State, false and no error.
 func PeekState(p Paths) (State, bool, error) {
 	data, err := os.ReadFile(p.StatePath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -291,11 +288,9 @@ func SaveState(p Paths, s State) error {
 // errStrandReplaced reports that the persisted state was bound to another strand after the caller loaded it.
 var errStrandReplaced = errors.New("orch: state was bound to another strand since it was loaded")
 
-// saveStateForStrand writes s only while the persisted record still names s.Strand, checked and written under one lock.
-// It returns errStrandReplaced without writing when the record names another strand,
-// so a watcher never overwrites the binding that a concurrent `start` recorded.
-// The persisted WatcherStopping is kept, since only the signal goroutine and a new run set or clear it,
-// and a tick's save is made from a state loaded before the signal.
+// saveStateForStrand writes s only while the persisted record still names s.Strand, checked and written under one lock,
+// so it never overwrites the binding that a concurrent `start` recorded.
+// The persisted WatcherStopping is kept, since s may have been loaded before the signal to stop arrived.
 func saveStateForStrand(p Paths, s State) error {
 	err := state.UpdateJSON(p.StatePath, p.StateLockPath, func(cur State, found bool) (State, error) {
 		if found && cur.Strand != s.Strand {
@@ -356,7 +351,7 @@ func RequestCycle(p Paths, mode string, at time.Time) error {
 
 // CycleRequested returns the pending cycle request and whether one is pending.
 // A marker that does not parse, or names no known mode, is pending with a zero request.
-// Its age is then unbounded, so the watcher treats it as stale.
+// Its age is then unbounded, so it counts as stale.
 func CycleRequested(p Paths) (CycleRequest, bool, error) {
 	data, err := os.ReadFile(p.CycleRequestPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -410,9 +405,10 @@ func RemoveCycleRequestIf(p Paths, req CycleRequest) (bool, error) {
 	return takeMarkerUnlocked(p, req, true)
 }
 
-// takeMarkerUnlocked is the lock-free body that callers run while they hold the orch state lock.
-// It reads the current marker first.
-// When the pending flag equals pending and the request equals req (same mode, equal RequestedAt):
+// takeMarkerUnlocked consumes the cycle request marker the caller read,
+// and reports whether the marker still matched that read.
+// It takes no lock: the caller must hold the orch state lock.
+// When the pending flag equals pending and the request equals req (same mode, equal RequestedAt),
 // it removes the marker if pending and answers true;
 // otherwise it changes nothing and answers false.
 // An unparseable marker reads as pending with the zero request on both reads, so a stale removal of one still matches.
@@ -432,9 +428,9 @@ func takeMarkerUnlocked(p Paths, req CycleRequest, pending bool) (bool, error) {
 	return true, nil
 }
 
-// saveCycleStart persists s, the first state of a cycle, and consumes the cycle request marker.
-// It does both in one save under the orch state lock.
-// req and pending are what the tick read of the marker; the marker is removed only while it still holds them.
+// saveCycleStart persists s, the first state of a cycle, and consumes the cycle request marker,
+// both under one hold of the orch state lock.
+// req and pending are the marker as the caller read it; the marker is removed only while it still holds them.
 // When the record names another strand, it answers errStrandReplaced and leaves the marker pending.
 // Otherwise it keeps the persisted WatcherStopping.
 // When the marker changed and s.CycleTrigger is TriggerRequested it writes nothing and answers errMarkerChanged;
@@ -468,7 +464,7 @@ type ResumeMark struct {
 	Text string    `json:"text"` // The pointer the hook delivered.
 }
 
-// WriteResumeMark writes the delivery mark atomically, so the watcher never reads it half written.
+// WriteResumeMark writes the delivery mark atomically, so no reader sees it half written.
 func WriteResumeMark(p Paths, mark ResumeMark) error {
 	data, err := json.Marshal(mark)
 	if err != nil {
@@ -515,11 +511,10 @@ func NewHandoffPath(p Paths, now time.Time) string {
 // The pending step, the pointer mark bound, the note request's id and a refusal's standing are cleared too.
 // The stuck reason and the recorded fresh-launch failure are cleared as well:
 // they belong to the abandoned phase or an earlier launch.
-// A usage limit is cleared, and the new session's first usage-limited turn end records it again.
-// The context reading and the turn end it was taken through are cleared, since they describe the previous session;
-// the new session's first turn end sets them again.
-// CompactionBaseline becomes launchedAt.
-// A compaction boundary the session already carried never triggers a reload, and LaunchedAt records it.
+// A usage limit is cleared.
+// The context reading and the turn end it was taken through are cleared, since they describe the previous session.
+// CompactionBaseline and LaunchedAt become launchedAt,
+// so a compaction boundary the session already carried never triggers a reload.
 // LastHandoff, CycleCount, CycleTrigger, LastDeferral, SessionID, ExitRelaunch and RoleRereadOwed survive;
 // the caller sets SessionID and ExitRelaunch for the session it launched or bound.
 // RoleRereadOnLaunch is cleared, since no pointer of the new launch is known to name the role;

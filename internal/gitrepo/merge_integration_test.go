@@ -1,4 +1,4 @@
-// merge_integration_test.go holds the merges of TestLocalWrites:
+// merge_integration_test.go tests merges:
 // merges in the checkout, merges of two commits that touch no checkout, and the commits written over them.
 
 package gitrepo_test
@@ -86,7 +86,8 @@ func (m *mergeRepo) conflictAndAbort(t *testing.T) {
 	if outcome, err := m.MergeStart(branch, false); err != nil || outcome != gitrepo.MergeConflicted {
 		t.Fatalf("MergeStart() = (%v, %v); want (MergeConflicted, nil)", outcome, err)
 	}
-	// A modify/delete conflict has two stages of three, and every path is listed once and unquoted.
+	// A modify/delete conflict has two stages of three,
+	// and every path is listed once and unquoted.
 	conflicted, err := m.ConflictedFiles()
 	requireList(t, "ConflictedFiles()", conflicted, err, "gone.txt", "shared.txt", nonASCIIName)
 	present, err := m.MergeHeadPresent()
@@ -119,7 +120,8 @@ func (m *mergeRepo) outcomes(t *testing.T) {
 		want        gitrepo.MergeOutcome
 		wantStaged  bool
 		wantPending bool
-		// message concludes a pending merge; empty takes the message git prepared.
+		// message concludes a pending merge;
+		// empty takes the message git prepared.
 		message string
 	}{
 		{name: "an ancestor", want: gitrepo.MergeAlreadyUpToDate},

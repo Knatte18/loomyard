@@ -1,17 +1,17 @@
 // Package burlerengine runs the two halves of one review+fix round over an artifact:
 // a review half that returns a verdict and a fix half that repairs the findings.
-// Each half is a fresh session, the chair of its own one-seat table on the seats engine (internal/seatengine).
+// Each half is a fresh session, the chair of its own one-seat table.
 // Each half is its own shuttle run, and neither waits on, messages or knows of the other.
 //
 // A burler half runs once and exits.
-// It knows nothing about round loops, caps, convergence, or progress across rounds; its caller composes those.
-// The dependency runs one way, caller -> burler -> shuttle.
+// It knows nothing about round loops, caps, convergence, or progress across rounds.
 //
 // Told-geometry tier: burlerengine is a producer.
 // It is told the absolute paths it operates on through its Geometry struct (WorktreeRoot, AnchorPath).
 // It derives none of its own and requires none of the three resolution tiers, so it runs outside a git repository.
 // internal/hubgeom (hub mode) and internal/standalonegeom (told mode) are Geometry's only constructors.
-// This is a review obligation, not machine-enforced: no import-allowlist test polices the absence of internal/lymcwd.
+// It must not import internal/lymcwd, since it derives no path of its own;
+// this is a review obligation, not machine-enforced.
 // See PATTERN-cwd-resolution.
 //
 // # Skills and the parent directive
@@ -19,8 +19,7 @@
 // Both seats load the skills agents.yaml lists for role `burler`.
 // A half whose `Profile.LanguageSkills` marks a code round also loads the language skills told to `New`.
 // The chair's parent directive names Geometry.ParentName.
-// hubgeom.BurlerGeometry fills it from the worktree's origin record.
-// Standalone geometry leaves it empty, which renders the no-parent variant.
+// An empty ParentName, as in standalone geometry, renders the no-parent variant.
 //
 // # The review half
 //
@@ -28,10 +27,9 @@
 // The reviewer explores the target, judges it against the fasit and writes the review file;
 // its write surface is the review file alone, in every fix scope.
 // Its gate is the review-parse entry (ReviewGateEntry), then the round-check entry (RoundCheckGateEntry).
-// A done reviewer's end is accepted by `acceptReview`:
-// the cluster audit for a fanned round, then ParseCurrentReview on the review file.
+// A done reviewer's end is accepted when the review file passes ParseCurrentReview
+// and, for a fanned round, the cluster audit passes.
 // ReviewResult carries the verdict, the findings and the Digest, the hex SHA-256 of the accepted bytes.
-// An unparseable review after the gate's budget is the strict-parse error, never a gate-failed outcome.
 //
 // # The assistant reviewer
 //
@@ -43,8 +41,7 @@
 // RunOpts.AssistTimeout bounds its run, and RunOpts.AssistSkip keeps it from starting.
 // ReviewResult.Assists says what became of each assistant.
 // A done assistant's report is copied beside the review at AssistCopyPath; no verdict or finding reads the copy.
-// ProbeReview and ResumeReview build the same table from the same RunOpts,
-// so the caller passes the recorded token and assistant.
+// ProbeReview and ResumeReview take the same RunOpts, with the recorded token and assistant.
 //
 // # Parent-review asks
 //
@@ -57,7 +54,7 @@
 // An ended ask may be cleared (ClearParentAsk): a cleared ask answers nothing, and the seat that made it asks again.
 // The one move out of an end state is AnswerParentAskOrUnreached's answer to a latest ask that never reached the parent:
 // one that ended no-parent or undelivered under the tag the caller names becomes done.
-// Every move takes the record's one lock, so an answer and a timeout never both land.
+// An answer and a timeout never both land.
 // The chair keeps every finding of a done parent report, tagged `origin: parent` (ParentOrigin).
 // It lists the report ids it covers in `parent_ids` (Finding.ParentIDs).
 // ParentCoverageGateEntry fails naming each report id no parent finding covers, and never passes on its cap.
@@ -82,11 +79,10 @@
 // Fix then counts those findings as no work until the parent rules on one.
 // The flag also lets the fixer hand the parent a design-class finding that no fix round can build.
 // Its fixer-report gives such a finding the disposition to-parent and a reason.
-// HandedToParent reads those from a report, and the caller routes them as it routes decision-class findings.
+// HandedToParent reads those from a report, to be routed as decision-class findings are.
 // A ruling that reaches the fixer makes the ruled finding its work, and the fixer-report records it under Rulings.
 // A held finding the parent ruled in scope is marked PriorFinding.InScope.
 // The next round's review carries it outside class decision, so that round's fixer takes it.
-// The round check refuses a carry that keeps class decision.
 // RoundContext.Rulings lists the rulings recorded since the round before started.
 // The prior-findings block then tells the review that a ruling bearing on a finding narrows it.
 // It also tells the review to check the ruling's premise against the code first.
@@ -95,7 +91,7 @@
 // The fixer-report opens with `---`-delimited YAML frontmatter over its prose.
 // `dispositions` holds one entry per finding the fixer owns:
 // fixed, fixed-differently, disputed, deferred, ruling or to-parent.
-// ParseFixerReport is the sole parser of that frontmatter and refuses any top-level key but `dispositions` and `spawned`.
+// ParseFixerReport is the sole parser of that frontmatter.
 // Only the engine writes `spawned`.
 // CheckFixerReport judges a fixer-written report against the accepted review's findings.
 // FixerReportGateEntry lets the round through on its cap,
@@ -108,11 +104,11 @@
 //
 // # The fixer fan (twill fixer)
 //
-// Profile.FixFan names a fan from the lenses.yaml library; an unknown fan fails the half before any spawn.
+// Profile.FixFan names a fan from the lenses.yaml library.
 // With a fan, the fixer spawns one read-only fork per lens over its change set before it writes the fixer-report.
 // It records the judged result in a `## Self-check` section.
-// A done twill fixer is audited by `auditFixRound` before its gate is looked at.
-// It holds the forks to the rules of a cluster round's, whether or not the gate passed.
+// A done twill fixer is audited:
+// its forks are held to the rules of a cluster round's, whether or not the gate passed.
 // The fixer commits before and after its forks, so only the span in which they ran is compared.
 // When the end of that span was not recorded, the audit warns that the target was not compared.
 // A wrong fork count or a fork that returned no report is a warning only, since the fix is on disk.
@@ -138,7 +134,7 @@
 //
 // The prompt assets are the seat stencils `burler-template-*`.
 // They also include the instruction files `burler-step-*` and `burler-review-format`.
-// They are read at call time via stencilstore.Read from the hub's stencils directory (fabriclayout.StencilsDir).
+// They are read at call time from the hub's stencils directory.
 // No compiled-in copy is used.
 // Each half renders its instruction files per call into a fresh directory under `.lym` at AnchorPath.
 // Nothing prunes those directories; `.lym` is machine-local and never committed.
@@ -156,20 +152,19 @@
 // A defaulted verdict could silently terminate a caller's round loop on a malformed round,
 // so a verdict parse failure on a done review is loud.
 //
-// The seats engine stops every seat before it returns, including a timed-out or errored one.
+// Every seat is stopped before a half returns, including a timed-out or errored one.
 // A seat that cannot be stopped is seatengine.ErrSeatNotStopped, returned wrapped in ErrHalfNotStopped beside it.
 // The seat is never retried or archived over.
 // The message ends with the way forward: run "lym reed remove <guid>", then re-step the row.
 //
 // # Resuming a half
 //
-// A caller that finds a previous session's half on disk asks ProbeReview or ProbeFix what became of it.
+// ProbeReview and ProbeFix tell what became of a previous session's half found on disk.
 // A probe does not wait on the half.
 // A half is live when the shuttle holds a run for its seat, even when its output file is on disk.
 // It is done when it has no live run and its output file is present, and gone otherwise.
-// A caller stops a live half by the LiveHalf Handle's strand guid.
+// A live half is stopped by the LiveHalf Handle's strand guid.
 // ResumeReview and ResumeFix attach to a live half; they start nothing, and the resumed half ends as a fresh one does.
-// A LiveHalf that is not live, or did not come from the half's probe, is refused.
 // A live half is never started a second time.
 //
 // # What the fixer fixes
@@ -208,8 +203,7 @@
 // # Profile vs RunOpts
 //
 // Profile is the content contract for one round: what to review (Target) and what to judge it against (Fasit).
-// An empty Fasit degenerates the round to a pure internal-consistency check, which validateReview rejects.
-// RunOpts holds run-tuning that a caller resolves from config and may vary per invocation.
+// RunOpts holds run-tuning that is resolved from config and may vary per invocation.
 // An example is each half's model and effort per round of the same artifact.
 //
 // # FixScope: overlay vs source
@@ -233,27 +227,24 @@
 //     The round runs no git commands at all:
 //     the Fabric Git Invariant reserves committing that class of file to the loop owner, never an agent.
 //
-// Any other FixScope value, including empty, is a validation error:
-// the field selects safety-critical behavior and gets no silent default.
+// FixScope selects safety-critical behavior and gets no silent default.
 //
 // # Fabric-blindness
 //
 // burlerengine never imports the fabric module and never constructs a _lym/... path;
 // the results return the review and fixer-report paths the caller supplied, resolved absolute.
-// Committing them is the loop owner's job, via the fabric engine in-process.
+// Committing them is the loop owner's job.
 // See PATTERN-fabric-boundary.
 // The one exception is an agent's own code under FixScopeSource, an ordinary repo commit rather than a fabric operation.
 //
 // # Cluster fan-out (fork subagents)
 //
-// ClusterFan names a fan from the lenses.yaml library, owned by the lenses package.
+// ClusterFan names a fan from the lenses.yaml library.
 // The fan's entry count becomes the fork count, one fork per listed lens.
-// An empty ClusterFan is a single-reviewer round; a fan longer than lenses.MaxFanLenses entries fails validation.
+// An empty ClusterFan is a single-reviewer round.
 //
 // ClusterExclude drops lenses from the resolved fan.
-// The survivors are what prompt composition and the audit's exact-N fork check both read,
-// so a trimmed round demands exactly the forks it named and ErrClusterForksMissing stays fail-loud.
-// ClusterExclude or ClusterExcludeHeld with an empty ClusterFan is a validation error, a Go caller's mistake.
+// A trimmed round demands exactly the forks it named, so ErrClusterForksMissing stays fail-loud.
 // A name not in the resolved fan is a no-op with a warning, since an operator may edit the fan between rounds.
 // An exclusion that would empty the fan falls back to ClusterExcludeHeld.
 // When that would empty it too, the whole fan runs: running more lenses costs tokens, never correctness.
@@ -262,7 +253,7 @@
 // it explores the target;
 // it spawns all N unnamed lens forks in one message while it reviews holistically;
 // then waits inside `lym shuttle await-forks` and consolidates the forks' findings and its own into the one review file.
-// Each fork's final message is saved verbatim as a lens report (internal/lensreport, twill-lens-report-spec).
+// Each fork's final message is saved verbatim as a lens report (twill-lens-report-spec).
 // Every kept finding carries an `origin:` key, lens:<name> or handler.
 // False positives go in a ## Rejected prose section, which never appears in the parsed findings.
 // The consolidated review is accepted before the fix half spawns, so review-before-fix holds as in a solo round.
@@ -271,8 +262,8 @@
 // no write or edit tool call, and no change to the target;
 // state changes only in a throwaway repository under `.scratch`, and no push to a remote;
 // no touching the round's ReviewPath or FixerReportPath, and no nested Agent calls.
-// `auditClusterRound` enforces it once the run reaches shuttleengine.OutcomeDone, rather than trusting the prompt.
-// It fails loud: a fork transcript count other than len(clusterLenses) is ErrClusterForksMissing;
+// An audit enforces it once the run reaches shuttleengine.OutcomeDone, rather than trusting the prompt.
+// It fails loud: a fork transcript count other than the trimmed fan's lens count is ErrClusterForksMissing;
 // that is never a degrade-to-solo.
 // Any fork with Agent calls, writes or a name is a hard error, and so is a changed target.
 // The error of a review round and of a fixer's self-check alike ends with its way forward.
@@ -280,7 +271,7 @@
 // A fork that ran clean but returned no report is a ReviewResult.ClusterWarnings entry and never fails the round.
 //
 // What a fork did to the target is judged by comparing the target, not by reading how its commands are written.
-// The seat names the repository as its ForkTargetDir, and shuttle records its git state before and after the forks:
+// The target is the repository, and its git state before and after the forks is compared:
 // HEAD, index, working tree, local branches, tags and stash, and the branch's head on origin.
 // For a review the end of the run stands in for a missing end of the forks, since the reviewer changes nothing either.
 // `.scratch`, the round's own output files and the lens reports beside them are no part of the target.
@@ -322,7 +313,7 @@
 //
 // ReviewResult is an invariant contract regardless of what was reviewed.
 // It carries a Verdict (VerdictApproved or VerdictBlocking), the parsed Findings and the Digest.
-// ParseReview enforces unique, non-empty ids fail-loud, so cross-round hydration can cite a finding unambiguously.
+// The ids in a ParseReview result are unique and non-empty, so cross-round hydration can cite a finding unambiguously.
 // Gate is the review-parse gate outcome passed through, nil when the reviewer never ran gated.
 // SessionStates is the chair's session states on every ending, the audit error included.
 // No decision reads the usage, timing or lens fields the results carry.
@@ -331,8 +322,8 @@
 // # The review-parse gate
 //
 // The entry re-prompts the reviewer in its own session while the round's review file does not parse.
-// It lets the run through after its attempt budget, so a still-invalid file fails at the strict parse in acceptReview.
-// Both reach ParseCurrentReview, the strict parse of the current round's review:
+// It lets the run through after its attempt budget, so a still-invalid file fails at the strict parse.
+// The strict parse of the current round's review is ParseCurrentReview:
 // ParseReview plus a non-empty `fix` on every finding,
 // `verdict`, `findings` and `prior` as the frontmatter's only top-level keys,
 // and one `### [SEVERITY]` prose block per finding, matching the frontmatter's count per severity.

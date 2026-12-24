@@ -1,5 +1,4 @@
-// start.go runs the "lym beam start" sequence over resolved beams.
-// It brings each one up through a seam and gathers one entry per beam.
+// start.go runs the "lym beam start" sequence over resolved beams and gathers one entry per beam.
 // A failure in one beam never stops the others.
 
 package beamcli
@@ -47,8 +46,8 @@ func startBeams(targets []beamTarget, up func(target beamTarget, prepare bool) (
 	return result, errors.Join(failures...)
 }
 
-// ownedTargets lists the targets `--all` starts: the prime and each local self-driven beam this machine owns.
-// The prime is first when it is owned.
+// ownedTargets returns one target for each worktree named in owned, in the same order.
+// owned names the prime and each local self-driven beam this machine owns, the prime first when it is owned.
 func ownedTargets(prime *lymcwd.Location, owned []string) ([]beamTarget, error) {
 	targets := make([]beamTarget, 0, len(owned))
 	for _, name := range owned {

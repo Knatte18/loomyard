@@ -1,4 +1,4 @@
-// refresh.go implements the `refresh` orch verb and the request helper it shares with `distill`:
+// refresh.go implements the `refresh` orch verb and the cycle request:
 // an operator's request that the watcher run one cycle, in a mode the verb picks, at its next idle moment.
 
 package orchcli
@@ -12,9 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// requestCycle writes the cycle request marker for mode, then checks for a live watcher.
-// With no watcher live it removes the marker again, so no later watcher acts on a request made while none ran,
-// and it reports false.
+// requestCycle writes the cycle request marker for mode and reports whether a watcher is live.
+// With no watcher live it removes the marker again, so no later watcher acts on a request made while none ran.
 // It removes only the request it wrote, so a request another caller wrote meanwhile stays.
 func (c *orchCLI) requestCycle(mode string) (watcherLive bool, err error) {
 	request := orchengine.CycleRequest{Mode: mode, RequestedAt: time.Now()}
@@ -57,6 +56,7 @@ func (c *orchCLI) requestCmd(cmd *cobra.Command, mode string) error {
 	return nil
 }
 
+// refreshCmd returns the `orch refresh` verb.
 func (c *orchCLI) refreshCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "refresh",

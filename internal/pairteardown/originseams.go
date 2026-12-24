@@ -1,8 +1,6 @@
-// originseams.go builds the seams the origin reconcile takes by injection.
-// The seams tell whether a pair is live and whether the prime branch's parent lock is free.
-// They also tear down an ended entry's pair and say who owns an entry.
-// Each call site's CLI package builds them here,
-// so the reconcile sees one reading of a live pair and one local removal.
+// originseams.go builds the seams of the origin reconcile.
+// They tell whether a pair is live and whether the prime branch's parent lock is free,
+// tear down an ended entry's pair and say who owns an entry.
 
 package pairteardown
 
@@ -23,13 +21,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
-// SeamOptions carries what the origin reconcile's call site knows and the teardown does not.
+// SeamOptions carries what the origin reconcile needs and the teardown does not know.
 // HubPaused reports whether a live hub pause entry covers slug, whose driver is then interrupted;
-// it is called on every live-pair check, so a pause lifted meanwhile reads lifted.
-// PrimeParentLockFree reads once whether the prime branch's parent lock record is free; nil reads as free.
+// a pause lifted meanwhile reads as lifted at the next live-pair check.
+// PrimeParentLockFree reports, without waiting, whether the prime branch's parent lock record is free;
+// nil reads as free.
 // WakeHeld reports whether a live wake-written pair pause entry of slug exists, and LiftWakeHold lifts it;
 // both nil read as no wake hold.
-// Machine reads this machine's name, and a nil Machine builds no owner seam, so every entry reads as owned here.
+// Machine reads this machine's name, and with a nil Machine every entry reads as owned here.
 // ParentOf names the slug of the pair slug was forked from, or "" for the prime;
 // nil reads every entry's parent as the prime.
 type SeamOptions struct {
@@ -41,12 +40,12 @@ type SeamOptions struct {
 	ParentOf            func(slug string) (string, error)
 }
 
-// HubSeamOptions returns the options a call site with only the prime's location needs.
-// HubPaused reads the hub's pause record at each call.
-// PrimeParentLockFree lists the parent lock store once for the prime's branch.
+// HubSeamOptions returns the options that the prime's location alone can fill.
+// HubPaused reads the hub's current pause record.
+// PrimeParentLockFree reads, without waiting, whether the parent lock of the prime's branch is free.
 // Machine reads this machine's identity.
-// ParentOf resolves an entry's parent slug through hubgeom.ParentOf over the prime's location.
-// WakeHeld and LiftWakeHold are left nil, which read as no wake hold, for the call site that knows one to fill.
+// ParentOf resolves an entry's parent slug.
+// WakeHeld and LiftWakeHold are left nil, which read as no wake hold, for a caller that knows one to fill.
 func HubSeamOptions(prime *lymcwd.Location) SeamOptions {
 	return SeamOptions{
 		Machine: machinename.ReadIdentity,
@@ -85,11 +84,9 @@ func HubSeamOptions(prime *lymcwd.Location) SeamOptions {
 	}
 }
 
-// OwnerReader builds the reader of a slug's owner from one `board.json`:
+// OwnerReader returns the reader of a slug's owner from one `board.json`:
 // the effective owner, the subject `lym adopt` takes to move it, and whether that owner is another machine.
 // The owner is compared with this machine's identity through the board's machine registry.
-// An identity error, an empty hostname included, a parentOf error and undecodable board bytes are returned,
-// so no owner is ever compared with an empty name.
 // parentOf names the slug of a pair's parent in the hub at hubPath, or "" for the prime.
 func OwnerReader(identity func() (machinename.Identity, error), parentOf func(hubPath, slug string) (string, error)) fabricengine.OwnerReader {
 	return func(hubPath string, boardJSON []byte, slug string) (string, string, bool, error) {
@@ -114,13 +111,14 @@ func OwnerReader(identity func() (machinename.Identity, error), parentOf func(hu
 	}
 }
 
-// OriginSeams returns the seams the origin reconcile reaches by injection.
-// LivePair is the negation of the quiet rule's probe, except that a slug a live hub pause entry covers reads not live.
-// OwnerOf is the owner reader over the options' Machine and ParentOf, and nil when Machine is nil.
+// OriginSeams returns the seams of the origin reconcile.
+// LivePair reports a pair as live when the quiet rule does not read it as quiet,
+// except that a slug a live hub pause entry covers reads not live.
+// OwnerOf reads a slug's owner by the options' Machine and ParentOf, and is nil when Machine is nil.
 // Teardown removes an ended entry's pair in local mode under the ended verdict.
 // That verdict skips the driver checks.
-// It refuses a driver lock or run lock still held after the owned processes are ended.
-// It reports a busy driver or a busy lock as the report's busy flag.
+// A driver lock or run lock still held after the owned processes are ended counts as busy.
+// A busy driver or a busy lock sets the report's busy flag.
 // A pair with a wake-written pause entry or an earlier snapshot tag is forced instead.
 // Forcing ends the driver, snapshots the pair's uncommitted paths, and, once they are kept, lifts the wake hold.
 func (t *Teardown) OriginSeams(opts SeamOptions) fabricengine.OriginSeams {

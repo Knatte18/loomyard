@@ -1,5 +1,5 @@
 // testmain_test.go runs the test binary under tmux isolation through testmain.Main.
-// It has no build tag, so it compiles into every tag set; the integration test re-executes it as a helper process.
+// It has no build tag, so it compiles into every tag set, and the test binary also runs as a helper process.
 // The helper roles register from the integration-tagged file, since they spawn.
 
 package lymbin

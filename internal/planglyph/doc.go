@@ -1,14 +1,11 @@
-// Package planglyph is the sole owner of every quarry.Repo call (Open, Resolve, EncloseAt, DeltaGit).
+// Package planglyph is the sole owner of every quarry.Repo call.
 // It is also the sole owner of the package-level quarry.Name.
 // It runs the resolve-backed validation pass layered on top of internal/planparser's pure checks.
 //
 // planglyph derives no path of its own and never imports internal/lymcwd.
-// Its validation entry points take worktreeRoot as planparser.Validate(plan, worktreeRoot) does.
-// They take it because quarry.Open needs an absolute root.
-// Every quarry repository it opens runs its git through internal/gitexec.
-// That git takes lym's own hooks and config overrides.
+// The worktreeRoot its validation entry points take must be an absolute path.
+// The git it runs takes lym's own hooks and config overrides.
 //
-// planglyph composes internal/planparser's pure checks rather than reimplementing any of them.
 // The format gate and the approval gate append the resolve-backed findings and the plan-gate-only checks.
 // ValidateDispatch appends the resolve-backed findings only.
 // A check whose verdict depends on state the run itself changes runs at the plan gates only.
@@ -21,15 +18,14 @@
 // It is returned alongside whatever pure findings were already collected.
 // Degrading to format-only validation would let a plan look validated when it was not.
 //
-// Where its handling of a plan differs by glyph alphabet, it runs the code that alphabet's entry in alphabetCodes holds;
-// no alphabet stands in for another.
+// Where its handling of a plan differs by glyph alphabet, no alphabet stands in for another.
 // A plan whose language has no glyph alphabet runs none of the resolve-backed passes.
 // Its cards name files by path alone.
 //
 // The finding types and ErrQuarryUnavailable are declared in internal/planindex, which links no tree-sitter;
 // this package aliases them, so errors.Is matches under either name.
 // NewSlottedIndex returns the real planindex.Index.
-// A package that calls the code index receives it from the CLI layer instead of importing planglyph.
+// A package that calls the code index must not import planglyph; it takes the index from the CLI layer.
 //
 // The list below is the canonical list of every resolve-backed Finding.Check ID this package can raise.
 // It parallels the plan gate's check catalogue in contracts/specs/loom-plan-checks-spec.md.
@@ -37,7 +33,7 @@
 //   - glyph-not-found, glyph-ambiguous, glyph-rejected: the resolve status policy, blocking,
 //     over every glyph target that neither a Create group owns nor a Rename pair names as its New side.
 //     A glyph or file the plan's ahead scope creates is not resolved either.
-//     glyph-rejected is also the fail-closed arm for an answer no policy understands.
+//     glyph-rejected also covers an answer no policy understands.
 //     A target spelling the member an earlier card's Create handle names resolves for every card from that one on.
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
 //     A member whose declarations sit in files no single build environment selects together is one member,

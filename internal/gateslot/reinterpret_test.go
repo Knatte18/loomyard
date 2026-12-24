@@ -140,8 +140,6 @@ func TestRetireHardenLiveCopies(t *testing.T) {
 	}
 }
 
-// TestFlagRiskProfileSettings pins which gate.risk profile values the reinterpretation flags.
-// It also pins that the file is never rewritten.
 func TestFlagRiskProfileSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -183,11 +181,10 @@ func TestFlagRiskProfileSettings(t *testing.T) {
 	}
 }
 
-// TestFlagFarmKeys pins which gate.farm.tier_parallel entries and which gate.farm.enabled the reinterpretations flag.
-// It also pins that the file is never rewritten.
 func TestFlagFarmKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// flagger is one flag function under test, together with the way forward its flagged lines name.
 	type flagger struct {
 		flag func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
 		// wayForward is what every line it flags names.
@@ -238,8 +235,6 @@ func TestFlagFarmKeys(t *testing.T) {
 	}
 }
 
-// TestFlagDiffOnlyNarrowing pins which risk paths and gate.tiers.<tier>.diff_only tiers the reinterpretation flags.
-// It also pins that the file is never rewritten.
 func TestFlagDiffOnlyNarrowing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -289,8 +284,6 @@ func TestFlagDiffOnlyNarrowing(t *testing.T) {
 	}
 }
 
-// TestFlagRustCratesNarrowing pins which tiers, risk paths and diff_only tiers of a rust hub the reinterpretation flags.
-// It also pins that the file is never rewritten, and that a hub under another scoper is not flagged again.
 func TestFlagRustCratesNarrowing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -342,7 +335,6 @@ func TestFlagRustCratesNarrowing(t *testing.T) {
 	}
 }
 
-// TestMoveWriterKeysToOwnScope pins which darn-write and code-burler-fix entries the rewrite moves to scope own.
 func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -432,7 +424,6 @@ func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	}
 }
 
-// TestAddCommentsLintToBurlerFix pins which code-burler-fix entries the rewrite gives the comments lint.
 func TestAddCommentsLintToBurlerFix(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main,
+// testmain_test.go runs the package's tests under the hermetic git environment,
 // so the hub-backed tests never reach the operator's gitconfig,
-// and every temp file lives in the process run directory.
+// and keeps every temp file in the process run directory.
 
 package heddlecli
 

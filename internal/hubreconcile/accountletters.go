@@ -31,7 +31,6 @@ func accountLettersSpec() configengine.Spec {
 
 // hubAccountLetters returns the account letter list the default layer of the hub at boardDir holds.
 // The list is empty while the hub sets none.
-// A value that is no list of text is refused, naming the file and the way forward.
 func hubAccountLetters(boardDir string) (dobbyengine.AccountLetterList, error) {
 	value, path, set, err := configengine.TopLevelValue(configengine.Dirs{Board: boardDir}, accountLettersSpec(), beamsetting.AccountLettersKey)
 	if err != nil || !set || value == nil {

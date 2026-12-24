@@ -98,7 +98,7 @@ func reconcileExempt(deps Deps, owned *tenderengine.EntryRef) (WakeReconcile, er
 // The entries are not recorded as owned, so they outlive the request.
 // No one chose these pauses, so each records why lym paused the run.
 // It returns the notice sentence that names each run's next step.
-// A run owned elsewhere gets no entry and no end, since the dobby's catch-up after the wake hands it over;
+// A run owned elsewhere gets no entry and no end, since it is handed over after the wake;
 // the sentence still names its owner and `lym adopt`.
 // A pair whose pause fails is left unheld and named with the step that holds it.
 func holdRuns(deps Deps, runs []WakeRun) string {

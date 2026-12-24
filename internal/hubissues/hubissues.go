@@ -16,8 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// callTimeout bounds each request to GitHub, covering a 401-triggered credential re-resolution and replay.
-// It is 30 seconds, so that no call hangs an autonomous run.
+// callTimeout bounds each request to GitHub, any credential retry included,
+// so that no call hangs an autonomous run.
 const callTimeout = 30 * time.Second
 
 // listPageSize is the page size the list calls request, GitHub's maximum.
@@ -35,7 +35,7 @@ type Repo struct {
 	perRequest time.Duration
 }
 
-// Issue is the view of an issue that intake prints and decides on.
+// Issue is the view of an issue.
 type Issue struct {
 	Number      int       `json:"number"`
 	Title       string    `json:"title"`
@@ -69,9 +69,8 @@ type IssueRead struct {
 	Untrusted bool
 }
 
-// Open returns the Repo of the GitHub repository remoteURL names, authenticated through githubclient.
+// Open returns the Repo of the GitHub repository remoteURL names, reached through an authenticated client.
 // Its trust verdicts accept the accounts trustedLogins names beside the token's own.
-// It refuses a URL that does not name a GitHub repository, naming the URL.
 func Open(remoteURL string, trustedLogins ...string) (*Repo, error) {
 	owner, name, err := githubclient.ParseOwnerRepo(remoteURL)
 	if err != nil {
@@ -96,7 +95,7 @@ func (r *Repo) FullName() string {
 	return r.owner + "/" + r.name
 }
 
-// ListOpenIssues returns every open issue of the repository, following pagination to the last page.
+// ListOpenIssues returns every open issue of the repository.
 // Pull requests are excluded, although GitHub's issue list includes them.
 func (r *Repo) ListOpenIssues() ([]Issue, error) {
 	opts := &github.IssueListByRepoOptions{
@@ -137,7 +136,6 @@ func (r *Repo) GetIssue(number int) (Issue, error) {
 }
 
 // ListIssueComments returns every comment on the issue numbered number, oldest first.
-// It follows pagination to the last page.
 func (r *Repo) ListIssueComments(number int) ([]IssueComment, error) {
 	sort, direction := "created", "asc"
 	opts := &github.IssueListCommentsOptions{
@@ -176,7 +174,7 @@ func (r *Repo) TokenLogin() (string, error) {
 
 // ReadIssue reads the issue numbered number and all its comments fresh.
 // It judges their authors against the token's login and the trusted ones.
-// The login is read first, so the verdict covers every comment the read returns.
+// The verdict covers every comment the read returns.
 func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 	login, err := r.TokenLogin()
 	if err != nil {
@@ -195,8 +193,7 @@ func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 
 // ReadOpenIssues reads every open issue with its comments fresh, pull requests excluded.
 // It judges each issue against the token's login and the trusted ones.
-// Comments are fetched only for an issue GitHub counts comments on and whose author is trusted:
-// an issue an untrusted account opened reads untrusted whatever its comments say,
+// An issue an untrusted account opened comes without its comments and reads untrusted whatever they say,
 // so a flood of outside issues costs no request beyond the listing's pages.
 func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 	login, err := r.TokenLogin()
@@ -238,8 +235,7 @@ func (r *Repo) trusts(login, author string) bool {
 
 // CommentAndClose posts comment on the issue, then closes it.
 // The close sets the state reason to completed when completed is set, and to not_planned otherwise.
-// When the comment posts and the close fails, the error says the comment was posted,
-// so a rerun posts a second comment.
+// Each call posts the comment, so a rerun after a failed close posts a second comment.
 func (r *Repo) CommentAndClose(number int, comment string, completed bool) error {
 	commentCtx, cancelComment := context.WithTimeout(context.Background(), r.perRequest)
 	_, _, commentErr := r.client.Issues.CreateComment(commentCtx, r.owner, r.name, number, &github.IssueComment{Body: &comment})

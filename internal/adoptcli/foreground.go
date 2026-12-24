@@ -1,6 +1,4 @@
 // foreground.go runs `lym adopt` in the caller's process over tracked state.
-// It writes the hold, moves each run from origin and runs the catch-up, the deploy and the workspace.
-// It runs the adopt check in the foreground and brings each subject up.
 // It leaves no record: a re-run goes on from what Bolt and the run records hold.
 
 package adoptcli
@@ -44,13 +42,11 @@ func localRunRead(deps adoptDeps) func(slug, parent string) (shedengine.Status, 
 }
 
 // runForeground runs the adopt of req in this process and prints `adopt: <step> done` on steps as each step ends.
-// It validates the request and refuses a standing anchor change under the subjects before any write.
 // It writes the hold, the owners and this machine's registry entry in one Bolt commit.
 // It adds the pairs of the adopted beams and takes each run moved from another machine over from origin.
 // It then runs the catch-up over the hub, the deploy when root is a subject, and the workspace.
 // Last it runs the adopt check over the subjects of the hold.
-// Before each of those steps it pulls Bolt and reads the hold again:
-// a hold another machine took, or one that cleared, ends the adopt and starts nothing.
+// A hold another machine took, or one that cleared, ends the adopt before the next of those steps and starts nothing.
 // A green check clears the hold, and a failing one files a fix task and keeps the hold under it.
 // Each subject is brought up after the check, on green and on red alike.
 // A failing check ends the adopt with an error.
@@ -227,7 +223,8 @@ func recordCheck(result *outcome, outcomes map[string]*slugOutcome, checked hold
 	}
 }
 
-// failedCheckError ends an adopt whose check failed, naming the fix task and the lines the check posted.
+// failedCheckError returns the error that ends an adopt whose check failed,
+// naming the fix task and the lines the check posted.
 func failedCheckError(checked holdCheckResult, rerun string) error {
 	named := "the adopt check failed"
 	if checked.FixTask != "" {
@@ -236,8 +233,7 @@ func failedCheckError(checked holdCheckResult, rerun string) error {
 	return stopWith("`"+rerun+"` checks the hold again", "lym adopt: %s, so the hold stands until a check goes green: %s", named, strings.Join(checked.Lines, "; "))
 }
 
-// holdStands pulls Bolt and reads the hold again.
-// It returns nil while a hold of this machine over subjects stands.
+// holdStands returns nil while a hold of this machine over subjects stands in Bolt, pulled afresh.
 // Once another machine holds the hub, or the hold cleared, it returns a stop.
 // The stop says the adopt moved or cleared and names the subjects' owner, so nothing more runs here.
 func holdStands(deps adoptDeps, identity machinename.Identity, subjects []string) error {
@@ -307,13 +303,11 @@ func movedRun(hold boardengine.Hold, registry boardengine.Registry, identity mac
 }
 
 // takeOverRuns takes each run moved from another machine over from origin.
-// The runs are the open runs under the adopted beams, and under root when rootAdopted, judged by `movedRun` over hold.
+// The runs are the open runs under the adopted beams, and under root when rootAdopted, judged over hold.
 // A run whose pair this machine lacks gets it from origin first.
 // A beam under an adopted root that keeps its own owner on another machine is reported as owned elsewhere and left.
 // A task it takes over has its Claude account resolved afresh first, whether or not its pair was already here.
 // So has a beam whose pair it adds; a beam whose pair was here resolves its account at its next launch.
-// A refused pair add, a refused account or a failed takeover ends the adopt.
-// The error names the run, the cause and the hold's re-run.
 func takeOverRuns(deps adoptDeps, hold boardengine.Hold, owners boardengine.Owners, identity machinename.Identity, adopted []string, rootAdopted bool, outcomes map[string]*slugOutcome) error {
 	rerun := rerunOf(holdSubjectNames(hold))
 	open, err := movedRuns(deps, owners, adopted, rootAdopted, deps.OriginRun)

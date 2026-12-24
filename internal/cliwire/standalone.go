@@ -17,11 +17,10 @@ import (
 )
 
 // StandaloneRequest carries one standalone-mode wiring call's raw flag values, as parsed.
-// ResolveStandalone makes them absolute itself, through ResolveToldDir.
+// ResolveStandalone makes them absolute itself.
 //
-// Each wire has already resolved these values for its own hub branch, so this resolves them again.
-// That is harmless, because ResolveToldDir is idempotent on an absolute input.
-// The repeat is intended: do not hoist the wires' resolution back out of this request to remove it.
+// Resolving a value again after hub mode has resolved it is intended and harmless on an absolute value:
+// do not remove the hub branch's own resolution to avoid the repeat.
 type StandaloneRequest struct {
 	Cwd             string
 	StencilsDirFlag string
@@ -36,13 +35,13 @@ type Standalone struct {
 	Hash8       string
 	StencilsDir string
 	// SpecsDir is the resolved standalone deployed-specs directory.
-	// No flag sets it, since there is no --specs-dir, so it is always the derived default.
+	// There is no --specs-dir flag, so it is always the derived default.
 	SpecsDir string
 }
 
 // StandaloneStateDir returns the state directory a standalone run of target anchors its config at.
 // target must be absolute.
-// It derives the directory only: it creates nothing and redirects no sink, as ResolveStandalone does.
+// It derives the directory only: it creates nothing and redirects no sink.
 func StandaloneStateDir(target string) (string, error) {
 	stateDir, _, err := standalonestate.Derive(target)
 	return stateDir, err
@@ -91,7 +90,7 @@ func (m Module) ResolveStandalone(req StandaloneRequest) (Standalone, error) {
 	logger.SetDurableSinkDirWithWorktreeRoot(standalonegeom.LogsDir(stateDir), target)
 
 	stencilsDir := ResolveToldDir(req.Cwd, req.StencilsDirFlag)
-	// A curated stencil set that is missing must refuse here, before the caller takes the run lock and boots substrate.
+	// A curated stencil set that is missing must refuse here, before the run lock is taken and substrate boots.
 	// Refusing later would fail at the first prompt render.
 	if err := m.RefuseUnreadableStencilsDir(stencilsDir); err != nil {
 		return Standalone{}, err
@@ -106,8 +105,7 @@ func (m Module) ResolveStandalone(req StandaloneRequest) (Standalone, error) {
 		}
 	}
 
-	// This block sits outside the stencils-override guard above.
-	// It logs nothing, so it does not widen the log-free obligation of the redirect above it.
+	// This block logs nothing, so it does not widen the log-free obligation of the redirect above it.
 	specsDir := standalonegeom.SpecsDir(stateDir)
 	if _, err := stencilstore.Reconcile(specsDir, specs.Registry(), stencilstore.ModeFor(buildinfo.IsDev(), buildinfo.IsProduction(), buildvcs.Running().Clean()), stencilstore.Source{}); err != nil {
 		return Standalone{}, fmt.Errorf("%s: seed the standalone specs directory %s: %w", m.Name, specsDir, err)
@@ -122,41 +120,21 @@ func (m Module) ResolveStandalone(req StandaloneRequest) (Standalone, error) {
 	}, nil
 }
 
-// resolveStandaloneTarget resolves standalone mode's --target-dir to one spelling of one directory.
-// Every downstream consumer must agree on that directory.
+// resolveStandaloneTarget returns standalone mode's target directory, in one spelling.
 // The target is cwd when targetDirFlag is empty, and otherwise targetDirFlag made absolute against cwd.
 // It is then symlink-normalized and lifted to the root of the repository it sits in.
+// The result is always absolute.
 //
-// The result is always absolute, which is a precondition of standalonestate.Derive.
-// Derive normalises through EvalSymlinks and Clean and compares case-insensitively on Windows.
-// Two spellings of the same directory must therefore not produce different <state> values.
+// The target is an identity here, not merely a path:
+// it names the state directory, the reed socket and the tmux session.
+// Two spellings of one repository must therefore not give two targets,
+// and where an operator stands inside a repository must not change which repository they drive.
+// A directory with no repository above it is not lifted, since standalone mode also covers a plain directory.
 //
-// Both normalizations exist because the target is an identity here, not merely a path.
-// standalonestate.Derive hashes it into hash8.
-// hash8 names the state directory, the reed socket and the tmux session.
-// standalonegeom builds the readable half of the session name from it.
-// Two spellings of one repository would therefore produce two of everything.
-// Normalize is the rule Derive applies, exported by the package that owns the identity.
-// The CLI boundary applies it once here, rather than each site re-deriving it.
-//
-// The repository-root lift covers the other half.
-// preflight.ResolveMode returns ModeStandalone for a plain repository's subdirectory too.
-// Without the lift, a verb run from repo/ and one from repo/src/ would derive two hash8 values:
-// two state directories and two reed sessions.
-// A caller that also resolves a relative profile or fasit path would then resolve it against the subdirectory.
-// Where an operator stands inside a repository must not change which repository they drive.
-//
-// A target with no repository above it is returned unchanged.
-// Standalone mode legitimately covers a plain directory with no git repository.
-// ResolveMode folds that case into the same verdict.
-//
-// A told --target-dir must exist and be a directory; that check is why this function can fail.
-// A missing path must not resolve silently.
-// Normalize falls back to Clean for it, and RepositoryRootOf climbs to the enclosing repository.
-// The run would then drive that repository instead of the one the operator named.
-// A --target-dir naming a file resolves the same way, so the directory check refuses it too.
-//
-// cwd itself is never stat'd: it is where the process already is.
+// A told --target-dir must exist and be a directory.
+// Do not drop that check: a missing path or a file would silently resolve to the enclosing repository,
+// and the run would drive that one instead of the one the operator named.
+// cwd itself is not checked: it is where the process already is.
 func (m Module) resolveStandaloneTarget(cwd, targetDirFlag string) (string, error) {
 	told := cwd
 	if targetDirFlag != "" {

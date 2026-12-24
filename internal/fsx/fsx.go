@@ -1,6 +1,4 @@
 // fsx.go implements the path guard and the atomic file write of the fsx package.
-// PathGuard rejects empty, absolute, and parent-directory-reference paths.
-// AtomicWrite replaces a file via a temp file and rename, so concurrent readers never see a partial write.
 
 package fsx
 
@@ -45,7 +43,7 @@ func PathGuard(relPath string) error {
 	return nil
 }
 
-// AtomicWriteBytes writes data to an absolute file path atomically via a temp file and rename.
+// AtomicWriteBytes writes data to an absolute file path atomically.
 // Concurrent readers never see a partial write.
 func AtomicWriteBytes(absPath string, data []byte) error {
 	dir := filepath.Dir(absPath)
@@ -59,7 +57,7 @@ func AtomicWriteBytes(absPath string, data []byte) error {
 		return fmt.Errorf("create temp: %w", err)
 	}
 	tmpPath := tmpFile.Name()
-	defer os.Remove(tmpPath) // cleanup on error
+	defer os.Remove(tmpPath)
 
 	if _, err := tmpFile.Write(data); err != nil {
 		tmpFile.Close()
@@ -75,7 +73,7 @@ func AtomicWriteBytes(absPath string, data []byte) error {
 	return nil
 }
 
-// AtomicWrite writes content to dir/relPath atomically, after validating the relative path via PathGuard.
+// AtomicWrite writes content to dir/relPath atomically.
 func AtomicWrite(dir, relPath, content string) error {
 	if err := PathGuard(relPath); err != nil {
 		return err

@@ -1,5 +1,6 @@
-// overlay.go implements Overlay, a read path over a plan directory that answers from proposed contents first and from disk second, so a plan can be parsed, checked and canonicalized in memory without a byte written to `_lym/plan/`.
-// A Plan built through an Overlay carries it, and Plan.ReadFile, Plan.RewriteRefs and Plan.Reparse follow it.
+// overlay.go implements Overlay, a read path over a plan directory
+// that answers from proposed contents first and from disk second,
+// so a plan can be parsed, checked and canonicalized in memory without a byte written to `_lym/plan/`.
 
 package planparser
 
@@ -11,10 +12,12 @@ import (
 	"slices"
 )
 
-// ErrOverlayName is the sentinel NewOverlay wraps when a proposed name is neither 00-overview.md nor a card file the Card Index lists.
+// ErrOverlayName is the sentinel NewOverlay wraps
+// when a proposed name is neither 00-overview.md nor a card file the Card Index lists.
 var ErrOverlayName = errors.New("planparser: overlay name is not a plan file")
 
-// ErrOverlayFileMissing is the sentinel NewOverlay wraps when a proposed card file is listed in the Card Index but absent on disk.
+// ErrOverlayFileMissing is the sentinel NewOverlay wraps
+// when a proposed card file is listed in the Card Index but absent on disk.
 var ErrOverlayFileMissing = errors.New("planparser: overlay card file is missing on disk")
 
 // Overlay is a plan directory with proposed full contents laid over its files.
@@ -25,8 +28,6 @@ type Overlay struct {
 }
 
 // NewOverlay returns the Overlay of planDir holding files, proposed full contents keyed by plan file name.
-// A name that is not 00-overview.md or a card file the overview on disk lists wraps ErrOverlayName, and a listed card file that is absent on disk wraps ErrOverlayFileMissing.
-// An overview on disk that does not parse is returned as its parse error.
 func NewOverlay(planDir string, files map[string]string) (*Overlay, error) {
 	onDisk := func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(planDir, name)) }
 	overview, err := readOverview(planDir, onDisk)
@@ -55,7 +56,7 @@ func NewOverlay(planDir string, files map[string]string) (*Overlay, error) {
 	return &Overlay{planDir: planDir, files: proposed}, nil
 }
 
-// Parse parses the overlaid plan, as ParsePlanFrom does, and records the overlay on the returned Plan.
+// Parse parses the overlaid plan and records the overlay on the returned Plan.
 func (o *Overlay) Parse() (*Plan, error) {
 	plan, err := ParsePlanFrom(o.planDir, o.readFile)
 	if err != nil {
@@ -65,7 +66,9 @@ func (o *Overlay) Parse() (*Plan, error) {
 	return plan, nil
 }
 
-// ReadFile returns the contents of the plan file name: the proposed contents when the plan was parsed through an Overlay that holds name, and the file under Dir otherwise.
+// ReadFile returns the contents of the plan file name:
+// the proposed contents when the plan was parsed through an Overlay that holds name,
+// and the file under Dir otherwise.
 func (p *Plan) ReadFile(name string) ([]byte, error) {
 	if p.overlay != nil {
 		return p.overlay.readFile(name)
@@ -73,7 +76,10 @@ func (p *Plan) ReadFile(name string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(p.Dir, name))
 }
 
-// RewriteRefs substitutes refs across the plan's card files as the package-level RewriteRefs does, in memory when the plan was parsed through an Overlay and on disk otherwise.
+// RewriteRefs substitutes each canonical ref that is a key of subs with its replacement
+// in the ref bullets of the plan's card files,
+// in memory when the plan was parsed through an Overlay and on disk otherwise.
+// Prose that contains the same text is left alone.
 func (p *Plan) RewriteRefs(subs map[string]string) error {
 	if p.overlay != nil {
 		return rewriteRefsIn(p.Dir, subs, p.overlay.readFile, p.overlay.writeFile)
@@ -81,7 +87,8 @@ func (p *Plan) RewriteRefs(subs map[string]string) error {
 	return RewriteRefs(p.Dir, subs)
 }
 
-// Reparse parses the plan again from its source: the Overlay when the plan was parsed through one, and Dir on disk otherwise.
+// Reparse parses the plan again from its source:
+// the Overlay when the plan was parsed through one, and Dir on disk otherwise.
 // The returned plan keeps the receiver's Part and Ahead scopes.
 func (p *Plan) Reparse() (*Plan, error) {
 	var reparsed *Plan

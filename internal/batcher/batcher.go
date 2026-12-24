@@ -25,7 +25,7 @@ type Batcher interface {
 	// Batch groups cards, given in plan card order, into an ordered list of Batches.
 	// No card runs in an earlier batch than a card it depends on, and each batch keeps card order.
 	// A batchifier that groups only adjacent cards also returns its batches in card order.
-	// plan carries the glyph language the estimator maps refs to files with.
+	// plan carries the glyph language that maps refs to files.
 	// sizes reads the worktree facts it weighs.
 	// before is the number of batches the run executes ahead of cards[0],
 	// so the k-th returned batch is the run's batch at position before + k.

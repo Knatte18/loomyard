@@ -7,7 +7,7 @@ import "github.com/Knatte18/loomyard/internal/configengine"
 // configModule is the config module whose file is gate.yaml.
 const configModule = "gate"
 
-// busyQuitSecKey is the gate.yaml key the CPU watchdog reads.
+// busyQuitSecKey is the gate.yaml key of the CPU watchdog.
 const busyQuitSecKey = "busy_quit_sec"
 
 // formatKey is the gate.yaml key that turns on or off a run's format step, the formatting of a card fixer's files,

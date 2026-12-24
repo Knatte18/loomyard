@@ -1,5 +1,4 @@
-// planfixture_helper_test.go holds the helpers that this package's tests share:
-// readCardFile, requireExactTierRepair and deleteOrderSites.
+// planfixture_helper_test.go holds the helpers that this package's tests share.
 
 package planglyph
 

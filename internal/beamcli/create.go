@@ -1,6 +1,6 @@
-// create.go holds the `lym beam create` sequence.
-// It judges the named board entry, then claims the root and records the beam flag, root-driven for a new beam.
-// It starts the beam's pawl run as a detached first pass, and it skips each step whose result already stands.
+// create.go implements `lym beam create`: it makes a project entry a beam on this machine, claiming an unclaimed root,
+// and starts the beam's pawl run as a detached first pass.
+// A new beam is root-driven, and a step whose result already stands is skipped.
 
 package beamcli
 
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/vscode"
 )
 
-// createDeps holds the seam of every create step, filled over the hub in production and faked in tests.
+// createDeps holds the seam of every create step.
 // Acting names the worktree the verb runs from, and PrimeName the hub's prime.
 // Identity reads this machine's identity, and a nil Identity reads the name Machine returns alone.
 // ParentOf names the slug of the pair a slug was forked from, "" for the prime.
@@ -24,7 +24,7 @@ import (
 // ClearMotifRun removes the slug's batten run records when the run is done and ran the motif recipe;
 // it reports whether it did.
 // StartRun starts the slug's batten run as a detached first pass recording anchor, and returns that start's envelope.
-// ResolveAccount resolves afresh the Claude account the slug's orch runs under, refusing one that resolves to none.
+// ResolveAccount resolves afresh the Claude account the slug's orch runs under.
 // OrchDown reports whether the slug's pair was brought up as a beam and its orch is not live.
 type createDeps struct {
 	Acting         string
@@ -63,7 +63,6 @@ type createResult struct {
 
 // create makes the project entry slug a beam on this machine and starts its pawl run, and returns what each step did.
 // A non-empty anchor is the directory the beam's pair takes as its anchor, recorded in the run's seed; empty keeps its parent's.
-// A refusal before any step runs returns the error with the result gathered so far.
 func create(deps createDeps, slug, anchor string) (createResult, error) {
 	result := createResult{Slug: slug, Worktree: deps.WorktreePath(slug)}
 
@@ -163,20 +162,17 @@ func judgeParentOwner(deps createDeps, owners boardengine.Owners, here, slug str
 	return nil
 }
 
-// createSteps runs the three steps in order, each skipped when its result stands, and records what it did on result.
-// The root is claimed when the board records no root owner;
-// a claim another machine wins is judged again, so a parent that now reads as theirs refuses.
-// The owner step writes the beam flag and the project recipe in one write,
-// and the write also picks a colour for the beam's VS Code windows when it has none.
+// createSteps makes the entry slug a beam and starts its pawl run, and records what it did on result.
+// A step is skipped when its result stands, and the run starts last.
+// The root is claimed when the board records no root owner.
+// The beam flag and the project recipe are recorded, and the beam's VS Code windows get a colour when they have none.
 // A new beam is marked root-driven and records no owner, so it reads the owner of the worktree above it.
 // A project that is a beam already keeps its mark, and a self-driven one records this machine as its owner.
-// A beam recorded with no colour, or a self-driven one recorded for no owner here, runs the step again.
-// The run is the last step, so a beam's pair is made by the run's own Worktree-Create and marked by its Beam-Up.
-// A done run whose pair is gone is first offered to the motif-run clearing step:
-// a motif run that wrote the project's decision record leaves a done record under the same slug.
-// Any other done run stays until the parent's dobby removes it, and the start refuses it meanwhile.
-// Before the run starts, the beam's Claude account is resolved afresh, since the run's Beam-Up launches the orch on it;
-// a setting that resolves to no account this machine can run on refuses the create with no run started.
+// A beam recorded with no colour, or a self-driven one recorded for no owner here, is recorded again.
+// A done run whose pair is gone is removed first when it ran the motif recipe,
+// since a motif run that wrote the project's decision record leaves a done record under the same slug.
+// Any other done run stays.
+// Before the run starts, the beam's Claude account is resolved afresh, since the orch is launched on it.
 func createSteps(deps createDeps, owners boardengine.Owners, here, slug, anchor string, result *createResult) error {
 	rerun := "run `lym beam create " + slug + "` again"
 
@@ -248,7 +244,7 @@ func createSteps(deps createDeps, owners boardengine.Owners, here, slug, anchor 
 
 // orchNextStep returns the clause that names how the beam slug gets its orch, empty when nothing is left to do.
 // A root-driven beam runs no orch until an adopt makes it self-driven, and `lym beam start` refuses it before that.
-// The bring-up of a self-driven beam starts its orch, so only a live run past that point can leave the orch down.
+// A self-driven beam can have its orch down only when its run is live and has brought the beam up.
 func orchNextStep(deps createDeps, slug string, result createResult) string {
 	if result.RootDriven {
 		return fmt.Sprintf("; the beam is root-driven and runs no orch of its own: to give it one, run `lym adopt %s` once the run has brought the beam up, then `lym beam start %s`", slug, slug)

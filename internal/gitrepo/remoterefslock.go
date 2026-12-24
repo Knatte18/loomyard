@@ -41,11 +41,8 @@ func SetRemoteRefsWaitHook(hook func(lockPath string)) {
 // HoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to.
 // It blocks while another holder has the lock, and returns the function that releases it.
 // It first waits out the machine's host wait on origin.
-// It then passes the pause gate the handle's context carries, else the process's, before it takes the lock.
-// A wait there that the carried gate's context ends returns that context's error, with nothing taken.
-// So does a wait for the lock that the end of the handle's context ends.
-// It stays admitted until the release,
-// so a pause never holds a git call made under the lock while other processes wait on it.
+// It then waits while a pause is in force, before it takes the lock.
+// A pause never holds a git call made under the lock, since other processes wait on it.
 // Until the release, a remote call of the process refuses a standing host wait instead of sleeping it,
 // so no host wait is slept while others queue on the lock.
 // A holder that reads origin and then judges the tracking refs sees no fetch and no push's tracking-ref write in between.
@@ -90,7 +87,6 @@ func (r *Repo) withRemoteRefs(call func() error) error {
 }
 
 // FetchWithArgs runs `git fetch` with args under the remote-refs lock and returns git's stdout.
-// It serves a caller that names its own remote and refspecs.
 // A non-zero exit returns *gitexec.GitError.
 func (r *Repo) FetchWithArgs(args ...string) (stdout string, err error) {
 	err = r.withRemoteRefs(func() error {
@@ -101,8 +97,8 @@ func (r *Repo) FetchWithArgs(args ...string) (stdout string, err error) {
 }
 
 // FetchUnderHeldRemoteRefs runs `git fetch` with args without taking the remote-refs lock, and returns git's stdout.
-// It serves a caller that holds the lock already, which a fetch taking it would deadlock,
-// and a fetch that writes no remote-tracking ref, such as one into FETCH_HEAD alone.
+// It is for use while the lock is already held, where a fetch taking it would deadlock,
+// and for a fetch that writes no remote-tracking ref, such as one into FETCH_HEAD alone.
 // A non-zero exit returns *gitexec.GitError.
 func (r *Repo) FetchUnderHeldRemoteRefs(args ...string) (stdout string, err error) {
 	return r.runChecked(append([]string{"fetch"}, args...)...)

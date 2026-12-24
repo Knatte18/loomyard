@@ -1,4 +1,4 @@
-// carrier_test.go drives the takeover of a pending request and the Carrier's goroutine over fakeWorld.
+// carrier_test.go drives the takeover of a pending request and the Carrier's goroutine over a fake world.
 
 package hibernateengine
 
@@ -23,8 +23,7 @@ func newWaitedCarrier(t *testing.T, w *fakeWorld) *Carrier {
 	return carrier
 }
 
-// waitTerminal polls the request file until it holds a terminal request.
-// It fails the test past a deadline, since the carrier's goroutine gives no signal when it ends.
+// waitTerminal waits for the request file to hold a terminal request and returns it.
 func waitTerminal(t *testing.T, w *fakeWorld) Request {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

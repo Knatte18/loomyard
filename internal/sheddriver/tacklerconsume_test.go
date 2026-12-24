@@ -40,7 +40,8 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		applied  bool
 		// mutate changes the status file after the attempt recorded its stop key and pause conditions.
 		mutate func(st *shedengine.Status)
-		// guard is the told goto guard on the base request, nil for none; a refusal carries the guard's own text, not the consume's.
+		// guard is the told goto guard on the base request, nil for none;
+		// a refusal carries the guard's own text, not the consume's.
 		guard       shedengine.GotoGuard
 		wantErr     string
 		wantProduce string

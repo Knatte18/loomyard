@@ -19,8 +19,8 @@ const (
 )
 
 // hereRequest resolves a `lym adopt --here` call to the request it runs, or to the envelope fields it ends with.
-// call carries the call's flags, and a subject, `root` or --all in it is refused.
-// Bolt is pulled once and the subject's owner is read from it.
+// call carries the call's flags.
+// The subject's owner is read from a pulled Bolt.
 // A pull that cannot bring Bolt up to date reads the local Bolt, and its detail becomes a warning of the end.
 // A subject no other machine owns ends `owned_here` with no write and nothing started,
 // and any other gives the request that adopts the subject alone.

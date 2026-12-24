@@ -33,8 +33,6 @@ func requireUpstreamState(t *testing.T, stage string, repo *gitrepo.Repo, want s
 	}
 }
 
-// TestUpstreamSHA follows one clone and its upstream through a first push, another clone's push and a long local history.
-// It then varies the clone's fetch refspecs and merge ref over the same tracking ref.
 func TestUpstreamSHA(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -78,8 +76,6 @@ func TestUpstreamSHA(t *testing.T) {
 	requireUpstreamState(t, "remote with no fetch refspec", repo, pushed, true, true)
 }
 
-// TestRemoteFetchRefspecs reads origin's refspecs as git's default leaves them and once they are namespaced.
-// A remote name the repository does not have is ErrRemoteNotConfigured.
 func TestRemoteFetchRefspecs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

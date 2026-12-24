@@ -100,10 +100,6 @@ func languageLiterals(file *ast.File, literals []string) []languageLiteral {
 	return found
 }
 
-// TestLanguageLiterals_StayInTheTableAndItsAdapters fails on a production file that holds a row's file-name literal.
-// A file the exemptions name may hold one.
-// Such a literal is a language branch the next row cannot reach.
-//
 //lym:guard
 func TestLanguageLiterals_StayInTheTableAndItsAdapters(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -147,6 +143,7 @@ func TestLanguageLiterals_StayInTheTableAndItsAdapters(t *testing.T) {
 		}
 	})
 
+	// A row's file-name literal outside the exempt places is a language branch the next row cannot reach.
 	exempt := scankit.NewAllowlist(literalExemptions)
 	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		file := f.AST(t, parser.SkipObjectResolution)

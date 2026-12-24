@@ -37,6 +37,7 @@ type comparedReading struct {
 	Value  any
 }
 
+// comparedReadings returns what the real-GitHub test compares of each reading, in order.
 func comparedReadings(readings []ghrec.Reading) []comparedReading {
 	compared := make([]comparedReading, len(readings))
 	for i, reading := range readings {
@@ -45,11 +46,6 @@ func comparedReadings(readings []ghrec.Reading) []comparedReading {
 	return compared
 }
 
-// TestRecordings_RealGitHub drives every scenario against the pull request its flags name.
-// It compares each step, whether it failed and its value, with the scenario's recording.
-// With -ghrec.write it writes each recording again instead.
-// It writes none for a run with a failed step or for a recording that does not replay.
-// Its scenarios run one after another, since each sets and restores the same pull request's text.
 func TestRecordings_RealGitHub(t *testing.T) {
 	tiergate.Require(t, 3)
 	t.Parallel()
@@ -60,6 +56,7 @@ func TestRecordings_RealGitHub(t *testing.T) {
 	if !ok {
 		t.Fatalf("-ghrec.repo %q names no owner/repo", *repoFlag)
 	}
+	// The scenarios run one after another, since each sets and restores the same pull request's text.
 	for name, scenario := range scenarios {
 		t.Run(name, func(t *testing.T) {
 			recorder := ghrec.NewRecorder(http.DefaultTransport)

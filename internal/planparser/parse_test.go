@@ -33,8 +33,7 @@ func writePlanFiles(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// minimalOverview is a syntactically complete format-5 overview with a single Card Index entry.
-// Tests that do not care about framing or plan-level sections use it as their base fixture.
+// minimalOverview is a syntactically complete format-5 overview with a single Card Index entry and no plan-level section.
 const minimalOverview = `---
 format: 5
 approved: true
@@ -49,7 +48,7 @@ Framing paragraph.
 1 — only — the only card
 `
 
-// minimalCardFile is a syntactically complete format-5 card file body:
+// minimalCardFile returns a syntactically complete format-5 card file body:
 // one type label carrying a single bullet, plus an **Intent:** line.
 // It has no "none" sentinel anywhere.
 func minimalCardFile(number int, name, editPath string) string {
@@ -58,17 +57,12 @@ func minimalCardFile(number int, name, editPath string) string {
 		"**Intent:** placeholder card.\n"
 }
 
-// TestParsePlan_Overview covers the overview's frontmatter, framing and Card Index parsing:
-// a complete overview, ASCII single and double hyphen Card Index separators, and a missing format: or approved: key.
-// A missing key is not a ParsePlan failure.
-// format-unrecognized and plan-unapproved are Validate's checks, not the parser's.
-// The plan therefore parses with the zero value.
-//
 //testtiming:keep pins the overview's frontmatter, framing and Card Index fields, which TestParsePlan_CardFields does not assert
 func TestParsePlan_Overview(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// wantCard pins one expected Card.
 	type wantCard struct {
 		number  int
 		slug    string
@@ -109,6 +103,8 @@ func TestParsePlan_Overview(t *testing.T) {
 				{2, "double-dash", "intent using a double ASCII hyphen"},
 			},
 		},
+		// A missing format: or approved: key is not a ParsePlan failure, so the plan parses with the zero value:
+		// format-unrecognized and plan-unapproved are Validate's checks, not the parser's.
 		{
 			name:        "absent format and approved parse as zero values",
 			overview:    "---\n{}\n---\n\n# Plan\n\nFraming.\n\n## Card Index\n\n1 — only — the only card\n",
@@ -238,7 +234,8 @@ func TestParsePlan_Overview_Errors(t *testing.T) {
 	}
 }
 
-// mapReader returns a ParsePlanFrom reader over an in-memory file map, wrapping fs.ErrNotExist for absent names.
+// mapReader returns a file reader over an in-memory file map, keyed by filename.
+// The reader's error for an absent name wraps fs.ErrNotExist.
 func mapReader(files map[string]string) func(string) ([]byte, error) {
 	return func(name string) ([]byte, error) {
 		content, ok := files[name]
@@ -342,18 +339,6 @@ func TestParsePlan_CardHeading(t *testing.T) {
 	})
 }
 
-// TestParsePlan_CardFields covers how one card file's body parses into its Card.
-// Each row pins one field family:
-// the one-or-more type-label model and its per-label TargetGroups:
-// two recognized labels on a card, even the same label twice, are the supported shape;
-// zero labels is a defect that card-type-missing catches;
-// a "**Uses:**" label present with no bullets is a non-nil zero-length slice, distinct from an absent label;
-// the ImpactSummary inline remainder plus trailing lines;
-// the retired labels routed to RetiredLabels while terminating the preceding Intent prose;
-// the Rename and Create grammars: a malformed bullet reaches RenameRaw or CreateRaw, not a parse error;
-// and the arrow form reaches its matcher with its backticks intact;
-// a handle-shaped target never picks up a root: prefix;
-// and the optional Commit and Verify fields.
 func TestParsePlan_CardFields(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -379,6 +364,7 @@ Framing paragraph.
 		body     string
 		check    func(t *testing.T, card planparser.Card)
 	}{
+		// Two recognized labels on a card, even the same label twice, are the supported shape.
 		{
 			name: "two type labels",
 			body: "# Card 1 — dual\n\n**Edit:**\n- `a.go`\n**Delete:**\n- `b.go`\n**Intent:** placeholder.\n",
@@ -395,8 +381,8 @@ Framing paragraph.
 				if card.TargetGroups[1].Type != planparser.CardTypeDelete {
 					t.Errorf("card.TargetGroups[1].Type = %q; want %q", card.TargetGroups[1].Type, planparser.CardTypeDelete)
 				}
-				// The targets are canonicalized to their file self glyph form, since both carry a file extension.
-				// ParsePlan's canonicalizeCard rewrites them under the default language: go.
+				// The targets take their file self glyph form under the default language: go,
+				// since both carry a file extension.
 				if want := []string{"a.go#"}; !slices.Equal(card.TargetGroups[0].Refs, want) {
 					t.Errorf("card.TargetGroups[0].Refs = %v; want %v", card.TargetGroups[0].Refs, want)
 				}
@@ -423,6 +409,7 @@ Framing paragraph.
 				}
 			},
 		},
+		// Zero labels is a defect that card-type-missing catches.
 		{
 			name: "no type label",
 			body: "# Card 1 — typeless\n\n**Intent:** placeholder.\n",
@@ -490,6 +477,7 @@ Framing paragraph.
 				}
 			},
 		},
+		// A "**Uses:**" label present with no bullets is distinct from an absent label.
 		{
 			name: "Uses present with no bullets is a non-nil empty slice",
 			body: "# Card 1 — empty uses\n\n**Edit:**\n- `a.go`\n**Uses:**\n**Intent:** placeholder.\n",
@@ -506,9 +494,8 @@ Framing paragraph.
 			},
 		},
 		{
-			// The label line's own remainder lands in ImpactSummary,
-			// and every following non-label line lands in ImpactSummaryTrailing.
-			// Both are captured rather than discarded, so impact-summary-multiline has something to report.
+			// Both the inline remainder and the trailing lines are captured rather than discarded,
+			// so impact-summary-multiline has something to report.
 			name: "ImpactSummary inline remainder plus trailing lines",
 			body: "# Card 1 — multiline impact\n\n**Edit:**\n- `a.go`\n" +
 				"**ImpactSummary:** first line.\nsecond line.\nthird line.\n**Intent:** placeholder.\n",
@@ -534,8 +521,8 @@ Framing paragraph.
 			},
 		},
 		{
-			// The case-sensitive match routes format-3's lowercase label to RetiredLabels.
-			// It does not read that label as format-4's "**Verify:**" field.
+			// Labels are case-sensitive,
+			// so format-3's lowercase label is a retired one, not format-4's "**Verify:**" field.
 			name: "retired lowercase verify label terminates Intent",
 			body: "# Card 1 — half-migrated\n\n**Intent:** prose before verify.\n**verify:** go test ./...\n",
 			check: func(t *testing.T, card planparser.Card) {
@@ -553,8 +540,8 @@ Framing paragraph.
 				}
 			},
 		},
+		// A malformed Rename or Create bullet is not a parse error.
 		{
-			// Both endpoints of every pair are projected into Targets in pair order, Old before New.
 			name: "Rename grammar: well-formed pair and malformed bullet",
 			body: "# Card 1 — rename\n\n**Rename:**\n- `old.Symbol` -> `new.Symbol`\n- this bullet has no arrow at all\n" +
 				"**Intent:** placeholder.\n",
@@ -571,8 +558,7 @@ Framing paragraph.
 			},
 		},
 		{
-			// parseRefField strips backticks before returning a payload.
-			// Routing the arrow form through it would therefore never match the two-backticked-token shape.
+			// The arrow form is two backticked tokens, so stripping its backticks before matching would never match it.
 			// A declaration in Declarations, not CreateRaw, proves the backticks arrived intact.
 			name: "Create grammar: declaration, plain ref and malformed arrow bullet",
 			body: "# Card 1 — create handles\n\n**Create:**\n" +
@@ -669,6 +655,7 @@ Framing paragraph.
 				}
 			},
 		},
+		// Commit and Verify are optional fields.
 		{
 			name: "Commit and Verify fields",
 			body: "# Card 1 — flag\n\n**Edit:**\n- `a.go`\n**Intent:** placeholder.\n" +
@@ -705,13 +692,11 @@ Framing paragraph.
 	}
 }
 
-// TestParsePlan_InlineFieldValueFailsLoud proves that an inline value on a bullet-only field is a fail-loud error.
-// Such a value, as in "**Edit:** `foo.go`", is never silently read as an empty field.
-// The test covers both a type label and "**Uses:**".
 func TestParsePlan_InlineFieldValueFailsLoud(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// An inline value on a bullet-only field, as in "**Edit:** `foo.go`", must not be silently read as an empty field.
 	tests := []struct {
 		name string
 		body string
@@ -742,9 +727,6 @@ func TestParsePlan_InlineFieldValueFailsLoud(t *testing.T) {
 	}
 }
 
-// TestParsePlan_Card_SourcePath proves that each parsed card's SourcePath is the bare worktree-relative token.
-// The token is `_lym/plan/NN-<slug>.md`, never prefixed by the absolute Plan.Dir the fixture is parsed from.
-//
 //testtiming:keep pins SourcePath as the bare worktree-relative token without the absolute plan directory, which TestParsePlan_CardFields does not assert
 func TestParsePlan_Card_SourcePath(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -790,7 +772,8 @@ Framing paragraph.
 	}
 }
 
-// goodPlanDir is this package's format-5 golden happy-path fixture, exercising most card types.
+// goodPlanDir returns the directory of this package's format-5 golden happy-path fixture,
+// which exercises most card types.
 func goodPlanDir() string {
 	return filepath.Join("testdata", "goodplan")
 }
@@ -823,13 +806,6 @@ func goodPlanVariant(t *testing.T, files map[string]string) string {
 	return writePlanFiles(t, contents)
 }
 
-// TestParsePlan_GoldenFixture round-trips testdata/goodplan exactly.
-// The overview's frontmatter, framing, and every field of every card must match the fixture's own canonicalized content.
-// The round trip covers the root: internal/boardcli resolution for a plain path and the // worktree-root escape.
-// Both are followed by glyph canonicalization under the fixture's language: go.
-// It also pins that a glyph survives canonicalization unmodified, even though the fixture's root: is non-empty.
-// Card 2 additionally round-trips a multi-label card: an **Edit:** group followed by a **Create:** group.
-//
 //testtiming:keep pins the full field-by-field round-trip of the golden fixture, which TestValidate_Findings does not assert
 func TestParsePlan_GoldenFixture(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -860,12 +836,13 @@ func TestParsePlan_GoldenFixture(t *testing.T) {
 		t.Fatalf("len(plan.Cards) = %d; want 7", len(plan.Cards))
 	}
 
-	// wantGroup pins one expected TargetGroup: its own Type and its own Refs.
+	// wantGroup pins one expected TargetGroup.
 	type wantGroup struct {
 		typ  planparser.CardType
 		refs []string
 	}
 
+	// wantCard pins one expected Card.
 	type wantCard struct {
 		number           int
 		slug             string
@@ -884,6 +861,8 @@ func TestParsePlan_GoldenFixture(t *testing.T) {
 		hasVerify        bool
 	}
 
+	// A path in the fixture resolves against its root: internal/boardcli, or against the worktree root after a // escape,
+	// and is then canonicalized as a glyph under its language: go.
 	wants := []wantCard{
 		{
 			number: 1, slug: "json-row-type", summary: "define the RowJSON struct",
@@ -1054,10 +1033,6 @@ func TestParsePlan_GoldenFixture(t *testing.T) {
 	}
 }
 
-// TestParsePlan_Language covers the effect of the language: frontmatter key on `Plan.Language` and canonicalization.
-// An absent key defaults to "go" and canonicalizes, and an explicit "go" behaves identically.
-// "none" leaves every ref byte-identical and `SurfaceRefs` empty.
-//
 //testtiming:keep pins the language: key's effect on Plan.Language, canonicalization and SurfaceRefs, which its covering tests do not assert
 func TestParsePlan_Language(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1108,8 +1083,6 @@ func TestParsePlan_Language(t *testing.T) {
 	}
 }
 
-// TestParsePlan_FirstCard pins how the optional first_card overview key parses.
-// A non-integer value reaches validation instead of failing the strict decode.
 func TestParsePlan_FirstCard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1124,6 +1097,7 @@ func TestParsePlan_FirstCard(t *testing.T) {
 		{name: "seven", line: "first_card: 7\n", wantFirst: 7},
 		{name: "zero", line: "first_card: 0\n", wantFirst: 1, wantInvalid: "0"},
 		{name: "negative", line: "first_card: -2\n", wantFirst: 1, wantInvalid: "-2"},
+		// A non-integer value is left for validation to report, not rejected as a parse error.
 		{name: "non-integer", line: "first_card: seven\n", wantFirst: 1, wantInvalid: "seven"},
 		{name: "empty", line: "first_card:\n", wantFirst: 1, wantInvalid: "<empty>"},
 	}
@@ -1146,10 +1120,6 @@ func TestParsePlan_FirstCard(t *testing.T) {
 	}
 }
 
-// TestOverviewWithoutCardIndex covers the overview comparison form that a run hashes.
-// An index change leaves the output equal, and a change anywhere else changes it.
-// An index at the end of the file is cut to the end.
-// A missing heading or an unterminated frontmatter fence errors.
 func TestOverviewWithoutCardIndex(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1163,6 +1133,7 @@ func TestOverviewWithoutCardIndex(t *testing.T) {
 		}
 		return string(got)
 	}
+	// The output is the overview's comparison form, which is hashed.
 	want := cut(t, overview)
 
 	same := map[string]string{

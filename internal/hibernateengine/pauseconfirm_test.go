@@ -1,4 +1,4 @@
-// pauseconfirm_test.go pins PauseAndConfirm called with no request file, as the hub stop calls it:
+// pauseconfirm_test.go pins PauseAndConfirm called with no request file:
 // which entry it owns, the caller label that entry records, and the reason an unconfirmed pause names.
 
 package hibernateengine

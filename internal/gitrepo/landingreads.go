@@ -18,10 +18,8 @@ import (
 
 // PreImageLines returns the ascending 1-based line numbers that the commit at sha removes or replaces.
 // They are numbered in the first parent's version.
-// It returns them per slash-separated path the commit modifies or deletes,
-// and it diffs the tree against the first parent through go-git.
+// It returns them per slash-separated path the commit modifies or deletes.
 // A path the commit only adds has no entry, a binary file has no entry, and a root commit returns an empty map.
-// An invalid sha is ErrInvalidSHA.
 func (r *Repo) PreImageLines(sha string) (map[string][]int, error) {
 	if !validSHA(sha) {
 		return nil, ErrInvalidSHA
@@ -112,11 +110,9 @@ func lineCount(content string) int {
 var blameHeaderPattern = regexp.MustCompile(`^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$`)
 
 // BlameLines returns the SHA of the first-parent commit that attributes each requested 1-based line of relPath at rev.
-// It runs git blame --porcelain --first-parent, with one -L range per run of consecutive lines.
-// go-git's blame has no first-parent mode.
-// Attributing a merged branch's lines to the merge that landed them needs first-parent mode.
-// rev must be a valid hex object name and relPath must not start with '-', else ErrInvalidSHA.
-// With no lines, it returns an empty map without running git.
+// A merged branch's lines are attributed to the merge that landed them.
+// rev must be a valid hex object name and relPath must not start with '-'.
+// With no lines, it returns an empty map.
 func (r *Repo) BlameLines(rev, relPath string, lines []int) (map[int]string, error) {
 	if !validSHA(rev) || strings.HasPrefix(relPath, "-") {
 		return nil, ErrInvalidSHA

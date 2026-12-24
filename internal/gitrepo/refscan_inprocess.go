@@ -1,5 +1,5 @@
 // refscan_inprocess.go answers the ref listings, the branch checkouts, the reflogs and the commit probes in process.
-// Each read answers only where git would give the same answer, and the caller runs git when it does not.
+// Each read answers only where git would give the same answer.
 
 package gitrepo
 
@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotgit"
 )
 
-// objectNameLength is the length of a full hex object name in the SHA-1 repositories go-git reads.
+// objectNameLength is the length of a full hex object name in a SHA-1 repository.
 const objectNameLength = 40
 
 // refGlobCharacters are the characters that make a ref pattern a glob, which only git matches.
@@ -52,7 +52,7 @@ func matchesRefPatterns(patterns []string, name string) bool {
 	return false
 }
 
-// literalRefPatterns reports whether every pattern is one matchesRefPatterns matches as git does.
+// literalRefPatterns reports whether every pattern is a literal one: not empty, and with no glob character.
 func literalRefPatterns(patterns []string) bool {
 	for _, pattern := range patterns {
 		if pattern == "" || strings.ContainsAny(pattern, refGlobCharacters) {
@@ -62,7 +62,8 @@ func literalRefPatterns(patterns []string) bool {
 	return true
 }
 
-// readRefValues lists the refs under refs/ that match patterns, sorted by name, reading no object.
+// readRefValues lists the refs under refs/ that match patterns, sorted by name.
+// It also lists a ref whose object is missing or corrupt.
 // A symbolic ref is listed with the object it resolves to.
 // It is errAskGit for a ref git would skip or fail on: one that does not resolve, or one holding the all-zero name.
 func readRefValues(repo *git.Repository, patterns []string) ([]refValue, error) {
@@ -99,7 +100,6 @@ func readRefValues(repo *git.Repository, patterns []string) ([]refValue, error) 
 }
 
 // describeRefValue reads the object a ref holds and, for an annotated tag, the object the tag names.
-// An object the store lacks is an error, as git skips such a ref.
 func describeRefValue(repo *git.Repository, value refValue) (RefEntry, error) {
 	encoded, err := repo.Storer.EncodedObject(plumbing.AnyObject, value.hash)
 	if err != nil {
@@ -177,8 +177,10 @@ func (r *Repo) forEachRefInProcess(patterns []string) (entries []RefEntry, answe
 }
 
 // refTipsInProcess lists the refs matching patterns with the object each names, read in process.
-// It opens no object.
-// answered is false under the conditions forEachRefInProcess names, except for a missing object.
+// It also lists a ref whose object is missing or corrupt.
+// answered is false when this handle reads through git, a pattern holds a glob character,
+// or the read cannot answer as git would.
+// Such a read is one of a linked worktree with per-worktree refs.
 func (r *Repo) refTipsInProcess(patterns []string) (tips []RefTip, answered bool) {
 	if !r.listsRefsInProcess(patterns) {
 		return nil, false
@@ -353,8 +355,8 @@ func (r *Repo) reflogInProcess(ref string) (entries []ReflogEntry, answered bool
 }
 
 // commitHashInProcess resolves rev to the name of the commit it names, read in process.
-// answered is false when this handle reads through git or commitOf cannot resolve rev.
-// git then answers a missing object, an unusual spelling and a revision that names no commit.
+// answered is false when this handle reads through git or rev does not resolve in process,
+// as for a missing object, an unusual spelling or a revision that names no commit.
 func (r *Repo) commitHashInProcess(rev string) (hash plumbing.Hash, answered bool) {
 	if !r.readsInProcess() {
 		return plumbing.ZeroHash, false

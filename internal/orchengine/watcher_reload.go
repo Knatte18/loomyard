@@ -1,5 +1,5 @@
 // watcher_reload.go is the reload sequence that ends a clear, a compaction and an auto-compaction.
-// It reloads the plugins, loads the skills, retries the skills left missing and types the role pointer, one step at a time.
+// It reloads the plugins, loads the skills, retries the skills left missing and types the role pointer.
 
 package orchengine
 
@@ -52,7 +52,8 @@ func (w *Watcher) startReload(st State, now time.Time) error {
 
 // reloadStep returns the step st is in, normalised.
 // An empty skill list has no skills step.
-// A retry step with nothing to retry has no retry, and any value that is none of these is the pointer step.
+// A retry step with nothing to retry has no retry,
+// and any value that is none of these is the pointer step.
 func (w *Watcher) reloadStep(st State) int {
 	switch {
 	case st.ReloadStep == ReloadStepPlugins:
@@ -80,9 +81,8 @@ func reloadStepName(step int) string {
 
 // typeReloadStep queues the current step as one creel inject.
 // The step is the plugins reload, the skills load, the retry load or the pointer.
-// The first queueing persists the step's time and events offset first,
-// so a turn end read before it never confirms the step.
-// A requeue after a restart or an expiry keeps both,
+// A turn end read before the step's first queueing never confirms the step.
+// A requeue after a restart or an expiry keeps the time and events offset of the first queueing,
 // so the step's timeout never restarts.
 func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 	if st.ReloadTypedAt.IsZero() {
@@ -111,7 +111,8 @@ func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 }
 
 // resentText returns the text a pending step is sent again with.
-// The role pointer states the away state of the time it is sent, and every other step keeps its text.
+// The role pointer states the away state of the time it is sent,
+// and every other step keeps its text.
 func (w *Watcher) resentText(st State) string {
 	// The one typed line of the resuming phase that is no command is the role pointer.
 	if st.Phase == PhaseResuming && !st.Pending.Mail && st.Pending.Command == "" {
@@ -122,7 +123,7 @@ func (w *Watcher) resentText(st State) string {
 
 // hookDelivered reports the delivery mark and whether the session-start hook already delivered the pending pointer.
 // A mark counts when it is dated at or after State.PointerMarkSince and its text is the pending pointer.
-// An unreadable mark counts as no delivery, so the pointer is typed.
+// An unreadable mark counts as no delivery.
 func (w *Watcher) hookDelivered(st State) (ResumeMark, bool) {
 	mark, found, err := ReadResumeMark(w.paths)
 	if err != nil {
@@ -132,8 +133,8 @@ func (w *Watcher) hookDelivered(st State) (ResumeMark, bool) {
 	return mark, found && !mark.At.Before(st.PointerMarkSince) && mark.Text == st.PendingResume
 }
 
-// advanceReload persists the move to step, with retry as the skills its retry step loads.
-// It takes the events offset at the cursor and goes on to queue the step.
+// advanceReload persists the move to step and queues that step,
+// with retry as the skills its retry step loads.
 // The move ends the stall reason of the step it leaves.
 func (w *Watcher) advanceReload(st State, now time.Time, step int, retry []string) error {
 	st.ReloadStep, st.ReloadRetry = step, retry
@@ -151,6 +152,7 @@ func (w *Watcher) advanceReload(st State, now time.Time, step int, retry []strin
 	return w.tickResuming(st, now)
 }
 
+// skipSkill logs that skill is skipped, with cause as the reason.
 func (w *Watcher) skipSkill(st State, skill, cause string) {
 	logger.Warn("orch: skill skipped", "skill", skill, "cause", cause, "strandGUID", st.Strand)
 }
@@ -179,16 +181,17 @@ func (w *Watcher) settleSkillTurn(st State, now time.Time, step int, skills []st
 	return w.advanceReload(st, now, ReloadStepPointer, nil)
 }
 
-// tickResuming walks the reload sequence one step at a time.
-// The sequence runs the plugins step and the skills step.
-// Then come the retry step, when skills were left missing, and the pointer step.
-// The plugins step moves on once creel typed its inject, injected or unconfirmed.
-// A skills or retry step is confirmed by a turn end read after its inject's newest sending record.
+// tickResuming advances the reload sequence of the resuming phase.
+// The sequence is the plugins step, the skills step, the retry step when skills were left missing,
+// and the pointer step.
+// The plugins step moves on once its inject is typed, injected or unconfirmed.
+// A skills or retry step is confirmed by a turn end read after the newest sending of its inject.
 // It is then settled from that turn.
 // The pointer step ends the phase at such a turn end.
 // Every step times out from its first queueing.
 // A timed-out plugins step is logged as skipped.
-// A timed-out skills or retry step skips every skill it loads, and the pointer ends the phase as `resume timed out`.
+// A timed-out skills or retry step skips every skill it loads,
+// and a timed-out pointer step ends the phase as `resume timed out`.
 // A withdrawn inject returns to idle.
 func (w *Watcher) tickResuming(st State, now time.Time) error {
 	step := w.reloadStep(st)

@@ -20,7 +20,6 @@ import (
 // SlackMachine returns the paths of the machine's own Slack files.
 // The token file lies in lym's per-user credential directory.
 // The socket lock and the peers file lie in the per-user config directory.
-// A machine where either directory does not resolve is an error naming the environment variables that decide it.
 // A failed move of an older token file into the credential directory is logged, and the paths come back all the same.
 func SlackMachine() (slackengine.MachinePaths, error) {
 	configDir, ok := standalonestate.UserConfigDir()
@@ -43,9 +42,6 @@ func SlackMachine() (slackengine.MachinePaths, error) {
 
 // SlackGeometry builds the slackengine.Geometry of the hub at hubPath, a canonical path.
 // The shortname is the one the hub's Bolt record holds.
-// A hub with no recorded shortname is an error.
-// The machine's own files come from SlackMachine, and its errors are returned as they are.
-// A machine whose name cannot be read is an error, which is machinename.Name's own.
 func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
 	// Asked first, so a machine with no per-user directory is refused as that.
 	if _, err := SlackMachine(); err != nil {
@@ -60,8 +56,6 @@ func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
 
 // SlackGeometryOf builds the slackengine.Geometry of the hub at hubPath, a canonical path, under shortname.
 // The caller took the shortname from a record, and no Bolt record is read.
-// The machine's own files come from SlackMachine, and its errors are returned as they are.
-// A machine whose name cannot be read is an error, which is machinename.Name's own.
 func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 	machinePaths, err := SlackMachine()
 	if err != nil {

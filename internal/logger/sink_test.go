@@ -25,6 +25,7 @@ import (
 
 var sinkTestFilePattern = regexp.MustCompile(`^trace-\d{8}T\d{6}Z-[0-9a-f]{16}-(\d+)\.log$`)
 
+// listSinkDirFiles returns the names of the files directly in dir, leaving out directories.
 func listSinkDirFiles(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -40,6 +41,7 @@ func listSinkDirFiles(t *testing.T, dir string) []string {
 	return names
 }
 
+// readSinkFirstLine returns the first line of the file at path, without its newline.
 func readSinkFirstLine(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -50,7 +52,7 @@ func readSinkFirstLine(t *testing.T, path string) string {
 	return lines[0]
 }
 
-// readSoleSinkFile returns the content of the one trace file in dir, failing the test when dir holds any other number.
+// readSoleSinkFile returns the content of the one trace file in dir.
 func readSoleSinkFile(t *testing.T, dir string) string {
 	t.Helper()
 	files := listSinkDirFiles(t, dir)
@@ -198,9 +200,6 @@ func TestEnsureDurableSink_AdoptedTraceIDCannotEscapeTheLogsDirectory(t *testing
 	}
 }
 
-// TestSetDurableSinkDirWithWorktreeRoot_AfterArmDoesNotMoveAlreadyOpenedFile pins one ordering:
-// a directory set after the sink is armed does not move the file already opened.
-//
 //testtiming:keep pins that a redirect after arming resets sinkPath, reports not armed and leaves the opened file in place, which TestEnsureDurableSink_ConcurrentRedirectIsRaceFree does not assert
 func TestSetDurableSinkDirWithWorktreeRoot_AfterArmDoesNotMoveAlreadyOpenedFile(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -228,16 +227,12 @@ func TestSetDurableSinkDirWithWorktreeRoot_AfterArmDoesNotMoveAlreadyOpenedFile(
 	}
 }
 
-// TestEnsureDurableSink_ConcurrentRedirectIsRaceFree guards a SetDurableSinkDir* that races the first open of the sink.
-// The sink must end up in one of the two directories, never a path composed from neither.
-// The redirect keeps a standalone run's trace files out of the operator's own repository.
-//
-// It must run under `go test -race` to observe the race itself.
-// The positional assertion below holds either way and catches a half-applied reset.
-//
 //testtiming:keep a regression guard that a redirect racing the first open leaves the sink in one of the two directories, which its covering tests do not assert
 func TestEnsureDurableSink_ConcurrentRedirectIsRaceFree(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The redirect keeps a standalone run's trace files out of the operator's own repository.
+	// Only `go test -race` observes the race itself;
+	// the directory assertion below holds either way and catches a half-applied reset.
 	firstDir := t.TempDir()
 	secondDir := t.TempDir()
 	t.Cleanup(func() { SetDurableSinkDir("") })
@@ -258,7 +253,6 @@ func TestEnsureDurableSink_ConcurrentRedirectIsRaceFree(t *testing.T) {
 		wg.Wait()
 
 		// Whichever order won, re-arming must land the sink in the directory the surviving generation names.
-		// It must never land on a stale composite of the two.
 		if !ensureDurableSink() {
 			t.Fatalf("round %d: ensureDurableSink() ok = false; want true", round)
 		}
@@ -295,9 +289,6 @@ func TestArm_ExplicitVsImplicitProduceIdenticalStaticHeaderFields(t *testing.T) 
 	}
 }
 
-// TestSinkArmTriggers pins what arms the durable sink:
-// an Info-or-above record and a non-zero NotifyExit open it, with the header as first line.
-// No record and NotifyExit(0) leave the directory empty and the sink unarmed.
 func TestSinkArmTriggers(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -338,6 +329,7 @@ func TestSinkArmTriggers(t *testing.T) {
 	}
 }
 
+// countMarkerLines returns how many lines of data are the sink's truncation marker.
 func countMarkerLines(data []byte) int {
 	count := 0
 	for _, line := range strings.Split(string(data), "\n") {
@@ -385,13 +377,6 @@ func TestWriteDurable_SizeCapStopsWritesAfterSingleTruncationMarker(t *testing.T
 	}
 }
 
-// TestWriteDurable_SurvivesLogsDirRenameMidProcess pins the sink's behavior after a rename.
-// The logs directory is renamed and recreated at its original path mid-process, as fabric's content adoption does.
-// A sink that held one file descriptor for the process lifetime would keep writing into the renamed tree.
-// writeDurable opens, appends and closes sinkPath per record.
-// The second write therefore re-opens by path and lands in the recreated directory.
-// Enumerating open file descriptors is out of scope.
-//
 //testtiming:keep a regression guard that a record written after the logs directory is renamed and recreated lands in the recreated directory, which no covering test asserts
 func TestWriteDurable_SurvivesLogsDirRenameMidProcess(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -409,12 +394,13 @@ func TestWriteDurable_SurvivesLogsDirRenameMidProcess(t *testing.T) {
 		t.Fatalf("writeDurable(first record) error = %v; want nil", err)
 	}
 
+	// Content adoption renames the logs directory and recreates it at its original path mid-process.
+	// Enumerating open file descriptors is out of scope.
 	renamedDir := filepath.Join(parent, "logs-renamed")
 	if err := os.Rename(dir, renamedDir); err != nil {
 		t.Fatalf("os.Rename(%q, %q) error = %v; want nil", dir, renamedDir, err)
 	}
-	// Recreate an empty directory at the original path, as fabric's content adoption does after moving the old tree.
-	// A write through a stale descriptor never shows up here.
+	// A write through a stale descriptor never shows up in the directory recreated at the original path.
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatalf("os.Mkdir(%q) (recreate) error = %v; want nil", dir, err)
 	}
@@ -526,9 +512,6 @@ func TestTraceDir_MatchesOverrideAndCreatesNothing(t *testing.T) {
 	}
 }
 
-// TestEnsureDurableSink_ArmingDoesNotSweep pins that arming the sink leaves an aged, dead-pid trace file in place.
-// The sweep runs at process exit, not when the sink is armed.
-//
 //testtiming:keep pins that arming leaves an aged dead-pid trace file in place, which no covering test asserts
 func TestEnsureDurableSink_ArmingDoesNotSweep(t *testing.T) {
 	tiergate.Require(t, 0)

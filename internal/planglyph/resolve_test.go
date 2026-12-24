@@ -1,4 +1,4 @@
-// resolve_test.go covers statusFindings, table-driven against a small fixture repository built under t.TempDir().
+// resolve_test.go covers statusFindings, targetCards and candidateList.
 
 package planglyph
 
@@ -218,12 +218,9 @@ func TestStatusFindings(t *testing.T) {
 	})
 }
 
-// TestTargetCards_IndexesACardOncePerTarget checks that targetCards indexes each card once per target.
-// Both endpoints of every Pairs entry are also projected into Targets,
-// so a Rename card references its own endpoints twice.
-// The index must still hold one entry per card, not one per occurrence.
 func TestTargetCards_IndexesACardOncePerTarget(t *testing.T) {
 	tiergate.Require(t, 0)
+	// A Rename card's Pairs endpoints stand in its Targets too, so it references each of them twice.
 	card := planparser.Card{
 		Number:  1,
 		Slug:    "one",
@@ -240,12 +237,10 @@ func TestTargetCards_IndexesACardOncePerTarget(t *testing.T) {
 	}
 }
 
-// TestStatusFindings_UnrecognizedStatusFailsClosed pins the policy for a status outside quarry's Status vocabulary.
-// Such a status yields a blocking glyph-rejected finding.
-// The vocabulary is closed, so no such status may fall out of the switch with no finding.
-// Widening the vocabulary is therefore a deliberate change to this policy.
 func TestStatusFindings_UnrecognizedStatusFailsClosed(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Quarry's Status vocabulary is closed, so no status outside it may pass with no finding.
+	// Widening the vocabulary is therefore a deliberate change to this policy.
 	plan := &planparser.Plan{Cards: []planparser.Card{{
 		Number: 1, Slug: "one",
 		Targets: []string{"sub#Bar"},
@@ -260,11 +255,9 @@ func TestStatusFindings_UnrecognizedStatusFailsClosed(t *testing.T) {
 	}
 }
 
-// TestCandidateList pins how an ambiguous candidate is rendered.
-// A candidate carrying a File is located as "ID (file, constraint)"; one without keeps the bare ID.
-// Identically named declarations share one glyph ID, so their files are what tell them apart.
 func TestCandidateList(t *testing.T) {
 	tiergate.Require(t, 0)
+	// Identically named declarations share one glyph ID, so their files are what tell them apart.
 	tests := []struct {
 		name       string
 		candidates []constrainedCandidate

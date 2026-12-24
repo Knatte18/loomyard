@@ -1,8 +1,6 @@
-// scope.go implements ScopeGuard, the glyph-granular replacement for the informational
-// changed-files union: it compares the symbols touched, as read when a batch is recorded, against the completed
-// batch's own declared targets, keeping the check's informational posture exactly as it was before
-// the glyph alphabet — plan-predicted impact is frequently incomplete, so a deviation alone never
-// fails a batch.
+// scope.go implements ScopeGuard, which reports symbols and files touched outside a completed batch's own targets.
+// The report is informational:
+// plan-predicted impact is frequently incomplete, so a deviation alone never fails a batch.
 
 package planglyph
 
@@ -16,14 +14,10 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// targetGlyphUnion returns the union of cards' own flat Targets, the exact-match half of ScopeGuard's symbol check.
-// File and package coverage is the other half.
+// targetGlyphUnion returns the union of cards' own flat Targets, for exact matching.
 //
-// Each target is normalized through resolveKeyFor (donecheck.go), so a plan: handle contributes the
-// expected glyph it stands for rather than its literal handle text. Without that, a Create card's
-// handle-shaped target never matched the bare glyph quarry's delta reports for the symbol that card
-// just created, and ScopeGuard flagged every handle-created symbol as touched outside the plan --
-// the exact opposite of what the check is for.
+// A plan: handle contributes the expected glyph it stands for rather than its literal handle text,
+// because the symbol a card creates is reported by its bare glyph.
 func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 	union := make(map[string]bool)
 	for _, c := range cards {
@@ -34,13 +28,17 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 	return union
 }
 
-// ScopeGuard compares delta's Renamed, Created, Deleted and Modified symbol IDs against the union
-// of cards' own target glyphs, emitting one informational finding per symbol touched outside that
-// union, check ID scope-outside-plan, naming the symbol and the file it lives in.
+// ScopeGuard compares delta's Renamed, Created, Deleted and Modified symbol IDs
+// against the union of cards' own target glyphs.
+// It returns one informational finding per symbol touched outside that union, check ID scope-outside-plan,
+// naming the symbol and the file it lives in.
 // The finding's File is that file.
 //
-// plan supplies the alphabet each target is read in, so under csharp a member glyph covers only its own symbol and a namespace self glyph covers no file.
-// A file target covers every symbol in that file, a package target every symbol in a file directly in its directory, and a member target only that member.
+// plan supplies the alphabet each target is read in,
+// so under csharp a member glyph covers only its own symbol and a namespace self glyph covers no file.
+// A file target covers every symbol in that file,
+// a package target every symbol in a file directly in its directory,
+// and a member target only that member.
 // A symbol with several files is covered only when every one is.
 // A Python unit is no path, so under python a self glyph covers by the symbol's own glyph instead.
 // A module self glyph covers every symbol of that module.
@@ -48,18 +46,19 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // It also covers a direct subpackage's own `__init__.py`, never a module inside a subpackage.
 // A renamed symbol is covered when each of its old and new sides is, by its file or by its glyph's unit.
 //
-// It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in, every disposition included, unless some card target covers it.
+// It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in,
+// every disposition included, unless some card target covers it.
 // A target covers a path when its file equals the path or its package directory equals the path's own directory.
 // A Python module or package self glyph names no path, so it covers no such file.
-// The bound is file-granular: a symbol-less change in a target's file or package directory passes, and every other one is reported, a file in a subdirectory of a target's package included.
+// The bound is file-granular: a symbol-less change in a target's file or package directory passes,
+// and every other one is reported, a file in a subdirectory of a target's package included.
 // A file that carries an out-of-target symbol yields that symbol's finding alone.
 //
-// It stays informational, never blocking, for two reasons that must both survive: it preserves the
-// existing, deliberate posture that plan-predicted impact is frequently incomplete so deviation
-// alone never fails a batch; and, when DeltaGit itself failed, this guard is exactly the consumer
-// that is allowed to degrade — an unavailable diff costs visibility, not correctness. That
-// degradation is the caller's own responsibility.
-// This function cannot detect it, since a zero-value delta is indistinguishable from a real empty one.
+// It stays informational, never blocking, for two reasons that must both survive:
+// plan-predicted impact is frequently incomplete, so deviation alone never fails a batch;
+// and when the diff itself failed, this guard is allowed to degrade,
+// since an unavailable diff costs visibility, not correctness.
+// A zero-value delta is indistinguishable from a real empty one, so that degradation is the caller's own responsibility.
 func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.GitDeltaAnswer) []Finding {
 	union := targetGlyphUnion(cards)
 
@@ -78,15 +77,11 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 		})
 	}
 
-	// Renamed pairs need their own loop rather than riding the two below: quarry removes an exact
-	// pair's constituents from Created and Deleted entirely (see drift.go's own note on why that
-	// keeps plan-references-deleted-symbol from colliding with the exact tier), so a renamed symbol
-	// reaches neither of them.
-	// Without this loop one kind of touch would go unreported.
-	// That is a rename of a symbol outside the batch's declared targets.
-	// DetectDrift's gate two logs an unreferenced rename at Debug only, so nothing operator-visible named it at all.
-	// A pair is in scope when EITHER endpoint is a declared target: the card that declared the old
-	// symbol is the card doing the renaming, and a card that declared the new one asked for it.
+	// quarry leaves an exact pair's symbols out of Created and Deleted entirely,
+	// so only Renamed shows a rename of a symbol outside the batch's declared targets.
+	// A pair is in scope when EITHER endpoint is a declared target:
+	// the card that declared the old symbol is the card doing the renaming,
+	// and a card that declared the new one asked for it.
 	// A pair is in scope too when each side is covered on its own, whether by its file or by its glyph's unit.
 	sideCovered := func(side quarry.Symbol) bool {
 		return symbolFilesCovered(plan, cards, []string{side.File}) || selfGlyphsHold(plan, cards, []string{side.ID})
@@ -136,7 +131,8 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 	return findings
 }
 
-// filesWithSymbols returns the files delta gives at least one symbol for, either side of a modified or renamed symbol included.
+// filesWithSymbols returns the files delta gives at least one symbol for,
+// either side of a modified or renamed symbol included.
 func filesWithSymbols(delta quarry.GitDeltaAnswer) map[string]bool {
 	files := make(map[string]bool)
 	for _, s := range delta.Created {
@@ -162,7 +158,8 @@ func filesWithSymbols(delta quarry.GitDeltaAnswer) map[string]bool {
 
 // symbolFilesCovered reports whether every path in files is covered by some non-member target of cards.
 // A member glyph or member `plan:` handle never covers, so it does not extend to its package's other members.
-// A file scope covers a path equal to it, and a directory scope covers a path directly in that directory, never one in a subdirectory.
+// A file scope covers a path equal to it,
+// and a directory scope covers a path directly in that directory, never one in a subdirectory.
 // An empty files covers nothing.
 func symbolFilesCovered(plan *planparser.Plan, cards []planparser.Card, files []string) bool {
 	if len(files) == 0 {
@@ -194,7 +191,8 @@ func symbolFilesCovered(plan *planparser.Plan, cards []planparser.Card, files []
 // selfGlyphsHold reports whether every id in ids is held, through its unit alone, by some self glyph target of cards.
 // Whether a unit holds a member is the target's alphabet's call;
 // an alphabet whose units are paths leaves every id to the file scopes.
-// An id that parses as no glyph of the plan's language is held by none, and an empty ids holds nothing.
+// An id that parses as no glyph of the plan's language is held by none,
+// and an empty ids holds nothing.
 func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string) bool {
 	if len(ids) == 0 || !plan.GlyphLanguage() {
 		return false
@@ -221,7 +219,8 @@ func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string
 	return true
 }
 
-// targetsCover reports whether some target of cards covers path: a file scope equal to path, or a package directory scope equal to the directory path lives in.
+// targetsCover reports whether some target of cards covers path:
+// a file scope equal to path, or a package directory scope equal to the directory path lives in.
 func targetsCover(plan *planparser.Plan, cards []planparser.Card, path string) bool {
 	dir := pathpkg.Dir(path)
 	for _, c := range cards {

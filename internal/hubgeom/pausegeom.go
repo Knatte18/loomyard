@@ -1,4 +1,4 @@
-// pausegeom.go converts a resolved *lymcwd.Location into the geometry every reader of the pause record is told.
+// pausegeom.go converts a resolved *lymcwd.Location into the pause record's geometry.
 
 package hubgeom
 
@@ -12,7 +12,6 @@ import (
 )
 
 // PauseGeometry builds the pauserecord.Geometry for l: the hub's pause record and l's pair slug, empty for the prime.
-// The only error is failing to tell the prime from a task worktree.
 func PauseGeometry(l *lymcwd.Location) (pauserecord.Geometry, error) {
 	prime, err := isPrimeWorktree(l.WorktreePath())
 	if err != nil {

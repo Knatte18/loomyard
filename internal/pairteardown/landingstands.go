@@ -1,5 +1,5 @@
 // landingstands.go holds the one read of whether a pair may be removed while a landing it carries or holds is still owed,
-// and the refusal and ledger cleanup the teardown routes build on it.
+// and the teardown's refusal and ledger cleanup.
 
 package pairteardown
 
@@ -24,7 +24,7 @@ var ErrLandingStands = errors.New("pairteardown: the run's landing entry stands"
 // Such a commit counts only when no landing records it and its board entry is not done.
 // A lost ledger therefore does not free the pair.
 // A dropped landing holds nothing.
-// A pair whose code worktree is gone has no parent branch to read.
+// Such a commit does not hold a pair whose code worktree is gone.
 func LandingStands(hubPath, slug string, pair *lymcwd.Location) (bool, error) {
 	entries, err := pushledger.List(hubPath)
 	if err != nil {
@@ -56,7 +56,8 @@ func unrecordedLandingStands(slug string, pair *lymcwd.Location) (bool, error) {
 	}
 	origin, found, err := fabricengine.ReadOriginFor(pair, slug)
 	if err != nil {
-		// A half-made pair has no readable parent, and its removal must still run.
+		// A half-made pair has no readable parent,
+		// and its removal must still run.
 		logger.Warn("pairteardown: origin record not read, so no unrecorded landing holds the pair", "slug", slug, "error", err)
 		return false, nil
 	}
@@ -81,7 +82,8 @@ func unrecordedLandingStands(slug string, pair *lymcwd.Location) (bool, error) {
 	return stands, nil
 }
 
-// standingLanding reads the teardown's landing seam; a Teardown without one reads none standing.
+// standingLanding reports whether a landing of slug stands.
+// A Teardown without a landing read reports none standing.
 func (t *Teardown) standingLanding(slug string) (bool, error) {
 	if t.landingStands == nil {
 		return false, nil
@@ -101,7 +103,8 @@ func (t *Teardown) refuseWhileLandingStands(slug, retry string) error {
 }
 
 // dropPairLedgerEntry removes the push ledger entry of the removed pair of slug, with the records commit it held back.
-// An entry holding landings is kept, and a failure is logged since the pair is already gone.
+// An entry holding landings is kept,
+// and a failure is logged since the pair is already gone.
 func (t *Teardown) dropPairLedgerEntry(slug string) {
 	key := pushledger.RecordsKey(fabricengine.RecordsWorktreePath(t.prime, slug))
 	entries, err := pushledger.List(t.prime.HubPath)

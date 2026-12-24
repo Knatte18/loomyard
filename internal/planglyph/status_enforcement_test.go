@@ -1,11 +1,7 @@
-// status_enforcement_test.go is the tripwire on reads of quarry's resolve-status vocabulary.
-// It parses the production files directly under internal/planglyph.
-// It fails on a read of that vocabulary outside an allowlisted function.
-// A consumer that reads the vocabulary without a guard fails open when quarry widens it.
-// It fails open the same way on a pre-resolution rejection, so each new read must fail closed before it ships.
+// status_enforcement_test.go fails on a non-allowlisted resolve-status read in the production files directly in planglyph.
+// A new read must fail closed before it ships:
+// unguarded, it fails open on a widened vocabulary or a pre-resolution rejection.
 // It does not verify that the allowlisted consumers handle the vocabulary correctly; their own tests do.
-// It covers this package alone: internal/quarrycli also reads .Status,
-// but it renders quarry's answer back rather than deciding a plan or gate from it.
 
 package planglyph
 
@@ -20,7 +16,6 @@ import (
 )
 
 // statusVocabularySelectors is the closed set of selector names that read quarry's resolve-status vocabulary.
-// statusHitsIn matches exactly these names.
 //
 // "Status" is the field itself.
 // "Known" is the predicate quarry.Status.Known, and "Rejected" is the predicate quarry.ResolveResult.Rejected.
@@ -114,23 +109,21 @@ func statusHitsIn(astFile *ast.File) []statusHit {
 			find(decl, "")
 			continue
 		}
+		// An external or assembly declaration has no body.
 		if fd.Body == nil {
-			continue // no body to scan (an external/assembly declaration).
+			continue
 		}
 		find(fd.Body, fd.Name.Name)
 	}
 	return hits
 }
 
-// TestStatusEnforcement_NoOutOfAllowlistConsumer fails on a vocabulary read outside an allowlisted function.
-// It scans the production files directly under internal/planglyph.
-// Test files are skipped: a test's own assertions against a synthetic status are not a consumer.
-// It spawns no process and carries no build tag.
 func TestStatusEnforcement_NoOutOfAllowlistConsumer(t *testing.T) {
 	tiergate.Require(t, 0)
 	allow := scankit.NewAllowlist(allowedStatusConsumers)
 
 	var failures []string
+	// Test files are skipped: a test's own assertions against a synthetic status are not a consumer.
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal/planglyph"}, Shallow: true}, func(f *scankit.File) {
 		for _, hit := range statusHitsIn(f.AST(t, parser.ParseComments)) {
 			if allow.Allowed(statusConsumerKey(f.Rel, hit.fn)) {
@@ -156,8 +149,6 @@ func TestStatusEnforcement_NoOutOfAllowlistConsumer(t *testing.T) {
 	}
 }
 
-// TestStatusHitsIn_CatchesOutOfAllowlistConsumer is a self-test on a synthetic source string.
-// The string reads the vocabulary from a function outside allowedStatusConsumers, and statusHitsIn must report it.
 func TestStatusHitsIn_CatchesOutOfAllowlistConsumer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const src = `package fakeplanglyph
@@ -178,10 +169,6 @@ func newUnguardedConsumer(r quarry.ResolveResult) bool {
 	}
 }
 
-// TestStatusHitsIn_CatchesRejectedConsumer checks that a Rejected read trips statusHitsIn.
-// The fixture is the fail-open shape: a consumer that treats "not a pre-resolution rejection" as "resolved".
-// That is wrong for an out-of-vocabulary non-empty status, for which Rejected reports false,
-// and the fixture names no Status selector, so a scan keyed on the field alone would miss it.
 func TestStatusHitsIn_CatchesRejectedConsumer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const src = `package fakeplanglyph
@@ -205,9 +192,6 @@ func newRejectedConsumer(r quarry.ResolveResult) bool {
 	}
 }
 
-// TestStatusHitsIn_CatchesUnitConsumer checks that a read of Unit trips statusHitsIn.
-// ResolveResult.Unit draws from the same vocabulary, so a consumer reading only Unit is a vocabulary consumer.
-// The fixture names no Status, Known or Rejected selector, so the match must cover Unit.
 func TestStatusHitsIn_CatchesUnitConsumer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const src = `package fakeplanglyph
@@ -228,8 +212,6 @@ func newUnitConsumer(r quarry.ResolveResult) bool {
 	}
 }
 
-// TestStatusHitsIn_CatchesKnownConsumer checks that a read of Known trips statusHitsIn.
-// Reading the vocabulary through the Known predicate, rather than the field, still needs an allowlist row.
 func TestStatusHitsIn_CatchesKnownConsumer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const src = `package fakeplanglyph
@@ -250,8 +232,6 @@ func newKnownConsumer(s quarry.Status) bool {
 	}
 }
 
-// TestStatusHitsIn_UnrelatedSelectorNotCaught checks that statusHitsIn matches on the selector's own name.
-// A read of another field of the same type must not be reported as a vocabulary read.
 func TestStatusHitsIn_UnrelatedSelectorNotCaught(t *testing.T) {
 	tiergate.Require(t, 0)
 	const src = `package fakeplanglyph

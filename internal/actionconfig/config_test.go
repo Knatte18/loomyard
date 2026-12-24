@@ -1,5 +1,5 @@
 // config_test.go verifies the scripts action.yaml gives, their defaults and the entries it refuses.
-// The hub file is seeded with a plain file write under t.TempDir(), so the test stays spawn-free.
+// The test stays spawn-free.
 
 package actionconfig_test
 

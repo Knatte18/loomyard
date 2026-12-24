@@ -1,7 +1,6 @@
-// treereads.go holds the reads of trees, diffs, the index and the ignore rules that run git.
-// They cover the tree listings and file reads at a revision.
-// They cover the changed paths and line counts between two revisions; the changed paths of two commits read in process.
-// They also cover patches, the patch id, index and file listings, the ignore check and the tree of the working tree.
+// treereads.go holds the reads of trees, diffs, the index and the ignore rules.
+// They cover the tree listings, file reads at a revision, the changed paths and line counts between two revisions,
+// patches, the patch id, index and file listings, the ignore check and the tree of the working tree.
 
 package gitrepo
 
@@ -146,7 +145,8 @@ func (r *Repo) Blob(sha string) ([]byte, error) {
 }
 
 // HashFile returns the SHA of the blob that staging the file at relPath, relative to the checkout, would record.
-// The filters and line-ending conversion of that path apply, and no object is written.
+// The filters and line-ending conversion of that path apply,
+// and no object is written.
 func (r *Repo) HashFile(relPath string) (string, error) {
 	stdout, err := r.runChecked("hash-object", "--", relPath)
 	if err != nil {
@@ -167,9 +167,6 @@ type DiffQuery struct {
 // ChangedPaths returns the slash-separated paths that differ between from and to, in git's order.
 // from and to may each name a commit or a tree.
 // A rename counts as a deletion and an addition, so both its paths are listed.
-// Two commits with no filter and only plain pathspecs are diffed in process.
-// A plain pathspec has no glob character, magic prefix or "." element.
-// Git answers every other query, and one the in-process read cannot answer as git would.
 func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
 	if !validRev(from) || !validRev(to) {
 		return nil, ErrInvalidSHA
@@ -189,16 +186,13 @@ func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
 	return nulFields(stdout), nil
 }
 
-// changedPathsInProcess lists the paths that differ between the trees of the commits from and to, diffed through go-git.
+// changedPathsInProcess lists the paths that differ between the trees of the commits from and to.
 // Each path is listed once, in bytewise order, which is git's order for the paths of two trees.
-// It is errAskGit when this handle reads through git, or q sets a filter or a pathspec that is not plain.
-// It is errAskGit when from or to is no revision commitOf resolves to a commit.
-// A repository with a replace ref is errAskGit too, since git would diff the replacement.
-// git reads a pathspec relative to the directory it runs in, so a pathspec on a handle off a checkout root is errAskGit.
 func (r *Repo) changedPathsInProcess(from, to string, q DiffQuery) ([]string, error) {
 	if q.Filter != "" || !r.readsInProcess() {
 		return nil, errAskGit
 	}
+	// git reads a pathspec relative to the directory it runs in, so matching one here needs a checkout root.
 	if len(q.Pathspec) > 0 {
 		if _, err := r.geometry(); err != nil {
 			return nil, errAskGit
@@ -213,6 +207,7 @@ func (r *Repo) changedPathsInProcess(from, to string, q DiffQuery) ([]string, er
 		return len(q.Pathspec) == 0 || slices.ContainsFunc(q.Pathspec, func(spec string) bool { return matchesPlainPathspec(path, spec) })
 	}
 	paths, err := readGoGit(r, func(repo *git.Repository) ([]string, error) {
+		// With a replace ref, git would diff the replacement.
 		replaced, err := readRefValues(repo, []string{replaceRefPrefix})
 		if err != nil || len(replaced) > 0 {
 			return nil, errAskGit
@@ -316,7 +311,8 @@ type LineCount struct {
 	Added   int
 	Deleted int
 
-	// Binary marks a change git counts no lines of; Added and Deleted are then 0.
+	// Binary marks a change git counts no lines of;
+	// Added and Deleted are then 0.
 	Binary bool
 }
 
@@ -398,7 +394,8 @@ type PatchQuery struct {
 }
 
 // Patch returns the patch that takes the revision from to the revision to, or to the working tree when to is empty.
-// A rename shows as a deletion and an addition, and neither an external diff driver nor a text conversion applies.
+// A rename shows as a deletion and an addition,
+// and neither an external diff driver nor a text conversion applies.
 func (r *Repo) Patch(from, to string, q PatchQuery) (string, error) {
 	if !validRev(from) || (to != "" && !validRev(to)) {
 		return "", ErrInvalidSHA
@@ -420,7 +417,8 @@ func (r *Repo) Patch(from, to string, q PatchQuery) (string, error) {
 
 // NewFilePatch returns the patch that adds the file at relPath, relative to the checkout, as a new file.
 // The index plays no part, so an untracked file renders as a tracked one does.
-// A binary file renders as a patch git can apply, and context is the number of context lines.
+// A binary file renders as a patch git can apply,
+// and context is the number of context lines.
 func (r *Repo) NewFilePatch(relPath string, context int) (string, error) {
 	stdout, err := r.runChecked("diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
 		"-U"+strconv.Itoa(context), "--", "/dev/null", relPath)
@@ -497,10 +495,7 @@ type FileQuery struct {
 // go-git's own index.Merged constant is 1, the stage of a conflict's common ancestor, so it cannot stand in.
 const mergedStage index.Stage = 0
 
-// indexEntriesInProcess returns the checkout's index entries in index order, read through go-git.
-// It is errAskGit when this handle reads through git.
-// It is errAskGit for a bare repository, which has no index.
-// It is errAskGit when go-git cannot decode the index, as for a split or sparse index.
+// indexEntriesInProcess returns the checkout's index entries in index order.
 func (r *Repo) indexEntriesInProcess() ([]*index.Entry, error) {
 	if !r.readsInProcess() {
 		return nil, errAskGit
@@ -521,7 +516,7 @@ func (r *Repo) indexEntriesInProcess() ([]*index.Entry, error) {
 	return entries, nil
 }
 
-// isPlainPathspec reports whether spec names a path or a directory literally, so a prefix test matches as git does.
+// isPlainPathspec reports whether spec names a path or a directory literally.
 // A glob character, a magic prefix, ".", an empty element and a "." or ".." element all need git's own pathspec rules.
 func isPlainPathspec(spec string) bool {
 	if spec == "" || spec == "." || strings.HasPrefix(spec, ":") || strings.HasPrefix(spec, "/") ||
@@ -545,10 +540,7 @@ func matchesPlainPathspec(path, spec string) bool {
 	return path == spec || strings.HasPrefix(path, spec+"/")
 }
 
-// trackedFilesInProcess lists the tracked files q selects from the index, read in process.
-// It is errAskGit unless q asks for the tracked listing alone with plain pathspecs.
-// It is errAskGit for an index with an unmerged entry, which git lists once per stage.
-// A submodule matched by a pathspec ending in a slash is errAskGit too.
+// trackedFilesInProcess lists the tracked files q selects from the index.
 func (r *Repo) trackedFilesInProcess(q FileQuery) ([]string, error) {
 	if q.Untracked || q.Ignored || q.CollapseDirs {
 		return nil, errAskGit
@@ -584,9 +576,6 @@ func (r *Repo) trackedFilesInProcess(q FileQuery) ([]string, error) {
 }
 
 // Files lists the checkout-relative, slash-separated paths of the files q selects, in git's order.
-// The tracked listing reads the index in process when every pathspec is plain.
-// A plain pathspec has no glob character, magic prefix or "." element.
-// Git answers every other query, and a tracked listing the in-process read cannot answer as git would.
 func (r *Repo) Files(q FileQuery) ([]string, error) {
 	if paths, err := r.trackedFilesInProcess(q); err == nil {
 		return paths, nil
@@ -622,7 +611,8 @@ type IgnoreQuery struct {
 }
 
 // IgnoredPaths returns those of paths that the checkout's ignore rules ignore, each as given.
-// A path is checkout-relative, and one ending in a slash names a directory.
+// A path is checkout-relative,
+// and one ending in a slash names a directory.
 func (r *Repo) IgnoredPaths(paths []string, q IgnoreQuery) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -648,8 +638,8 @@ func (r *Repo) IgnoredPaths(paths []string, q IgnoreQuery) ([]string, error) {
 
 // WorktreeTree returns the id of the git tree that `git add -A` would stage from the working tree.
 // Uncommitted edits count, so a committed change and the same bytes left uncommitted give the same id.
-// The checkout's exclude and ignore files apply to untracked paths, and every tracked file stays in the tree.
-// The tree is built in a throwaway index in a temporary directory, which it removes.
+// The checkout's exclude and ignore files apply to untracked paths,
+// and every tracked file stays in the tree.
 // The real index, HEAD and every ref are left untouched.
 func (r *Repo) WorktreeTree() (string, error) {
 	dir, err := lymtemp.MkdirTemp("worktree-tree-index-*")

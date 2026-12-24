@@ -1,5 +1,5 @@
 // layers.go implements a module's layer stack: where each layer's file lives and which keys each upper layer may hold.
-// It merges the present layers into one unexpanded document, which the loaders in config.go resolve through.
+// It merges the present layers into one unexpanded document.
 
 package configengine
 
@@ -23,7 +23,7 @@ import (
 // Anchor is the reading worktree's anchor, and Board is the hub's board dir, empty standalone.
 // Records is the absolute path of the records checkout paired with the anchor's worktree;
 // it is empty outside a hub or when that checkout does not exist.
-// No layer reads it; an engine whose session writes into the checkout takes it from here.
+// No layer reads it.
 // Local, when not nil, is a local layer held in memory, which a load reads in place of every local file under Anchor.
 // Like those files it applies only when Anchor is set, and no write reaches it.
 // It serves a load that must answer for a worktree whose local files are not yet written.
@@ -31,7 +31,7 @@ import (
 // NoBoard, when Board is empty, states why the hub holds no board dir and the way forward, as the caller found them.
 // A refusal over an absent base file then names it in place of the worktree reconcile.
 // Prime marks Anchor as the hub's prime worktree, whose tracked config is the board dir's file:
-// with Board set, the prime has no worktree layer, so none stacks and no write reaches one.
+// with Board set, the prime has no worktree layer and no write reaches one.
 // The caller sets each field, since none is derived.
 type Dirs struct {
 	Anchor  string
@@ -106,7 +106,7 @@ const (
 // the local layer's refusal of that key ends with that text as the way forward.
 // HubOnlyWayForward maps a top-level key that a task's run settings may not carry.
 // The map gives the text telling the operator where to set it instead;
-// the key still loads from the hub layers, and only the run-settings refusal reads the map.
+// the key still loads from the hub layers.
 // MovedKeys maps each old dotted key the module has moved to its new dotted path;
 // the local rule, the loads and a set refuse an old name.
 // CrossMoves is the table of keys other modules hand to this one, each entry naming the old module, key and new path;
@@ -157,8 +157,8 @@ type CrossMove struct {
 // Leaves expands the move's old area in document to a table mapping each leaf under area to the same leaf under newArea.
 // prefix holds one key per level and leads to the mapping area and newArea are relative to.
 // A non-mapping value at area maps to newArea, joined with ScalarLeaf when that is set.
-// A Drop entry maps every leaf to the empty path, which a key move drops.
-// An absent area yields an empty table, and a document that does not parse is an error.
+// A Drop entry maps every leaf to the empty path, which marks a leaf to drop.
+// An absent area yields an empty table.
 func (m CrossMove) Leaves(document []byte, prefix []string, area, newArea string) (map[string]string, error) {
 	table, err := yamlengine.AreaLeafMoves(document, prefix, area, newArea, m.ScalarLeaf)
 	if err != nil || !m.Drop {
@@ -203,8 +203,7 @@ func MachineFile(board, module string) string {
 // LayerFile returns the file of a layer and whether that layer applies under dirs.
 // The default layer applies when Board is set;
 // the worktree layer when Anchor is set and either Board is empty or the module is per-worktree and Anchor no prime's;
-// the machine layer when [HasMachineLayer] holds and both Anchor and Board are set,
-// so a load that sets only Board, as a hub-file check does, stacks none;
+// the machine layer when [HasMachineLayer] holds and both Anchor and Board are set;
 // the local layer when Anchor is set.
 // The template layer never has a file.
 func LayerFile(dirs Dirs, spec Spec, layer Layer) (string, bool) {
@@ -317,7 +316,6 @@ func retiredCovering(spec Spec, path string) (string, Category, bool) {
 // A key is held when doc has a value at exactly that path.
 // An old key that is also the area its new path lies under is held only while its value is not a mapping.
 // A mapping there is the new area.
-// The error is a parse failure of doc, which a caller that already parsed doc never sees.
 func MovedKeyIn(spec Spec, doc []byte) (oldKey, newPath string, found bool, err error) {
 	var parsed yaml.Node
 	if err := yaml.Unmarshal(doc, &parsed); err != nil {
@@ -611,7 +609,6 @@ type LayerDoc struct {
 // The machine file is checked by [ValidateMachine] and the local one by [ValidateLocal];
 // a failure is marked [ErrInvalid] and names the file.
 // An absent file is skipped, and an empty or comment-only machine or local file is dropped.
-// No reconcile reads or writes the machine file.
 func Layers(dirs Dirs, spec Spec) ([]LayerDoc, error) {
 	return readLayers(dirs, spec, true)
 }
@@ -705,9 +702,8 @@ type Stack struct {
 	Origins map[string]LayerDoc
 }
 
-// StackLayers returns the module's stack under dirs, and an error when a present layer is unreadable or invalid.
+// StackLayers returns the module's stack under dirs.
 // No present layer yields an empty Doc.
-// It merges the layers in stack order.
 func StackLayers(dirs Dirs, spec Spec) (Stack, error) {
 	return stackLayers(dirs, spec, true)
 }
@@ -716,7 +712,6 @@ func StackLayers(dirs Dirs, spec Spec) (Stack, error) {
 // The value is as yaml.v3 decodes it, returned with that layer's file path.
 // set is false when no present file layer sets the key.
 // The template is never read, so a caller reads what one place's own files set by telling only that place's dir.
-// A present layer that is unreadable or invalid is an error, as for [Layers].
 func TopLevelValue(dirs Dirs, spec Spec, key string) (value any, path string, set bool, err error) {
 	layers, err := Layers(dirs, spec)
 	if err != nil {
@@ -734,7 +729,7 @@ func TopLevelValue(dirs Dirs, spec Spec, key string) (value any, path string, se
 	return nil, "", false, nil
 }
 
-// stackLayers merges a module's layers in stack order, reading them through readLayers with the given anchorLayers.
+// stackLayers returns the module's stack under dirs; anchorLayers false leaves out the worktree and local layers.
 func stackLayers(dirs Dirs, spec Spec, anchorLayers bool) (Stack, error) {
 	layers, err := readLayers(dirs, spec, anchorLayers)
 	if err != nil {
@@ -760,8 +755,6 @@ func stackLayers(dirs Dirs, spec Spec, anchorLayers bool) (Stack, error) {
 // Provenance returns the module's resolved configuration with each unit's line comment naming the layer it came from:
 // the highest layer whose document holds the unit, or the template layer when none does.
 // The template layer is labelled template:<value> when the overlay document the base picks holds the unit.
-// The resolved configuration is loaded first, so its strictness and refusals apply,
-// and an absent base layer errors rather than degrading.
 func Provenance(dirs Dirs, spec Spec) ([]byte, error) {
 	resolved, err := Load(dirs, spec)
 	if err != nil {
@@ -837,8 +830,7 @@ func topLevelKeys(doc *yaml.Node) []string {
 
 // KeyAtLine returns the dotted path of the deepest mapping key whose entry spans line in a resolved document.
 // It returns "" when no entry spans line.
-// An entry spans from its key's line up to the next key's line,
-// so a loader names the key a value decoding error at that line belongs to.
+// An entry spans from its key's line up to the next key's line.
 // A mapping written in flow style is a value, so its keys are not part of the path.
 func KeyAtLine(contents []byte, line int) string {
 	var root yaml.Node

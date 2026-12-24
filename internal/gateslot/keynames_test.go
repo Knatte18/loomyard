@@ -1,4 +1,4 @@
-// keynames_test.go covers the full key name a timed-out run's halt detail cites.
+// keynames_test.go covers the full name of the gate.yaml key that bounds a tier or the build.
 
 package gateslot_test
 
@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTimeoutKeyName pins that a tier's bound lies under gate.tiers and the build's bound does not.
 func TestTimeoutKeyName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// arbiterstop_test.go pins the eligibility answer the Go driver's escalation fact takes.
+// arbiterstop_test.go pins which stops and escalations are eligible for the arbiter.
 
 package arbiterstop
 
@@ -19,8 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheck_RefusesLandingHalts pins Check's refusal of a blocked landing halt, ending in HandBackWayForward.
-// It also pins that Check admits a Weave reroute-cap halt and an ordinary blocked halt.
 func TestCheck_RefusesLandingHalts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -63,10 +61,6 @@ func TestCheck_RefusesLandingHalts(t *testing.T) {
 	}
 }
 
-// TestEligibility_BattenRule pins batten's rule through Check:
-// a tackler-escalated stop is eligible unless it is a spent budget, an unmet precondition or a pause-honoured Land stop.
-// Those refusals end in BattenHandBackWayForward.
-// Loom-shaped readers keep loom's answer for the budget and precondition stops.
 func TestEligibility_BattenRule(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -106,12 +100,10 @@ func TestEligibility_BattenRule(t *testing.T) {
 	}
 }
 
-// TestEligibility_InterruptedPawlRows pins that an interrupted stop is eligible at Beam-Up, Beam-Await and Beam-Down:
-// each row's stop carries the interrupt policy that loomshed looks up for it,
-// so the arbiter admits an interrupted stop the driver re-stepped past its repair cap.
 func TestEligibility_InterruptedPawlRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// An interrupted stop that was re-stepped past its repair cap must still be eligible at these rows.
 	for _, row := range []string{pawlengine.NameBeamUp, pawlengine.NameBeamAwait, pawlengine.NameBeamDown} {
 		t.Run(row, func(t *testing.T) {
 			t.Parallel()
@@ -124,9 +116,6 @@ func TestEligibility_InterruptedPawlRows(t *testing.T) {
 	}
 }
 
-// TestEscalationEligible pins EscalationEligible over fake readers:
-// only a pending hard-cap, circling, budget, decision or stalemate escalation is eligible.
-// Every refused row also runs Check over an awaiting status and wants the refusal to end with HandBackWayForward.
 func TestEscalationEligible(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

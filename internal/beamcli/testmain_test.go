@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
-// The hermetic environment keeps the hub-backed integration tests away from the operator's gitconfig,
-// and every temp file lives in the process run directory.
+// testmain_test.go runs the package's tests in a hermetic git environment,
+// which keeps the hub-backed integration tests away from the operator's gitconfig.
+// Every temp file lives in the process run directory.
 
 package beamcli
 

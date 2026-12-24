@@ -59,7 +59,7 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the creel module's configuration through the hub-wide layer stack under dirs.
+// LoadConfig loads the creel module's hub-wide configuration under dirs.
 // A hub whose base file is absent resolves the template, which trusts no hub.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())

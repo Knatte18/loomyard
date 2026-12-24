@@ -114,7 +114,7 @@ func writeChanged(dir, name, text string) (bool, error) {
 	return true, nil
 }
 
-// overviewText renders the overview of layers: a section per file of targetViews, in their order.
+// overviewText renders the overview of layers: a section per file that shows a part of what heddle delivers, in a fixed order.
 // Each section says what its file shows and lists, in render order, every entry that reaches a target the file shows.
 // A row names the entry's order, source and slug, where it lands among the file's targets, and what it does.
 // An entry that reaches the targets of several files has a row in each of their sections.

@@ -1,10 +1,5 @@
 // push.go implements the push surface: pushes, remote-branch moves and deletions, and tracking-ref removal.
-// Each push sends to the remote's push URL outside the remote-refs lock.
-// Every push goes out in the repository's push round, with the other pushes queued for the same URL.
-// That covers a tag push, a remote-branch delete and a leased update.
-// Git writes no remote-tracking ref while the transfer runs.
-// Once the transfer succeeded, the push records the result in the tracking ref under the lock.
-// The tracking-ref drop runs wholly under the lock.
+// Each push sends to the remote's push URL outside the remote-refs lock, and tracking-ref writes run under it.
 // Committing is always the caller's separate StageAndCommit or StageAllAndCommit call.
 
 package gitrepo
@@ -25,9 +20,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// ErrPushRejected is matched with errors.Is against the error PushRebaseFree returns when the remote rejects the push.
+// ErrPushRejected is matched with errors.Is against the error an unforced branch or commit push returns
+// when the remote rejects it.
 // The rejection is a non-fast-forward push or a remote reason such as a declining hook.
-// A rejection alone does not show that origin holds commits the branch lacks; a caller that must know fetches and compares.
+// A rejection alone does not show that origin holds commits the branch lacks;
+// a caller that must know fetches and compares.
 var ErrPushRejected = errors.New("gitrepo: push rejected")
 
 // ErrLeaseRejected is matched with errors.Is against the error that a leased remote-branch update or delete returns.
@@ -64,8 +61,7 @@ var ErrPushAuthRefused = errors.New("gitrepo: push refused for authentication or
 // They use GitHub's wording, untranslated, so a translated git locale defeats the match.
 var authRefusalTriggers = []string{"Permission to", "denied to", "returned error: 403", "Authentication failed", "could not read Username"}
 
-// pushPlainWithRetry runs the plain push through PushWithRetry.
-// Each attempt goes out in the repository's push round.
+// pushPlainWithRetry runs the plain push with retry.
 // Every attempt and backoff runs outside the remote-refs lock.
 // Once an attempt succeeds, the pushed commit is recorded in the branch's tracking ref under the lock.
 // With both remote and branch empty, it pushes the checked-out branch to the default push remote.
@@ -109,11 +105,12 @@ func (r *Repo) traceLandedPush(dest pushDestination, sha string) {
 }
 
 // recordLandedPush records a push whose transfer already landed, sha being the remote ref's new tip, "" for a delete.
-// It first leaves the push's trace line.
+// It also leaves the push's trace line.
+// With keepNewer set, a tracking ref already at a descendant of sha stays there.
 // It logs a failure of the record instead of returning it.
 // The remote has changed, so reporting the push as failed would be wrong.
 // A fetch corrects a tracking ref that the push moved.
-// A ref that a delete left behind stays until something drops it, so the warning names that ref.
+// A ref that a delete left behind stays until something drops it.
 func (r *Repo) recordLandedPush(dest pushDestination, sha string, keepNewer bool) {
 	r.traceLandedPush(dest, sha)
 	if err := r.recordPush(dest, sha, keepNewer); err != nil {
@@ -139,7 +136,6 @@ func (r *Repo) PushCommit(remote, sha, branch string, ns RefNamespace) error {
 }
 
 // PushTag pushes the local tag to the named remote, under the origin ref name ns maps the tag to, in one attempt.
-// The push goes out in the repository's push round.
 // It never forces, takes no remote-refs lock and writes no local ref.
 func (r *Repo) PushTag(remote, tag string, ns RefNamespace) error {
 	dest, err := r.resolvePushDestination(remote, tag, ns)
@@ -157,9 +153,7 @@ const configKeyNotSetExit = 5
 
 // DropRemoteTracking deletes the remote-tracking ref refs/remotes/<remote>/<branch>.
 // It unsets branch.<branch>.remote and branch.<branch>.merge, all in one hold of the remote-refs lock.
-// An absent tracking ref and an absent upstream setting are no error, so a repeated call succeeds; any other git failure is returned.
-// A setting that a read in process finds absent costs no git process.
-// Neither does an absent tracking ref, where this handle's reads run in process.
+// An absent tracking ref and an absent upstream setting are no error, so a repeated call succeeds.
 // It touches no remote and no local branch.
 func (r *Repo) DropRemoteTracking(remote, branch string) error {
 	return r.withRemoteRefs(func() error {
@@ -187,7 +181,7 @@ func (r *Repo) DropRemoteTracking(remote, branch string) error {
 
 // DeleteRemoteTrackingRef deletes the remote-tracking ref of a branch.
 // It is the ref that the remote's fetch refspecs map the branch's ref under ns to.
-// The ref is resolved as a push destination resolves its tracking ref, and deleted in one hold of the remote-refs lock.
+// The ref is deleted in one hold of the remote-refs lock.
 // It touches no config, so the branch keeps its upstream setting and reads as upstream-set with a pruned ref.
 // An absent ref, or a remote whose refspecs map no ref, is no error.
 // It touches no remote and no local branch.
@@ -211,8 +205,8 @@ func (r *Repo) DeleteRemoteTrackingRef(remote, branch string, ns RefNamespace) e
 // A branch with no upstream gets its remote branch as upstream.
 // A rejection returns an error wrapping ErrPushRejected with git's rejection line.
 // It covers a non-fast-forward and a remote reason such as a declining hook.
-// A remote "(failed)" or "cannot lock ref" refusal is retried a bounded number of times,
-// and an exhausted retry wraps ErrPushRetriesExhausted rather than mapping to ErrPushRejected.
+// A remote "(failed)" or "cannot lock ref" refusal that outlasts the bounded retry
+// wraps ErrPushRetriesExhausted rather than mapping to ErrPushRejected.
 // A refusal for want of authentication or permission wraps ErrPushAuthRefused with git's refusal line.
 // It is never retried, and it never maps to ErrPushRejected.
 // It takes no push-serialising lock of its own;
@@ -277,11 +271,8 @@ func lastLineHolding(stderr string, triggers []string) (line string, found bool)
 }
 
 // DeleteRemoteBranch deletes the origin ref ns maps branch to on the named remote via `git push --delete`.
-// It first lists that exact ref with `git ls-remote`, because git deletes a missing full-name ref silently.
 // An absent remote ref returns (false, nil) and pushes nothing, an idempotent success.
-// The executors in fabric's destruction gate are idempotent for an already-absent target,
-// and the common case is a branch that was never pushed.
-// deleted is returned separately from err so the caller's mutation record can tell a removal from an absent ref.
+// deleted tells a removal from an absent ref.
 // The deletion runs outside the remote-refs lock,
 // and the branch's remote-tracking ref is deleted under it afterwards.
 func (r *Repo) DeleteRemoteBranch(remote, branch string, ns RefNamespace) (deleted bool, err error) {
@@ -348,14 +339,13 @@ func (r *Repo) DeleteRemoteBranchLeased(remote, branch, expectSHA string, ns Ref
 }
 
 // UpdateRemoteBranchLeased moves the origin ref ns maps branch to on the named remote to sha.
-// It runs under a force-with-lease on expectSHA.
+// It runs under a force-with-lease on expectSHA alone.
 // sha may be an ancestor of expectSHA, so the branch can move backwards.
 // sha and expectSHA must be valid hex object names, or ErrInvalidSHA is returned before any git spawn.
 // An empty expectSHA is a lease on absence: the update succeeds only while the remote branch does not exist.
 // A branch that moved or vanished since expectSHA was read is a failed lease, returned bare as ErrLeaseRejected;
-// every other failure (network, authentication, a hook rejection) returns the wrapped git error and never the sentinel.
+// every other failure returns the wrapped git error and never the sentinel.
 // A refusal for want of authentication or permission also wraps ErrPushAuthRefused with git's refusal line.
-// It takes its lease from expectSHA alone.
 // The transfer runs outside the remote-refs lock,
 // and the branch's remote-tracking ref moves to sha under it afterwards.
 func (r *Repo) UpdateRemoteBranchLeased(remote, branch, sha, expectSHA string, ns RefNamespace) error {
@@ -379,7 +369,7 @@ func (r *Repo) UpdateRemoteBranchLeased(remote, branch, sha, expectSHA string, n
 
 // leasedPushError maps the error of a push leased on expectSHA to the errors a leased update answers.
 func leasedPushError(err error, expectSHA string) error {
-	// ErrLeaseRejected is a sentinel consumers match with errors.Is, so it is returned bare.
+	// ErrLeaseRejected is a sentinel matched with errors.Is, so it is returned bare.
 	var gitErr *gitexec.GitError
 	if errors.As(err, &gitErr) && strings.Contains(gitErr.Stderr, leaseRejectedTrigger) {
 		return ErrLeaseRejected
@@ -413,9 +403,9 @@ func (r *Repo) headAtUpstream() bool {
 	return err == nil && head == upstream
 }
 
-// headOutsideUpstreamInProcess answers, read in process, whether HEAD or its upstream holds a commit the other lacks.
+// headOutsideUpstreamInProcess reports, read in process, whether HEAD or its upstream holds a commit the other lacks.
 // With headAhead set it asks whether HEAD holds a commit the upstream lacks, and otherwise the reverse.
-// answered is false when the upstream does not resolve in process or the walk cannot answer as git would.
+// answered is false when the upstream does not resolve in process or the read cannot answer as git would.
 // It is also false when no fetch refspec of the upstream's remote maps the upstream, which git then cannot resolve.
 func (r *Repo) headOutsideUpstreamInProcess(headAhead bool) (outside, answered bool) {
 	upstream, err := r.UpstreamSHA()
@@ -476,11 +466,7 @@ func (r *Repo) upstreamMappedByRefspec() bool {
 
 // HasUnpushed reports whether HEAD is ahead of its upstream.
 // No upstream configured is treated as unpushed (true), so the first push still happens.
-// A HEAD and an upstream that resolve in process to one commit answer false with no git.
-// A HEAD within a few hundred commits of its upstream is answered in process where the read can answer as git would.
-// Where reads run in process, a detached HEAD or a branch the config gives no upstream answers true with no git.
-// A spawn failure returns (false, err);
-// a non-zero git exit folds into (true, nil).
+// A non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpushed() (bool, error) {
 	if r.headAtUpstream() {
 		return false, nil
@@ -506,11 +492,8 @@ func (r *Repo) HasUnpushed() (bool, error) {
 // It reads the remote-tracking ref without fetching,
 // so a caller wanting the remote's current state fetches first.
 // No upstream configured is treated as unpulled (true).
-// That is the conservative answer for a caller deciding whether a rejection is safe to retry.
-// A HEAD and an upstream that resolve in process to one commit answer false with no git.
-// An upstream within a few hundred commits of HEAD is answered in process where the read can answer as git would.
-// A spawn failure returns (false, err);
-// a non-zero git exit folds into (true, nil).
+// That is the conservative answer when deciding whether a rejection is safe to retry.
+// A non-zero git exit folds into (true, nil).
 func (r *Repo) HasUnpulled() (bool, error) {
 	if r.headAtUpstream() {
 		return false, nil

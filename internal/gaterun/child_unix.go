@@ -27,7 +27,7 @@ const childNiceness = 10
 const coreDumpAbortLimit = 1
 
 // NewShellChild returns the command that runs command through the platform shell under ctx.
-// It first lowers this process's soft core file size limit to coreDumpAbortLimit, which the shell inherits.
+// It lowers this process's soft core file size limit to 1 byte, which the shell inherits.
 // Every process the shell starts inherits it too,
 // so a test that ends a child with a core-dumping signal on purpose leaves no core dump and wakes no crash handler.
 func NewShellChild(ctx context.Context, command string) *exec.Cmd {
@@ -36,7 +36,7 @@ func NewShellChild(ctx context.Context, command string) *exec.Cmd {
 	return exec.CommandContext(ctx, shellName, shellFlag, command)
 }
 
-// limitCoreDumps sets this process's soft core file size limit to coreDumpAbortLimit, or to its hard limit when lower.
+// limitCoreDumps sets this process's soft core file size limit to 1 byte, or to its hard limit when lower.
 // The setting holds for the whole process and every process it starts afterwards.
 // The hard limit stays as it was, so a child may still raise its own soft limit up to it.
 // A failure is logged and leaves the limit as it was, since a core dump costs a crash handler's time and judges no code.
@@ -56,7 +56,7 @@ func limitCoreDumps() {
 func startInLowPriorityClass(*exec.Cmd) {}
 
 // lowerGroupPriority sets the nice value of every process in the process group pgid to niceness.
-// A niceness of 0 stands for childNiceness.
+// A niceness of 0 stands for the default of a test run's process groups.
 // The group holds every process started in it before the call, and every later one inherits the value.
 // A group whose nice value already stands higher keeps it, since an unprivileged process may not lower one.
 func lowerGroupPriority(pgid, niceness int) {

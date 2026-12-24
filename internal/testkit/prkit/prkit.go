@@ -96,7 +96,7 @@ func (a *API) answer(method string, args ...any) Answer {
 	return script[next]
 }
 
-// FindOpen records the call and answers with the next scripted Ref and Found.
+// FindOpen records the call and answers with the next scripted Ref, Found and error.
 func (a *API) FindOpen(_ context.Context, head, base string) (pullrequest.Ref, bool, error) {
 	answer := a.answer(MethodFindOpen, head, base)
 	return answer.Ref, answer.Found, answer.Err
@@ -145,7 +145,7 @@ func (a *API) Merge(_ context.Context, number int, expectedHead string, squash b
 	return answer.MergeSHA, answer.Err
 }
 
-// RequiresPullRequest records the call and answers with the next scripted Found as its verdict.
+// RequiresPullRequest records the call and answers with the next scripted Found, as its verdict, and error.
 func (a *API) RequiresPullRequest(_ context.Context, branch string) (bool, error) {
 	answer := a.answer(MethodRequiresPullRequest, branch)
 	return answer.Found, answer.Err

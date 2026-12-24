@@ -1,8 +1,6 @@
-// pr_test.go drives the pr open and pr update sequences over fake deps and a fake GitHub.
-// It covers a pull request opened, found or recorded.
-// A pull request a landing record names is settled by where GitHub reports it.
-// It also covers the update and each refusal with its way forward.
-// A beam that conflicts with its parent or holds an open merge task is among those refusals.
+// pr_test.go tests the pr open, update, status and close verbs and the read of the parent's pull request rule,
+// over fake deps and a fake GitHub.
+// Open covers a pull request created, found or recorded, and each refusal with its way forward.
 
 package beamcli
 
@@ -415,7 +413,7 @@ func TestPRUpdate(t *testing.T) {
 	}
 }
 
-// recordPullRequest makes the landing record of beam "b" name a copy of recordedPullRequest.
+// recordPullRequest makes the landing record of beam "b" name a copy of the shared recorded pull request.
 func recordPullRequest(w *landWorld) {
 	pull := *recordedPullRequest
 	w.landing["b"] = pawlengine.LandingRecord{Slug: "b", DescribedAt: landNow, PullRequest: &pull}

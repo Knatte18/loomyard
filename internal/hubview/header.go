@@ -137,7 +137,8 @@ type headerPage struct {
 }
 
 // serveHeader answers the header of a hub's pages, read as the hub's records stand now.
-// Facts of the prime that do not read show their cause, and the rest of the header still shows.
+// Facts of the prime that do not read show their cause,
+// and the rest of the header still shows.
 func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	hub, _, ok := s.lookupHub(w, r)
 	if !ok {
@@ -228,7 +229,7 @@ func (s *Server) serveAutonomy(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// writeAutonomy starts the write of level in a goroutine of the server and returns its flight.
+// writeAutonomy starts the write of level and returns its flight without waiting for the write to end.
 // The write is in flight until its child ended, so no exit of the server runs ahead of it.
 func (s *Server) writeAutonomy(hub Hub, level stopclass.Level) (*flight, error) {
 	key := hub.Shortname + "/" + autonomyAction

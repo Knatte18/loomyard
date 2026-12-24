@@ -93,8 +93,6 @@ func recordedPaths(t *testing.T, records hubregistry.Records) []string {
 	return paths
 }
 
-// TestRecord covers the upsert, the drops of vanished and renamed hubs, and the entries it keeps.
-// It also covers the stored fields, the record's place, concurrent recorders and a corrupt file.
 func TestRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -189,7 +187,8 @@ func TestRecord(t *testing.T) {
 		other := newHub(t, root, "other", "oo")
 		record(t, records, unsure, "uu", now)
 		record(t, records, other, "oo", now)
-		// The unsure entry has no readable Bolt record, so Live drops it from its answer, but Record kept it in the file.
+		// The unsure entry has no readable Bolt record, so Live drops it from its answer,
+		// but Record kept it in the file.
 		if _, err := records.Lookup("uu"); !errors.Is(err, hubregistry.ErrUnresolved) {
 			t.Fatalf("Lookup(uu) error = %v; want ErrUnresolved", err)
 		}
@@ -269,8 +268,6 @@ func TestRecord(t *testing.T) {
 	})
 }
 
-// TestLookup covers the one match, both refusals, hubs that drop out, an absent file, Live and a corrupt file.
-// It also covers an older binary's record.
 func TestLookup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

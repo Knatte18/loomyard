@@ -1,11 +1,6 @@
-// seam_enforcement_test.go enforces this package's Told-Geometry Invariant membership:
-// production code in internal/frictionengine takes every absolute path it operates on from its caller,
-// and it has no direct production import of internal/lymcwd.
-//
-// The allowlist below is a membership list:
-// it catches the excluded import and any other new dependency that would drag geometry resolution in;
-// it needs list maintenance only for a genuine new dependency.
-// A transitive reach through an allowed entry is fine.
+// seam_enforcement_test.go enforces the Told-Geometry Invariant for internal/frictionengine:
+// its production code takes every absolute path it operates on from its caller, with no direct import of internal/lymcwd.
+// A transitive reach through an allowed import is fine.
 
 package frictionengine
 
@@ -17,12 +12,14 @@ import (
 )
 
 // frictionengineAllowedImports lists the only non-stdlib import paths production code in this package may use.
-// The shuttle engine names the reflection session's spec;
-// the friction leaf names a note's file extension;
-// the stencil store reads the reflection prompt off disk;
-// the stencil filler renders it.
-// The segment vocabulary names the reflection session's segment.
-// The agents config leaf names the session's config role.
+// It catches the excluded import and any other new dependency that would drag geometry resolution in;
+// extend it only for a genuine new dependency.
+// Among its entries, shuttleengine is for the reflection session's spec,
+// friction for a note's file extension,
+// stencilstore for reading the reflection prompt off disk,
+// stencil for rendering it,
+// segmentcolor for the reflection session's segment,
+// and agentconfig for the session's config role.
 var frictionengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
 	"github.com/Knatte18/loomyard/internal/editdirective",

@@ -1,4 +1,4 @@
-// settinglookup.go answers a recipe row's named config value from a module's resolved layer stack.
+// settinglookup.go answers a named config value from a module's resolved layer stack.
 
 package configreg
 
@@ -14,7 +14,7 @@ import (
 
 // CheckSettingKey refuses an unregistered module and a dotted key path the module's embedded template lacks.
 // It refuses an old name of a moved key first, naming the new full name:
-// a key of a retired module, a key another module's move table took, or a key renamed within the module.
+// a key of a retired module, a key that moved to another module, or a key renamed within the module.
 // Each refusal names the way forward in its message.
 // CheckSettingKey reads no config file, so it answers without a worktree.
 func CheckSettingKey(module, key string) error {
@@ -56,12 +56,9 @@ func valueAtPath(document map[string]any, path string) (any, bool) {
 
 // SettingLookup returns a read-only lookup of one dotted key path of one registered config module.
 // The lookup resolves that key over the layer stack under dirs.
-// A call refuses an unregistered module and a key path the module's embedded template lacks.
-// Each refusal names the way forward in its message.
-// The first call for a module loads its stack strictly and keeps the decoded snapshot.
-// Every later key of that module answers from it;
+// The first successful call for a module fixes the values every later key of that module answers from;
 // a later change to a config file is seen only through a new lookup.
-// The value is returned as yaml.v3 decodes it, and checking its shape is the reader's job.
+// The value is returned as decoded from YAML, and checking its shape is the reader's job.
 // The closure is safe for concurrent use.
 func SettingLookup(dirs configengine.Dirs) func(module, key string) (any, error) {
 	var mu sync.Mutex

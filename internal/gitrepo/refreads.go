@@ -1,5 +1,5 @@
-// refreads.go implements the ref reads fabric asks of a checkout through go-git:
-// BranchExists, RefSHA, HeadRef, RefTree, Upstream and BranchNames.
+// refreads.go implements the ref reads of a checkout,
+// such as whether a branch exists, what HEAD names and what a branch tracks.
 
 package gitrepo
 

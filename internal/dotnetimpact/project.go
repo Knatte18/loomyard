@@ -13,11 +13,10 @@ import (
 )
 
 // NearestProject returns the worktree-relative slash path of the `.csproj` of rel's project.
-// That is the `.csproj` in the nearest directory above rel that holds one.
-// The search starts in rel's own directory and reads the working tree under root.
+// That is the `.csproj` in the nearest directory above rel that holds one,
+// rel's own directory included, in the working tree under root.
 // A directory that does not exist is climbed past.
-// The reason is non-empty when no directory holds one or when the nearest holds more than one.
-// It is non-empty when a directory cannot be read too.
+// reason is empty when project is found, and otherwise says why it cannot be told.
 func NearestProject(root, rel string) (project, reason string) {
 	for dir := path.Dir(rel); ; dir = path.Dir(dir) {
 		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))

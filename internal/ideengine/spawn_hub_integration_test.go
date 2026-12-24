@@ -1,8 +1,5 @@
-// spawn_hub_integration_test.go holds the Spawn and OpenTask checks of one hubforge hub.
-// They run against the prime and against a task pair.
-// The prime opens the lym-generated hub workspace, and a beam opens its own workspace.
-// A task slug and a beam with no readable origin record open their bare folder.
-// The window command follows a launch.
+// spawn_hub_integration_test.go holds the Seed, Spawn, OpenTask and window command checks of one hubforge hub.
+// The prime opens the lym-generated hub workspace, a beam its own, a task or a beam of unknown origin its bare folder.
 // Each check is a step of a scenario in spawn_scenario_integration_test.go, which names why they run serially.
 
 package ideengine
@@ -68,8 +65,8 @@ func setIDEConfig(t *testing.T, h *hubforge.Hub, contents string) {
 	})
 }
 
-// setLocalIDEConfig writes the local override of the ide module under anchor, and removes it on cleanup.
-// That is where a worktree's local config layer is read from.
+// setLocalIDEConfig writes the local override of the ide module in the worktree's local config layer under anchor,
+// and removes it on cleanup.
 func setLocalIDEConfig(t *testing.T, anchor, contents string) {
 	t.Helper()
 	for _, dir := range []string{configengine.ConfigDir(anchor), configengine.ScratchDir(anchor)} {
@@ -84,7 +81,8 @@ func setLocalIDEConfig(t *testing.T, anchor, contents string) {
 	t.Cleanup(func() { _ = os.Remove(localPath) })
 }
 
-// writeFileUnder writes a small file at rel under dir, creating its directory, and removes the file on cleanup.
+// writeFileUnder writes a small file at rel under dir, creating its directory, and returns the file's path.
+// It removes the file on cleanup.
 func writeFileUnder(t *testing.T, dir, rel string) string {
 	t.Helper()
 	full := filepath.Join(dir, filepath.FromSlash(rel))
@@ -114,7 +112,7 @@ func primeSettingsPath(h *hubforge.Hub, prime string) string {
 }
 
 // resetPrimeEditorState removes the prime's untracked .vscode directory and the hub workspace file.
-// The prime is then in the state of a freshly built hub, for a step that depends on it.
+// The prime is then in the state of a freshly built hub.
 func resetPrimeEditorState(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 	prime := primeOf(t, h)
@@ -185,7 +183,7 @@ func assertRegenerationRecordsNothing(t *testing.T, h *hubforge.Hub) {
 }
 
 // checkPrimeWritesHubWorkspace asserts the hub workspace file's location, folders and launch argument.
-// It sits at the hub's anchor and lists the prime's branch, Bolt and every task pair the scenario added so far.
+// It sits at the hub's anchor and lists the prime's branch, Bolt and every task pair of the hub.
 // It has no _portals folder.
 // The launch opens beside the workspace, in order, the existing files the hub's ide.yaml lists for the prime.
 // {beam} resolves to the prime's name, and an absent file is skipped.
@@ -471,12 +469,12 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 
 // checkBeamWithoutReadableOriginOpensBareFolder asserts that Spawn returns no error,
 // and that it launches the pair's bare anchor folder and no workspace file.
-// slug is a pair an earlier step marked a beam; the check first removes the beam workspace file that step wrote.
+// slug must be a pair marked a beam; the check removes its beam workspace file.
 // It covers a marked beam whose origin record cannot be read: its records worktree's lock directory is missing.
 // It also covers a marked beam whose record is absent, and leaves the record removed.
-// It also asserts a {beam} entry of ide.open_files.task opens nothing for such a pair.
-// Its parent cannot be read, so the entry opens nothing, even beside a file named ".md".
-// It restores the lock directory before returning, so later steps regenerate the hub workspace over a readable pair.
+// It also asserts a {beam} entry of ide.open_files.task opens nothing for such a pair, whose parent cannot be read,
+// even beside a file named ".md".
+// It restores the lock directory before returning, so the hub workspace then regenerates over a readable pair.
 func checkBeamWithoutReadableOriginOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
 	l := h.Location
@@ -612,8 +610,8 @@ func checkPrimeSeedWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// checkPrimeSplicesSettingsAndRegenerates covers the splice of JSONC settings with the workspace look.
-// It also covers idempotence, settings changes and hand-edit overwrite.
+// checkPrimeSplicesSettingsAndRegenerates asserts the splice of JSONC settings with the workspace look.
+// It also asserts idempotence, that settings changes are reflected, and that a hand edit is overwritten.
 func checkPrimeSplicesSettingsAndRegenerates(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
 	installWorkspaceBuilder(t)
@@ -742,7 +740,7 @@ func checkPrimeWriteFailure(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// primeLook is the part of a seeded settings.json, or of a workspace file's settings, the prime checks read.
+// primeLook is the decoded part of a seeded settings.json, or of a workspace file's settings.
 type primeLook struct {
 	TabSize      int               `json:"editor.tabSize"`
 	Title        string            `json:"window.title"`

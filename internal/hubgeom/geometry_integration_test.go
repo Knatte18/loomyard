@@ -1,4 +1,4 @@
-// geometry_integration_test.go runs ReedGeometry, WeaverGeometry and PrimeOfHub over one real hub built by hubforge.
+// geometry_integration_test.go runs ReedGeometry, WeaverGeometry and PrimeOfHub over one real hub.
 // It pins the shortname, slug and parent names the geometries derive, including a hub with no shortname record,
 // and the prime a hub resolves to with a foreign clone in its directory.
 
@@ -26,8 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGeometryOverRealHub runs each geometry case as a step over one hub it builds.
-// The steps run serially because they share that hub, so the top-level test calls t.Parallel and no step does.
+// The steps run serially because they share one hub, so the top-level test calls t.Parallel and no step does.
 func TestGeometryOverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -299,7 +298,6 @@ func TestGeometryOverRealHub(t *testing.T) {
 		return
 	}
 
-	// This step clones a foreign checkout into the hub directory and removes it, with its records sibling, when it ends.
 	if !t.Run("prime of the hub skips a foreign clone and names both primes once the clone has a records sibling", func(t *testing.T) {
 		// The name sorts before every worktree of the hub, so a read of the hub directory in name order meets it first.
 		const foreignName = "0-foreign-clone"
@@ -342,7 +340,7 @@ func TestGeometryOverRealHub(t *testing.T) {
 	})
 }
 
-// reconcilePairFor runs `fabric reconcile` from the hub's prime through the CLI and returns slug's pair report.
+// reconcilePairFor runs `fabric reconcile` from the hub's prime and returns slug's pair report.
 func reconcilePairFor(t *testing.T, h *hubforge.Hub, slug string) fabriclayout.ReconcilePairResult {
 	t.Helper()
 

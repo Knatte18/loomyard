@@ -52,7 +52,7 @@ func commitLongHistory(t *testing.T, dir string) {
 	gitkit.MustRun(t, dir, "git", "update-ref", "HEAD", shas[len(shas)-1])
 }
 
-// newBareRemote creates a bare git repository at <dir>/remote.git.
+// newBareRemote creates a bare git repository at <dir>/remote.git and returns its path.
 func newBareRemote(t *testing.T, dir string) string {
 	t.Helper()
 
@@ -90,7 +90,6 @@ func cloneFromBare(t *testing.T, dir, name, bareRemote string) (path string, rep
 }
 
 // upstreamRef returns the upstream ref name of the checkout, such as "origin/main", or "" if none is configured.
-// Tests use it to check that a first push establishes tracking.
 func upstreamRef(t *testing.T, dir string) string {
 	t.Helper()
 
@@ -151,7 +150,6 @@ func writeFile(t *testing.T, dir, name, content string) {
 }
 
 // commitAll stages and commits all changes in dir via git, bypassing the Repo under test.
-// It is used only for fixture setup.
 func commitAll(t *testing.T, dir, message string) {
 	t.Helper()
 
@@ -173,7 +171,7 @@ func runGitStatus(t *testing.T, dir string) (stdout, stderr string, code int, er
 	return runGit(t, dir, "status", "--porcelain")
 }
 
-// statusOf returns the porcelain status output for dir, failing the test on a git error.
+// statusOf returns the porcelain status output for dir.
 func statusOf(t *testing.T, dir string) string {
 	t.Helper()
 
@@ -187,7 +185,7 @@ func statusOf(t *testing.T, dir string) string {
 	return stdout
 }
 
-// headFilesOf returns the file names the HEAD commit touches, one per line, failing the test on a git error.
+// headFilesOf returns the file names the HEAD commit touches, one per line.
 func headFilesOf(t *testing.T, dir string) string {
 	t.Helper()
 
@@ -201,7 +199,7 @@ func headFilesOf(t *testing.T, dir string) string {
 	return strings.TrimSpace(shown)
 }
 
-// requireCurrentSHA returns repo's HEAD, failing the test on an error.
+// requireCurrentSHA returns repo's HEAD.
 func requireCurrentSHA(t *testing.T, repo *gitrepo.Repo) string {
 	t.Helper()
 
@@ -253,7 +251,7 @@ func publishedClone(t *testing.T) (clone, bareRemote string) {
 	return clone, bareRemote
 }
 
-// treeSHA resolves rev's tree object SHA in dir, so tests can compare the trees of two commits.
+// treeSHA resolves rev's tree object SHA in dir.
 func treeSHA(t *testing.T, dir, rev string) string {
 	t.Helper()
 
@@ -267,9 +265,8 @@ func treeSHA(t *testing.T, dir, rev string) string {
 	return strings.TrimSpace(stdout)
 }
 
-// resolveRevOrFatal resolves rev to its object SHA via `git rev-parse` and fails the test on any error.
+// resolveRevOrFatal resolves rev to its object SHA.
 // Use it for tree or blob SHAs, such as HEAD^{tree} or HEAD:<path>.
-// The fixture builders return only commit SHAs.
 func resolveRevOrFatal(t *testing.T, dir, rev string) string {
 	t.Helper()
 

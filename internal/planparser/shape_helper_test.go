@@ -10,8 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 )
 
-// planparserProdFile parses the named production file directly under internal/planparser through scankit.
-// It returns the file's AST and its module-relative path.
+// planparserProdFile returns the AST and the module-relative path
+// of the named production file directly under internal/planparser.
 func planparserProdFile(t *testing.T, name string) (*ast.File, string) {
 	t.Helper()
 
@@ -30,7 +30,6 @@ func planparserProdFile(t *testing.T, name string) (*ast.File, string) {
 }
 
 // refKindConstNamesInDeclarationOrder returns the names in classify.go's `refKind` const block, in declaration order.
-// Go cannot reflect over a package's constants, so the names come from the AST.
 // The declaration order fixes each name's iota-derived `refKind` value.
 func refKindConstNamesInDeclarationOrder(t *testing.T) []string {
 	t.Helper()
@@ -45,7 +44,6 @@ func refKindConstNamesInDeclarationOrder(t *testing.T) []string {
 		}
 		// The block's first `ValueSpec` carries the explicit `refKind` type, as in `name refKind = iota`.
 		// Later `ValueSpec`s in the block inherit that type and repeat none.
-		// Only the block whose first spec names `refKind` is read.
 		if len(gd.Specs) == 0 {
 			continue
 		}

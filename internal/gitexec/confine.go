@@ -1,6 +1,6 @@
 // confine.go builds the arguments a git child starts with: lym's own hooks, and -c overrides of the repository's config.
 // The overrides cover the program-running keys the package doc lists.
-// It holds the overrides themselves; repoconfig.go reads the config they are built from.
+// The config they are built from is read in repoconfig.go.
 
 package gitexec
 
@@ -75,7 +75,6 @@ const sshCommandKey = "core.sshcommand"
 
 // HooksDir returns lym's own hooks directory, which every git child lym starts takes as core.hooksPath.
 // It sits under the per-user lym state directory, outside every worktree, and need not exist.
-// It fails when the state directory cannot be resolved.
 func HooksDir() (string, error) {
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
@@ -90,7 +89,6 @@ func HooksDir() (string, error) {
 // They override the ssh command, signing programs, filters, merge drivers and credential helpers a repository sets.
 // They also turn off the external diff and textconv of a diff subcommand.
 // A `git config` call is returned unchanged.
-// It fails when the hooks directory cannot be resolved or the config cannot be read.
 func confinedArgs(args []string, cwd string) ([]string, error) {
 	if subcommand(args) == unconfinedSubcommand {
 		return args, nil
@@ -145,10 +143,8 @@ func parseConfigList(out string) []dotgit.ConfigEntry {
 // A credential helper a repository scope sets empties the helper list.
 // The list then gets back the trusted scopes' helpers in order.
 // getenv reads the environment git will see.
-// It fails for a key holding "=", which no -c can name.
-// It also fails when a repository scope sets a filter's process while the trusted scopes set only its clean or smudge:
-// git runs no clean or smudge of a filter whose process is set, even to an empty value.
 func repositoryOverrides(entries []dotgit.ConfigEntry, getenv func(string) string) ([]string, error) {
+	// keyState is what the config entries say about one override key.
 	type keyState struct {
 		trusted                     dotgit.ConfigEntry
 		neutral                     string

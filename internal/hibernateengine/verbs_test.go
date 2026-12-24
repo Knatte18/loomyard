@@ -1,4 +1,4 @@
-// verbs_test.go drives submit, cancel and status over fakeWorld.
+// verbs_test.go drives submit, cancel and status over a fake world.
 
 package hibernateengine
 
@@ -18,10 +18,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// refOf returns the reference that identifies entry.
 func refOf(entry pauserecord.Entry) *tenderengine.EntryRef {
 	return &tenderengine.EntryRef{Scope: entry.Scope, Caller: entry.Caller, PausedAt: entry.PausedAt}
 }
 
+// readBytes returns the content of the file at path.
 func readBytes(t *testing.T, path string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -31,6 +33,7 @@ func readBytes(t *testing.T, path string) []byte {
 	return data
 }
 
+// requireNoRequestFile fails unless w's request file is absent.
 func requireNoRequestFile(t *testing.T, w *fakeWorld) {
 	t.Helper()
 	if _, err := os.Stat(w.requestPath); !errors.Is(err, os.ErrNotExist) {
@@ -51,6 +54,7 @@ func requireRefusal(t *testing.T, err error, parts ...string) {
 	}
 }
 
+// agentStrand returns the strand name of an agent that is not an orch.
 func agentStrand(t *testing.T) string {
 	t.Helper()
 	strand, err := agentname.Format("lym", "p1", "driver")
@@ -60,6 +64,7 @@ func agentStrand(t *testing.T) string {
 	return strand
 }
 
+// orchStrand returns the strand name of the prime's orch.
 func orchStrand(t *testing.T) string {
 	t.Helper()
 	strand, err := agentname.Format("lym", "", agentname.RoleOrch)
@@ -69,6 +74,7 @@ func orchStrand(t *testing.T) string {
 	return strand
 }
 
+// beamOrchStrand returns the strand name of a beam's orch.
 func beamOrchStrand(t *testing.T) string {
 	t.Helper()
 	strand, err := agentname.Format("lym", "b", agentname.RoleOrch)
@@ -78,6 +84,7 @@ func beamOrchStrand(t *testing.T) string {
 	return strand
 }
 
+// running returns the status of a run in the running state with producer as its producer.
 func running(producer string) RunStatus {
 	return RunStatus{State: shedengine.StateRunning, Producer: producer}
 }

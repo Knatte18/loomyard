@@ -173,9 +173,8 @@ func FrontOf(tasks []boardengine.Task, project, onLand string) (boardengine.Task
 // File files req as a front task.
 // It creates the entry, runs between when it is not nil, then releases the entry.
 // It records the action and project under the slug.
-// It refuses an action outside the table and a project that already holds an open front task, both before any write.
-// A between error or a release error leaves the entry as a draft, which is closed and holds no start.
-// A failed record write after the release is logged and the call still returns nil;
+// While between runs, the entry is a draft, which is closed and holds no start.
+// A failure to write the record after the release is only logged:
 // the released entry starts anyway, and the next settle of the worktree records the missing record.
 func File(deps Deps, req Request, between func() error) error {
 	if _, known := actions[req.OnLand]; !known {
@@ -225,13 +224,11 @@ func File(deps Deps, req Request, between func() error) error {
 	return nil
 }
 
-// Remove removes the front task slug in three steps.
+// Remove removes the front task slug.
 // It cancels the run when there is one, drops the record and removes the entry.
-// A cancel that finds nothing left counts as done;
-// any other cancel error stops the removal before the record is touched, so no action runs for it.
-// The record's drop and the entry's removal run under the record's lock.
-// A concurrent settle therefore reads either the record still there or the entry gone with no record.
-// A failing step returns a *RemoveError, the earlier steps left done.
+// A cancel that finds nothing left counts as done.
+// A concurrent settle reads either the record still there or the entry gone with no record.
+// Its error is a *RemoveError.
 func Remove(deps Deps, slug string) error {
 	hasRun, err := deps.HasRun(slug)
 	if err != nil {
@@ -266,7 +263,6 @@ func Remove(deps Deps, slug string) error {
 // then it runs the action of each record whose entry is gone or done, and drops that record.
 // A record whose entry stands in any other status is left;
 // a record naming an action outside the table is dropped with a warning, and a failed action keeps its record.
-// The error of a failed action names the slug, the action, the failure and the hand step from the table.
 func Settle(deps SettleDeps) error {
 	var failures []error
 	err := state.UpdateJSON(deps.RecordPath, lockPathOf(deps.RecordPath), func(cur records, _ bool) (records, error) {

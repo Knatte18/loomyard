@@ -18,7 +18,6 @@ import (
 const strayFilesListed = 10
 
 // UntrackedFiles returns the root-relative paths of the untracked, non-ignored files under root.
-// It fails when root is in no git worktree or git cannot list the files.
 func UntrackedFiles(root string) (map[string]bool, error) {
 	out, err := gitexec.Run([]string{"ls-files", "--others", "--exclude-standard", "-z"}, root)
 	if err != nil {
@@ -122,7 +121,7 @@ func writtenFiles(root string, stamps map[string]fileStamp, after map[string]boo
 // UncheckedLine returns the warning that a run of the tier named tier is not checked for the files it leaves under root.
 // cause is why git could not list the untracked files there; each of its line breaks becomes a space,
 // so the warning stays one line.
-// The run's outcome stays its own: the warning fails no run.
+// The warning fails no run.
 func UncheckedLine(tier, root string, cause error) string {
 	return fmt.Sprintf("gate test: %s is not checked for files it leaves in the worktree %s, since git cannot list its untracked files: %s; "+
 		"way forward: read the cause, make git able to list the untracked files there, then re-run the same command",

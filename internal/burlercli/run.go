@@ -1,7 +1,6 @@
-// run.go implements the `run` burler verb, which maps a profile file and its flags onto one review and fix round.
-// The verb calls burlerengine.Engine.Review, then burlerengine.Engine.Fix when the review reached done,
-// and it prints both results as one JSON envelope.
-// It also owns decodeProfile, the strict YAML decode of a profile file into burlerengine.Profile.
+// run.go implements the `run` burler verb, which runs a review from a profile file and its flags,
+// then a fix when the review reached done, and prints both results as one JSON envelope.
+// It also holds the strict YAML decode of a profile file.
 
 package burlercli
 
@@ -43,9 +42,8 @@ type profileYAML struct {
 	LanguageSkills yaml.Node `yaml:"language-skills"`
 }
 
-// decodeProfile strictly decodes a profile file into burlerengine.Profile.
-// It sets Decoder.KnownFields(true), so a key the profile does not declare is an error.
-// Content validation is left to Profile.validate.
+// decodeProfile strictly decodes the YAML of a profile file into a burlerengine.Profile.
+// It does not validate the profile's content.
 func decodeProfile(data []byte) (burlerengine.Profile, error) {
 	var parsed profileYAML
 
@@ -88,7 +86,7 @@ func decodeProfile(data []byte) (burlerengine.Profile, error) {
 }
 
 // runCmd builds the `run` subcommand.
-// It validates --profile by hand rather than with MarkFlagRequired, so the flag error goes through SetExit.
+// Do not replace the hand check of --profile with MarkFlagRequired: the flag error must go through SetExit.
 func (c *burlerCLI) runCmd() *cobra.Command {
 	var (
 		profilePath  string
@@ -150,10 +148,10 @@ the config default.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			// ShouldAbort runs first, as the CLI pattern requires of every RunE and as every sibling verb does.
-			// A failing PersistentPreRunE has already written its error envelope and recorded the exit code.
-			// Checking --profile first would write a second envelope.
-			// That envelope would name a missing flag, but the real failure was the refusal above it.
+			// The CLI pattern requires ShouldAbort first in every RunE:
+			// a failing PersistentPreRunE has already written its error envelope and recorded the exit code.
+			// Checking --profile first would write a second envelope,
+			// naming a missing flag when the real failure was the refusal above it.
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
@@ -232,16 +230,14 @@ the config default.`,
 	return cmd
 }
 
-// resultEnvelope builds the JSON envelope the run verb prints from the two halves' results.
-// It is a separate function, not an inline map literal, so its shape can be unit-tested without a live engine call.
-// fix is the zero FixResult when the review did not finish, so the fixer was never reached.
+// resultEnvelope builds the JSON envelope from the two halves' results.
+// fix is the zero FixResult when the review did not finish.
 // The outcome is the fix half's when the fix ran, and the review's otherwise.
 // The verdict, fork count and cluster warnings come from the review; fixSkipped reports a fix that spawned no fixer.
 // forkCount is zero when review.ForkAudit is nil, which holds for a non-cluster review or one that never reached done.
 //
 // mode, stateDir and stencilsDir describe how the stack was wired.
-// They are passed in rather than read off a receiver.
-// They are emitted in both modes: a mode field present only in standalone could not tell the two modes apart.
+// They are emitted in both modes, so that the mode field can tell the two modes apart.
 // stencilsDir is worth reporting in a hub run pointed at an experimental stencil set.
 // stateDir is empty in hub mode, where no derived state directory exists.
 func resultEnvelope(review burlerengine.ReviewResult, fix burlerengine.FixResult, mode, stateDir, stencilsDir string) map[string]any {

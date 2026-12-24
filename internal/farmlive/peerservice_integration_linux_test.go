@@ -38,7 +38,6 @@ const pushLine = "peerservice: receiving a release push"
 const roundLine = "peerservice: weighing a push of this machine's release"
 
 // lockedBuffer collects a process's standard error while the test reads it.
-// Each write wakes a wait of waitFor.
 type lockedBuffer struct {
 	mu     sync.Mutex
 	buffer bytes.Buffer
@@ -46,10 +45,12 @@ type lockedBuffer struct {
 	wrote chan struct{}
 }
 
+// newLockedBuffer returns an empty lockedBuffer.
 func newLockedBuffer() *lockedBuffer {
 	return &lockedBuffer{wrote: make(chan struct{}, 1)}
 }
 
+// Write implements io.Writer.
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -60,13 +61,14 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
+// String implements fmt.Stringer.
 func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buffer.String()
 }
 
-// waitFor checks the text collected so far after each write until holds reports true of it.
+// waitFor returns once holds reports true of the text collected so far.
 // It fails the test past the session deadline.
 func (b *lockedBuffer) waitFor(t *testing.T, what string, holds func(string) bool) {
 	t.Helper()
@@ -200,11 +202,11 @@ func (m *peerMachine) wantUntouched(t *testing.T, hash string) {
 }
 
 // stayLinked returns once three more rounds in which the machine could push to its peer are decided and sent.
-// A link's rounds run one after another, so the fourth round's line follows the third round's send.
-// An open link records nothing else a test can wait on.
 func (m *peerMachine) stayLinked(t *testing.T) {
 	t.Helper()
 	from := strings.Count(m.log.String(), roundLine)
+	// An open link records nothing else a test can wait on.
+	// A link's rounds run one after another, so the fourth round's line follows the third round's send.
 	m.log.waitFor(t, "four more link rounds of "+m.name, func(log string) bool {
 		return strings.Count(log, roundLine) >= from+4
 	})

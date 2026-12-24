@@ -1,5 +1,4 @@
 // query.go holds the git query and commit helpers tests share.
-// Every spawn goes through Git and gitExit in gitkit.go, so this file imports no os/exec.
 
 package gitkit
 
@@ -15,8 +14,6 @@ import (
 
 // RevParse returns `git rev-parse <rev>` in dir.
 // dir may be a bare repository.
-// HEAD in a worktree whose HEAD names a commit is read from the repository's files with no git process;
-// every other rev is answered by git.
 func RevParse(tb testing.TB, dir, rev string) string {
 	tb.Helper()
 	if rev == "HEAD" {
@@ -71,7 +68,6 @@ func CurrentBranch(tb testing.TB, dir string) string {
 }
 
 // BranchExists reports whether the local branch exists in dir.
-// A missing branch answers false rather than failing the test.
 func BranchExists(tb testing.TB, dir, branch string) bool {
 	tb.Helper()
 
@@ -90,7 +86,6 @@ func BranchExists(tb testing.TB, dir, branch string) bool {
 }
 
 // IsAncestor reports whether ancestor is an ancestor of descendant in dir.
-// Exit 1 answers false; any other non-zero exit fails the test.
 func IsAncestor(tb testing.TB, dir, ancestor, descendant string) bool {
 	tb.Helper()
 
@@ -127,7 +122,7 @@ func LsFiles(tb testing.TB, dir string, args ...string) []string {
 }
 
 // ExcludeLines returns the non-blank lines of dir's info/exclude.
-// The file is located through git so a linked worktree resolves to its common gitdir.
+// For a linked worktree, the file is the one in its common gitdir.
 func ExcludeLines(tb testing.TB, dir string) []string {
 	tb.Helper()
 
@@ -143,8 +138,7 @@ func ExcludeLines(tb testing.TB, dir string) []string {
 }
 
 // RemoveLooseObject deletes the loose object file of sha from the object store of the repository holding dir.
-// The store is located through git, so a linked worktree resolves to its common gitdir.
-// An object that is not loose fails the test, since a packed object cannot be removed alone.
+// For a linked worktree, the object store is the one in its common gitdir.
 func RemoveLooseObject(tb testing.TB, dir, sha string) {
 	tb.Helper()
 
@@ -204,7 +198,9 @@ func parseGitVersion(output string) string {
 	return strings.TrimRight(found, ".")
 }
 
-// compareDottedVersions compares two dotted numeric versions component by component, a missing component counting as 0.
+// compareDottedVersions returns a negative number, zero or a positive number
+// as the dotted numeric version a is below, equal to or above b.
+// A missing component counts as 0.
 func compareDottedVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := range max(len(as), len(bs)) {
@@ -215,6 +211,7 @@ func compareDottedVersions(a, b string) int {
 	return 0
 }
 
+// dottedComponent returns the number at index i of parts, or 0 when parts has no component there.
 func dottedComponent(parts []string, i int) int {
 	if i >= len(parts) {
 		return 0
@@ -223,7 +220,7 @@ func dottedComponent(parts []string, i int) int {
 	return n
 }
 
-// nonBlankLines splits s into lines and drops the blank ones.
+// nonBlankLines returns the non-blank lines of s.
 func nonBlankLines(s string) []string {
 	var lines []string
 	for _, line := range strings.Split(s, "\n") {

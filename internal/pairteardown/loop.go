@@ -44,10 +44,10 @@ func killLoop(pidPath, lockPath, jobName string) (bool, error) {
 
 // seizeLoopLock takes the loop lock at lockPath, killing the loop through kill before each attempt.
 // It returns the function that releases the lock.
-// A loop spawned between a kill and the take holds the lock, so the kill runs again,
-// and the take is retried through sleep, at quietPollInterval, for at most attempts retries.
+// It retries at most attempts times, and sleep waits between attempts.
 func seizeLoopLock(ctx context.Context, kill func() (bool, error), lockPath string, attempts int, sleep func(context.Context, time.Duration) error) (func() error, error) {
 	for i := 0; ; i++ {
+		// A loop spawned between a kill and the take holds the lock, so every attempt kills again.
 		if _, err := kill(); err != nil {
 			return nil, err
 		}
@@ -100,7 +100,7 @@ func holdLoopLock(ctx context.Context, kill func() (bool, error), pidPath, lockP
 }
 
 // awaitRunLockFree waits until the run lock at lockPath is released.
-// It retries through sleep, at quietPollInterval, for at most attempts retries.
+// It retries at most attempts times, and sleep waits between attempts.
 // It returns errRunLockHeld once the bound is spent.
 func awaitRunLockFree(ctx context.Context, lockPath string, attempts int, sleep func(context.Context, time.Duration) error) error {
 	for i := 0; ; i++ {
@@ -120,16 +120,17 @@ func awaitRunLockFree(ctx context.Context, lockPath string, attempts int, sleep 
 	}
 }
 
-// awaitRunLockNamingHolder waits for the run lock at lockPath to be released, or fails once its bound is spent.
-// The error names the holder as the pid of the newest unfinished step record in stepsDir.
-// With no unfinished step record, the holder is an unknown process, as with a Go driver, which writes none.
-// The loop's pid file never names the holder, since the loop and its child are dead by then.
-// The error ends by saying to retry the removal once the holder ends.
+// awaitRunLockNamingHolder waits for the run lock at lockPath to be released.
+// It retries at most attempts times, and sleep waits between attempts.
+// Its error names the pair slug and the holder, and says to retry the removal once the holder ends.
+// The holder is the pid of the newest unfinished step record in stepsDir,
+// or an unknown process when there is none, as for a Go driver.
 func awaitRunLockNamingHolder(ctx context.Context, lockPath, stepsDir, slug string, attempts int, sleep func(context.Context, time.Duration) error) error {
 	err := awaitRunLockFree(ctx, lockPath, attempts, sleep)
 	if !errors.Is(err, errRunLockHeld) {
 		return err
 	}
+	// The loop's pid file never names the holder, since the loop and its child are dead by now.
 	holder := "an unknown process"
 	if pid, ok := shedverbs.RunningStepPID(stepsDir); ok {
 		holder = fmt.Sprintf("pid %d", pid)

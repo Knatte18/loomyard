@@ -200,10 +200,10 @@ func KeepMeasurement(path, slug string, measured []Measurement, now time.Time) e
 // A package with no baseline in a tier takes the measured cost as its baseline there.
 // One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
 // so a baseline follows its package down and never rises by itself.
-// Judged counts the fold lowers name commit in CountsLoweredBy, and each CPU time it lowers in CPULoweredBy.
-// A figure set where there was none names no commit there, since it replaced no costlier one and may follow a rise.
-// Every figure the fold sets or lowers names its measurement, each count in CountsSource and each CPU time in CPUSource.
-// Landed takes the whole measurement, a costlier one included.
+// A lowered judged count or CPU time names commit as what lowered it.
+// A figure set where there was none names no such commit, since it replaced no costlier one and may follow a rise.
+// Every figure set or lowered names its measurement as its source.
+// Each measured cost is also kept as the package's newest landed one on its host, a costlier one included.
 // A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
 // A raised package the measurement lacks is left with no baseline, for a later landing to set.
 // A package another task's rise still holds stays open, and is left as it is unless a settled task raised it too.
@@ -234,7 +234,7 @@ func SettleMeasurement(path, slug, commit string, landed []string, now time.Time
 	})
 }
 
-// foldPackage folds what pending holds of pkg into its baselines in b, as SettleMeasurement states.
+// foldPackage folds what pending holds of pkg into its baselines in b, by the rules for settling a measurement.
 func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, slug, commit string, landed []string, now time.Time) {
 	entry := b.Packages[pkg]
 	var ended *BaselineRaise
@@ -340,7 +340,7 @@ func RaiseBaselines(path string, packages []string, slug, reason string, now tim
 }
 
 // updateBaselines rewrites the record at path to what change makes of it, under the record's lock.
-// A malformed file is removed first and changed as an empty record.
+// A malformed file is changed as an empty record and replaced.
 // A lost baseline only waits for the package's next measurement.
 func updateBaselines(path string, change func(PackageBaselines) PackageBaselines) error {
 	update := func(current PackageBaselines, _ bool) (PackageBaselines, error) {

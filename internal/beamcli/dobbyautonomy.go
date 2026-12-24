@@ -21,8 +21,8 @@ import (
 )
 
 // dobbyAutonomyModule builds the autonomy module of the dobby of geom, whose worktree is worktree, over the hub of prime.
-// client is the dobby's creel client signed as its scoped AUTONOMY program, which the module mails the orch through.
-// The module reads the level of the dobby's own worktree at each tick.
+// client is the dobby's creel client signed as its scoped AUTONOMY program.
+// The module's level is the current one of the dobby's own worktree.
 // It runs its lym verbs in worktree under the unscoped `<shortname>:AUTONOMY`.
 // It never runs them under the scoped name, which the board would read as a run agent's.
 // Nor does it run them under the name of the session that started the dobby.

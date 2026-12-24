@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestShipped_RowsKeepTheGateFactsOfEachLanguage pins the gate facts of each shipped row:
-// its scope, own and card as diff, test unit, red-first, shared build, farm language, build cache, extras and narrowing.
 func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,8 +54,6 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 	}
 }
 
-// TestShipped_FilesFactsFeedTheSitesThatReadEveryRow pins the files facts read across every row.
-// The shell guard, the landing's fixer cap and the Go package sites read them.
 func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,8 +90,6 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 	}
 }
 
-// TestShipped_PlanFactsResolveEachPlanLanguage pins the row each name a plan's language may give resolves to,
-// and each row's plan facts and test files.
 func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -186,7 +180,6 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	}
 }
 
-// TestShipped_SessionSettingsOfEachRow pins each shipped row's session variables.
 func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -213,8 +206,6 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 	}
 }
 
-// TestShipped_FarmBlocksOfEachFarmLanguage pins the farm languages, the farm language each row's runs use,
-// and the kinds and programs of each farm block.
 func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -273,11 +264,10 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	}
 }
 
-// TestShipped_MachineBlockOfEachRow fails when a shipped row lacks its machine block,
-// so a row added later states its programs, and pins each row's programs with their routes.
 func TestShipped_MachineBlockOfEachRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A row added later must state its programs too.
 	for _, row := range langtable.Shipped().Rows() {
 		if row.Machine == nil {
 			t.Errorf("shipped row %q has no machine block; want one naming the programs a machine needs for it, or an empty list", row.Name)
@@ -351,8 +341,6 @@ const farmRows = `  - name: user
       dependencies: none
 `
 
-// TestParse_AFarmReferenceTakesTheOwnersBlock pins that a row naming another's farm block runs as that row's language.
-// It also pins that the block keeps its run settings as spelled, each placeholder included.
 func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -376,9 +364,6 @@ func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	}
 }
 
-// TestParse_APresetKeepsItsOrderAndRendersEachValueForAConfigSet pins a preset as the parser returns it:
-// its modules and keys in file order, a scalar as its text,
-// and a mapping or a list as one flow YAML node with its comments dropped and its quoting kept.
 func TestParse_APresetKeepsItsOrderAndRendersEachValueForAConfigSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -426,8 +411,6 @@ const validRow = `  - name: extra
 // Each machine case closes it with the program's fields.
 const machineBlock = "    machine:\n      - {name: tool, "
 
-// TestParse_RefusesAMalformedTable pins each refusal of the parser, and that a well-formed extra row parses.
-// The well-formed row has no machine block, which the parser accepts.
 func TestParse_RefusesAMalformedTable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -436,6 +419,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		file    string
 		wantErr string
 	}{
+		// The parser accepts a row with no machine block.
 		{"AWellFormedRowParses", "languages:\n" + validRow, ""},
 		{"AnUnknownTopLevelKey", "flavours: []\nlanguages:\n" + validRow, "field flavours not found"},
 		{"ARowKeyNamingATestCommand", "languages:\n" + validRow + "      command: go test ./...\n", "field command not found"},

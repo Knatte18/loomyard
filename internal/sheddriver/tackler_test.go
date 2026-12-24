@@ -1,4 +1,5 @@
-// tackler_test.go — tier 0 tests for the shed driver's tackler call, over a scripted agent shuttle, a fixed clock and a fake pause reader.
+// tackler_test.go — tier 0 tests for the shed driver's tackler call,
+// over a scripted agent shuttle, a fixed clock and a fake pause reader.
 
 package sheddriver
 
@@ -70,6 +71,7 @@ func (f *tacklerFixture) wantEngines() (engine, otherEngine string) {
 	return "claude", "codex"
 }
 
+// Start records the spec and gate, opens the scripted strand and returns its run.
 func (f *agentFake) Start(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (AgentRun, error) {
 	if f.startErr != nil {
 		return nil, f.startErr
@@ -83,6 +85,7 @@ func (f *agentFake) Start(spec shuttleengine.Spec, gate shuttleengine.GateSpec) 
 	return &agentFakeRun{fake: f, spec: spec}, nil
 }
 
+// AttachIfLive records the spec and gate, runs the onAttach hook and answers with the scripted result, found and error.
 func (f *agentFake) AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (shuttleengine.Result, bool, error) {
 	f.attaches = append(f.attaches, spec)
 	f.gates = append(f.gates, gate)
@@ -92,17 +95,20 @@ func (f *agentFake) AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.Gat
 	return f.attachResult, f.attachFound, f.attachErr
 }
 
+// StopStrand records the GUID and ends that strand.
 func (f *agentFake) StopStrand(guid string) error {
 	f.stoppedGUIDs = append(f.stoppedGUIDs, guid)
 	delete(f.live, guid)
 	return nil
 }
 
+// agentFakeRun is one run a scripted shuttle started, with the spec it was started on.
 type agentFakeRun struct {
 	fake *agentFake
 	spec shuttleengine.Spec
 }
 
+// Wait runs the onWait hook and answers with the scripted result and error, a result with no outcome reading as done.
 func (r *agentFakeRun) Wait() (shuttleengine.Result, error) {
 	if r.fake.onWait != nil {
 		r.fake.onWait(r.spec)
@@ -114,12 +120,14 @@ func (r *agentFakeRun) Wait() (shuttleengine.Result, error) {
 	return result, r.fake.waitErr
 }
 
+// Stop counts the stop and ends the run's strand.
 func (r *agentFakeRun) Stop() error {
 	r.fake.runStops++
 	delete(r.fake.live, r.fake.runGUID)
 	return nil
 }
 
+// StrandGUID returns the scripted strand GUID.
 func (r *agentFakeRun) StrandGUID() string { return r.fake.runGUID }
 
 // tacklerFixture is one temp run directory with the tackler call's seams over it.
@@ -142,12 +150,14 @@ type tacklerFixture struct {
 	noSnapshot     bool
 	// gotoGuard is the told goto guard the deps carry, nil for none.
 	gotoGuard shedengine.GotoGuard
-	// stencilsDir, when set, is where the call reads its stencils; empty reads a seeded copy.
+	// stencilsDir, when set, is where the call reads its stencils;
+	// empty reads a seeded copy.
 	stencilsDir string
 }
 
 const tacklerTestRun = "operator-surface"
 
+// newTacklerFixture returns a fixture over a new temporary directory, at a failed stop on Plan-Bouncer.
 func newTacklerFixture(t *testing.T) *tacklerFixture {
 	t.Helper()
 	root := t.TempDir()
@@ -173,12 +183,18 @@ func newTacklerFixture(t *testing.T) *tacklerFixture {
 	}
 }
 
+// tacklerDir returns the path of the fixture's tackler directory.
 func (f *tacklerFixture) tacklerDir() string { return filepath.Join(f.root, "tackler") }
+
+// markerPath returns the path of the fixture's marker file.
 func (f *tacklerFixture) markerPath() string { return filepath.Join(f.root, "scratch", "tackler.json") }
+
+// attemptDir returns the path of attempt n's directory, for n from 0 to 9.
 func (f *tacklerFixture) attemptDir(n int) string {
 	return filepath.Join(f.tacklerDir(), "attempt-"+string(rune('0'+n)))
 }
 
+// deps returns a tackler call's dependencies over the fixture's current fields.
 func (f *tacklerFixture) deps() TacklerDeps {
 	producers := make([]shedengine.ProducerDef, len(f.producers))
 	for i, name := range f.producers {
@@ -253,6 +269,7 @@ func (f *tacklerFixture) priorAttempt(number int, deadlineIn time.Duration) Tack
 	return attempt
 }
 
+// writeTacklerFile writes text to path, creating its parent directories.
 func writeTacklerFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -268,8 +285,6 @@ const (
 	tacklerHandBackVerdict = "verdict: hand-back\nreason: the design is wrong\nquestion: should the parent widen the task?\n"
 )
 
-// TestTacklerCall_SpawnPath covers the call for a stop no open attempt judged: the budget refusals, what a fresh spawn records before and while the tackler runs, and the three ways a started tackler can end without a verdict.
-// Every call that returns an envelope leaves no started strand live, whether the tackler wrote its verdict or failed.
 func TestTacklerCall_SpawnPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -277,7 +292,8 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(f *tacklerFixture)
-		// wantErr is the sentinel the call returns; empty rows expect an envelope.
+		// wantErr is the sentinel the call returns;
+		// empty rows expect an envelope.
 		wantErr     error
 		wantErrText string
 		wantCause   string
@@ -506,8 +522,6 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 	}
 }
 
-// TestTacklerCall_RenderFailureSpendsNoSpawn covers a call whose prompt does not render:
-// it records no attempt, so the next call at the same stop spawns a fresh tackler within a budget of one.
 func TestTacklerCall_RenderFailureSpendsNoSpawn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -538,7 +552,6 @@ func TestTacklerCall_RenderFailureSpendsNoSpawn(t *testing.T) {
 	}
 }
 
-// TestTacklerCall_Rerun covers the call for a stop an attempt already judged: it returns or awaits that attempt's verdict, refuses an applied one and skips one already handed to the parent.
 func TestTacklerCall_Rerun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -546,7 +559,8 @@ func TestTacklerCall_Rerun(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(f *tacklerFixture, attempt TacklerAttempt)
-		// wantErr is the sentinel the call returns; empty rows expect an envelope.
+		// wantErr is the sentinel the call returns;
+		// empty rows expect an envelope.
 		wantErr error
 		// deadlinePassed gives the prior attempt a deadline a minute behind the clock, from a 4m timeout spawned 5m ago.
 		deadlinePassed bool
@@ -752,7 +766,6 @@ func TestTacklerCall_Rerun(t *testing.T) {
 	}
 }
 
-// TestTacklerCall_VerdictOutcomes covers the validation of the verdict a tackler wrote: which verdicts pass, and the cause each failing one reads as.
 func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -764,7 +777,8 @@ func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 		state     shedengine.State
 		// noRoutedFrom leaves GotoRoutedFrom false, so a goto may name only the current row.
 		noRoutedFrom bool
-		// guard is the told goto guard, nil for none; wantReason is the text the rejected verdict's reason must contain.
+		// guard is the told goto guard, nil for none;
+		// wantReason is the text the rejected verdict's reason must contain.
 		guard       shedengine.GotoGuard
 		wantVerdict string
 		wantCause   string

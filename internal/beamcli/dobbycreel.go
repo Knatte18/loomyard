@@ -19,8 +19,7 @@ import (
 
 // slackProgramPost returns a post of one line to the hub's Slack program, `<shortname>:SLACK`.
 // The post goes under the program name of the dobby of worktree, whose beam slug is slug.
-// The relay routes the line to that dobby's orch's channel.
-// The Slack geometry resolves at each post, so a hub it fails for loses the post and never its dobby.
+// The line is for the channel of that dobby's orch.
 func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(context.Context, string) error {
 	return func(_ context.Context, line string) error {
 		relay, err := slackProgramName(prime)
@@ -36,7 +35,7 @@ func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(contex
 	}
 }
 
-// slackProgramPosts returns the read of the posts to the hub's Slack program stored at or after a time, from creel's log.
+// slackProgramPosts returns the read of the posts to the hub's Slack program stored at or after a time.
 // It signs with the program name of the dobby of worktree, whose beam slug is slug.
 // It leaves out every dobby's posts, which each dobby records itself.
 func slackProgramPosts(prime, worktree *lymcwd.Location, slug string) func(time.Time) ([]dobbyengine.RelayPost, error) {
@@ -90,8 +89,7 @@ func dobbyQuestions(worktree *lymcwd.Location, slug string) func(context.Context
 }
 
 // dobbyNudge returns the send of the nudge of the dobby of worktree, whose beam slug is slug, to an agent of a run.
-// The nudge is a question tagged with the run, so creel chases an agent that reads it and leaves it unanswered,
-// and the run's teardown drops it unread.
+// The nudge is a question tagged with the run.
 func dobbyNudge(worktree *lymcwd.Location, slug string) func(context.Context, string, string, string) (int64, error) {
 	return func(_ context.Context, run, agent, text string) (int64, error) {
 		client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
@@ -103,7 +101,8 @@ func dobbyNudge(worktree *lymcwd.Location, slug string) func(context.Context, st
 }
 
 // dobbyNudgeReply returns the read of what came of a nudge the dobby of worktree, whose beam slug is slug, sent.
-// A reply reads as replied with its text; a nudge creel recorded unanswered or returned reads as unanswered.
+// A reply reads as replied with its text;
+// a nudge recorded unanswered or returned reads as unanswered.
 func dobbyNudgeReply(worktree *lymcwd.Location, slug string) func(context.Context, int64) (dobbyengine.NudgeReading, error) {
 	return func(_ context.Context, id int64) (dobbyengine.NudgeReading, error) {
 		client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)

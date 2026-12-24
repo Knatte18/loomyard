@@ -1,4 +1,4 @@
-// changedtests.go names the test methods a diff adds or changes by comparing the base and head text of `.cs` files.
+// changedtests.go names the test methods a diff of `.cs` files adds or changes.
 
 package dotnetimpact
 
@@ -12,10 +12,9 @@ type ChangedTest struct {
 	// File is the worktree-relative slash path of the method's source file.
 	File string
 	// Class is the fully qualified name of the method's class; a nested class is joined to its outer class by `+`.
-	Class string
-	// Method is the method's name.
+	Class  string
 	Method string
-	// Abstract reports that the class is abstract, so no filter term names the test by this class.
+	// Abstract reports whether the class is abstract; no filter term names the test by an abstract class.
 	Abstract bool
 }
 
@@ -36,11 +35,9 @@ type methodIdentity struct {
 
 // ChangedTests returns the test methods that head adds or changes against base, sorted by file and then source order.
 // base and head map worktree-relative slash paths of `.cs` files to their text.
-// A file a side lacks is absent from that side.
 // A head test method is changed when no base test method of the same class and name, in any file, has the same text.
 // So a test moved to another file unchanged is not returned.
 // An overload is compared with every same-named base method.
-// A test method only base holds is not returned.
 func ChangedTests(base, head map[string][]byte) []ChangedTest {
 	known := map[methodIdentity]bool{}
 	for _, rel := range sortedKeys(base) {

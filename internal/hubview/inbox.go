@@ -15,13 +15,15 @@ import (
 
 const (
 	inboxPanelName = "inbox"
-	// inboxFilterParam is the page's query parameter that holds the inbox's kind filter; a page without it lists every kind.
+	// inboxFilterParam is the page's query parameter that holds the inbox's kind filter;
+	// a page without it lists every kind.
 	inboxFilterParam = "inbox"
 	// askDeadlineNear is how close a parent ask's deadline is when the inbox marks it.
 	askDeadlineNear = 10 * time.Minute
 )
 
-// InboxKind is one kind of inbox item; its value is the kind's filter in the page's URL.
+// InboxKind is one kind of inbox item;
+// its value is the kind's filter in the page's URL.
 type InboxKind string
 
 // The inbox kinds.
@@ -66,7 +68,8 @@ var inboxTemplate = parsedOnce(inboxFiles, "templates/inbox.html")
 type InboxItem struct {
 	Kind InboxKind
 	// Slug, Name and Title name the item's run: its slug, its handle or slug, and its board entry's title.
-	// The item of a session of the hub's prime has no slug or title, and its name is the session's strand.
+	// The item of a session of the hub's prime has no slug or title,
+	// and its name is the session's strand.
 	Slug  string
 	Name  string
 	Title string
@@ -105,7 +108,7 @@ func (i InboxItem) ownerRefusal() string {
 }
 
 // InboxItems returns the inbox items of runs, grouped by kind in the inbox's order and oldest first within a kind.
-// A halted run's halt is the operator's when the settlement table's verdict for its class says so.
+// A halted run's halt is the operator's when the settlement verdict for its class says so.
 // Any other halt is held: another settler's, or a wait by design.
 // A run that is not in flight gives no item.
 func InboxItems(runs []HubRun) []InboxItem {
@@ -182,7 +185,7 @@ func (h Halt) waits() bool {
 // haltKind returns the inbox kind of halt: the operator's or a held one.
 // A wait by design is held.
 // A halt that records no class, or one this build does not know, reads as the class no other class names.
-// lym's settles of the class are taken as none, since the operator's verdict never depends on them.
+// The kind never depends on lym's settles of the class.
 func haltKind(halt Halt) InboxKind {
 	if halt.waits() {
 		return KindHeldHalt
@@ -317,7 +320,8 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 		}
 		if request.Flights != nil {
 			key := item.key()
-			// An action that ended with no refusal shows nothing; its item leaves once its source record changes.
+			// An action that ended with no refusal shows nothing;
+			// its item leaves once its source record changes.
 			// A refusal from before the item began answered an earlier item of the same key.
 			if run, found := request.Flights(key); found && (!run.done || run.refusal != "" && !run.finished.Before(item.Since)) {
 				line.Status = statusOf(run, request.Now, request.Hub.Shortname, key)

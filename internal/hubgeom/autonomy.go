@@ -24,36 +24,30 @@ var autonomyFailures logger.EpisodeSet
 var cellFailures logger.EpisodeSet
 
 // Autonomy returns the beam.autonomy level of the worktree slug, read at the moment of the call.
-// A run's reader passes the run's own pair slug.
-// An orch's reader passes its own worktree's name, so the lookup starts at its own worktree and never at its parent's.
+// For a run, slug is the run's own pair slug.
+// For an orch, it is the orch's own worktree name,
+// so the lookup starts at that worktree and never at its parent's.
 // The prime's own name reads the prime's chain, the same as an empty slug.
 // location is any worktree of the hub and only locates it.
-// The prime is resolved from the hub's git files, so the reader spawns no git.
-// Any failure reads AutonomyHalts and warns once per episode.
-// A failure is a prime that does not resolve, a chain that does not read, or a stack that does not load.
-// A value the key does not take is one of these failures.
-// Halts is what an unread level answers: the halts cell of each row.
+// The call spawns no git.
+// A failed read reads AutonomyHalts, which answers as the halts cell of each row, and warns once per episode.
 func Autonomy(location *lymcwd.Location, slug string) dobbyengine.AutonomyLevel {
 	reading, _ := AutonomyWithRefusal(location, slug)
 	return reading.Level
 }
 
-// AutonomyWithRefusal returns the reading of the worktree slug.
-// It holds the level Autonomy returns, read and warned the same way, and whether it read.
-// It also holds the cell overrides, read over the same chain.
+// AutonomyWithRefusal returns the reading of the worktree slug:
+// the level Autonomy returns, read and warned the same way, whether it read, and the cell overrides.
 // An override a row does not allow, and a place that may hold overrides but did not read, warn once per episode.
 // A level that did not read reads halts with Read false, and holds no override.
-// When the read fails on a value the key does not take, it also returns that refusal.
-// The refusal names the file that set the value, the values the key takes and the way forward.
-// Every other failure comes back with a nil refusal.
+// The refusal is non-nil only when the read fails on a value the key does not take.
+// It names the file that set the value, the values the key takes and the way forward.
 func AutonomyWithRefusal(location *lymcwd.Location, slug string) (reading stopclass.Reading, refusal error) {
 	return autonomyWithRefusal(location, slug, TaskSettingChain, autonomyReadFailed)
 }
 
 // AutonomyQuietly returns the level Autonomy returns, and whether the read succeeded.
-// A failed read is logged at Debug alone.
-// It serves a caller for which a failed read is no warning:
-// one that only displays the level, or one that does nothing on a level it could not read.
+// A failed read is no warning: it is logged at Debug alone.
 func AutonomyQuietly(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, read bool) {
 	reading, _ := autonomyWithRefusal(location, slug, TaskSettingChain, func(name string, cause error) dobbyengine.AutonomyLevel {
 		logger.Debug("hubgeom: read autonomy failed, reading halts", "worktree", name, "cause", cause)
@@ -63,7 +57,6 @@ func AutonomyQuietly(location *lymcwd.Location, slug string) (level dobbyengine.
 }
 
 // AutonomyWithRefusalFromBoard returns what AutonomyWithRefusal returns, with the board's entries from readTasks.
-// It serves a caller that keeps one reading of the board across many reads.
 // readTasks is called only for a worktree that is not the prime, and its failure reads as a failed read.
 func AutonomyWithRefusalFromBoard(location *lymcwd.Location, slug string, readTasks func() ([]boardengine.Task, error)) (reading stopclass.Reading, refusal error) {
 	return autonomyWithRefusal(location, slug, func(prime *lymcwd.Location, slug string) (dobbyengine.TaskSettingChain, error) {
@@ -139,7 +132,7 @@ func warnOfCellFailures(name string, reading stopclass.Reading) {
 }
 
 // PrimeWithoutGit returns the Location of the hub's main worktree, the prime, from the hub's git files.
-// It spawns no git, so a caller that must start no process can place the prime.
+// It starts no process, not even git.
 // location is any worktree of the hub.
 func PrimeWithoutGit(location *lymcwd.Location) (*lymcwd.Location, error) {
 	worktrees, err := dotgit.ListWorktrees(location.WorktreePath())

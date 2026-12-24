@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
-// So no test reaches the operator's gitconfig, and every temp file lives in the process run directory.
+// testmain_test.go sets up the package's test run:
+// no test reaches the operator's gitconfig, and every temp file lives in the process run directory.
 
 package actioncli
 

@@ -21,8 +21,6 @@ var constructors = map[string]func(name string, p profile) (Batcher, error){
 }
 
 // newCostFromProfile builds the cost batchifier that a `batchifier: cost` profile describes.
-// It returns an error naming batcher.yaml and the profile when a parameter is missing or out of range.
-// It also refuses a profile that still sets the retired alone_above key.
 func newCostFromProfile(name string, p profile) (Batcher, error) {
 	params, err := costParamsFromProfile(name, p)
 	if err != nil {
@@ -32,7 +30,6 @@ func newCostFromProfile(name string, p profile) (Batcher, error) {
 }
 
 // newDAGFromProfile builds the dag batchifier that a `batchifier: dag` profile describes.
-// It validates the profile exactly as a cost profile is validated.
 func newDAGFromProfile(name string, p profile) (Batcher, error) {
 	params, err := costParamsFromProfile(name, p)
 	if err != nil {
@@ -41,7 +38,7 @@ func newDAGFromProfile(name string, p profile) (Batcher, error) {
 	return NewDAG(name, params), nil
 }
 
-// costParamsFromProfile reads and validates the budget, max_cards and weights of a profile that sets hard limits.
+// costParamsFromProfile returns the budget, max_cards and weights of a profile that sets hard limits.
 func costParamsFromProfile(name string, p profile) (CostParams, error) {
 	if p.AloneAbove != nil {
 		return CostParams{}, retiredProfileKeyError(p.file, p.layer, name, "alone_above")

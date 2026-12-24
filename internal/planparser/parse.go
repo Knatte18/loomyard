@@ -32,32 +32,25 @@ import (
 // overviewFileName is the fixed filename of a plan's overview file, per loom-plan-spec.md's on-disk layout.
 const overviewFileName = "00-overview.md"
 
-// PlanDirName is the relative-path segment planparser joins onto lymdirs.LymDirName to form
-// the plan directory's worktree-relative token.
+// PlanDirName is the last segment of the plan directory's worktree-relative token.
 // planparser is this segment's sole declarer, per the module-owned-constructors per-segment join
 // rule.
 const PlanDirName = "plan"
 
-// PlanDirRel returns the worktree-relative plan-directory token, `_lym/plan`.
-// Callers use this for relative plan-file pointers (e.g.
-// this file's own Card.SourcePath stamping below).
-// It uses the stdlib path package so the token is always forward-slash, never OS-dependent.
+// PlanDirRel returns the worktree-relative plan-directory token, `_lym/plan`, for relative plan-file pointers.
+// The token is forward-slash on every OS.
 func PlanDirRel() string {
 	return path.Join(lymdirs.LymDirName, PlanDirName)
 }
 
-// archiveDirPrefix is the fixed prefix ArchiveDirName builds its return value from, matching how
-// PlanDirRel builds its own value from PlanDirName.
+// archiveDirPrefix is the fixed prefix of a plan archive directory's name.
 const archiveDirPrefix = "archive-"
 
 // ArchiveDirName returns the plan directory's archive-subdirectory name for a rotation stamped
-// stamp with same-second collision suffix suffix: archiveDirPrefix + stamp + suffix. The caller
-// supplies both the already-formatted compact UTC stamp and the already-chosen same-second
-// collision suffix -- ArchiveDirName performs no filesystem work whatsoever, joining no anchor
-// path, formatting no time value, and stat-ing nothing. internal/loomshed is what performs the
-// corresponding os.MkdirAll/os.Rename calls. The function stays in this package because the
-// Planparser Sole-Parser Invariant makes planparser the sole declarer of the plan directory's
-// path -- a subdirectory of that directory being part of the same path vocabulary.
+// stamp with same-second collision suffix suffix: "archive-", then stamp, then suffix.
+// The caller supplies both the already-formatted compact UTC stamp
+// and the already-chosen same-second collision suffix.
+// The result is a name joined to no anchor path, and nothing on the filesystem is read or changed.
 func ArchiveDirName(stamp, suffix string) string {
 	return archiveDirPrefix + stamp + suffix
 }
@@ -91,7 +84,7 @@ type overviewFrontmatter struct {
 }
 
 // interpretFirstCard maps the raw first_card node to the plan's first card number.
-// An absent key is 1; a value that is not a positive integer is 1 plus its raw text, or a placeholder when it has none, for index-file-mismatch to report.
+// An absent key is 1; a value that is not a positive integer is 1 plus its raw text, or a placeholder when it has none, for a finding to report.
 func interpretFirstCard(node yaml.Node) (first int, invalid string) {
 	if node.Kind == 0 {
 		return 1, ""
@@ -121,8 +114,7 @@ type cardIndexEntry struct {
 // cardIndexLineRe matches a plan-format Card Index entry's three fields, accepting either the em dash "—" or ASCII hyphens as separators.
 var cardIndexLineRe = regexp.MustCompile(`^(\d+)\s+(?:—|-{1,2})\s+(\S+)\s+(?:—|-{1,2})\s+(.+)$`)
 
-// ParsePlan reads the plan directory and returns the fully parsed Plan.
-// It returns wrapped errors prefixed "planparser:" for every distinct failure mode.
+// ParsePlan reads the plan directory and returns the parsed Plan.
 func ParsePlan(planDir string) (*Plan, error) {
 	return ParsePlanFrom(planDir, func(name string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(planDir, name))
@@ -131,7 +123,7 @@ func ParsePlan(planDir string) (*Plan, error) {
 
 // ParsePlanFrom parses a plan whose top-level files are supplied by read instead of the working tree.
 // read returns the contents of the named plan file (00-overview.md, NN-<slug>.md), and an error wrapping fs.ErrNotExist when the file is absent.
-// Plan.Dir is planDir, as in ParsePlan.
+// Plan.Dir is planDir.
 func ParsePlanFrom(planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
 	return parsePlanIn(langtable.Shipped(), planDir, read)
 }
@@ -157,11 +149,7 @@ func parsePlanIn(languages langtable.Table, planDir string, read func(name strin
 	// langOK is true for a language whose row has a glyph alphabet.
 	// It is false for a row with none, such as none.
 	// It is also false for a language that names no row, which checkLanguageRecognized reports separately.
-	// canonicalizeCard is simply never called for such a card.
 	// lang is glyph.Go under every alphabet, since quarry spells a path only in the Go unit alphabet.
-	// planLanguage is deliberately not called here:
-	// it takes a *Plan and exists for the post-parse callers in validate.go, which run against a fully built plan;
-	// ParsePlan has no *Plan to hand it until after this loop finishes.
 	row, rowOK := languages.PlanRow(language)
 	lang, langOK := glyph.Go, rowOK && row.Plan.GlyphAlphabet != ""
 
@@ -176,10 +164,9 @@ func parsePlanIn(languages langtable.Table, planDir string, read func(name strin
 		// Resolve every card path's root:/// shorthand exactly once so every downstream consumer sees normalized paths.
 		normalizeCard(&card, root)
 		if langOK {
-			// Canonicalize strictly after normalizeCard, on the same card, never before: canonicalization
-			// is gated on gateCanonicalizePath (via lookup) exactly as normalizeRefIfPath's
-			// gateNormalizePath is, and canonicalizing first would put every ref on the non-path side of
-			// that gate, silently switching root: off plan-wide.
+			// Canonicalize strictly after normalizeCard, on the same card, never before:
+			// canonicalizing first would put every ref on the non-path side of the path gate,
+			// silently switching root: off plan-wide.
 			canonicalizeCard(&card, cardID(card), lang, surfaceRefs)
 		}
 		cards = append(cards, card)
@@ -210,7 +197,7 @@ func parsePlanIn(languages langtable.Table, planDir string, read func(name strin
 	return plan, nil
 }
 
-// overviewParts is the 00-overview.md of a plan split into the parts a parse reads: its raw bytes, decoded frontmatter, body, framing paragraph and Card Index entries.
+// overviewParts is the 00-overview.md of a plan split into the parts a parse reads.
 type overviewParts struct {
 	data        []byte
 	frontmatter overviewFrontmatter
@@ -219,7 +206,7 @@ type overviewParts struct {
 	entries     []cardIndexEntry
 }
 
-// readOverview reads 00-overview.md through read and splits it, returning a "planparser:"-prefixed wrapped error for an absent overview, a malformed frontmatter or a missing or malformed Card Index.
+// readOverview reads 00-overview.md through read and splits it.
 func readOverview(planDir string, read func(name string) ([]byte, error)) (overviewParts, error) {
 	overviewPath := filepath.Join(planDir, overviewFileName)
 
@@ -398,15 +385,14 @@ func cardFileName(number int, slug string) string {
 // cardHeadingRe matches a card file's "# Card N — <name>" title heading, accepting em dash or ASCII hyphens.
 var cardHeadingRe = regexp.MustCompile(`^#\s+Card\s+(\d+)\s*(?:—|-{1,2})\s*(.*)$`)
 
-// parseCardFile reads planDir's card file for entry and parses its title heading, seeding the returned Card with Card Index fields.
+// parseCardFile reads planDir's card file for entry and returns the parsed Card, carrying the entry's Card Index fields.
 func parseCardFile(planDir string, entry cardIndexEntry, read func(name string) ([]byte, error)) (Card, error) {
 	fileName := cardFileName(entry.Number, entry.Slug)
 
 	card := Card{
-		Number:  entry.Number,
-		Slug:    entry.Slug,
-		Summary: entry.Summary,
-		// SourcePath is built from this package's own PlanDirRel (the `_lym/plan` segment) joined with fileName.
+		Number:     entry.Number,
+		Slug:       entry.Slug,
+		Summary:    entry.Summary,
 		SourcePath: path.Join(PlanDirRel(), fileName),
 	}
 
@@ -441,8 +427,7 @@ func parseCardFile(planDir string, entry cardIndexEntry, read func(name string) 
 
 // Bold-label prefixes for the eight type labels format-5 recognizes as a card's own target-list
 // key (contracts/specs/loom-plan-spec.md's "Card fields and order"). The type name is the key — there is
-// no separate "Type:" label. A card body carries one or more of these labels, each contributing
-// its own TargetGroup.
+// no separate "Type:" label.
 const (
 	createLabel  = "**Create:**"
 	editLabel    = "**Edit:**"
@@ -479,10 +464,9 @@ const (
 	cardVerifyLabel    = "**Verify:**"
 )
 
-// Bold-label prefixes retired by format-4. Each stays in cardLabels — deleting one would let it be
-// silently discarded or swallowed into **Intent:**'s prose (see the retired-labels-stay-recognized
-// decision) — but parseCardBody records only that the label occurred, in Card.RetiredLabels, and
-// keeps none of its content.
+// Bold-label prefixes retired by format-4.
+// Each stays in cardLabels, since deleting one would let it be silently discarded or swallowed into **Intent:**'s prose.
+// Only the label's occurrence is recorded, in Card.RetiredLabels, and none of its content is kept.
 const (
 	whatLabel      = "**What:**"
 	contextLabel   = "**Context:**"
@@ -496,7 +480,7 @@ const (
 	legacyVerifyLabel = "**verify:**"
 )
 
-// cardLabels lists every bold-label prefix parseCardBody recognizes:
+// cardLabels lists every bold-label prefix a card body recognizes:
 // the eight type labels, the field labels, and the eight retired labels.
 var cardLabels = []string{
 	createLabel, editLabel, extendsLabel, deleteLabel, renameLabel, moveLabel, prosaLabel, customLabel,
@@ -515,7 +499,7 @@ func isCardLabelLine(line string) bool {
 	return false
 }
 
-// stripBackticks removes a single pair of surrounding backticks from s, if present, or returns s unchanged otherwise.
+// stripBackticks removes a single pair of surrounding backticks from s, if present.
 func stripBackticks(s string) string {
 	if len(s) >= 2 && strings.HasPrefix(s, "`") && strings.HasSuffix(s, "`") {
 		return s[1 : len(s)-1]
@@ -563,7 +547,6 @@ func parseCardBody(card *Card, lines []string) error {
 			card.After, i, fieldErr = parseRefField(trimmed, afterLabel, lines, i+1)
 		case strings.HasPrefix(trimmed, intentLabel):
 			card.HasIntent = true
-			// Collect the prose: the label line's own remainder plus every following line up to the next card label line.
 			proseLines := []string{strings.TrimSpace(strings.TrimPrefix(trimmed, intentLabel))}
 			i++
 			for i < len(lines) && !isCardLabelLine(lines[i]) {
@@ -622,11 +605,11 @@ func parseCardBody(card *Card, lines []string) error {
 	return nil
 }
 
-// parseTypeLabelCase handles one type-label card-body case: it records the card's type-label
-// bookkeeping (TypeLabelCount) and then collects
-// the label's bullets — via parseRenameField for renameLabel, appending both endpoints of every
-// pair to card.Targets in pair order, or via parseRefField for every other type label — appending
-// exactly one new TargetGroup to card.TargetGroups for this call's own occurrence of label.
+// parseTypeLabelCase parses one occurrence of the type label label into card and returns the index of the first line
+// not consumed.
+// It counts the occurrence in card.TypeLabelCount and adds the label's refs to card.Targets,
+// for a rename both endpoints of every pair in pair order.
+// It appends exactly one new TargetGroup to card.TargetGroups.
 func parseTypeLabelCase(card *Card, labelLine, label string, lines []string, start int) (next int, err error) {
 	card.TypeLabelCount++
 
@@ -689,8 +672,8 @@ func parseTypeLabelCase(card *Card, labelLine, label string, lines []string, sta
 	return next, err
 }
 
-// consumeRetiredLabel advances past every line following a retired label's own line, up to the
-// next card label line, storing none of that content.
+// consumeRetiredLabel returns the index of the first card label line at or after start, which ends a retired label's
+// content, or len(lines) when none follows.
 func consumeRetiredLabel(lines []string, start int) int {
 	i := start
 	for i < len(lines) && !isCardLabelLine(lines[i]) {
@@ -727,12 +710,12 @@ func parseRefField(labelLine, label string, lines []string, start int) ([]string
 	return refs, i, nil
 }
 
-// parseRenameField parses a Rename card's "**Rename:**" field, matching each bullet against
-// moveLineRe. moveLineRe itself accepts any two backticked tokens on either side of the arrow, so
-// no grammar change is needed for a handle new side -- but the contract is not as permissive as
-// the regex: a symbol rename's own new side is expected to be a `plan:` handle (checkRenamePairShape
-// in validate.go enforces this at validation time), so a future reader must not mistake this
-// regex's permissiveness for a permissive contract.
+// parseRenameField parses a Rename card's "**Rename:**" field from labelLine and the sub-bullets at lines[start:].
+// A "`old` -> `new`" sub-bullet lands in pairs, any other sub-bullet in raw,
+// and next is the index of the first line not consumed.
+// Any two backticked tokens make a pair, but the contract is not as permissive:
+// a symbol rename's own new side is expected to be a `plan:` handle,
+// so do not read the pairs accepted here as all valid.
 func parseRenameField(labelLine string, lines []string, start int) (pairs []MovePair, raw []string, next int, err error) {
 	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, renameLabel))
 	if rest != "" {
@@ -760,18 +743,12 @@ func parseRenameField(labelLine string, lines []string, start int) (pairs []Move
 	return pairs, raw, i, nil
 }
 
-// parseCreateField parses a "**Create:**" field's sub-bullets, recognizing the two-field
-// `plan:<draft-handle>` -> `<declaration head>` arrow grammar alongside the plain
-// backtick-wrapped ref form every other type label admits. Like parseRenameField, it matches
-// splitHandleDeclaration (and, for the arrow-shaped-but-malformed case, the raw " -> " substring)
-// against each bullet's raw, unstripped payload before falling back to stripBackticks: parseRefField
-// calls stripBackticks first, which would remove the outer backtick pair the arrow grammar's own
-// two-backticked-token shape needs intact, so createLabel is given this own field parser instead
-// of routing through parseRefField.
-// For each sub-bullet: a payload matching splitHandleDeclaration contributes a CardDeclaration and
-// its handle alone to refs; a payload carrying the " -> " arrow but failing that grammar lands in
-// raw rather than being silently dropped; anything else falls back to today's stripBackticks
-// single-ref behaviour.
+// parseCreateField parses a "**Create:**" field from labelLine and the sub-bullets at lines[start:].
+// A "`plan:<draft-handle>` -> `<declaration head>`" sub-bullet contributes a CardDeclaration to decls
+// and its handle alone to refs.
+// A sub-bullet carrying the " -> " arrow but failing that grammar lands in raw.
+// Any other sub-bullet is a plain ref with one surrounding backtick pair removed.
+// next is the index of the first line not consumed.
 func parseCreateField(labelLine string, lines []string, start int) (refs []string, decls []CardDeclaration, raw []string, next int, err error) {
 	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, createLabel))
 	if rest != "" {
@@ -790,6 +767,7 @@ func parseCreateField(labelLine string, lines []string, start int) (refs []strin
 			break
 		}
 		payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
+		// Do not strip backticks before this match: that removes the outer pair the arrow grammar needs.
 		if handle, decl, ok := splitHandleDeclaration(payload); ok {
 			decls = append(decls, CardDeclaration{Handle: handle, Decl: decl})
 			refs = append(refs, handle)
@@ -804,9 +782,8 @@ func parseCreateField(labelLine string, lines []string, start int) (refs []strin
 }
 
 // parseEditField parses an "**Edit:**" or "**Extends:**" field's sub-bullets, label naming which, recognizing the re-sign arrow grammar `<glyph>` -> `<new declaration head>` alongside the plain backtick-wrapped ref form.
-// A payload matching moveLineRe contributes a CardResign and its left token to refs, so the member stays an ordinary target for every other consumer;
-// any other bullet, a malformed arrow included, parses as parseRefField would.
-// Like parseCreateField it matches the raw payload before stripBackticks, which would remove the outer backtick pair the arrow grammar needs intact.
+// A well-formed re-sign bullet contributes a CardResign and its left token to refs, so the member stays an ordinary target;
+// any other bullet, a malformed arrow included, is a plain ref with one surrounding backtick pair removed.
 func parseEditField(labelLine, label string, lines []string, start int) (refs []string, resigns []CardResign, next int, err error) {
 	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, label))
 	if rest != "" {

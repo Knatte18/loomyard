@@ -1,15 +1,9 @@
 // Package buildcache trims the shared build cache of the hub's language of the entries no build used for a set age.
-// The cache is the one the build cache kind of the hub's language row names:
-// a registry keyed by that kind holds each kind's trim, and the kind none keeps no cache this package trims.
+// The cache is the one the build cache kind of the hub's language row names,
+// and the kind none keeps no cache this package trims.
 //
-// The go row reads the cache directory from `go env GOCACHE`.
-// The go command refreshes an entry's modification time when a build uses it, but only once that time is an hour old,
-// so the time lags the entry's last use by at most an hour.
+// The go kind's cache is the one `go env GOCACHE` reports.
 // The go command's own trim takes only entries unused for five days, too loose a bound when many worktrees build at once.
-// The row removes only entries in the cache's two-hex-digit subdirectories:
-// the entry files, and the directories that hold a cached executable.
-// It refuses a directory without the README the go command writes into every cache it opens,
-// so a wrong path removes nothing.
 // A build that looks up an entry after the trim removed it rebuilds it;
 // a build that looked it up just before the removal can fail on the missing file, and passes when run again.
 package buildcache
@@ -43,7 +37,7 @@ const (
 	goMtimeRefreshInterval = time.Hour
 )
 
-// errGoCacheOff is the go row's locate error for a host whose go build cache is disabled.
+// errGoCacheOff reports a host whose go build cache is disabled.
 var errGoCacheOff = errors.New("go env GOCACHE reports the build cache as off")
 
 var (
@@ -81,7 +75,7 @@ var trims = map[langtable.BuildCacheKind]languageTrim{
 // It removes them only when apply is true, so a dry run and an apply count the same entries.
 // A row whose kind keeps no cache reports Skipped and no error.
 // So does the go kind on a host with no go command or with its build cache disabled.
-// A failed removal is returned once every other entry has been tried, beside the counts of the entries removed.
+// A failed removal does not stop the other entries from being tried, and the counts are still of the entries removed.
 func Trim(ctx context.Context, language langtable.Row, now time.Time, apply bool) (Report, error) {
 	report := Report{Scoper: language.Name}
 	row := trims[language.Gate.BuildCache]
@@ -103,7 +97,6 @@ func Trim(ctx context.Context, language langtable.Row, now time.Time, apply bool
 }
 
 // locateGoCache returns the build cache directory the go command on PATH uses.
-// An absent go command is an error matching exec.ErrNotFound, and a disabled cache one matching errGoCacheOff.
 func locateGoCache(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, goCommand, "env", "GOCACHE")
 	logger.Info("build cache trim: spawning go env GOCACHE")
@@ -122,7 +115,7 @@ func locateGoCache(ctx context.Context) (string, error) {
 // trimGoCache counts the entries of the Go build cache at dir unused since cutoff, with their total size.
 // An entry's modification time may lag its last use, so it takes only one older than cutoff by that lag too.
 // It removes them when apply is true.
-// It refuses a dir that holds no README, and it touches nothing outside the two-hex-digit subdirectories.
+// It touches nothing outside the two-hex-digit subdirectories.
 // An entry another process removed first is no error.
 func trimGoCache(dir string, cutoff time.Time, apply bool) (files int, bytes int64, err error) {
 	if _, err := os.Stat(filepath.Join(dir, goCacheReadme)); err != nil {

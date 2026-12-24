@@ -1,5 +1,4 @@
-// fabricref.go implements the card-fabric-reference check: a command a plan carries that reaches the fabric repo is refused at the plan gate, before an implementer runs it.
-// It scans only the raw text the parse step recorded, so planparser stays the sole parser of the plan files.
+// fabricref.go implements the card-fabric-reference check, which refuses a command a plan carries that reaches the fabric repo.
 
 package planparser
 
@@ -10,7 +9,8 @@ import (
 
 const cardFabricReferenceCheck = "card-fabric-reference"
 
-// FabricReferenceMatcher is the narrow seam through which CheckCardFabricReference receives the fabric-reference rule, so planparser imports neither the fabric side nor its naming.
+// FabricReferenceMatcher is the fabric-reference rule, supplied from outside,
+// so that planparser imports neither the fabric side nor its naming.
 // Each method returns the matched text and whether cmd matched.
 type FabricReferenceMatcher interface {
 	// MatchPath reports a path that names a sibling worktree of the fabric repo.
@@ -19,7 +19,7 @@ type FabricReferenceMatcher interface {
 	MatchSpelling(cmd string) (string, bool)
 }
 
-// scanSpan is one piece of plan text handed to the matcher on its own, so quote state never carries between spans.
+// scanSpan is one piece of plan text matched on its own, so quote state never carries between spans.
 type scanSpan struct {
 	text string
 	// section is the overview heading the span sits under, empty for a card file or before the first heading.
@@ -28,14 +28,22 @@ type scanSpan struct {
 	spelling bool
 }
 
-// CheckCardFabricReference reports one card-fabric-reference finding per distinct command a plan carries that reaches the fabric repo, and one per card whose card id the path rule matches.
-// Such a card id would make every command naming the card, except a `lym gate` invocation, a fabric reference to the implementer audit; its way forward is renaming the card.
-// The spans scanned are a card's `**Verify:**` value and the overview's `## verify:` section body (path rule and spelling rule), every fenced code block of every plan file whatever its info string (both rules), and every inline code span of every plan file (path rule only, because a span documenting a command opens with the spelling).
+// CheckCardFabricReference returns one card-fabric-reference finding per distinct command a plan carries
+// that reaches the fabric repo, and one per card whose card id the path rule matches.
+// Such a card id would make every command naming the card, except a `lym gate` invocation,
+// a fabric reference to the implementer audit; its way forward is renaming the card.
+// The path rule and the spelling rule both scan a card's `**Verify:**` value,
+// the overview's `## verify:` section body, and every fenced code block of every plan file whatever its info string.
+// The path rule alone scans every inline code span of every plan file,
+// because a span documenting a command opens with the spelling.
 // Prose outside code is never scanned.
-// A finding names the card, or for a hit in the overview the section it is in, and the matched text; its way forward is committed test data an earlier card creates, or dropping the command.
-// It sits outside ValidateFormat and Validate, since only a caller holding a matcher can run it.
-// The check only refuses and removes no guard.
-// It misses a spelling in `bash -c "…"` or built from a variable, the rest of a span after an unterminated quote for the bare-word and spelling patterns, a spelling in an inline span or prose, and a fabric-repo path not spelled as a name ending in the suffix; the implementer audit stays the guard for those.
+// A finding names the card, or for a hit in the overview the section it is in, and the matched text;
+// its way forward is committed test data an earlier card creates, or dropping the command.
+// Plan validation does not include this check.
+// It misses a spelling in `bash -c "…"` or built from a variable,
+// the rest of a span after an unterminated quote for the bare-word and spelling patterns,
+// a spelling in an inline span or prose, and a fabric-repo path not spelled as a name ending in the suffix;
+// the implementer audit stays the guard for those.
 func CheckCardFabricReference(plan *Plan, matcher FabricReferenceMatcher) []ValidationError {
 	var findings []ValidationError
 	seen := make(map[string]bool)

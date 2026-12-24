@@ -1,5 +1,5 @@
-// historywrites.go holds the two writes a rewrite of a branch's history needs:
-// the commits of a chain written by fast-import over trees that already exist,
+// historywrites.go holds the writes a rewrite of a branch's history needs:
+// the commits of a chain over trees that already exist,
 // and the expiry of unreachable reflog entries.
 
 package gitrepo
@@ -22,9 +22,9 @@ const importScratchRef = "refs/gitrepo-import/scratch"
 // and its SHA field is ignored.
 // The dates are written in UTC.
 // The same inputs give the same SHAs.
-// Every tree and a non-empty from must be valid hex object names, else ErrInvalidSHA before git runs.
+// Every tree and a non-empty from must be valid hex object names.
 // It touches no working tree, no index and no ref that remains once it returns.
-// An author or committer name or email holding '<', '>' or a newline cannot be written and panics.
+// An author or committer name or email holding '<', '>' or a newline cannot be written.
 func (r *Repo) ImportChain(from string, commits []ChainCommit) (shas []string, err error) {
 	if from != "" && !validSHA(from) {
 		return nil, ErrInvalidSHA
@@ -60,7 +60,7 @@ func (r *Repo) ImportChain(from string, commits []ChainCommit) (shas []string, e
 	return shas, nil
 }
 
-// importStream renders commits as the fast-import stream that ImportChain feeds git.
+// importStream renders commits as the stream that git fast-import reads.
 func importStream(from string, commits []ChainCommit) string {
 	var stream strings.Builder
 	for i, commit := range commits {
@@ -88,7 +88,7 @@ func importIdentity(name, email string, unixSeconds int64) string {
 
 // ExpireUnreachableReflog drops, for each of refs, the reflog entries that the ref's current tip no longer reaches.
 // For HEAD it drops those no ref reaches.
-// One git run covers every ref, and a ref it cannot expire keeps none of the others from expiring.
+// A ref it cannot expire keeps none of the others from expiring.
 // It prunes no object, and it keeps every entry the tip reaches, the one naming the tip itself included.
 // A kept entry whose predecessor was dropped no longer names the predecessor's commit as its old value.
 func (r *Repo) ExpireUnreachableReflog(refs ...string) error {

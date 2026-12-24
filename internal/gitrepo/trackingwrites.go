@@ -1,7 +1,6 @@
 // trackingwrites.go writes a recorded push into the repository in process, as git's own commands write it:
 // a remote-tracking ref with its reflog entry, and a branch's new upstream section in the repository's config file.
-// Each write takes git's own lock file for what it changes, so it and a git writing the same file exclude each other.
-// Each leaves the write to git wherever git could write otherwise.
+// Each write excludes a git writing the same file, and is left to git wherever git could write otherwise.
 
 package gitrepo
 
@@ -155,13 +154,13 @@ func identityTrimmed(c byte) bool {
 }
 
 // updateTrackingRefInProcess moves the remote-tracking ref trackingRef to sha in process.
-// It writes what `git update-ref -m` writes with PushReflogSubject as the message.
-// It takes the ref's lock file and writes sha into it.
-// It then appends the reflog entry where git logs the ref, and renames the lock file over the loose ref.
-// written is false, with the ref unchanged, wherever git could write otherwise, and while another process holds the lock;
-// the caller then runs git, which waits out or reports what stopped the write here.
-// The error reports a failure after the reflog entry was written, which leaves the ref unmoved:
-// the reflog failing to close, or the lock file failing to rename.
+// It writes what `git update-ref -m` writes with the reflog message of a push,
+// the reflog entry included where git logs the ref.
+// written is false, with the ref unchanged, wherever git could write otherwise,
+// and while another process holds the ref's lock;
+// with a nil error, the write is then left to git.
+// An error means the reflog entry is written and the ref is unmoved.
+// git must not make the move then, since it would log it a second time.
 func (r *Repo) updateTrackingRefInProcess(trackingRef, sha string) (written bool, err error) {
 	if !strings.HasPrefix(trackingRef, remoteTrackingRefPrefix) || !plainRefPath(trackingRef) ||
 		plumbing.ReferenceName(trackingRef).Validate() != nil || len(sha) != len(zeroSHA1) || !lowerHex(sha) || sha == zeroSHA1 {
@@ -286,11 +285,9 @@ func appendReflogEntry(commonDir, trackingRef, move string, create bool, now tim
 // setUpstreamInProcess writes branch's upstream into the repository's own config file, as two `git config` calls would.
 // The calls set branch.<branch>.remote to remote and branch.<branch>.merge to mergeRef.
 // The file holds no section for the branch before them.
-// It takes the config file's lock file and writes the file's content and the new section into it.
-// It then renames the lock file over the config file.
 // It reports false, with the file unchanged, wherever git could write otherwise.
-// It reports false too while another process holds the lock.
 // That covers a name or value git would quote or escape, and a file that may already hold a section for the branch.
+// It reports false too while another process holds the config file's lock.
 func (r *Repo) setUpstreamInProcess(branch, remote, mergeRef string) bool {
 	if len(r.gitDirArgs) > 0 || !plainConfigWord(branch) || !plainConfigWord(remote) || !plainConfigWord(mergeRef) {
 		return false

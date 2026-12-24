@@ -8,9 +8,6 @@ import "testing"
 
 import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
 
-// TestParseOwnerRepo covers every accepted remote-URL shape and every rejected one.
-// It asserts that the three error cases each produce a message distinct from the other two:
-// a non-GitHub host, no owner/repo pair, and unparseable garbage.
 func TestParseOwnerRepo(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

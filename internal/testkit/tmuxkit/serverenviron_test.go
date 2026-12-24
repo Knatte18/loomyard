@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestServerEnviron_MatchesEveryEnginesScrub pins what the filter drops.
-// That is what every engine's scrub drops, the trace id, the strand name, the parent and the run-process mark.
 func TestServerEnviron_MatchesEveryEnginesScrub(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

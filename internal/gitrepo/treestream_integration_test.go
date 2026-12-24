@@ -70,8 +70,6 @@ func readTar(t *testing.T, stream io.Reader) (headers map[string]*tar.Header, co
 	}
 }
 
-// TestWorktreeTarAndExcludePatterns carries one checkout's tree to a store in two packs, then dirties the checkout.
-// The files that differ from the tree, and the whole worktree, must then travel as the worktree holds them.
 func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -112,7 +110,6 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 
 	head := carryTreesToAStore(t, dir, repo)
 
-	// The directory moves and a symlink to its new place takes its name.
 	if err := os.Rename(filepath.Join(dir, "replaced"), filepath.Join(dir, "moved")); err != nil {
 		t.Fatalf("Rename(replaced): %v", err)
 	}

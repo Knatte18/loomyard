@@ -1,5 +1,4 @@
 // leaf_enforcement_test.go enforces that production code in internal/fabricvocab imports only the standard library.
-// The check is an allowlist; it is empty because no non-stdlib import is permitted.
 
 package fabricvocab
 

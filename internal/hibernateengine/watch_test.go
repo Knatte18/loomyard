@@ -1,4 +1,4 @@
-// watch_test.go drives the request's sequence over fakeWorld, taken up and carried to its end in the test's goroutine.
+// watch_test.go drives the request's sequence over a fake world, from taking the request up to its end.
 
 package hibernateengine
 
@@ -21,7 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// sessionReading is one session's reading; with kinds it reads busy on background work of those kinds.
+// sessionReading returns one session's reading;
+// with kinds it reads busy on background work of those kinds.
 func sessionReading(strand, state string, kinds ...string) tenderengine.SessionStatus {
 	reading := tenderengine.SessionStatus{Slug: "p1", Strand: strand, State: state, Cause: "test"}
 	if len(kinds) > 0 {
@@ -30,8 +31,9 @@ func sessionReading(strand, state string, kinds ...string) tenderengine.SessionS
 	return reading
 }
 
-// runCarrier takes up the request as the world's own process and carries it to its end in the calling goroutine.
-// It returns the zero Request when there is no request, when it is terminal, or when another live daemon carries it.
+// runCarrier takes up the request as the world's own process and carries it to its end.
+// It returns the zero Request when there is no request, when it is terminal,
+// or when another live daemon carries it.
 func runCarrier(deps Deps) (Request, error) {
 	r, taken, err := takeUp(deps)
 	if err != nil || !taken {
@@ -40,7 +42,8 @@ func runCarrier(deps Deps) (Request, error) {
 	return carry(deps, r)
 }
 
-// watchNow seeds a now request the world's own process carries and runs it to its end.
+// watchNow seeds a now request.
+// The world's own process carries the request to its end.
 func watchNow(t *testing.T, w *fakeWorld) (Request, error) {
 	t.Helper()
 	w.seed(w.ownRequest(TriggerNow, ""))
@@ -71,6 +74,7 @@ func resumeLive(t *testing.T, w *fakeWorld, caller string) {
 	t.Fatalf("no live hub entry of %q to resume in %+v", caller, w.liveEntries())
 }
 
+// countSleeps returns how many of the sleeps w recorded lasted exactly d.
 func countSleeps(w *fakeWorld, d time.Duration) int {
 	count := 0
 	for _, slept := range w.sleepList() {
@@ -1095,7 +1099,6 @@ func TestSequence(t *testing.T) {
 	}
 	// This subtest is serial and runs before the parallel table:
 	// it captures the process-global logger output and raises the process-global level.
-	// Its cleanup restores both.
 	t.Run("a reconcile's mutation lines are logged at Info and left out of the notice", func(t *testing.T) {
 		var captured bytes.Buffer
 		previous := logger.DefaultOutput()

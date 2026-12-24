@@ -1,4 +1,5 @@
-// Package creelfake fakes the two seams creelengine is told: Delivery, the hub's strands and their panes, and Clock.
+// Package creelfake provides fakes of creelengine's two seams for tests:
+// Delivery, which reaches the hub's strands and their panes, and Clock.
 //
 // Delivery answers from scripted strands, idle and pause flags, a per-strand turn script, stall reasons and errors;
 // it records every send, command, interrupt and idle probe.
@@ -6,8 +7,8 @@
 // Clock advances only when a test says so and records every duration passed to After, in order.
 // Neither fake asserts anything or takes a testing.TB; a test reads the recorded values and asserts itself.
 //
-// Tests of creelengine that use this package live in package creelengine_test.
-// An in-package test that imports it would form an import cycle.
+// Do not import this package from an in-package test of creelengine, since that forms an import cycle;
+// write such a test in package creelengine_test.
 package creelfake
 
 import (
@@ -20,17 +21,15 @@ import (
 
 // DefaultPanePID is the pane pid a scripted strand carries when its pid is left zero.
 // No real process has it.
-// A live strand left at the default is neither an ancestor of the test process nor refused as unreadable.
+// A live strand left at the default is neither an ancestor of the test process nor unreadable.
 const DefaultPanePID = 999_999_999
 
-// LiveStrand returns a live pane-mail strand with the given full name and the default pane pid,
-// so the scheduler types its notices and reminders into it.
+// LiveStrand returns a live pane-mail strand with the given full name and the default pane pid.
 func LiveStrand(name string) creelengine.Strand {
 	return creelengine.Strand{Name: name, GUID: "guid-" + name, Worktree: "/hub/worktree", Live: true, PanePID: DefaultPanePID}
 }
 
-// HookStrand returns a live strand with the given full name and the default pane pid, with CreelHooks set.
-// Its session then runs creel's hook delivery.
+// HookStrand returns a live hook-delivery strand with the given full name and the default pane pid, with CreelHooks set.
 func HookStrand(name string) creelengine.Strand {
 	strand := LiveStrand(name)
 	strand.CreelHooks = true
@@ -325,14 +324,14 @@ func (d *Delivery) Send(strand creelengine.Strand, text string) error {
 	return err
 }
 
-// SetCommandError makes every Command call answer err; nil clears it.
+// SetCommandError makes Command fail with err until it is set to nil.
 func (d *Delivery) SetCommandError(err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.commandErr = err
 }
 
-// Commands returns every Command call so far, oldest first.
+// Commands returns every call to Command, in order.
 func (d *Delivery) Commands() []CommandCall {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -362,6 +361,7 @@ func (d *Delivery) Interrupt(strand creelengine.Strand) error {
 	return err
 }
 
+// timer is a wait on a Clock that has not fired yet: ch receives the clock's time once the clock reaches due.
 type timer struct {
 	due time.Time
 	ch  chan time.Time
@@ -461,7 +461,6 @@ func (c *Clock) AdvanceByWaitsWhere(keep func(time.Duration) bool, done <-chan s
 }
 
 // AutoAdvance moves the clock to the next pending timer, and again for each timer armed after, until done is closed.
-// A test uses it to run through the sleeps of a call that retries on this clock.
 func (c *Clock) AutoAdvance(done <-chan struct{}) {
 	for {
 		select {

@@ -28,9 +28,11 @@ import (
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
-// sessionDeadline bounds a wait of a test that hangs; no passing wait comes near it.
+// sessionDeadline bounds a wait of a test that hangs;
+// no passing wait comes near it.
 const sessionDeadline = time.Minute
 
+// mustDo fails the test at once unless err is nil.
 func mustDo(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -42,9 +44,9 @@ func mustDo(t *testing.T, err error) {
 // so a change whose event the kernel dropped still ends the wait.
 const eventBackstop = time.Second
 
-// waitUntil checks done each time an entry of dir changes, until it holds, failing the test past the session deadline.
-// Until dir exists its parent is watched, and dir itself once it appears.
-// Where neither can be watched, it polls done.
+// waitUntil returns once done reports true.
+// It fails the test past the session deadline.
+// The change that makes done true is to an entry of dir, which need not exist yet.
 func waitUntil(t *testing.T, what, dir string, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(sessionDeadline)
@@ -88,6 +90,7 @@ func waitUntil(t *testing.T, what, dir string, done func() bool) {
 	}
 }
 
+// exists reports whether there is an entry at path.
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
@@ -100,7 +103,8 @@ func buildOf(t *testing.T, bin, extra string) (string, string) {
 	path := filepath.Join(t.TempDir(), "lymfarm")
 	// The copy streams, since a binary held whole in memory by each parallel test passes the run's memory limit.
 	lymbin.CopyExecutable(t, bin, path)
-	// No process forks while the file is open for writing, or a start of it could find it busy.
+	// No process forks while the file is open for writing,
+	// or a start of it could find it busy.
 	syscall.ForkLock.RLock()
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	if err == nil {
@@ -208,4 +212,5 @@ func runOn(lease *farmlisten.FarmLease, request farmwire.RunRequest, tree func(i
 	return returned
 }
 
+// noTree writes nothing as a run's tree.
 func noTree(io.Writer) error { return nil }

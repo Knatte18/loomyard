@@ -1,5 +1,4 @@
-// worktrees.go lists a repository's worktrees from its common dir, as `git worktree list --porcelain` reports them.
-// It reads the admin entries under `worktrees/`, the loose refs and `packed-refs`, and the repository's `config`.
+// worktrees.go lists a repository's worktrees, as `git worktree list --porcelain` reports them.
 
 package dotgit
 
@@ -41,11 +40,10 @@ const maxSymrefDepth = 5
 const asciiSpace = " \t\n\v\f\r"
 
 // ListWorktrees lists the worktrees of the repository holding dir, as `git worktree list --porcelain` does.
-// dir must be absolute and may be any directory inside a worktree; the repository is found by walking up from it.
+// dir must be absolute and may be any directory inside a worktree.
 // The main worktree comes first, its path resolved through symlinks.
 // The linked worktrees follow, sorted by path, compared case-folded when the repository's `core.ignorecase` is true.
 // A linked worktree whose `gitdir` file is missing, unreadable or empty is left out, as git leaves it out.
-// A dir that does not exist is an error with no walk-up, and so are a bare repository and a dir in no repository.
 // A repository whose refs are not files is ErrRefStorage, so a caller can ask git instead.
 func ListWorktrees(dir string) ([]Worktree, error) {
 	if err := requireDir(dir); err != nil {
@@ -203,6 +201,7 @@ func comparePaths(a, b string, ignoreCase bool) int {
 	return len(a) - len(b)
 }
 
+// lowerASCII returns c in lower case when it is an ASCII upper-case letter, and c unchanged otherwise.
 func lowerASCII(c byte) byte {
 	if 'A' <= c && c <= 'Z' {
 		return c + 'a' - 'A'
@@ -210,6 +209,7 @@ func lowerASCII(c byte) byte {
 	return c
 }
 
+// exists reports whether path leads to a file or directory that can be examined.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -295,7 +295,6 @@ func (r *refReader) readPacked(ref string) (string, error) {
 }
 
 // parsePackedRefs maps each ref in the `packed-refs` file at path to its commit; a missing file maps none.
-// The header and the peeled `^` lines carry no ref and are skipped.
 func parsePackedRefs(path string) (map[string]string, error) {
 	packed := map[string]string{}
 	content, err := os.ReadFile(path)
@@ -318,7 +317,6 @@ func parsePackedRefs(path string) (map[string]string, error) {
 }
 
 // repositoryConfig holds the settings of a repository's `config` file that bear on its worktrees.
-// They decide how the worktrees are read.
 type repositoryConfig struct {
 	bare         bool
 	ignoreCase   bool
@@ -338,7 +336,6 @@ func (c repositoryConfig) zeroSHA() string {
 // A missing file leaves every setting unset.
 // It reads the keys the file itself sets, the last assignment winning, and follows no include.
 // The settings are words and booleans, which a construct git releases read differently cannot change.
-// It fails for a file git refuses, or a boolean setting git cannot read.
 func readRepositoryConfig(commonDir string) (repositoryConfig, error) {
 	var config repositoryConfig
 	path := filepath.Join(commonDir, configFileName)

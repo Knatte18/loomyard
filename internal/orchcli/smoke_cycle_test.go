@@ -1,13 +1,14 @@
-// smoke_cycle_test.go drives one full handoff cycle against a real Claude Code session in a real reed strand: start, one turn that launches a background task, a manual cycle, and the assertions that the handoff was written, the session was cleared and the resume prompt was typed.
-// It also records, without failing, the two questions only a live session answers: whether a background task's completion notification survives `/clear`, and whether the session's `SendMessage` address does.
+// smoke_cycle_test.go drives one full handoff cycle against a real Claude Code session in a real reed strand,
+// and asserts that the handoff was written, the session was cleared and the resume prompt was typed.
+// It also records, without failing, the questions only a live session answers:
+// whether a background task's completion notification survives `/clear`,
+// and whether the session's `SendMessage` address does.
 //
-// Like the loomcli smoke tests, it drives the real built cmd/lym binary as a subprocess.
-// It never runs the orch command in-process.
+// It drives the real built cmd/lym binary as a subprocess and never runs the orch command in-process:
 // `lym beam start` spawns a detached `lym orch watch` from os.Executable(), which must never be this test binary.
 // This is the Live-Substrate Spawn Observability Invariant.
-// The one in-process call is BeamUp, whose watcher spawn is a no-op under `go test`, so the test starts the built binary's watcher itself.
-// The threshold is set far above anything the session can reach so the manual `lym orch refresh` is the only trigger;
-// the threshold-triggered path is covered by the watcher's unit cases.
+// The threshold is set far above anything the session can reach, so the manual `lym orch refresh` is the only trigger;
+// the threshold-triggered path is not tested here.
 //
 // The test skips when tmux or a `claude` binary is unavailable, and needs a logged-in Claude Code install.
 
@@ -51,8 +52,9 @@ func smokeRun(t *testing.T, exe, dir string, timeout time.Duration, args ...stri
 	return out, code
 }
 
-// smokeBeamUp brings the orch of the hub's prime up through BeamUp, failing unless it succeeds.
-// BeamUp spawns no watcher under `go test`, since re-executing the test binary would run the suite, so the built binary's `orch watch` is started detached here, as the production spawn does.
+// smokeBeamUp brings the orch of the hub's prime up through BeamUp.
+// BeamUp spawns no watcher under `go test`, since re-executing the test binary would run the suite,
+// so the built binary's `orch watch` is started detached here.
 func smokeBeamUp(t *testing.T, exe string, location *lymcwd.Location) {
 	t.Helper()
 	if _, err := BeamUp(location, BeamUpOptions{}); err != nil {
@@ -87,7 +89,8 @@ func smokeStatus(t *testing.T, exe, prime string) map[string]any {
 	return env
 }
 
-// latestTranscript returns the transcript_path of the newest Stop payload in the run's events file, or "" when there is none yet.
+// latestTranscript returns the transcript_path of the newest Stop payload in the run's events file,
+// or "" when there is none yet.
 func latestTranscript(t *testing.T, eventsPath string) string {
 	t.Helper()
 	data, err := os.ReadFile(eventsPath)
@@ -107,7 +110,8 @@ func latestTranscript(t *testing.T, eventsPath string) string {
 }
 
 const (
-	// smokeBackgroundSleepS is the background task's sleep, long enough that its completion notification arrives after `/clear` even when the handoff turn is slow.
+	// smokeBackgroundSleepS is the background task's sleep,
+	// long enough that its completion notification arrives after `/clear` even when the handoff turn is slow.
 	smokeBackgroundSleepS = 120
 	// smokeNotificationMargin is how long past the sleep's end the notification observation waits before reading.
 	smokeNotificationMargin = 20 * time.Second
@@ -134,7 +138,8 @@ func lastTurnEnd(eventsPath string) string {
 	return message
 }
 
-// askAgentAddress sends a turn asking the session for its own SendMessage address as ListAgents shows it, waits for that turn to end,
+// askAgentAddress sends a turn asking the session for its own SendMessage address as ListAgents shows it,
+// waits for that turn to end,
 // and returns the answer, or "" when the turn ended without the marked line.
 func askAgentAddress(t *testing.T, reed *reedengine.Engine, guid, eventsPath string) string {
 	t.Helper()
@@ -171,7 +176,8 @@ func turnEnds(eventsPath string) int {
 	return n
 }
 
-// waitFor polls cond every second, up to attempts times, failing the test with what on exhaustion.
+// waitFor waits for cond to report true,
+// and fails the test, naming what, when it has not after attempts tries one second apart.
 func waitFor(t *testing.T, attempts int, what string, cond func() bool) {
 	t.Helper()
 	for i := 0; i < attempts; i++ {
@@ -183,7 +189,6 @@ func waitFor(t *testing.T, attempts int, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestSmokeOrch_OneFullCycle drives start, one background-task turn, a manual cycle and the assertions.
 func TestSmokeOrch_OneFullCycle(t *testing.T) {
 	tiergate.Require(t, 3)
 	tmuxPath := os.Getenv("LYM_LOOM_TMUX")
@@ -231,7 +236,6 @@ func TestSmokeOrch_OneFullCycle(t *testing.T) {
 		_, _ = reed.Down()
 	})
 
-	// (2) start and wait for the strand to report ready.
 	smokeBeamUp(t, exe, h.Location)
 	var guid string
 	waitFor(t, 60, "the orch strand to be live", func() bool {
@@ -245,8 +249,8 @@ func TestSmokeOrch_OneFullCycle(t *testing.T) {
 		t.Fatalf("FindRun(%s): %v", guid, err)
 	}
 
-	// (3) one turn that starts a short background task, then wait for its turn end.
-	// The start prompt's turn end already names the transcript, so only a turn-end count past it proves the background-task turn ended.
+	// The start prompt's turn end already names the transcript,
+	// so only a turn-end count past it proves the background-task turn ended.
 	// The pre-cycle address is asked first, so its turn does not delay the cycle past the background task's sleep.
 	waitFor(t, 120, "the start prompt's turn to end", func() bool { return turnEnds(run.EventsPath) > 0 })
 	addressBefore := askAgentAddress(t, reed, guid, run.EventsPath)
@@ -264,7 +268,6 @@ func TestSmokeOrch_OneFullCycle(t *testing.T) {
 	}
 	prePane, _ := reed.CapturePane(guid)
 
-	// (4)+(5) request one cycle and wait for it to settle.
 	if out, code := smokeRun(t, exe, prime, 30*time.Second, "orch", "refresh"); code != 0 {
 		t.Fatalf("orch refresh exited %d: %s", code, out)
 	}
@@ -302,7 +305,8 @@ func TestSmokeOrch_OneFullCycle(t *testing.T) {
 	}
 
 	// Observations that never fail the test.
-	// The background task's notification cannot arrive before its sleep ends, so the observation waits past that deadline first;
+	// The background task's notification cannot arrive before its sleep ends,
+	// so the observation waits past that deadline first;
 	// the address turn after it also gives a pending notification a turn to be delivered on.
 	if wait := time.Until(backgroundDue.Add(smokeNotificationMargin)); wait > 0 {
 		time.Sleep(wait)
@@ -321,7 +325,8 @@ func TestSmokeOrch_OneFullCycle(t *testing.T) {
 	}
 }
 
-// smokeStatusIdle reports whether the session's pane shows an idle input box, via the pane capture alone (the provider's own probe is exercised by the watcher).
+// smokeStatusIdle reports whether the session's pane shows an idle input box.
+// It judges by the pane text alone, not by the provider's own idle probe.
 func smokeStatusIdle(t *testing.T, reed *reedengine.Engine, guid string) bool {
 	t.Helper()
 	pane, err := reed.CapturePane(guid)

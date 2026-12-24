@@ -1,7 +1,6 @@
-// dobbydeps_test.go pins how the dobby reads a hub reconcile's report on the ended runs it asked to tear down.
-// It also pins the gate the describer agent's run carries over its draft, and the findings read of a description.
-// It also pins what the knock-off posts read of a run's decision record, the Slack reach and the open questions.
-// It also pins the arguments of the batten passes the dobby spawns.
+// dobbydeps_test.go pins how the dobby reads a hub reconcile's report on the ended runs it asked to tear down,
+// the gate and findings over the describer agent's draft, the arguments of the batten passes the dobby spawns,
+// and what the knock-off posts read of a run's decision record, the Slack reach and the open questions.
 
 package beamcli
 
@@ -109,8 +108,6 @@ func TestSlackReachOf(t *testing.T) {
 	}
 }
 
-// TestAgentQuestions pins which of the hub's open questions are a run's agents' own:
-// a strand of the run's pair that is no orch.
 func TestAgentQuestions(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -121,16 +118,13 @@ func TestAgentQuestions(t *testing.T) {
 		{ID: 3, From: "ly:task1:orch", Posted: asked},
 		{ID: 4, From: "ly:orch", Posted: asked},
 	}
+	// A run's agents' own questions come from a strand of the run's pair that is no orch.
 	want := []dobbyengine.QuestionReading{{ID: 1, From: "ly:task1:driver", Asked: asked}}
 	if got := agentQuestions(open, "task1"); !slices.Equal(got, want) {
 		t.Errorf("agentQuestions() = %+v; want %+v", got, want)
 	}
 }
 
-// TestRestartHubPushers pins that the hub's own targets are started in order:
-// the prime's, the board's, the landing and each beam pair with parent work.
-// It also pins that a failing start does not stop the others.
-// A refused parent target is settled instead of started.
 func TestRestartHubPushers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -150,6 +144,7 @@ func TestRestartHubPushers(t *testing.T) {
 			t.Parallel()
 
 			prime := &lymcwd.Location{RepoName: "repo", HubPath: t.TempDir(), WorktreeName: "prime", AnchorRel: "."}
+			// The beam pair has parent work, so it is one of the hub's own targets.
 			entry := pushledger.Entry{Worktree: filepath.Join(prime.HubPath, "beam"), Slug: "beam", Dropped: map[string]string{"member": "abc"}}
 			if err := os.Mkdir(entry.Worktree, 0o755); err != nil {
 				t.Fatalf("Mkdir() = %v; want nil", err)
@@ -164,6 +159,7 @@ func TestRestartHubPushers(t *testing.T) {
 			var settled []string
 			restartHubPushers(prime, func(target runpusher.Target) (bool, error) {
 				started = append(started, target)
+				// A failing start must not stop the others.
 				if len(started) == 1 {
 					return false, errors.New("start failed")
 				}
@@ -198,7 +194,6 @@ func TestRestartHubPushers(t *testing.T) {
 // validBeamDescription is a change description that passes validation.
 const validBeamDescription = "# Ship the beam\n\nGroups the work.\n\n## Merge danger\n\n**Door:** two-way\n**Blast radius:** beam\n"
 
-// The describer's gate and findings both judge a description, and refuse what the hub's landing.yaml forbids.
 func TestBeamDescribeDeps_CarriesTheForbiddenTerms(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -322,7 +317,6 @@ func TestEndedTeardownResults(t *testing.T) {
 	}
 }
 
-// TestPassArgs pins the batten pass arguments: a resume of a parked run reopens the window and sets the park aside.
 func TestPassArgs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -334,6 +328,7 @@ func TestPassArgs(t *testing.T) {
 		{"FullPass", false, false, false, []string{"batten", "run", "task"}},
 		{"ContinuePass", true, false, false, []string{"batten", "run", "task", "--continue-pass"}},
 		{"NoReopen", false, true, false, []string{"batten", "run", "task", "--no-reopen"}},
+		// A resume of a parked run reopens the window and sets the park aside.
 		{"ResumeOfAParkedRunReopens", false, false, true, []string{"batten", "run", "task", "--resume-parked"}},
 	}
 	for _, tt := range tests {

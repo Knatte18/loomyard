@@ -1,5 +1,5 @@
 // copy.go implements CopyNotes, which copies a directory's friction notes into another directory.
-// It also holds IsCopyTempName, the test for the temp names a copy writes before it renames a note into place.
+// It also holds IsCopyTempName, the test for the temp name of a note being copied.
 
 package friction
 
@@ -27,12 +27,11 @@ func IsCopyTempName(name string) bool {
 // CopyNotes copies every note of srcDir into dstDir, creating dstDir when it is absent.
 // A note is a regular file directly in srcDir whose name ends in ".md";
 // the reflection report, ReportFileName, and every name in skip are not copied, and nor is a subdirectory.
-// It first removes the temp-named files an interrupted copy left in dstDir.
-// It writes each note under a temp name and renames it into place, so no reader sees a partial note.
-// It then calls renamed, when non-nil, with the note's name.
+// It removes the temp-named files an interrupted copy left in dstDir.
+// No reader sees a partial note.
+// It calls renamed, when non-nil, with each note's name once the note is in dstDir.
 // An absent srcDir holds no notes and copies nothing.
-// It stops at the first failure and returns it; the notes already renamed stay in dstDir.
-// It copies and never moves: srcDir is left as it was.
+// srcDir is left as it was.
 func CopyNotes(srcDir, dstDir string, skip []string, renamed func(name string)) error {
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {

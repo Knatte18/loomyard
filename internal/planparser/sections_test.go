@@ -1,6 +1,6 @@
 // sections_test.go covers the plan-level body sections extracted from 00-overview.md.
-// The first three are exposed verbatim from the format-4 golden fixture.
-// Each is empty when its heading is absent from the overview.
+// The shared decisions, rename mechanic and verify sections are exposed verbatim from the format-4 golden fixture.
+// Each of those is empty when its heading is absent from the overview.
 // The `## PATTERN changes` section parses into entries.
 
 package planparser_test
@@ -15,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParsePlan_PlanLevelSections asserts the plan-level sections are exposed verbatim from the golden fixture,
-// and each defaults to "" when its heading is absent.
-//
 //testtiming:keep pins the three plan-level section bodies verbatim, which the golden fixture zero-findings test does not assert
 func TestParsePlan_PlanLevelSections(t *testing.T) {
 	tiergate.Require(t, 0)

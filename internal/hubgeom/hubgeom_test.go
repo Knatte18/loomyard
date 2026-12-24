@@ -85,7 +85,7 @@ func TestReedGeometry(t *testing.T) {
 				t.Errorf("ReedGeometry(l).PaneCwd = %q; want %q (l.AnchorPath())", got.PaneCwd, l.AnchorPath())
 			}
 			if tt.anchorRel != "." && got.PaneCwd == worktreeRoot {
-				// Only a subpath-anchored fixture catches a change that points the spawn sites at WorktreeRoot:
+				// Only a subpath-anchored fixture catches a change that fills PaneCwd with WorktreeRoot:
 				// the two coincide only when AnchorRel is ".".
 				t.Errorf("ReedGeometry(l).PaneCwd = %q; want != WorktreeRoot %q", got.PaneCwd, worktreeRoot)
 			}
@@ -150,8 +150,6 @@ func TestReedGeometry(t *testing.T) {
 	}
 }
 
-// TestReedGeometry_ButtonContext pins how the button-context teller reads the place and the machine's buttons.
-// The place comes from the pair's origin record and its board entry, and the buttons come from the desktop machine layer.
 func TestReedGeometry_ButtonContext(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -201,8 +199,8 @@ func TestReedGeometry_ButtonContext(t *testing.T) {
 		})
 	}
 
-	// writeMachineButtons gives l's hub a Bolt checkout whose desktop machine layer holds contents.
-	// It also gives l's anchor a _lym directory.
+	// writeMachineButtons returns a location whose hub has a Bolt checkout with contents as its desktop machine layer,
+	// and whose anchor has a _lym directory.
 	writeMachineButtons := func(t *testing.T, contents string) *lymcwd.Location {
 		t.Helper()
 		l := hubWithOrigin(t, `{"parent_branch":"main"}`)
@@ -261,9 +259,6 @@ func TestReedGeometry_ButtonContext(t *testing.T) {
 	})
 }
 
-// TestBurlerGeometry pins BurlerGeometry's roots against a subpath-anchored fixture.
-// The fixture's hub, worktree root and anchor path are all distinct.
-//
 //testtiming:keep pins that WorktreeRoot is the anchor path while RepoRoot stays the worktree path, which the origin-record test covering its blocks never reads
 func TestBurlerGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -353,9 +348,6 @@ func TestBurlerGeometry(t *testing.T) {
 	}
 }
 
-// TestBurlerGeometry_ParentNameFromOriginRecord pins ParentName to the parent named by the worktree's origin record.
-// ParentName is empty when the record names no parent worktree.
-//
 //testtiming:keep pins ParentName from a hand-written origin record, which the roots test covering its blocks never builds
 func TestBurlerGeometry_ParentNameFromOriginRecord(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -372,9 +364,6 @@ func TestBurlerGeometry_ParentNameFromOriginRecord(t *testing.T) {
 	}
 }
 
-// TestIsPrimeWorktree pins the rule that tells the prime worktree from a task worktree by its .git entry.
-// A .git directory, or a gitdir file pointing straight at a git directory, is the main worktree.
-// A gitdir file pointing into worktrees/ is a linked one, and anything else is an error.
 func TestIsPrimeWorktree(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -417,8 +406,6 @@ func TestIsPrimeWorktree(t *testing.T) {
 	}
 }
 
-// TestReconcileGeometry verifies a hub with a board-level lym dir yields exactly the board dir and worktree root,
-// and a layout without one yields the zero value and false.
 func TestReconcileGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -457,9 +444,6 @@ func TestReconcileGeometry(t *testing.T) {
 	}
 }
 
-// TestCreelGeometry pins every creel geometry field.
-// One hub gives one socket path, and two hubs of one shortname get different ones.
-// A hub with no shortname record is refused, naming it.
 func TestCreelGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -608,9 +592,7 @@ func TestSlackGeometry(t *testing.T) {
 	}
 }
 
-// TestSlackMachine pins the machine-wide Slack file paths and the refusal on a machine with no per-user directory.
-// The token file lies in lym's credential directory, and the other files in its config directory.
-// It sets the environment with t.Setenv, which is process-global state, so it does not run in parallel.
+// This test sets the environment with t.Setenv, which is process-global state, so it does not run in parallel.
 //
 //testtiming:keep pins the literal lym-credentials/slack.json path of SlackMachine, which TestSlackGeometry reads only through slackengine.TokenFileName
 func TestSlackMachine(t *testing.T) {
@@ -649,6 +631,7 @@ func TestSlackMachine(t *testing.T) {
 	}
 }
 
+// mkdir creates the directory at path, along with any missing parents.
 func mkdir(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {
@@ -656,6 +639,7 @@ func mkdir(t *testing.T, path string) {
 	}
 }
 
+// writeFile writes content to the file at path, whose directory must exist.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

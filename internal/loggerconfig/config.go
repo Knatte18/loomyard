@@ -1,8 +1,8 @@
-// Package loggerconfig owns _lym/config/logger.yaml, the trace-retention bounds the exit sweep reads.
+// Package loggerconfig owns _lym/config/logger.yaml, which holds the trace-retention bounds.
 //
-// It lives outside internal/logger because internal/configengine imports internal/logger,
+// It must stay outside internal/logger: internal/configengine imports internal/logger,
 // so the logger cannot load its own config without an import cycle.
-// Load never resolves cwd itself: the caller hands it the anchor (see PATTERN-cwd-resolution).
+// The caller provides the anchor directory; the package never resolves cwd itself.
 package loggerconfig
 
 import (
@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// moduleName is the logger's own configreg module name, passed to configengine.LoadOrTemplate.
+// moduleName is the logger's own config module name.
 const moduleName = "logger"
 
 const (
@@ -30,14 +30,13 @@ const day = 24 * time.Hour
 // and the sweep would then delete every non-live trace.
 const maxRetentionDays = int(math.MaxInt64 / int64(day))
 
-// config mirrors the trace-retention keys of logger.yaml as raw nodes, so Load can check each one's YAML tag.
+// config mirrors the trace-retention keys of logger.yaml as raw nodes, which keep each value's YAML tag.
 type config struct {
 	Count yaml.Node `yaml:"trace_retention_count"`
 	Days  yaml.Node `yaml:"trace_retention_days"`
 }
 
-// ConfigPath returns the path of logger.yaml under anchorPath,
-// so a caller can name the file in a diagnostic without knowing the module name.
+// ConfigPath returns the path of logger.yaml under anchorPath.
 func ConfigPath(anchorPath string) string {
 	return configengine.ConfigFile(anchorPath, moduleName)
 }
@@ -56,9 +55,7 @@ func ConfigSpec() configengine.Spec {
 }
 
 // Load resolves the trace-retention bounds from logger.yaml through the layer stack under dirs.
-// An absent logger.yaml in every layer resolves to the embedded default template instead of erroring;
-// a file that exists but is invalid, or carries a non-positive or non-integer value, errors naming the key.
-// A logger.trace_retention_days value too large for a time.Duration also errors naming the key.
+// An absent logger.yaml in every layer resolves to the embedded default template.
 func Load(dirs configengine.Dirs) (logger.RetentionBounds, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -98,9 +95,9 @@ func LoadOrDefault(dirs configengine.Dirs) logger.RetentionBounds {
 }
 
 // positiveInt decodes node as a positive integer.
-// The tag check rejects a float.
-// yaml.v3 decodes a !!float such as 1.5 or 14.0 into an int by truncation without an error.
 func positiveInt(key string, node *yaml.Node) (int, error) {
+	// yaml.v3 decodes a !!float such as 1.5 or 14.0 into an int by truncation without an error,
+	// so only this tag check keeps a float out.
 	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!int" {
 		return 0, fmt.Errorf("logger config: %s must be a positive integer", configengine.KeyName(moduleName, key))
 	}

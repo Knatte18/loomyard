@@ -25,10 +25,6 @@ const (
 // settings is a run profile's block for one recipe: module name to that module's keys.
 // Each key the block holds under the loom module's `code` area replaces cfg's value, a null soft cap included.
 // A key the block leaves out, and a null hard cap, keep cfg's value.
-// A value the loom config load would refuse is an error that starts with the key's path in the block:
-// an unknown key, a value of the wrong shape, a `code` area that is no mapping, or a negative bounce count.
-// A review_parent_timeout_min below 1 and a model-spec that does not parse are refused too.
-// So is a fan that lenses.yaml under dirs does not define.
 func ApplyCodeProfile(dirs configengine.Dirs, cfg Config, settings map[string]any) (Config, error) {
 	module, _ := settings[LoomModule].(map[string]any)
 	raw := module[areaCode]
@@ -91,7 +87,6 @@ func layCodeKey(code *CodeConfig, leaf string, value any) error {
 }
 
 // bounceCount returns the bounce count value holds, nil for a null one.
-// A value that is negative, or neither null nor an integer, is an error.
 func bounceCount(value any) (*int, error) {
 	if value == nil {
 		return nil, nil

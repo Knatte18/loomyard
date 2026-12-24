@@ -4,16 +4,14 @@
 // # Scope
 //
 // The package exposes auth, client construction and one read, Login.
-// Consumers call go-github's typed API directly on the returned *github.Client.
+// For any other call, use go-github's typed API directly on the returned *github.Client.
 // Login returns the login of the account the token belongs to, the auth's own identity.
-// A consumer judges authors against it.
-// CheckToken runs the resolution chain alone, for a setup check that reports whether a token resolves.
+// CheckToken reports whether a token resolves, for a setup check.
 // It never hands the token out.
 //
 // # Token resolution order and the cache
 //
 // Sources are tried in fixed order: GH_TOKEN, GITHUB_TOKEN, the on-disk cache, then a bounded `gh auth token` shell-out.
-// Environment variables always outrank the cache.
 // The cache only avoids the shell-out and is never a source of truth;
 // an unreadable, malformed, or foreign-shaped cache file is a miss, never a fatal error.
 //
@@ -25,17 +23,17 @@
 // CredentialDir names lym's per-user credential directory, under its per-user state directory.
 // It holds the cache file, the Slack token file and the release private key.
 // An older lym kept those token files in the per-user config directory.
-// Each resolve moves them, under a lock, a newer file winning over an older one.
+// CredentialDir moves them into the credential directory, a newer file winning over an older one.
 //
 // # Why WithAuthToken is banned
 //
-// Exactly one layer owns the Authorization header: the authenticating transport, installed outermost.
-// github.WithAuthToken is never used to construct a client here.
+// Exactly one layer owns the Authorization header: the authenticating transport.
+// Never construct a client here with github.WithAuthToken.
 // It would give the header a second owner, and a 401 replay would re-send its stale token.
 //
 // # The 401 replay
 //
-// On a 401 the transport invalidates the cache, re-resolves once, rewinds the body and replays once.
+// A request answered 401 invalidates the cached token and is replayed once with a newly resolved one.
 // A second consecutive 401 is returned unchanged.
 // A token from GH_TOKEN or GITHUB_TOKEN is never replayed, since re-resolving reproduces the same value.
 // The transport returns an error wrapping ErrTokenRejected instead,

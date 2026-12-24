@@ -1,6 +1,5 @@
-// launch.go holds the two judgments that `orchcli.BeamUp` makes:
+// launch.go holds the two judgments of the `lym beam start` bring-up:
 // the start branch to take, and the prompt a fresh session launches with.
-// Both are pure so the start is assembly over them.
 
 package orchengine
 
@@ -20,7 +19,7 @@ const (
 const (
 	SourceLastHandoff = "last-handoff"
 	SourceFresh       = "fresh"
-	// SourceResume names a launch that resumed the session State.SessionID records.
+	// SourceResume names a launch that resumed the session the state records.
 	SourceResume = "resume"
 )
 

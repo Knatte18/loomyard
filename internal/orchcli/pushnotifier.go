@@ -19,10 +19,9 @@ import (
 // fabricProgram is the program name a failed-push notice is signed with.
 const fabricProgram = "FABRIC"
 
-// InstallPushNotifier installs fabricengine's push notifier for this process,
+// InstallPushNotifier installs the push notifier for this process,
 // so a push the origin refuses reaches the prime orch as creel mail.
 // The hub is the one the context's working directory lies in.
-// A detached push child starts in the hub's board worktree, which resolves as a worktree root.
 // Outside a hub nothing is installed.
 // The notifier posts only for that hub,
 // and it reports a failure from another hub as not posted.
@@ -63,7 +62,7 @@ func hubLocation(ctx context.Context) (*lymcwd.Location, bool) {
 
 // drivableLocation returns location when a lym verb can run from it.
 // Otherwise it returns the first worktree of its hub that a lym verb can run from.
-// The board worktree and a records sibling cannot resolve the hub's prime, since that scan reads the code repository.
+// The board worktree and a records sibling cannot resolve the hub's prime.
 func drivableLocation(location *lymcwd.Location) (*lymcwd.Location, error) {
 	if fabricengine.RequireDrivableWorktree(location) == nil {
 		return location, nil

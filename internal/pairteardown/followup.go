@@ -1,5 +1,5 @@
 // followup.go words the step that settles a batten run's record once a removal of its pair leaves the record standing.
-// It also reads the fact that wording needs.
+// It also reads that record and deletes it.
 
 package pairteardown
 
@@ -15,11 +15,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// The batten row names the follow-up wording and ReadRun read.
-// They are held here, not imported: batten's recipe package reaches a package whose tests import this one.
-// Importing it would make an import cycle in those tests.
-// TestReadRun pins runShedRow against the recipe package's value.
-// It pins the rows ReadRun counts as started against the recipe too.
+// Batten row names, copied here.
+// Never import them from batten's recipe package: it reaches a package whose tests import this one,
+// so the import would make an import cycle in those tests.
+// A test pins runShedRow against the recipe package's value, and the rows that count as started against the recipe.
 const (
 	runShedRow          = "Run-Shed"
 	closeWindowRow      = "Close-Window"
@@ -27,8 +26,7 @@ const (
 	worktreeTeardownRow = "Worktree-Teardown"
 )
 
-// BattenFollowUp words the step that settles slug's batten run record after `lym fabric remove` of the run's pair.
-// The wording depends on the record and on whether one stands.
+// BattenFollowUp words the step that settles slug's batten run record after a removal of the run's pair.
 // A slug with no record and a record past its Land row give "".
 // A record before Land names the cancel that clears the record and the task branch the next add would refuse.
 // A record at Land names the batten run whose failed stop words the restore of each branch the removal took.
@@ -43,7 +41,8 @@ func BattenFollowUp(slug string, record shedengine.Status, found bool) string {
 	return fmt.Sprintf("then run `lym batten cancel %s --remove`, which clears the run's record and the task branch the next run's add would refuse", slug)
 }
 
-// ReadBattenRecord reads the batten run record of slug on the hub's prime; found is false when the run has none.
+// ReadBattenRecord reads the batten run record of slug on the hub's prime;
+// found is false when the run has none.
 func ReadBattenRecord(prime *lymcwd.Location, slug string) (shedengine.Status, bool, error) {
 	return readStatus(shedrun.StatusFile(prime, slug), shedrun.StatusLock(prime, slug))
 }
@@ -52,10 +51,9 @@ func ReadBattenRecord(prime *lymcwd.Location, slug string) (shedengine.Status, b
 // With anyState it deletes the record whatever its state.
 // It reports whether it deleted the record.
 // A cancelled run keeps its record while its pair stands, and nothing reads it once the pair is gone.
-// A caller sets anyState for a run whose record no step settles once its pair is gone.
+// Set anyState for a run whose record no step settles once its pair is gone.
 // The deletion is committed on the prime's records side when the records HEAD tracks the run, and its push is spawned.
 // A push that fails to start is logged, since the next push carries the commit.
-// A record in any other state without anyState, or none, is left alone.
 func (t *Teardown) removeRunRecord(slug string, anyState bool) (bool, error) {
 	record, found, err := ReadBattenRecord(t.prime, slug)
 	if err != nil {
@@ -116,7 +114,8 @@ func FollowUpFor(prime *lymcwd.Location, slug string) string {
 }
 
 // followUpOver words the step that settles slug's batten run record from the read it is given.
-// A nil read, or a read that fails, words nothing; a failed read is also logged.
+// A nil read, or a read that fails, words nothing;
+// a failed read is also logged.
 func followUpOver(slug string, record func(slug string) (shedengine.Status, bool, error)) string {
 	if record == nil {
 		return ""

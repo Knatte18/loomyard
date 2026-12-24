@@ -1,4 +1,4 @@
-// reexecguard_test.go pins which arguments make Main refuse to run the suite.
+// reexecguard_test.go pins which arguments make a test binary refuse to run its suite.
 
 package testmain
 

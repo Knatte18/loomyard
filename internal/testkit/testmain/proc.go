@@ -26,8 +26,7 @@ func Pids() []int {
 }
 
 // ProcArgv reads pid's argv from /proc/<pid>/cmdline.
-// The bool is false when the process is gone or unreadable;
-// a process with an empty command line answers a nil slice and true.
+// A process with an empty command line answers a nil slice and true.
 func ProcArgv(pid int) ([]string, bool) {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
 	if err != nil {
@@ -51,14 +50,13 @@ func ProcExe(pid int) (string, bool) {
 }
 
 // procStatFields returns the fields of /proc/<pid>/stat after the command name: state, ppid, pgrp, session and on.
-// The command name in field 2 may hold spaces or parentheses, so the fields are counted after the last ')'.
-// The bool is false when the process is gone or its stat cannot be parsed.
 func procStatFields(pid int) ([]string, bool) {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return nil, false
 	}
 	stat := string(raw)
+	// The command name in field 2 may hold spaces or parentheses, so the fields are counted after the last ')'.
 	end := strings.LastIndexByte(stat, ')')
 	if end < 0 {
 		return nil, false
@@ -71,7 +69,6 @@ func procStatFields(pid int) ([]string, bool) {
 }
 
 // procSession reads pid's session id, field 6 of /proc/<pid>/stat.
-// The bool is false when the process is gone or its stat cannot be parsed.
 func procSession(pid int) (int, bool) {
 	fields, ok := procStatFields(pid)
 	if !ok {
@@ -85,7 +82,6 @@ func procSession(pid int) (int, bool) {
 }
 
 // procStartTicks reads pid's start time in clock ticks since boot, field 22 of /proc/<pid>/stat.
-// The bool is false when the process is gone or its stat cannot be parsed.
 func procStartTicks(pid int) (uint64, bool) {
 	fields, ok := procStatFields(pid)
 	if !ok || len(fields) < 20 {
@@ -99,7 +95,6 @@ func procStartTicks(pid int) (uint64, bool) {
 }
 
 // ProcPPID reads pid's parent pid, field 4 of /proc/<pid>/stat.
-// The bool is false when the process is gone or its stat cannot be parsed.
 func ProcPPID(pid int) (int, bool) {
 	fields, ok := procStatFields(pid)
 	if !ok {
@@ -113,7 +108,6 @@ func ProcPPID(pid int) (int, bool) {
 }
 
 // ProcState reads pid's state letter, field 3 of /proc/<pid>/stat.
-// The bool is false when the process is gone or its stat cannot be parsed.
 func ProcState(pid int) (string, bool) {
 	fields, ok := procStatFields(pid)
 	if !ok {
@@ -123,7 +117,6 @@ func ProcState(pid int) (string, bool) {
 }
 
 // ProcComm reads pid's command name from /proc/<pid>/comm, without its trailing newline.
-// The bool is false when the process is gone or unreadable.
 func ProcComm(pid int) (string, bool) {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "comm"))
 	if err != nil {
@@ -132,6 +125,7 @@ func ProcComm(pid int) (string, bool) {
 	return strings.TrimSuffix(string(raw), "\n"), true
 }
 
+// readProcLink reads the target of pid's /proc/<pid>/<name> link.
 func readProcLink(pid int, name string) (string, bool) {
 	target, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), name))
 	if err != nil {
@@ -141,8 +135,7 @@ func readProcLink(pid int, name string) (string, bool) {
 }
 
 // IsWatchdog reports whether argv is a `lym reed watchdog` daemon: an adjacent `reed`, `watchdog` pair.
-// The daemon detaches into its own session and idles out on its own production schedule,
-// so it outlives the test that spawned it.
+// Such a daemon outlives the test that spawned it.
 func IsWatchdog(argv []string) bool {
 	for i := 0; i+1 < len(argv); i++ {
 		if argv[i] == "reed" && argv[i+1] == "watchdog" {

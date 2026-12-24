@@ -20,7 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
-// The committer dates of the history's commits; each commit's author date is an hour earlier.
+// The committer dates of the history's commits;
+// each commit's author date is an hour earlier.
 // dateG is ten hours before dateF, as a skewed clock writes it.
 const (
 	dateA = "2026-01-01T12:00:00Z"
@@ -39,8 +40,10 @@ const absentSHA = "0123456789abcdef0123456789abcdef01234567"
 const statusPath = "runs/a/status.json"
 
 // historyRepo is a repository whose main line is A, B, M, F and G, with the full SHA of each commit.
-// S is a side commit off B that adds dir/b.txt, and M merges it without a fast-forward.
-// F rewrites the first line of statusPath and dir/b.txt, and G deletes dir/b.txt and is signed.
+// S is a side commit off B that adds dir/b.txt,
+// and M merges it without a fast-forward.
+// F rewrites the first line of statusPath and dir/b.txt,
+// and G deletes dir/b.txt and is signed.
 // U is off A on the branch up and holds an entry of every kind under pkg.
 type historyRepo struct {
 	*gitrepo.Repo

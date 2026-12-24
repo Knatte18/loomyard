@@ -20,7 +20,8 @@ const (
 	desktopEnv = "XDG_DESKTOP_DIR"
 	// userDirsFileName is the freedesktop file in the user config directory that names the desktop directory.
 	userDirsFileName = "user-dirs.dirs"
-	// WSLDistroEnv names the WSL distribution this process runs in; WSL sets it in its own sessions.
+	// WSLDistroEnv names the WSL distribution this process runs in;
+	// WSL sets it in its own sessions.
 	WSLDistroEnv = "WSL_DISTRO_NAME"
 	// WSLInteropPath exists on every WSL machine whose Windows interop is enabled.
 	WSLInteropPath = "/proc/sys/fs/binfmt_misc/WSLInterop"
@@ -28,7 +29,7 @@ const (
 	KernelReleasePath = "/proc/sys/kernel/osrelease"
 )
 
-// probe carries the machine facts locate reads, so the choice is testable without the machine.
+// probe carries the machine facts that decide the desktop, so the choice is testable without the machine.
 type probe struct {
 	goos       string
 	getenv     func(string) string
@@ -55,6 +56,7 @@ func Locate() (Desktop, error) {
 	})
 }
 
+// locate returns the desktop of the machine p describes, or an error wrapping ErrNoDesktop that names why there is none.
 func locate(p probe) (Desktop, error) {
 	desktop := Desktop{Form: FormFreedesktop}
 	resolveDir := p.freedesktopDir

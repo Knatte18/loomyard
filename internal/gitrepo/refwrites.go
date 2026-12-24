@@ -5,7 +5,6 @@ package gitrepo
 import "fmt"
 
 // CreateTag creates the lightweight tag name on sha.
-// It fails with nothing changed when a tag of that name already exists.
 func (r *Repo) CreateTag(name, sha string) error {
 	if _, err := r.runChecked("tag", name, sha); err != nil {
 		return fmt.Errorf("gitrepo: create tag %s at %s in %s: %w", name, sha, r.path, err)
@@ -16,8 +15,6 @@ func (r *Repo) CreateTag(name, sha string) error {
 // SetBranchUpstream sets the upstream of the local branch to mergeRef on remote.
 // It writes branch.<branch>.remote and branch.<branch>.merge, so the remote-tracking ref need not exist yet.
 // mergeRef is the branch's full ref name on remote.
-// A branch with no section in the repository's own config file gets one written in process, under git's lock on the file.
-// That holds where git would write the names as they are.
 func (r *Repo) SetBranchUpstream(branch, remote, mergeRef string) error {
 	if r.setUpstreamInProcess(branch, remote, mergeRef) {
 		return nil

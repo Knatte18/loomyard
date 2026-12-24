@@ -11,8 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// The names of the raddle run's files within RaddleDir.
-// The constants are unexported, so only package loomengine uses them.
+// The names of the raddle run's files within its directory.
 const (
 	raddleProposalFileName         = "proposal.yaml"
 	raddleColdProposalFileName     = "cold-proposal.yaml"
@@ -27,8 +26,7 @@ const (
 )
 
 // RaddleDirRel returns the worktree-anchor-relative path of a raddle run's directory.
-// It joins lymdirs.LymDirName and lymdirs.RaddleDirName.
-// It keeps callers that build a fabric commit pathspec from naming a directory segment lymdirs owns.
+// In a fabric commit pathspec, use it and never spell out the directory's segments, which loom does not own.
 func RaddleDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, lymdirs.RaddleDirName)
 }
@@ -40,7 +38,6 @@ func RaddleDir(l *lymcwd.Location) string {
 }
 
 // RaddleProposalRel returns the worktree-anchor-relative path of the proposal the raddle agent writes.
-// A recipe row names the proposal by this path.
 func RaddleProposalRel() string {
 	return filepath.Join(RaddleDirRel(), raddleProposalFileName)
 }

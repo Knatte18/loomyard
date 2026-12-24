@@ -70,8 +70,7 @@ func encodeObject(object map[string]any) (string, error) {
 }
 
 // foldObjects folds the objects of the layered entries that name target, in render order, and reports whether any does.
-// An entry whose text holds no JSON object is left out with a warning, and invalid reports whether any was;
-// only a hand-edited store or override file can hold one, since every write validates the text.
+// An entry whose text holds no JSON object is left out with a warning, and invalid reports whether any was.
 func foldObjects(target Target, entries []LayeredEntry) (folded map[string]any, held, invalid bool, warnings []string) {
 	folded = map[string]any{}
 	for _, entry := range entries {
@@ -218,7 +217,7 @@ func removeRecord(path string) error {
 
 // objectRefusal returns the warning that keeps a JSON-object target's file at path unwritten, and whether one does.
 // current is the file's object, nil when the file holds no JSON object.
-// A blocked staging directory refuses with no warning of its own, since the render already warned of it.
+// A blocked staging directory refuses with no warning of its own, so it is not warned of twice.
 func objectRefusal(req RenderRequest, target Target, path string, current map[string]any, blocked bool) (string, bool) {
 	switch {
 	case blocked:
@@ -235,11 +234,12 @@ func objectRefusal(req RenderRequest, target Target, path string, current map[st
 
 // renderObjectTarget merges the entries aimed at the JSON-object target into its file at req's anchor.
 // It notes the outcome in report.
-// It takes out of the file what the last render set and no entry sets now, then merges the folded entries in.
+// It takes out of the file what the last render set and no entry sets now.
 // A key the file holds that heddle never set stays, and a scalar heddle sets replaces the file's.
-// It records the folded object for the next render, and drops the record once the file no longer holds what it names.
+// It records what the entries set for the next render, and drops the record once the file no longer holds what it names.
 // With no entry and no record it touches nothing; with no entry it removes a file the taking out empties.
 // While an entry holds no JSON object nothing is taken out, and the record keeps naming what the last render set.
+// A true blocked means the staging directory is blocked: the file is left unwritten, with no warning of its own.
 func renderObjectTarget(report *Report, req RenderRequest, target Target, entries []LayeredEntry, blocked bool) error {
 	folded, held, invalid, warnings := foldObjects(target, entries)
 	for _, warning := range warnings {

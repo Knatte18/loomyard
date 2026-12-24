@@ -6,31 +6,25 @@
 // A Replay is an http.RoundTripper that answers each request from one recording.
 // Its Client is the go-github client a test binds a pullrequest client to, so every module above GitHub runs for real.
 // The replay's client sets no credentials, since it reaches no server.
-// A Recorder sits below githubclient's authenticated transport, so a recording is made through the real auth path,
+// A Recorder sits below the client's authenticated transport, so a recording is made through the real auth path,
 // and it keeps no request header.
 //
 // A recording holds the values a test binds as placeholders.
 // Such values are a repository's owner and name, and a pull request's number, base branch, head commit, title or body.
 // A replay binds each placeholder to the test's own value.
-// A bound value shorter than six bytes could occur by chance in an answer, so a recording replaces it in few places.
-// It replaces one that is a whole segment, or a run of whole segments, of a request path.
-// It also replaces one, other than the number, that is a whole value of a request's query.
-// An error text or a kept header that names such a path holds it replaced alike.
-// One that names the pull request as #<number> holds the number's placeholder.
+// A bound value shorter than six bytes could occur by chance in an answer, so a recording replaces it in few places:
+// as a whole segment, or a run of whole segments, of a request path,
+// as a whole value of a request's query unless it is the number,
+// and in an error text or a kept header that names such a path or names the pull request as #<number>.
 // Anywhere else, such as in a request or answer body or a reading's value, a short value stays as it is.
 // A request matches a recorded exchange by its method, path, query and JSON body.
-// A request that changes something takes the first match from the replay's place on, passing only reads.
-// It then moves the place past that match.
-// A read takes the first match before the next change.
-// With none there, it takes the latest match since the last change passed, as GitHub changed nothing between them.
-// Replay answers only what was recorded; a request with no recorded answer fails, naming the request.
+// A replay answers changes in the recorded order,
+// and a read from the exchanges between the last change passed and the next one.
+// Replay answers only what was recorded.
 //
 // Recordings live in this package's testdata directory, one file per scenario.
-// The package's tier0 test replays every recording over its scenario.
-// Its tier3 test drives each scenario against a real pull request its flags name.
-// That test compares each step the client read, whether it failed and its value, with the recording.
-// It compares no error text.
-// Run with -ghrec.write, the tier3 test writes each recording again instead, and only one that replays.
+// Run with -ghrec.write, the package's tier3 test writes each recording again from a real pull request,
+// and only one that replays.
 package ghrec
 
 import (
@@ -71,7 +65,7 @@ const githubAPIRoot = "https://api.github.com/"
 const replayAPIRoot = "http://ghrec.invalid/"
 
 // keptHeaders are the response headers a recording keeps:
-// the ones go-github reads to decode, page, follow and classify an answer.
+// the ones a GitHub client reads to decode, page, follow and classify an answer.
 var keptHeaders = []string{
 	"Content-Type", "Link", "Location", "Retry-After", "X-Github-Otp",
 	"X-Ratelimit-Limit", "X-Ratelimit-Remaining", "X-Ratelimit-Used", "X-Ratelimit-Reset", "X-Ratelimit-Resource",
@@ -154,7 +148,6 @@ type Reading struct {
 
 // NewReading returns the reading of step, at which the client returned value and err.
 // A nil value records no value.
-// It panics on a value JSON cannot encode, which no client result is.
 func NewReading(step string, value any, err error) Reading {
 	reading := Reading{Step: step}
 	if err != nil {
@@ -166,8 +159,7 @@ func NewReading(step string, value any, err error) Reading {
 	return reading
 }
 
-// encodeJSON returns value as JSON text with no HTML escaping, as GitHub and go-github write it.
-// It panics on a value JSON cannot encode.
+// encodeJSON returns value as JSON text with no HTML escaping, as GitHub and its Go client library write it.
 func encodeJSON(value any) string {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -179,7 +171,6 @@ func encodeJSON(value any) string {
 }
 
 // decodeJSON returns the value JSON text decodes to.
-// It panics on text encodeJSON did not write.
 func decodeJSON(text string) any {
 	var value any
 	if err := json.Unmarshal([]byte(text), &value); err != nil {
@@ -246,6 +237,7 @@ func Names() []string {
 	return names
 }
 
+// decodeRecording returns the recording data holds as JSON, named name in its failures.
 func decodeRecording(name string, data []byte) (Recording, error) {
 	var rec Recording
 	if err := json.Unmarshal(data, &rec); err != nil {
@@ -282,7 +274,7 @@ func (b Bindings) longestFirst() []string {
 	return names
 }
 
-// placehold replaces in s every bound value of at least minSubstringBinding bytes with its placeholder.
+// placehold replaces in s every bound value long enough to be replaced wherever it occurs with its placeholder.
 // It looks for each value as escape writes it.
 func (b Bindings) placehold(s string, escape func(string) string) string {
 	for _, name := range b.longestFirst() {
@@ -393,7 +385,7 @@ func mapReading(reading Reading, text, jsonText func(string) string) Reading {
 	return mapped
 }
 
-// asText writes a value as it stands, for a path, a query value or an error text.
+// asText writes a value as it stands.
 func asText(value string) string { return value }
 
 // asJSONString writes a value as it stands inside a JSON string literal.

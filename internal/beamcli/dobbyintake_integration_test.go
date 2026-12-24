@@ -1,6 +1,4 @@
-// dobbyintake_integration_test.go pins the board side of the dobby's intake and triage seams over a hubforge hub.
-// The board is written through boardengine's own writers.
-// The seams are the ones hubIntakeDeps and hubTriageDeps fill.
+// dobbyintake_integration_test.go pins the board side of the dobby's intake and triage seams over a hub.
 
 package beamcli
 
@@ -30,23 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestHubIntakeDeps_ReadsTheBoard drives the intake and triage seams of a prime set to full, over a hub with one beam.
-// The board it reads holds every kind of entry.
-// triageNotes lists every open note, whatever its labels.
-// Each comes with its title, the beam it belongs to, its labels, and its chain's level and triage settings.
-// A note with a module label also names it apart and names the running task sharing it.
-// A released task that waits on the note or on its project is not named.
-// Each note carries the reading of the project bundled fixes go to, at the level that project sets.
-// A setting is inherited from the prime, set on the note, or unread for a value a key does not take.
-// A note an older build imported from an outsider's issue carries its outsider mark.
-// A note a driver run's agent filed while that run's task holds a run status reads as filed by a run in flight.
-// The task takes the driver profile by its own field or by its recipe's default.
-// One whose run has no record on this machine does too.
-// A note a done driver task's agent filed reads as filed by a run that is over.
-// One another run's agent filed, or a beam's agent, reads as filed by no run.
-// EntriesCreated names every entry.
-// The prime's triage post reaches the prime's orch, and the beam's, whose orch is not recorded, fails and posts nothing,
-// so the prime's orch receives no line of the beam's dobby.
 func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -96,12 +77,12 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 			t.Fatalf("UpsertTask(%v) = %v; want nil", entry["slug"], err)
 		}
 	}
+	// A released task that waits on a note or on its project is not named as sharing the note's module label.
 	for _, waiter := range []string{"waits-on-note", "waits-on-project"} {
 		if err := board.SetStatus(waiter, nil); err != nil {
 			t.Fatalf("SetStatus(%s, released) = %v; want nil", waiter, err)
 		}
 	}
-	// Each filer run files one follow-up note.
 	const driving = `{"state":"running","current_producer":"Run-Shed"}`
 	filers := []struct{ task, recipe, profile, batten, note, title string }{
 		{"bug-task", "darn", runprofile.DriverProfile, driving, "run-followup", "Run follow-up"},
@@ -135,7 +116,6 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 			t.Fatalf("write the batten status of %s: %v", filer.task, err)
 		}
 	}
-	// A done task's agent and a beam's agent each file a note too.
 	landed := map[string]any{"slug": "landed-task", "title": "landed-task", "kind": "task", "labels": []string{"bug"}, "recipe": "darn", "profile": runprofile.DriverProfile}
 	if _, err := board.UpsertTask(landed); err != nil {
 		t.Fatalf("UpsertTask(landed-task) = %v; want nil", err)

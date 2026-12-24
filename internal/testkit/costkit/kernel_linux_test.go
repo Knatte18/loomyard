@@ -19,7 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
-// orphanMebibytes is how many MiB the orphan copies; it lies far above what the shell and the late child read or write.
+// orphanMebibytes is how many MiB the orphan copies;
+// it lies far above what the shell and the late child read or write.
 const orphanMebibytes = 8
 
 // checkKernelCounts checks that the kernel counts take in an orphan the binary adopts, while it measures.
@@ -92,7 +93,7 @@ func checkKernelCounts(t *testing.T) {
 	}
 }
 
-// awaitZombie waits until pid has exited unreaped, and fails the test at countDeadline.
+// awaitZombie waits until pid has exited unreaped, and fails the test when the wait passes its deadline.
 func awaitZombie(t *testing.T, pid int) {
 	t.Helper()
 	for deadline := time.Now().Add(countDeadline); !proc.IsZombie(pid); time.Sleep(10 * time.Millisecond) {

@@ -1,5 +1,5 @@
 // testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
-// testmain.Main starts the measurement the tests read.
+// The tests read the measurement of that run.
 
 package costkit_test
 

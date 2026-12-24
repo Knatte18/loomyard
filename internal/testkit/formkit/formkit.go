@@ -26,7 +26,8 @@ type Form struct {
 	Values url.Values
 }
 
-// attrsOf returns the attributes of a tag's text; an attribute with no value reads as empty.
+// attrsOf returns the attributes of a tag's text;
+// an attribute with no value reads as empty.
 func attrsOf(text string) map[string]string {
 	attrs := map[string]string{}
 	for _, match := range attrTag.FindAllStringSubmatch(text, -1) {

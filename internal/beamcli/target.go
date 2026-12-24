@@ -1,5 +1,5 @@
 // target.go resolves the beam that `lym beam start` or `lym beam stop` acts on.
-// It refuses a worktree that is no beam, with the way forward, before any reconcile or orch step runs.
+// It refuses a worktree that is no beam, with the way forward.
 
 package beamcli
 
@@ -23,19 +23,15 @@ type beamTarget struct {
 	Label    string
 }
 
-// primeTarget is the target for the hub's prime, the worktree at prime.
+// primeTarget returns the target for the hub's prime, the worktree at prime.
 func primeTarget(prime *lymcwd.Location) beamTarget {
 	return beamTarget{Location: prime, Label: dobbyengine.PrimeLabel}
 }
 
 // resolveBeamTarget resolves the beam that a verb run from the worktree at location acts on.
-// It refuses before anything is reconciled or started.
 // An empty slug names the acting worktree's beam: the prime, or a marked beam pair.
 // The slug `root` names the prime.
 // Any other slug names that beam from anywhere in the hub.
-// A task pair, a worktree whose origin record carries no beam mark,
-// and a slug that names no local beam pair are refused.
-// Each refusal names the command that reaches the beam.
 func resolveBeamTarget(location *lymcwd.Location, slug string) (beamTarget, error) {
 	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
 		return beamTarget{}, fmt.Errorf("lym beam: run it from the hub's prime worktree or from a beam: %w", err)
@@ -66,7 +62,7 @@ func resolveBeamTarget(location *lymcwd.Location, slug string) (beamTarget, erro
 	return markedTarget(prime, pair, slug)
 }
 
-// markedTarget is the target of the pair slug at pair, refused unless its own origin record carries the beam mark.
+// markedTarget returns the target of the pair slug at pair, refused unless its own origin record carries the beam mark.
 func markedTarget(prime, pair *lymcwd.Location, slug string) (beamTarget, error) {
 	origin, found, err := fabricengine.ReadOrigin(pair)
 	if err != nil {

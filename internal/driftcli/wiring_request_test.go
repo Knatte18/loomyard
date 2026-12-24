@@ -12,12 +12,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWorktreeRequests_JoinOnTheWorktreeRootAndStartInTheAnchor covers the bases of a capture and a compare request.
-// The worktree is anchored at a subdirectory, so the worktree root and the anchored directory differ.
 func TestWorktreeRequests_JoinOnTheWorktreeRootAndStartInTheAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The worktree is anchored at a subdirectory, so the worktree root and the anchored directory differ.
 	location := &lymcwd.Location{HubPath: filepath.Join(t.TempDir(), "hub"), WorktreeName: "pair", AnchorRel: "backend"}
 	root, anchor := filepath.Join(location.HubPath, "pair"), filepath.Join(location.HubPath, "pair", "backend")
 	w := &worktree{location: location, paths: driftengine.NewPaths(location.AnchorPath())}

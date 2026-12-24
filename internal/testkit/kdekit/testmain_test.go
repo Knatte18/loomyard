@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main, so their temp files live in the run directory.
+// testmain_test.go runs the package's tests, so their temp files live in the run directory.
 
 package kdekit_test
 

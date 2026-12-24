@@ -106,7 +106,7 @@ func (k *Keeper) fillReport(report *Report, action boardengine.Task, reading Rea
 	report.Output, report.LogPath = output, logPath
 }
 
-// lastLines returns the last outputLines lines of the file at path, and no more than its last outputBytes bytes.
+// lastLines returns the last lines of the file at path, within the line and byte limits of a report's output.
 func lastLines(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {

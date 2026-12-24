@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStripRemoteControlArgument pins which text of a stored launch line the strip removes.
 func TestStripRemoteControlArgument(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,8 +35,6 @@ func TestStripRemoteControlArgument(t *testing.T) {
 	}
 }
 
-// TestRevivalFilter pins that a revived line keeps remote control only while orch.yaml sets orch.remote_control on.
-// An orch.yaml that does not load cannot ask for it, so the argument is dropped.
 func TestRevivalFilter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

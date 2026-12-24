@@ -22,7 +22,8 @@ func rustAttributesEnd(head string) int {
 }
 
 // rustVisibilityEnd returns the offset in head past the restricted visibility, such as `pub(in a::b)`, that opens at at.
-// It returns at when none opens there; a bare `pub` holds no path and is not skipped.
+// It returns at when none opens there;
+// a bare `pub` holds no path and is not skipped.
 func rustVisibilityEnd(head string, at int) int {
 	if !strings.HasPrefix(head[at:], "pub") {
 		return at

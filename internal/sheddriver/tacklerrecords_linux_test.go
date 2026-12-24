@@ -20,14 +20,13 @@ const writeTacklerAttemptOperation = "write-tackler-attempt"
 // limitedTacklerAttempt is the attempt the failed write and its retry both write.
 var limitedTacklerAttempt = TacklerAttempt{Number: 1, PauseBefore: "Plan-Write"}
 
+// init registers the child operation writeTacklerAttemptOperation, which writes limitedTacklerAttempt.
 func init() {
 	fsizekit.Register(writeTacklerAttemptOperation, func(tacklerDir string) error {
 		return WriteTacklerAttempt(filepath.Join(tacklerDir, "1"), limitedTacklerAttempt)
 	})
 }
 
-// TestListTacklerAttempts_FailedAttemptWriteListsNoAttempt fails an attempt record's write part-way.
-// The listing that follows reads no attempt and no error, and lists the attempt once its write is retried.
 func TestListTacklerAttempts_FailedAttemptWriteListsNoAttempt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

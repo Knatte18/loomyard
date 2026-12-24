@@ -9,7 +9,6 @@ import (
 )
 
 // LineLengthLimit is the number of characters of comment text at which a `//` comment line becomes a finding.
-// A line one character shorter passes.
 const LineLengthLimit = 120
 
 var (

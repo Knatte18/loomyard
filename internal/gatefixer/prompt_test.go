@@ -37,8 +37,6 @@ func seededInputs(t *testing.T) PromptInputs {
 	}
 }
 
-// TestRenderPrompt pins the values the frame and body are filled with.
-// It also pins the parent and friction directives in each variant, and each refusal.
 func TestRenderPrompt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

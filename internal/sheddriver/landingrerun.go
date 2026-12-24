@@ -1,5 +1,5 @@
 // landingrerun.go decides lym's one re-run of a landing halted on a transient kind.
-// The re-run is read back from the settle records, so a restarted driver grants no second in the same visit of the row.
+// A restarted driver grants no second re-run in the same visit of the row.
 
 package sheddriver
 

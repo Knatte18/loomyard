@@ -1,4 +1,4 @@
-// decide_test.go covers the walk's decisions that do no I/O, as table rows.
+// decide_test.go covers the walk's decisions that do no I/O.
 
 package hubreconcile
 

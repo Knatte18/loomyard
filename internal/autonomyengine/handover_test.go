@@ -1,5 +1,6 @@
 // handover_test.go pins the module's board path at full: the lines its dobby hands it and its intake timer.
-// The board's get and remove run in process over a real board; the triage and intake starts answer as their verbs print.
+// The board's get and remove run in process over a real board;
+// the triage and intake starts answer as their verbs print.
 
 package autonomyengine_test
 
@@ -43,6 +44,7 @@ type pathVerbs struct {
 	payloads map[string][]string
 }
 
+// run writes into envelope what the lym child args name prints, and records the call and a start's payload.
 func (v *pathVerbs) run(_ context.Context, envelope any, args ...string) error {
 	v.t.Helper()
 	v.calls = append(v.calls, args)
@@ -221,7 +223,8 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 		}
 	}
 
-	// A line of notes the module takes starts the agent; the next, while the agent lives, is dropped.
+	// A line of notes the module takes starts the agent;
+	// the next, while the agent lives, is dropped.
 	// One whose start leaves out every note is dropped too, and none of them is mailed.
 	hand(triageLine(full, "fresh-a", "decided"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeStarted, LeftOut: []string{"decided"}})
 	hand(triageLine(full, "fresh-b"), autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedAgentLive})
@@ -276,7 +279,8 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 	if got, err := module.Tick(ctx, autonomyengine.TickInput{Now: start.Add(5 * interval), IntakeInterval: interval}); err == nil || got.OwesTriageLine {
 		t.Errorf("Tick(%s) over a start that fails = %+v, %v; want no owed line and the start's error", start.Add(5*interval), got, err)
 	}
-	// A flood is named once while it lasts; a listing that finds none ends it, so the next flood is named again.
+	// A flood is named once while it lasts;
+	// a listing that finds none ends it, so the next flood is named again.
 	delete(verbs.openIssues, 4)
 	verbs.startFails, verbs.flood = false, true
 	tick(start.Add(6*interval), true)
@@ -308,7 +312,8 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 	}
 	hand(autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: "board tidy after 1 landing: report " + noneReport, ReportPath: noneReport},
 		autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed})
-	// The tidy report's removals: only the unchanged plain note goes, and its waiter no longer waits on it.
+	// The tidy report's removals: only the unchanged plain note goes,
+	// and its waiter no longer waits on it.
 	report := filepath.Join(root, "tidy.md")
 	body := "# Board tidy\n\nAmended `other`.\n\n## Removals\n\n" +
 		"- `done-note` revised `" + agentRead + "` commit `abc123`\n" +

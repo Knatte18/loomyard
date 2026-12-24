@@ -8,7 +8,7 @@ import (
 	"reflect"
 )
 
-// The reasons a Finding gives.
+// The reasons for setting a field aside.
 const (
 	reasonChangedToo = "origin changed the field too"
 	reasonAddedToo   = "origin added an entry with this slug too"
@@ -53,7 +53,6 @@ func (t Table[T]) Changed(before, commit T) []Field[T] {
 }
 
 // Change applies the fields the commit changed against before onto origin's entry.
-// It returns the merged entry, the names of the fields applied, and the changes set aside.
 // merged starts as origin.
 // The caller passes a deep copy when the record holds reference fields it must not share with origin's own.
 // A changed field that origin already holds at the commit's value is skipped.

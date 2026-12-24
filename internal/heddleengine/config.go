@@ -44,8 +44,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the heddle module's configuration through the hub-wide layer stack under dirs.
-// A hub whose base file is absent resolves the template, so a render never fails on a hub not yet reconciled.
+// LoadConfig returns the heddle module's configuration from the hub-wide layer stack under dirs.
+// A hub whose base file is absent, such as one not yet reconciled, gets the template's values.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

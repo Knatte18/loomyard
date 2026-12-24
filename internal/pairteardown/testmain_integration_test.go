@@ -1,6 +1,6 @@
-// testmain_integration_test.go wires this package's integration test binary into the hermetic git test environment:
-// gitkit.HermeticGitEnv() runs once before any test, since teardown_integration_test.go spawns git via hubforge fixtures (Test Tier Purity Invariant / Hermetic Git Test Environment Invariant).
-// The binary also runs under tmux isolation through testmain.Main.
+// testmain_integration_test.go wires this package's integration test binary into the hermetic git test environment,
+// since its integration tests spawn git (Test Tier Purity Invariant / Hermetic Git Test Environment Invariant).
+// The binary also runs under tmux isolation.
 
 package pairteardown
 
@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs HermeticGitEnv before any test spawns git, then runs the tests under testmain.Main.
+// TestMain runs the package's tests in the hermetic git test environment and under tmux isolation.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

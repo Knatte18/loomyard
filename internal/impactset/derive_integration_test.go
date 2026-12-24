@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeRepoFile writes content to the slash-separated name under dir, creating its parent directories.
 func writeRepoFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	full := filepath.Join(dir, filepath.FromSlash(name))
@@ -25,6 +26,7 @@ func writeRepoFile(t *testing.T, dir, name, content string) {
 	}
 }
 
+// commitAll commits every change in the repository at dir under message and returns the new commit's hash.
 func commitAll(t *testing.T, dir, message string) string {
 	t.Helper()
 	gitkit.Git(t, dir, "add", "-A")

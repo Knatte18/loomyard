@@ -27,6 +27,7 @@ func partCard(number int, slug, label string, targets ...string) plankit.Card {
 	}
 }
 
+// itoa returns n, a digit from 0 to 9, as a one-character string.
 func itoa(n int) string { return string(rune('0' + n)) }
 
 // writePart writes plan as the part directory <root>/<name> and returns its path.

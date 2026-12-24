@@ -10,8 +10,7 @@
 //   - Under WSL, a `.cmd` file on the Windows desktop, which runs the verb in this distribution through `wsl.exe`.
 //   - On native Windows, a `.cmd` file on the Windows desktop that runs the verb directly.
 //
-// XDG_DESKTOP_DIR, when set, names the desktop directory on every platform,
-// so a test process points it at a directory of its own.
+// XDG_DESKTOP_DIR, when set, names the desktop directory on every platform.
 // A desktop directory that does not exist, or a platform with no launcher form, is ErrNoDesktop:
 // a machine with no desktop gets no launcher.
 //
@@ -20,8 +19,8 @@
 // A `.desktop` launcher shows its title, the `Name=` key, and its file is `lym-hub-<shortname>.desktop`.
 // A `.cmd` launcher shows its file name, so a hub's is `lym-hub-<full name>.cmd`, with the title on its `rem` line.
 // The all-hubs launcher is `lym-hubs` with the form's extension.
-// The hub a launcher belongs to is read from the command it runs, never from its file name.
-// Add renames the standing launchers of live hubs, so a launcher under an earlier name is replaced, never doubled.
+// A launcher belongs to the hub named in the command it runs, whatever its file name.
+// Add replaces a live hub's standing launcher that is under an earlier name, and never doubles it.
 // An account's launcher is `lym-account-<n>` with the form's extension, titled `lym: Claude account <n>`.
 // Account launchers are machine-wide and never count as a hub's launcher.
 // Remove removes the all-hubs launcher once no hub's launcher stands.

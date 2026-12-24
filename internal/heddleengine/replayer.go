@@ -14,7 +14,7 @@ import (
 )
 
 // Replayer is heddle's Bolt replayer, named heddle.
-// It holds no state, claims the store file and every file BoltFiles lists, and is no run ledger.
+// It holds no state, claims the store file and every file heddle renders at the Bolt root, and is no run ledger.
 type Replayer struct{}
 
 var _ fabricengine.BoltReplayer = Replayer{}
@@ -22,7 +22,7 @@ var _ fabricengine.BoltReplayer = Replayer{}
 // Name returns the replayer's registry name.
 func (Replayer) Name() string { return "heddle" }
 
-// Claims reports whether path, a Bolt-root-relative slash path, is the store file or a file BoltFiles lists.
+// Claims reports whether path, a Bolt-root-relative slash path, is the store file or a file heddle renders there.
 // The lym override file is left unclaimed, since its entries carry no order or targets for the by-entry merge.
 func (Replayer) Claims(path string) bool {
 	return path == FileName || slices.ContainsFunc(BoltFiles(), func(file BoltFile) bool { return file.Name == path })
@@ -60,11 +60,11 @@ type replayRun struct {
 // An added entry is appended unless origin added the slug too.
 // A removed entry is dropped only while origin still holds it as the commit's parent did.
 // A change to an entry origin no longer holds is reported lost.
-// An entry that fails ValidateEntry is reported refused and the rest of the commit still lands.
-// It saves through Save, so every unknown key stays as origin holds it, and writes no store when no change survived.
-// It then renders every file BoltFiles lists from what origin now holds.
+// An invalid entry is reported refused and the rest of the commit still lands.
+// Every unknown key stays as origin holds it, and no store is written when no change survived.
+// It then renders every file heddle shows at the Bolt root from what origin now holds.
 // So the commit's own copies never land, and a replay that changed neither the store nor any of those files is empty.
-// It takes no lock, since its caller holds the Bolt write and push locks.
+// The caller must hold the Bolt write and push locks, since Apply takes no lock.
 func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	var baseBytes, parentBytes, commitBytes []byte
 	for _, file := range req.Files {
@@ -121,10 +121,12 @@ func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult
 	return run.result, nil
 }
 
+// lost adds a lost finding for entry's field to the result, with its reason and local value.
 func (r *replayRun) lost(entry, field, reason, local string) {
 	r.result.Lost = append(r.result.Lost, fabriclayout.ReplayFinding{Entry: entry, Field: field, Reason: reason, Local: local})
 }
 
+// refuse adds a refused finding for entry's field to the result, with err's text as its reason.
 func (r *replayRun) refuse(entry, field string, err error) {
 	r.result.Refused = append(r.result.Refused, fabriclayout.ReplayFinding{Entry: entry, Field: field, Reason: err.Error()})
 }

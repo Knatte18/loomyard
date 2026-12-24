@@ -25,7 +25,8 @@ var runRecordsTemplate = parsedOnce(runRecordsFiles, "templates/runrecords.html"
 
 // RunRecord is one tracked record of a run: one it wrote, or one a row of its recipe has yet to write.
 type RunRecord struct {
-	// Name keys the record within its run's records and ends its URL; it is slash-separated segments.
+	// Name keys the record within its run's records and ends its URL;
+	// it is slash-separated segments.
 	Name string
 	// Group is the kind of record the panel lists it under, such as the plan or the review findings.
 	Group string

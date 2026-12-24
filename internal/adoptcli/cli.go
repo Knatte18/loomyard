@@ -109,9 +109,6 @@ func resolveCall(ctx context.Context) (location, prime *lymcwd.Location, err err
 // adoptFields returns the fields of the adopt envelope for result.
 // The always-present fields are slugs and prime_recorded.
 // Every other field appears only when result holds its value.
-// Those are the hold while one stands, the fix task and the check state of root.
-// The rest are the check's lines, the deploy, the warnings and the archives call,
-// and the prime's beam steps, their warning and their way forward.
 func adoptFields(result outcome) map[string]any {
 	slugs := result.Slugs
 	if slugs == nil {

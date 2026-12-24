@@ -1,5 +1,5 @@
 // digestfile.go renders digest.md, the operator's digest of the record's important events, beside the record.
-// An append and a replay each render it from the record they wrote, so the file always follows the record.
+// The file always follows the record.
 
 package hubevents
 
@@ -31,7 +31,8 @@ func DigestFilePath(boltDir string) string {
 	return filepath.Join(boltDir, filepath.FromSlash(DigestFileRel))
 }
 
-// digestGroup is one entry's important events in digest.md, newest first; heading is empty for the events of no entry.
+// digestGroup is one entry's important events in digest.md, newest first;
+// heading is empty for the events of no entry.
 type digestGroup struct {
 	heading string
 	events  []Event

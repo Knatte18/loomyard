@@ -13,14 +13,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// ReanchorPair moves the worktree called slug, the prime included, from its current anchor to anchor.
-// It fails the test through tb on error.
-// In the records worktree it moves each wired name's tracked content with `git mv`.
-// It writes anchor into the root marker and commits the moves and the marker in one commit.
-// In the code worktree it commits a tracked placeholder `<anchor>/.keep` when git does not already track anchor there.
-// That makes anchor a directory git tracks.
-// It then unwires the junctions at the old anchor and wires them at anchor, so the hub holds two anchors.
-// For the prime it also updates h.Location, h.Anchor and h.WeftBase to the new anchor.
+// ReanchorPair moves the worktree called slug, the prime included, from its current anchor to anchor,
+// so the hub holds two anchors.
+// The records worktree gets one commit that moves each wired name's tracked content and writes anchor into the root marker.
+// When git does not already track anchor in the code worktree,
+// that worktree gets a commit of a placeholder `<anchor>/.keep`, which makes anchor a directory git tracks.
+// The junctions move from the old anchor to anchor.
+// For the prime, h.Location, h.Anchor and h.WeftBase change to the new anchor too.
 func ReanchorPair(tb testing.TB, h *Hub, slug, anchor string) {
 	tb.Helper()
 

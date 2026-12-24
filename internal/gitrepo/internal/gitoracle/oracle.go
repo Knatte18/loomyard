@@ -1,21 +1,19 @@
 // Package gitoracle is the differential-parity harness's CLI oracle for internal/gitrepo.
-// For every gitrepo method that reads through go-git, the package reimplements the same read on gitexec.RunGit.
+// It reads through the git CLI what gitrepo reads through go-git.
 // It calls no gitrepo method: the duplication is deliberate.
 //
 // # Why an oracle, not a copy
 //
 // A parity harness that takes its reference from gitrepo's own methods compares go-git against go-git.
 // Such a harness asserts nothing while it stays green, which is worse than no test because it looks like coverage.
-// This package keeps a second, independent implementation of the CLI parsing conventions:
-// the `-z` NUL-split, the `--verify --quiet` exit-0/1/other convention, and the unborn-HEAD stderr sniff.
+// This package keeps a second, independent implementation of the CLI parsing conventions.
 // Replacing it with calls into gitrepo would silently turn every parity test into a tautology.
 //
 // The package imports stdlib and internal/gitexec only, never internal/gitrepo or internal/gitkit;
 // leaf_enforcement_test.go enforces that.
-// Its callers are tests only.
 //
 // Each function takes an explicit worktree directory, never a stored path,
-// so a caller can point it at either side of a linked-worktree fixture.
+// so it can read either side of a linked-worktree fixture.
 package gitoracle
 
 import (
@@ -33,7 +31,7 @@ import (
 var ErrNoCommits = errors.New("oracle: repository has no commits")
 
 // CurrentSHA returns the SHA that HEAD resolves to in dir, from `git rev-parse HEAD`.
-// It maps the stderr of an unborn HEAD to ErrNoCommits.
+// An unborn HEAD gives ErrNoCommits.
 func CurrentSHA(t testing.TB, dir string) (string, error) {
 	t.Helper()
 
@@ -78,9 +76,8 @@ func SHAExists(t testing.TB, dir, sha string) bool {
 
 // ChangedFilesSince lists the paths that differ between sha and HEAD in dir.
 // It runs `git diff --name-only -z --no-renames <sha>..HEAD`.
-// -z terminates each path with NUL and disables core.quotePath's C-style escaping,
-// so a non-ASCII filename comes back verbatim.
-// --no-renames keeps a rename reported as a delete plus an add, not folded into one entry.
+// A non-ASCII filename comes back verbatim,
+// and a rename is reported as a delete plus an add, not folded into one entry.
 func ChangedFilesSince(t testing.TB, dir, sha string) ([]string, error) {
 	t.Helper()
 
@@ -117,8 +114,7 @@ func CommonDir(t testing.TB, dir string) (string, error) {
 	return revParsePath(dir, "--git-common-dir")
 }
 
-// BranchExists reports whether refs/heads/<branch> exists in dir.
-// It runs `git rev-parse --verify --quiet` on that ref: exit 0 means present, exit 1 absent.
+// BranchExists reports whether refs/heads/<branch> exists in dir, from `git rev-parse --verify --quiet` on that ref.
 func BranchExists(t testing.TB, dir, branch string) bool {
 	t.Helper()
 
@@ -133,9 +129,8 @@ func RefSHA(t testing.TB, dir, ref string) (string, bool) {
 	return verifyQuiet(t, dir, ref)
 }
 
-// HeadRef returns the branch name HEAD points to in dir, and reports whether HEAD is detached.
-// `git rev-parse --abbrev-ref HEAD` prints `HEAD` for a detached HEAD.
-// An unborn branch makes that command fail, so the name comes from `git branch --show-current` instead.
+// HeadRef returns the branch name HEAD points to in dir, and reports whether HEAD is detached,
+// from `git rev-parse --abbrev-ref HEAD`, or from `git branch --show-current` on an unborn branch.
 func HeadRef(t testing.TB, dir string) (branch string, detached bool, err error) {
 	t.Helper()
 
@@ -173,16 +168,16 @@ func RefTree(t testing.TB, dir, ref string) (string, error) {
 	return strings.TrimSpace(stdout), nil
 }
 
-// Upstream returns the SHA of the branch that branch tracks in dir.
-// It resolves `<branch>@{upstream}` with `git rev-parse --verify --quiet`.
+// Upstream returns the SHA of the branch that branch tracks in dir,
+// from `git rev-parse --verify --quiet <branch>@{upstream}`.
 // The bool is false when git reports no upstream or one that does not resolve.
 func Upstream(t testing.TB, dir, branch string) (string, bool) {
 	t.Helper()
 	return verifyQuiet(t, dir, branch+"@{upstream}")
 }
 
-// verifyQuiet runs `git rev-parse --verify --quiet <rev>` in dir and classifies its exit code.
-// Exit 0 prints the SHA, exit 1 means the revision does not resolve, and any other exit fails the test.
+// verifyQuiet returns the SHA that rev resolves to in dir, from `git rev-parse --verify --quiet <rev>`.
+// The bool is false when rev does not resolve.
 func verifyQuiet(t testing.TB, dir, rev string) (string, bool) {
 	t.Helper()
 
@@ -202,7 +197,7 @@ func verifyQuiet(t testing.TB, dir, rev string) (string, bool) {
 	}
 }
 
-// revParsePath runs `git rev-parse <flag>` in dir and returns the path it prints.
+// revParsePath returns the path that `git rev-parse <flag>` prints in dir.
 // It joins the path onto dir when git prints it relative.
 func revParsePath(dir, flag string) (string, error) {
 	stdout, err := gitexec.Run([]string{"rev-parse", flag}, dir)
@@ -217,7 +212,7 @@ func revParsePath(dir, flag string) (string, error) {
 }
 
 // CurrentBranch returns the branch name HEAD points to in dir, from `git symbolic-ref --short HEAD`.
-// It fails on a detached HEAD, but it succeeds on an unborn or orphan HEAD and prints the branch name.
+// An unborn or orphan HEAD gives its branch name too.
 func CurrentBranch(t testing.TB, dir string) (string, error) {
 	t.Helper()
 

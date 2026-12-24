@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs the tests under testmain.Main.
+// TestMain runs the tests under the hermetic git environment and tmux isolation.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

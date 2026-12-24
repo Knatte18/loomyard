@@ -34,7 +34,8 @@ var (
 	scriptTag       = regexp.MustCompile(`<script[^>]*>`)
 )
 
-// exchange is one request to the server under test; the zero value of each field is the server's own page asking.
+// exchange is one request to the server under test;
+// the zero value of each field is the server's own page asking.
 type exchange struct {
 	method   string
 	target   string

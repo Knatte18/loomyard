@@ -24,14 +24,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAwaitRunLockOrPass holds a pair's run lock and reads whether the wait passes its holder, the unfinished step's pid.
-// The pair's agents are at a question throughout, and no row's request reads that as quiet.
 func TestAwaitRunLockOrPass(t *testing.T) {
 	tiergate.Require(t, 1)
 	tests := []struct {
 		name   string
 		paused bool
-		// parentLock records a live parent lock owned by the slug; waiting writes a waiting marker carrying the holder's pid.
+		// parentLock records a live parent lock owned by the slug;
+		// waiting writes a waiting marker carrying the holder's pid.
 		parentLock, waiting bool
 		wantErr             error
 	}{
@@ -59,6 +58,7 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 			if err := os.MkdirAll(stepsDir, 0o755); err != nil {
 				t.Fatalf("create the steps directory: %v", err)
 			}
+			// The run lock's holder is the unfinished step's pid.
 			pid := os.Getpid()
 			step := fmt.Sprintf(`{"trace_id":"step","pid":%d,"started_at":"2026-09-01T12:00:00Z"}`, pid)
 			if err := os.WriteFile(filepath.Join(stepsDir, "step.inflight.json"), []byte(step), 0o644); err != nil {
@@ -93,6 +93,7 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 					t.Fatalf("write the waiting marker: %v", err)
 				}
 			}
+			// The pair's agents are at a question throughout, and no row's request reads that as quiet.
 			td := &Teardown{
 				prime:      prime,
 				goos:       "linux",

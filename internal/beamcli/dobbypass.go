@@ -1,4 +1,4 @@
-// dobbypass.go runs the dobby's batten passes, each inside the dobby's own process on a goroutine of its own.
+// dobbypass.go runs the dobby's batten passes inside the dobby's own process.
 // It also reads the error text a pass leaves.
 
 package beamcli
@@ -41,10 +41,9 @@ func passArgs(slug string, continuePass, noReopen, resumeParked bool) []string {
 	return args
 }
 
-// spawnPass runs the batten pass whose arguments passArgs built for geom, inside this process on a goroutine of its own.
-// The pass runs as `lym <args>` would in the prime's anchor, and its own children are started as before.
-// It delivers the pass's exit once: its exit code, and the error text its output carries.
-// The pass registers its in-process record in the run-process registry, so dobby registers nothing.
+// spawnPass starts a batten pass inside this process, which runs as `lym <args>` would in geom's prime anchor.
+// args are those of a `lym batten run` pass, from `batten` on.
+// The returned channel delivers the pass's exit once: its exit code, and the error text its output carries.
 // A panic of the pass, or of a goroutine it started, ends that pass alone with dobbyengine.PassExitPanicked.
 // In a test binary it runs no pass and returns dobbyengine.ErrSpawnUnderTest, so no test's dobby drives a real run.
 func spawnPass(geom dobbyengine.Geometry, args []string) (<-chan dobbyengine.PassExit, error) {
@@ -69,6 +68,7 @@ type tailBuffer struct {
 	data  []byte
 }
 
+// Write implements io.Writer.
 func (b *tailBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

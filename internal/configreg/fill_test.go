@@ -62,7 +62,7 @@ func firstKey(t *testing.T, template string) string {
 	return doc.Content[0].Content[0].Value
 }
 
-// loadFilled seeds module's config file with content and loads it through configengine.Load.
+// loadFilled seeds module's config file with content and loads it against template.
 // It returns the loaded value, the captured log and the file's bytes afterwards.
 func loadFilled(t *testing.T, module, template string, content []byte) (loaded map[string]interface{}, log string, after []byte) {
 	t.Helper()
@@ -125,7 +125,7 @@ func assertFilled(t *testing.T, module, template, keyPath string) {
 	}
 }
 
-// moduleTemplate returns module's registered template, failing the test when the registry lacks it.
+// moduleTemplate returns module's registered template.
 func moduleTemplate(t *testing.T, module string) string {
 	t.Helper()
 	fn, ok := configreg.Template(module)

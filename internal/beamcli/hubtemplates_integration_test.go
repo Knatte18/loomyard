@@ -1,7 +1,6 @@
-// hubtemplates_integration_test.go holds the real-hub rig the package's tests share.
-// It builds the hub templates and runs the in-process creel daemon and the prime orch.
-// It also reads posted mail and writes a hub's files.
-// Each template is built once per test binary, so a test that copies one starts with its pairs made.
+// hubtemplates_integration_test.go holds the real-hub rig the package's tests share:
+// the hub templates, the in-process creel daemon and prime orch, posted mail and a hub's files.
+// A test that copies a template starts with its pairs made.
 
 package beamcli
 
@@ -58,7 +57,7 @@ var taskHub = hubforge.Registration{
 
 // startCreelDaemon runs creel's daemon in process for the hub over a fake delivery.
 // The delivery holds receiver as a live strand.
-// A client built over the hub then connects to it and spawns no daemon of its own.
+// A client built over the hub then connects to this daemon.
 func startCreelDaemon(t *testing.T, h *hubforge.Hub, receiver string) {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
@@ -214,7 +213,7 @@ func writeAutonomy(t *testing.T, task *lymcwd.Location, value string) {
 }
 
 // postedMails returns the mails the creel log of the hub of prime shows posted, in order.
-// A refusal mail's subject is cut to refusalPrefix, and a run relay's to its kind and slug.
+// A refusal mail's subject is cut to the opening before the setting file's path, and a run relay's to its kind and slug.
 // A mail that was superseded fails the test, since every mail here must stand unread.
 func postedMails(t *testing.T, prime *lymcwd.Location) []postedMail {
 	t.Helper()
@@ -246,7 +245,6 @@ func postedMails(t *testing.T, prime *lymcwd.Location) []postedMail {
 }
 
 // journaledPosts returns the posted records of the creel journal of the hub of prime, in order.
-// The log shows no tags, so a test that checks them reads the journal.
 func journaledPosts(t *testing.T, prime *lymcwd.Location) []journaledPost {
 	t.Helper()
 	creel, err := hubgeom.CreelGeometry(prime.HubPath, t.TempDir())
@@ -295,7 +293,7 @@ func readHubWorkspace(t *testing.T, h *hubforge.Hub) string {
 	return string(content)
 }
 
-// archiveOwnerTagsOnCodeOrigin lists the owner archive tags on the hub's code origin, sorted.
+// archiveOwnerTagsOnCodeOrigin returns the owner archive tags on the hub's code origin, sorted.
 func archiveOwnerTagsOnCodeOrigin(t *testing.T, h *hubforge.Hub) []string {
 	t.Helper()
 
@@ -330,7 +328,7 @@ func commitAnchorMarker(t *testing.T, h *hubforge.Hub, slug, anchor string) {
 	gitkit.Git(t, root, "commit", "-m", "anchor "+slug+" at "+anchor)
 }
 
-// seedBattenRun gives slug a batten seed and status under the prime, so a pass reads it as a run of the prime's.
+// seedBattenRun gives slug a batten seed and status under the prime, so it counts as a run of the prime's in a pass.
 func seedBattenRun(t *testing.T, prime *lymcwd.Location, slug string) {
 	t.Helper()
 

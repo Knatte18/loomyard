@@ -24,8 +24,6 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// TestGlyphChain_PlanGate runs each shape row through its legs against its own fixture copy and plan directory.
-// It asserts the exact finding set of every plan.
 func TestGlyphChain_PlanGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -111,9 +109,6 @@ func TestGlyphChain_PlanGate(t *testing.T) {
 	}
 }
 
-// TestGlyphChain_CrossCard pins the cross-card verdicts:
-// a member and its file, or either one and its package self glyph, or one file, on different cards, validate clean.
-// So does a Create handle no other card references.
 func TestGlyphChain_CrossCard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -152,14 +147,12 @@ func TestGlyphChain_CrossCard(t *testing.T) {
 	}
 }
 
-// TestGlyphChain_CSharp runs csharp plans over a fixture copy through both gates and asserts the exact findings of each,
-// so a C# glyph parses, resolves and names a handle through its own alphabet.
-// The Go rows of the other chain tests keep their findings with csharp/Renderer.cs in the fixture.
-// No Go unit of that file spells the namespace Glyphchain.Sharp, so it adds no finding to them.
 func TestGlyphChain_CSharp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// No Go unit of csharp/Renderer.cs spells this namespace,
+	// so that file in the fixture adds no finding to the Go rows of the other chain tests.
 	const namespace = "Glyphchain.Sharp"
 	mismatch := []findingKey{{"plan-language-mismatch", "", SeverityBlocking}}
 	tests := []struct {
@@ -451,9 +444,6 @@ func assertSingleFindingDetails(t *testing.T, source string, findings []Finding,
 	}
 }
 
-// TestGlyphChain_RedundantFile pins redundant-file-target.
-// A file beside a member that resolves into it is flagged by ValidateFormat and not by ValidateDispatch,
-// and a file beside a member of another file is clean.
 func TestGlyphChain_RedundantFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -533,10 +523,6 @@ func TestGlyphChain_RedundantFile(t *testing.T) {
 	}
 }
 
-// TestGlyphChain_ResignScenarios pins the arrow's verdicts.
-// Every gate reports the mismatch verdicts.
-// Only the plan gate reports resign-interface-method on an interface method declared once per build-constraint set.
-// One member re-signed on two cards validates clean and leaves both card files untouched.
 func TestGlyphChain_ResignScenarios(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -736,13 +722,11 @@ func TestGlyphChain_ResignScenarios(t *testing.T) {
 	})
 }
 
-// TestGlyphChain_FuncNamedInterfaceMethod covers an interface method whose name opens with "func".
-// The method is still told apart from a declared method: its arrow reports resign-interface-method,
-// and its Rename canonicalizes.
 func TestGlyphChain_FuncNamedInterfaceMethod(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The interface method's name opens with "func", and it must still be told apart from a declared method.
 	const member = "shapes#FuncNamed.funcLike"
 	withFuncNamed := func(t *testing.T) string {
 		t.Helper()

@@ -238,7 +238,7 @@ prints what it ended.`,
 	}
 }
 
-// sandboxDeps builds the seams NewSandbox needs for the worktree of target.
+// sandboxDeps builds the seams that make a sandbox hub for the worktree of target.
 // The hub is cloned over two local bares, or over one with singleRepo.
 // Its Bolt checkout commits the sandbox config override.
 func sandboxDeps(target sandboxTarget, deps cliDeps, singleRepo bool) hardenshed.SandboxDeps {

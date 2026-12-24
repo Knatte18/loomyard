@@ -1,6 +1,6 @@
 //go:build !windows
 
-// amend_integration_test.go drives the built `lym drift amend` in a hubforge hub pair.
+// amend_integration_test.go drives the built `lym drift amend` in a hub pair.
 // It covers what the verb refuses before it reads the run, from the operator's unnamed shell.
 
 package driftcli_test
@@ -18,8 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAmend_RefusesWhatItCannotRead covers a slug that names no worktree and an --entries file that cannot be read.
-// Each is refused, and the refusal names what it cannot read.
 func TestAmend_RefusesWhatItCannotRead(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

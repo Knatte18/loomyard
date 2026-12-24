@@ -52,7 +52,8 @@ type LiveFacts struct {
 	Copies int
 	// GateKeySet is set when the call names a gate key.
 	GateKeySet bool
-	// KeyReuses is whether the named gate key lets its runs reuse earlier passes; it matters only with a key set.
+	// KeyReuses is whether the named gate key lets its runs reuse earlier passes;
+	// it matters only with a key set.
 	KeyReuses bool
 }
 
@@ -203,7 +204,8 @@ const (
 	SlotRefused
 )
 
-// AcquireOutcome returns how a wait for slots ended; a cancelled call outranks a failed acquire.
+// AcquireOutcome returns how a wait for slots ended;
+// a cancelled call outranks a failed acquire.
 func AcquireOutcome(acquireFailed, callCancelled bool) SlotAcquire {
 	switch {
 	case !acquireFailed:
@@ -215,7 +217,8 @@ func AcquireOutcome(acquireFailed, callCancelled bool) SlotAcquire {
 }
 
 // GuardStepArgs returns the package arguments and the extra words of the guard step over guards.
-// guards maps a module-relative directory to the names of the guard tests it holds; a directory with none is left out.
+// guards maps a module-relative directory to the names of the guard tests it holds;
+// a directory with none is left out.
 // The packages are the directories in sorted order, "." for the root package and "./<dir>" for any other.
 // The words are callerArgs followed by `-run ^(<names>)$` over the sorted, unique names of every directory.
 func GuardStepArgs(guards map[string][]string, callerArgs []string) (packages, args []string) {

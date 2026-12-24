@@ -1,8 +1,6 @@
-// hub_test.go tests the hub fixture: the bare-pair template builder, NewHub, and the helpers of a built hub.
-// The template carries the symbolic-ref fix and an empty weft bare.
-// NewHub calls CloneAndWire rather than CloneHub alone,
-// so the hub it returns is a real, fully wired fabric hub, not a hand-assembled stand-in.
-// It also checks the config seeders, AddPair, AddPairWith and OpenFabric, and that hub teardown is safe.
+// hub_test.go tests the hub fixture: the bare-pair template, with warp HEAD at main and an empty weft bare,
+// NewHub, whose hub is a real, wired fabric hub, the config seeders, AddPair, AddPairWith, OpenFabric,
+// and that hub teardown is safe.
 
 package hubforge
 
@@ -34,8 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInitRepos_WriteFixtureConfigKeys verifies each repository initialiser's fixture keys.
-// Every key must sit in the new repository's own config.
 func TestInitRepos_WriteFixtureConfigKeys(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -140,22 +136,21 @@ func TestBuildBareTemplate(t *testing.T) {
 	})
 }
 
-// TestNewHub runs the factory and helper checks over one hub per anchor, "." and "backend".
-// The "backend" anchor exposes a wrong base: at "." the anchored and un-anchored weft paths coincide,
-// so a "."-only test passes even when a seeding or resolution base is wrong.
-// Steps run serially in this order: the config steps come before the steps that add pairs,
-// and the fabric-config seed comes last because it changes the branch prefix later pairs would inherit.
-// Each anchor's scenario calls t.Parallel; no step does, because they share the one hub.
 func TestNewHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The "backend" anchor exposes a wrong base: at "." the anchored and un-anchored weft paths coincide,
+	// so a "."-only test passes even when a seeding or resolution base is wrong.
 	for _, anchor := range []string{".", "backend"} {
 		t.Run(anchor, func(t *testing.T) {
 			t.Parallel()
 
 			h := NewHub(t, anchor)
 
+			// Steps run serially in this order, and none calls t.Parallel, because they share the one hub.
+			// The config steps come before the steps that add pairs,
+			// and the fabric-config seed comes last because it changes the branch prefix later pairs would inherit.
 			steps := []struct {
 				name string
 				run  func(t *testing.T)
@@ -186,7 +181,6 @@ func TestNewHub(t *testing.T) {
 				{"ConfigMaterializedWithoutSeeding", func(t *testing.T) {
 					// A freshly built hub already carries a committed base file on its board for every non-seed-only module.
 					// It needs no seeding call, and a fresh hub's base holds no tuned unit.
-					// This check is what licenses deleting a SeedConfig call rather than retargeting it.
 					for _, m := range configreg.Modules() {
 						if m.SeedOnly {
 							continue
@@ -298,7 +292,7 @@ func TestNewHub(t *testing.T) {
 				}},
 				{"SeedFabricConfig_CommitsAndLeavesBoardClean", func(t *testing.T) {
 					// SeedFabricConfig's write is visible at h.BoardDir() and leaves the board clean.
-					// The commit through fabricengine.NewBolt is what makes an uncommitted seed unsafe rather than untidy.
+					// An uncommitted seed would be unsafe rather than untidy:
 					// h.BoardDir() is the checkout that the destruction gate's dirtiness check observes.
 					const override = "pathspec: []\nbranch_prefix: fabric-seeded\n"
 					SeedFabricConfig(t, h, override)
@@ -346,8 +340,7 @@ func assertRealHub(t *testing.T, h *Hub) {
 	}
 
 	// The hub's scratch directory lives under the Bolt checkout, not at hub level.
-	// Its path comes from fabriclayout.HubScratchDir, the same constructor CloneHub materialises it through,
-	// so this assertion cannot drift from the geometry it checks.
+	// Its path comes from fabriclayout.HubScratchDir, so this assertion cannot drift from the geometry it checks.
 	hubScratch := fabriclayout.HubScratchDir(h.Path)
 	if _, err := os.Stat(hubScratch); err != nil {
 		t.Errorf("hub scratch %s missing at %s: %v", lymdirs.DotLymDirName, hubScratch, err)
@@ -386,14 +379,8 @@ func assertRealHub(t *testing.T, h *Hub) {
 	}
 }
 
-// TestNewHub_Concurrent launches N concurrent NewHub calls from one test.
-// It asserts that every returned hub is independently a real hub.
-// No two returned hubs share a Path, Container, CodeBare, or RecordsBare.
-// The test checks the structural parallel safety that a sync.Once template read and a per-call tb.TempDir() provide.
-// It also checks the fixture-build counter:
-// gitkit.FixtureGitEnv is unset in the process environment once the last build has returned.
-// It does not call t.Parallel, because the marker is process-global state and parallel tests build hubs too.
 func TestNewHub_Concurrent(t *testing.T) {
+	// Not parallel: gitkit.FixtureGitEnv is process-global state, and parallel tests build hubs too.
 	tiergate.Require(t, 1)
 	const n = 8
 
@@ -528,10 +515,6 @@ func TestNewHub_TeardownRemovesJunctionsKeepsTargets(t *testing.T) {
 	}
 }
 
-// TestNewHub_TeardownSurvivesCorruptHub covers two hostile shapes the subtests below plant:
-// a junction repointed at an unrelated directory, and a warp worktree directory removed by hand.
-// Teardown must complete without failing the test in either case.
-// It reports every error via tb.Logf and never tb.Fatalf or tb.Errorf, so a test that already passed must stay passed.
 func TestNewHub_TeardownSurvivesCorruptHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -573,10 +556,6 @@ func TestNewHub_TeardownSurvivesCorruptHub(t *testing.T) {
 	})
 }
 
-// TestCopyHub copies the "." shape with its one pair and asserts the copy is a working hub of its own:
-// fabric status is clean on its prime, and every worktree git lists resolves.
-// The board has the relocated binding folded into its HEAD and pushed.
-// No `_portals` directory exists, and no file or link names the template root.
 func TestCopyHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -644,26 +623,31 @@ type recordingTB struct {
 	cleanups []func()
 }
 
+// Helper does nothing.
 func (r *recordingTB) Helper() {}
 
+// Errorf records the formatted message as a failure.
 func (r *recordingTB) Errorf(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failures = append(r.failures, fmt.Sprintf(format, args...))
 }
 
+// Fatalf records the formatted message as a failure and ends the calling goroutine.
 func (r *recordingTB) Fatalf(format string, args ...any) {
 	r.Errorf(format, args...)
 	runtime.Goexit()
 }
 
+// Cleanup registers f without running it.
 func (r *recordingTB) Cleanup(f func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cleanups = append(r.cleanups, f)
 }
 
-// run calls f on its own goroutine, so a Fatalf inside it ends only that goroutine, and waits for it.
+// run calls f and waits for it to end;
+// a Fatalf inside f ends only f, not the caller.
 func (r *recordingTB) run(f func()) {
 	done := make(chan struct{})
 	go func() {
@@ -694,14 +678,11 @@ func (r *recordingTB) failedNaming(fixture string) bool {
 	return false
 }
 
-// TestSharedHub writes into the shared hub of a shape no other test uses.
-// It asserts that the test's cleanup fails naming the fixture.
-// It then asserts that a later SharedHub and CopyHub of the same shape fail naming it too.
-// A read-only sharer first passes cleanly.
 func TestSharedHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// No other test may use this shape, because this test writes into its shared hub.
 	shape := Shape{Anchor: "backend"}
 	fixture := shape.name()
 

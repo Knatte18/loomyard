@@ -26,9 +26,9 @@ func (d configDirs) layerEvents(module string, layer configengine.Layer) layerEv
 }
 
 // record records one event per key a successful write changed in the layer file at path.
-// It compares the file as it now stands with before, the file as it stood ahead of the write.
+// before is the file as it stood ahead of the write.
 // A file that did not exist reads as empty on either side.
-// A write that changed nothing, or a file that cannot be read, records nothing.
+// A write that changed nothing records nothing.
 func (e layerEvents) record(before fileSnapshot, path string) {
 	if e.boardDir == "" {
 		return

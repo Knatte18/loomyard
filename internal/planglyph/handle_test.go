@@ -1,6 +1,7 @@
-// handle_test.go covers CanonicalizeHandles and BindHandles.
-// The CanonicalizeHandles tests check the batched Name call and positional matching.
-// They also check the Rename-derived source, failure and collision handling, and the on-disk rewrite.
+// handle_test.go covers CanonicalizeHandles, BindHandles and the rename of a declaration head.
+// The CanonicalizeHandles tests check positional matching, the Rename-derived source,
+// failure and collision handling, and the on-disk rewrite.
+// It also covers where a head's leading decorators or attributes end.
 
 package planglyph
 
@@ -19,14 +20,13 @@ import (
 
 // TestCanonicalizeHandles_Rewrites covers CanonicalizeHandles.
 // CanonicalizeHandles rewrites the draft handles of a plan into their canonical spelling without a finding.
-// Create declarations and a Rename-derived declaration ride one batched call.
-// Each declaration is matched back to its own handle by position,
+// One call takes both Create declarations and a Rename-derived declaration.
+// Each declaration keeps its own handle,
 // so a handle sorting after another's whose declared identifier differs from its member name must not be cross-wired.
 // The rewrite lands on every card referencing the handle.
 // A Rename's unit comes from the old side's resolved glyph, never from the draft,
 // so a misspelled unit does not survive.
-// A method rename derives a method declaration with a receiver quarry accepts;
-// a receiver naming a dotted member path is rejected as member_too_deep.
+// A method rename derives a method declaration.
 func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -46,7 +46,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 		{
 			// Each Create draft handle already names its computed identifier verbatim (plan:sub#A -> func A() {}).
 			// So canonicalization is a no-op rewrite for those three.
-			// The case checks that all four sources ride one batched call and that none reports a finding.
+			// The case checks that none of the four sources reports a finding.
 			name:    "batched call covers both sources",
 			files:   oldFoo,
 			resolve: []string{"sub#Old"},
@@ -60,7 +60,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 		{
 			// Card 1's handle sorts after card 2's ("Z" > "A"),
 			// and each declared identifier differs from its own handle's member name:
-			// a positional mismatch in matching Name's results back to their sources would cross-wire these two,
+			// a positional mismatch between the declarations and their names would cross-wire these two,
 			// and the rewrite would come out detectably wrong.
 			name: "positional matching out of order",
 			cards: []string{
@@ -119,7 +119,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 				}
 			}
 			dir, plan := writeLanguagePlan(t, "go", tc.cards)
-			// plan.Dir must equal dir, as it does for the plan a production caller passes; ParsePlan already stamps it.
+			// plan.Dir must equal dir, as it does for a parsed plan.
 			if plan.Dir != dir {
 				t.Fatalf("plan.Dir = %q; want %q", plan.Dir, dir)
 			}
@@ -156,8 +156,8 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 // a Create declaration (unit from the handle itself) and a Rename to-side (unit from the resolved old side).
 // The two canonicalize to different glyphs.
 // A plan like that is refused by the blocking pure handle-collision finding.
-// The resolve layer must not pick one canonical by map-iteration accident:
-// it would rewrite the plan on disk with that canonical before the refusal is rendered.
+// Neither canonical may be picked arbitrarily:
+// the plan would be rewritten on disk with it before the refusal is rendered.
 func TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Old() {}\n"})
@@ -196,8 +196,8 @@ func TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing(t *testing.T) 
 }
 
 // TestRenameSignature covers which occurrence of the old name a rename swaps.
-// quarry's Symbol.Signature carries a method's receiver verbatim,
-// so the first textual occurrence of the declared identifier is frequently in the receiver TYPE, not at its declaration.
+// A method's signature carries its receiver verbatim,
+// so the first textual occurrence of the declared identifier is frequently in the receiver type, not at its declaration.
 // A longer identifier that holds the name, with `$` as part of it, is no occurrence.
 func TestRenameSignature(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -375,7 +375,7 @@ func TestRustRenameDeclaration_KeepsAVisibilityPathHoldingTheName(t *testing.T) 
 }
 
 // TestRenameCSharpDecl pins the exact heads a C# rename derives.
-// The glyph-chain rows see those heads only through the minted id.
+// A check of the minted id alone does not pin them.
 func TestRenameCSharpDecl(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -510,7 +510,7 @@ func TestCanonicalizeHandles_RenameOldSelfGlyphNamesTheShapeMistake(t *testing.T
 		"**Rename:**\n- `sub/a.go#` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"})
 
 	// A found self glyph's answer carries a Listing and no Symbols;
-	// only the Symbols absence matters to renameDeclSource.
+	// only the missing Symbols matter here.
 	results := []quarry.ResolveResult{{Target: "sub/a.go#", Status: quarry.StatusFound}}
 	findings, _, err := CanonicalizeHandles(plan, "", results)
 	if err != nil {
@@ -699,7 +699,7 @@ func TestBindHandles_MatchedHandleRewritesDeclaringAndReferencingCard(t *testing
 	// The declaring card's own bullet collapses to a plain ref rather than keeping the arrow.
 	// Substituting in place would leave "`sub#New` -> `func New() {}`", a bullet with an arrow but no handle declaration.
 	// The card would then parse with a blocking handle-malformed finding and an empty Create target list,
-	// and the plan would be refused when any later batch begins.
+	// and the plan would be refused later.
 	if !strings.Contains(got1, "- `sub#New`\n") {
 		t.Errorf("card 1's declaration bullet did not collapse to a plain ref: %s", got1)
 	}
@@ -913,8 +913,8 @@ func TestBindHandles_RenameNewSideHandleBinds(t *testing.T) {
 	}
 
 	// The bound plan still parses.
-	// The reference is now a genuine glyph.
-	// `collectGlyphTargets` reaches it, because that function excludes `plan:`-prefixed refs by construction.
+	// The reference is now a genuine glyph,
+	// so it counts as a glyph target, which a `plan:`-prefixed ref never does.
 	reparsed, err := planparser.ParsePlan(dir)
 	if err != nil {
 		t.Fatalf("ParsePlan after binding returned error: %v", err)

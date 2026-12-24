@@ -1,5 +1,4 @@
 // stop.go implements the orch bring-down, `BeamDown`, and the `stop` verb.
-// Its first step removes the orchestrator strand; the watcher then notices and exits on its own.
 
 package orchcli
 
@@ -20,14 +19,15 @@ import (
 )
 
 // stopStartLockWait bounds how long `stop` waits for start.lock.
-// A bring-up holds start.lock across its origin reconcile and session launch, and an orch relaunch across its launch.
+// A bring-up and an orch relaunch hold start.lock while they launch.
 const stopStartLockWait = time.Minute
 
 // BeamDownReport records what one BeamDown stopped.
 type BeamDownReport struct {
 	// Worktree is the name of the worktree brought down.
 	Worktree string `json:"worktree"`
-	// OrchRemoved reports whether a tracked orch strand was removed; Strand is the strand the orch state records.
+	// OrchRemoved reports whether a tracked orch strand was removed;
+	// Strand is the strand the orch state records.
 	OrchRemoved bool   `json:"orch_removed"`
 	Strand      string `json:"strand,omitempty"`
 	// DobbyEnded reports whether a live dobby was ended.
@@ -40,13 +40,11 @@ type BeamDownReport struct {
 // It removes the orch strand, after which the watcher exits on its own,
 // and it ends the worktree's dobby when one is live.
 // The dobby's end marks the run loops below it for resumption by the worktree's next dobby, should one start.
-// As its last step it ends the orch session's registered provider process, which outlives the strand's removal;
+// It also ends the orch session's registered provider process, which outlives the strand's removal;
 // the caller and its ancestors are spared.
 // The strand's removal ends the orch's pane and every process below it, so a caller inside that pane ends there;
-// the later steps run only for a caller outside it.
-// A failed dobby step does not skip the orch process's end, and every failure is returned.
+// the dobby and the provider process are ended only for a caller outside it.
 // Each part stops only when live, so a second call stops nothing.
-// It refuses a worktree that is neither the prime nor a beam.
 func BeamDown(location *lymcwd.Location) (BeamDownReport, error) {
 	c := &orchCLI{}
 	if err := wireCLI(c, location); err != nil {
@@ -83,9 +81,9 @@ func (c *orchCLI) callerBelowOrchPane() (bool, error) {
 	return tracked && c.callerInPane != nil && c.callerInPane(strand.PanePID), nil
 }
 
-// beamDown runs the bring-down steps on a receiver that has already been wired.
-// The dobby and the orch process are each ended through the receiver's role-scoped end,
-// so no other process of the beam is signalled.
+// beamDown takes the receiver's worktree down and returns what it stopped.
+// The receiver must already be wired.
+// Ending the dobby and the orch process signals no other process of the beam.
 func (c *orchCLI) beamDown() (BeamDownReport, error) {
 	report := BeamDownReport{Worktree: c.location.WorktreeName}
 	removed, strand, err := c.stopOrch()
@@ -122,13 +120,13 @@ func (c *orchCLI) endLiveDobby(report *BeamDownReport) error {
 }
 
 // stopOrch removes the recorded orchestrator strand when reed tracks it.
-// First it records the strand's run as stopped and interrupted, so no orphan sweep removes the run's directory.
+// It records the strand's run as stopped and interrupted before the removal, so no orphan sweep removes the run's directory.
 // The record in that directory names the account the next start resumes the session under.
-// A failed record is logged and the removal goes on, since it costs only that account.
+// A failure to record is only logged, since it costs only that account.
 // It holds start.lock for the removal, so a status restart never binds a watcher to a strand being removed.
 // An untracked or unrecorded strand reports removed false, as does a worktree with no reed session;
 // strand is the one the orch state records.
-// It waits for a running bring-up or orch relaunch up to startLockWait, then refuses naming the lock.
+// It waits for a running bring-up or orch relaunch up to startLockWait.
 func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 	if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
 		return false, "", fmt.Errorf("orch: create %s: %w", c.paths.Dir, err)
@@ -164,6 +162,7 @@ func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 	return tracked, st.Strand, nil
 }
 
+// stopCmd builds the `stop` subcommand.
 func (c *orchCLI) stopCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "stop",

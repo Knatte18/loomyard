@@ -1,4 +1,4 @@
-// dobbygeom.go tells dobby's engine its paths for one worktree of a hub.
+// dobbygeom.go builds the dobby's paths for one worktree of a hub.
 // It also fills the deps that start every dobby this machine owns.
 
 package hubgeom
@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// DobbyGeometry tells dobbyengine its paths for the worktree named worktree, the prime's name or a beam's slug.
+// DobbyGeometry returns the dobby's paths for the worktree named worktree, the prime's name or a beam's slug.
 // The lock, state, log, output and tidy paths lie in the worktree's `.lym/beam/` directory.
 // That directory is at the worktree's own anchor, and the batten runs directory lies under the prime.
 // The slug is empty for the prime.
@@ -30,9 +30,6 @@ import (
 // The hub friction directory's runs directory, lock, covered-notes record and retry state lie under the hub's `.lym`.
 // MoveRecords holds the anchor-move record paths of the worktree's own records worktree and of the prime's.
 // The prime's path appears once when the worktree is the prime.
-// A worktree with no directory in the hub is an error naming it.
-// So is a lym executable that cannot be located, an anchor that cannot be read,
-// or a worktree with no recorded anchor on a subdirectory-anchored hub.
 func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometry, error) {
 	root := filepath.Join(prime.HubPath, worktree)
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
@@ -99,7 +96,6 @@ func DobbyBeamDir(worktree *lymcwd.Location) string {
 
 // IntakeRecordPath returns the path of the intake agent's record.
 // It lies in the `.lym/beam/` directory of the prime of location's hub.
-// The board reads it to bound the writes of the intake agent's strand.
 func IntakeRecordPath(location *lymcwd.Location) (string, error) {
 	prime, err := PrimeWithoutGit(location)
 	if err != nil {
@@ -111,7 +107,6 @@ func IntakeRecordPath(location *lymcwd.Location) (string, error) {
 // TriageRecordPath returns the path of the triage agent's record that the dobby of one worktree of location's hub writes.
 // slug names that worktree, a beam's slug, or is empty for the prime.
 // The record lies in the worktree's own `.lym/beam/` directory, beside the dobby's other files.
-// The board reads it to bound the writes of the triage agent's strand.
 func TriageRecordPath(location *lymcwd.Location, slug string) (string, error) {
 	beamDir, err := namedDobbyBeamDir(location, slug)
 	if err != nil {
@@ -121,7 +116,8 @@ func TriageRecordPath(location *lymcwd.Location, slug string) (string, error) {
 }
 
 // TriageAgentDirPath returns the directory of the triage agent's attempts in the worktree slug names in location's hub.
-// slug is a beam's slug, or empty for the prime; the directory lies beside the worktree's triage record.
+// slug is a beam's slug, or empty for the prime;
+// the directory lies beside the worktree's triage record.
 func TriageAgentDirPath(location *lymcwd.Location, slug string) (string, error) {
 	beamDir, err := namedDobbyBeamDir(location, slug)
 	if err != nil {
@@ -163,10 +159,10 @@ func IntakeReportDir(prime *lymcwd.Location) string {
 	return filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeReportDirName)
 }
 
-// PawlPaths returns the paths the pawl producers use for the beam whose pair is at beam.
+// PawlPaths returns the pawl paths of the beam whose pair is at beam.
 // They are the land request, dobby-stop, await, hand-off and drain markers.
 // They all lie directly in the `.lym/beam/` directory of the beam worktree, at its own anchor.
-// That is the directory the dobby's files use, so the dobby, `lym beam land` and Beam-Await read one directory.
+// The dobby's files lie in that directory too.
 func PawlPaths(beam *lymcwd.Location) pawlengine.Paths {
 	beamDir := filepath.Join(beam.AnchorPath(), lymdirs.DotLymDirName, lymdirs.BeamDirName)
 	return pawlengine.Paths{
@@ -181,9 +177,8 @@ func PawlPaths(beam *lymcwd.Location) pawlengine.Paths {
 // DobbyStart fills dobbyengine.StartDeps over the hub of prime.
 // The owners come from the board.
 // Each is judged through the board's machine registry against this machine's identity.
-// The Machine seam returns the name of the identity `boardengine.EnsureIdentity` returns, which writes the id once;
-// its error is the refusal of a machine whose config directory resolves from no variable.
-// The prime owner claim is the one a batten resume makes.
+// The Machine function returns this machine's name and writes the machine's id once.
+// The prime owner claim names this machine.
 // The local beams are the pairs whose origin record carries the beam mark.
 // Each carries the owner it effectively reads as through its parent, and whether that owner reads as another machine.
 // The move check reads an anchor change standing on a worktree's own records worktree or on the prime's.
@@ -235,8 +230,10 @@ func DobbyStart(prime *lymcwd.Location) dobbyengine.StartDeps {
 	}
 }
 
-// LandingHeld reports whether the board entry of the worktree named worktree is held by its run's landing hold, read from the local board.
-// The prime is never held, and a worktree with no board entry reads as not held.
+// LandingHeld reports whether the board entry of the worktree named worktree is held by its run's landing hold,
+// read from the local board.
+// The prime is never held,
+// and a worktree with no board entry reads as not held.
 func LandingHeld(prime *lymcwd.Location, worktree string) (bool, error) {
 	if worktree == prime.WorktreeName {
 		return false, nil

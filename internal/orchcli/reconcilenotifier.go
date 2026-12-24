@@ -15,8 +15,8 @@ import (
 // reconcileProgram is the program name a reinterpretation notice is signed with.
 const reconcileProgram = "RECONCILE"
 
-// InstallReconcileNotifier installs hubreconcile's notifier for this process,
-// so a reconcile that rewrites or flags a reinterpreted config value reaches the prime orch as creel mail.
+// InstallReconcileNotifier installs the reconcile notifier for this process,
+// so a reconcile that rewrites or flags a reinterpreted config value reaches the prime orch as mail.
 // The hub is the one the context's working directory resolves to, and outside a hub nothing is installed.
 // The notifier posts only for that hub's Bolt checkout and reports any other checkout's notice as not posted.
 func InstallReconcileNotifier(ctx context.Context) {

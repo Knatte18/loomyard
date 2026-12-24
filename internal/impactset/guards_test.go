@@ -1,4 +1,4 @@
-// guards_test.go parses fixture test files written under t.TempDir.
+// guards_test.go tests the guard and seam scans over fixture test files written under t.TempDir.
 
 package impactset
 

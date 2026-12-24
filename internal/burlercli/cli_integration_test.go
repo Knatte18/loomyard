@@ -1,10 +1,6 @@
-// cli_integration_test.go drives clihelp.ExecuteIn against a temporary directory outside any git repository,
-// proving the standalone pre-run reaches a verb's own RunE rather than failing with a
-// cwd-resolution error.
-// Only this test observes that property.
-// It needs the real standalonestate.Derive, the real standalone stencil seed, and an end-to-end pre-run.
-// The hermetic git environment for `git rev-parse` in preflight.ResolveMode comes from testmain_test.go.
-// No other test in this package spawns git.
+// cli_integration_test.go checks end to end, with real standalone state and stencil seed, that outside any git
+// repository the standalone pre-run reaches a verb's own RunE rather than failing with a cwd-resolution error.
+// The hermetic git environment for `git rev-parse` comes from testmain_test.go.
 
 package burlercli
 
@@ -17,23 +13,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand_StandalonePreRun_ReachesRunsOwnValidationGateAndLeavesTargetUntouched drives "run".
-// It runs from a temporary directory that is not a git repository.
-// lymcwd.Resolve fails there, so preflight.ResolveMode folds the invocation into standalone mode instead of refusing it.
-// The test redirects the standalone state directory to a temporary one via XDG_STATE_HOME/LOCALAPPDATA.
-// Without the redirect, the real Derive would resolve into the operator's home directory.
-// That redirect is why the test is not marked t.Parallel(), since t.Setenv panics under a parallel test.
-//
-// No --profile is passed, so once the pre-run succeeds, "run" reaches its own flag-shape gate.
-// That gate refuses with "burler: --profile is required", which shows the pre-run wired through;
-// a cwd-resolution failure would produce a different message.
-//
-// The target directory, the operator's git repository, gains no state tree, lock file or rendered prompt.
-// Every durable and scratch artifact lives under the derived state directory instead;
-// the test needs a real Derive call and a real filesystem to assert that absence.
 func TestCommand_StandalonePreRun_ReachesRunsOwnValidationGateAndLeavesTargetUntouched(t *testing.T) {
 	tiergate.Require(t, 1)
 	target := t.TempDir()
+	// Not parallel: t.Setenv panics under a parallel test.
+	// The redirect keeps the standalone state directory out of the operator's home directory.
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 

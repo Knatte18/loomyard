@@ -1,4 +1,6 @@
-// rules_integration_test.go proves `lym orch rules` over a real hub: the draft becomes the orch rules entry of heddle.json in the Bolt checkout, aimed at the orch-prompt target, and an empty draft removes it.
+// rules_integration_test.go proves `lym orch rules` over a real hub:
+// the draft becomes the orch rules entry of heddle.json in the Bolt checkout, aimed at the orch-prompt target,
+// and an empty draft removes it.
 
 package orchcli
 

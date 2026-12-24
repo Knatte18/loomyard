@@ -26,16 +26,15 @@ var ErrNoRepository = errors.New("creel: hub names no GitHub repository")
 // noRepositoryError carries a refusal's own text and matches ErrNoRepository.
 type noRepositoryError string
 
+// Error implements error.
 func (e noRepositoryError) Error() string { return string(e) }
 
+// Is reports whether target is ErrNoRepository.
 func (e noRepositoryError) Is(target error) bool { return target == ErrNoRepository }
 
-// RepositoryName answers the full name, owner/repo, of the GitHub repository the hub at hubPath works on.
-// It reads the origin remote of the hub's prime worktree.
+// RepositoryName answers the full name, owner/repo, of the GitHub repository the hub at hubPath works on,
+// the one the origin remote of the hub's prime worktree names.
 // A name reused on another machine or by a later hub therefore still names the repository, never the shortname.
-// A hub with no readable origin remote is refused with the reason.
-// So is one whose origin is no GitHub repository.
-// So is one whose owner or repository has characters or a length GitHub does not allow.
 // Each refusal matches ErrNoRepository.
 func RepositoryName(hubPath string) (string, error) {
 	url, err := fabricengine.HubOriginURL(hubPath)

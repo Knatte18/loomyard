@@ -13,7 +13,8 @@ import (
 // checkUsesLaterTarget implements uses-later-target:
 // a card's Uses: entry that a card with a higher number lists among its targets.
 // A plan runs in card-number order, so such an entry is read before the card that produces it.
-// Entries match by exact string equality after trimming whitespace; an entry that trims to empty is ignored.
+// Entries match by exact string equality after trimming whitespace;
+// an entry that trims to empty is ignored.
 func checkUsesLaterTarget(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -85,7 +86,7 @@ func checkAfterEntries(plan *Plan) []ValidationError {
 }
 
 // DeclaresDependency reports whether later's **After:** field names earlier by its card id.
-// A batcher keeps such a pair in plan order even when no ref of the two cards shows the dependency.
+// A declared dependency keeps such a pair in plan order even when no ref of the two cards shows it.
 func DeclaresDependency(later, earlier Card) bool {
 	id := earlier.ID()
 	return slices.ContainsFunc(later.After, func(entry string) bool {

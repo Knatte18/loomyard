@@ -16,7 +16,7 @@ type RemoteQuery struct {
 	// Symrefs asks the remote for the targets of its symbolic refs, such as the branch its HEAD names.
 	Symrefs bool
 
-	// Deadline, when positive, bounds the read and replaces gitexec's own bound on a remote command.
+	// Deadline, when positive, bounds the read and replaces the default bound on a remote command.
 	Deadline time.Duration
 }
 
@@ -51,10 +51,10 @@ func (l RemoteListing) Tip(ref string) (string, bool) {
 	return "", false
 }
 
-// ListRemote reads the refs remote advertises through `git ls-remote`, contacting it.
+// ListRemote reads the refs remote advertises, contacting it.
 // remote is the name of a configured remote or a URL.
 // It takes no lock and writes no ref.
-// A remote that cannot be reached returns gitexec's error wrapped, so gitexec.IsTransportFailure still tells it apart.
+// For a remote that cannot be reached, `gitexec.IsTransportFailure` reports true of the error.
 func (r *Repo) ListRemote(remote string, q RemoteQuery) (RemoteListing, error) {
 	if strings.HasPrefix(remote, "-") {
 		return RemoteListing{}, ErrInvalidSHA

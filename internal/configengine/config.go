@@ -1,7 +1,6 @@
-// config.go implements two loading policies for layered YAML configuration, backed by yamlengine and envsource.
-// Load is strict and used by hub-scoped modules where an absent base config means a broken hub.
-// LoadOrTemplate resolves the caller's embedded template when the base layer is provably absent.
-// It is used by modules with a standalone entry point.
+// config.go loads layered YAML configuration and names its files and keys.
+// A load is strict, where an absent base config means a broken hub,
+// or resolves the caller's embedded template when the base layer is provably absent.
 // PATTERN-config-layers is the rule that decides which policy a new caller adopts.
 
 package configengine
@@ -25,11 +24,9 @@ import (
 const configDirName = "config"
 
 // boardDirWayForwardClause ends every refusal that names a verb writing under the board dir.
-// It states the way forward: a session lym refuses the verb, reports status FAILED, and the orch runs it.
 const boardDirWayForwardClause = "; a session lym refuses the verb from reports status: FAILED and the orch runs it"
 
 // ErrNotInitialized marks a provably-absent _lym/ directory.
-// It is the error returned when os.Stat confirms the _lym/ directory does not exist.
 // Use errors.Is(err, ErrNotInitialized) to tell absence from a stat failure, not string matching.
 var ErrNotInitialized = errors.New("not initialized")
 
@@ -43,8 +40,10 @@ type invalidError struct {
 	err error
 }
 
+// Error implements error.
 func (e invalidError) Error() string { return e.err.Error() }
 
+// Unwrap returns the wrapped error and ErrInvalid, for errors.Is and errors.As.
 func (e invalidError) Unwrap() []error { return []error{e.err, ErrInvalid} }
 
 // MarkInvalid returns err marked as ErrInvalid, its text unchanged.
@@ -56,8 +55,7 @@ func MarkInvalid(err error) error {
 	return invalidError{err: err}
 }
 
-// FindBaseDir checks if <cwd>/_lym exists, a strict check that does not walk up to parent directories.
-// It returns cwd on success and an error on failure.
+// FindBaseDir returns cwd when <cwd>/_lym exists, a strict check that does not walk up to parent directories.
 // An absent _lym/ yields an error satisfying errors.Is(err, ErrNotInitialized);
 // a stat failure (permission, IO) does not.
 func FindBaseDir(cwd string) (string, error) {
@@ -94,15 +92,13 @@ func StagingFile(baseDir, module string) string {
 }
 
 // ConfigFileRel returns a module's configuration YAML file path relative to a worktree's anchor.
-// Callers that commit files by relative path use this form.
-// It is not derived from the base-dir accessors by cutting off a base path:
-// they join their shared segments independently, so no base path is left to cut.
+// It is the form a commit by relative path lists.
 func ConfigFileRel(module string) string {
 	return filepath.Join(lymdirs.LymDirName, configDirName, module+".yaml")
 }
 
 // KeyName returns the full name of a module's config key, `<module>.<dotted path>`, as a message or doc spells it.
-// It reads no template, so it answers for any module.
+// It answers for any module.
 func KeyName(module, path string) string {
 	return module + "." + path
 }
@@ -116,7 +112,7 @@ const SparseBaseHeader = "# This file holds the hub's tuned values over lym's te
 const emptyLayerComment = "# This file holds no key; the layers below and the template supply every value.\n"
 
 // reinterpretedMarkerPrefix opens the name of a board marker that records one applied reinterpretation.
-// The name has no .yaml suffix, so no module reader takes it for a module file.
+// The name has no .yaml suffix, so it is not taken for a module file.
 const reinterpretedMarkerPrefix = "reinterpreted-"
 
 // ReinterpretedMarker returns the tracked marker file under boardDir for the reinterpretation named id.
@@ -142,7 +138,7 @@ type HubWorktree struct {
 }
 
 // templateBaseSuffix ends the name of a seed-only module's template base file.
-// The name has no .yaml suffix, so no module reader takes it for a module file.
+// The name has no .yaml suffix, so it is not taken for a module file.
 const templateBaseSuffix = ".template-base"
 
 // TemplateBaseFile returns the tracked file under boardDir for a seed-only module's board file.
@@ -179,8 +175,6 @@ func Load(dirs Dirs, spec Spec) ([]byte, error) {
 
 // LoadOrTemplate behaves like Load except when the base layer is provably absent.
 // Then it resolves the spec's template as the base instead of erroring, and still stacks the upper layers present.
-// A config file that exists but is invalid still errors.
-// Any non-absence failure (permission, IO, a stat error) propagates unchanged, exactly as it does on the Load path.
 func LoadOrTemplate(dirs Dirs, spec Spec) ([]byte, error) {
 	return load(dirs, spec, true)
 }
@@ -279,8 +273,8 @@ func load(dirs Dirs, spec Spec, fallbackOnAbsent bool) ([]byte, error) {
 		logger.Info("configengine: filled missing keys from template", "module", spec.Name, "layer", string(LayerTemplate), "file", label, "keys", strings.Join(filledKeys, ","))
 	}
 
-	// FillMissing never descends into lists, so a template key missing inside a list element is the one gap left;
-	// reconcile carries lists whole and cannot add it either, so no reconcile hint.
+	// The fill never descends into lists, so a template key missing inside a list element is the one gap left;
+	// reconcile cannot add it either, so no reconcile hint.
 	missing, err := yamlengine.MissingKeys(spec.Template, filled, spec.OpenMaps...)
 	if err != nil {
 		return nil, MarkInvalid(fmt.Errorf("config file %s: %w", label, err))
@@ -330,9 +324,9 @@ var warnedUnknownKeys sync.Map
 // A key of KeptRetiredKeys gets a warning of its own instead, in the machine layer too.
 // For a file that also holds such a key, the warning of the others names their unset instead.
 // The reconcile would remove the kept key with them.
-// No loader reads such a unit,
+// Such a unit is never read,
 // so a key the template renamed loses its value until the operator sets it under its new name.
-// A file and key list already warned in this process is not warned again, so a loader in a poll loop warns once.
+// A file and key list already warned in this process is not warned again, so repeated loads warn once.
 // The machine and local layers are otherwise skipped, since each refuses a unit the template lacks.
 // A spec with WholeEntries is skipped, since each of its top-level keys is a unit of its own.
 func warnUnknownKeys(layers []LayerDoc, spec Spec) error {
@@ -409,11 +403,10 @@ func unsetWayForward(module string, layer Layer, keys []string) string {
 // warnedSkippedEntries holds, as file, key and entry list, every skipped-entries warning this process has logged.
 var warnedSkippedEntries sync.Map
 
-// WarnSkippedEntries logs one Warn for entries of the top-level list key that a loader skipped;
+// WarnSkippedEntries logs one Warn for skipped entries of the top-level list key;
 // they matched nothing.
 // The warning names the module, the highest layer file holding key, that file, the key and the entries.
-// A file, key and entry list already warned in this process is not warned again, so a loader in a poll loop warns once.
-// It returns the errors of [StackLayers].
+// A file, key and entry list already warned in this process is not warned again.
 func WarnSkippedEntries(dirs Dirs, spec Spec, key string, entries []string) error {
 	stack, err := StackLayers(dirs, spec)
 	if err != nil {
@@ -443,10 +436,7 @@ func expansionDir(dirs Dirs, spec Spec) string {
 	return dirs.Board
 }
 
-// missingBaseError names the absent base-layer file and the way forward for its kind:
-// a worktree base is written by lym config reconcile, a hub file by lym fabric reconcile,
-// and a per-worktree repo default is written by the hub reconcile a run start performs.
-// A per-worktree repo default can also be written by "lym config reconcile --layer default --apply" from the prime.
+// missingBaseError names the absent base-layer file and the way forward for its kind.
 // With no board dir, a reason the caller told for its absence replaces the worktree reconcile.
 func missingBaseError(dirs Dirs, spec Spec) error {
 	path, _ := LayerFile(dirs, spec, BaseLayer(dirs, spec))
@@ -462,12 +452,10 @@ func missingBaseError(dirs Dirs, spec Spec) error {
 	}
 }
 
-// fallbackToTemplate resolves the embedded template when no layer file is present.
-// It is reached only on proven absence of either the _lym/ directory or the module's base config file.
-// It skips yamlengine.MissingKeys, since a template compared against itself is vacuously satisfied.
-// It expands the template with envsource.Build then yamlengine.Resolve,
-// so a template default expands by the same rules as an on-disk value.
-// reason names which of the two absence conditions fired, so the two cases are distinguishable in the durable trace.
+// fallbackToTemplate returns the resolved embedded template, for when no layer file is present.
+// A template default expands by the same rules as an on-disk value.
+// reason names what is provably absent, either the _lym/ directory or the module's base config file,
+// and is logged, so the two cases are distinguishable in the durable trace.
 func fallbackToTemplate(dirs Dirs, spec Spec, reason string) ([]byte, error) {
 	logger.Info("configengine: degrading to embedded template", "module", spec.Name, "reason", reason)
 

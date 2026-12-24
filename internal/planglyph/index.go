@@ -19,11 +19,11 @@ var (
 	_ planindex.Delta = batchDelta{}
 )
 
-// NewSlottedIndex returns the real code index, each method forwarding to the gate of the same name in this package.
-// matcher is the fabric-reference rule behind planparser's card-fabric-reference check.
+// NewSlottedIndex returns the real code index.
+// matcher is the fabric-reference rule of the card-fabric-reference check.
 // The index's format and rework validations run that check;
 // dispatch validation does not run it.
-// The index's caller-uncovered type load waits for a slot of slots first, noting the wait in waitDir.
+// The index's type load for caller-uncovered waits for a slot of slots first, noting the wait in waitDir.
 // The wait is bounded at a minute.
 // A slot not held within the bound leaves caller-uncovered to the import-path scan, as a failed load does,
 // and the validation then holds an informational reference-scan-only finding.
@@ -48,29 +48,26 @@ const (
 	formatChecksStage = "plan format and quarry resolve checks"
 	// fabricChecksStage covers card-fabric-reference and fabric-vocabulary-name.
 	fabricChecksStage = "card-fabric-reference and fabric-vocabulary-name checks"
-	// editTestFileStage covers edit-test-file, which lists each Edit test file through quarry.
+	// editTestFileStage covers edit-test-file.
 	editTestFileStage = "edit-test-file check through quarry's file listing"
 )
 
-// index forwards every planindex.Index method to this package's function.
-// It holds the matcher the plan-gate check needs and the loader its type load runs through.
-// It also holds the callback it names its stages to.
+// index is the planindex.Index over this package's gates.
 type index struct {
 	matcher  planparser.FabricReferenceMatcher
 	loader   typesLoader
 	progress planindex.Progress
 }
 
-// Validate runs the plan gate with the plan-unapproved approval check, its type load run through the index's loader.
+// Validate runs the plan gate with the plan-unapproved approval check.
 func (i index) Validate(plan *planparser.Plan, worktreeRoot string) ([]Finding, error) {
 	i.progress.Report(formatChecksStage)
 	return validate(plan, worktreeRoot, i.loader)
 }
 
-// ValidateFormat is the format gate for a plan some of whose cards are done.
+// ValidateFormat runs the format gate for a plan some of whose cards are done.
 // It adds the card-fabric-reference, fabric-vocabulary-name and edit-test-file findings.
-// Those sit outside planparser's entry points.
-// edit-test-file skips the done cards, and admits a test file quarry lists with no symbol.
+// edit-test-file skips the done cards, and admits a test file listed with no symbol.
 func (i index) ValidateFormat(plan *planparser.Plan, worktreeRoot string, done []planparser.Card) ([]Finding, error) {
 	i.progress.Report(formatChecksStage)
 	findings, err := validateFormatAfter(plan, worktreeRoot, done, i.loader)
@@ -81,8 +78,10 @@ func (i index) ValidateFormat(plan *planparser.Plan, worktreeRoot string, done [
 	return append(findings, convertAll(planparser.CheckEditTestFile(plan, done, glyphlessFile(worktreeRoot)))...), err
 }
 
-// ValidateRework is the rework gate plus the card-fabric-reference, fabric-vocabulary-name and edit-test-file findings.
-// A rework generation is a fresh plan whose prior cards are archived, so edit-test-file skips no card; it admits a test file quarry lists with no symbol.
+// ValidateRework runs the rework gate.
+// It adds the card-fabric-reference, fabric-vocabulary-name and edit-test-file findings.
+// A rework generation is a fresh plan whose prior cards are archived, so edit-test-file skips no card;
+// it admits a test file listed with no symbol.
 func (i index) ValidateRework(plan *planparser.Plan, worktreeRoot string, told int) ([]Finding, error) {
 	i.progress.Report(formatChecksStage)
 	findings, err := validateRework(plan, worktreeRoot, told, i.loader)
@@ -93,8 +92,9 @@ func (i index) ValidateRework(plan *planparser.Plan, worktreeRoot string, told i
 	return append(findings, convertAll(planparser.CheckEditTestFile(plan, nil, glyphlessFile(worktreeRoot)))...), err
 }
 
-// glyphlessFile returns a test reporting whether quarry's toc of worktreeRoot lists the file at a repository-relative path, read whole, with no symbol, so a card has no member glyph to name in it.
-// A file quarry cannot list or read whole, the case for one that does not exist, is not glyphless.
+// glyphlessFile returns a test reporting whether the file at a repository-relative path under worktreeRoot
+// is listed, read whole, with no symbol, so a card has no member glyph to name in it.
+// A file that cannot be listed or read whole, the case for one that does not exist, is not glyphless.
 func glyphlessFile(worktreeRoot string) func(file string) bool {
 	return func(file string) bool {
 		answer, err := TOC(worktreeRoot, file)
@@ -110,7 +110,8 @@ func glyphlessFile(worktreeRoot string) func(file string) bool {
 	}
 }
 
-// ValidateDispatch is the package's ValidateDispatch plus the fabric-vocabulary-name findings of the forthcoming cards.
+// ValidateDispatch runs dispatch validation.
+// It adds the fabric-vocabulary-name findings of the forthcoming cards.
 // A completed card's declared name has already landed, so a finding against it is no defect the writer can fix.
 func (index) ValidateDispatch(plan *planparser.Plan, worktreeRoot string, completed, forthcoming []planparser.Card) ([]Finding, error) {
 	findings, err := ValidateDispatch(plan, worktreeRoot, completed, forthcoming)
@@ -135,8 +136,9 @@ func (index) LaterDeleteReferences(plan *planparser.Plan, deleting, later []plan
 	return LaterDeleteReferences(plan, deleting, later, worktreeRoot)
 }
 
-// Delta reads the range's git delta; on ErrQuarryUnavailable the returned delta is the empty one, which a caller may still bind handles against.
-// Any other error, such as the floor error of a git below lym's minimum, is returned bare with no delta.
+// Delta reads the range's git delta;
+// on ErrQuarryUnavailable the returned delta is the empty one, which a caller may still bind handles against.
+// Any other error is returned bare with no delta.
 func (index) Delta(worktree, fromSHA, toSHA string) (planindex.Delta, error) {
 	answer, err := Delta(worktree, fromSHA, toSHA)
 	if err != nil && !errors.Is(err, ErrQuarryUnavailable) {
@@ -158,12 +160,12 @@ func (d batchDelta) ScopeGuard(plan *planparser.Plan, cards []planparser.Card) [
 	return ScopeGuard(plan, cards, d.answer)
 }
 
-// RemovedTargets checks the plan pending after completed, the same view PendingPlan builds.
+// RemovedTargets checks the plan pending after completed.
 func (d batchDelta) RemovedTargets(fullPlan *planparser.Plan, completed, own []planparser.Card, reported []planindex.Rename) []Finding {
 	return RemovedTargets(PendingPlan(fullPlan, completed), own, d.answer, reported)
 }
 
-// DetectDrift checks the plan pending after completed, the same view PendingPlan builds.
+// DetectDrift checks the plan pending after completed.
 func (d batchDelta) DetectDrift(fullPlan *planparser.Plan, completed []planparser.Card, reported []planindex.Rename, planDir, worktreeRoot, sha, now string) ([]Finding, error) {
 	return DetectDrift(fullPlan, PendingPlan(fullPlan, completed), planDir, worktreeRoot, d.answer, reported, sha, now)
 }
@@ -176,7 +178,8 @@ func candidatesGoSource(candidates []quarry.Symbol) bool {
 	})
 }
 
-// ResolveGlyphs resolves glyphs through the package's Resolve and answers each by the status policy statusFindings applies, so a glyph resolves here exactly when a card ref naming it would raise no glyph-not-found or glyph-ambiguous finding.
+// ResolveGlyphs resolves glyphs and answers each by the status policy a card ref gets,
+// so a glyph resolves here exactly when a card ref naming it would raise no glyph-not-found or glyph-ambiguous finding.
 // A quarry failure is returned wrapping ErrQuarryUnavailable, never an answer.
 func (index) ResolveGlyphs(worktreeRoot string, glyphs []string) ([]planindex.GlyphAnswer, error) {
 	if len(glyphs) == 0 {

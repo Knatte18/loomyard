@@ -1,12 +1,10 @@
-// Package stencilkit seeds stencil fixtures from the registry through `stencilstore`.
-// Seeding runs `stencilstore.Reconcile` over `stencils.Registry()` in production mode.
+// Package stencilkit seeds stencil fixtures from the registry.
 // Seeded files carry the hash stamp production's files do.
 // Seed seeds a fresh temp directory.
 // SeedInto seeds a caller-given directory, such as a fixture hub's stencils directory.
 // SeedEngineBlockCopies adds the engine block copies, the edit directive's among them, that a fake engine name lacks.
 // RequireEditDirectiveOf asserts which engine's edit directive copy a rendered prompt carries.
 // Remove deletes named stencils for deliberate-absence tests.
-// Its other assertions are `t.Fatalf` on its own setup.
 package stencilkit
 
 import (
@@ -40,7 +38,7 @@ func SeedInto(t testing.TB, dir string) {
 
 // SeedEngineBlockCopies gives each named engine a copy of every engine block in dir, taken from the seeded Claude copies.
 // The edit directive is one of them.
-// A test whose fake engine name has no shipped copies calls it so the prompt render finds the engine's blocks.
+// It lets a prompt render find the blocks of a fake engine name that has no shipped copies.
 func SeedEngineBlockCopies(t testing.TB, dir string, engines ...string) {
 	t.Helper()
 	claudeBlocks := stencilstore.EngineBlockName("claude", "") + "/"
@@ -67,7 +65,6 @@ func SeedEngineBlockCopies(t testing.TB, dir string, engines ...string) {
 
 // RequireEditDirectiveOf fails the test unless prompt carries engine's edit directive copy from stencilsDir.
 // It also fails the test when prompt carries otherEngine's copy.
-// It pins which engine's copy a producer renders, since Go chooses that fragment and the stencil prose does not.
 func RequireEditDirectiveOf(t testing.TB, stencilsDir, prompt, engine, otherEngine string) {
 	t.Helper()
 	want, err := editdirective.Directive(stencilsDir, engine)
@@ -86,7 +83,7 @@ func RequireEditDirectiveOf(t testing.TB, stencilsDir, prompt, engine, otherEngi
 	}
 }
 
-// Remove deletes the named stencils from dir, which is how a test seeds everything and then makes one absent.
+// Remove deletes the named stencils from dir.
 func Remove(t testing.TB, dir string, names ...string) {
 	t.Helper()
 	for _, name := range names {

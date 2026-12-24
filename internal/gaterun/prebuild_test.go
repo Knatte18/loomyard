@@ -149,7 +149,7 @@ func TestStorePrebuilt(t *testing.T) {
 		}
 	})
 
-	// An entry a concurrent prune removed reports as not refreshed with no error, so the caller publishes it again.
+	// An entry a concurrent prune removed reports as not refreshed with no error.
 	t.Run("RefreshStoredReportsAMissingEntryAsNotRefreshed", func(t *testing.T) {
 		t.Parallel()
 

@@ -1,5 +1,4 @@
 // relaunch.go decides whether a re-launch on a recorded judge attempt may proceed.
-// It serves the tackler's consume and loom's arbiter alike.
 
 package sheddriver
 
@@ -9,15 +8,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// AdmitRelaunch decides whether a re-launch on a recorded attempt may proceed over the status held under the lock.
-// current is the status now.
+// AdmitRelaunch decides whether a re-launch on a recorded attempt may proceed.
+// current is the status now, held under the lock.
 // key, pauseBefore and pauseAfter are the stop key and pause conditions the attempt recorded at spawn.
 // target is the verdict's goto row, and actor names the spawner in refusal texts.
 // An unmoved run (same stop key) is admitted unless its pause conditions differ from the recorded ones.
 // A moved run is admitted as inEffect when it stands paused at target.
 // That holds only when the spawn was followed by goto entries alone, the last naming target.
 // In that case only a pause condition present now that the spawn did not record refuses.
-// Any other move returns a refusal reason, and an empty reason with inEffect false is an ordinary admit.
+// Any other move returns a refusal reason.
+// An empty reason with inEffect false is an ordinary admit.
 func AdmitRelaunch(current shedengine.Status, key StopKey, pauseBefore, pauseAfter, target, actor string) (inEffect bool, refusal string) {
 	paused := fmt.Sprintf("the run was paused since the %s spawned", actor)
 	if StopKeyOf(current) == key {

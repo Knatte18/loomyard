@@ -1,4 +1,4 @@
-// watches.go finds the top-level tests marked `//lym:watch` by a static parse of `_test.go` files.
+// watches.go finds the top-level tests marked `//lym:watch` in `_test.go` files.
 // It also names those of them that no changed path concerns.
 
 package impactset
@@ -37,9 +37,6 @@ type WatchedTest struct {
 // FindWatchedTests returns, per package directory, the tests with a `//lym:watch <pattern>...` line in their doc comment.
 // Each directory's tests are sorted by name.
 // The caller passes the package directories, worktree-relative and slash-separated.
-// A marker not in the comment block directly above a top-level `func Test…` line is a GuardMisplaced error.
-// A marker naming no pattern, or a pattern `path.Match` rejects, is a WatchMalformed error.
-// Each error names the file and line.
 func FindWatchedTests(worktree string, dirs []string) (map[string][]WatchedTest, error) {
 	watched := map[string][]WatchedTest{}
 	for _, dir := range dirs {
@@ -103,7 +100,8 @@ func (w WatchedTest) watches(changed string) bool {
 	return false
 }
 
-// watchedTestsInFile returns the tests marked in one file; rel names the file in a test and an error.
+// watchedTestsInFile returns the tests marked in one file;
+// rel names the file in a test and an error.
 func watchedTestsInFile(filePath, rel string) ([]WatchedTest, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filePath, nil, parser.ParseComments)

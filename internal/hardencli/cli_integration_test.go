@@ -28,8 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSandboxVerbs drives every sandbox verb in order over one hub fixture and one of its pair worktrees.
-// The worktree holds no seed at first, then a darn seed, then a hardener seed, and at the end a darn seed again.
 func TestSandboxVerbs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -163,7 +161,7 @@ func TestSandboxVerbs(t *testing.T) {
 	}
 
 	if !t.Run("clear ends a process naming the root, removes the hubs and leaves a directory beside the root", func(t *testing.T) {
-		// The process scan reads /proc, so only Linux has an orphan to end.
+		// Only on Linux, which has /proc, is there an orphan to end.
 		var orphan *exec.Cmd
 		exited := make(chan struct{})
 		if runtime.GOOS == "linux" {

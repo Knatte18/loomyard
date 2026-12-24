@@ -28,11 +28,11 @@ import (
 // and the restore fires while sibling tests still run.
 func TestCommand_SpawnScenario(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Create a real hub so `lymcwd.Resolve` succeeds inside the `PersistentPreRunE`.
+	// The layout resolution in `PersistentPreRunE` needs a real hub.
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPairWith(t, h, "child", fabricengine.AddOptions{SkipPush: true})
 
-	// Stub `ideengine.CodeLauncher` with a recorder so the test does not open VS Code.
+	// The recorder keeps the test from opening VS Code.
 	originalLauncher, originalKeybindingsPath := ideengine.CodeLauncher, ideengine.KeybindingsPath
 	defer func() { ideengine.CodeLauncher, ideengine.KeybindingsPath = originalLauncher, originalKeybindingsPath }()
 	var launches []string
@@ -189,10 +189,6 @@ func TestCommand_SpawnScenario(t *testing.T) {
 	}
 }
 
-// TestCommand_NotAGitRepo runs `lym ide menu` from a directory outside any git repository.
-// It expects the bare `ErrNotAGitRepo` sentinel.
-// The error has no "failed to resolve layout:" prefix and no raw "fatal:" git stderr.
-// The `PersistentPreRunE` hook aborts before the menu body runs, so the interactive picker is never reached.
 func TestCommand_NotAGitRepo(t *testing.T) {
 	tiergate.Require(t, 1)
 	tmpDir := t.TempDir()
@@ -209,6 +205,7 @@ func TestCommand_NotAGitRepo(t *testing.T) {
 		t.Fatalf("Execute(menu) output is not valid JSON: %v; got: %q", err, out.String())
 	}
 	errMsg, _ := env["error"].(string)
+	// The exact match rules out a "failed to resolve layout:" prefix and git's raw "fatal:" stderr.
 	if errMsg != "not a git repository" {
 		t.Errorf("Execute(menu) error = %q; want exactly \"not a git repository\"", errMsg)
 	}

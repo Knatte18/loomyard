@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces that production code in internal/lensreport imports the standard library and nothing else.
+// leaf_enforcement_test.go enforces that production code in internal/lensreport imports only the standard library.
 
 package lensreport_test
 

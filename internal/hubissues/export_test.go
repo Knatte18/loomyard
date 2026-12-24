@@ -4,7 +4,7 @@ package hubissues
 
 import "time"
 
-// SetPerRequest sets the deadline each of r's requests runs under, so external tests can change it.
+// SetPerRequest sets the deadline each of r's requests runs under.
 func (r *Repo) SetPerRequest(d time.Duration) {
 	r.perRequest = d
 }

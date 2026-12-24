@@ -1,5 +1,5 @@
 // dobbyintake.go fills the seams of the prime's dobby's issue intake conclusion and recurring filing over a hub.
-// It also holds the read of a worktree's autonomy level that the intake and every dobby's triage take.
+// It also holds the read of a worktree's autonomy level.
 
 package beamcli
 
@@ -15,7 +15,6 @@ import (
 )
 
 // hubIntakeDeps fills the intake seams of the prime's dobby over the hub of prime, all but Post.
-// A shuttle that does not open is an error, which leaves the intake off.
 func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeDeps, error) {
 	shuttle, err := battencli.IntakeShuttle(prime)
 	if err != nil {
@@ -46,7 +45,7 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 }
 
 // hubFileRecurring returns the recurring filing of the prime's dobby over the hub of prime:
-// each call opens the hub's board and files the tasks its recurring notes owe the period at now.
+// each call files the tasks the hub board's recurring notes owe the period at now.
 func hubFileRecurring(prime *lymcwd.Location) func(now time.Time) ([]string, error) {
 	return func(now time.Time) ([]string, error) {
 		board, err := boardengine.OpenHub(prime.HubPath)
@@ -59,7 +58,6 @@ func hubFileRecurring(prime *lymcwd.Location) func(now time.Time) ([]string, err
 
 // autonomyReader returns a read of the beam.autonomy the worktree of slug resolves to over the hub of prime.
 // The empty slug means the prime.
-// A failed read is an error, never a level.
 func autonomyReader(prime *lymcwd.Location, slug string) func() (dobbyengine.AutonomyLevel, error) {
 	return func() (dobbyengine.AutonomyLevel, error) {
 		reading, refusal := hubgeom.AutonomyWithRefusal(prime, slug)

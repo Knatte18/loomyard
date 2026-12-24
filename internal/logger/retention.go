@@ -1,6 +1,5 @@
 // retention.go implements the trace-file retention sweep: it deletes old and surplus trace groups from a directory.
-// The sweep takes a directory path and its bounds from the caller.
-// It stays independent of the durable sink and of trace identity.
+// The sweep stays independent of the durable sink and of trace identity.
 
 package logger
 
@@ -26,8 +25,7 @@ const HeapReportFileSuffix = ".heap.json"
 var traceFilePattern = regexp.MustCompile(`^trace-(\d{8}T\d{6}Z)-([0-9a-f]{16})-(\d+)\.log$`)
 
 // TraceFilesFor lists the sink files of the trace group traceID in dir as absolute paths, sorted by name.
-// A group may span several files, because each name embeds a timestamp and pid that the id does not determine.
-// The name sort puts the oldest file first, because the timestamp has a fixed width.
+// A group may span several files, and the name sort puts the oldest file first.
 // An absent dir or a group with no file yields an empty list and no error.
 func TraceFilesFor(dir, traceID string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
@@ -66,6 +64,9 @@ func DefaultRetentionBounds() RetentionBounds {
 	return RetentionBounds{Count: 200, MaxAge: 14 * 24 * time.Hour}
 }
 
+// traceGroup holds the files that share one trace id.
+// activity is the newest activity time among them,
+// and live reports whether any of them names a running process.
 type traceGroup struct {
 	paths    []string
 	activity time.Time
@@ -79,8 +80,8 @@ type traceGroup struct {
 // A group is live when any of its files names the sweeping process's pid or a pid that is still alive.
 // Live groups are never deleted and do not count toward bounds.Count.
 // A non-live group idle for longer than bounds.MaxAge has all its files deleted.
-// The other non-live groups are ranked by activity time, newest first;
-// the first bounds.Count of them are kept, and the files of the rest are deleted.
+// Of the other non-live groups, the bounds.Count with the newest activity time are kept,
+// and the files of the rest are deleted.
 // A heap report, a trace file name followed by HeapReportFileSuffix, belongs to its trace's group.
 // Other files, and subdirectories, are untouched.
 // Failed deletes are ignored, and an empty or absent directory returns nil.
@@ -99,6 +100,9 @@ func SweepDir(dir string, bounds RetentionBounds, apply bool) ([]string, error) 
 	return doomed, nil
 }
 
+// sweep deletes the trace files in dir that fall outside bounds,
+// with ages measured at now and modification times read through stat.
+// Failed deletes are ignored, and it always returns nil.
 func sweep(dir string, bounds RetentionBounds, now time.Time, stat func(string) (fs.FileInfo, error)) error {
 	removePaths(planSweep(dir, bounds, now, stat))
 	return nil
@@ -181,6 +185,7 @@ func planSweep(dir string, bounds RetentionBounds, now time.Time, stat func(stri
 	return doomed
 }
 
+// removePaths deletes the files at paths and ignores failed deletes.
 func removePaths(paths []string) {
 	for _, path := range paths {
 		_ = os.Remove(path)

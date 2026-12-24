@@ -44,7 +44,7 @@ const (
 // It is the worktree's root when the worktree has no anchor.
 // ScratchDir is the pair's never-tracked directory.
 // BoltDir is the Bolt checkout holding the store.
-// Excluded lists the anchor-relative paths that fabric's exclude list names.
+// Excluded lists the anchor-relative paths that the worktree's exclude list names.
 // Only names the file targets to render, all of them when empty.
 type RenderRequest struct {
 	Anchor     string
@@ -73,13 +73,11 @@ type Renderer struct {
 // It also uses the entries derived from the agents.yaml the anchor and the Bolt checkout resolve.
 // An entry whose condition does not hold for the repository at the anchor is left out.
 // An entry whose condition does not read is left out with a warning.
-// It holds the worktree's render lock for the whole read and write.
-// Two renders of one worktree therefore serialize, and the last one's text stands whole.
+// Two renders of one worktree serialize, and the last one's text stands whole.
 // A target with no entry loses its marked file.
 // A target the exclude list does not cover, or whose file lacks the marker, is left alone with a warning.
 // A JSON-object target's entries merge into the keys its file already holds, so that file needs no marker.
 // A shared target has no file of its own: its entries render into the files of the targets it renders into.
-// A store that still does not read when the lock wait runs out fails the render before it writes anything.
 func (r Renderer) Render(req RenderRequest) (Report, error) {
 	var report Report
 	lockDir := filepath.Join(req.ScratchDir, lymdirs.HeddleDirName)
@@ -177,16 +175,13 @@ func (r *Report) warn(text string) {
 }
 
 // read loads the layers from boltDir.
-// It reads first without the Bolt write lock, so a long-held lock never delays it.
-// It keeps that read when every store file it loaded was present, held bytes that are not blank and decoded:
-// a store save replaces each file whole by rename, so the read never sees a half-written save.
-// Otherwise a git operation may have caught a file in mid-move, and it reads again holding the Bolt write lock.
-// When the lock wait runs out, it reads once more without the lock:
-// a file absent or blank after the whole wait is taken for a lasting state, and that read is kept.
+// It waits for the Bolt write lock only when a store file is absent, blank or does not decode,
+// since a git operation may have caught that file in mid-move.
+// It never sees a half-written store save.
+// A file absent or blank after the whole BoltLockWait is taken for a lasting state.
 // One read cannot tell such a file from one a git operation has in mid-move at that instant.
-// It is an error only when that read fails too.
-// The error names its cause, the lock's recorded holder and the render verb as the way to run it again.
-// A kept lock-free read can also see origin's heddle.json while a Bolt pull has not yet re-applied the local commits.
+// A read made without the lock can also see origin's heddle.json
+// while a Bolt pull has not yet re-applied the local commits.
 // It can also catch heddle.yaml mid-rewrite, which drops the override layer.
 func (r Renderer) read(boltDir string) (Layers, error) {
 	if layers, whole, err := readLayers(boltDir); err == nil && whole {
@@ -216,7 +211,7 @@ func (r Renderer) read(boltDir string) (Layers, error) {
 }
 
 // applicableAt returns the layers' entries in render order whose condition holds for the repository at anchor.
-// An entry whose condition does not read is left out and logged, since a session launch or a show has no report.
+// An entry whose condition does not read is left out and logged.
 func applicableAt(layers Layers, anchor string) []LayeredEntry {
 	entries, skipped := applicable(layers.Ordered(), trackQueryAt(anchor))
 	for _, warning := range skipped {
@@ -310,7 +305,7 @@ func skillFrontmatter(target Target) string {
 
 // fileText builds the text a file target renders to at anchor from the layered entries that name it.
 // It reports false when none does.
-// It opens with Marker, which a skill target's frontmatter precedes.
+// It opens with the heddle marker, which a skill target's frontmatter precedes.
 // The shipped layer's texts follow under their own heading.
 // The repository's follow them, under a heading of their own only when the shipped section precedes them.
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
@@ -393,7 +388,6 @@ func fileExists(path string) bool {
 // A JSON-object target gives the object its entries fold to, before any merge into the file.
 // The entries derived from the agents.yaml the anchor and boltDir resolve are among them.
 // An entry whose condition does not hold for the repository at anchor is left out.
-// A shared target is refused, since it renders into other targets and has no text of its own.
 func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 	named, ok := LookupTarget(target)
 	if !ok {
@@ -457,7 +451,8 @@ func (r Renderer) Passages(boltDir, anchor, engine, role string) ([]Passage, err
 }
 
 // FileEntries returns the entries that render into the file target aimed at engine at the worktree anchor anchor.
-// They come in render order, keyed and narrowed by their conditions as Passages keys and narrows them.
+// They come in render order, and an entry whose condition does not hold for the repository there is left out.
+// An empty anchor names no repository, so it leaves out every entry with a condition.
 // An engine no file target is aimed at gets none.
 // It writes nothing.
 func (r Renderer) FileEntries(boltDir, anchor, engine string) ([]Passage, error) {

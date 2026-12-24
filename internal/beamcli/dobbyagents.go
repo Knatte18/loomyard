@@ -1,7 +1,5 @@
-// dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy.
-// A beam's describer agent runs after a member landing, a root-driven beam's from the dobby driving its tasks.
-// The piecer takes a run notice or a chase.
-// The triage agent takes a `[dobby triage]` line, started by the autonomy module's `lym board triage start`.
+// dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy,
+// among them a beam's describer, the piecer of a run notice or a chase, and the triage agent of a `[dobby triage]` line.
 // It also holds the shuttle those agents start on and the model resolution their specs go through.
 
 package beamcli
@@ -32,7 +30,7 @@ import (
 )
 
 // dobbyTriageAgentDeps fills the seams the dobby of worktree concludes its triage agent through.
-// The autonomy module starts the agent through `lym board triage start`, and it runs in the worktree.
+// The agent, which `lym board triage start` starts, runs in the worktree.
 // The seams also read whether the agent's session took its line.
 func dobbyTriageAgentDeps(worktree *lymcwd.Location) dobbyengine.TriageAgentDeps {
 	shuttle := &runnerAgentShuttle{worktree: worktree}
@@ -62,7 +60,8 @@ func (s *runnerAgentShuttle) LineUndelivered(guid string) (dobbyengine.TriageLin
 }
 
 // dobbyFrictionReflectDeps fills the friction reflection step's seams for the dobby of worktree.
-// dirs are the worktree's config layers, and the agent runs in the worktree.
+// dirs are the worktree's config layers,
+// and the agent runs in the worktree.
 // The worktree's `loom.friction` settings are read at each step, and the model-spec resolved against the hub's registry.
 func dobbyFrictionReflectDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.FrictionReflectDeps {
 	return dobbyengine.FrictionReflectDeps{
@@ -122,8 +121,7 @@ func (s *runnerAgentShuttle) Start(spec shuttleengine.Spec) (string, error) {
 	return guid, err
 }
 
-// EngineName names the engine choice launches on under the runner's engine set.
-// A runner that cannot be built returns the build's error, so the step reports it instead of rendering a prompt.
+// EngineName names the engine choice launches on under the shuttle's engine set.
 func (s *runnerAgentShuttle) EngineName(choice shuttleengine.ModelChoice) (string, error) {
 	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
 	if s.err != nil {
@@ -132,7 +130,7 @@ func (s *runnerAgentShuttle) EngineName(choice shuttleengine.ModelChoice) (strin
 	return s.runner.EngineName(choice), nil
 }
 
-// StopStrand ends the strand guid names through shuttle's stop verb.
+// StopStrand ends the strand guid names.
 func (s *runnerAgentShuttle) StopStrand(guid string) error {
 	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
 	if s.err != nil {
@@ -151,7 +149,7 @@ func (s *runnerAgentShuttle) UsageLimitWaitWithin(guid string, from, to time.Tim
 }
 
 // StartNamed launches spec in a fresh window and returns its strand's GUID and full agent name once the agent is running.
-// The run is waited on in the background, so shuttle enforces the spec's timeout and gate and settles the run.
+// The run is held to the spec's timeout and gate and is settled in the background.
 func (s *runnerAgentShuttle) StartNamed(spec shuttleengine.Spec) (guid, name string, err error) {
 	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
 	if s.err != nil {
@@ -173,7 +171,8 @@ func (s *runnerAgentShuttle) StartNamed(spec shuttleengine.Spec) (guid, name str
 }
 
 // dobbyPiecerDeps fills the piecer's seams for the dobby of worktree, whose config layers are dirs.
-// A piecer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
+// A piecer runs in the dobby's worktree,
+// and its model-spec is resolved against the hub's registry at each start.
 func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.PiecerDeps {
 	return dobbyengine.PiecerDeps{
 		Shuttle:     &runnerAgentShuttle{worktree: worktree},
@@ -184,7 +183,7 @@ func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyeng
 
 // piecerKeepWarmCap resolves the keep-warm cap of a piecer on engine in the hub of worktree.
 // dirs are the config layers of worktree.
-// A hub with no usable shortname takes the resolver's fallback cap.
+// A hub with no usable shortname takes the fallback cap.
 func piecerKeepWarmCap(worktree *lymcwd.Location, dirs configengine.Dirs, engine string) time.Duration {
 	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(worktree.HubPath))
 	// The cap goes by role alone, so the name carries no run slug.
@@ -199,7 +198,7 @@ func piecerKeepWarmCap(worktree *lymcwd.Location, dirs configengine.Dirs, engine
 // beamDescribeDeps fills the description rewrite's seams for the beam slug over the hub of prime.
 // beam is the beam's worktree.
 // The describer agent runs on the landing.describe model for its landing.describe_timeout_min.
-// Its shuttle run is gated on its draft passing as a change description, so a draft with a finding re-prompts it.
+// Its run is gated on its draft passing as a change description, so a draft with a finding re-prompts it.
 func beamDescribeDeps(prime, beam *lymcwd.Location, slug string, dirs configengine.Dirs) (dobbyengine.BeamDescribeDeps, error) {
 	cfg, err := landingshed.LoadConfig(dirs, "landing")
 	if err != nil {
@@ -224,10 +223,8 @@ func beamDescribeDeps(prime, beam *lymcwd.Location, slug string, dirs configengi
 }
 
 // drivenDescriber returns the seams of the description rewrite of a root-driven beam of the hub of prime.
-// The dobby that drives the beam's tasks runs that rewrite.
 // The describer agent runs in the beam's worktree on the beam's config.
 // It writes its drafts where the beam's own dobby would.
-// A worktree, geometry, model or timeout of the beam that does not resolve is returned.
 func drivenDescriber(prime *lymcwd.Location) func(slug string) (dobbyengine.DrivenDescribeDeps, error) {
 	return func(slug string) (dobbyengine.DrivenDescribeDeps, error) {
 		beam, err := lymcwd.NamedWorktreeForWrite(prime.HubPath, slug)

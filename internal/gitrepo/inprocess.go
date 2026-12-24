@@ -45,7 +45,7 @@ const replaceRefPrefix = "refs/replace/"
 const commitPeelSuffix = "^{commit}"
 
 // inProcessWalkLimit bounds the commits a reachability walk in process visits before it hands the question to git.
-// git answers a reachability question on a long history from its commit graph in milliseconds.
+// git answers a reachability question on a long history quickly, from its commit graph.
 // go-git decodes each commit it visits, so a walk past the bound costs more than the process it saves.
 const inProcessWalkLimit = 500
 
@@ -87,7 +87,7 @@ func (r *Repo) hasGrafts() bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// commitOf resolves rev to the commit it names through go-git, peeling annotated tags.
+// commitOf resolves rev to the commit it names, peeling annotated tags.
 // rev is a full-length hex object name, HEAD, or a full ref name under refs/, each with an optional ^{commit} suffix.
 // Any other spelling, a name that resolves to nothing and a name whose object is no commit are errAskGit:
 // git's own resolution of them, such as an abbreviated name or a short branch name, is not repeated here.
@@ -126,7 +126,7 @@ func commitOf(repo *git.Repository, rev string) (*object.Commit, error) {
 	}
 }
 
-// reaches reports whether ancestor is tip or reachable from tip, walking tip's history in process.
+// reaches reports whether ancestor is tip or reachable from tip.
 // A walk that visits inProcessWalkLimit commits without finding ancestor is errAskGit.
 // So is a walk that meets a commit the store lacks, as in a shallow clone.
 func reaches(tip, ancestor *object.Commit) (bool, error) {
@@ -149,8 +149,8 @@ func reaches(tip, ancestor *object.Commit) (bool, error) {
 	return found, nil
 }
 
-// reachesInProcess answers whether the commit ancestor names is tip or reachable from it, read in process.
-// Both are revisions commitOf resolves.
+// reachesInProcess reports whether the commit ancestor names is tip or reachable from it, read in process.
+// Both are full-length hex object names, HEAD or full ref names under refs/, each with an optional ^{commit} suffix.
 // answered is false when this handle reads through git or the read in process cannot answer as git would.
 // A repository with a replace ref or a grafts file is one where it cannot.
 func (r *Repo) reachesInProcess(tip, ancestor string) (reachable, answered bool) {

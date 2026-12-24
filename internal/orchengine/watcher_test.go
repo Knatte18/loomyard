@@ -1,3 +1,6 @@
+// watcher_test.go tests the orch watcher's cycle, restarts, triggers and reloads against a scripted session and creel.
+// It also holds the watch fixture those tests drive.
+
 package orchengine
 
 import (
@@ -26,41 +29,58 @@ const (
 	testNoteTemplatePath = "/orch/note-template.md"
 )
 
+// seedStencils returns a new temporary directory holding every registered stencil.
 func seedStencils(t *testing.T) string {
 	t.Helper()
 	return stencilkit.Seed(t)
 }
 
+// fakeClock is a clock that stands still until advanced.
 type fakeClock struct{ now time.Time }
 
-func (c *fakeClock) Now() time.Time          { return c.now }
+func (c *fakeClock) Now() time.Time { return c.now }
+
+// advance moves the clock forward by d.
 func (c *fakeClock) advance(d time.Duration) { c.now = c.now.Add(d) }
 
 // fakeSession scripts the Session seam; event offsets are indexes into events.
 type fakeSession struct {
 	alive bool
 	// exited makes a strand that is not alive read as exited in its pane instead of down.
-	exited  bool
-	events  []shuttleengine.Event
-	usage   map[string]int // Turn-end message to tokens; a missing message is unknown.
-	idle    bool           // Answered by SessionIdle, which the hub pause reads.
-	idleSeq []bool         // Consumed before idle.
-	// calls lists the steps the fake creel accepted in order, "send:<text>" for a post or a text inject, "clear", "reload-plugins", "skills:<list>" and "compact:<focus>", then every interrupt.
+	exited bool
+	events []shuttleengine.Event
+	// Turn-end message to tokens; a missing message is unknown.
+	usage map[string]int
+	// Answered by SessionIdle.
+	idle bool
+	// Consumed before idle.
+	idleSeq []bool
+	// calls lists the steps the fake creel accepted in order,
+	// "send:<text>" for a post or a text inject, "clear", "reload-plugins", "skills:<list>" and "compact:<focus>",
+	// and every interrupt.
 	calls        []string
 	tokenAsks    []string
 	onSend       func()
 	onAlive      func()
 	onReadEvents func()
 
-	skillLoads  map[string]shuttleengine.SkillLoadReport    // Turn-end message to the report ClassifySkillLoad answers, else a report with every skill loaded.
-	autoCompact map[string]shuttleengine.CompactionBoundary // Turn-end message to a main-chain compaction boundary CompactedSince finds through it.
-	limits      map[string]shuttleengine.UsageLimit         // Turn-end message to the reading UsageLimit answers, else no limit.
+	// Turn-end message to the report ClassifySkillLoad answers, else a report with every skill loaded.
+	skillLoads map[string]shuttleengine.SkillLoadReport
+	// Turn-end message to a main-chain compaction boundary CompactedSince finds through it.
+	autoCompact map[string]shuttleengine.CompactionBoundary
+	// Turn-end message to the reading UsageLimit answers, else no limit.
+	limits map[string]shuttleengine.UsageLimit
 
-	sessionState    shuttleengine.SessionState // Answered by SessionState while stateErr is nil.
-	sessionStateErr error                      // Returned by every SessionState while set.
-	sessionStartAt  time.Time                  // Answered by SessionState as the newest session-start time.
-	sessionSinces   []time.Time                // Consumed one per SessionState call, which the watcher's per-tick session id read makes one more per tick, into the answered state's Since, the last one sticking, while it is not empty.
-	sessionID       string                     // Answered by SessionState as the reading's session id.
+	sessionState shuttleengine.SessionState // Answered by SessionState while stateErr is nil.
+	// Returned by every SessionState while set.
+	sessionStateErr error
+	// Answered by SessionState as the newest session-start time.
+	sessionStartAt time.Time
+	// While not empty, each SessionState call consumes one into the answered state's Since, the last one sticking.
+	// Every tick's session id read is one such call.
+	sessionSinces []time.Time
+	// Answered by SessionState as the reading's session id.
+	sessionID string
 
 	// interruptErrs is consumed in order by Interrupt, which answers nil once it is drained.
 	interruptErrs []error
@@ -193,6 +213,7 @@ func (f *fakeSession) InterruptSettle(guid string) (time.Duration, error) {
 	return f.settle, nil
 }
 
+// count returns the number of recorded calls that start with prefix.
 func (f *fakeSession) count(prefix string) int {
 	n := 0
 	for _, c := range f.calls {
@@ -224,6 +245,7 @@ func callOf(step CreelStep) string {
 	return step.Command
 }
 
+// watchEnv is a watcher under test with the fake session, creel and clock it runs on.
 type watchEnv struct {
 	t     *testing.T
 	w     *Watcher
@@ -236,7 +258,8 @@ type watchEnv struct {
 	// pausePath is the pause record the watcher is told.
 	pausePath string
 
-	skills []string // The skill list the watcher reloads, set before newWatcher.
+	// The skill list the watcher reloads, set before newWatcher.
+	skills []string
 
 	// calls lists the restarts the watcher ran, "resume", "fresh" or "exited".
 	calls []string
@@ -244,10 +267,12 @@ type watchEnv struct {
 	failWith error
 }
 
+// stop returns a stop event carrying msg.
 func stop(msg string) shuttleengine.Event {
 	return shuttleengine.Event{Kind: shuttleengine.EventStop, Message: msg}
 }
 
+// ask returns an ask event carrying msg.
 func ask(msg string) shuttleengine.Event {
 	return shuttleengine.Event{Kind: shuttleengine.EventAsk, Message: msg}
 }
@@ -285,13 +310,14 @@ func newWatchEnv(t *testing.T) *watchEnv {
 	return e
 }
 
+// newWatcher returns a new watcher over the env's fakes and paths, told the pause record.
 func (e *watchEnv) newWatcher() *Watcher {
 	w := NewWatcher(e.s, e.c, e.cfg, e.paths, e.stDir, e.skills, e.clock)
 	w.WatchPause(PauseWatch{RecordPath: e.pausePath, Alive: func(int, string) bool { return true }})
 	return w
 }
 
-// breakRoleRender rebuilds the watcher with a role path under a regular file, so every role-file render fails.
+// breakRoleRender rebuilds the watcher so that every role-file render fails.
 func (e *watchEnv) breakRoleRender() {
 	e.t.Helper()
 	blocker := filepath.Join(e.t.TempDir(), "blocker")
@@ -302,6 +328,7 @@ func (e *watchEnv) breakRoleRender() {
 	e.w = e.newWatcher()
 }
 
+// tick ticks the watcher once and fails the test on an error or a done watcher.
 func (e *watchEnv) tick() {
 	e.t.Helper()
 	done, err := e.w.Tick()
@@ -310,6 +337,7 @@ func (e *watchEnv) tick() {
 	}
 }
 
+// tickErr ticks the watcher once and returns its error, failing the test when there is none.
 func (e *watchEnv) tickErr() error {
 	e.t.Helper()
 	_, err := e.w.Tick()
@@ -319,6 +347,7 @@ func (e *watchEnv) tickErr() error {
 	return err
 }
 
+// state returns the saved state.
 func (e *watchEnv) state() State {
 	e.t.Helper()
 	st, err := LoadState(e.paths)
@@ -328,6 +357,7 @@ func (e *watchEnv) state() State {
 	return st
 }
 
+// setState applies mut to the saved state and saves the result.
 func (e *watchEnv) setState(mut func(*State)) {
 	e.t.Helper()
 	st := e.state()
@@ -409,6 +439,7 @@ func (e *watchEnv) injectHandoff() {
 	}
 }
 
+// writeHandoff writes the pending handoff note and returns its path.
 func (e *watchEnv) writeHandoff() string {
 	e.t.Helper()
 	path := e.state().PendingHandoff
@@ -431,7 +462,7 @@ func (e *watchEnv) reachClearing() {
 	}
 }
 
-// reachResuming continues from reachClearing until the resume pointer is sent:
+// reachResuming drives a clear cycle until the resume pointer is sent:
 // the plugins reload on one tick, the pointer on the next.
 func (e *watchEnv) reachResuming() {
 	e.t.Helper()
@@ -448,11 +479,13 @@ func (e *watchEnv) reachResuming() {
 func (e *watchEnv) reachReloadStep(step int) {
 	e.t.Helper()
 	e.reachClearing()
-	e.tick() // the clear typed: resuming, the plugins reload queued
+	// the clear typed: resuming, the plugins reload queued
+	e.tick()
 	if step == ReloadStepPlugins {
 		return
 	}
-	e.tick() // the plugins reload typed: the skills load queued, or the pointer with no skills
+	// the plugins reload typed: the skills load queued, or the pointer with no skills
+	e.tick()
 	if step == ReloadStepSkills || len(e.skills) == 0 {
 		return
 	}
@@ -462,6 +495,7 @@ func (e *watchEnv) reachReloadStep(step int) {
 	e.endTurn("t1")
 }
 
+// assertNoCalls fails the test if the fake session recorded any call.
 func (e *watchEnv) assertNoCalls() {
 	e.t.Helper()
 	if len(e.s.calls) != 0 {
@@ -534,6 +568,7 @@ func (e *watchEnv) stopOnLimit(switched bool) {
 	e.s.events = append(e.s.events, stop("limited"))
 }
 
+// compactFocus returns the compact focus rendered from the env's stencils.
 func (e *watchEnv) compactFocus() string {
 	e.t.Helper()
 	focus, err := RenderCompactFocus(e.stDir)
@@ -566,12 +601,14 @@ func (e *watchEnv) landBoundary(at time.Time, tokens int) {
 	e.landBoundaryFollowedBy(at, tokens, 0)
 }
 
-// landBoundaryFollowedBy is landBoundary with turnEndsAfter turn ends after the boundary, "a" being the newest.
+// landBoundaryFollowedBy makes the transcript of turn end "a" hold a compaction boundary at the given time.
+// turnEndsAfter turn ends follow the boundary, "a" being the newest, and the context read through "a" is tokens.
 func (e *watchEnv) landBoundaryFollowedBy(at time.Time, tokens, turnEndsAfter int) {
 	e.s.autoCompact["a"] = shuttleengine.CompactionBoundary{At: at, TurnEndsAfter: turnEndsAfter, ReadTurnEndAfter: turnEndsAfter > 0}
 	e.s.usage["a"] = tokens
 }
 
+// assertCompactCalls fails the test unless the recorded compact calls number n.
 func (e *watchEnv) assertCompactCalls(n int) {
 	e.t.Helper()
 	if got := e.s.count("compact:"); got != n {
@@ -622,6 +659,7 @@ func (e *watchEnv) resumeHub() {
 	}
 }
 
+// pauseRecord returns the pause record as saved.
 func (e *watchEnv) pauseRecord() pauserecord.Record {
 	e.t.Helper()
 	record, err := pauserecord.Read(e.pausePath)
@@ -651,6 +689,7 @@ func (e *watchEnv) orchMarker() {
 	}
 }
 
+// callCount returns the number of recorded calls equal to call.
 func (e *watchEnv) callCount(call string) int {
 	n := 0
 	for _, got := range e.s.calls {
@@ -711,12 +750,11 @@ func (e *watchEnv) assertRefusals(n int) {
 	}
 }
 
-// TestWatcher_CycleFlow drives a whole cycle tick by tick:
-// the note request, the clear or the compaction, the reload and the resume.
 func TestWatcher_CycleFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// cycleStep is one action in a cycle and what is expected after it.
 	type cycleStep struct {
 		do    func(e *watchEnv)
 		phase Phase
@@ -910,14 +948,13 @@ func TestWatcher_CycleFlow(t *testing.T) {
 	}
 }
 
-// TestWatcher_RestartFlow drives a watcher rebuilt in each cycle phase from the state it saved,
-// and each restart the watcher makes of the orch.
-// It is not parallel: its rows capture the process-global logger output.
+// TestWatcher_RestartFlow does not call t.Parallel: its rows capture the process-global logger output.
 //
 //testtiming:keep pins the fresh restart and the refused-resume-only ask beside the restarts in each cycle phase
 func TestWatcher_RestartFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 
+	// restartRow is one case that drives the watcher to a point, acts on it there and checks the outcome.
 	type restartRow struct {
 		name string
 		// arrange drives the watcher to the point the restart happens at.
@@ -1363,9 +1400,6 @@ func TestWatcher_RestartFlow(t *testing.T) {
 	}
 }
 
-// TestWatcher_Triggers pins which trigger one turn end fires.
-// The choice turns on the reading, the idle time, the event and a cycle request.
-// An automatic trigger reads the context again before it fires, and a requested cycle does not.
 func TestWatcher_Triggers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1513,7 +1547,6 @@ func TestWatcher_Triggers(t *testing.T) {
 	}
 }
 
-// TestWatcher_HandoffTimeoutCountsFromTheRequestRead drives a note phase whose request the orch reads at a scripted delay after its post, or never.
 func TestWatcher_HandoffTimeoutCountsFromTheRequestRead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1658,8 +1691,6 @@ func TestWatcher_ConfirmedClearRemovesOnlyASatisfiedClearRequest(t *testing.T) {
 	}
 }
 
-// TestWatcher_ClearingTimeoutNeverTypesWhileBusy pins that a clear creel has not typed is waited for however long that lasts.
-// Its stall reason shows in State.Stuck, and it is queued again only after creel expired it.
 func TestWatcher_ClearingTimeoutNeverTypesWhileBusy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1727,7 +1758,6 @@ func TestWatcher_ResumeTurnNeverEndingReturnsIdleUnknown(t *testing.T) {
 	}
 }
 
-// TestWatcher_LaunchRereadSettlesOnlyWhenTheLaunchedSessionAnswers pins which idle turn end settles a launch's reread.
 func TestWatcher_LaunchRereadSettlesOnlyWhenTheLaunchedSessionAnswers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1773,12 +1803,14 @@ func TestWatcher_PreClearTurnEndNeverReadNorCyclesAgain(t *testing.T) {
 	e.s.usage["pre"] = 5000
 	// The stray turn end predates the clear's sending record.
 	e.s.events = append(e.s.events, shuttleengine.Event{Kind: shuttleengine.EventStop, Message: "pre", At: e.clock.now.Add(-10 * time.Second)})
-	e.tick() // clearing: the clear typed, moves to resuming past the stray turn end.
+	// clearing: the clear typed, moves to resuming past the stray turn end.
+	e.tick()
 	if e.state().Phase != PhaseResuming {
 		t.Fatalf("phase = %s", e.state().Phase)
 	}
 	e.clock.advance(101 * time.Second)
-	e.tick() // the pointer follows the plugins step
+	// the pointer follows the plugins step
+	e.tick()
 	sends := e.s.count("send:")
 	for i := 0; i < 3; i++ {
 		e.clock.advance(60 * time.Second)
@@ -1801,7 +1833,8 @@ func TestWatcher_AbortedHandoffNoRetryUntilLaterTurnEnd(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newWatchEnv(t)
 	e.injectHandoff()
-	e.s.events = append(e.s.events, stop("handoff")) // no file was written
+	// no file was written
+	e.s.events = append(e.s.events, stop("handoff"))
 	e.tick()
 	e.clock.advance(101 * time.Second)
 	e.tick()
@@ -1862,6 +1895,7 @@ func TestWatcher_EveryAbortReturnPersistsCursor(t *testing.T) {
 	}
 }
 
+// breakStencil overwrites the stencil name in dir with two lines of plain text.
 func breakStencil(t *testing.T, dir, name string) {
 	t.Helper()
 	if err := os.WriteFile(stencilstore.Path(dir, name), []byte("line one\nline two\n"), 0o644); err != nil {
@@ -1930,13 +1964,18 @@ func TestWatcher_SkillSkipCauses(t *testing.T) {
 		return shuttleengine.SkillLoadReport{Verified: true, Unknown: unknown, Missing: missing}
 	}
 	tests := []struct {
-		name      string
-		loads     map[string]shuttleengine.SkillLoadReport
-		timeout   bool     // the last load turn queued never ends and passes its timeout
-		endTurns  []string // turn ends read before the timeout and the pointer's
-		wantSkill []string // the skills calls after the plugins reload
-		wantSkips int      // the skill skipped warnings
-		wantLogs  []string // fragments the log must hold
+		name  string
+		loads map[string]shuttleengine.SkillLoadReport
+		// the last load turn queued never ends and passes its timeout
+		timeout bool
+		// turn ends read before the timeout and the pointer's
+		endTurns []string
+		// the skills calls after the plugins reload
+		wantSkill []string
+		// the skill skipped warnings
+		wantSkips int
+		// fragments the log must hold
+		wantLogs []string
 	}{
 		{
 			name:      "unknown skill is skipped with no retry",
@@ -1994,14 +2033,17 @@ func TestWatcher_SkillSkipCauses(t *testing.T) {
 			e.withSkills()
 			e.s.skillLoads = tt.loads
 			e.reachClearing()
-			e.tick() // clear typed, plugins queued
-			e.tick() // plugins typed, skills queued
+			// clear typed, plugins queued
+			e.tick()
+			// plugins typed, skills queued
+			e.tick()
 			for _, turn := range tt.endTurns {
 				e.endTurn(turn)
 			}
 			if tt.timeout {
 				e.clock.advance(101 * time.Second)
-				e.tick() // the silent turn's skills are skipped, the pointer queued on the same tick
+				// the silent turn's skills are skipped, the pointer queued on the same tick
+				e.tick()
 			}
 			if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPointer || len(st.ReloadRetry) != 0 {
 				t.Fatalf("state = %+v, want the pointer step with nothing left to retry", st)
@@ -2056,7 +2098,8 @@ func TestWatcher_ReloadReadsAnUnreadableStepAsThePointer(t *testing.T) {
 			e := newWatchEnv(t)
 			e.withSkills()
 			e.reachClearing()
-			e.tick() // clear typed, plugins queued
+			// clear typed, plugins queued
+			e.tick()
 			e.setState(func(st *State) {
 				st.ReloadStep, st.ReloadRetry, st.ReloadTypedAt, st.Pending = tt.step, tt.retry, time.Time{}, nil
 			})
@@ -2122,14 +2165,16 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 					t.Fatal(err)
 				}
 			}
-			e.endTurn("a") // the boundary is read and the reload starts: the plugins queued
+			// the boundary is read and the reload starts: the plugins queued
+			e.endTurn("a")
 			if tt.returns {
 				if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, false, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
 					t.Fatal(err)
 				}
 				operatorLine = " The operator is present since 2026-01-02 03:05 +00:00."
 			}
-			e.tick() // the plugins typed: the skills load queued
+			// the plugins typed: the skills load queued
+			e.tick()
 			e.endTurn("skills loaded")
 
 			wantCalls := []string{reloadPluginsCall, reloadSkillsCall}
@@ -2172,7 +2217,8 @@ func TestWatcher_AutoCompactionReloadsPluginsSkillsThenPointer(t *testing.T) {
 	if role, err := os.ReadFile(e.paths.RolePath); err != nil || !strings.Contains(string(role), "Decision for <slug>:") {
 		t.Errorf("role file = %q, %v; want it rendered", role, err)
 	}
-	e.tick() // the plugins typed: the skills load queued
+	// the plugins typed: the skills load queued
+	e.tick()
 	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepSkills {
 		t.Fatalf("state = %+v, want the skills step after the plugins", st)
 	}
@@ -2194,7 +2240,8 @@ func TestWatcher_AutoCompactionReloadsPluginsSkillsThenPointer(t *testing.T) {
 	if got := e.c.count("release:"); got != 1 {
 		t.Errorf("releases = %d, want the hold released when the reload ended", got)
 	}
-	e.endTurn("later") // the same boundary again: no second reload
+	// the same boundary again: no second reload
+	e.endTurn("later")
 	e.tick()
 	if len(e.s.calls) != 3 {
 		t.Errorf("a handled boundary reloaded twice: %v", e.s.calls)
@@ -2217,7 +2264,7 @@ func TestWatcher_AutoCompactionBoundaryAtOrBeforeBaselineTriggersNothing(t *test
 	}
 }
 
-// freshBoundary is a compaction boundary with exactly one turn end after it, the one being read.
+// freshBoundary returns a compaction boundary with exactly one turn end after it, the one being read.
 func freshBoundary(at time.Time) shuttleengine.CompactionBoundary {
 	return shuttleengine.CompactionBoundary{At: at, TurnEndsAfter: 1, ReadTurnEndAfter: true}
 }
@@ -2410,9 +2457,11 @@ func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 	setOperatorAway(t, &e.paths, true)
 	e.w = e.newWatcher()
 	e.reachClearing()
-	e.tick() // clear typed, plugins queued
+	// clear typed, plugins queued
+	e.tick()
 	e.c.failNext("inject", errBoom)
-	e.tick() // plugins typed, the pointer's inject fails
+	// plugins typed, the pointer's inject fails
+	e.tick()
 	if st := e.state(); st.Pending == nil || st.Pending.ID != 0 || e.s.count("send:") != 1 {
 		t.Fatalf("state = %+v calls = %v, want the pointer pending with no id", st, e.s.calls)
 	}
@@ -2437,9 +2486,6 @@ func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 	}
 }
 
-// TestWatcher_PhaseForDifferentStrandIsReset pins the reset of a phase that belongs to another strand:
-// it withdraws, releases the old hold and clears the noticed mark of an entry whose resume line it withdrew,
-// and a reset whose withdraw fails saves no reset and runs again on the next tick.
 func TestWatcher_PhaseForDifferentStrandIsReset(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -2646,6 +2692,7 @@ func TestWatcher_RecordsTheSessionIDItReads(t *testing.T) {
 	}
 }
 
+// waiting returns a waiting event carrying msg.
 func waiting(msg string) shuttleengine.Event {
 	return shuttleengine.Event{Kind: shuttleengine.EventWaiting, Message: msg}
 }
@@ -2668,8 +2715,6 @@ func (e *watchEnv) injectSoft(ev shuttleengine.Event) {
 	}
 }
 
-// TestWatcher_SoftDefer pins which reply to a soft request defers the cycle.
-// A deferral needs a fresh turn end and the soft idle before another attempt.
 func TestWatcher_SoftDefer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -2741,8 +2786,6 @@ func TestWatcher_SoftDefer(t *testing.T) {
 	}
 }
 
-// TestWatcher_DeferRefusedInHardAndRequestedCycles pins that the orch hears by mail that its defer was refused,
-// and that the refusal neither ends the cycle nor restarts the handoff timeout.
 func TestWatcher_DeferRefusedInHardAndRequestedCycles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("hard", func(t *testing.T) {
@@ -2784,7 +2827,6 @@ func TestWatcher_DeferRefusedInHardAndRequestedCycles(t *testing.T) {
 	})
 }
 
-// TestWatcher_NoteReplyGate pins the note gate: it passes at a tick where the newest event read since the phase began is a turn end and the requested note exists and is not empty, whatever the orch replied.
 func TestWatcher_NoteReplyGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -2874,7 +2916,8 @@ func TestWatcher_StepOutcomes(t *testing.T) {
 		t.Parallel()
 		e := newWatchEnv(t)
 		e.reachClearing()
-		e.tick() // the clear typed, the plugins queued
+		// the clear typed, the plugins queued
+		e.tick()
 		e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelUnconfirmed})
 		e.tick()
 		if st := e.state(); st.Phase != PhaseResuming || e.reloadStepOf(st) != ReloadStepPointer {
@@ -2897,7 +2940,8 @@ func TestWatcher_StepOutcomes(t *testing.T) {
 		t.Parallel()
 		e := newWatchEnv(t)
 		e.reachClearing()
-		e.tick() // the clear typed, the plugins queued
+		// the clear typed, the plugins queued
+		e.tick()
 		if st := e.state(); st.ReloadStep != ReloadStepPlugins {
 			t.Fatalf("state = %+v, want the plugins step", st)
 		}

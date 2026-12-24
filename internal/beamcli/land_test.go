@@ -1,4 +1,5 @@
-// land_test.go drives the land and ready sequences over fake deps, covering their refusals and records.
+// land_test.go drives the land and ready sequences over fake deps, covering their refusals and records,
+// and covers the landing of a beam whose pull request is merged and the review wait.
 
 package beamcli
 
@@ -25,16 +26,20 @@ import (
 // landNow is the time the fake hub's clock reads.
 var landNow = time.Date(2026, 3, 1, 9, 30, 0, 0, time.UTC)
 
-// landWorld is the fake hub behind the land seams, and it holds the land requests written.
+// landWorld is the fake hub behind the land seams,
+// and it holds the land requests written.
 type landWorld struct {
 	owners  boardengine.Owners
 	parents map[string]string
 	pairs   map[string]bool
 	origins map[string]fabriclayout.Origin
-	// children holds each beam's pawl run status; a beam with no entry has no pawl run.
+	// children holds each beam's pawl run status;
+	// a beam with no entry has no pawl run.
 	children map[string]shedengine.Status
-	// ready holds each beam whose ready record flags it, and marked holds the ready records written.
-	// readyErr and markErr are what the Ready and MarkReady seams fail with; markCalls counts the MarkReady calls.
+	// ready holds each beam whose ready record flags it,
+	// and marked holds the ready records written.
+	// readyErr and markErr are what the Ready and MarkReady seams fail with;
+	// markCalls counts the MarkReady calls.
 	ready      map[string]bool
 	marked     []pawlengine.ReadyRecord
 	markCalls  int
@@ -44,7 +49,8 @@ type landWorld struct {
 	refusal    error
 	refusedFor []string
 	requests   []pawlengine.LandRequest
-	// tasks is the board's entries, filed holds the fields of each task filed, and caps is the Code-Review budget.
+	// tasks is the board's entries, filed holds the fields of each task filed,
+	// and caps is the Code-Review budget.
 	tasks []boardengine.Task
 	filed []map[string]any
 	caps  reviewbudget.Caps
@@ -59,7 +65,8 @@ type landWorld struct {
 	recorded     []string
 	recordedFrom []string
 	recordErr    error
-	// api is the fake GitHub every pull request side holds; origin and sideErr are what PullRequestSide answers with.
+	// api is the fake GitHub every pull request side holds;
+	// origin and sideErr are what PullRequestSide answers with.
 	api     *prkit.API
 	origin  landingshed.Origin
 	sideErr error
@@ -76,7 +83,7 @@ type landWorld struct {
 	mode          string
 	rulesRequired bool
 	modeErr       error
-	// slept is the time the fake clock has advanced by Sleep, which every read of the merge state waits through.
+	// slept is the time the fake clock has advanced by Sleep.
 	slept time.Duration
 	// parentUnmerged answers ParentUnmerged and parentConflicts answers ParentConflicts.
 	// findings answers DescriptionFindings and mergedLacks answers MergedLacks.
@@ -89,7 +96,8 @@ type landWorld struct {
 	parentConflictsErr error
 	// apiErr, when set, leaves the pull request side with no API and this as the reason.
 	apiErr error
-	// landing holds each beam's landing record, and writes counts the WriteLanding calls, which fail with writeErr.
+	// landing holds each beam's landing record,
+	// and writes counts the WriteLanding calls, which fail with writeErr.
 	// landingErr is what the Landing seam fails with.
 	landing    map[string]pawlengine.LandingRecord
 	landingErr error
@@ -134,6 +142,7 @@ func newLandWorld() *landWorld {
 	}
 }
 
+// deps returns land seams that answer from the fake hub and record into it.
 func (w *landWorld) deps() landDeps {
 	return landDeps{
 		Machine:     func() (string, error) { return here, nil },
@@ -435,7 +444,7 @@ func TestMarkReady(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// unflagged runs setup on a beam whose ready record does not stand.
+	// unflagged returns a setup that runs setup on a beam whose ready record does not stand.
 	unflagged := func(setup func(w *landWorld)) func(w *landWorld) {
 		return func(w *landWorld) {
 			delete(w.ready, "b")
@@ -889,7 +898,8 @@ func TestDobbyLandsABeamWhosePullRequestIsMerged(t *testing.T) {
 		name   string
 		status pullrequest.Status
 		lacks  []string
-		// want says the beam is flagged and its landing asked for; otherwise the call is refused.
+		// want says the beam is flagged and its landing asked for;
+		// otherwise the call is refused.
 		want bool
 	}{
 		{name: "merged at the beam's head", status: merged, want: true},
@@ -945,7 +955,8 @@ func TestReviewWait(t *testing.T) {
 	approvedOlderHead.HeadSHA = "old"
 	changesRequested := approved
 	changesRequested.ChangesRequested = true
-	// reviewing records the beam's pull request under review, whose status GitHub answers with status.
+	// reviewing returns a setup that records the beam's pull request under review,
+	// whose status GitHub answers with status.
 	reviewing := func(status pullrequest.Status) func(w *landWorld) {
 		return func(w *landWorld) {
 			w.mode = "review"
@@ -956,7 +967,8 @@ func TestReviewWait(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(w *landWorld)
-		// want is the address the landing waits at, "" for none; wantErr says the read fails.
+		// want is the address the landing waits at, "" for none;
+		// wantErr says the read fails.
 		want    string
 		wantErr bool
 	}{

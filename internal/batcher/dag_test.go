@@ -87,13 +87,11 @@ func batchNumbers(batches []batcher.Batch) [][]int {
 	return numbers
 }
 
-// TestDAGBatchifier_GroupsCardsThatShareCode asserts a batch pulls in a card sharing a file or package.
-// Such a card joins ahead of a nearer card with nothing in common, and an unrelated card still joins when it fits.
-// An edit of a 20-line file peaks at 32 alone, and two such files at 53.
 func TestDAGBatchifier_GroupsCardsThatShareCode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// An edit of a 20-line file peaks at 32 alone, and two such files at 53.
 	tests := []dagCase{
 		{
 			// Cards 1 and 3 edit files in internal/a; 1 with 3 peaks at 53, and adding card 2 (40 lines) reaches 94.
@@ -133,14 +131,12 @@ func TestDAGBatchifier_GroupsCardsThatShareCode(t *testing.T) {
 	runDAGCases(t, tests)
 }
 
-// TestDAGBatchifier_KeepsDependenciesInOrder asserts a card never joins a batch ahead of a card it depends on.
-// This holds whichever rule makes the dependency, and a dependency inside a batch precedes its dependant.
-// In each blocked row the dependant would fit the first batch within 80 were it not for the dependency,
-// and the card it waits for is over 80 alone.
 func TestDAGBatchifier_KeepsDependenciesInOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// In each blocked row the dependant would fit the first batch within 80 were it not for the dependency,
+	// and the card it waits for is over 80 alone.
 	params := batcher.CostParams{Budget: 80, MaxCards: 6, Weights: costWeights}
 	creating := dagCard(2, []string{"internal/a/new.go#"}, "internal/big/b.go")
 	creating.TargetGroups[0].Type = planparser.CardTypeCreate
@@ -294,8 +290,6 @@ func TestDAGBatchifier_SeparatesCoveringCards(t *testing.T) {
 	runDAGCases(t, tests)
 }
 
-// TestDAGBatchifier_BoundsBatches asserts MaxCards and Budget bound a batch of two or more cards.
-// It also asserts a card over Budget runs alone, and a batch's Estimate is priced at its own position.
 func TestDAGBatchifier_BoundsBatches(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -367,9 +361,6 @@ func TestDAGBatchifier_BoundsBatches(t *testing.T) {
 	runDAGCases(t, tests)
 }
 
-// TestDAGBatchifier_ReturnsEveryCardOnceWithItsEstimate asserts every input card lands in exactly one batch,
-// and each batch carries the profile name, its estimate and a breakdown at its own position.
-// Batch 1 holds cards 1, 3 and 2: 11 start + 3 messages + 80 lines = 94; batch 2 holds 4 and 5: 11 + 2 + 30 = 43.
 func TestDAGBatchifier_ReturnsEveryCardOnceWithItsEstimate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -392,6 +383,7 @@ func TestDAGBatchifier_ReturnsEveryCardOnceWithItsEstimate(t *testing.T) {
 	if got := batchNumbers(batches); !reflect.DeepEqual(got, wantBatches) {
 		t.Fatalf("batches = %v; want %v", got, wantBatches)
 	}
+	// Batch 1 holds cards 1, 3 and 2: 11 start + 3 messages + 80 lines = 94; batch 2 holds 4 and 5: 11 + 2 + 30 = 43.
 	wantEstimates := []float64{94, 43}
 	for i, batch := range batches {
 		if batch.Profile != "tuned" {

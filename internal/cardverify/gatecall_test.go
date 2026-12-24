@@ -1,4 +1,4 @@
-// gatecall_test.go covers IsGateCall, the check that picks a line the runner leaves unslotted and unbounded.
+// gatecall_test.go covers IsGateCall: which lines are a `lym gate test` call that holds `--wait`.
 
 package cardverify
 

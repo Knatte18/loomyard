@@ -1,7 +1,6 @@
-// profile_test.go tests Profile.validateReview and Profile.validateFix.
-// It covers the happy path and every fail-loud rule:
-// field emptiness, path existence, FixScope legality and the ClusterFan fan-resolution gate.
-// It also covers in-place absolute-path resolution for relative and already-absolute entries.
+// profile_test.go tests Profile.validateReview and Profile.validateFix:
+// the happy path, every fail-loud rule,
+// and the in-place absolute-path resolution of relative and already-absolute entries.
 
 package burlerengine
 
@@ -14,10 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestProfile_Validate table-drives validateReview and validateFix over the happy paths and every fail-loud rule.
-// The two path-resolution rows also assert, through check, that every path field is rewritten in place.
-// Each relative entry is joined onto worktreeRoot,
-// and an already-absolute entry outside it survives unchanged apart from filepath.Clean.
 func TestProfile_Validate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -263,9 +258,9 @@ func TestProfile_Validate(t *testing.T) {
 			errSubstr: "profile.FixScope must be",
 		},
 		{
-			// An empty ClusterFan, the default, skips fan resolution entirely:
+			// An empty ClusterFan, the default, skips fan resolution:
 			// clustering stays off unless a profile names a fan.
-			// validate must not error even when the config defines no fans at all.
+			// validate must not error even when the config defines no fans.
 			name: "clusterfan empty skips resolution",
 			mutate: func(t *testing.T, root string, p *Profile) {
 				p.ClusterFan = ""
@@ -336,8 +331,8 @@ func TestProfile_Validate(t *testing.T) {
 			errSubstr: "profile.FixerReportPath must not be empty",
 		},
 		{
-			// A same-path pair must be rejected.
-			// One write would satisfy both shuttle file output entries, collapsing the contract into one file.
+			// With a same-path pair, one write would satisfy both shuttle file output entries,
+			// collapsing the contract into one file.
 			name: "reviewpath and fixerreportpath identical (literal)",
 			mutate: func(t *testing.T, root string, p *Profile) {
 				p.FixerReportPath = p.ReviewPath
@@ -381,7 +376,7 @@ func TestProfile_Validate(t *testing.T) {
 				if tt.errSubstr != "" && !strings.Contains(err.Error(), tt.errSubstr) {
 					t.Errorf("validate() error = %q; want substring %q", err.Error(), tt.errSubstr)
 				}
-				// A fan-resolution error carries the lenses package's prefix, every other validate error burler's.
+				// A fan-resolution error must carry the lenses: prefix, every other validate error burler:.
 				prefix := "burler: "
 				if strings.HasPrefix(err.Error(), "lenses: ") {
 					prefix = "lenses: "
@@ -410,9 +405,6 @@ func TestProfile_Validate(t *testing.T) {
 	}
 }
 
-// TestProfileValidate_ClusterExclude table-drives Profile.ClusterExclude through validate.
-// The cases cover the drop, no-op, and fallback paths and the without-ClusterFan errors.
-//
 //testtiming:keep pins the exclusion semantics, the resolved lens order and text and the ClusterExclude-without-ClusterFan error, which the Validate table covering its blocks does not assert
 func TestProfileValidate_ClusterExclude(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -540,7 +532,7 @@ func TestProfileValidate_ClusterExclude(t *testing.T) {
 }
 
 // diffStrings reports whether got and want differ in length or in content.
-// The comparison is order-sensitive: a permutation counts as a difference.
+// A permutation counts as a difference.
 func diffStrings(got, want []string) bool {
 	if len(got) != len(want) {
 		return true

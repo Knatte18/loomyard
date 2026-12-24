@@ -14,7 +14,7 @@ import (
 const ProjectSkillsDir = ".claude/skills"
 
 // BoardPolicySkill is the name a session loads the board policy under:
-// a project skill rendered into every worktree, so a hub adds its own board rules with no lym release.
+// a project skill in every worktree, so a hub adds its own board rules with no lym release.
 const BoardPolicySkill = "board-policy"
 
 // RetiredBoardPolicySkill is the name the board policy had as a skill of the ly plugin.

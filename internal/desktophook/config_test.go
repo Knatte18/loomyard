@@ -19,8 +19,6 @@ func configWith(command string, waitMs int, placement string) desktophook.Config
 	return desktophook.Config{WindowCommand: command, WindowWaitMs: waitMs, WindowPlacement: placement}
 }
 
-// TestLoadConfig covers the template defaults and machine overrides of the window and placement keys.
-// It also covers the refused values and a local override refused for a machine key.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -23,6 +23,7 @@ type rendezvous struct {
 	all       chan struct{}
 }
 
+// newRendezvous returns a rendezvous for count goroutines.
 func newRendezvous(count int32) *rendezvous {
 	r := &rendezvous{all: make(chan struct{})}
 	r.remaining.Store(count)
@@ -30,7 +31,6 @@ func newRendezvous(count int32) *rendezvous {
 }
 
 // arrive waits until every goroutine has arrived.
-// It fails tb when the others do not arrive within a minute, which only a build queued behind this one causes.
 func (r *rendezvous) arrive(tb testing.TB) {
 	if r.remaining.Add(-1) == 0 {
 		close(r.all)
@@ -92,7 +92,7 @@ func buildState(tb testing.TB, h *Hub) {
 	AddPair(tb, h, buildStateSlug)
 }
 
-// The build-state registrations run buildState over the base shape's one pair, on each hub kind.
+// The build-state registrations build over the base shape's one pair, on each hub kind.
 var (
 	buildStateRegistration = &Registration{
 		Key:   "test-build-state",
@@ -122,11 +122,6 @@ func boardUpstreamRef(tb testing.TB, h *Hub) string {
 	return gitkit.Git(tb, h.BoardDir(), "config", "--get", "branch."+branch+".merge")
 }
 
-// TestCopyRegistered_CopyHoldsTheBuildAndIsolatesWrites runs one row per hub kind.
-// It asserts that a copy holds the build's commit and every pair.
-// Its board's history is as long as the template's, with the relocated binding folded into its HEAD and pushed.
-// A one-repository copy's code and records share one origin under the copy's root, whose code branch the fold left alone.
-// It writes and pushes into that copy, and asserts the template is unchanged and a later copy holds none of the write.
 func TestCopyRegistered_CopyHoldsTheBuildAndIsolatesWrites(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -229,13 +224,11 @@ func assertBindingFoldedAndPushed(t *testing.T, h *Hub) {
 	}
 }
 
-// TestSharedHub_PackedTemplateHoldsNoLooseObject takes a shape's template no other test takes.
-// It asserts that the SharedHub sees no change since the build,
-// and that no repository of the template holds a loose object or a loose branch ref.
 func TestSharedHub_PackedTemplateHoldsNoLooseObject(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// No other test takes this shape's template.
 	shape := Shape{Anchor: "backend", Pairs: []string{TemplatePairSlug}}
 	SharedHub(t, shape)
 	root := templateFor(t, shapeRegistration(t, shape)).root
@@ -331,9 +324,6 @@ var failingBuilds = []failingBuild{
 	}),
 }
 
-// TestCopyRegistered_FailedBuildFailsEveryCallerNamingTheKey runs one row per way a build fails.
-// It asserts that the first caller fails naming the key and the cause.
-// It also asserts that a later caller fails naming the key without a rebuild.
 func TestCopyRegistered_FailedBuildFailsEveryCallerNamingTheKey(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

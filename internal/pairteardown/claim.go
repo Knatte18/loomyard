@@ -66,7 +66,7 @@ func settleClaim(status *string, landed, battenSeeded bool, battenState string, 
 
 // settleBoardClaim settles the removed pair's board entry once its removal succeeded.
 // A cleared claim is written as the draft status, so the task is not started again until it is released.
-// A board or status read failure warns and writes nothing, and a failed write warns.
+// A failure is only logged.
 func (t *Teardown) settleBoardClaim(slug string, landed bool) {
 	status, found, err := t.readClaim(slug)
 	if err != nil {

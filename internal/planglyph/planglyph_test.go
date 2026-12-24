@@ -1,5 +1,5 @@
-// planglyph_test.go covers the composition of ValidateFormat and Validate over planparser's own checks.
-// It also covers the language: none short-circuit of resolvePass and the deduplication in collectGlyphTargets.
+// planglyph_test.go covers ValidateFormat and Validate over planparser's own checks.
+// It also covers resolvePass under language: none and the deduplication in collectGlyphTargets.
 
 package planglyph
 
@@ -15,28 +15,27 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ValidateFormat is the whole-plan plan gate over plan with the default types loader.
-// It returns planparser.ValidateFormat's findings converted, then the resolve-backed and plan-gate findings.
+// ValidateFormat returns the findings of the whole-plan gate over plan:
+// the plan-format findings, then the resolve-backed and plan-gate findings.
 // Its second return is a non-nil ErrQuarryUnavailable-wrapped error exactly when quarry could not answer,
 // and the findings already collected come back alongside it.
 func ValidateFormat(plan *planparser.Plan, worktreeRoot string) ([]Finding, error) {
 	return validateFormat(plan, worktreeRoot, defaultTypesLoader)
 }
 
-// ValidateRework is the rework gate over plan with the default types loader:
-// ValidateFormat's findings, then planparser.CheckFirstCard's finding when plan's first_card differs from told.
+// ValidateRework returns the findings of the rework gate over plan:
+// those of the whole-plan gate, then a rework-first-card finding when plan's first_card differs from told.
 func ValidateRework(plan *planparser.Plan, worktreeRoot string, told int) ([]Finding, error) {
 	return validateRework(plan, worktreeRoot, told, defaultTypesLoader)
 }
 
-// Validate is ValidateFormat plus the plan-unapproved approval gate, with the default types loader.
+// Validate returns the findings of the whole-plan gate over plan and those of the plan-unapproved approval gate.
 func Validate(plan *planparser.Plan, worktreeRoot string) ([]Finding, error) {
 	return validate(plan, worktreeRoot, defaultTypesLoader)
 }
 
-// minimalPlan returns a *planparser.Plan for tests of ValidateFormat and Validate that skips ParsePlan.
-// It sets Format 5 and language none, so resolvePass opens no repository.
-// It has no cards, so every card-scoped check reports clean.
+// minimalPlan returns a hand-built, unapproved plan in dir with Format 5, language none and no cards.
+// Under language none no repository is opened, and with no cards every card-scoped check reports clean.
 func minimalPlan(t *testing.T, dir string) *planparser.Plan {
 	t.Helper()
 	return &planparser.Plan{
@@ -47,14 +46,12 @@ func minimalPlan(t *testing.T, dir string) *planparser.Plan {
 	}
 }
 
-// TestValidateFormat_ConvertsFindingsUnchanged asserts that ValidateFormat returns planparser's findings unchanged:
-// each keeps its Check, Card and Detail, and its Severity is SeverityBlocking.
-// Under language: none the returned error is nil.
 func TestValidateFormat_ConvertsFindingsUnchanged(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
 	plan := minimalPlan(t, dir)
-	plan.Format = 4 // deliberately wrong, to force a format-unrecognized finding.
+	// Deliberately wrong, to force a format-unrecognized finding.
+	plan.Format = 4
 
 	want := planparser.ValidateFormat(plan, dir)
 	got, err := ValidateFormat(plan, dir)
@@ -75,8 +72,6 @@ func TestValidateFormat_ConvertsFindingsUnchanged(t *testing.T) {
 	}
 }
 
-// TestValidate_AddsPlanUnapproved asserts that Validate returns everything ValidateFormat returns.
-// It also returns the plan-unapproved finding.
 func TestValidate_AddsPlanUnapproved(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
@@ -106,12 +101,10 @@ func TestValidate_AddsPlanUnapproved(t *testing.T) {
 	}
 }
 
-// TestResolvePass_LanguageNoneOpensNoRepository asserts that resolvePass returns cleanly when plan.Language is "none":
-// no panic, no findings and a nil error, even against a directory that is not a quarry repository.
-// That proves no quarry call is made.
 func TestResolvePass_LanguageNoneOpensNoRepository(t *testing.T) {
 	tiergate.Require(t, 0)
 	plan := minimalPlan(t, t.TempDir())
+	// Not a quarry repository, so a clean result proves that no quarry call is made.
 	nonRepo := t.TempDir() + "/does-not-exist"
 
 	got, err := resolvePass(plan, nonRepo, nil, nil)
@@ -123,12 +116,11 @@ func TestResolvePass_LanguageNoneOpensNoRepository(t *testing.T) {
 	}
 }
 
-// TestValidate_QuarryUnavailableReturnsPureFindingsAlongsideTheError asserts Validate returns ErrQuarryUnavailable:
-// it also returns the pure findings it had already collected, when the worktree root does not name a quarry repository.
 func TestValidate_QuarryUnavailableReturnsPureFindingsAlongsideTheError(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
-	plan := &planparser.Plan{Dir: dir, Format: 4, Language: "go", Approved: false} // format 4 forces a pure finding too.
+	// Format 4 forces a pure finding too.
+	plan := &planparser.Plan{Dir: dir, Format: 4, Language: "go", Approved: false}
 	nonRepo := filepath.Join(t.TempDir(), "does-not-exist")
 
 	got, err := Validate(plan, nonRepo)
@@ -240,14 +232,11 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 	})
 }
 
-// TestValidate_UnparseablePlanDirectoryIsAnInfrastructureError asserts an unreadable plan directory:
-// it is reported as a gate or infrastructure failure, never as a plan finding.
-// The gate could not read the artifact; it found no defect in it.
-//
-// It must also not be reported as a quarry outage.
-// The failure comes from parsing and writing the plan.
-// Such a report would send the operator to the wrong subsystem.
-// The callers' non-quarry branch fails the gate with an accurate message that names the plan.
+// TestValidate_UnparseablePlanDirectoryIsAnInfrastructureError asserts that an unreadable plan directory
+// is reported as a gate or infrastructure failure, never as a plan finding:
+// the gate could not read the artifact, and it found no defect in it.
+// It must not be reported as a quarry outage either, since the failure lies with the plan,
+// and such a report would send the operator to the wrong subsystem.
 func TestValidate_UnparseablePlanDirectoryIsAnInfrastructureError(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
@@ -285,8 +274,6 @@ func TestValidate_UnparseablePlanDirectoryIsAnInfrastructureError(t *testing.T) 
 	}
 }
 
-// TestCollectGlyphTargets_DeduplicatesAcrossCards asserts a glyph referenced by two cards collapses into one target.
-// Non-glyph-shaped refs (a path, a bare symbol, a plan: handle) are excluded.
 func TestCollectGlyphTargets_DeduplicatesAcrossCards(t *testing.T) {
 	tiergate.Require(t, 0)
 	plan := &planparser.Plan{
@@ -302,16 +289,14 @@ func TestCollectGlyphTargets_DeduplicatesAcrossCards(t *testing.T) {
 	}
 }
 
-// TestResolvePass_FileRenameNewSideIsNotAFinding asserts that a file rename's New side is never a finding.
-// The New side canonicalizes to the self glyph of a file that exists only once the rename lands,
-// so it resolves not_found against the pre-rename tree.
-// The status policy must not report that not_found as a finding.
 func TestResolvePass_FileRenameNewSideIsNotAFinding(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": resolveFixture})
 	_, plan := writeLanguagePlan(t, "go", []string{
 		"**Rename:**\n- `sub/a.go` -> `sub/b.go`\n\n**Intent:** rename the file\n"})
 
+	// The New side canonicalizes to the self glyph of a file that exists only once the rename lands,
+	// so it resolves not_found against the pre-rename tree.
 	got, err := resolvePass(plan, root, nil, nil)
 	if err != nil {
 		t.Fatalf("resolvePass(...) returned error: %v", err)
@@ -321,13 +306,12 @@ func TestResolvePass_FileRenameNewSideIsNotAFinding(t *testing.T) {
 	}
 }
 
-// TestValidateRework asserts ValidateRework returns ValidateFormat's findings,
-// and it adds a blocking rework-first-card finding only when first_card differs from the told number.
 func TestValidateRework(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
 	plan := minimalPlan(t, dir)
-	plan.Format = 4 // forces a format-unrecognized finding so the prefix is non-empty.
+	// Forces a format-unrecognized finding so the prefix is non-empty.
+	plan.Format = 4
 	plan.FirstCard = 3
 
 	base, err := ValidateFormat(plan, dir)
@@ -370,7 +354,8 @@ func TestValidateRework(t *testing.T) {
 	})
 }
 
-// forthcomingFindings runs resolvePass over a two-card plan in which card 1 is completed and card 2 is pending.
+// forthcomingFindings returns the resolve findings of a two-card plan built from card1 and card2,
+// in which card 1 is completed and card 2 is pending.
 // Card 1 is marked forthcoming only when the forthcoming argument is true.
 func forthcomingFindings(t *testing.T, card1, card2 string, forthcoming bool) []Finding {
 	t.Helper()
@@ -388,6 +373,7 @@ func forthcomingFindings(t *testing.T, card1, card2 string, forthcoming bool) []
 	return got
 }
 
+// hasCheck reports whether findings holds a finding whose Check is check.
 func hasCheck(findings []Finding, check string) bool {
 	for _, f := range findings {
 		if f.Check == check {
@@ -397,8 +383,6 @@ func hasCheck(findings []Finding, check string) bool {
 	return false
 }
 
-// TestResolvePass_ForthcomingCreateTargetExcludedFromStatus asserts the status check excludes a Create target.
-// A pending card's Uses of that target are excluded only when the completed card declaring it is forthcoming.
 func TestResolvePass_ForthcomingCreateTargetExcludedFromStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	card1 := "**Create:**\n- `sub#Gadget`\n\n**Intent:** add the gadget\n"
@@ -412,11 +396,6 @@ func TestResolvePass_ForthcomingCreateTargetExcludedFromStatus(t *testing.T) {
 	}
 }
 
-// TestValidateFormat_MissingMemberFindings asserts the glyph-not-found detail over a real Go fixture tree.
-// A member a card's Create handle names resolves for that card and every later one,
-// and a card before its creator is told to move the use.
-// A member no card creates lists the members declared beside it.
-// A forthcoming creator counts as preceding every pending card, which the dispatch gate rows pin.
 func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -503,9 +482,6 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	}
 }
 
-// TestValidateFormat_PartScope asserts the plan-gate form keeps a file self glyph out of the status policy.
-// The exclusion applies to a glyph the part scope's Paths hold;
-// without the scope, it is reported as glyph-not-found.
 func TestValidateFormat_PartScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -533,8 +509,6 @@ func TestValidateFormat_PartScope(t *testing.T) {
 	}
 }
 
-// TestValidateFormat_AheadScope asserts the plan-gate form reads a member and a file the ahead scope creates as present.
-// Without the scope, the same refs are reported as glyph-not-found and path-missing.
 func TestValidateFormat_AheadScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -565,8 +539,6 @@ func TestValidateFormat_AheadScope(t *testing.T) {
 	}
 }
 
-// TestResolvePass_ForthcomingRenameNewSideExcludedFromStatus asserts the status check excludes a Rename New side.
-// A pending card's Uses of the New side are excluded only when the completed card declaring it is forthcoming.
 func TestResolvePass_ForthcomingRenameNewSideExcludedFromStatus(t *testing.T) {
 	tiergate.Require(t, 0)
 	card1 := "**Rename:**\n- `sub#Thing` -> `sub#Widget`\n\n**Intent:** rename the type\n"
@@ -580,21 +552,17 @@ func TestResolvePass_ForthcomingRenameNewSideExcludedFromStatus(t *testing.T) {
 	}
 }
 
-// TestResolvePass_ForthcomingCardIsNotResolved asserts a forthcoming card draws no create-already-exists.
-// The card is not resolved, so its own Create target, which already exists, draws no such finding.
 func TestResolvePass_ForthcomingCardIsNotResolved(t *testing.T) {
 	tiergate.Require(t, 0)
 	card1 := "**Create:**\n- `sub#Foo`\n\n**Intent:** already landed\n"
 	card2 := "**Edit:**\n- `sub#Thing`\n\n**Intent:** unrelated\n"
 
+	// A forthcoming card is not resolved, so its own Create target, which already exists, draws no finding.
 	if got := forthcomingFindings(t, card1, card2, true); hasCheck(got, "create-already-exists") {
 		t.Errorf("forthcoming card: findings = %+v; want no create-already-exists", got)
 	}
 }
 
-// TestValidateDispatch_DeleteTargetGone asserts a pending card's already-absent Delete target is informational.
-// It is reported as delete-target-gone only once a card is completed.
-// A Uses or Edit of the same target keeps its blocking finding.
 func TestValidateDispatch_DeleteTargetGone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

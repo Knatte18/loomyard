@@ -1,14 +1,5 @@
 // set.go implements the non-interactive `lym config <module> --set key=value` and `--unset key` write paths.
-// Each writes one layer's file with a single mutation, without opening an editor or looping on validation.
-// A standalone or seed-only base is scaffolded from the template when absent,
-// and a freshly scaffolded file is removed when the write fails.
-// Each write replaces the file whole through a rename, so a reader never sees it part-written.
-// A hub's base and every layer above it are sparse and hold only the keys set.
-// A local write is checked against the local rule, and a machine write against the machine rule.
-// A hub worktree write is checked against the worktree rule.
-// Each check runs before anything is written.
-// An overlay module's base scaffold holds empty per-name maps,
-// and a hub worktree write that picks a layer the base does not pick is refused.
+// Each write replaces one layer's file whole through a rename, so a reader never sees it part-written.
 
 package configengine
 
@@ -23,7 +14,6 @@ import (
 )
 
 // layerPath returns the file of layer under dirs and the dir whose _lym/ must exist for it.
-// A layer that does not apply under dirs is an error.
 func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error) {
 	path, applies := LayerFile(dirs, spec, layer)
 	if !applies {
@@ -38,23 +28,15 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 
 // Set writes pairs into the layer's file of spec under dirs.
 // It never opens an editor and never loops on validation failure.
-// A standalone or seed-only base layer is scaffolded from the template when absent,
-// and a freshly scaffolded file is removed when the write fails.
+// A standalone or seed-only base layer is scaffolded from the template when absent;
+// an overlay module's base scaffold holds empty per-name maps.
 // A hub's base layer and every layer above the base are sparse:
 // only the keys set are written, and nothing is scaffolded.
 // A local-layer write is checked against the local rule, and a machine-layer write against the machine rule.
 // A worktree-layer write above a hub's default file is checked against the worktree rule.
-// A refused write writes nothing.
-// A pair whose key is an old name of the spec's MovedKeys is refused, naming the set of the new path.
-// An old name that is also the area its new path lies under is not refused as moved when its value is a flow mapping;
-// the template judges that pair as any other pair naming the area.
-// A pair whose key is a MovedAway key or lies under one is refused too.
-// Another module's move table took that key out of the module.
-// The refusal names the set of the new full name in its module.
+// A refused write writes nothing, and a freshly scaffolded file is removed when the write fails.
 // A spec with an overlay is judged against its effective template:
 // the one the written base document picks, or for a layer above the base the one the base file picks.
-// An unknown selector value fails before anything is written,
-// and a hub worktree write that leaves the selector with a value other than the default file's is refused.
 // A spec with JSONEntries writes a pair with an undotted key as one whole top-level entry on every layer,
 // and a pair with a dotted key as the one value below an entry that the key names;
 // an absent base layer is scaffolded from the template first.
@@ -133,7 +115,6 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 // That includes a retired key and an old name of the spec's MovedKeys.
 // A mapping the removal leaves empty is removed with its key.
 // A file left with no key holds a comment line, never zero bytes.
-// An absent file, or a key the file does not hold, is an error naming the file, and nothing is written.
 func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 	path, owner, err := layerPath(dirs, spec, layer)
 	if err != nil {

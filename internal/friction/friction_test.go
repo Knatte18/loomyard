@@ -1,4 +1,4 @@
-// friction_test.go covers Directive's three roles and WarnIfMarkerAbsent.
+// friction_test.go covers Directive's roles and WarnIfMarkerAbsent.
 // The tests spawn nothing.
 
 package friction

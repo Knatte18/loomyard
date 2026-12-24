@@ -65,12 +65,11 @@ func snapshotPrimeConfig(prior map[string][]byte, prime fabriclayout.CodeWorktre
 // foldPrimeConfig folds each per-worktree module's file in the prime's anchor into the board's file of that module.
 // The prime's file is laid over the board's, so a key both set takes the prime's value, the one the prime ran on,
 // and the prime's file is removed.
-// A prime mid-merge is left as it is, and its worktree step leaves the build stamp stale.
+// A prime mid-merge is left as it is, and the build stamp is left stale.
 // A prime file with uncommitted changes, staged or untracked included, is left as it is too,
 // so the removal commit never takes in an operator's edit; deferred reports it.
 // So is a prime file that does not parse, and a beam.yaml holding an account number whose rename waits for its letter.
 // A removal an earlier walk left uncommitted joins primeFiles, so this walk commits it.
-// A board file that does not parse fails the fold with a *configsync.FileError naming it.
 func foldPrimeConfig(boardDir string, prime fabriclayout.CodeWorktree) (primeFold, error) {
 	var fold primeFold
 	anchorRel, err := filepath.Rel(prime.Path, prime.Anchor)

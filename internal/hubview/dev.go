@@ -1,5 +1,5 @@
 // dev.go holds what a dev-mode server reads from its directory anew on each request:
-// the templates, the static files and the layouts, and the digest an open page polls to reload itself.
+// the templates, the static files and the layouts, and the digest that tells an open page to reload itself.
 
 package hubview
 
@@ -66,7 +66,7 @@ func (d *devFiles) parse(name string, embedded *template.Template) (*template.Te
 	return template.ParseFS(files, parsed...)
 }
 
-// layoutsPath is the path of the directory's layouts file.
+// layoutsPath returns the path of the directory's layouts file.
 func (d *devFiles) layoutsPath() string {
 	return filepath.Join(d.dir, devLayoutsFile)
 }
@@ -81,7 +81,7 @@ func (d *devFiles) readFile(name string) ([]byte, error) {
 	return fs.ReadFile(root.FS(), name)
 }
 
-// layouts reads the directory's layouts.
+// layouts returns the directory's layouts.
 func (d *devFiles) layouts() (viewconfig.Config, error) {
 	var cfg viewconfig.Config
 	content, err := d.readFile(devLayoutsFile)

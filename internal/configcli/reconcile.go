@@ -18,17 +18,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
-// runReconcile is the package-private handler for the lym config reconcile subcommand.
+// runReconcile runs lym config reconcile and returns the exit code: 0 on success, 1 on any error.
 //
 // With no layer it reconciles the worktree's own and local config files against their templates.
-// With layer default it reconciles every file under the Bolt checkout instead, guarded and committed there on apply.
-// Any other layer is refused.
-// A run whose worktree is the Bolt checkout itself is refused too.
-// It would reconcile the hub's files as a worktree's.
-// It emits a JSON envelope.
+// With layer default it reconciles every file under the Bolt checkout instead, committed there on apply.
+// It writes a JSON envelope to out.
 // When apply is false (dry-run) no files are written.
 // An apply that rewrote a file of a module holding a setting the board shows re-renders the board.
-// Returns exit code 0 on success, 1 on any error.
 func runReconcile(ctx context.Context, out io.Writer, apply bool, layer string) int {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {

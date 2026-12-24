@@ -1,6 +1,5 @@
 // spawn.go starts the orch's detached lym children:
-// the `lym orch watch` watcher that `start` launches,
-// and the `lym orch move-account` relaunch that an account change, or a bring-up in the orch's own pane, hands off.
+// the `lym orch watch` watcher and the `lym orch move-account` relaunch.
 // Each outlives the command that began it.
 
 package orchcli
@@ -33,7 +32,7 @@ func (c *orchCLI) spawnWatcherProcess() error {
 
 // startDetached starts `<lym> args...` detached in dir and returns its pid.
 // The child's output is appended to the log at logPath.
-// The child is reaped in the background, so one that exits while this process lives is not left a zombie.
+// A child that exits while this process lives is not left a zombie.
 func startDetached(dir, logPath string, args ...string) (int, error) {
 	exe, err := selfexec.LymBinary()
 	if err != nil {

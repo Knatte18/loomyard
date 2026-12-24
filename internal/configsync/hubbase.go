@@ -40,9 +40,9 @@ type hubBaseOutcome struct {
 	templateBase []byte
 }
 
-// decideHubBaseFile decides the reconcile of m's base file under boardDir, as ReconcileHubWideAt applies it.
+// decideHubBaseFile decides the reconcile of m's base file under boardDir.
 // primeBaseDir only names the prime's copy in a failure.
-// pruneUnknown and seedDefaults are the options of the same names.
+// pruneUnknown and seedDefaults are the reconcile's options of the same names.
 // A failure is a *FileError naming the board file, the prime's copy or the template base.
 func decideHubBaseFile(m configreg.Module, boardDir, primeBaseDir string, in hubBaseFile, pruneUnknown, seedDefaults bool) (hubBaseOutcome, error) {
 	cfgPath := configengine.ConfigFile(boardDir, m.Name)
@@ -164,7 +164,7 @@ func decideHubBaseFile(m configreg.Module, boardDir, primeBaseDir string, in hub
 
 // moveSettingsBlocks moves the old keys of every second-level mapping of document, the file of the module named module.
 // It returns one line per change, naming the file and its block.
-// A document that is no mapping comes back unchanged, for the follow to report.
+// A document that is no mapping comes back unchanged.
 func moveSettingsBlocks(mover *configreg.SettingsMover, module string, document []byte) ([]byte, []string, error) {
 	var tops map[string]yaml.Node
 	if yaml.Unmarshal(document, &tops) != nil {

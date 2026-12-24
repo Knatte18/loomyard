@@ -1,5 +1,5 @@
 // arbitrate.go holds the shed driver's side of the arbiter:
-// the seam a recipe wires, the request the driver hands it, the call that acts on its verdict,
+// the seam to it, the request the driver hands it, the call that acts on its verdict,
 // and the outcome line it logs once a resume is consumed.
 
 package sheddriver
@@ -23,15 +23,17 @@ type ArbiterSeam struct {
 	// Judge spawns the arbiter for the stop request names, or returns the verdict of an earlier attempt.
 	Judge func(request ArbiterRequest) (ArbiterOutcome, error)
 	// AttemptEnvelope returns the stop envelope the arbiter attempt in attemptDir recorded, and when it was spawned.
-	// A restarted driver reads it for an attempt it finds on disk.
+	// It answers for an attempt left on disk from before a restart.
 	AttemptEnvelope func(attemptDir string) (envelopePath string, spawned time.Time, err error)
-	// JudgesFirst reports whether a blocked stop goes to the arbiter before the tackler judges it; nil marks no stop.
+	// JudgesFirst reports whether a blocked stop goes to the arbiter before the tackler judges it;
+	// nil marks no stop.
 	JudgesFirst func(producer, reason string) bool
 	// BudgetEscalation reports whether the awaiting stop at producer is a review escalation of cause budget.
-	// The stop's class names such an escalation; nil marks none.
+	// The stop's class names such an escalation;
+	// nil marks none.
 	BudgetEscalation func(producer string) (bool, error)
 	// FileNote files note on the board, creating it or rewriting the entry of the same slug.
-	// The driver calls it for each note an arbiter resume's outcome carries, before the run goes on.
+	// Each note an arbiter resume's outcome carries is filed before the run goes on.
 	FileNote func(note ArbiterNote) error
 	// TakesHandBack is whether this arbiter takes a tackler's own hand-back before the run's parent.
 	TakesHandBack bool
@@ -81,7 +83,8 @@ type arbiterSettled struct {
 }
 
 // withoutHandBackClause returns text without its clause that sends the reader to the run's parent.
-// The clause runs to the next semicolon, and whatever follows is kept.
+// The clause runs to the next semicolon,
+// and whatever follows is kept.
 func withoutHandBackClause(text string) string {
 	before, after, found := strings.Cut(text, "; "+HandBackWayForward)
 	if !found {
@@ -108,8 +111,7 @@ func withTacklerQuestion(question, tacklerQuestion string) string {
 }
 
 // arbitrate asks the arbiter to judge stop and acts on its verdict, holding any pause first.
-// from is the tackler verdict that sent the stop on, the zero envelope when no tackler verdict did:
-// an escalate hands the arbiter its case brief, and a hand-back its verdict file.
+// from is the tackler verdict that sent the stop on, the zero envelope when no tackler verdict did.
 // A resume leaves the attempt the next step consumes;
 // at an awaiting stop it also leaves the outcome that step logs once it has consumed the attempt.
 // A refusal or a hand-on hands back, and at an awaiting stop relays its parent notice.
@@ -118,7 +120,6 @@ func withTacklerQuestion(question, tacklerQuestion string) string {
 // It leaves out the error's way forward that sends its reader to that parent, and keeps the rest of the error.
 // After a tackler's hand-back, the question of a refusal or a hand-on ends with the tackler's own.
 // With no arbiter wired it hands back at once, relaying the same notice.
-// The moved-run and spawn-record rules are the tackler's.
 func (d *goDriver) arbitrate(ctx context.Context, stop Stop, from TacklerEnvelope) (next Stop, exit bool, err error) {
 	relay := ""
 	if stop.Key().State == string(shedengine.StateAwaiting) {
@@ -201,8 +202,8 @@ func (d *goDriver) arbitrate(ctx context.Context, stop Stop, from TacklerEnvelop
 
 // logArbiterSettled logs that the arbiter settled the review escalation and resumed the run.
 // The run's parent is told nothing: a stop the arbiter settles leaves it nothing to answer.
-// It is called once a step has consumed the arbiter's resume, and does nothing when no outcome is pending;
-// a refused resume hands back and logs no outcome.
+// Call it only once a step has consumed the arbiter's resume.
+// It does nothing when no outcome is pending.
 func (d *goDriver) logArbiterSettled() {
 	pending := d.pendingSettled
 	if pending == nil {

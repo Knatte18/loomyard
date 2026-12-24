@@ -20,8 +20,8 @@ const (
 	overviewTableEnd   = "<!-- /lym:autonomy-table -->"
 )
 
-// overviewTableMismatch cuts the block between the table markers out of doc.
-// It returns a description of any difference from want, or "" when the block equals it.
+// overviewTableMismatch returns a description of any difference from want in the block between the table markers in doc,
+// or "" when the block equals want.
 func overviewTableMismatch(doc, want string) string {
 	_, afterStart, ok := strings.Cut(doc, overviewTableStart+"\n")
 	if !ok {

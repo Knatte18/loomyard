@@ -1,4 +1,4 @@
-// roundcheck_test.go tables CheckReviewRound over every refusal of the round checks and the reviews they accept.
+// roundcheck_test.go tests every refusal of the round checks and the reviews they accept.
 
 package burlerengine
 

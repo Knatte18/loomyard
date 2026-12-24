@@ -1,5 +1,5 @@
 // watcher_config.go keeps a running watcher on the current orch.yaml.
-// A changed layer file is loaded at the next tick, and the thresholds in force are recorded in State.
+// A changed layer file is loaded at the next tick, and the thresholds in force are recorded in the watcher's state.
 
 package orchengine
 
@@ -11,7 +11,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// configFollow is how the watcher follows orch.yaml; the zero value follows nothing.
+// configFollow is how the watcher follows orch.yaml;
+// the zero value follows nothing.
 type configFollow struct {
 	// read answers the config and whether it was loaded at this call, nil when the watcher was never told one.
 	read func() (cfg Config, loaded bool, err error)
@@ -19,13 +20,14 @@ type configFollow struct {
 	failures logger.Episode
 }
 
-// configFileStamp identifies one version of a config layer file; the zero value is a file that cannot be read.
+// configFileStamp identifies one version of a config layer file;
+// the zero value is a file that cannot be read.
 type configFileStamp struct {
 	modTimeNS int64
 	size      int64
 }
 
-// ConfigReader returns a reader of the orch config under dirs for a caller that polls it.
+// ConfigReader returns a reader of the orch config under dirs.
 // The first call loads the config, and a later call loads it only when a layer file changed since the last good load.
 // loaded is false, and cfg is zero, when nothing changed or the load failed.
 // A failed load is tried again at the next call.

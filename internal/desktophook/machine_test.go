@@ -1,4 +1,4 @@
-// machine_test.go holds the fixture helper both test tiers use: a hub's desktop machine override.
+// machine_test.go holds the fixture helper for a hub's desktop machine override.
 
 package desktophook_test
 

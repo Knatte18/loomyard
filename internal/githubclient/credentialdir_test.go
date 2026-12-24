@@ -70,10 +70,6 @@ func assertAbsent(t *testing.T, path string) {
 	}
 }
 
-// TestCredentialDir_MovesOldPlaceTokens pins the move of token files from the old place into the credential directory.
-// A file the credential directory lacks moves with its content intact.
-// A newer old-place file replaces the credential directory's.
-// An old-place file not newer than the credential directory's is removed.
 func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	tiergate.Require(t, 0)
 	oldDir, newDir := setCredentialPlaces(t)
@@ -102,8 +98,6 @@ func TestCredentialDir_MovesOldPlaceTokens(t *testing.T) {
 	assertAbsent(t, filepath.Join(oldDir, "credentials.json"))
 }
 
-// TestCredentialDir_UnreadableOldPlace pins what an old place that cannot be read does.
-// CredentialDir moves nothing from it and returns no error.
 func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -119,9 +113,6 @@ func TestCredentialDir_UnreadableOldPlace(t *testing.T) {
 	}
 }
 
-// TestCredentialDir_LinkedOldPlaceTokens pins what links at the old place do.
-// A token file that is a link stays, and the move reports ErrCredentialMigration;
-// the other token files still move.
 func TestCredentialDir_LinkedOldPlaceTokens(t *testing.T) {
 	tiergate.Require(t, 0)
 	if runtime.GOOS == "windows" {

@@ -101,7 +101,6 @@ func requireDoneChecksClean(t *testing.T, plan *planparser.Plan, cards []planpar
 	}
 }
 
-// TestGlyphChain_OverOneRealRepository drives the glyph chain past the plan gate over one real git repository.
 // Each leg that commits starts a branch of its own at the base commit, so no leg reads another's commits.
 // Those legs share one work tree, so they run one after another.
 func TestGlyphChain_OverOneRealRepository(t *testing.T) {
@@ -187,7 +186,7 @@ func checkShapeRowLegs(t *testing.T, repo *deltaFixtureRepo, base string) {
 func checkUnreferencedHandle(t *testing.T, f *deltaFixtureRepo, base string) {
 	t.Helper()
 	dir, plan := writeLanguagePlan(t, "go", []string{createCard(&createLeg{"plan:shapes#draft", "func NewFunc() int", ""})})
-	// This call does not assert the findings; it only canonicalizes the draft handle the bind matches.
+	// The call is here only to canonicalize the draft handle the bind matches.
 	if _, err := ValidateFormat(plan, f.root); err != nil {
 		t.Fatalf("ValidateFormat(...) returned error: %v", err)
 	}
@@ -200,8 +199,7 @@ func checkUnreferencedHandle(t *testing.T, f *deltaFixtureRepo, base string) {
 	requireDoneChecksClean(t, bound, bound.Cards[:1], f.root)
 }
 
-// checkReworkGenerations pins the rework-generations scenario.
-// Three cards share a file and validate clean at the plan gate.
+// checkReworkGenerations pins that three cards sharing a file validate clean at the plan gate.
 // Once card 1's code is bound, a dispatch with card 1 completed reports no blocking finding.
 // It also reports no redundant-file-target for card 2's file and for the handle built in that file.
 func checkReworkGenerations(t *testing.T, f *deltaFixtureRepo, base string) {
@@ -292,9 +290,10 @@ func checkRedundantPackage(t *testing.T, repo *deltaFixtureRepo, base string) {
 	}
 }
 
-// fatalTypesLoader fails the test when planGatePass calls it.
+// fatalTypesLoader fails the test on any load.
 type fatalTypesLoader struct{ t *testing.T }
 
+// load fails the test and returns an error.
 func (l fatalTypesLoader) load(string, []string) ([]*packages.Package, error) {
 	l.t.Error("typesLoader called; want the load skipped")
 	return nil, errors.New("unexpected load")
@@ -306,6 +305,7 @@ type countingTypesLoader struct {
 	calls int
 }
 
+// load counts the call and returns what next loads.
 func (l *countingTypesLoader) load(root string, dirs []string) ([]*packages.Package, error) {
 	l.calls++
 	return l.next.load(root, dirs)
@@ -322,18 +322,12 @@ const unrelatedCalls = "package callers\n\nimport (\n\t\"os/exec\"\n\t\"reflect\
 const usesOfMethod = "package callers\n\nimport \"example.com/glyphchain/callees\"\n\ntype usesEmbeds struct{ callees.Thing }\n\nfunc usesValue(t callees.Thing) int { return t.Method() }\n\nfunc usesPointer(t *callees.Thing) int { return t.Method() }\n\nfunc usesPromoted(e usesEmbeds) int { return e.Method() }\n\nfunc usesMethodValue(t callees.Thing) func() int { return t.Method }\n"
 
 // checkDeltaAndDrift commits an empty package, then Old and Kept, then the rename of Old to New.
-// It covers Delta's revision echo, created symbols and bad-revision error.
-// It also drives the repository's real rename answer into DetectDrift's gate one from both sides.
-//
-// Gate one asks "is this rename some declared Rename card's own expected outcome?"
-// by comparing quarry's RenamedPair.To.ID against resolveKeyFor(pair.New).
-// The plan format spells a symbol Rename's New side as a plan: handle, while quarry reports the bare glyph,
-// so a mismatch misreads every declared rename as drift and "repairs" work the plan asked for.
-// Every hand-built delta supplies both sides of that comparison itself.
-// Only a real quarry answer therefore shows that quarry's Symbol.ID spelling still matches.
-//
-// The rename step fails rather than skips when the answer carries no exact-tier pair.
-// A skip would restore that blind spot.
+// It covers the delta's revision echo, created symbols and bad-revision error.
+// It also drives the repository's real rename answer into drift detection's gate one from both sides.
+// A plan spells a symbol rename's new side as a plan: handle, while a real delta reports the bare glyph.
+// A mismatch between them misreads every declared rename as drift and "repairs" work the plan asked for.
+// A hand-built delta supplies both spellings itself, so only a real answer shows that they still match.
+// The rename step must fail, not skip, when the answer carries no exact-tier pair: a skip would leave that unchecked.
 func checkDeltaAndDrift(t *testing.T, f *deltaFixtureRepo) {
 	t.Helper()
 	empty := f.writeAndCommit("sub/a.go", "package sub\n", "first commit")
@@ -538,8 +532,8 @@ func checkTypedCallerCoverage(t *testing.T) {
 		// wantDeleteOrder lists "<severity> <location>" for every delete-before-reference finding of the plan gate, sorted:
 		// "<file>:<line>" when blocking and "<file> at line <n>" when informational.
 		wantDeleteOrder []string
-		// wantDispatchDeleteOrder lists "<severity> <location>" for every delete-before-reference finding of ValidateDispatch;
-		// it takes no loader; its rows are sorted and its locations take the forms wantDeleteOrder documents.
+		// wantDispatchDeleteOrder lists "<severity> <location>" for every delete-before-reference finding of ValidateDispatch,
+		// sorted, with locations in the forms wantDeleteOrder documents.
 		wantDispatchDeleteOrder []string
 		// bothChecks marks a row whose plan reports caller-uncovered and delete-before-reference;
 		// the two checks must share exactly one load.
@@ -795,6 +789,7 @@ func checkTypedCallerCoverage(t *testing.T) {
 			defer releaseHeld()
 
 			waitDir := t.TempDir()
+			// outcome holds what the slotted load returned.
 			type outcome struct {
 				findings []Finding
 				err      error

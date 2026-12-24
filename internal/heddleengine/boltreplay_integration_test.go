@@ -1,5 +1,5 @@
 // boltreplay_integration_test.go drives a Bolt pull whose local heddle.json commits are re-applied by entry.
-// Its hub is a hubforge hub, and the other machine writes on the hub's records origin.
+// The other machine writes on the hub's records origin.
 
 package heddleengine_test
 
@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// storeOf is a heddle store holding an entry per slug of texts, in slug order.
+// storeOf returns a heddle store holding an entry per slug of texts, in slug order.
 func storeOf(texts map[string]string) heddleengine.Store {
 	var slugs []string
 	for slug := range texts {
@@ -59,7 +59,7 @@ func storeTexts(t *testing.T, dir string) map[string]string {
 }
 
 // originStoreCommit commits a store of texts and the Bolt files rendered from it on origin's board branch.
-// It works from a clone of its own, as a heddle write on another machine does.
+// It commits as a heddle write on another machine does.
 // It returns the new tip.
 func originStoreCommit(t *testing.T, hub *hubforge.Hub, texts map[string]string) string {
 	t.Helper()
@@ -80,7 +80,6 @@ func originStoreCommit(t *testing.T, hub *hubforge.Hub, texts map[string]string)
 	return gitkit.RevParse(t, clone, "HEAD")
 }
 
-// TestBoltReplayOfHeddleEntries pins what heddle's replayer makes a Bolt pull do with local heddle.json commits.
 // Its steps run in order on one hub, each starting from a store both sides share; a failed step ends the flow.
 // It is not parallel: its second step captures the process logger.
 func TestBoltReplayOfHeddleEntries(t *testing.T) {

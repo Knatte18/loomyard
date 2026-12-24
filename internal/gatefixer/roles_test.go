@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestIsFixerRole pins which roles count as a fixer role, and the order Roles lists them in.
 func TestIsFixerRole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -134,6 +134,7 @@ func cloneOwners(owners boardengine.Owners) boardengine.Owners {
 	return boardengine.Owners{Prime: owners.Prime, Entries: maps.Clone(owners.Entries), Holds: slices.Clone(owners.Holds)}
 }
 
+// deps returns fake adopt dependencies for the machine here, backed by w.
 func (w *world) deps() adoptDeps {
 	return adoptDeps{
 		Machine:    func() (string, error) { return here, nil },
@@ -225,7 +226,7 @@ func (w *world) deps() adoptDeps {
 	}
 }
 
-// writeAdopt is the fake adopt write: it records the request and leaves the hold standing with each subject owned here.
+// writeAdopt fakes the adopt write: it records the request and leaves the hold standing with each subject owned here.
 func (w *world) writeAdopt(req boardengine.AdoptRequest) (boardengine.AdoptWrite, error) {
 	w.order = append(w.order, "writeadopt")
 	w.writeReq = req
@@ -263,7 +264,7 @@ func (w *world) writeAdopt(req boardengine.AdoptRequest) (boardengine.AdoptWrite
 	return boardengine.AdoptWrite{Hold: hold, Recorded: recorded}, nil
 }
 
-// holdCheck is the fake adopt check: a zero check result is green for every subject of the hold and clears it.
+// holdCheck fakes the adopt check: a zero check result is green for every subject of the hold and clears it.
 func (w *world) holdCheck(first string, noOrch bool) (holdCheckResult, error) {
 	w.order = append(w.order, "check:"+first)
 	w.checkNoOrch = noOrch

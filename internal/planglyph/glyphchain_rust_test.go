@@ -18,10 +18,6 @@ import (
 // It also declares the total function and the cart_of macro.
 const rustCartFile = "src/shop/cart.rs"
 
-// TestGlyphChain_Rust runs rust plans over a copy of the Rust fixture.
-// It asserts the exact findings of each step.
-// A Rust glyph parses, resolves, names a handle and is judged through its own alphabet.
-// Its unit is the file's repository-relative path, so a file's self glyph is the file.
 func TestGlyphChain_Rust(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

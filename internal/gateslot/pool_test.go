@@ -21,15 +21,18 @@ import (
 
 const testPoll = 5 * time.Millisecond
 
+// newPool returns a pool with the given limits and the poll interval testPoll, on a temporary directory not yet created.
 func newPool(t *testing.T, limits func() (Limits, error)) *Pool {
 	t.Helper()
 	return &Pool{Dir: filepath.Join(t.TempDir(), "gate"), Limits: limits, Poll: testPoll}
 }
 
+// fixedLimits returns a limits read that always succeeds with the slot count slots.
 func fixedLimits(slots int) func() (Limits, error) {
 	return func() (Limits, error) { return Limits{Slots: slots}, nil }
 }
 
+// shortContext returns a context that expires after 10 seconds and is cancelled when the test ends.
 func shortContext(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -378,7 +381,7 @@ type acquireResult struct {
 	err   error
 }
 
-// acquireSlotsAsync runs an acquire of count slots in a goroutine and returns the channel its result arrives on.
+// acquireSlotsAsync starts an acquire of count slots and returns the channel its result arrives on.
 func acquireSlotsAsync(ctx context.Context, pool *Pool, h Holder, count int) <-chan acquireResult {
 	done := make(chan acquireResult, 1)
 	go func() {
@@ -388,7 +391,7 @@ func acquireSlotsAsync(ctx context.Context, pool *Pool, h Holder, count int) <-c
 	return done
 }
 
-// awaitResult returns the result on done, failing the test when none arrives within the test deadline.
+// awaitResult returns the result on done.
 func awaitResult(t *testing.T, done <-chan acquireResult) acquireResult {
 	t.Helper()
 	select {
@@ -400,7 +403,8 @@ func awaitResult(t *testing.T, done <-chan acquireResult) acquireResult {
 	}
 }
 
-// eventually polls cond until it holds, failing the test at the deadline; the code under test has no signal to wait on.
+// eventually waits until cond holds;
+// the code under test has no signal to wait on.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

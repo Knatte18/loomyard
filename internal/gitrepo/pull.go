@@ -1,13 +1,5 @@
-// pull.go implements the fast-forward-only pull and the fetch beside it.
-// Pull runs `git pull --ff-only` against this checkout.
-// It refuses to create a merge commit when the local branch has diverged from its upstream.
-// Fetch refreshes the remote-tracking refs and drops those of branches the remote deleted.
-// It runs one fetch where origin's refspecs all land under refs/remotes/.
-// That also needs fetch.all and the settings that widen a prune to be off.
-// Otherwise it runs a plain fetch plus a prune of the remote-tracking refspecs alone.
-// It prunes remote-tracking refs only and never a local tag.
-// It never touches the local branch.
-// A caller uses it to inspect what changed upstream before it reconciles.
+// pull.go implements the fast-forward-only pull, and the fetch that never touches the local branch.
+// The fetch prunes remote-tracking refs only and never a local tag.
 // Both run git under the repository's remote-refs lock, since both write remote-tracking refs.
 
 package gitrepo
@@ -26,17 +18,16 @@ import (
 // That one holds a *gitexec.GitError whose Timeout is set.
 var ErrFetchTransport = errors.New("the fetch failed in transit")
 
-// fetchRemote is the remote whose fetch refspecs Fetch reads to prune.
+// fetchRemote is the remote whose fetch refspecs bound the prune.
 // A checkout with no remote of this name is fetched but never pruned.
 const fetchRemote = "origin"
 
 // remoteTrackingPrefix opens the destination of a fetch refspec that writes remote-tracking refs.
 const remoteTrackingPrefix = "refs/remotes/"
 
-// Pull fast-forwards the current branch from upstream via `git pull --ff-only` and refuses a diverged branch.
+// Pull fast-forwards the current branch from upstream via `git pull --ff-only`.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
 // Raw stderr stays out of the error.
-// The reproduction command is what keeps a nonzero exit diagnosable instead of a bare number.
 func (r *Repo) Pull() error {
 	var code int
 	err := r.withRemoteRefs(func() (runErr error) {
@@ -56,11 +47,8 @@ func (r *Repo) Pull() error {
 // Fetch refreshes remote-tracking refs via `git fetch` and leaves the local branch where it is.
 // It also drops the tracking ref of every branch the remote no longer holds,
 // so a reader of the fetched refs never sees a branch deleted on the remote as present.
-// The prune covers only the remote's fetch refspecs whose destination is under refs/remotes/,
+// The prune covers only origin's fetch refspecs whose destination is under refs/remotes/,
 // so a local tag is never pruned, even one a configured refspec fetches into refs/tags/.
-// One `git fetch --prune origin` fetches and prunes when every fetch refspec of origin lands under refs/remotes/.
-// It also needs the checked-out branch's remote to be origin or unset, and fetch.all and every pruneTags setting off.
-// Anywhere else a plain `git fetch` runs, then a prune of origin's remote-tracking refspecs alone.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
 // Raw stderr stays out of the error.
 // An exit whose stderr names a failure in transit also wraps ErrFetchTransport.
@@ -119,7 +107,7 @@ func (r *Repo) Fetch() error {
 // That holds when origin has fetch refspecs and each has a destination under refs/remotes/.
 // The checked-out branch's remote must be origin or unset.
 // fetch.all, fetch.pruneTags and remote.origin.pruneTags must be off.
-// It reads the config in process, and answers false wherever it cannot read it.
+// It answers false wherever it cannot read the config.
 func (r *Repo) fetchesInOneRun() bool {
 	refspecs, err := r.RemoteFetchRefspecs(fetchRemote)
 	if err != nil || len(refspecs) == 0 || len(remoteTrackingRefspecs(refspecs)) != len(refspecs) {

@@ -1,4 +1,4 @@
-// landrules.go holds the landing's rules as pure decisions on facts their callers read:
+// landrules.go holds the landing's rules as pure decisions:
 // the slugs already held, a parent ahead of its beam and a beam push that must wait.
 
 package beamcli
@@ -38,7 +38,7 @@ type pushBeamFacts struct {
 }
 
 // pushBeamRefusal returns the refusal of a push of the beam branch, or nil when the beam carries no unsettled landing.
-// A refusal wraps errBeamHoldsLandings.
+// A refusal wraps the package's sentinel error for a beam that holds landings.
 func pushBeamRefusal(f pushBeamFacts) error {
 	if f.owedTips == 0 && f.unsettledLandings == 0 {
 		return nil

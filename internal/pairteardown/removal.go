@@ -13,8 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// removeThrough removes the pair req names from prime's hub through topology.
-// It removes the pair locally or with its origin steps, as req says.
+// removeThrough removes the pair req names from prime's hub through topology,
+// locally or with its origin steps, as req says.
 func removeThrough(topology *fabricengine.Topology, prime *lymcwd.Location, req Request) (fabriclayout.RemoveResult, error) {
 	switch {
 	case req.Local:

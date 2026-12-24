@@ -131,7 +131,7 @@ func partialClass(decl typeDecl, byName map[string][]classRef) typeDecl {
 }
 
 // newTestCase returns the test of method in class, whose declaration is fixture.
-// A name the runner may extend with arguments is matched by its start, and a name an attribute gives is not read.
+// A name the runner may extend with arguments holds only its start, and a name an attribute gives is not read.
 func newTestCase(class string, fixture typeDecl, method testMethod, categories traits) testCase {
 	className := openName{text: class, open: fixture.Open}
 	if fixture.Renamed {
@@ -287,7 +287,7 @@ func parseFilter(expression string) (filterNode, bool) {
 	return root, ok && parser.next == len(parser.tokens)
 }
 
-// filterParser walks the tokens of a filter expression.
+// filterParser is a position in the tokens of a filter expression.
 type filterParser struct {
 	tokens []string
 	next   int

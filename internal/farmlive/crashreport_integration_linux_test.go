@@ -17,9 +17,6 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime runs a C# program that fails fast in a .NET run.
-// The runtime writes a crash report, and the run copies it into its output and names it in the result.
-// The run builds the program offline, with the SDK's own targeting pack.
 func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
 	tiergate.Require(t, 5)
 	t.Parallel()
@@ -36,6 +33,7 @@ func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
 	major, _, _ := strings.Cut(strings.TrimSpace(string(version)), ".")
 	bin := lymbin.Build(t)
 	runDir := newRunDirectory(t, t.TempDir(), "ab12")
+	// The run builds the program offline, with the SDK's own targeting pack.
 	for file, content := range map[string]string{
 		".gitignore":   "bin/\nobj/\nout/\n",
 		"nuget.config": "<configuration><packageSources><clear /></packageSources></configuration>\n",

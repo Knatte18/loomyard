@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRenameBoardPolicySkill pins the rename in a skill list and in a command line.
-// It also pins that a file naming no such skill is left alone.
 func TestRenameBoardPolicySkill(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

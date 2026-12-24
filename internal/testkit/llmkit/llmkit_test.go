@@ -1,3 +1,5 @@
+// llmkit_test.go tests where the kit takes Claude's path from, and when it skips instead.
+
 package llmkit
 
 import (
@@ -29,7 +31,6 @@ func (r *skipRecorder) Skipf(format string, args ...any) {
 }
 
 // claudeRecordingSkip returns Claude's path and the reason of the skip it recorded, if any.
-// Claude runs in a goroutine of its own, which a recorded skip ends.
 func claudeRecordingSkip(t *testing.T) (path, skipReason string) {
 	t.Helper()
 	recorder := &skipRecorder{TB: t}

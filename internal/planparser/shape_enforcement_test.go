@@ -1,9 +1,6 @@
-// shape_enforcement_test.go enforces the `PATTERN-sole-parsers` rule with AST scans.
-// The scans read the production files of internal/planparser and internal/planglyph.
-// The refKind scan flags names of classifyRef, refKind and its constants outside classify.go and shape.go;
-// it does not ban consuming the registry's answers.
-// The plan:-op scan flags open-coded "plan:" string surgery outside those two files and internal/planparser/handle.go.
-// Test files are skipped by design, since a test fixture legitimately spells a raw "plan:" ref or calls classifyRef.
+// shape_enforcement_test.go enforces `PATTERN-sole-parsers` on the production files of planparser and planglyph.
+// Only the ref-shape registry may name the refKind identifiers, though any file may consume its answers,
+// and only it and internal/planparser/handle.go may open-code "plan:"; test files are skipped, as fixtures may do both.
 
 package planparser
 
@@ -19,8 +16,7 @@ import (
 )
 
 // bannedRefKindIdentifiers returns the refKind scan's banned identifier set.
-// It holds the type name refKind, the sole classifier classifyRef, and every refKind constant.
-// The constants are read from classify.go through refKindConstNamesInDeclarationOrder (shape_helper_test.go),
+// It holds the type name refKind, the sole classifier classifyRef, and every refKind constant in classify.go,
 // so a constant added later is banned without a list edit.
 func bannedRefKindIdentifiers(t *testing.T) map[string]bool {
 	t.Helper()
@@ -40,14 +36,14 @@ func bannedRefKindIdentifiers(t *testing.T) map[string]bool {
 const enforcementScanMinFiles = 10
 
 // enforcementScanTarget is one production .go file under scan: its parsed AST and its repository-relative path.
-// The path is rendered POSIX-style, for exempt-set comparison and failure reporting.
+// The path is POSIX-style.
 type enforcementScanTarget struct {
 	astFile *ast.File
 	relPath string
 }
 
-// scanTargets walks the production files of internal/planparser and internal/planglyph from the module root.
-// It also returns how many files the walk read, so a caller can check that it read the expected directories.
+// scanTargets returns the parsed production files of internal/planparser and internal/planglyph.
+// It also returns how many files it read, so a caller can check that it read the expected directories.
 func scanTargets(t *testing.T) ([]enforcementScanTarget, int) {
 	t.Helper()
 
@@ -58,8 +54,7 @@ func scanTargets(t *testing.T) ([]enforcementScanTarget, int) {
 	return targets, scanned
 }
 
-// refKindScanExempt lists the production files that may name the refKind identifiers:
-// classify.go and shape.go, the files that declare the ref-shape registry.
+// refKindScanExempt lists the production files that may name the refKind identifiers.
 // No internal/planglyph file is listed, because planglyph cannot reference an unexported planparser identifier.
 // Planglyph files are scanned as a name-shape check only:
 // a local identifier that collides with a banned name still trips the scan.
@@ -69,11 +64,8 @@ var refKindScanExempt = []scankit.Entry{
 }
 
 // planOpScanExempt lists the production files that may open-code "plan:" string surgery.
-// classify.go and shape.go are the home of the ref-shape registry.
-// internal/planparser/handle.go owns the handle grammar.
-// internal/planglyph/handle.go is not listed, though it shares a basename with internal/planparser/handle.go.
-// The shared basename is where the check applies.
-// So planglyph's handle.go is scanned like any other planglyph production file.
+// internal/planglyph/handle.go is not listed, though it shares a basename with internal/planparser/handle.go,
+// so it is scanned like any other planglyph production file.
 var planOpScanExempt = []scankit.Entry{
 	{Key: "internal/planparser/classify.go", Why: "the registry's own declared home"},
 	{Key: "internal/planparser/shape.go", Why: "the registry's own declared home"},
@@ -81,7 +73,7 @@ var planOpScanExempt = []scankit.Entry{
 }
 
 // refKindScanFile returns the name of every banned identifier that appears in an already-parsed production file.
-// The match is on the AST alone, so a comment naming a banned identifier never trips it.
+// A comment naming a banned identifier never trips it.
 func refKindScanFile(astFile *ast.File, banned map[string]bool) []string {
 	var hits []string
 	ast.Inspect(astFile, func(n ast.Node) bool {
@@ -108,8 +100,7 @@ func isHandlePrefixIdent(e ast.Expr) bool {
 	return false
 }
 
-// isPlanColonLiteral reports whether e is the string literal "plan:", decoded via strconv.Unquote,
-// so the comparison is against the literal's value rather than its quoted source text.
+// isPlanColonLiteral reports whether e is a string literal whose value is "plan:", however it is quoted.
 func isPlanColonLiteral(e ast.Expr) bool {
 	lit, ok := e.(*ast.BasicLit)
 	if !ok || lit.Kind != token.STRING {
@@ -125,6 +116,7 @@ func isHandlePrefixOrPlanLiteral(e ast.Expr) bool {
 	return isHandlePrefixIdent(e) || isPlanColonLiteral(e)
 }
 
+// isStringsHasPrefixOrTrimPrefixCall reports whether call calls strings.HasPrefix or strings.TrimPrefix.
 func isStringsHasPrefixOrTrimPrefixCall(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -141,7 +133,7 @@ func isStringsHasPrefixOrTrimPrefixCall(call *ast.CallExpr) bool {
 // It flags a strings.HasPrefix or strings.TrimPrefix call whose second argument is HandlePrefix or a "plan:" literal.
 // It also flags a "+" concatenation with HandlePrefix or a "plan:" literal as either operand.
 // A "plan:" literal outside those operand positions never trips it.
-// Comments never trip it either, since they are not AST nodes.
+// Comments never trip it either.
 func planOpScanFile(astFile *ast.File) []string {
 	var hits []string
 	ast.Inspect(astFile, func(n ast.Node) bool {
@@ -160,13 +152,11 @@ func planOpScanFile(astFile *ast.File) []string {
 	return hits
 }
 
-// TestRefKindScan_CatchesSeededViolation checks that the matcher flags a synthetic source.
-// The source calls classifyRef and compares against refKindPath.
-// Without that check, a matcher that flags nothing would pass every real tree.
 func TestRefKindScan_CatchesSeededViolation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A matcher that flags nothing would pass every real tree, so it must flag this seeded source.
 	const src = `package fakeplanparser
 
 func offside(raw string) bool {
@@ -192,13 +182,11 @@ func offside(raw string) bool {
 	}
 }
 
-// TestPlanOpScan_CatchesSeededViolation checks that the matcher flags a synthetic source.
-// The source calls strings.HasPrefix(raw, "plan:").
-// Without that check, a matcher that flags nothing would pass every real tree.
 func TestPlanOpScan_CatchesSeededViolation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A matcher that flags nothing would pass every real tree, so it must flag this seeded source.
 	const src = `package fakeplanparser
 
 import "strings"
@@ -219,10 +207,6 @@ func offside(raw string) bool {
 	}
 }
 
-// TestRefKindScan_RealTreeClean checks every production file in internal/planparser and internal/planglyph.
-// Only classify.go and shape.go may name classifyRef, the refKind type, or one of its declared constants.
-// A narrowed gate runs it only when a scanned package or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/planparser/*.go internal/planparser/*/*.go internal/planglyph/*.go internal/planglyph/*/*.go
 //lym:watch internal/testkit/scankit/*.go
@@ -253,11 +237,6 @@ func TestRefKindScan_RealTreeClean(t *testing.T) {
 	}
 }
 
-// TestPlanOpScan_RealTreeClean checks every production file in internal/planparser and internal/planglyph.
-// Only classify.go, shape.go and internal/planparser/handle.go may open-code "plan:" string surgery.
-// internal/planglyph/handle.go is not exempt, though it shares a basename with internal/planparser/handle.go.
-// A narrowed gate runs it only when a scanned package or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/planparser/*.go internal/planparser/*/*.go internal/planglyph/*.go internal/planglyph/*/*.go
 //lym:watch internal/testkit/scankit/*.go

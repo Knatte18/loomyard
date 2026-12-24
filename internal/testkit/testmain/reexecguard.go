@@ -1,4 +1,4 @@
-// reexecguard.go holds Main's refusal of a test binary started with a positional first argument.
+// reexecguard.go holds the refusal of a test binary started with a positional first argument.
 
 package testmain
 
@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// refusedReexecExit is the exit status Main returns for a test binary started with a positional first argument.
+// refusedReexecExit is the exit status of a test binary started with a positional first argument.
 const refusedReexecExit = 2
 
 // positionalFirstArg returns the first of args when it is not a flag.
@@ -22,10 +22,10 @@ func positionalFirstArg(args []string) (string, bool) {
 
 // refusesReexec reports whether args, a test binary's arguments after its path, open with a positional word.
 // It writes the refusal to stderr when they do.
-// A pane, tmux job, binding or child that names a test binary in place of lym hands it a lym verb such as `slack bar`.
-// Go's flag parsing stops at that word, so the binary would run its whole suite,
-// and each session that suite starts could run the same command again, without end.
 func refusesReexec(stderr io.Writer, args []string) bool {
+	// A pane, tmux job, binding or child that names a test binary in place of lym hands it a lym verb such as `slack bar`.
+	// Go's flag parsing stops at that word, so the binary would run its whole suite,
+	// and each session that suite starts could run the same command again, without end.
 	arg, ok := positionalFirstArg(args)
 	if !ok {
 		return false

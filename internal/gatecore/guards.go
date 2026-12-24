@@ -49,7 +49,7 @@ func GuardsByTier(guards map[string][]GuardTest) map[int]map[string][]string {
 	return byTier
 }
 
-// TierFacts are the facts of one declared tier that card planning reads.
+// TierFacts are the facts of one declared tier for card planning.
 type TierFacts struct {
 	// Number is the tier number.
 	Number int
@@ -176,7 +176,8 @@ type ScanErrorKind int
 const (
 	// ScanFailed is a failure that is no error of a test file's content, such as an unreadable directory.
 	ScanFailed ScanErrorKind = iota
-	// ScanMarker is a marker that sits in the wrong place or names nothing valid; its message carries the way forward.
+	// ScanMarker is a marker that sits in the wrong place or names nothing valid;
+	// its message carries the way forward.
 	ScanMarker
 	// ScanWrongTier is a guard marker in a file of a tier above tier1.
 	ScanWrongTier

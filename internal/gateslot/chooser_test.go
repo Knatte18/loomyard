@@ -1,7 +1,6 @@
-// chooser_test.go covers the choice of the machine a tier run waits on.
+// chooser_test.go covers the choice of the machine a tier run waits on and the weighing a run record keeps.
 // It covers the expected run time from the records, each machine's simulated queue, the tie and the move margin.
 // It covers a farm-first run's free farm slots, which decide in place of the finishes.
-// It also covers the weighing a run record keeps.
 
 package gateslot
 
@@ -59,7 +58,8 @@ func TestChooseMachine(t *testing.T) {
 		local    LocalQueue
 		// farm is the farm's report; nil makes the farm no candidate.
 		farm *farmwire.QueueReport
-		// second is the report of a second peer listed after the farm, nil for none; wantSecond says the pick is it.
+		// second is the report of a second peer listed after the farm, nil for none;
+		// wantSecond says the pick is it.
 		second      *farmwire.QueueReport
 		wantSecond  bool
 		localBarred bool
@@ -124,7 +124,8 @@ func TestChooseMachine(t *testing.T) {
 			wantLocalRT: 30 * second, wantLocalWait: 20 * second, wantFarmRT: 30 * second,
 		},
 		{
-			// The recent runs took 2, 3 and 4 times their unscaled expected run time; the second's weighing had scaled it by 2.
+			// The recent runs took 2, 3 and 4 times their unscaled expected run time;
+			// the second's weighing had scaled it by 2.
 			name: "RecentLocalOverrunsScaleThisMachinesRunTimes",
 			records: slices.Concat(
 				runs(local, "card", 3, 100), runs(farm, "card", 3, 200),
@@ -158,7 +159,8 @@ func TestChooseMachine(t *testing.T) {
 			want: MachineLocal, wantLocal: 10 * second, wantFarm: 20 * second, wantLocalRT: 10 * second, wantFarmRT: 20 * second,
 		},
 		{
-			// The farm's own runs of the key are from a slower setup two days back; its recent runs are under other keys.
+			// The farm's own runs of the key are from a slower setup two days back;
+			// its recent runs are under other keys.
 			name: "RunsStartedOverADayAgoCountAsNone",
 			records: slices.Concat(
 				runs(local, "card", 3, 350),

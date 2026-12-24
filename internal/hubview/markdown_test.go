@@ -1,4 +1,4 @@
-// markdown_test.go covers the markdown renderer the view's record pages use.
+// markdown_test.go covers the markdown renderer.
 
 package hubview
 

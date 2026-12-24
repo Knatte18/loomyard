@@ -1,5 +1,5 @@
 // plankind.go holds the registry of the plan-language code behind each plan kind a language row names:
-// its plan checks, its parse of a quarry-minted id and the card-target seeding a test scoper reads.
+// its plan checks, its parse of a quarry-minted id and its seeding of card targets for test scoping.
 
 package planparser
 
@@ -11,7 +11,7 @@ import (
 )
 
 // planKind is the plan-language code one plan kind turns on:
-// its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding a test scoper reads.
+// its plan checks, beside the checks every glyph alphabet shares, and its seeding of card targets for test scoping.
 type planKind struct {
 	// goToolchain turns on the checks that read Go source or the Go toolchain, the method signature check among them.
 	goToolchain bool
@@ -23,8 +23,8 @@ type planKind struct {
 	// parseMintedID parses an id quarry minted for a member under the kind's alphabet.
 	// It is nil for a kind whose ids need no parse of their own.
 	parseMintedID func(id string) (glyph.Glyph, error)
-	// seed maps a card target to the seed a test scoper starts from.
-	// It is nil for a kind whose plans seed no test scoper.
+	// seed maps a card target to its test-scoping seed.
+	// It is nil for a kind whose plans seed no test scoping.
 	seed seeder
 }
 
@@ -49,8 +49,6 @@ func parseMintedCSharpID(id string) (glyph.Glyph, error) {
 }
 
 // ParseMintedID parses id, an id quarry minted for a member, in the alphabet the plan's kind mints ids in.
-// A caller reading a quarry answer uses it so that it never chooses an alphabet itself.
-// It returns an error under a kind that parses no minted id of its own.
 func (p *Plan) ParseMintedID(id string) (glyph.Glyph, error) {
 	parse := p.kind().parseMintedID
 	if parse == nil {

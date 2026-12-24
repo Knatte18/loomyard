@@ -12,12 +12,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// StrandPresence is what reed shows of the orch strand.
+// StrandPresence is what can be seen of the orch strand.
 type StrandPresence int
 
 const (
-	// StrandDown means reed shows no live strand that a relaunch may replace:
-	// the strand was removed, a caller is removing or relaunching it, or its pane left the session.
+	// StrandDown means there is no live strand that a relaunch may replace:
+	// the strand was removed, it is being removed or relaunched, or its pane left the session.
 	StrandDown StrandPresence = iota
 	// StrandExited means the strand's pane is present but its session ended in it, as when the operator leaves the session.
 	StrandExited
@@ -33,7 +33,7 @@ const exitRelaunchMinUptime = time.Minute
 // Each is given the watcher's current state and returns the state the watcher goes on with.
 // That is the state it saved on the new strand.
 // A restart whose strand was replaced or removed meanwhile launches nothing and returns the persisted state.
-// A restart removes the old strand before it launches, so after a failed one there may be no strand to go on with.
+// After a failed restart there may be no strand to go on with.
 // A restart of a session State.ExitRelaunch marks joins the exit note to a fresh launch's prompt and keeps the mark.
 // A note that cannot be made is left out, and the restart goes on.
 type OrchRestart struct {
@@ -53,9 +53,9 @@ func (w *Watcher) WatchRestart(restart OrchRestart) {
 }
 
 // restartOnTurnEnd restarts the orch's session when its newest turn end calls for it.
-// A usage-limited turn end restarts through Resume when the session's worktree switched to another account.
-// Any other turn end restarts through Fresh when the session reads it as a refused resume's.
-// A failed answer from the session is logged and restarts nothing.
+// A usage-limited turn end resumes the session when its worktree switched to another account.
+// Any other turn end starts the orch fresh when it is a refused resume's.
+// A failure to tell whether a restart is called for is only logged, and restarts nothing.
 // It reports whether a restart ran, and whether the watcher ends because the restart failed.
 // A failed restart records the exit reason in st, which it saves.
 func (w *Watcher) restartOnTurnEnd(st State, limit shuttleengine.UsageLimit, turnEnd shuttleengine.Event) (restarted, ended bool, err error) {
@@ -97,9 +97,9 @@ func (w *Watcher) restartOnTurnEnd(st State, limit shuttleengine.UsageLimit, tur
 
 // strandNotLive handles a tick whose strand is not live, and reports whether the watcher ends.
 // A strand that is down ends the watcher, as does an exited one when the watcher was told no Exited restart.
-// An exited strand first gets the owner check, which stops a beam another machine now owns instead.
-// It is then relaunched through OrchRestart.Exited, and the next tick follows the new strand.
-// A session that ended within exitRelaunchMinUptime of its launch, or a failed relaunch, ends the watcher.
+// An exited strand of a beam another machine now owns is not relaunched: the beam is stopped instead.
+// Any other exited strand is relaunched, and the watcher follows the new strand.
+// A session that ended too soon after its launch to be relaunched, or a failed relaunch, ends the watcher.
 // Either records the exit reason in st, which it saves.
 func (w *Watcher) strandNotLive(st State, presence StrandPresence) (done bool, err error) {
 	if presence == StrandDown || w.restart == nil || w.restart.Exited == nil {

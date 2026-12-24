@@ -35,7 +35,7 @@ func recordPathOf(hubPath string) string {
 }
 
 // HubDeps returns the filing and removal seams over the hub of prime.
-// The board writes carry no strand name, so the run-agent task guard does not judge them.
+// Its board writes are exempt from the run-agent task guard.
 // A slug has a run when its board status is a run status, its shed status file exists or its pair worktree exists.
 func HubDeps(prime *lymcwd.Location) (Deps, error) {
 	board, err := boardengine.OpenHub(prime.HubPath)
@@ -115,7 +115,7 @@ func HubSettleDeps(prime *lymcwd.Location, beam string) (SettleDeps, error) {
 }
 
 // startDetached starts command detached, reaps it in the background and returns its pid.
-// Under a test binary it returns an error instead, since forking the running binary would re-run the test binary.
+// Under a test binary it starts nothing, since forking the running binary would re-run the test binary.
 func startDetached(command *exec.Cmd) (int, error) {
 	if testing.Testing() {
 		return 0, errors.New("a front task's action is not started under go test")

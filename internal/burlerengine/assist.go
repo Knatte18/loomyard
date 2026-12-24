@@ -1,7 +1,6 @@
 // assist.go builds the review's assistant seat: an extra reviewer on the engine its model choice names.
 // Its report is one more report the reviewer chair consolidates.
-// It derives the assistant's report and end marker from the review path and the attempt token.
-// It composes the instruction files; once the chair has ended, it copies a done report beside the review.
+// It names the report and end marker, composes the instruction files, and copies a done report beside the review.
 
 package burlerengine
 
@@ -166,8 +165,7 @@ func withAssistant(table seatengine.Table, seat *seatengine.Seat) seatengine.Tab
 // the explore and review steps, fasit, rubric, PATTERN directive, focus and prior rounds.
 // It uses its own report path and fan.
 // It returns the files' paths and an empty reason.
-// A missing engine block or an unknown fan gives placeholder paths and the reason the assistant cannot start;
-// the step then goes on without it.
+// When the assistant cannot start, it returns placeholder paths and the reason instead.
 func (e *Engine) composeAssist(p *Profile, opts RunOpts, directive string) (reviewFilePaths, string) {
 	report, _ := assistPaths(e.geom.AnchorPath, p.ReviewPath, opts.Round, AssistSeatName)
 	assist := assistProfile(p, report, opts.AssistFan)
@@ -194,9 +192,9 @@ func (e *Engine) composeAssist(p *Profile, opts RunOpts, directive string) (revi
 }
 
 // unstartedAssist returns the reason the assistant cannot start, and placeholder file paths in the probe directory.
-// The seat never starts, but the table validation rejects a blank instruction path.
-// Erroring on that would fail the round instead of letting it go on without the assistant.
-// The paths are placeholders: no file is written there, and nothing may read them.
+// The seat never starts, but a blank instruction path would fail the round
+// instead of letting it go on without the assistant.
+// No file is written at the paths, and nothing may read them.
 func (e *Engine) unstartedAssist(err error) (reviewFilePaths, string) {
 	return reviewFilesIn(e.probeDirOf()), notStartedReason(err)
 }
@@ -211,7 +209,7 @@ func notStartedReason(err error) string {
 // the value of the review step's optional assist_rules marker.
 // A round with no assistant returns "" without reading anything.
 // The value leads with the blank line that separates it from the cluster rules;
-// the stencil loader would drop that blank line from the stencil itself.
+// that blank line would be lost if it stood in the stencil itself.
 func assistRulesBlock(stencilsDir, engine string, opts RunOpts) (string, error) {
 	if !opts.assisted() {
 		return "", nil
@@ -223,10 +221,10 @@ func assistRulesBlock(stencilsDir, engine string, opts RunOpts) (string, error) 
 	return "\n\n" + strings.TrimRight(string(rules), "\n"), nil
 }
 
-// keepAssistReports reads every assistant seat's end marker in seats and returns what became of each.
-// It copies the report of a seat whose marker reads done beside the review file.
+// keepAssistReports returns what became of each assistant seat in seats.
+// It copies the report of a seat whose end marker reads done beside the review file at reviewPath.
 // Any other ending, gate failed included, copies nothing.
-// A failed read or copy is logged and leaves that assistant's Copy empty, since the assistant never gates the round.
+// A failed read or copy is only logged and leaves that assistant's Copy empty, since the assistant never gates the round.
 // lensNames are the lenses the assistant's fan asked of it;
 // a done assistant that returned no report for one of them has it named on its outcome and logged,
 // and the round never fails.

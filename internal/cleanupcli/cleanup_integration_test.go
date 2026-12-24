@@ -1,4 +1,4 @@
-// cleanup_integration_test.go drives "lym cleanup" through clihelp.ExecuteIn over a hubforge hub seeded with leftovers.
+// cleanup_integration_test.go tests "lym cleanup" over a hub seeded with leftovers.
 // Its temp segment runs a stand-in sweep that finds nothing.
 // The reason is that every test binary on the machine shares the user's temp root.
 
@@ -38,6 +38,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeAged writes content to the file at path, creating missing parent directories,
+// and sets the file's modification time to age before now.
 func writeAged(t *testing.T, path, content string, age time.Duration) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -52,26 +54,26 @@ func writeAged(t *testing.T, path, content string, age time.Duration) {
 	}
 }
 
+// exists reports whether a file or directory is at path.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 
-// sweepNoTemp is a temp sweep that finds nothing.
+// sweepNoTemp reports a temp sweep that finds nothing.
 // The user's temp root is shared by every test binary on the machine,
 // so a sweep of it would remove what other runs left and fail on what they left unremovable.
 func sweepNoTemp(context.Context, bool) (lymtemp.SweepReport, error) {
 	return lymtemp.SweepReport{}, nil
 }
 
-// TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLeftover runs every step over one hub.
-// The hub is anchored at a subpath,
-// so the scratch segment is seen to sweep `.scratch` at the prime's anchor rather than at the worktree root.
 func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLeftover(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	boardkit.InstallReplay(t)
 
+	// The hub is anchored at a subpath,
+	// so the scratch segment is seen to sweep `.scratch` at the prime's anchor rather than at the worktree root.
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
 	const (
 		runSlug  = "finished-run"
@@ -124,7 +126,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	writeAged(t, keptHandoff, "note", 0)
 	writeAged(t, oldHandoff, "note", 0)
 
-	// scratch: an old child of the .scratch directory at the prime's anchor, which fabric wires as a link into the pair's records.
+	// scratch: an old child of the .scratch directory at the prime's anchor, a link into the pair's records.
 	scratchRoot := filepath.Join(h.PrimeWorktree(), h.Location.AnchorRel, scratchDirName)
 	assertScratchLink := func(t *testing.T, step, wantTarget string) string {
 		t.Helper()
@@ -228,7 +230,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		t.Errorf("dry run logs segment lists %v, want the seeded trace group and the old gate run log %v", removed, want)
 	}
 	cache := listed["buildcache"]
-	// An unskipped report carries no skipped key at all, so the assertion reads it as a string.
+	// An unskipped report carries no skipped key, so the assertion reads it as a string.
 	if skipped, _ := cache["skipped"].(string); cache["scoper"] != "none" || skipped == "" || cache["removed_files"] != float64(0) {
 		t.Errorf("dry run buildcache segment lists %v, want the none scoper skipped", cache)
 	}
@@ -276,7 +278,8 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	assertLeftoversRemain(t, "--apply over a dirty Bolt")
 	gitkit.Git(t, boardDir, "checkout", "--", "notes/dirty.md")
 
-	// A both-sides change of the prime's records is replayed to a conflict and stops --apply, the Bolt replay having run before it.
+	// A both-sides change of the prime's records is replayed to a conflict and stops --apply,
+	// the Bolt replay having run before it.
 	primeRecords := h.PrimeRecords()
 	recordsBranch := gitkit.CurrentBranch(t, primeRecords)
 	gitkit.CommitFile(t, primeRecords, "conflict.md", "local\n", "local records change")
@@ -295,7 +298,9 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	gitkit.Git(t, primeRecords, "fetch", "origin")
 	gitkit.Git(t, primeRecords, "reset", "--hard", "origin/"+recordsBranch)
 
-	// An origin that holds no repository is no transport failure: --apply refuses naming the error, and the dry run prints it and runs the segments.
+	// An origin that holds no repository is no transport failure:
+	// --apply refuses naming the error,
+	// and the dry run prints it and runs the segments.
 	recordsRepo, err := fabricengine.RecordsRepoRoot(h.Location)
 	if err != nil {
 		t.Fatalf("records repository root: %v", err)
@@ -316,7 +321,8 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	}
 	restoreOrigin()
 
-	// A refused origin is unreachable: both modes warn and run the segments, and --apply removes every leftover.
+	// A refused origin is unreachable: both modes warn and run the segments,
+	// and --apply removes every leftover.
 	gitkit.AllowHTTPTransport(t, recordsRepo)
 	restoreOrigin = setOrigin(t, recordsRepo, "http://127.0.0.1:1/x")
 	unreachableDry, code := run(anchor)
@@ -346,7 +352,8 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		t.Errorf("--apply left the done board entry: found=%v err=%v", found, err)
 	}
 
-	// A pair whose branch both sides moved is stopped and reported, and the segments run.
+	// A pair whose branch both sides moved is stopped and reported,
+	// and the segments run.
 	pairBranch := gitkit.CurrentBranch(t, h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	gitkit.CommitFile(t, h.PairCodeWorktree(hubforge.TemplatePairSlug), "local.txt", "local\n", "local pair change")
 	originCommit(t, h.CodeBare, pairBranch, "origin.txt", "origin\n")
@@ -370,7 +377,8 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	}
 
 	// The wake force case: a pair the hibernate request's wake paused and that ended on origin.
-	// Its task worktree has uncommitted changes, and its teardown lock is held.
+	// Its task worktree has uncommitted changes,
+	// and its teardown lock is held.
 	wakeSlug := "wake-task"
 	endOnOrigin(t, h, board, wakeSlug)
 	wakeWorktree := h.PairCodeWorktree(wakeSlug)
@@ -476,7 +484,8 @@ func requireEmptyRecord(t *testing.T, step string, env envelope.Envelope, wantPa
 	}
 }
 
-// reconcileBranch returns the reconcile report's outcome for the branch of the repository side, failing the test when the report holds none.
+// reconcileBranch returns the reconcile report's outcome for the branch of the repository side,
+// failing the test when the report holds none.
 func reconcileBranch(t *testing.T, env envelope.Envelope, repo, branch string) map[string]any {
 	t.Helper()
 	report, _ := env.Raw["reconcile"].(map[string]any)
@@ -517,7 +526,7 @@ func entryBusy(t *testing.T, env envelope.Envelope, slug string) bool {
 	return entry != nil && entry["State"] == string(fabriclayout.EntryEnded) && entry["Busy"] == true
 }
 
-// originCommit commits rel from a second clone of bare at branch, as the other machine, and pushes it.
+// originCommit commits rel on branch as the other machine and pushes it to bare.
 func originCommit(t *testing.T, bare, branch, rel, content string) {
 	t.Helper()
 	other := filepath.Join(t.TempDir(), "other")
@@ -551,7 +560,8 @@ func endOnOrigin(t *testing.T, h *hubforge.Hub, board *boardengine.Board, slug s
 	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
 		t.Fatalf("seed the board entry %s: %v", slug, err)
 	}
-	// Each board write commits its files in the Bolt checkout, and the Bolt's sync pushes them.
+	// Each board write commits its files in the Bolt checkout,
+	// and the Bolt's sync pushes them.
 	// A test binary never spawns that sync, so the test pushes them itself.
 	boardDir := h.BoardDir()
 	pushBoard := func() { gitkit.Git(t, boardDir, "push", "origin", "main") }

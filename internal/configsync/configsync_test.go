@@ -39,7 +39,7 @@ func writeModuleFile(t *testing.T, dir, module, content string) {
 	}
 }
 
-// lensesFixture returns a lenses.yaml document: the template decoded, changed by edit and marshalled back.
+// lensesFixture returns a lenses.yaml document holding the template's config with edit's changes.
 func lensesFixture(t *testing.T, edit func(cfg *lenses.Config)) string {
 	t.Helper()
 	var cfg lenses.Config
@@ -54,7 +54,8 @@ func lensesFixture(t *testing.T, edit func(cfg *lenses.Config)) string {
 	return string(out)
 }
 
-// loadLensesWith returns lenses.Load over a scratch anchor whose lenses.yaml holds content, none when content is empty.
+// loadLensesWith returns the lenses config of a scratch anchor whose lenses.yaml holds content.
+// The anchor has no lenses.yaml when content is empty.
 func loadLensesWith(t *testing.T, content string) lenses.Config {
 	t.Helper()
 	anchor := t.TempDir()
@@ -66,7 +67,7 @@ func loadLensesWith(t *testing.T, content string) lenses.Config {
 	return cfg
 }
 
-// loadLensesAt returns lenses.Load over dirs, failing the test on an error.
+// loadLensesAt returns the lenses config of dirs.
 func loadLensesAt(t *testing.T, dirs configengine.Dirs) lenses.Config {
 	t.Helper()
 	cfg, err := lenses.Load(dirs)
@@ -418,13 +419,11 @@ func TestReconcileAll_Idempotent(t *testing.T) {
 		t.Fatalf("ReconcileAll first apply: %v", err)
 	}
 
-	// Second apply should be idempotent
 	results2, err := ReconcileAll(tmpDir, "", Options{Apply: true})
 	if err != nil {
 		t.Fatalf("ReconcileAll second apply: %v", err)
 	}
 
-	// All results should show Applied=false on second run (no changes)
 	if len(results2) != len(results1) {
 		t.Errorf("result count changed: %d -> %d", len(results1), len(results2))
 	}
@@ -1194,7 +1193,7 @@ func TestDecideHubBaseFile_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.T
 		raddleBlock  = "  raddle:\n    loom: {raddle: {auto_approve: false}}\n"
 		pawlBlock    = "  pawl:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
 		ownPawlBlock = "  pawl:\n    loom: {code: {max_bounces: 4, hard_max_bounces: 5}}\n"
-		// retiredArrasBlock holds loom.split keys, which the loom template no longer carries.
+		// retiredArrasBlock holds loom.split keys, which the loom template does not carry.
 		retiredArrasBlock    = "  arras:\n    loom: {split: {max_bounces: 1, hard_max_bounces: 2}}\n"
 		ownRetiredArrasBlock = "  arras:\n    loom: {split: {max_bounces: 4, hard_max_bounces: 5}}\n"
 	)

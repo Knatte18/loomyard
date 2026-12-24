@@ -62,9 +62,9 @@ func callSites(filename string, src []byte, importPaths, exempt []string) (int, 
 	return count, nil
 }
 
-// RequireFixtureBuilderCap fails t when the test files directly inside dir hold too many builder call sites.
-// dir is module-relative, and a builder call site is a call into internal/hubforge or internal/gitkit;
-// the test files fail when they hold more such sites together than limit.
+// RequireFixtureBuilderCap fails t when the test files directly inside dir
+// together hold more builder call sites than limit.
+// dir is module-relative, and a builder call site is a call into internal/hubforge or internal/gitkit.
 // A call of gitkit.HermeticGitEnv, which only sets the process's git environment, is left out.
 // It counts call sites, not calls at run time, so a loop over one site and a helper many tests call each count once.
 // The failure names the count, the cap and the heaviest files, followed by advice.

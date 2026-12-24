@@ -25,7 +25,8 @@ type IndexStage struct {
 
 // MergeTreeResult is the outcome of merging two commits without touching a worktree or an index.
 type MergeTreeResult struct {
-	// Tree is the merged tree; on a conflicted merge it holds each conflicted file with its conflict markers.
+	// Tree is the merged tree;
+	// on a conflicted merge it holds each conflicted file with its conflict markers.
 	Tree string
 	// Clean reports whether the merge had no conflicts.
 	Clean bool

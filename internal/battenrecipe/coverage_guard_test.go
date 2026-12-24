@@ -1,11 +1,6 @@
-// coverage_guard_test.go checks battenRowEngines, this package's row-to-engine table, against the rows New builds.
-// It builds a real shedrecipe.Env and ShedPaths pair and calls New.
-// It compares the table with New's real output in both directions.
-// A standalone literal could drift silently; the check runs against New's output instead.
-//
-// It carries no closed-coverage assertion over shedrecipe.Names():
-// internal/shedrecipe's external test package owns that check,
-// and a copy here would fail on the other consumer's engines.
+// coverage_guard_test.go checks battenRowEngines, this package's row-to-engine table, against the rows New builds,
+// in both directions.
+// It carries no closed-coverage assertion over shedrecipe.Names(): one here would fail on the other consumer's engines.
 
 package battenrecipe
 
@@ -16,8 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// battenRowEngines maps each row name New assembles to the name of the engine that backs it.
-// Its keys are this package's Name* constants.
+// battenRowEngines maps each batten row name to the name of the engine that backs it.
 var battenRowEngines = map[string]string{
 	NameWorktreeCreate:   "WorktreeCreate",
 	NameSeedChild:        "SeedChild",
@@ -30,10 +24,6 @@ var battenRowEngines = map[string]string{
 	NameWorktreeTeardown: "WorktreeTeardown",
 }
 
-// TestCoverageGuard_EveryBattenRowHasAnEngine checks battenRowEngines against the rows New builds.
-// Every row New assembles has a table entry, which catches a row added to the recipe before its consuming code lands.
-// Every key names a row New has, which keeps dead entries out of the table.
-// Every engine name the table maps to resolves through shedrecipe.Lookup without error.
 func TestCoverageGuard_EveryBattenRowHasAnEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
@@ -45,6 +35,7 @@ func TestCoverageGuard_EveryBattenRowHasAnEngine(t *testing.T) {
 	rowNames := make(map[string]bool, len(shed.Producers))
 	for _, p := range shed.Producers {
 		rowNames[p.Name] = true
+		// A row added to the recipe before its consuming code lands fails here.
 		if _, ok := battenRowEngines[p.Name]; !ok {
 			t.Errorf("New() row %q has no entry in battenRowEngines", p.Name)
 		}

@@ -39,8 +39,7 @@ func newChildMarker() string {
 	return fmt.Sprintf("%s%d_%s_%d=1", ChildMarkerPrefix, os.Getpid(), childMarkerToken, childCount.Add(1))
 }
 
-// TerminatingSignals lists the signals that `lym gate test` catches.
-// On each one it kills the child's tree and releases its slot before it exits.
+// TerminatingSignals lists the signals that `lym gate test` catches and that end it early.
 // On Windows only the interrupt is delivered; the others are ignored.
 var TerminatingSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
 
@@ -49,12 +48,12 @@ var TerminatingSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SI
 // Once the child exits, its output is read for at most pipeWaitDelay.
 // A process it left behind that holds the output pipe cannot hang the call;
 // a zero exit cut short that way returns nil, and a failing exit keeps its own error.
-// What is left of the child's process group is then killed, on Windows through the child's kill-on-close job.
+// What is left of the child's process group, on Windows of its tree, is then killed.
 // So is every process that carries the child's marker, an environment entry cmd gets on top of its own.
 // That reaches a process of the tree that left the group, such as a test host in a session of its own.
-// Once the child runs, lowerGroupPriority lowers the CPU priority of its process group to niceness, 0 for the default.
+// Once the child runs, the CPU priority of its process group is lowered to niceness, 0 for the default.
 // A non-nil started is called with the child's pid once it is running, before the wait.
-// The child runs through `proc.RunScopedVia`, in a scope of its own at a low CPU weight where the host can start one,
+// The child runs in a scope of its own at a low CPU weight where the host can start one,
 // so a program of another cgroup wins the CPU over it, which no nice value achieves.
 // A memoryLimit above 0 caps the memory of the child's tree at that many bytes,
 // and a memoryLimit of 0 keeps the memory cap of the cgroup this process runs in.
@@ -80,7 +79,7 @@ func RunTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 		handle := tied.Load()
 		if handle == nil {
 			startTime, _ := proc.StartTime(pid)
-			// An unread start time leaves KillTree reporting false with no error.
+			// An unread start time ends in the !killed case below, not in an error.
 			killed, err := proc.KillTree(proc.TreeRecord{PID: pid, PGID: pid, StartTime: startTime})
 			switch {
 			case err != nil:
@@ -124,7 +123,8 @@ func RunTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 }
 
 // RunAtLowPriority runs cmd as cmd.Run does, at the low CPU priority.
-// cmd starts in a process group of its own, as proc.ConfigureGroupKill makes it, so the priority reaches all it starts.
+// The caller must make cmd start in a process group of its own, as `proc.ConfigureGroupKill` does,
+// so the priority reaches all it starts.
 func RunAtLowPriority(cmd *exec.Cmd) error {
 	startInLowPriorityClass(cmd)
 	if err := cmd.Start(); err != nil {

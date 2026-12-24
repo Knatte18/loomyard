@@ -1,4 +1,4 @@
-// beammodes_integration_test.go drives BeamModes over one real hub from hubforge:
+// beammodes_integration_test.go drives BeamModes over one real hub:
 // the worktree each setting is read from, the beam's parent branch and its recorded pull request.
 
 package hubgeom_test
@@ -126,7 +126,8 @@ func TestBeamModes(t *testing.T) {
 // A window placement of "" takes this machine's desktop placement, set by the machine.
 // beam.max_runs reads through the worktree's own stack, never its parent's.
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
-// The hub's gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles are read once.
+// It also pins the settings the hub holds once:
+// its gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles.
 // A beam named with no worktree on this machine is left out.
 // A farm the hub enables reads as the root's beam.gate_host, with no trace of this machine's listener address.
 func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *lymcwd.Location) {

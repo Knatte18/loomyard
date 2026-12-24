@@ -1,3 +1,6 @@
+// teardown.go ends a pair's work and session and removes the pair.
+// It holds the request and result of that teardown.
+
 package pairteardown
 
 import (
@@ -28,13 +31,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// RemoveQuietWait is the quiet-wait bound `lym fabric remove` passes.
-// It is a constant rather than config: the wait never kills a working driver on the operator path,
-// and an unbounded wait would hang the hub's land step.
+// RemoveQuietWait is the quiet-wait bound for `lym fabric remove`.
+// The wait never kills a working driver on the operator path.
+// It is bounded because an unbounded wait would hang the hub's land step.
 const RemoveQuietWait = 2 * time.Minute
 
 // quietPollInterval is the pause between two quiet probes.
-// The probe count is capped from the quiet wait and this interval, never read off a clock.
 const quietPollInterval = 2 * time.Second
 
 // ErrDriverBusy is the sentinel error for a teardown that refused a still-busy driver when its quiet wait ran out.
@@ -44,7 +46,7 @@ var ErrDriverBusy = errors.New("pair driver is busy")
 type Request struct {
 	// Slug names the pair.
 	Slug string
-	// Force and Remote are passed to the refusal probe and the removal.
+	// Force and Remote apply to the refusal check and to the removal.
 	Force  bool
 	Remote bool
 	// QuietWait bounds the wait for the driver to go quiet; zero probes once.
@@ -55,11 +57,11 @@ type Request struct {
 	// Set it only for a removal the operator asks for, since it ends a run that waits for an answer.
 	QuietAtQuestion bool
 	// Landed marks the pair's board entry done after the removal.
-	// The caller sets it for a pair whose work landed, or for a review pair whose subject is gone.
+	// Set it for a pair whose work landed, or for a review pair whose subject is gone.
 	Landed bool
 	// DropRunRecord deletes the pair's batten run record after the removal whatever state it reads;
 	// a request without it deletes only a cancelled record.
-	// The caller sets it for a run whose record no step will settle once its pair is gone, such as a halted review's.
+	// Set it for a run whose record no step will settle once its pair is gone, such as a halted review's.
 	DropRunRecord bool
 	// Local removes the pair with no origin step and no board write.
 	// A busy teardown or records write lock surfaces as fabricengine.ErrPairBusy.
@@ -68,9 +70,9 @@ type Request struct {
 	Snapshot bool
 	// LeaveClaim, in origin mode, leaves the pair's board claim to the caller; the removal reads no landed answer.
 	LeaveClaim bool
-	// DiscardTaskBranch, with Remote outside local mode, has the removal's remote steps discard the slug's task branch.
+	// DiscardTaskBranch, with Remote outside local mode, discards the slug's task branch.
 	// The discard archives and deletes it, locally and on origin, whether or not its work landed.
-	// The removal hands that discard to its teardown child with the other remote steps, so no caller waits on it.
+	// No caller waits on the discard.
 	DiscardTaskBranch bool
 	// ClearStray deletes a non-worktree directory at the task worktree's path, such as build output, once the pair is gone.
 	// Set it only for the caller's own pair or on operator request; a failed delete wraps fabricengine.ErrStrayPathKept.
@@ -85,7 +87,7 @@ type Request struct {
 	Rerun string
 }
 
-// rerunCommand returns the command that retries the removal req asks for.
+// rerunCommand returns the command that retries the removal r asks for.
 func (r Request) rerunCommand() string {
 	if r.Rerun != "" {
 		return r.Rerun
@@ -93,11 +95,12 @@ func (r Request) rerunCommand() string {
 	return "lym fabric remove " + r.Slug
 }
 
-// SessionResult reports EndSession's outcome.
+// SessionResult reports the outcome of ending a pair's session.
 type SessionResult struct {
-	// Ended is true when the session end ran: Engine.Down on a present task worktree, or a reap by name on a gone one.
+	// Ended is true when the session end ran.
 	Ended bool
-	// AbandonedSession names a foreign session reed's Down reported and did not kill; empty in every ordinary teardown.
+	// AbandonedSession names a foreign session the session end reported and did not kill;
+	// empty in every ordinary teardown.
 	AbandonedSession string
 	// DriverWasLive is true when the bound was spent with the driver still busy and the caller's policy ended it anyway.
 	DriverWasLive bool
@@ -107,7 +110,7 @@ type SessionResult struct {
 	Survivors []runproc.Ended
 }
 
-// Result is Run's outcome: both phases, with the removal passed through whole.
+// Result reports the outcome of a teardown: both phases, with the removal's result whole.
 type Result struct {
 	Session SessionResult
 	Removal fabriclayout.RemoveResult
@@ -127,7 +130,6 @@ type quietState struct {
 }
 
 // Teardown runs the pair-teardown sequence.
-// Each substrate sits behind an unexported function field so the untagged tests drive the sequence with fakes.
 type Teardown struct {
 	prime    *lymcwd.Location
 	interval time.Duration
@@ -216,13 +218,13 @@ type Teardown struct {
 
 	// holdWriteLocks takes the prime's and the pair's records write locks, each bounded by writeLockWait; its release drops them.
 	holdWriteLocks func(slug string) (release func() error, err error)
-	// stopStrands stops the present task worktree's live strands through shuttle and returns their names.
+	// stopStrands stops the present task worktree's live strands and returns their names.
 	stopStrands func(slug string) ([]string, error)
 	// writeLockWait bounds the wait for each records write lock in the cancel phase.
 	writeLockWait time.Duration
 }
 
-// New wires the production substrates from the hub's prime location.
+// New returns a production Teardown for the hub at the given prime location.
 func New(prime *lymcwd.Location) (*Teardown, error) {
 	if prime == nil {
 		return nil, errors.New("pairteardown: New needs the hub's prime location")
@@ -299,9 +301,9 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 	return t, nil
 }
 
-// EndSession ends a pair's work and session ahead of its removal.
-// It runs in order: it waits for the driver to go quiet, probes for removal refusals, and ends the registered processes;
-// then it ends the loop and step tree, waits for the run lock, and ends the session.
+// EndSession ends a pair's work and session ahead of its removal:
+// its registered processes, its loop and step tree, and its session.
+// It first waits for the driver to go quiet and checks for removal refusals.
 // A pair with nothing left to do skips the quiet wait.
 // So does a pair that is paused, ended, owned by another machine, or done locally while batten is not running.
 // With Request.QuietAtQuestion, so does one whose agents are idle at a question.
@@ -314,9 +316,8 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 // The pair's drift capture job, which only Windows holds, is ended too.
 // With Request.RefuseWhenBusy, surviving processes and a driver lock still held refuse the teardown with ErrDriverBusy;
 // otherwise survivors land in the result and a held lock sets DriverWasLive.
-// The loop lock is held from the kill until the session has ended,
-// and the teardown's mark stays in the loop's pid file after it,
-// so no step starts once the session end begins.
+// No step starts once the session end begins,
+// and the teardown's mark stays in the loop's pid file after the session has ended.
 // A failure before the session end puts the pid file back.
 func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, error) {
 	var res SessionResult
@@ -385,9 +386,9 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 	return res, nil
 }
 
-// endOwnedBeforeSession ends the pair's registered processes.
-// With the task worktree present, it re-checks the driver lock they should have released.
-// The lock still held means a process the owner record could not reach, such as one an older binary started.
+// endOwnedBeforeSession ends the pair's registered processes, which should release the driver lock.
+// With the task worktree present, a driver lock still held afterwards means a process the owner record could not reach,
+// such as one an older binary started.
 func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone bool) error {
 	ended, err := t.endOwned(req.Slug)
 	res.EndedProcesses = ended
@@ -423,28 +424,24 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 
 // RemovePair closes the run's open pull request, archives the pair's logs, and removes the pair.
 // It then settles the pair's board claim.
-// It runs only after the session end succeeded for the same request:
-// Run and batten's one-row producer are its only sequencers.
-// The pull request is closed first, after the snapshot and before the archive and the removal,
-// so the record under the run's scratch directory is still there,
-// and a failure to close it never stops the teardown.
-// The archive copies and never fails the teardown, so the removal follows it whatever it did.
-// A worktree that holds a hardener sandbox root has it cleared after the archive and before the removal,
+// Call it only after EndSession succeeded for the same request.
+// A failure to close the pull request or to archive the logs never stops the teardown.
+// A hardener sandbox root in the worktree is cleared before the removal,
 // so no process or server of a sandbox hub outlives the worktree it ran in.
-// A failed clear keeps the worktree and returns the failure with the way forward.
+// A failed clear keeps the worktree.
 //
-// Whether the pair's work landed is req.Landed, or else read before the removal from the task worktree's status file;
-// the file goes with the worktree, so a task worktree already gone is not landed,
+// The pair's work counts as landed when req.Landed is set or the task worktree's status file says so;
+// a task worktree already gone is not landed,
 // and its claim falls to the batten-state rule.
 // A failed read of that answer leaves the board alone.
-// A failed removal returns its result and error with the board untouched,
-// and the settle only warns on a failure.
+// A failed removal leaves the board untouched,
+// and a failed settle is only logged.
 //
 // With req.Local the removal has no origin step and the board is never read or written.
 // With req.Snapshot, local or not, the pair's uncommitted paths are first kept under a local snapshot tag.
 // Then req.AfterSnapshot runs, and the pair is removed.
-// A refused snapshot or a failed AfterSnapshot returns its error with nothing removed,
-// and a refused snapshot never runs AfterSnapshot.
+// A refused snapshot or a failed req.AfterSnapshot removes nothing,
+// and a refused snapshot never runs req.AfterSnapshot.
 // The returned result carries the snapshot's tag, paths and mutation record on every return after the snapshot step.
 //
 // With req.LeaveClaim and no req.Local, the landed answer is not read and the board claim is not settled.
@@ -452,10 +449,7 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 //
 // With req.ClearStray, a non-worktree directory at the task worktree's path is deleted before the claim is settled.
 // It follows a removal that left the pair gone, succeeded, found nothing of the pair, or kept a refilled directory.
-//
-// RemovePair removes the task's pair.
-// When req.Snapshot is set, it keeps the uncommitted paths under a snapshot tag first.
-// A failed delete returns its error; a delete that clears a kept directory reports the removal as succeeded.
+// A delete that clears a kept directory reports the removal as succeeded.
 //
 // A successful removal drops the hub's unread creel mail tagged with the pair's run,
 // so no notice about the gone run reaches an orch as live; a failed drop never fails the teardown.
@@ -463,7 +457,8 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 // A review pair is removed with no origin step whatever req asks, and its board claim is settled as req says.
 //
 // While a landing the pair carries or holds is still owed, it refuses with ErrLandingStands before anything is touched.
-// A successful removal also removes the pair's push ledger entry.
+// A successful removal also removes the pair's push ledger entry and its Claude account row;
+// a failed drop of the row is only logged.
 func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	if err := t.refuseWhileLandingStands(req.Slug, req.rerunCommand()); err != nil {
 		return fabriclayout.RemoveResult{}, err
@@ -529,7 +524,8 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 }
 
 // dropAccountRow removes the removed pair slug's Claude account row from the hub's machine-local account file.
-// A failed drop never fails the teardown: it is logged at Warn, and a new worktree of the slug resolves its row afresh.
+// A failed drop is only logged and never fails the teardown,
+// since a new worktree of the slug resolves its row afresh.
 func (t *Teardown) dropAccountRow(slug string) {
 	worktree := shuttleengine.Worktree{Name: slug, Kind: shuttleengine.WorktreeTask, AccountDir: fabriclayout.ClaudeAccountsDir(t.prime.HubPath)}
 	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(t.prime), worktree)
@@ -605,8 +601,8 @@ func (t *Teardown) takeSnapshot(req Request) (snapshotOutcome, error) {
 // After a successful removal it deletes the slug's batten run record when the run was cancelled.
 // With req.DropRunRecord it deletes the record whatever its state.
 // A failed deletion sets Result.Warning naming the cleanup that finishes it, since the pair is already gone.
-// After a successful removal without LeaveClaim, it otherwise sets Result.Warning.
-// That warning comes from the batten run record that the removal left standing.
+// Otherwise, after a successful removal without LeaveClaim,
+// Result.Warning reports a batten run record that the removal left standing.
 // While a landing the pair carries or holds is still owed, it refuses with ErrLandingStands before anything is ended.
 func (t *Teardown) Run(ctx context.Context, req Request) (Result, error) {
 	if err := t.refuseWhileLandingStands(req.Slug, req.rerunCommand()); err != nil {
@@ -639,7 +635,7 @@ func (t *Teardown) Run(ctx context.Context, req Request) (Result, error) {
 	return result, nil
 }
 
-// waitQuiet probes until the driver is quiet or the bound is spent.
+// waitQuiet waits until the driver is quiet or the bound is spent.
 // It reports whether a busy driver was left to the caller's policy.
 func (t *Teardown) waitQuiet(ctx context.Context, req Request) (driverWasLive bool, err error) {
 	attempts := int(req.QuietWait / t.interval)
@@ -713,7 +709,7 @@ func (t *Teardown) taskAnchor(slug string) (string, error) {
 	return filepath.Join(fabricengine.WorktreePath(t.prime, slug), pair.AnchorRel), nil
 }
 
-// topology loads the hub's fabric config fresh and builds a topology over it.
+// topology returns a topology over the hub's fabric config, loaded fresh.
 func (t *Teardown) topology() (*fabricengine.Topology, error) {
 	cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(t.prime))
 	if err != nil {
@@ -724,14 +720,13 @@ func (t *Teardown) topology() (*fabricengine.Topology, error) {
 	return top, nil
 }
 
-// endOwnedProcesses ends the pair's registered processes through the hub's owner record.
-// The calling process and its ancestors are spared.
-// So batten's own teardown, run inside a registered batten, never ends itself.
+// endOwnedProcesses ends the pair's registered processes.
+// The calling process and its ancestors are spared,
+// so a teardown run inside one of those processes never ends itself.
 // Processes of the roles in spare are spared too.
 // A teardown child holds the slug's teardown lock to run the remote steps of an earlier teardown.
 // It is always spared; only an operator's deliberate end of it stops those steps.
-// The orch's provider process registers under the beam's slug and is always spared too:
-// only a beam another machine now owns ends its orch.
+// The orch's provider process registers under the beam's slug and is always spared too.
 func (t *Teardown) endOwnedProcesses(slug string, spare ...string) ([]runproc.Ended, error) {
 	return runproc.EndSparing(fabriclayout.RunProcDir(t.prime.HubPath), slug, os.Getpid(), append(spare, runproc.RoleTeardown, runproc.RoleOrch)...)
 }
@@ -897,7 +892,7 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 }
 
 // killPairCapture terminates the pair's drift capture job and reports whether one existed.
-// The job name is computed from the pair's worktree path, so it needs no present worktree.
+// It needs no present task worktree.
 // On Linux it reports false and ends nothing.
 func (t *Teardown) killPairCapture(slug string) (bool, error) {
 	name := driftengine.CaptureJobName(fabricengine.WorktreePath(t.prime, slug))
@@ -922,7 +917,6 @@ func (t *Teardown) killPairLoop(slug string) (bool, error) {
 
 // holdPairLoopLock takes the present task worktree's loop lock after kill,
 // and it leaves the teardown's mark in its loop pid file.
-// The steps directory is created first, since the lock file lives in it.
 func (t *Teardown) holdPairLoopLock(ctx context.Context, slug string, kill func() (bool, error)) (func(sessionEnded bool) error, error) {
 	task, err := t.taskLocation(slug)
 	if err != nil {
@@ -944,7 +938,7 @@ func (t *Teardown) awaitPairRunLock(ctx context.Context, slug string) error {
 	return awaitRunLockNamingHolder(ctx, shedrun.RunLock(task, shedrun.SelfRunID), shedrun.StepsDir(task, shedrun.SelfRunID), slug, int(runLockWait/quietPollInterval), t.sleep)
 }
 
-// runLockFree probes the run lock without blocking and releases it at once.
+// runLockFree reports whether a run lock is free, without blocking and without keeping it.
 // An absent scratch directory means no run ever took the lock.
 func runLockFree(lockPath string) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(lockPath)); errors.Is(err, os.ErrNotExist) {

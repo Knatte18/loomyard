@@ -1,5 +1,4 @@
 // ownerarchive.go archives this machine's unpushed tips under a worktree another machine now owns.
-// The dobby's hand-over and `lym beam start`'s refusal of such a worktree both run it.
 
 package beamcli
 
@@ -18,8 +17,7 @@ import (
 )
 
 // archiveOwnerTips archives every local tip under the worktree named worktree that origin lacks.
-// It archives through fabric's owner archive.
-// The pairs are the worktree's own, named `root` for the prime.
+// The pairs under it are the worktree's own, named `root` for the prime.
 // They also include the pair of each batten run whose parent the worktree is.
 // A run whose task worktree is gone archives nothing.
 func archiveOwnerTips(prime *lymcwd.Location, worktree string) error {
@@ -58,9 +56,8 @@ func archiveOwnerTips(prime *lymcwd.Location, worktree string) error {
 	return err
 }
 
-// ownerArchiveBeforeRefusal returns the archive `lym beam start` runs for target.
-// The verb runs it before refusing target for another machine's ownership.
-// The archive covers this machine's unpushed tips under the worktree.
+// ownerArchiveBeforeRefusal returns the archive of this machine's unpushed tips under target's worktree,
+// to run before target is refused for another machine's ownership.
 // It archives nothing while a hold this machine wrote in Bolt covers the worktree's subject.
 func ownerArchiveBeforeRefusal(target beamTarget) func() error {
 	return func() error {

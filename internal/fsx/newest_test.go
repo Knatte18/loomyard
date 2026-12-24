@@ -1,4 +1,4 @@
-// newest_test.go — unit tests for NewestModTime (newest.go).
+// newest_test.go holds the unit tests for NewestModTime.
 
 package fsx_test
 

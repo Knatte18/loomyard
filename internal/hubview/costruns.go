@@ -1,5 +1,5 @@
 // costruns.go implements the cost-landed and cost-run panels of the Cost layout.
-// It also holds the landed runs' cost facts they draw, which the CLI layer reads from the hub's cost report.
+// It also holds the landed runs' cost facts they draw, which come from the hub's cost report.
 
 package hubview
 
@@ -25,7 +25,8 @@ const (
 	costRunParam = "cost-run"
 	// costRowParam is the page's query parameter that opens the sessions of one row of the selected run.
 	costRowParam = "cost-row"
-	// The columns the landed runs sort by; the landing time is the default.
+	// The columns the landed runs sort by;
+	// the landing time is the default.
 	costSortRun    = "run"
 	costSortRecipe = "recipe"
 	costSortLanded = "landed"
@@ -102,7 +103,8 @@ type LandedCost struct {
 }
 
 // RowCost is what the sessions of one run row cost.
-// Name is empty for the sessions that name no row, and a token sum counts an unknown count as zero.
+// Name is empty for the sessions that name no row,
+// and a token sum counts an unknown count as zero.
 type RowCost struct {
 	Name       string
 	KnownUSD   float64
@@ -114,7 +116,8 @@ type RowCost struct {
 }
 
 // SessionCost is one session of a row.
-// A count or the dollars is nil when unknown, and a time is zero when the record holds none.
+// A count or the dollars is nil when unknown,
+// and a time is zero when the record holds none.
 type SessionCost struct {
 	Role       string
 	Model      string
@@ -367,13 +370,15 @@ type costRunPage struct {
 	// NameURL links the run in the Runs layout, empty where the hub has none.
 	NameURL string
 	Cost    string
-	// Sessions, Hours, Lines and Unknown are the run's figures as text; Unknown is empty when no session's cost is unknown.
+	// Sessions, Hours, Lines and Unknown are the run's figures as text;
+	// Unknown is empty when no session's cost is unknown.
 	Sessions string
 	Hours    string
 	Lines    string
 	Unknown  string
 	Rows     []runRowCostLine
-	// OpenRow names the row whose sessions are listed, and Opened lists them.
+	// OpenRow names the row whose sessions are listed,
+	// and Opened lists them.
 	OpenRow string
 	Opened  []sessionCostLine
 }

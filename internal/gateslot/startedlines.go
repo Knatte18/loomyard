@@ -1,4 +1,4 @@
-// startedlines.go renders and parses the stderr line a gate tier run prints to say how many test binaries it started.
+// startedlines.go renders and parses the stderr line that says how many test binaries a gate tier run started.
 // It also names the one tier a copies call may never run and the tier whose tests drive a tmux server.
 
 package gateslot
@@ -15,13 +15,14 @@ import (
 const BilledTier = 3
 
 // TmuxTier is the number of the tier whose tests drive a real tmux server and start no LLM session.
-// Only a hub under the go scoper has such a tier; under any other scoper the number names an ordinary tier.
+// Only a hub under the go scoper has such a tier;
+// under any other scoper the number names an ordinary tier.
 const TmuxTier = 2
 
-// startedLinePattern matches the line FormatStartedLine renders.
+// startedLinePattern matches a started line and captures its count and its run label.
 var startedLinePattern = regexp.MustCompile(`^gate test: started (\d+) test binaries in (.+)$`)
 
-// StartedRun is one started line read back: the run it names and the packages whose test binary started.
+// StartedRun is one started line read back: the run it names and the number of packages whose test binary started.
 type StartedRun struct {
 	// Run is the run's label, such as `tier2` or `tier2 copy 1`.
 	Run string
@@ -29,8 +30,8 @@ type StartedRun struct {
 	Started int
 }
 
-// FormatStartedLine renders the line a tier run prints to say that started packages launched a test binary in run.
-// A run that started none prints it with 0.
+// FormatStartedLine renders the line that says started packages launched a test binary in run.
+// A run that started none still has a line, with 0.
 func FormatStartedLine(run string, started int) string {
 	return fmt.Sprintf("gate test: started %d test binaries in %s", started, run)
 }

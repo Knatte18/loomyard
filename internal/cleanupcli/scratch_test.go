@@ -17,6 +17,7 @@ import (
 
 var scratchNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
+// touch sets the access and modification times of path to modTime.
 func touch(t *testing.T, path string, modTime time.Time) {
 	t.Helper()
 	if err := os.Chtimes(path, modTime, modTime); err != nil {
@@ -24,6 +25,7 @@ func touch(t *testing.T, path string, modTime time.Time) {
 	}
 }
 
+// writeScratchFile writes a file at path, with any missing parent directories, and sets its times to modTime.
 func writeScratchFile(t *testing.T, path string, modTime time.Time) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -35,6 +37,7 @@ func writeScratchFile(t *testing.T, path string, modTime time.Time) {
 	touch(t, path, modTime)
 }
 
+// boardTask returns a board task with the given brief and status; a nil status is an unstarted task.
 func boardTask(brief string, status *string) boardengine.Task {
 	return boardengine.Task{Slug: "entry", Title: "entry", Brief: brief, Status: status}
 }

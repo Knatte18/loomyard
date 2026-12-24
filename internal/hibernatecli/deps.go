@@ -49,14 +49,13 @@ func hibernateDir(location *lymcwd.Location) string {
 	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.HibernateDirName)
 }
 
-// RequestPath is the hibernate request file of the hub location belongs to.
+// RequestPath returns the path of the hibernate request file of the hub location belongs to.
 func RequestPath(location *lymcwd.Location) string {
 	return filepath.Join(hibernateDir(location), requestFileName)
 }
 
-// NewDobbyCarrier returns the Carrier the prime's dobby carries the hub's hibernate request with.
-// The Carrier is wired over the hub of prime.
-// It creates the hibernate directory, so the dobby's file watch can open it before the first request is written.
+// NewDobbyCarrier returns the Carrier for the hibernate request of the hub of prime.
+// It creates the hibernate directory, so that it exists before the first request is written.
 func NewDobbyCarrier(prime *lymcwd.Location) (*hibernateengine.Carrier, error) {
 	deps, err := hubDeps(prime)
 	if err != nil {
@@ -69,10 +68,9 @@ func NewDobbyCarrier(prime *lymcwd.Location) (*hibernateengine.Carrier, error) {
 	return hibernateengine.NewCarrier(deps), nil
 }
 
-// PauseHub pauses the hub of location and confirms the pause with the engine's own pause-and-confirm.
+// PauseHub pauses the hub of location and confirms that it is quiet on this machine.
 // The entry it adds records caller as its caller label;
 // requester is the strand the confirmation leaves out when it is the orch's.
-// It serves a caller that needs the hub quiet on this machine before it takes the hub down.
 func PauseHub(location *lymcwd.Location, caller, requester string) (hibernateengine.HubPause, error) {
 	deps, err := hubDeps(location)
 	if err != nil {
@@ -82,7 +80,7 @@ func PauseHub(location *lymcwd.Location, caller, requester string) (hibernateeng
 }
 
 // hubDeps fills the engine's Deps for the hub location belongs to.
-// Tender's seams build their wiring at each call, so each reading sees the hub's current pairs, and `status` builds none.
+// Each reading through its tender seams sees the hub's current pairs.
 func hubDeps(location *lymcwd.Location) (hibernateengine.Deps, error) {
 	primeName, err := fabricengine.PrimeName(location)
 	if err != nil {
@@ -166,7 +164,8 @@ func hubDeps(location *lymcwd.Location) (hibernateengine.Deps, error) {
 	}, nil
 }
 
-// readRunStatus reads the batten status of the run slug in the prime, and reports not found when the run has no status file.
+// readRunStatus reads the batten status of the run slug in the prime,
+// and reports not found when the run has no status file.
 func readRunStatus(prime *lymcwd.Location, slug string) (hibernateengine.RunStatus, bool, error) {
 	statusPath := shedrun.StatusFile(prime, slug)
 	if _, err := os.Stat(statusPath); os.IsNotExist(err) {
@@ -184,7 +183,7 @@ func readRunStatus(prime *lymcwd.Location, slug string) (hibernateengine.RunStat
 }
 
 // actionHoldingLandLock returns the slug of the action whose script run holds the land lock of the hub at hubPath.
-// It is empty when none does, and when the board or the run's record does not read.
+// It is empty when none does, and when that cannot be read.
 func actionHoldingLandLock(hubPath string) string {
 	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
 	action := ""
@@ -199,8 +198,7 @@ func actionHoldingLandLock(hubPath string) string {
 
 // landLockHeld reports whether one landing or one run of an action's script holds the land lock at path.
 // A lock whose directory does not exist is not held.
-// Otherwise the probe takes the lock once and releases it at once,
-// so a taker that tries it in that instant polls again a second later, as a contended lock already makes it.
+// A free lock is taken and released at once, so another taker that tries it in that instant finds it held.
 func landLockHeld(path string) (bool, error) {
 	if _, err := os.Stat(filepath.Dir(path)); os.IsNotExist(err) {
 		return false, nil

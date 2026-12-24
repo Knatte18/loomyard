@@ -19,14 +19,14 @@ const (
 )
 
 // KillPushersOnCleanup registers a cleanup that kills every `lym loom pusher` whose working directory is under dir.
-// A lym command that commits to a hub's board starts the board's detached pusher.
-// The pusher can run on after the test's last command.
+// It is for a test whose lym commands commit to a hub's board,
+// where a detached pusher can run on after the test's last command.
 // Left running, it writes into the hub while the test's temp-dir removal deletes it,
 // and it outlives the test binary, whose end fails on any process left running.
 // The kill takes the pusher's process group, so a git process the pusher started ends with it.
 // Registered after the hub under dir is made, the cleanup runs before the hub's removal.
 // It fails the test when a pusher still runs ten seconds after its kill.
-// It finds pushers through /proc, so where /proc does not exist it finds none.
+// Where /proc does not exist it finds no pusher.
 func KillPushersOnCleanup(t *testing.T, dir string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(dir)

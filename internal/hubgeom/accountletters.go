@@ -16,15 +16,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// HubConfigChecks returns, by config module, the check a hub-wide write of that module runs over the board directory.
-// A write that leaves the check failing with a new error is undone, as one the module's loader refuses.
+// HubConfigChecks returns, by config module, the check of the board directory for a hub-wide write of that module.
+// A write that leaves the check failing with a new error is to be undone.
 func HubConfigChecks() map[string]func(boardDir string) error {
 	return map[string]func(string) error{beamsetting.AccountLettersModule: checkAccountLetterList}
 }
 
 // namedLetter is one account letter a place of the hub names.
 type namedLetter struct {
-	// letter is the account letter.
 	letter string
 	// place names where it is set: a board entry's account field or a beam.yaml.
 	place string
@@ -66,7 +65,7 @@ func checkNamedLetters(letters []string, named []namedLetter) error {
 }
 
 // namedAccountLetters returns every letter, written as a letter, that the hub whose board directory is boardDir names.
-// It reads each board entry's account field, then the prime's and each beam's own beam.yaml on this machine.
+// The places are each board entry's account field and, on this machine, the prime's and each beam's own beam.yaml.
 // The prime's own beam.yaml is the Bolt checkout's, its tracked config.
 func namedAccountLetters(boardDir string) ([]namedLetter, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)

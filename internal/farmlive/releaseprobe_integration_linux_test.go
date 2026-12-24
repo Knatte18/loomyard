@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
+// send sends frame over conn.
 func send(t *testing.T, conn *farmwire.Conn, frame farmwire.Frame) {
 	t.Helper()
 	if err := conn.Send(frame); err != nil {
@@ -31,7 +32,7 @@ func send(t *testing.T, conn *farmwire.Conn, frame farmwire.Frame) {
 	}
 }
 
-// releaseDownNaming reports whether the held farm's release down cause names cause.
+// releaseDownNaming returns a condition that reports whether the held farm's release down cause names cause.
 func releaseDownNaming(cause string) func(farmlisten.State) bool {
 	return func(s farmlisten.State) bool {
 		return len(s.Farms) == 1 && strings.Contains(s.Farms[0].ReleaseDown, cause)
@@ -62,6 +63,7 @@ type receiver struct {
 	signer  ed25519.PrivateKey
 }
 
+// probedReceiver returns a receiver whose machine holds an old lym and pins the key of its signer.
 func probedReceiver(t *testing.T) receiver {
 	t.Helper()
 	lym := filepath.Join(t.TempDir(), "lym")

@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGitReads drives each read over the fixture and checks what it answers.
 func TestGitReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

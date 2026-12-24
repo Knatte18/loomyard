@@ -1,4 +1,4 @@
-// dobbytrace.go leaves a trace of each exit that `lym beam dobby` takes before dobbyengine.Run:
+// dobbytrace.go leaves a trace of each exit that `lym beam dobby` takes before the dobby runs:
 // a line in the dobby's log and, after a re-exec, a notice.
 // It also holds the rotation of the dobby's raw output file.
 
@@ -26,7 +26,8 @@ func selfexecs() bool {
 	return runtime.GOOS != "windows" && !testing.Testing()
 }
 
-// appendDobbyLine appends one stamped line to the dobby log at path without rotating it, since the caller holds no dobby lock.
+// appendDobbyLine appends one stamped line to the dobby log at path without rotating it,
+// so it is safe without the dobby lock.
 // A failed append is logged at Debug:
 // the directory of a worktree that was never a beam does not exist, and no append creates it.
 func appendDobbyLine(path, text string) {
@@ -94,7 +95,7 @@ func traceFailedWiring(geom dobbyengine.Geometry, wiring error, notify func(from
 
 // rotateOutput renames the dobby's output file to its previous file when it is past its bound;
 // it points this process's output at the fresh file.
-// Only the holder of the dobby lock calls it, so a process that loses the lock renames nothing.
+// The caller must hold the dobby lock, so a process that loses the lock renames nothing.
 func rotateOutput(path string) {
 	rotated, err := dobbyengine.RotatePastBound(path)
 	if err != nil {

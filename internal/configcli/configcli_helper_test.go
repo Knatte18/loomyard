@@ -29,8 +29,8 @@ func (t *fakeSyncTracker) syncFunc() syncFunc {
 	}
 }
 
-// makeNeverCalledEditor returns an editor that fails the test if it is called.
-// Tests of the --print path pass it to prove that path never opens an editor.
+// makeNeverCalledEditor returns an editor that fails the test if it is called,
+// for the --print path, which must never open an editor.
 func makeNeverCalledEditor(t *testing.T) configengine.EditorFunc {
 	t.Helper()
 	return func(path string) error {

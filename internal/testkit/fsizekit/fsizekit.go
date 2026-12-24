@@ -7,8 +7,7 @@
 // A test file registers its operations with Register from init,
 // and its test starts the test binary with ChildEnviron's variables added to the environment;
 // the package's TestMain hands the process to ServeChild before anything else.
-// The Go runtime ignores the SIGXFSZ a write past the limit raises,
-// so the write returns EFBIG instead of ending the process.
+// A write past the limit returns EFBIG instead of ending the process.
 // Only Linux sets the limit.
 // The kit imports the standard library only.
 package fsizekit
@@ -30,8 +29,7 @@ const (
 var operations = map[string]func(dir string) error{}
 
 // Register makes operation runnable in a child under name.
-// A test file calls it from init, so the child, which runs no test, holds the operation too.
-// It panics on a name registered twice.
+// Call it from a test file's init, so the child, which runs no test, holds the operation too.
 func Register(name string, operation func(dir string) error) {
 	if _, taken := operations[name]; taken {
 		panic("fsizekit: operation " + name + " registered twice")
@@ -51,9 +49,8 @@ func ChildEnviron(name string, limitBytes uint64, dir string) []string {
 
 // ServeChild runs the operation the environment names when the process was started as a child.
 // It reports whether it was, with the exit code the process ends with.
-// The child sets the limit, runs the operation, writes the text of the error it returns to stdout and exits 0;
+// A child that ran its operation exits 0, with the text of the error the operation returned on stdout;
 // stdout stays empty when the operation returns nil.
-// A child that cannot run its operation, unknown or under a limit that cannot be set, says why on stderr and exits 2.
 func ServeChild() (code int, isChild bool) {
 	name := os.Getenv(operationEnv)
 	if name == "" {

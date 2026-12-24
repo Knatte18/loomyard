@@ -1,5 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// Their tmux servers and temp files then live in the run directory.
+// testmain_test.go keeps the tmux servers and temp files of the package's tests in the run directory.
 
 package tmuxrec_test
 

@@ -1,4 +1,5 @@
-// testmain_integration_test.go wires this package's integration test binary into the hermetic git test environment: gitkit.HermeticGitEnv() runs once before any test, since prime_integration_test.go spawns git via hubforge fixtures (Test Tier Purity Invariant / Hermetic Git Test Environment Invariant), in the shape internal/landingshed's own equivalent already uses.
+// testmain_integration_test.go wires this package's integration test binary into the hermetic git test environment,
+// since its tests spawn git (Test Tier Purity Invariant / Hermetic Git Test Environment Invariant).
 
 package orchcli
 
@@ -15,8 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs HermeticGitEnv before any test spawns git, then runs the tests under testmain.Main.
-// It seeds a test home before any test reads an account,
+// TestMain gives the tests a hermetic git environment before any of them spawns git.
+// It gives them a test home before any of them reads an account,
 // so a launch on auto runs on account 1 whatever accounts the machine running the tests registers.
 // It points both engines' lym binary at a stand-in path, since the test binary is no lym.
 func TestMain(m *testing.M) {

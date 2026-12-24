@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// testmain_test.go runs the package's tests with their temp files in the process run directory,
+// so the files go with it.
 // A binary a test starts as a file size limit child runs its one operation instead of the tests.
 
 package sheddriver

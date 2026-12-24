@@ -1,6 +1,6 @@
 // overlay.go composes a module's effective template from the overlay that its base-layer selector picks.
 // It also refuses a selector value held by a file other than the base layer's.
-// Every load, write and reconcile path judges a document against the effective template, never the bare spec template.
+// A document is judged against the effective template, never the bare spec template.
 
 package configengine
 
@@ -38,7 +38,7 @@ func EffectiveTemplate(spec Spec, base []byte, hub bool) ([]byte, error) {
 }
 
 // TemplateUnder returns the effective template picked by the base layer's file under dirs, an absent file picking none.
-// It is how a caller judging a file above the base obtains its template without reading a layer file itself.
+// It gives the template to judge a file above the base against, with no need to read a layer file first.
 func TemplateUnder(dirs Dirs, spec Spec) ([]byte, error) {
 	path, applies := LayerFile(dirs, spec, BaseLayer(dirs, spec))
 	if !applies {
@@ -75,7 +75,7 @@ func overlayTemplate(spec Spec, value string, hub bool) ([]byte, error) {
 	return merged, nil
 }
 
-// selectorWayForward is the way forward of a refusal of a base-layer selector value.
+// selectorWayForward returns the way forward of a refusal of a base-layer selector value.
 func selectorWayForward(spec Spec, hub bool) string {
 	if hub {
 		return fmt.Sprintf("run \"lym config %s --layer default --set %s=<name>\" from the hub's prime worktree%s", spec.Name, spec.Overlay.Selector, boardDirWayForwardClause)
@@ -85,7 +85,7 @@ func selectorWayForward(spec Spec, hub bool) string {
 
 // selectorValue reads the selector's top-level scalar from doc.
 // held reports whether the key is present; an absent key or an empty value yields "".
-// A non-scalar value is an [ErrInvalid] error naming the key, to which the caller adds the way forward.
+// A non-scalar value is an [ErrInvalid] error naming the key, with no way forward.
 func selectorValue(spec Spec, doc []byte) (value string, held bool, err error) {
 	selector := spec.Overlay.Selector
 	if selector == "" {
@@ -108,7 +108,7 @@ func selectorValue(spec Spec, doc []byte) (value string, held bool, err error) {
 	return node.Value, true, nil
 }
 
-// selectorRefusal is the refusal of a worktree file of a hub holding a selector value other than the base's.
+// selectorRefusal returns the refusal of a worktree file of a hub holding a selector value other than the base's.
 // heldBefore says the file held the selector before the write or edit being refused, so its line must be deleted first.
 func selectorRefusal(dirs Dirs, spec Spec, path string, heldBefore bool) error {
 	basePath, _ := LayerFile(dirs, spec, BaseLayer(dirs, spec))

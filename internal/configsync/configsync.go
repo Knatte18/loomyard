@@ -1,24 +1,6 @@
-// configsync.go implements reconciliation of all module configs against their templates.
-//
-// It provides atomic writes and per-module reconciliation via yamlengine.Reconcile, tracking
-// added/removed keys and applying changes when requested.
-// In a hub, every non-seed-only base file is sparse over the template.
-// It is seeded sparse and pruned but never filled.
-// Only a standalone worktree base and a seed-only file stay full, and every layer above a base is sparse.
-// A seed-only board file follows its template against the template base kept beside it.
-// It keeps every value the operator set.
-// ReconcileHubWideAt covers every module's file at the board dir, hub files and per-worktree repo defaults;
-// ReconcileAll covers a worktree's sparse and local layers.
-// A key the template lacks is pruned only under the options' PruneUnknown;
-// any other run on a hub base or worktree file keeps it and reports it as Preserved,
-// so a binary older than the one that wrote a key never strips it.
-// A retired key is such a key like any other.
-// An old key a module's move table names is moved to its new path before any merge, prune or strip.
-// That holds for every file a reconcile reads, bar a seed-only module's.
-// A cross-module table moves keys first of all, from one module's file into another's, ahead of every module's own move.
-// Every prune, reconcile and template-equal drop judges a file against its base layer's effective template.
-// That is the module's template with the overlay its selector names laid over it.
-// Reconcile failures are *FileError values naming the file that failed.
+// configsync.go reconciles every module's config files, at the board dir and in a worktree, against the templates.
+// Every prune, reconcile and template-equal drop judges a file against its base layer's effective template,
+// the module's template under its selected overlay; reconcile failures are *FileError values naming the failed file.
 
 package configsync
 
@@ -50,11 +32,11 @@ const (
 type Result struct {
 	// Module is the name of the config module (e.g., "board", "worktree", "fabric").
 	Module string
-	// Added is the slice of key-paths newly discovered in the template.
+	// Added lists the key-paths newly discovered in the template.
 	// A hub base seed copies no template key, so it reports none;
 	// only a full base file, a seed-only seed and a seed-only board file following its template do.
 	Added []string
-	// Removed is the slice of key-paths that existed in the file but not in the template.
+	// Removed lists the key-paths that existed in the file but not in the template.
 	// For a seed-only board file it lists the units the template dropped while the file held its template base's value.
 	Removed []string
 	// Updated lists, as "<dotted.key>: <old> -> <new>", each seed-only board unit still at its template base's value.
@@ -72,11 +54,11 @@ type Result struct {
 	// Layer names the layer the result reports: the repo default or hub file, the worktree file, or the local override.
 	Layer configengine.Layer
 	// KeptExtra lists, sorted, each "<path>.<name>" a per-name map of the file holds and the template lacks.
-	// Such a name is kept in place and never pruned.
+	// Such a name is never pruned.
 	// Set on a dry run too.
 	KeptExtra []string
 	// Dropped lists, sorted, each "<path>.<name>" a per-name map of a base-layer file holds with the template's value.
-	// The file leaves such a name out, because the load resolves it from the template.
+	// The file leaves such a name out, because it resolves from the template.
 	// Set on a dry run too.
 	Dropped []string
 	// Preserved lists, sorted, the dotted keys a sparse file holds that the template lacks.
@@ -132,7 +114,7 @@ type Options struct {
 	// PruneUnknown removes from a hub worktree file each key the template lacks.
 	// Without it such a key stays and is reported in Preserved,
 	// so a binary older than the one that wrote the key never removes it.
-	// A local file is pruned of every such key either way, since its load refuses one.
+	// A local file is pruned of every such key either way, since such a key makes it invalid.
 	PruneUnknown bool
 }
 
@@ -144,7 +126,7 @@ type HubWideOptions struct {
 	// Without it such a key stays and is reported in Preserved,
 	// so a binary older than the one that wrote the key never removes it from the committed board.
 	PruneUnknown bool
-	// SeedDefaults seeds a per-worktree module's absent repo default; false leaves an absent default absent.
+	// SeedDefaults seeds a per-worktree module's absent repo default.
 	SeedDefaults bool
 	// RemoveRetiredStubs removes a hub base file of a retired module that holds no key.
 	// A stub already there and a file the cross-module move empties alike go, and each is reported as one applied removal.
@@ -173,7 +155,7 @@ func (e *FileError) Unwrap() error {
 }
 
 // effectiveTemplateOf composes the template m's base document picks.
-// It fails as a *FileError that names path, the file holding the selector value.
+// path is the file holding the selector value.
 func effectiveTemplateOf(m configreg.Module, base []byte, hub bool, path string) ([]byte, error) {
 	template, err := configengine.EffectiveTemplate(m.Spec(), base, hub)
 	if err != nil {
@@ -183,7 +165,6 @@ func effectiveTemplateOf(m configreg.Module, base []byte, hub bool, path string)
 }
 
 // templateUnderBase composes the template the base layer's file under dirs picks.
-// It fails as a *FileError that names that file.
 func templateUnderBase(m configreg.Module, dirs configengine.Dirs) ([]byte, error) {
 	spec := m.Spec()
 	template, err := configengine.TemplateUnder(dirs, spec)
@@ -211,19 +192,21 @@ func primeSeedError(m configreg.Module, primeBaseDir string, err error) error {
 	return &FileError{Module: m.Name, Path: primePath, Err: fmt.Errorf("%w; also delete the %s line from %s in an editor", err, selector, primePath)}
 }
 
-// ReconcileAll reconciles the layers of a worktree under baseDir against the module templates.
-// It returns one Result per reconciled file and any I/O or YAML parsing error.
+// ReconcileAll reconciles each module's worktree and local files under baseDir against the module templates.
 // Standalone (boardDir empty), the worktree file is the base layer, fully reconciled whatever opts.PruneUnknown says.
 // In a hub, the worktree file is sparse: a present file is pruned only under opts.PruneUnknown, and nothing is added.
 // An absent file stays absent.
 // The local file of every module is a sparse layer reconciled the same way;
 // every key the template lacks is pruned from it.
-// It is reported with layer local only when present.
+// A retired key is a key the template lacks like any other.
+// A module's old keys are moved to their new paths before any merge or prune.
 // A seed-only module's worktree and local files are never rewritten;
 // standalone, an absent worktree file materializes the template verbatim.
 // A hub-wide module has no worktree file, so only its local file is reconciled.
 // A file emptied by a prune is deleted.
-// The keys that a registered module's cross-module table takes from another module's worktree and local files move first,
+// Each module that is not hub-wide has a worktree Result, also when a hub's file is absent.
+// A local file is reported, with layer local, only when present.
+// The keys that one module takes from another module's worktree and local files move first,
 // and their results lead the returned slice.
 // When opts.Apply is false, files are never written or removed.
 func ReconcileAll(baseDir, boardDir string, opts Options) ([]Result, error) {
@@ -277,7 +260,6 @@ func ReconcileAll(baseDir, boardDir string, opts Options) ([]Result, error) {
 // moveOldKeys moves the old keys the module's move table names in document, the content of the config file at file.
 // It returns the moved bytes and one line per change.
 // A module with no table gets document back unchanged and no line.
-// A failure is a *FileError naming file.
 func moveOldKeys(m configreg.Module, file string, document []byte) ([]byte, []string, error) {
 	moves := m.Spec().MovedKeys
 	if len(moves) == 0 {
@@ -306,7 +288,7 @@ func moveOldKeys(m configreg.Module, file string, document []byte) ([]byte, []st
 // That file is the base layer of a standalone stack.
 // Its old keys are moved first.
 // A seed-only module's present file is reported untouched and an absent one materializes the template verbatim.
-// The file is read through pending, so it is judged as the cross-module move leaves it.
+// The file is judged as the cross-module move recorded in pending leaves it.
 func reconcileBaseWorktreeFile(m configreg.Module, baseDir string, apply bool, pending pendingFiles) (Result, error) {
 	cfgPath := configengine.ConfigFile(baseDir, m.Name)
 
@@ -370,13 +352,13 @@ func reconcileBaseWorktreeFile(m configreg.Module, baseDir string, apply bool, p
 }
 
 // reconcileSparseFile reconciles one sparse layer file of a module.
-// Its old keys are moved first, so a move is never pruned as an unknown key.
+// Its old keys are moved first, so a moved key is never pruned as an unknown one.
 // The file is pruned of the keys the template lacks only when pruneUnknown is set, and nothing is added.
 // A key kept for want of pruneUnknown is reported as preserved.
 // An absent file stays absent and reports present false.
 // A seed-only module's present file is untouched.
 // A file emptied by a prune is deleted and reported applied.
-// The file is read through pending, so it is judged as the cross-module move leaves it.
+// The file is judged as the cross-module move recorded in pending leaves it.
 func reconcileSparseFile(m configreg.Module, dirs configengine.Dirs, path string, layer configengine.Layer, apply, pruneUnknown bool, pending pendingFiles) (result Result, present bool, err error) {
 	result = Result{Module: m.Name, Layer: layer}
 	original, err := pending.read(path)
@@ -419,8 +401,7 @@ func reconcileSparseFile(m configreg.Module, dirs configengine.Dirs, path string
 
 // pruneSparse prunes current, a sparse file of m, of the units template lacks.
 // It returns the pruned bytes with the removed, kept and preserved paths.
-// Without pruneUnknown nothing is removed:
-// the units the template lacks stay and come back as preserved,
+// Without pruneUnknown the units the template lacks stay and come back as preserved,
 // so a key a newer binary wrote survives a reconcile by an older one.
 func pruneSparse(m configreg.Module, template, current []byte, pruneUnknown bool) (pruned []byte, removed, kept, preserved []string, err error) {
 	pruned, removed, kept, err = yamlengine.Prune(template, current, m.PerNameMaps, m.OpenMaps...)
@@ -475,7 +456,7 @@ func primeConfig(primeBaseDir, module string) []byte {
 // primeBaseDir is the prime worktree's anchor dir; empty means no prime is resolvable.
 //
 // A seed-only module is reconciled as a full file, never pruned down to the template.
-// A present file follows the template through yamlengine.FollowTemplate.
+// A present file follows the template.
 // Against the template base, a unit the base holds as it is takes the template's value;
 // it is reported as Added, Updated or Removed.
 // Any other unit is kept, and it is reported under Differs when the template holds a third value.
@@ -490,9 +471,10 @@ func primeConfig(primeBaseDir, module string) []byte {
 // A present file, or a prime copy seeding an absent one, has its old keys moved first.
 // A present file is pruned only under opts.PruneUnknown.
 // Otherwise its unknown keys are kept and reported as Preserved.
+// A retired key is an unknown key like any other.
 // Nothing is added.
 // Per-name entries equal to the template's are dropped on every pass.
-// The prime's copy seeds an absent file of a module with open maps, or one marked SeedsFromPrime, when it parses.
+// The prime's copy seeds an absent file of a module with open maps, or one marked to seed from the prime, when it parses.
 // Any other hub-wide module never reads the prime.
 // Otherwise an absent file starts as the header-only base.
 // A seed keeps only the units that differ from the template.
@@ -500,7 +482,7 @@ func primeConfig(primeBaseDir, module string) []byte {
 // It comes from the prime's copy when it exists and parses, else as the header-only base.
 // Without opts.SeedDefaults it stays absent.
 // A file the prune leaves with no unit is written as the header-only base, never deleted.
-// The keys that a registered module's cross-module table takes from another module's file move first of all.
+// The keys that one module takes from another module's file move first of all.
 // That holds whatever opts.SeedDefaults says, and their results lead the returned slice.
 // The old file stays as a comment-only stub when a retired module's, and goes under opts.RemoveRetiredStubs.
 // When opts.Apply is false, nothing is written or removed.
@@ -552,9 +534,10 @@ func ReconcileHubWideAt(boardDir, primeBaseDir string, opts HubWideOptions) ([]R
 	return results, nil
 }
 
-// readHubBaseFile reads what the decision on m's base file under boardDir needs, the board file through pending.
-// The prime's copy is read only for an absent board file, and the template base only for a seed-only module.
-// An absent per-worktree file without seedDefaults is left unread beyond the board file, since nothing seeds it.
+// readHubBaseFile returns what the decision on m's base file under boardDir needs,
+// with the board file as pending leaves it.
+// It holds the prime's copy only for an absent board file, and the template base only for a seed-only module.
+// For an absent per-worktree file without seedDefaults it holds neither, since nothing seeds it.
 func readHubBaseFile(m configreg.Module, boardDir, primeBaseDir string, pending pendingFiles, seedDefaults bool) (hubBaseFile, error) {
 	cfgPath := configengine.ConfigFile(boardDir, m.Name)
 	existing, err := pending.read(cfgPath)

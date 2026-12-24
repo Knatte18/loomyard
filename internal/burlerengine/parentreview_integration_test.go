@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestParentAsks_KeptCopiesAcrossProcesses verifies a write by another process leaves the copies equal to the live files.
-// This process records an ask and answers it, then records a second ask that the re-executed test binary expires.
 func TestParentAsks_KeptCopiesAcrossProcesses(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

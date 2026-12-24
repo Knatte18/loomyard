@@ -1,6 +1,5 @@
 // farm.go implements the panel of the page hub's farm.
-// The panel shows the farm's state, this machine's farm machines with whether each is paired with the hub, and its queue.
-// It also lists this machine's peers.
+// It shows the farm's state and queue, this machine's peers, and its farm machines with whether each is paired with the hub.
 // Its switches throttle a machine, turn the farm on or off and pick where tier runs go.
 
 package hubview
@@ -21,10 +20,10 @@ import (
 
 const farmPanelName = "farm"
 
-// The states the farm panel and the header show of a hub's farm.
+// The states shown of a hub's farm.
 const (
 	farmUp = "up"
-	// farmIdle is a farm whose listener does not run, which the hub's next gate call starts.
+	// farmIdle is a farm whose listener does not run, which starts on the hub's next gate call.
 	farmIdle = "idle"
 	// farmDown is a farm whose listener runs and takes no run, or whose last listener failed to bind.
 	farmDown = "down"
@@ -91,7 +90,8 @@ type farmPanel struct{}
 // farmMachineView is one farm machine as the panel shows it.
 type farmMachineView struct {
 	Name string
-	// Paired reports that the machine is paired with the hub, and SSHAddress names it where it is not.
+	// Paired reports that the machine is paired with the hub,
+	// and SSHAddress names it where it is not.
 	Paired     bool
 	SSHAddress string
 	Until      string
@@ -120,7 +120,8 @@ type farmPage struct {
 	Farm      actionStatus
 	GateHost  string
 	Placement actionStatus
-	// Placements are the values the picker offers, and PickCurrent reports that GateHost is one of them.
+	// Placements are the values the picker offers,
+	// and PickCurrent reports that GateHost is one of them.
 	Placements     []string
 	PickCurrent    bool
 	Overrides      map[string]string
@@ -260,7 +261,8 @@ func readFarmState(hub Hub) (state, down string, queue *farmQueue, err error) {
 }
 
 // connectedRow returns the index of the machine of machines that the connected farm named host is, or -1.
-// Only a machine paired with the hub is a candidate, and the farm is matched by its machine name.
+// Only a machine paired with the hub is a candidate,
+// and the farm is matched by its machine name.
 func connectedRow(machines []FarmMachineRow, host string) int {
 	return slices.IndexFunc(machines, func(machine FarmMachineRow) bool {
 		return machine.Paired && strings.EqualFold(machine.Name, host)

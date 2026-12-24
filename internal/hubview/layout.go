@@ -46,8 +46,6 @@ func validateLayoutName(cfg viewconfig.Config, index int) error {
 }
 
 // validateLayout checks the layout at index of cfg, so that one bad layout refuses itself and no other.
-// A layout is refused for a name that gives no URL segment of its own.
-// It is also refused for a tile with an unknown key or panel, a place outside the grid or a size its panel does not fit.
 func validateLayout(cfg viewconfig.Config, index int) error {
 	if err := validateLayoutName(cfg, index); err != nil {
 		return err

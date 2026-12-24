@@ -27,7 +27,8 @@ func TestCardSeeds(t *testing.T) {
 		name string
 		// hub names the shipped row of the hub whose scoper reads the seeds.
 		hub string
-		// language is the plan's language; empty means the absent plan language.
+		// language is the plan's language;
+		// empty means the absent plan language.
 		language string
 		cards    []planparser.Card
 		want     []planparser.Seed

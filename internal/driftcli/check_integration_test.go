@@ -1,6 +1,6 @@
 //go:build !windows
 
-// check_integration_test.go drives the built `lym drift check` in a hubforge hub pair.
+// check_integration_test.go drives the built `lym drift check` in a hub pair.
 // It covers the current capture the verb takes and the unexpected cell and findings it prints.
 
 package driftcli_test
@@ -66,11 +66,6 @@ func entryCount(t *testing.T, dir string) int {
 	return len(entries)
 }
 
-// TestCheck_PrintsTheUnexpectedCell covers a check past Drift-Expect.
-// Its current capture changes a value nothing expects.
-// The verb takes a scratch capture and prints the changed cell with its case, old value and new value.
-// Its findings text names the case and both values too.
-// It leaves the tracked drift files unchanged.
 func TestCheck_PrintsTheUnexpectedCell(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

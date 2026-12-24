@@ -1,6 +1,6 @@
-// drift_test.go covers DetectDrift with hand-built deltas; the gates decide before any git call,
-// and the repair revalidates through quarry reading plain fixture files,
-// so these tests stay in the untagged tier, and delta_integration_test.go drives a real git repository.
+// drift_test.go covers DetectDrift, RemovedTargets and ensurePostRepairCoverage with hand-built inputs.
+// The tests need no git repository, only plain fixture files, so they stay in the untagged tier;
+// delta_integration_test.go drives a real git repository.
 
 package planglyph
 
@@ -18,12 +18,6 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// TestDetectDrift_RenameAutoRepairsAndAmends covers a rename that rewrites the plan and then revalidates clean.
-// It appends exactly one amendment that carries every field.
-// It runs for a rename quarry proves and for one the batch's implementer reports.
-// A reported rename's old glyph is typically in the delta's Deleted, since quarry could not pair it.
-// The old glyph must not come back as a deleted-symbol finding beside its repair.
-// When both tiers name the same old glyph, the exact tier's destination wins.
 func TestDetectDrift_RenameAutoRepairsAndAmends(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,6 +30,8 @@ func TestDetectDrift_RenameAutoRepairsAndAmends(t *testing.T) {
 		wantTier string
 	}{
 		{"ExactTier", quarry.DeltaAnswer{Renamed: exactOldToNew}, nil, "exact"},
+		// A reported rename's old glyph is typically in the delta's Deleted, since quarry could not pair it.
+		// It must not come back as a deleted-symbol finding beside its repair.
 		{
 			"Reported_OldGlyphDeleted",
 			quarry.DeltaAnswer{Deleted: []quarry.Symbol{{ID: "sub#Old"}}},
@@ -79,21 +75,6 @@ func TestDetectDrift_RenameAutoRepairsAndAmends(t *testing.T) {
 	}
 }
 
-// TestDetectDrift_HandBuiltDelta covers the findings and side effects of DetectDrift's gates over a hand-built delta.
-// Gate one reads the full plan's declared Rename pairs, not the pending view.
-// The card whose rename the delta reports is the one left out of the pending view when its batch is recorded,
-// so an index built over the pending view would let the declared rename fall through to the repair path.
-// The repair would then rewrite the plan as exact-tier drift and append an amendment.
-// Two cards declaring a rename of the same old symbol are legal under every plan-format check.
-// Gate one must recognize either card's own declared destination.
-// The New side of the pair is a plan: handle, not a bare glyph.
-// The plan format requires that of a symbol Rename pair (`rename-to-not-handle`),
-// so a bare-glyph fixture would test a shape no real plan can carry.
-// An evidence-tier candidate is informational, with every signal field in its detail;
-// it leaves the plan bytes identical and appends no amendment.
-// Quarry leaves its endpoints in Deleted,
-// so the deleted-symbol sweep must not report a blocking finding beside the informational candidate that contradicts it.
-// Such a finding would stop the batch before any reviewer sees the evidence.
 func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -123,6 +104,12 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		// noAmendment requires that no amendments file exists afterwards.
 		noAmendment bool
 	}{
+		// Gate one must read the full plan's declared Rename pairs, not the pending view:
+		// recording a batch leaves its own card out of the pending view,
+		// so that card's declared rename would be repaired as exact-tier drift,
+		// rewriting the plan and appending an amendment.
+		// The New side of a symbol Rename pair is a plan: handle, as the plan format requires (`rename-to-not-handle`);
+		// a bare-glyph fixture would test a shape no real plan can carry.
 		{
 			name:  "gate one sees the recording batch's own pair",
 			files: nil,
@@ -136,6 +123,8 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 			unchangedCard: 2,
 			noAmendment:   true,
 		},
+		// Two cards declaring a rename of the same old symbol are legal under every plan-format check.
+		// Gate one must recognize either card's own declared destination.
 		{
 			name:  "gate one sees every declared destination for one old side",
 			files: nil,
@@ -228,6 +217,8 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		},
 		{
 			// The same ID in both arrays, as quarry emits it for an unresolved candidate.
+			// A blocking deleted-symbol finding would contradict the informational candidate
+			// and stop the batch before any reviewer sees the evidence.
 			name:  "evidence-tier candidate suppresses the deleted-symbol finding",
 			files: emptyOnly,
 			cards: []string{usesGoneEditOther},
@@ -295,10 +286,6 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 	}
 }
 
-// TestRemovedTargets covers the batch-end check: a deleted symbol a pending card names is one blocking finding per card.
-// No finding comes when the batch's own cards declare its removal or its implementer reported the rename,
-// and a finding names quarry's rename candidates.
-// Card 1 is the recorded batch's own card, out of the pending view.
 func TestRemovedTargets(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -333,6 +320,7 @@ func TestRemovedTargets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, plan := writeLanguagePlan(t, "go", []string{tt.ownCard, pendingNamesGone, pendingUsesGone})
+			// Card 1 is the recorded batch's own card, out of the pending view.
 			own := plan.Cards[:1]
 
 			findings := RemovedTargets(PendingPlan(plan, own), own, quarry.GitDeltaAnswer{DeltaAnswer: tt.delta}, tt.reported)
@@ -354,11 +342,6 @@ func TestRemovedTargets(t *testing.T) {
 	}
 }
 
-// TestDetectDrift_RepairIntoAnUnresolvableGlyphIsReported pins that the post-repair resolve's answers are read.
-// A transport error alone is not enough.
-// A repair that rewrites a ref into a glyph quarry answers not_found for is reported, not passed as revalidated.
-// A reported rename into a glyph that does not resolve takes the same path,
-// so its later card goes to review rather than passing silently.
 func TestDetectDrift_RepairIntoAnUnresolvableGlyphIsReported(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -375,8 +358,8 @@ func TestDetectDrift_RepairIntoAnUnresolvableGlyphIsReported(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// The fixture repo carries neither sub#Old nor sub#Gone.
-			// The rename names a destination that does not exist in the tree the repair is validated against.
+			// The fixture repo carries neither sub#Old nor sub#Gone,
+			// so the rename's destination does not exist in the tree the repair is validated against.
 			worktree := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Kept() {}\n"})
 			dir, plan := writeLanguagePlan(t, "go", []string{
 				"**Uses:**\n- `sub#Old`\n\n**Edit:**\n- `sub#Kept`\n\n**Intent:** one\n"})
@@ -399,16 +382,12 @@ func TestDetectDrift_RepairIntoAnUnresolvableGlyphIsReported(t *testing.T) {
 	}
 }
 
-// TestEnsurePostRepairCoverage covers the per-key answer coverage guard.
-// A target the post-repair batch requested but the resolve answer does not cover must fail closed.
-// The guard returns ErrQuarryUnavailable naming the missing target.
-// Without the guard, the miss would pass silently through the introduced-glyph filter.
-// A result set that covers every requested target returns nil, even when it also answers a glyph outside the batch.
-// The guard checks coverage of the requested targets only.
 func TestEnsurePostRepairCoverage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// A target the post-repair batch requested but the resolve answer does not cover must fail closed:
+	// without the guard, the miss would pass silently through the introduced-glyph filter.
 	t.Run("unanswered target errors", func(t *testing.T) {
 		t.Parallel()
 
@@ -430,6 +409,7 @@ func TestEnsurePostRepairCoverage(t *testing.T) {
 		}
 	})
 
+	// The guard checks coverage of the requested targets only, so an answer for a glyph outside the batch passes.
 	t.Run("full coverage passes", func(t *testing.T) {
 		t.Parallel()
 

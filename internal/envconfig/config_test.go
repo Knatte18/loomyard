@@ -1,6 +1,6 @@
 // config_test.go verifies env.yaml's layer stack, its name refusals and the machine-layer write.
 // It also verifies the two forms the variables are handed on in.
-// Layers are seeded with plain file writes under t.TempDir(), so the test stays spawn-free.
+// Its tests spawn nothing.
 
 package envconfig_test
 
@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
+// writeFile writes content to the file at path, creating its parent directories.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -146,8 +147,6 @@ func TestLoadConfig_StacksHubAndMachineName(t *testing.T) {
 	}
 }
 
-// TestSet_MachineLayerTakesAVariable pins a per-machine value set through the machine layer,
-// and the local layer still refuses it.
 func TestSet_MachineLayerTakesAVariable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -58,7 +58,7 @@ func appendFile(t *testing.T, path, content string) {
 
 // writeRepository lays out a git directory at gitDir and returns its config file's path.
 // Its HEAD names main, and its config holds the core section git init writes.
-// The rows write their repositories this way so that git runs only for the listing each row compares against.
+// It runs no git, which leaves git to the listing a test compares against.
 func writeRepository(t *testing.T, gitDir string, bare bool) string {
 	t.Helper()
 	appendFile(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")

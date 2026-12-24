@@ -42,15 +42,15 @@ type Config struct {
 	Reviewer []string `yaml:"reviewer"`
 	// Fixer lists the model-specs of the fix rounds, taken in turn.
 	Fixer []string `yaml:"fixer"`
-	// Judge is the model-spec of the Bouncer's judge; empty takes loom.code.judge as loom resolves it.
+	// Judge is the model-spec of the judge of a round's findings; empty takes the resolved loom.code.judge.
 	Judge string `yaml:"judge"`
-	// Seed is the model-spec of the campaign's seed round; empty takes loom.code.seed as loom resolves it.
+	// Seed is the model-spec of the campaign's seed round; empty takes the resolved loom.code.seed.
 	Seed string `yaml:"seed"`
 	// ReviewerFan names the reviewer fan the review rounds run; empty runs a solo round.
 	ReviewerFan string `yaml:"reviewer_fan"`
 	// FixerFan names the fixer fan the fix rounds run; empty runs a solo round.
 	FixerFan string `yaml:"fixer_fan"`
-	// AutoAccept makes the Bouncer accept a round's findings with no judge, bar a red live gate.
+	// AutoAccept has a round's findings accepted with no judge, bar a red live gate.
 	AutoAccept bool `yaml:"auto_accept"`
 	// Concurrency is how many copies of the live gate run side by side when the live tests drive no LLM session.
 	Concurrency int `yaml:"concurrency"`
@@ -75,7 +75,7 @@ func ConfigOpenMaps() []string {
 var guardKeys = []string{"auto_accept", "reviewer_fan", "fixer_fan", "tree_scope"}
 
 // ConfigSpec returns hardener's layered-load spec.
-// A guard key is closed to the local layer, and a task's run_settings setting one is refused naming the hub file write.
+// A guard key is closed to the local layer and to a task's run_settings.
 func ConfigSpec() configengine.Spec {
 	categories := map[string]configengine.Category{
 		"packages":         configengine.CategoryNone,
@@ -107,7 +107,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// valueDocument holds the keys CheckValues bounds, each optional so a sparse local document is checked on what it sets.
+// valueDocument holds the keys whose values are bounded,
+// each optional so a sparse local document is checked on what it sets.
 type valueDocument struct {
 	MaxBounces     *int     `yaml:"max_bounces"`
 	HardMaxBounces *int     `yaml:"hard_max_bounces"`
@@ -122,7 +123,6 @@ type valueDocument struct {
 }
 
 // checkValues returns the first key of document whose value is out of bounds, and the refusal naming it.
-// It returns an empty key for a document that does not parse.
 func checkValues(document []byte) (string, error) {
 	var values valueDocument
 	if err := yaml.Unmarshal(document, &values); err != nil {
@@ -178,13 +178,13 @@ func substrateRefusal(value string) error {
 }
 
 // CheckValues checks the values of one hardener.yaml document, as a task's run_settings or a local layer holds it.
-// It refuses a hardener.concurrency, hardener.live_attempts or hardener.verify_attempts below 1.
-// It refuses a hardener.hard_max_bounces below 1.
-// It refuses a negative hardener.max_bounces.
-// It refuses a hardener.substrate that names no substrate.
-// It refuses a hardener.reviewer, hardener.fixer, hardener.judge or hardener.seed entry whose model-spec does not parse.
-// Each refusal names the key.
-// The refusal is marked configengine.ErrInvalid and names the task's run_settings as the place to correct.
+// It refuses a hardener.concurrency, hardener.live_attempts, hardener.verify_attempts
+// or hardener.hard_max_bounces below 1,
+// a negative hardener.max_bounces,
+// a hardener.substrate that names no substrate,
+// and a hardener.reviewer, hardener.fixer, hardener.judge or hardener.seed entry whose model-spec does not parse.
+// The refusal is marked configengine.ErrInvalid and names the key,
+// and the task's run_settings as the place to correct.
 func CheckValues(document []byte) error {
 	if _, err := checkValues(document); err != nil {
 		return configengine.MarkInvalid(fmt.Errorf("%w; way forward: correct the value in the task's run_settings with \"lym board upsert\"", err))
@@ -193,8 +193,7 @@ func CheckValues(document []byte) error {
 }
 
 // LoadConfig loads the module's configuration strictly through the hub-wide layer stack under dirs.
-// It runs CheckValues over the resolved document, and keeps hardener.tree_scope keyed by trimmed tree path.
-// A refusal names the write for the layer the value comes from, then `lym loom resume`.
+// It checks the values of the resolved document, and keeps hardener.tree_scope keyed by trimmed tree path.
 // A malformed or repeated tree key wraps darnengine.ErrTreeScopeKey.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()

@@ -1,4 +1,4 @@
-// guards.go finds the top-level tests marked `//lym:guard` by a static parse of `_test.go` files.
+// guards.go finds the top-level tests marked `//lym:guard` in `_test.go` files.
 
 package impactset
 
@@ -86,8 +86,6 @@ func IsGuardScanError(err error) bool {
 // FindGuardTests returns, per package directory, the tests marked `//lym:guard` in its `_test.go` files.
 // Each directory's tests are sorted by name, and each test carries the tier of its file.
 // The caller passes the package directories, worktree-relative and slash-separated.
-// A marker not directly above a top-level `func Test…` line is an error, as is one in a file of a tier above `tier1`.
-// Such an error names the file and line.
 func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, error) {
 	guards := map[string][]GuardTest{}
 	for _, dir := range dirs {
@@ -120,10 +118,7 @@ const moduleDirsFormat = `{{.Dir}}{{"\t"}}{{with .Error}}{{.Err}}{{end}}{{"\x00"
 
 // ModuleGuardTests returns, per package directory of the module at moduleDir, the tests marked `//lym:guard`.
 // The map is keyed by the module-relative, slash-separated directory, and each test carries the tier of its file.
-// It lists the packages under the tier tags `tier0` through `tier3` with `go list -e`.
-// A package whose test file cannot be read stays listed, and the scan reports that file as a GuardParse error.
-// A failed `go list` run is a plain error naming moduleDir and the enumeration's own error.
-// So are an entry with no directory, such as an unreadable package directory, and a listed directory outside moduleDir.
+// The packages are those under the tier tags `tier0` through `tier3`.
 // A marker the scan rejects is a *GuardScanError.
 func ModuleGuardTests(moduleDir string) (map[string][]GuardTest, error) {
 	absolute, dirs, err := modulePackageDirs(context.Background(), moduleDir)
@@ -134,8 +129,7 @@ func ModuleGuardTests(moduleDir string) (map[string][]GuardTest, error) {
 }
 
 // modulePackageDirs returns the absolute module directory and its packages' module-relative, slash-separated directories.
-// It lists the packages under the tier tags `tier0` through `tier3` with `go list -e`.
-// A failed run, an entry with no directory and a listed directory outside moduleDir are plain errors naming moduleDir.
+// The packages are those under the tier tags `tier0` through `tier3`, and a package that fails to load stays listed.
 func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string, error) {
 	absolute, err := filepath.Abs(moduleDir)
 	if err != nil {
@@ -173,7 +167,8 @@ func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string,
 	return absolute, dirs, nil
 }
 
-// guardNamesInFile returns the tests marked in one file, each with the file's tier; rel names the file in an error.
+// guardNamesInFile returns the tests marked in one file, each with the file's tier;
+// rel names the file in an error.
 func guardNamesInFile(path, rel string) ([]GuardTest, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)

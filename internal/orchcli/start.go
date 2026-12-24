@@ -1,7 +1,6 @@
 // start.go implements the orch's bring-up, `BeamUp`, which is idempotent.
 // It starts the worktree's dobby and runs strand, and leaves a live orchestrator strand with one watcher bound to it.
-// It never attaches or switches a tmux client;
-// `lym reed attach` is the only way into the session.
+// It never attaches or switches a tmux client.
 
 package orchcli
 
@@ -56,15 +55,15 @@ type BeamUpOptions struct {
 	Prepare bool
 	// NoPrimeClaim leaves the prime claim out of Prepare, for a caller that must claim no prime.
 	NoPrimeClaim bool
-	// Here names this machine for the owner refusal; empty reads machinename.Name.
+	// Here names this machine for the owner refusal; empty means the machine's own name.
 	Here string
 	// SkipOrch brings the beam up without its orch:
 	// every step runs but the orch's start, and the report's orch fields stay empty.
-	// Only `lym adopt` sets it, for a request carrying `--no-orch`; `lym beam start` starts the orch later.
+	// `lym beam start` starts the orch later.
 	SkipOrch bool
 	// ArchiveOwned runs before the refusal of a worktree another machine owns, and its error joins that refusal;
 	// a nil ArchiveOwned runs nothing.
-	// `lym beam start` sets it to archive this machine's unpushed tips of the worktree for the machine that owns it.
+	// It is for archiving this machine's unpushed tips of the worktree for the machine that owns it.
 	ArchiveOwned func() error
 }
 
@@ -75,7 +74,7 @@ type BeamUpReport struct {
 	// Dobby is the outcome of the dobby start, empty when none was attempted; DobbyDetail says why it was refused or failed.
 	Dobby       string `json:"dobby,omitempty"`
 	DobbyDetail string `json:"dobby_detail,omitempty"`
-	// Action is what the bring-up of `lym beam start` did to the strand: relaunched, spawned-watcher or already-running.
+	// Action is what the bring-up did to the strand: relaunched, spawned-watcher or already-running.
 	Action string `json:"action,omitempty"`
 	// Strand is the orchestrator strand's guid.
 	Strand string `json:"strand,omitempty"`
@@ -102,7 +101,6 @@ type BeamUpReport struct {
 
 // BeamUp brings up the worktree at location: its dobby, its runs strand and its orch with the watcher bound to it.
 // A refusal or failure returns its error with the report gathered so far.
-// It refuses a worktree that is neither the prime nor a beam.
 func BeamUp(location *lymcwd.Location, opts BeamUpOptions) (BeamUpReport, error) {
 	c := &orchCLI{}
 	if err := wireCLI(c, location); err != nil {
@@ -174,7 +172,7 @@ type startedSession struct {
 	RunDir string
 }
 
-// sessionStarter starts the orchestrator's shuttle run and returns its strand guid, session id and the resume check's warning.
+// sessionStarter starts the orchestrator's shuttle run.
 type sessionStarter interface {
 	StartSession(spec shuttleengine.Spec) (startedSession, error)
 }
@@ -184,8 +182,8 @@ type runnerSessionStarter struct {
 	runner *shuttleengine.Runner
 }
 
-// StartSession delegates to Runner.Start, which returns only once the provider is past its startup gates.
-// It then reads the live provider process holding the started session.
+// StartSession returns only once the provider is past its startup gates.
+// Its result also names the live provider process holding the started session, when one is found.
 func (s runnerSessionStarter) StartSession(spec shuttleengine.Spec) (startedSession, error) {
 	run, err := s.runner.Start(spec)
 	if err != nil {
@@ -204,7 +202,7 @@ func (s runnerSessionStarter) StartSession(spec shuttleengine.Spec) (startedSess
 // It names the Claude engine and its prompt engine explicitly, so a Codex default engine never takes the orch role.
 // Its one output file is a sentinel that is never written, so the run never finishes on its own.
 // It carries the configured permission mode verbatim, authorizes forks and lets the orch push its own branch by hand.
-// Its skills come from the orch role in agents.yaml, which shuttle loads before the prompt pointer of a fresh launch.
+// Its skills come from the orch role in agents.yaml and load before the prompt pointer of a fresh launch.
 // Its turn hook keeps the orch's away state in step with its prompts and forwards its answers to Slack.
 // A non-empty remoteControlName starts the session with remote control on under that name.
 func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName string) shuttleengine.Spec {
@@ -231,7 +229,7 @@ func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName strin
 	}
 }
 
-// orchStrands returns the strands agentname.Matches addresses as the orchestrator.
+// orchStrands returns the strands whose name addresses the orchestrator.
 func orchStrands(strands []reedengine.StrandStatus) []reedengine.StrandStatus {
 	var found []reedengine.StrandStatus
 	for _, s := range strands {
@@ -257,7 +255,6 @@ const withdrawWayForward = "way forward: repair what the error names, such as a 
 // orchReceiver returns the name of the orch strand creel is addressed by.
 // A listed strand goes by its listed name and needs no shortname record.
 // An unlisted one takes the fixed name of this worktree's orch, which carries a beam's slug.
-// It fails when that name cannot be formed, as for a hub with no shortname record, which creel cannot serve either.
 func (c *orchCLI) orchReceiver(listed reedengine.StrandStatus, hasStrand bool) (string, error) {
 	if hasStrand {
 		return listed.Name, nil
@@ -267,7 +264,7 @@ func (c *orchCLI) orchReceiver(listed reedengine.StrandStatus, hasStrand bool) (
 
 // withdrawFirst runs the round before a fresh launch.
 // It withdraws the old cycle's queued steps on the orch strand's name and, when listed, releases the hold.
-// A failed withdraw is returned as the error, so the start launches nothing.
+// A failed withdraw is returned as the error.
 // A failed release is returned as text for State.FreshLaunchFailure, not as an error.
 // A withdrawn resume line clears the noticed mark of the orch session the state still records.
 func (c *orchCLI) withdrawFirst(creel orchengine.Creel, name string, listed bool) (string, error) {
@@ -347,8 +344,6 @@ func (c *orchCLI) saveFreshLaunch(next orchengine.State, firstFailure string, cr
 }
 
 // reconcileHub runs the hub-scope origin reconcile from the prime of the hub that location belongs to.
-// Any bring-up of `lym beam start` runs it.
-// It passes the seams pairteardown builds for the hub, and zero ReconcileScope and ReconcileOptions.
 func reconcileHub(location *lymcwd.Location) (fabriclayout.OriginReport, error) {
 	prime, err := resolvePrime(location)
 	if err != nil {
@@ -364,8 +359,7 @@ func reconcileHub(location *lymcwd.Location) (fabriclayout.OriginReport, error) 
 // ensureDobbies starts the dobby of the worktree at location when it is not live already.
 // location may be the prime's worktree or a beam's.
 // It returns that worktree's outcome.
-// The engine refuses a dobby another machine owns, a standing anchor change and a held landing.
-// It reports each refusal in the outcome.
+// A refusal is reported in that outcome.
 func ensureDobbies(location *lymcwd.Location) (dobbyengine.StartEntry, error) {
 	prime, err := resolvePrime(location)
 	if err != nil {
@@ -587,7 +581,7 @@ func (c *orchCLI) startDobbyStep(report *BeamUpReport) {
 
 // postMachineRefusal posts the refusal of a dobby start whose machine identity does not resolve to the prime's orch.
 // detail is the refused entry's detail.
-// Only the refusal `boardengine.IdentityRefusal` reads is posted, once per bring-up.
+// Only that refusal is posted, once per bring-up.
 // A post that fails adds a warning to report, and the bring-up goes on.
 func postMachineRefusal(location *lymcwd.Location, report *BeamUpReport, detail string) {
 	refusal := boardengine.IdentityRefusal()
@@ -628,12 +622,12 @@ func relayStarter(location *lymcwd.Location, beam bool) func() (slackengine.Star
 
 // startOrch leaves one live orchestrator strand and one watcher bound to it.
 // It reports the orch's part of the bring-up.
-// The run's account of a live strand is checked against the orch's setting.
-// A strand that passes is left running.
-// It gets a watcher when its watcher is dead.
-// A failing strand is relaunched with a resume, whatever its watcher; for a caller in its pane, by a detached move.
+// A live strand whose run's account passes the check against the orch's setting is left running,
+// and it gets a watcher when its watcher is dead.
+// A live strand that fails the check is relaunched with a resume, whatever its watcher;
+// for a caller in its pane, by a detached move.
 // The resume runs on the account the setting resolves to now.
-// A missing or dead strand is relaunched under a withdraw round on each side.
+// A missing or dead strand is relaunched, and the old cycle's queued steps are withdrawn.
 // The run of a dead strand is checked before the resume when the strand is still listed and recorded in the orch state.
 // note joins the prompt of a fresh launch.
 func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
@@ -719,7 +713,7 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 // renewOrchAccount relaunches the live orch strand with a resume when the account its run launched under must move.
 // Without always it moves only an account that fails the check against the orch's setting;
 // with always it moves whenever the setting resolves to another account now.
-// The resume carries the session's transcript to the new account, as the relaunch after a usage limit does.
+// The resume carries the session's transcript to the new account.
 // It returns the relaunch's prompt source, empty when it relaunched nothing.
 // A renewal that fails leaves the orch running on its account and adds a warning to report.
 // A relaunch that fails with the orch still on its old account puts the run's account record back,
@@ -734,7 +728,6 @@ func (c *orchCLI) renewOrchAccount(strand reedengine.StrandStatus, always bool, 
 		return "", c.restoreRunAccount(strand.GUID, renewal, err)
 	}
 	// A refresh or distill gives the same process a new session, which only the orch state records.
-	// The run's session stands in when the state holds no session of this strand.
 	if st.Strand != strand.GUID || st.SessionID == "" {
 		st.SessionID = renewal.SessionID
 	}
@@ -780,10 +773,10 @@ func (c *orchCLI) restoreRunAccount(guid string, renewal shuttleengine.RunAccoun
 	return errors.Join(cause, listErr, restoreErr)
 }
 
-// relaunchOrch relaunches the orch session over the orch strand reed lists, live or not.
+// relaunchOrch relaunches the orch session over the listed orch strand, live or not.
 // It returns the new strand's GUID.
-// It runs directly, deciding nothing about whether the orch is already running and waiting for no watcher to go.
-// The live strand and the watcher calling it would read as a running orch.
+// It runs directly, deciding nothing about whether the orch is already running and waiting for no watcher to go:
+// the live strand and a watcher that is still live would read as a running orch.
 // The session st records is resumed; with fresh set the recorded session id is cleared and the launch starts fresh.
 // note joins the launch's prompt as its onResume says, and no watcher is spawned.
 func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note launchNote) (string, error) {
@@ -803,8 +796,8 @@ func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note launchNote)
 	return guid, err
 }
 
-// relaunchStrand relaunches the orch session under a withdraw round on each side.
-// It removes the strand listed and launches through launchOrch.
+// relaunchStrand relaunches the orch session, withdrawing the old cycle's queued steps before and after the launch.
+// It removes the strand listed.
 // It registers the new process as the worktree's orch and saves st reset onto the new strand, marked as note says.
 // It records the launch's strand, abandoned session and warnings in report, and the session id when the launch resumed.
 // A launch whose pointer names the role records the reread as owed until the session answers that pointer.
@@ -868,8 +861,8 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 }
 
 // launchOrch starts the orch session: the session st records, resumed with the restart pointer, else a fresh launch.
-// A resume refused because this machine holds no transcript of the session launches fresh,
-// and the session it gave up is named as abandoned; every other failed resume fails the start.
+// Only a resume refused because this machine holds no transcript of the session launches fresh instead,
+// and the session it gave up is named as abandoned.
 // A fresh launch takes the last completed handoff, else the start stencil, and note joins its prompt.
 // A resume's restart prompt carries note too when its onResume is set.
 // Either launch starts with remote control on under remoteControlName when it is non-empty.
@@ -902,7 +895,6 @@ func (c *orchCLI) launchOrch(st orchengine.State, note launchNote, remoteControl
 // The resume stays on the account the record of st's run directory names, when st records one.
 // Remote control is on under remoteControlName when it is non-empty, and a non-empty note joins the restart prompt.
 // A resume refused for a live holder ends that holder when it is this worktree's registered orch, then resumes once more.
-// Any other holder refuses, naming its pid.
 func (c *orchCLI) resumeOrch(st orchengine.State, remoteControlName, note string) (started startedSession, reread bool, err error) {
 	restart, reread, err := orchengine.RenderRestartPromptFor(c.stencilsDir, c.paths.RolePath, st)
 	if err != nil {
@@ -924,7 +916,6 @@ func (c *orchCLI) resumeOrch(st orchengine.State, remoteControlName, note string
 }
 
 // endOwnHolder ends pid, the live process holding the orch session sessionID, when it is this worktree's registered orch.
-// Any other holder refuses with the way forward, so the start never launches fresh over a live session.
 func (c *orchCLI) endOwnHolder(sessionID string, pid int) error {
 	registered := false
 	if c.orchRegistered != nil {
@@ -981,7 +972,7 @@ func (c *orchCLI) registerOrchProcess(started startedSession) string {
 }
 
 // adoptListedStrand binds the persisted state to the live listed orch strand.
-// It reaches creel only when the state names another run.
+// A state that already names the strand is left as it is.
 func (c *orchCLI) adoptListedStrand(st orchengine.State, strand reedengine.StrandStatus) error {
 	if st.Strand == strand.GUID {
 		return nil
@@ -994,9 +985,9 @@ func (c *orchCLI) adoptListedStrand(st orchengine.State, strand reedengine.Stran
 }
 
 // adoptStrand resets the persisted state onto guid when it belongs to another run than the recorded one.
-// The two withdraw rounds around the reset run on the orch strand's name.
+// It withdraws the old cycle's queued steps before and after the reset, on name, the orch strand's name.
 // The reset clears the recorded session id, since it named the other run's session;
-// the watcher's first reading of guid's run fills it.
+// it stays empty until the first reading of guid's run.
 // It clears the recorded run directory and exit-relaunch mark too, which described the other run's launch.
 // The adopt owes a role reread, since no pointer of this start is known to have reached the adopted session.
 func (c *orchCLI) adoptStrand(st orchengine.State, guid string, creel orchengine.Creel, name string) error {

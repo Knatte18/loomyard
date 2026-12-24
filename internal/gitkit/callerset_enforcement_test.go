@@ -1,6 +1,5 @@
 // callerset_enforcement_test.go enforces the gitkit Leaf Invariant's CopyRepo pin.
 // Only internal/lymcwd may call CopyRepo; every other package takes a real hub from internal/hubforge.
-// It catches a call site that stays on the primitive repo fixture instead of moving to hubforge's real-hub factory.
 
 package gitkit
 
@@ -23,10 +22,9 @@ const minCopyRepoScanFiles = 100
 
 // TestCopyRepoCallerSet_LymcwdOnly verifies that no file outside internal/lymcwd calls CopyRepo.
 // It spawns no git, so it carries no build tag.
-// It parses every .go file under internal/ and cmd/ and skips internal/gitkit:
-// its own doc comment and definition name CopyRepo.
-// It looks for a selector call whose receiver is this file's gitkit import and whose selected name is CopyRepo.
-// The match runs on the AST, not on raw text, so a doc comment that mentions the qualified call cannot trip it.
+// It covers every .go file under internal/ and cmd/ except those of internal/gitkit,
+// whose own doc comment and definition name CopyRepo.
+// A doc comment that mentions the qualified call does not count as a call.
 //
 //lym:guard
 func TestCopyRepoCallerSet_LymcwdOnly(t *testing.T) {
@@ -78,7 +76,6 @@ func gitkitImportAlias(astFile *ast.File) (alias string, imported bool) {
 }
 
 // callsCopyRepo reports whether astFile contains a call to CopyRepo qualified by gitkitAlias.
-// It matches the selector on the AST, not on raw text.
 func callsCopyRepo(astFile *ast.File, gitkitAlias string) bool {
 	found := false
 	ast.Inspect(astFile, func(n ast.Node) bool {

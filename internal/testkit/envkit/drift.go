@@ -13,8 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// driftDeps returns the drift engine's seams over root, with no-op seams.
-// It leaves the seat runner and the clock unset for the registry entries to fill from the Env.
+// driftDeps returns the drift engine's no-op seams over root.
+// It leaves the seat runner and the clock unset for the caller to fill.
 func driftDeps(root string) driftengine.Deps {
 	table := func() (seatengine.Table, error) { return seatengine.Table{}, nil }
 	return driftengine.Deps{

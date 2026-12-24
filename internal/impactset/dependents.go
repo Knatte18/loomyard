@@ -15,10 +15,9 @@ import (
 // An import across a module boundary counts.
 // Each entry of own names a module by its worktree-relative directory and holds module-relative package arguments.
 // The result has one entry per module, the root first and the rest by directory, its packages sorted by directory.
-// The graph holds the modules of own, the worktree's root module when it has one, and the modules nested in each.
+// The modules searched are those of own, the worktree's root module when it has one, and the modules nested in each.
 // A package the worktree does not hold yet adds nothing and is left out.
-// A module that cannot be listed gives the graph no package; the error then names each such module,
-// and the result still holds what the listed ones give.
+// Beside an error, the result still holds what the modules that could be listed give.
 // ctx bounds the `go list` runs, so a stalled one is killed when it ends.
 func DependentsAcrossModules(ctx context.Context, worktree string, own []ModuleTargets) ([]ModuleTargets, error) {
 	var modules []string
@@ -66,10 +65,9 @@ func DependentsAcrossModules(ctx context.Context, worktree string, own []ModuleT
 // packages and the result are module-relative `go` package arguments, such as `./internal/x`, or `.` for the module root.
 // The result keeps packages first, in their order and cleaned spelling, then the added packages sorted by directory.
 // A package the module does not hold yet stays in the result and adds nothing.
-// A package that a plan card has still to create is one such.
-// The graph is built under the tier tags `tier0` through `tier3`, test imports included,
+// Imports under the tier tags `tier0` through `tier3` count, test imports included,
 // and the `cmd/lym` main package reaches every package whose tests import `internal/testkit/lymbin`.
-// A failed `go list` run is an error naming moduleDir; ctx bounds the run, so a stalled `go list` is killed when it ends.
+// ctx bounds the `go list` run, so a stalled one is killed when it ends.
 func DependentPackages(ctx context.Context, moduleDir string, packages []string) ([]string, error) {
 	pkgs, err := listPackages(ctx, moduleDir, ".")
 	if err != nil {
@@ -78,7 +76,9 @@ func DependentPackages(ctx context.Context, moduleDir string, packages []string)
 	return dependentsFor(newModuleGraph(pkgs), packages), nil
 }
 
-// dependentsFor is the pure core of DependentPackages over graph.
+// dependentsFor returns packages and every package of graph whose build or tests reach one of them.
+// The result keeps packages first, in their order and cleaned spelling, then the added packages sorted by directory.
+// A package graph does not hold stays in the result and adds nothing.
 func dependentsFor(graph moduleGraph, packages []string) []string {
 	seeds := map[string]bool{}
 	dirs := make([]string, len(packages))

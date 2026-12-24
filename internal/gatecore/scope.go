@@ -84,7 +84,7 @@ type TierBase struct {
 	Green string
 }
 
-// BaseFacts are the facts GroupTiersByBase groups the listed tiers by.
+// BaseFacts are the facts that group the listed tiers by base.
 type BaseFacts struct {
 	// ExplicitBase is the base a --base call gives every tier; empty for the computed form.
 	ExplicitBase string
@@ -202,7 +202,7 @@ type AllScopeFacts struct {
 	AllInert bool
 }
 
-// AllScopeDecision is how a --all call's scope reads its diff.
+// AllScopeDecision is the decision on whether a --all call's scope runs any tier.
 type AllScopeDecision struct {
 	// Empty means the scope runs no tier.
 	Empty bool

@@ -1,10 +1,4 @@
-// cli.go builds the cobra command tree for the burler module.
-// The parent command's PersistentPreRunE resolves cwd and runs one preflight.ResolveMode probe.
-// It then calls c.wire (wiring.go).
-// wire selects hub or standalone mode and builds the whole engine stack for the winning mode.
-// It stores the resolved ingredients on burlerCLI once per invocation.
-// A non-nil ResolveMode error refuses the run before c.wire is called.
-// Refusal is a resolution verdict, not a wiring choice.
+// cli.go builds the cobra command tree for the burler module, with the pre-run that resolves cwd and mode.
 // burlercli is the module's claudeengine wiring point, mirroring the Shuttle Provider-Seam Invariant.
 
 package burlercli
@@ -21,10 +15,10 @@ import (
 
 // burlerCLI is the receiver of the run verb.
 type burlerCLI struct {
-	// engine is the constructed burlerengine.Engine the run verb closes over.
+	// engine is the constructed burlerengine.Engine.
 	engine *burlerengine.Engine
 
-	// runner is the shuttle runner in hub mode, kept so a test can read how wire configured it.
+	// runner is the shuttle runner in hub mode, kept for tests to read its configuration.
 	// Standalone mode leaves it nil.
 	runner *shuttleengine.Runner
 
@@ -32,16 +26,13 @@ type burlerCLI struct {
 	// Hub mode loads them from the hub's language.yaml; standalone mode leaves them empty.
 	languageSkills []string
 
-	// cwd is the directory that resolvePersistentPreRun read through lymcwd.CwdFrom.
-	// The wiring step resolves --target-dir and --stencils-dir against the same base,
-	// so the run verb resolves --profile against it too, not against the process cwd.
-	// Under an in-process driver the process cwd is a different directory.
+	// cwd is the invocation's working directory, the base for relative --target-dir, --stencils-dir and --profile paths.
+	// Never resolve them against the process cwd: under an in-process driver it is a different directory.
 	cwd string
 
-	// reedUp brings the standalone reed session up, idempotently.
-	// The run verb calls it right before it drives a round.
+	// reedUp brings the standalone reed session up, idempotently, ready for a round to be driven.
 	// Only standalone mode sets it, because standalone mode has no other way to a live session:
-	// `lym reed up` requires lymcwd.Resolve in its pre-run, so it runs only in hub mode.
+	// `lym reed up` runs only in hub mode.
 	// The standalone session's socket is "lym-<hash8>", with its state under the derived state directory,
 	// so that session can only be booted in-process.
 	// Hub mode leaves it nil, and bringing reed up stays the operator's (or loom's) own act.
@@ -49,27 +40,22 @@ type burlerCLI struct {
 
 	// stencilsDirFlag and targetDirFlag hold the raw values of the --stencils-dir and --target-dir persistent flags.
 	// An empty value means the flag was not passed.
-	// Each mode computes its own default in the wiring step (wiring.go), not in a zero-value fallback here.
+	// Each mode has its own default, so these get no zero-value fallback here.
 	stencilsDirFlag string
 	targetDirFlag   string
 
 	// mode, stateDir, and stencilsDir are CLI-level facts about how the stack was wired.
 	// They are not results of a review round, so they live here instead of in the round's result.
-	// run.go's success envelope reads them off this receiver.
+	// They are reported in the success envelope.
 	mode        string
 	stateDir    string
 	stencilsDir string
 }
 
-// resolvePersistentPreRun resolves cwd and calls preflight.ResolveMode(cwd).
-// It delegates the mode decision and the engine stack construction to c.wire (wiring.go).
-// A non-nil ResolveMode error is handled here rather than in wire: it is a resolution verdict, not a wiring choice.
-// It is surfaced verbatim and aborts the pre-run before c.wire is called.
-// It is a separate method so a test can call it on a burlerCLI and inspect the populated fields.
-// The group command skips resolution when it runs bare or on an unknown subcommand, through clihelp.GroupRunE.
-// Neither path needs a git repository.
-// The validate-review verb skips resolution too: it needs no hub, mode or engine wiring.
-// It resolves the worktree itself, from the seam cwd, when it runs the round checks.
+// resolvePersistentPreRun resolves the invocation's cwd and mode, and fills c with the engine stack for that mode.
+// It resolves nothing when cmd is the group command, run bare or on an unknown subcommand,
+// so neither of those needs a git repository.
+// It resolves nothing for the validate-review verb either, which needs no hub, mode or engine wiring.
 func (c *burlerCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "burler" || cmd.Name() == validateReviewVerb {
 		return nil

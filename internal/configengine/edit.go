@@ -1,6 +1,5 @@
-// edit.go opens a config file in an injected editor, validates its YAML syntax, and loops on a validation failure.
-// Edit and EditPath are the entry points; an abort removes a file that the call scaffolded.
-// Tests drive the editor through the injected EditorFunc, without a real process.
+// edit.go edits a config file in an injected editor and validates what is saved.
+// Edit and EditPath are the entry points.
 
 package configengine
 
@@ -53,8 +52,7 @@ func resolveEditor(getenv func(string) string, lookPath func(string) (string, er
 
 // DefaultEditor opens path in the first of these that applies:
 // $VISUAL, $EDITOR, `code --wait` when code is on PATH, notepad on Windows, nano when it is on PATH, vi.
-// It runs the editor through os/exec with Stdin, Stdout and Stderr wired to the process std streams.
-// It returns a non-nil error if the editor exits non-zero.
+// The editor shares the process's standard input, output and error.
 func DefaultEditor(path string) error {
 	editorCmd, editorArgs := resolveEditor(os.Getenv, exec.LookPath, runtime.GOOS)
 
@@ -97,9 +95,7 @@ func scaffoldIfMissing(path, configDir, template string) (scaffolded bool, err e
 
 // BaseScaffold returns the bytes an absent base layer is scaffolded with.
 // It is [SparseBaseHeader] when the base is sparse over the template.
-// For a spec with an overlay selector it is the template with every per-name map emptied;
-// otherwise it is the spec's template.
-// An overlay module's scaffold holds no per-name entry,
+// Otherwise it is the spec's template, with every per-name map emptied when the spec has an overlay selector,
 // so no entry of the base template pins itself over the layer the base picks.
 func BaseScaffold(dirs Dirs, spec Spec) string {
 	if sparseBase(dirs, spec) {
@@ -111,8 +107,7 @@ func BaseScaffold(dirs Dirs, spec Spec) string {
 	return string(spec.Template)
 }
 
-// scaffoldWithoutPerNameEntries returns the spec's template with every per-name map emptied to {}, re-marshalled.
-// A template that fails to parse panics: an embedded template every loader parses cannot fail, so a failure is a wiring defect.
+// scaffoldWithoutPerNameEntries returns the spec's template re-encoded, with every per-name map emptied to {}.
 func scaffoldWithoutPerNameEntries(spec Spec) string {
 	var template yaml.Node
 	if err := yaml.Unmarshal(spec.Template, &template); err != nil {
@@ -163,9 +158,10 @@ func worktreeSelectorRefusal(dirs Dirs, spec Spec, path string, document []byte,
 	return nil
 }
 
-// Edit opens the layer's file of spec under dirs in an editor, validates its YAML, and loops on a validation failure.
-// An absent base layer is scaffolded through [BaseScaffold]:
-// the header for a hub's sparse base, and the template for a standalone or seed-only one.
+// Edit opens the layer's file of spec under dirs in an editor, and reopens it on a save that is not valid YAML.
+// An absent base layer is scaffolded with the header for a hub's sparse base,
+// and with the template for a standalone or seed-only one,
+// where a spec with an overlay selector has every per-name map emptied.
 // A layer above the base is sparse, so an absent file there is scaffolded empty.
 // On abort it removes any scaffolded file and returns ErrAborted.
 // Validation is syntactic only;
@@ -215,10 +211,10 @@ func Edit(dirs Dirs, spec Spec, layer Layer, edit EditorFunc) error {
 	return nil
 }
 
-// EditPath opens the file at path in an editor, validates its YAML syntax, and loops on a parse error.
+// EditPath opens the file at path in an editor, and reopens it on a save that is not valid YAML.
 // An absent path is scaffolded from template, creating its parent directory first.
 // An unchanged unparseable save returns ErrAborted, and any abort removes a file EditPath scaffolded.
-// An empty or whitespace-only result is an abort too, checked before the YAML parse:
+// An empty or whitespace-only result is an abort too:
 // a pre-existing file is written back to the bytes it held on entry.
 // Validation is syntactic only.
 func EditPath(path, template string, edit EditorFunc) error {
@@ -239,7 +235,6 @@ func EditPath(path, template string, edit EditorFunc) error {
 	for {
 		preEditBytes, err := os.ReadFile(path)
 		if err != nil {
-			// If we just scaffolded and now can't read it, something is wrong.
 			if scaffolded {
 				_ = os.Remove(path)
 			}
@@ -247,7 +242,6 @@ func EditPath(path, template string, edit EditorFunc) error {
 		}
 
 		if err := edit(path); err != nil {
-			// Editor failed or user aborted.
 			if scaffolded {
 				_ = os.Remove(path)
 			}
@@ -256,7 +250,6 @@ func EditPath(path, template string, edit EditorFunc) error {
 
 		postEditBytes, err := os.ReadFile(path)
 		if err != nil {
-			// If we just scaffolded, clean up before returning.
 			if scaffolded {
 				_ = os.Remove(path)
 			}
@@ -275,16 +268,13 @@ func EditPath(path, template string, edit EditorFunc) error {
 
 		var config map[string]any
 		if err := yaml.Unmarshal(postEditBytes, &config); err != nil {
-			// The parse failed; the user may have saved the bytes unchanged.
 			if string(preEditBytes) == string(postEditBytes) {
-				// User saved without fixing; abort.
 				if scaffolded {
 					_ = os.Remove(path)
 				}
 				return ErrAborted
 			}
 
-			// The user changed the bytes but they still do not parse, so the editor opens again.
 			fmt.Fprintf(os.Stderr, "config parse error: %v\n", err)
 			continue
 		}

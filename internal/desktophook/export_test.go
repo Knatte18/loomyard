@@ -1,5 +1,4 @@
-// export_test.go exposes AfterWindow and AfterPlacement under caller-chosen waits and bounds,
-// so the tests can pin them without real sleeps.
+// export_test.go exposes AfterWindow and AfterPlacement under caller-chosen waits and bounds.
 
 package desktophook
 

@@ -31,12 +31,14 @@ var decidingCallers = []string{
 }
 
 // Important reports whether event belongs in the operator's digest of what happened and who decided it.
-// The mark is derived from the event's kind, class and actor, so no writer sets it.
 // A stop or action lym or a cold agent settled alone is important, whatever its kind.
-// So is every event of a kind importantKinds names, and no event of a kind routineKinds names.
+// So is every knock-off, landing, run's start on its release, refused release,
+// and start or settling of a board action's script.
+// Otherwise a chase, run notice, report mail, Slack post, config change, replay loss
+// or intake agent's start or end is never important.
 // An event of any other kind is important when its actor is a deciding caller:
 // the operator, the orch, an arbiter, a tackler, a piecer or a triage agent.
-// Such kinds are a settled stop, a triage, a board write, an intake import or close, and a refused replay.
+// Such kinds include a settled stop, a triage, a board write, an intake import or close, and a refused replay.
 // A board squash attempt and an archive tag expiry attempt are also such kinds.
 // The event of such a kind that a lym program or a run's own agent made is routine.
 // A mechanical restep by lym's rules and a triage mail are examples.

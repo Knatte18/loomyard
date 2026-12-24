@@ -12,7 +12,7 @@ import (
 )
 
 // ignoreFilterFacts leaves out the names' openness and renaming and the categories.
-// TestProject_TermsUnderFilter covers them.
+// Other tests cover them.
 var ignoreFilterFacts = cmp.Options{
 	cmpopts.IgnoreFields(typeDecl{}, "Open", "Renamed", "Traits"),
 	cmpopts.IgnoreFields(testMethod{}, "Open", "Renamed", "Traits"),

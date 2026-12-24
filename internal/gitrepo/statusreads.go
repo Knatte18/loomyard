@@ -12,7 +12,7 @@ type UntrackedMode string
 
 // The untracked modes of a status read, named after git's --untracked-files values.
 const (
-	// UntrackedDefault passes no mode, so the checkout's status.showUntrackedFiles setting decides.
+	// UntrackedDefault lets the checkout's status.showUntrackedFiles setting decide.
 	UntrackedDefault UntrackedMode = ""
 	// UntrackedNone lists no untracked file.
 	UntrackedNone UntrackedMode = "no"

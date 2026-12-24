@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under a hermetic git setup and testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// testmain_test.go sets up the package's test run with a hermetic git setup,
+// and with temp files that live in the process run directory and go with it.
 
 package arbiterstop
 

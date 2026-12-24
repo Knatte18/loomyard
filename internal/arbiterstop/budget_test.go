@@ -9,12 +9,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRuleBudget pins which of accept and continue RuleBudget leaves open.
-// It also pins how many reasons RuleBudget gives for the closed ones.
-// The rules read no autonomy level, so each row holds at every one.
 func TestRuleBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// The rules read no autonomy level, so each row holds at every one.
 	deferred := []shedadapters.DeferredFinding{{}}
 	blocking := []string{"F1"}
 	tests := []struct {

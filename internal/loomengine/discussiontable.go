@@ -1,6 +1,5 @@
 // discussiontable.go composes the seatengine.Table of the Discussion-Write row.
 // It resolves the lead's and each advisor's model and names the files the seats read and write.
-// It does no spawning, polling or filesystem writing itself.
 
 package loomengine
 
@@ -53,7 +52,7 @@ func discussionModeRules(autonomous, advisors bool) string {
 	return rules
 }
 
-// resolveModelChoice parses raw and resolves it through reg, returning the resolved engine, model, effort and version.
+// resolveModelChoice returns the engine, model, effort and version of the model-spec raw, resolved through reg.
 func resolveModelChoice(raw string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
 	spec, err := modelspec.Parse(raw)
 	if err != nil {
@@ -73,20 +72,17 @@ func resolveModelChoice(raw string, reg modelspec.Registry) (shuttleengine.Model
 // When cfg.Discussion.Lenses is set, the lead alone may spawn fork subagents.
 // Under the same condition, the lead carries the twill lens review directive.
 // Its fan is resolved through lenses.yaml under dirs; the advisors never fork.
-// The seats' opening stencils are read at call time from stencilsDir.
+// stencilsDir holds the seats' opening stencils.
 // The lead's prompt points at the format spec under specsDir.
-// The seat engine renders every seat's parent directive from its geometry.
 // cfg.SubagentModel names the model of the fresh subagents the lead's prompt tells it to hand lookups to.
-// The table carries no gate; the producer entry sets it.
+// The table carries no gate; the caller sets it.
 // A lead with no advisors decides each question itself, as its prompt says.
 // The lead's prompt carries lym's glossary, so the interview and the record keep lym's words.
-// The PATTERN directive renders the PATTERN changes the decision record declares;
-// a malformed section fails the table, naming the way forward.
+// The PATTERN directive renders the PATTERN changes the decision record declares.
 // A PATTERN directive or Tier 2 friction directive that cannot be rendered is left empty;
 // the friction failure is logged, and it never fails the table.
 // fixerOn reports whether a cold fixer clears the row's discussion gate,
-// so the lead's prompt tells it to run no validator and the twill directive asks for none;
-// false renders the prompt without that change.
+// so the lead's prompt tells it to run no validator and the twill directive asks for none.
 func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry, slug string, fixerOn bool) (seatengine.Table, error) {
 	if slug == "" {
 		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: slug must not be empty")

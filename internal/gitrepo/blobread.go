@@ -1,8 +1,6 @@
-// blobread.go implements the read-only queries that resolve repository state through go-git, without running git.
-// They read file contents and directory listings at a revision, write a revision's files out, and walk commit history.
-// They also check whether the history of HEAD or of a named commit holds a commit.
-// They also resolve the current branch's upstream.
-// They also read one commit's message and changed paths.
+// blobread.go implements the in-process, read-only queries on a repository: files and directory listings at a revision,
+// commit history and whether it holds a commit, one commit's message and changed paths, and the current branch's upstream.
+// It also writes a revision's files out.
 
 package gitrepo
 
@@ -24,11 +22,9 @@ import (
 )
 
 // ErrPathNotAtRevision reports that a path is absent from a revision's tree.
-// It separates that case from a real read failure.
 var ErrPathNotAtRevision = errors.New("gitrepo: path not present at revision")
 
 // FileAtRevision returns relPath's blob contents as stored in rev's tree.
-// Later changes to the working-tree copy do not affect the result.
 // relPath is slash-separated and relative to the repository root.
 // It returns ErrPathNotAtRevision when relPath is absent from that revision's tree.
 // It returns ErrInvalidSHA when rev is not a valid hex object name.
@@ -65,12 +61,9 @@ const headContainsCommitterSlack = 24 * time.Hour
 // HeadContains reports whether sha names HEAD's commit or one of its ancestors.
 // An unborn HEAD, and a sha whose commit is absent from the local object store, report false with no error;
 // an invalid sha is ErrInvalidSHA.
-// It reads the object store through go-git and never runs git.
-// The walk visits commits newest committer time first.
-// It stops once a commit's committer time is more than 24 hours older than the target's,
-// so a target absent from HEAD's history costs a bounded read.
-// Clock skew can leave a descendant of the target more than 24 hours older than the target's committer time.
-// The walk then stops before it reaches the target, so HeadContains answers false for a commit that is in HEAD.
+// A target absent from HEAD's history costs a bounded read.
+// Clock skew can leave a descendant of the target more than 24 hours older than the target's committer time,
+// and the answer can then be false for a commit that is in HEAD.
 func (r *Repo) HeadContains(sha string) (bool, error) {
 	if !validSHA(sha) {
 		return false, ErrInvalidSHA
@@ -88,13 +81,10 @@ func (r *Repo) HeadContains(sha string) (bool, error) {
 
 // CommitContains reports whether sha names the commit head or one of its ancestors.
 // A sha whose commit is absent from the local object store reports false with no error;
-// an invalid head or sha is ErrInvalidSHA, and a head the walk cannot read is an error.
-// It reads the object store through go-git and never runs git.
-// The walk visits commits newest committer time first.
-// It stops once a commit's committer time is more than 24 hours older than the target's,
-// so a target absent from head's history costs a bounded read.
-// Clock skew can leave a descendant of the target more than 24 hours older than the target's committer time.
-// The walk then stops before it reaches the target, so the answer is false for a commit that head holds.
+// an invalid head or sha is ErrInvalidSHA.
+// A target absent from head's history costs a bounded read.
+// Clock skew can leave a descendant of the target more than 24 hours older than the target's committer time,
+// and the answer can then be false for a commit that head holds.
 func (r *Repo) CommitContains(head, sha string) (bool, error) {
 	if !validSHA(head) || !validSHA(sha) {
 		return false, ErrInvalidSHA
@@ -136,7 +126,7 @@ func (r *Repo) CommitContains(head, sha string) (bool, error) {
 
 // PathRevisions returns the SHAs of the commits that touched relPath, newest first.
 // A limit above zero caps the result at that many SHAs; a limit of zero or less leaves it uncapped.
-// A path with no history returns an empty slice and no error, a normal outcome rather than a failure.
+// A path with no history returns an empty slice and no error.
 func (r *Repo) PathRevisions(relPath string, limit int) ([]string, error) {
 	return readGoGit(r, func(repo *git.Repository) ([]string, error) {
 		commitIter, err := repo.Log(&git.LogOptions{
@@ -247,7 +237,7 @@ type TreeEntry struct {
 }
 
 // TreeEntriesUnderDirAtRevision returns every non-directory entry in dir's whole subtree in rev's tree, sorted by path.
-// Symbolic links and submodules are listed with their kind, which FilesUnderDirAtRevision leaves out.
+// Symbolic links and submodules are listed with their kind.
 // dir is slash-separated and repo-relative;
 // "" or "." names the root.
 // An absent directory gives an empty result, not an error.
@@ -283,7 +273,8 @@ func (r *Repo) TreeEntriesUnderDirAtRevision(rev, dir string) ([]TreeEntry, erro
 	})
 }
 
-// treeEntryKindOf maps a tree entry's mode to its kind; a directory has none.
+// treeEntryKindOf maps a tree entry's mode to its kind;
+// a directory has none.
 func treeEntryKindOf(mode filemode.FileMode) (TreeEntryKind, bool) {
 	switch mode {
 	case filemode.Regular, filemode.Deprecated:
@@ -357,10 +348,8 @@ func writeBlobFile(file *object.File, target string) error {
 
 // SubjectCommit identifies a commit by its full SHA and committer time.
 type SubjectCommit struct {
-	// SHA is the commit's full hex object name.
 	SHA string
 
-	// Committed is the commit's committer time.
 	Committed time.Time
 }
 
@@ -513,7 +502,6 @@ type CommitDetail struct {
 // CommitDetail returns sha's full message and the sorted paths its tree changes against its first parent.
 // For a root commit it returns every path in the tree.
 // An invalid sha is ErrInvalidSHA.
-// It reads the object store through go-git and never runs git.
 func (r *Repo) CommitDetail(sha string) (CommitDetail, error) {
 	if !validSHA(sha) {
 		return CommitDetail{}, ErrInvalidSHA
@@ -577,7 +565,8 @@ func changedPaths(commit *object.Commit) ([]string, error) {
 	return paths, nil
 }
 
-// dirTreeAtRevision returns the tree of dir in rev's tree; "" or "." names the root.
+// dirTreeAtRevision returns the tree of dir in rev's tree;
+// "" or "." names the root.
 // An absent directory is a nil tree and no error.
 func dirTreeAtRevision(repo *git.Repository, rev, dir string) (*object.Tree, error) {
 	tree, err := treeForRev(repo, rev)

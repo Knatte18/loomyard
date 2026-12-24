@@ -1,5 +1,5 @@
 // doc.go carries the package godoc for editdirective:
-// what the directive says, who renders it and why the package derives no path.
+// what the directive says, how a prompt takes it and why the package derives no path.
 
 // Package editdirective renders the edit directive every spawned role's opening stencil carries,
 // so every role is told the same way to change files.
@@ -30,16 +30,16 @@
 // and each copy carries every rule above.
 // No shared copy exists: a prompt carries the copy of the engine it launches on.
 //
-// # Who renders it
+// # Rendering it
 //
-// Each spawning module's renderer calls Directive once per prompt, with the engine its launch resolves to.
-// It passes the text as the value of the MarkerName marker its opening stencil carries.
-// The marker is required, so a renderer that forgets it fails at composition.
+// Call Directive once per prompt, with the engine the prompt's launch resolves to.
+// The text is the value of the MarkerName marker the opening stencil carries.
+// The marker is required.
 //
 // # Imports
 //
 // The package imports only the standard library, `stencil` and `stencilstore`.
 // It derives no path:
-// the engine's copy is read at call time from the told stencils directory through `stencilstore.Read`.
+// the engine's copy is read at call time from the stencils directory the caller gives.
 // It is never read from embedded bytes.
 package editdirective

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// lymChildTimeout bounds one lym child, so a hung one does not stall the tick that waits on it.
+	// lymChildTimeout bounds one lym child, so a hung one does not stall the wait on it.
 	// It lies well past the launch allowance of an agent the child may start, which a shorter bound would cut off mid-launch.
 	lymChildTimeout = 10 * time.Minute
 	// lymChildPipeWait bounds the wait for the output of a child that has ended.
@@ -27,10 +27,9 @@ const (
 	lymChildPipeWait = 10 * time.Second
 )
 
-// runLymVerbAs runs this binary with args at worktree's anchor and waits for it, killing it past lymChildTimeout.
+// runLymVerbAs runs this binary with args at worktree's anchor and waits for it, killing it past a time limit.
 // It decodes the last envelope the child prints into envelope.
 // A refusal is an envelope too, so a child that exits non-zero with an envelope is no error.
-// A child that prints none returns an error carrying its error output.
 // Its environment names caller as the strand name, so a lym program's verb runs under the program's own name.
 // That replaces the session that started the dobby.
 // The empty caller keeps the dobby's own environment.

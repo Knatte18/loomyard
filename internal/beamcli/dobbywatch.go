@@ -1,7 +1,5 @@
-// dobbywatch.go opens dobby's file watch.
-// It runs one fswatch watcher per directory of interest and merges their events into one channel the loop reads.
-// It keeps which runs changed, so a tick reads again only those.
-// The watch re-syncs its watchers as runs appear.
+// dobbywatch.go opens dobby's file watch over the directories of interest.
+// The watch keeps which runs changed, and takes in runs as they appear.
 
 package beamcli
 
@@ -36,7 +34,6 @@ type watchedDir struct {
 // and the hibernate request's directory.
 // A run's directory and its pair's status directory name the run; every other directory names none.
 // The request's directory is left out when hibernateRequestPath is empty.
-// A beam's dobby carries no request, so it is set up that way.
 func dobbyWatchDirs(prime *lymcwd.Location, pauseRecordPath, boardDir, hibernateRequestPath string) func() map[string]watchedDir {
 	return func() map[string]watchedDir {
 		dirs := map[string]watchedDir{
@@ -67,8 +64,8 @@ func dobbyWatchDirs(prime *lymcwd.Location, pauseRecordPath, boardDir, hibernate
 	}
 }
 
-// watchSet merges the events of many fswatch watchers into one channel and keeps what changed until taken.
-// It opens a watcher for each directory that list returns, as it appears.
+// watchSet is a watch over many directories that signals their changes on one channel and keeps what changed until taken.
+// It takes in each listed directory as it appears.
 type watchSet struct {
 	list    func() map[string]watchedDir
 	out     chan struct{}
@@ -85,11 +82,10 @@ type watchSet struct {
 	changedRuns map[string]bool
 }
 
-// openDobbyWatch opens a watcher for every directory that list returns and that exists.
+// openDobbyWatch watches every directory that list returns and that exists.
 // It returns the merged event channel, the function that takes what changed since its last call,
-// and the function that releases the watchers.
+// and the function that releases the watch.
 // A directory that does not exist yet, or that cannot be watched, is tried again at the next event.
-// When none opens, the error of the last attempt is returned, and the loop's timer drives alone.
 func openDobbyWatch(list func() map[string]watchedDir) (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 	set := &watchSet{
 		list:        list,
@@ -139,7 +135,7 @@ func (s *watchSet) sync() error {
 
 // forward records each event of watcher as a change of the run slug, or of every run for an empty slug.
 // It then sends one signal on the merged channel and one re-sync request.
-// The change is recorded before the signal, so the tick the signal wakes takes it.
+// The change is recorded before the signal, so whoever the signal wakes can take it.
 func (s *watchSet) forward(watcher *fswatch.Watcher, slug string) {
 	defer s.workers.Done()
 	for range watcher.Events() {

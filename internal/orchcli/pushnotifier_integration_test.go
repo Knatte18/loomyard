@@ -1,6 +1,6 @@
 // pushnotifier_integration_test.go proves the program notices over a real hub:
 // failed pushes, config reinterpretations and run halts.
-// Creel's daemon runs in process on a fake delivery.
+// Mail delivery is faked.
 
 package orchcli
 
@@ -30,10 +30,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// heldMail is what a test reads of a mail the daemon holds: its strand, signer and first line.
+// heldMail is what a test reads of a held mail: its strand, signer and first line.
 type heldMail struct{ to, from, line string }
 
-// assertHeldMails asserts the mails the hub's daemon logged as posted, in order, and returns their ids.
+// assertHeldMails asserts the mails posted in the hub, in order, and returns their ids.
 func assertHeldMails(t *testing.T, h *hubforge.Hub, want ...heldMail) []int64 {
 	t.Helper()
 	var got []heldMail
@@ -63,16 +63,12 @@ func recordRefusedPush(t *testing.T, hubPath string, failure fabriclayout.Failed
 	}
 }
 
-// refusedPushLine is the line the notice of failure carries.
+// refusedPushLine returns the line the notice of failure carries.
 func refusedPushLine(failure fabriclayout.FailedPush) string {
 	return fmt.Sprintf("a push of %s branch %s failed (%s): %s; way forward: %s", failure.Repo, failure.Branch, failure.Class, failure.Error, fabricengine.FailedPushWayForward(failure))
 }
 
-// TestInstallPushNotifier covers the mail each program notice leaves with the daemon.
-// A notice's topic tag shows as a newer post of it superseding the mail,
-// and its run tag as the run's teardown dropping it.
-//
-// It runs without t.Parallel: the push notifier and the strand environment variable are process-global.
+// TestInstallPushNotifier runs without t.Parallel: the push notifier and the strand environment variable are process-global.
 func TestInstallPushNotifier(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
@@ -260,7 +256,7 @@ func haltNoticesCarryTheRunsAutonomy(t *testing.T) {
 		}},
 	}
 
-	// The route asks no level: at either level every notice reaches the module, with the beam's orch as fallback.
+	// At either level every notice reaches the module, with the beam's orch as fallback.
 	for _, level := range []string{"halts", "full"} {
 		writeBeamAutonomy(t, task.AnchorPath(), level)
 		for _, notice := range notices {

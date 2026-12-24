@@ -1,10 +1,5 @@
-// reset.go implements the operations that move a checkout's HEAD onto a given commit.
-// ResetHard points HEAD, the index and the working tree at a commit exactly.
-// It discards any local commits or uncommitted changes past that commit.
-// ResetKeep moves HEAD and the index and carries uncommitted changes across.
-// IsLocalChangeRefusal reports whether err is the refusal over a local change, not another failure.
-// CherryPick replays one commit onto HEAD, and CherryPickAbort abandons a cherry-pick in progress.
-// UnstagePaths puts the index entries of named paths back to HEAD's.
+// reset.go implements the hard and keeping resets of a checkout to a commit, and the cherry-pick of a commit onto HEAD.
+// It also implements the cherry-pick's abort, the unstaging of paths and the test for a reset refused over a local change.
 
 package gitrepo
 
@@ -32,7 +27,7 @@ func (r *Repo) ResetHard(sha string) error {
 
 // ResetKeep moves HEAD and the index to sha via `git reset --keep`, carrying every uncommitted change across.
 // It refuses, with nothing changed, when an uncommitted change sits in a path that differs between HEAD and sha;
-// that refusal is the checked *gitexec.GitError, wrapped, so a caller can surface git's message.
+// that refusal is a wrapped *gitexec.GitError, which holds git's message.
 // sha must be a valid hex object name, or ErrInvalidSHA is returned.
 func (r *Repo) ResetKeep(sha string) error {
 	if !validSHA(sha) {
@@ -60,7 +55,6 @@ func (r *Repo) UnstagePaths(files []string) error {
 }
 
 // IsLocalChangeRefusal reports whether err is the refusal `reset --keep` raises over an uncommitted change.
-// It is a checked *gitexec.GitError whose stderr says an entry is not up to date or a local change would be overwritten.
 // Any other failure of the reset, such as a held index lock, is not a refusal.
 func IsLocalChangeRefusal(err error) bool {
 	var gitErr *gitexec.GitError
@@ -73,8 +67,7 @@ func IsLocalChangeRefusal(err error) bool {
 
 // CherryPick applies sha's change onto HEAD via `git cherry-pick`.
 // A commit whose change the branch already carries is skipped with HEAD unmoved, as `pull --rebase` drops it.
-// A commit that is empty from the start is refused with an error naming it,
-// and the cherry-pick is left in progress for CherryPickAbort.
+// A commit that is empty from the start is not skipped: it leaves the cherry-pick in progress for CherryPickAbort.
 // sha must be a valid hex object name, or ErrInvalidSHA is returned.
 // A conflict or any other failed pick returns the wrapped *gitexec.GitError.
 // It leaves the cherry-pick in progress, when one started, for CherryPickAbort.

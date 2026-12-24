@@ -2,9 +2,10 @@ package planparser
 
 import "fmt"
 
-// CheckFirstCard reports one rework-first-card finding when plan's first_card differs from told, the number Go told the rework session to start numbering at.
+// CheckFirstCard reports one rework-first-card finding when plan's first_card differs from told,
+// the number the rework round's cards start at.
 // An absent first_card reads as 1, so it matches a told 1.
-// It is outside both ValidateFormat and Validate; the rework gate alone runs it.
+// Neither format validation nor full validation includes this check.
 func CheckFirstCard(plan *Plan, told int) []ValidationError {
 	if plan.FirstCard == told {
 		return nil

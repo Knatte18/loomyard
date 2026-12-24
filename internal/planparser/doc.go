@@ -11,7 +11,6 @@
 // glyph.Parse and Glyph.String are the only glyph grammar.
 // No code in this package or its callers may apply `strings.TrimSuffix(s, "#")` to a glyph-typed value.
 // None may read Glyph.Unit as a disk path or run a local regex over a glyph string.
-// cmd/lym/constraintchokepoint_test.go guards this mechanically.
 // The one exception is the external-test pseudo-unit `<dir>_test`, which Glyph.UnitPath returns unchanged;
 // GoPackageDir and GoPackageCounterpart (targetdirs.go) map it to its package directory and back.
 // ParseRef is the one alphabet choice for a plan ref and for a `plan:` handle's body;
@@ -22,8 +21,7 @@
 //
 // planparser owns where the plan directory lives.
 // PlanDirName, PlanDirRel, PlanDir, PlanOverview, PlanScratchDir and RenumberJournalPath declare it.
-// InsertCard and RemoveCard write the renumber journal before they touch the plan directory.
-// They remove it when they finish, so a journal found on disk is an interrupted renumber.
+// A renumber journal found on disk is an interrupted renumber by InsertCard or RemoveCard.
 // RestoreRenumber undoes it, and discards any edit made to the journaled files since.
 // InsertCard and RemoveCard rewrite no reference in a plan file the caller names frozen.
 // A frozen overview still gets its Card Index renumbered.
@@ -45,13 +43,13 @@
 // and the extends-resign check refuses it.
 //
 // A card's After field lists the ids, `N-<slug>`, of the earlier cards whose result it needs.
-// It declares a dependency no ref of the two cards need show, and DeclaresDependency reads it for a batcher.
-// UndeclaredDependencies returns the earlier cards a card's Intent names, by id or as `card N`, that its After lacks;
-// the plan gate refuses each, so the entry points do not run it.
+// It declares a dependency no ref of the two cards need show, and DeclaresDependency reads it.
+// UndeclaredDependencies returns the earlier cards a card's Intent names, by id or as `card N`, that its After lacks.
+// Each one is grounds to refuse the plan, and the entry points do not run this check.
 //
-// Only path-shaped Targets/Uses/Pairs entries are normalized, at parse time (canonicalizablePath in normalize.go).
+// Only path-shaped Targets/Uses/Pairs entries are normalized, at parse time.
 // A glyph-, handle-, or symbol-shaped entry is stored verbatim.
-// Classification is by shape alone and never runs `go doc` or spawns a process.
+// Classification is by shape alone.
 // planparser spawns no process and stays tier1-pure per the Test Tier Purity Invariant.
 //
 // The overview's optional `root:` frontmatter key names a worktree-relative directory.
@@ -111,8 +109,7 @@
 //
 // # Verify chains
 //
-// verify-nested-module, verify-module-wide and verify-package-missing read a shell chain through one splitter.
-// The splitter is exported as VerifyCommands.
+// VerifyCommands splits a shell chain as verify-nested-module, verify-module-wide and verify-package-missing read it.
 // They read card Verify values only; the overview's `## verify:` section is parsed but no check reads it.
 //
 // # The language: key and the glyph alphabet

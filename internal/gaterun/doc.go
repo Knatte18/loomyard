@@ -6,21 +6,15 @@
 // # Prebuilt lym
 //
 // PrebuildLym builds `cmd/lym` from the worktree root it is told, at low CPU priority.
-// Its go runs set `GOTOOLCHAIN=local` and append `-mod=readonly` to GOFLAGS,
-// so the worktree's go.mod picks no other Go release and no run rewrites go.mod or go.sum.
+// The worktree's go.mod picks no other Go release, and the build rewrites neither go.mod nor go.sum.
 // With a store directory it keeps the binary there under a name from its content hash.
 // Two builds of an unchanged tree then give one path, so go test keeps a re-run cached.
-// Told the VCS stamp the build carries, the store also indexes the binary by a key of the build's source.
-// The key hashes the stamp, the build flags, the `go env` the build sees and each module's go.mod.
-// It also hashes every file the build compiles or embeds outside the standard library, which `go list -deps` names.
-// A later build of a source key the store indexes runs no `go build`, which spares its link on an unchanged tree.
-// A key that cannot be read, such as one whose `go list` fails, leaves the build to run.
+// Told the VCS stamp the build carries, the store also reuses the binary of an unchanged source without a build,
+// which spares its link.
 // It prunes the entries whose last use is long past, logging each.
-// A run holds the stored binary it uses through a shared lock on a hold file beside it,
-// and a prune spares every entry a live run holds, so a suspended host that makes a held binary look old loses none.
+// A prune spares every entry a live run holds, so a suspended host that makes a held binary look old loses none.
 // RemoveUnheldPrebuilt gives any other cleaner of a store the same rule for one entry.
-// A lock beside the store directory keeps a removal from running while a hold is being taken.
-// Bound: an input the key does not read, such as the C compiler of a cgo package, can change unseen.
+// Bound: an input the reuse does not read, such as the C compiler of a cgo package, can change unseen.
 //
 // # Stray files
 //
@@ -28,13 +22,12 @@
 // UntrackedFiles lists the untracked files before the attempt.
 // StrayLine lists them again after it and renders the line naming the new ones.
 // The line's way forward is to move the write under the test's temp directory.
-// The caller fails the run on that line.
+// Such a line fails the run.
 // A worktree git cannot list is not checked, and UncheckedLine renders the warning that says so, which fails no run.
 // Bound: a file another process makes in the worktree while the attempt runs is reported as well.
 //
 // An attempt may also ask for the files its commands wrote under its root:
 // the untracked, non-ignored files that are new after them or whose size, modification time or mode changed.
-// A farm run asks for them, since its tree's repository tracks no file, and sends them back to its caller.
 // The attempt counts the files the commands deleted, and the entries they wrote that are no regular file.
 // It marks the written files unknown when git cannot list them.
 // Bound: a write that leaves a file's size, modification time and mode as they were is not seen.
@@ -45,8 +38,7 @@
 //
 // # Child lifetime
 //
-// A tier's shell runs through `internal/proc`'s tied child.
-// That child ends the tree when the process dies, a hard kill included.
+// The tree of a tier's shell ends when the process dies, a hard kill included.
 // Bound: the parent-death signal reaches the shell alone,
 // so a command the shell forks rather than replaces outlives a hard kill of the caller;
 // a tier command that must die with it starts with `exec`.
@@ -55,10 +47,7 @@
 // This holds even while a leftover process holds its output pipe.
 // One example is an MSBuild worker node a crashed `dotnet` left.
 // After a bounded delay what is left of the shell's process group is killed.
-// Every shell gets an environment entry of its own, `LYM_GATE_CHILD_<pid>_<token>_<n>=1`.
-// Each process it starts inherits that entry.
-// The token is random per gate process, since a gate in another PID namespace may share its pid.
-// Every process carrying it is then killed too.
+// Every process carrying the shell's own `LYM_GATE_CHILD_<pid>_<token>_<n>=1` environment entry is then killed too.
 // A leftover in a session of its own, such as a test host, therefore dies too.
 // Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.
@@ -69,7 +58,7 @@
 // On Windows it starts in the below-normal priority class.
 // The calling process keeps its own priority.
 // A nice value orders processes only against the others of their own cgroup.
-// On Linux the shell therefore also runs in a transient scope of its own, through `proc.RunScopedVia`.
+// On Linux the shell therefore also runs in a transient scope of its own.
 // The scope's `cpu.weight` is 1 against the default of 100,
 // so a program in another cgroup wins the CPU over the run.
 // On Unix the verb lowers its own soft core file size limit before it starts a shell.
@@ -102,19 +91,19 @@
 //
 // # CPU watchdog
 //
-// While a command runs, the watchdog samples its child tree through `proc.TreeSample`.
+// While a command runs, the watchdog watches its child tree.
 // A `.test` process that keeps at least 90 percent of one core busy for `gate.busy_quit_sec` gets one SIGQUIT,
 // so the Go runtime prints every goroutine's stack and the run reports the package failed long before the tier's timeout.
-// The watchdog prints `gateslot.WatchdogLine` after the quit, and a halt names `gateslot.BusyQuitWayForward`.
+// The watchdog prints a line after the quit, and a halt names the way forward.
 // The watchdog is off when `gate.busy_quit_sec` is 0 or when the words after `--` carry `-bench` or `-fuzz`.
 // It is also off when `LYM_GATE_TEST_PID` in the tier's environment names a live ancestor.
 // That ancestor's own watchdog sees these binaries.
-// It is off where `proc.TreeSample` is unsupported.
+// It is off on a platform that cannot sample a process tree.
 // It watches `.test` processes only, so a `vstest` tier is bounded by its `gate.tiers.<tier>.timeout_min` alone.
 //
 // # Memory guard
 //
-// While a command runs, a memory guard samples its child tree through `proc.TreeSample`.
+// While a command runs, a memory guard watches its child tree.
 // A `.test` process whose tree holds more than `gate.memory_quit_mb` resident is killed whole with SIGKILL;
 // a tree that holds another tree over the cap is spared, and the inner binary is killed.
 // The guard also acts when no tree passes the cap and the memory limit the calling process sits under is nearly spent.
@@ -122,14 +111,14 @@
 // That kill is a slice-pressure kill when the gate call's own process tree holds less than half the limit's use:
 // other load filled it.
 // The tree is the whole call's, so sibling `--copies` copies count as the call's own.
-// Its line names the largest other holders of the limit's cgroup, which `proc.ResidentInCgroup` lists.
+// Its line names the largest other holders of the limit's cgroup.
 // It calls the kill an infrastructure stop, whose way forward is to wait for that load to end.
 // Each kill prints a line naming the binary, its package directory and the reason.
 // An over-limit kill's reason says the processes a test binary starts count toward the limit.
 // It splits the tree's memory between the binary and those processes, and names the largest of them by executable.
 // Bound: a command in a scope of its own counts toward the caller's limit only at the cgroup levels both share.
 // The guard is off when `gate.memory_quit_mb` is 0 or when `LYM_GATE_TEST_PID` names a live ancestor.
-// It is also off where `proc.TreeSample` is unsupported.
+// It is also off on a platform that cannot sample a process tree.
 //
 // A tier's `gate.tiers.<tier>.memory_mb` is the memory limit of its command's scope.
 // One cap holds its builds and test binaries together.
@@ -140,11 +129,10 @@
 //
 // # Process cap
 //
-// While a command runs, the cap also lists every process carrying the run's `LYM_GATE_TEST_PID` entry.
+// While a command runs, the cap also counts every process carrying the run's `LYM_GATE_TEST_PID` entry.
 // An example is a tmux server a test starts, which leaves the command's tree.
-// When the list passes `runProcessCap`, every listed process is killed with SIGKILL at each period.
-// It does so until the command ends.
+// When they pass a fixed number, every one of them is killed with SIGKILL, again and again until the command ends.
 // The cap guards against a test binary that a pinned tmux job or child runs again, re-running its own suite.
 // A nested `lym gate test` sets its own entry and counts once toward the outer cap.
-// It is unsupported where `proc.PIDsWithEnv` is, and the cap then ends.
+// It is off on a platform that cannot list processes by environment entry.
 package gaterun

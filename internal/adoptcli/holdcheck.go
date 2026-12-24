@@ -182,8 +182,7 @@ func runHoldCheck(ctx context.Context, deps holdCheckDeps, first string) (holdCh
 }
 
 // endGreen settles a check whose every subject is green.
-// It pulls Bolt and reads the hold again first.
-// It ends without a later seam when either fails or when this machine's hold no longer stands.
+// When this machine's hold no longer stands as the end begins, it removes no fix task and brings nothing up.
 func (r *holdCheckRun) endGreen(first string) holdCheckResult {
 	notCleared := func(cause string) holdCheckResult {
 		r.result.State = holdStateNotCleared
@@ -368,7 +367,9 @@ func requirePosted(posted bool, err error) error {
 	return err
 }
 
-// readOwnHold reads the hold the local Bolt records for the subject first, as holdCheckDeps.Hold does.
+// readOwnHold reads the hold the local Bolt records for the subject first:
+// this machine's hold that covers first, else this machine's first hold, else another machine's first hold.
+// own reports whether that hold reads as this machine's, and found is false when no hold stands.
 func readOwnHold(boardDir, first string) (hold boardengine.Hold, own, found bool, err error) {
 	owners, err := boardengine.ReadOwners(boardDir)
 	if err != nil {

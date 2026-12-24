@@ -24,7 +24,7 @@ import (
 const HandBackWayForward = "way forward: report the stop to the run's parent in the stop report, and `lym loom status <run-id>` shows the stop"
 
 // BattenHandBackWayForward is the way-forward clause that ends a batten refusal.
-// It hands the stop back to the run's parent, which finds it through `lym batten status <slug>`.
+// It sends the stop to the run's parent, and `lym batten status <slug>` shows the stop.
 const BattenHandBackWayForward = "way forward: report the stop to the run's parent in the stop report, and `lym batten status <slug>` shows the stop"
 
 // Stop holds the facts read off the status file, the stop envelope and the review run directory.
@@ -68,15 +68,12 @@ func HandsBack(producer, reason string) bool {
 
 // Eligibility returns nil when the arbiter may settle stop, and a refusal otherwise.
 // A refusal ends with a way-forward clause that sends the stop to the run's parent.
-// A loom stop is settled when it is an error stop of kind producer or bootstrap, or it has a transient class.
-// It is also settled when it is an interrupted stop under the reinvoke policy.
-// It is also settled when it is a blocked halt that is neither a landing halt nor a decision halt.
-// It is also settled when it awaits with a pending review escalation of a known cause.
-// The known causes are `hard-cap`, `circling`, `decision`, `stalemate` and `budget`.
-// Every other loom stop is refused, including a landing halt, a decision halt and an escalation of unknown cause.
-// Only the run's parent lifts those.
-// A batten stop is settled unless its bounce budget is spent or a precondition is unmet.
-// A Land stop that honours a pause is refused too.
+// A loom error stop is settled when its kind is producer or bootstrap, when it has a transient class,
+// or when it is an interrupted stop under the reinvoke policy.
+// A loom stop with no kind is settled when it is a blocked halt that is neither a landing halt nor a decision halt,
+// or when it awaits with a pending review escalation of cause `hard-cap`, `circling`, `decision`, `stalemate` or `budget`.
+// A batten stop is settled unless its bounce budget is spent, a precondition is unmet,
+// or it is a Land stop that honours a pause.
 func Eligibility(stop Stop) error {
 	if stop.Batten {
 		return battenEligibility(stop)
@@ -124,7 +121,8 @@ func Eligibility(stop Stop) error {
 	}
 }
 
-// battenEligibility judges a batten stop: the tackler escalated it, so the stop is eligible unless it is a hand-back to the run's parent.
+// battenEligibility returns nil when the arbiter may settle the batten stop,
+// and a refusal when the stop is a hand-back to the run's parent.
 func battenEligibility(stop Stop) error {
 	refuse := func(reason string) error {
 		return fmt.Errorf("arbiter: stop not eligible: %s; %s", reason, BattenHandBackWayForward)
@@ -166,7 +164,6 @@ func NewBattenReaders() Readers {
 // Check judges whether the arbiter may settle the stop that status, kind and transient class describe.
 // It judges on the facts the readers supply, and returns an error explaining a refusal.
 // The brief path is the review escalation's, and only for an admitted awaiting stop.
-// An unreadable escalation record is a not-eligible refusal, never a separate error.
 func Check(status shedengine.Status, kind, transient string, readers Readers) (briefPath string, err error) {
 	_, briefPath, err = CheckStop(status, kind, transient, readers)
 	return briefPath, err

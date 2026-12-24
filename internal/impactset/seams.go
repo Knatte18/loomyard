@@ -1,4 +1,4 @@
-// seams.go finds the top-level tests marked `//lym:seam` by a static parse of the `_test.go` files of each package.
+// seams.go finds the top-level tests marked `//lym:seam` in the `_test.go` files of each package.
 
 package impactset
 
@@ -35,8 +35,6 @@ type SeamTest struct {
 // FindSeamTests returns, per package directory, the tests with a `//lym:seam <unit>#<Type>` line in their doc comment.
 // Each directory's tests are sorted by name.
 // The caller passes the package directories, worktree-relative and slash-separated.
-// A marker not in the comment block directly above a top-level `func Test…` line is a GuardMisplaced error,
-// and a marker whose argument is not one `<unit>#<Type>` token is a SeamMalformed error, each naming the file and line.
 // Whether a glyph names a struct is not checked.
 func FindSeamTests(worktree string, dirs []string) (map[string][]SeamTest, error) {
 	seams := map[string][]SeamTest{}

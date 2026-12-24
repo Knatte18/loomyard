@@ -1,5 +1,5 @@
 // config_test.go tests logger.yaml's template, Load's degrading-absence and validation paths, and ConfigPath.
-// It seeds files with os.MkdirAll and os.WriteFile under a t.TempDir(), so it spawns no process.
+// It spawns no process.
 
 package loggerconfig_test
 
@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// seedConfig writes content as anchor's logger config file, creating the directory it goes in.
 func seedConfig(t *testing.T, anchor, content string) {
 	t.Helper()
 	if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
@@ -112,8 +113,6 @@ func TestLoad_ResolvesBounds(t *testing.T) {
 	})
 }
 
-// TestLoad_InvalidValueErrorsNamingKey includes a day count too large for a time.Duration.
-// Load must reject it: an overflowed MaxAge would go negative and sweep every non-live trace.
 func TestLoad_InvalidValueErrorsNamingKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -128,6 +127,7 @@ func TestLoad_InvalidValueErrorsNamingKey(t *testing.T) {
 		{"trace_retention_days", "1.5"},
 		{"trace_retention_days", "14.0"},
 		{"trace_retention_days", `"ten"`},
+		// Too large for a time.Duration: an overflowed MaxAge would go negative and sweep every non-live trace.
 		{"trace_retention_days", "1000000"},
 	}
 

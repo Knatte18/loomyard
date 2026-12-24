@@ -1,4 +1,5 @@
-// rules_test.go covers the orch rules entry's store change and the refusals writeOrchRules raises before it reaches the store, a cwd outside a hub included.
+// rules_test.go covers the orch rules entry's store change
+// and the refusals writeOrchRules raises before it reaches the store, a cwd outside a hub included.
 
 package orchcli
 

@@ -78,6 +78,7 @@ func (d diskSizes) IsFile(relPath string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// absolute returns the filesystem path of the worktree-relative, slash-separated relPath.
 func (d diskSizes) absolute(relPath string) string {
 	return filepath.Join(d.root, filepath.FromSlash(relPath))
 }
@@ -138,8 +139,6 @@ var coefficients = []struct {
 }
 
 // profileWeights reads prof's weights: map into Weights.
-// It errors naming batcher.yaml when a coefficient is missing or negative.
-// It also errors when a key is not a coefficient or is retired.
 // Every error is marked configengine.ErrInvalid, and a retired key's also wraps ErrRetiredKey.
 func profileWeights(profileName string, prof profile) (Weights, error) {
 	for _, retired := range []string{"master_base", "startup_context"} {
@@ -277,8 +276,7 @@ func (p *peakAccumulator) add(load cardLoad, w Weights) {
 }
 
 // loadCard derives a card's messages and read set.
-// A file entry weighs its lines, and a package entry and a package's tests entry each weigh PackageContext;
-// the key prefixes keep the three kinds from colliding.
+// A file entry weighs its lines, and a package entry and a package's tests entry each weigh PackageContext.
 func loadCard(plan *planparser.Plan, card planparser.Card, sizes SizeSource, w Weights) (cardLoad, error) {
 	readSet := map[string]float64{}
 	addFile := func(ref string) error {

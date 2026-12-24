@@ -29,7 +29,7 @@ const (
 	dobbyHelperDirEnv   = "ORCHCLI_TEST_DOBBY_DIR"
 )
 
-// runDobbyHelper runs this binary as the stand-in dobby and reports whether it was started as one.
+// runDobbyHelper runs this binary as the stand-in dobby, returns its exit code and reports whether it was started as one.
 // It writes "ready" once it catches SIGTERM, and on that signal writes to "resumes" whether its end notice resumes.
 func runDobbyHelper() (int, bool) {
 	dir := os.Getenv(dobbyHelperDirEnv)

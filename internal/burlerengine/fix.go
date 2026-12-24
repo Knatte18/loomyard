@@ -1,9 +1,6 @@
-// fix.go implements the fix half of a round.
-// Engine.Fix runs one fresh fixer session as the chair of a one-seat table over an accepted review.
-// ProbeFix and ResumeFix attach to a fixer a previous session left live.
+// fix.go implements the fix half of a round: a fresh fixer over an accepted review, or one a previous session left live.
 // The half neither waits on, messages nor knows of the review half;
 // it knows the review only by the digest it is told and the file it reads.
-// A review with no findings whose gates pass spawns no fixer at all.
 
 package burlerengine
 
@@ -22,11 +19,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// fixRolePrefix is the role prefix of the fix half's one seat; the seats engine forms its strand role from it.
+// fixRolePrefix is the role prefix of the fix half's one seat.
 const fixRolePrefix = "burler-fix"
 
 // skippedFixerReport is the fixer report written when the fix half is skipped.
-// It says nothing was fixed, because the review held no findings and the round's gates passed.
+// It applies when the review held no findings and the round's gates passed.
 var skippedFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" +
 	"# Fixer report\n\n" +
 	"## Changes\n\n" +
@@ -37,7 +34,8 @@ var skippedFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" +
 	"(none)\n"
 
 // skippedRoutedFixerReport is the fixer report written when the fix half is skipped.
-// It applies when the review's only findings are decision-class ones its caller sent to the run's parent.
+// It applies when the review's only findings are decision-class ones sent to the run's parent
+// and the round's gates passed.
 var skippedRoutedFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" +
 	"# Fixer report\n\n" +
 	"## Changes\n\n" +
@@ -47,7 +45,7 @@ var skippedRoutedFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" 
 	"## Deferred\n\n" +
 	"(none)\n"
 
-// skippedTerminalFixerReport is the fixer report written when the fix half is skipped on a terminal gate stop.
+// skippedTerminalFixerReport is the fixer report written when the fix half is skipped.
 // It applies when the review holds no fixer work and a gate stopped on a failure that no fixer mends.
 var skippedTerminalFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" +
 	"# Fixer report\n\n" +
@@ -72,14 +70,14 @@ type FixResult struct {
 	Outcome         shuttleengine.Outcome
 	FixerReportPath string
 	Fix             Half
-	// Gate is a 1:1 passthrough of the fixer's shuttleengine.Result.Gate; nil means the fixer ran ungated or never ran.
+	// Gate is the fixer's gate outcome; nil means the fixer ran ungated or never ran.
 	// A skipped fix whose gate stopped terminally holds a failed Gate whose Reason is the stop's findings.
 	Gate *shuttleengine.GateOutcome
 	// Skipped is true when no fixer was spawned: the review held no fixer work,
 	// and the round's gates passed or one stopped on a failure that no fixer mends.
 	// The fixer report was then written by the engine and Fix holds no session.
 	Skipped bool
-	// NotStarted is true when the fixer's provider never came up, so a producer can tell that from an agent that died mid-run.
+	// NotStarted is true when the fixer's provider never came up, as distinct from an agent that died mid-run.
 	NotStarted bool
 	// Lenses names the lenses of the fixer fan in fan order; nil for a single fixer.
 	Lenses []string
@@ -92,8 +90,8 @@ type FixResult struct {
 }
 
 // fixTable builds the fix half's one-seat table for p under opts: the fixer as the chair.
-// It gates the table by opts.Gate, with every entry wrapped by repairReportBeforeGate.
-// The fixer-report entry follows, unwrapped, so a spawned, probed and resumed fixer are gated alike.
+// The table is gated by opts.Gate, each entry repairing the fixer-report before it judges,
+// and then by the fixer-report check, so a spawned, probed and resumed fixer are gated alike.
 // The fixer reads the review file, writes the fixer-report and forks exactly when the profile names a fixer fan.
 // The seat's model key stays zero in every round; opts.FixKey is read only to name the key in an engine refusal.
 // values carries the marker values the seat's stencil is filled from; skills lists the skills the seat loads.
@@ -130,7 +128,7 @@ func (p *Profile) fixTable(opts RunOpts, values map[string]string, skills []stri
 }
 
 // Fix runs the fix half for p, tuned by opts, over the review whose accepted bytes hash to digest.
-// It validates p, then reads the review and returns ErrReviewChanged when the file no longer hashes to digest.
+// It returns ErrReviewChanged when the review file no longer hashes to digest.
 // A review with findings of any severity spawns the fixer.
 // With opts.Rerun set, the fixer's work says why it runs again and names the report the earlier session left.
 // With opts.DecisionsRouted, decision-class findings are no fixer work: the fixer's work line names them as not its own,
@@ -140,7 +138,6 @@ func (p *Profile) fixTable(opts RunOpts, values map[string]string, skills []stri
 // When a gate fails, the fixer is spawned with the failing gates' findings as its work.
 // A gate that fails terminally spawns nothing:
 // Fix writes the fixer report itself and returns a skipped OutcomeDone whose failed Gate holds the stop.
-// A gate whose closure errors is returned wrapped, with nothing spawned.
 // A fixer that never starts because its provider never came up is OutcomeDied with NotStarted set and a nil error.
 // A fixer that died or timed out is its outcome with a nil error.
 // A fixer whose gate failed returns its Gate with a nil error.
@@ -182,8 +179,7 @@ func (e *Engine) Fix(p Profile, opts RunOpts, digest string) (FixResult, error) 
 		}
 	}
 
-	// A friction.Directive error is swallowed, never returned:
-	// it is optional bookkeeping, not a binding constraint,
+	// The friction directive is optional bookkeeping, not a binding constraint,
 	// so a transient stencil read failure here must never kill the round.
 	notePath := friction.NotePath(e.frictionDir, opts.NoteID)
 	frictionDirective, err := friction.Directive(notePath, e.stencilsDir, friction.RoleReviewFix)
@@ -241,8 +237,7 @@ func (e *Engine) skipFix(p *Profile, report string, gate *shuttleengine.GateOutc
 }
 
 // acceptedReview reads the review file at p.ReviewPath and returns its findings.
-// It refuses with ErrReviewChanged when the bytes no longer hash to digest.
-// A review that no longer parses strictly is returned as that parse error.
+// It returns ErrReviewChanged when the bytes no longer hash to digest.
 func acceptedReview(p *Profile, digest string) ([]Finding, error) {
 	content, err := os.ReadFile(p.ReviewPath)
 	if err != nil {
@@ -286,9 +281,8 @@ func checkGates(gate shuttleengine.GateSpec) (findings, terminalStop string, err
 }
 
 // ProbeFix reports the state of the fix half p describes under opts, without waiting on it.
-// The state is live when the seats engine finds a live fixer run.
+// The state is live when there is a live fixer run.
 // It is done when there is no live run and the fixer report is present; otherwise it is gone.
-// A probe error and an invalid p are returned as is.
 // A fixer that could not be stopped is wrapped in ErrHalfNotStopped.
 func (e *Engine) ProbeFix(p Profile, opts RunOpts) (LiveHalf, error) {
 	if err := p.validateFix(e.geom.WorktreeRoot, e.cfg); err != nil {
@@ -299,17 +293,15 @@ func (e *Engine) ProbeFix(p Profile, opts RunOpts) (LiveHalf, error) {
 }
 
 // promptDeliverer is the optional capability of a live handle that can deliver a task prompt its agent never received.
-// DeliverPendingPrompt types the prompt when the prompt's turn never started and reports whether it did.
+// DeliverPendingPrompt delivers the prompt when the prompt's turn never started and reports whether it did.
 type promptDeliverer interface {
 	DeliverPendingPrompt() (bool, error)
 }
 
-// ResumeFix completes the fix half whose fixer is live, attaching to that fixer instead of starting one.
+// ResumeFix completes the fix half that ProbeFix reported live, attaching to that fixer instead of starting one.
 // It then concludes the half against digest.
-// A LiveHalf that is not live is an error, and so is one without the table from its probe.
 // Nothing is stopped or started.
-// A live handle that can deliver a pending task prompt is asked to before the seats resume,
-// and a delivery error is returned as the resume's error with nothing resumed.
+// A task prompt the fixer never received is delivered first, when its live handle can deliver one.
 func (e *Engine) ResumeFix(p Profile, opts RunOpts, digest string, live LiveHalf) (FixResult, error) {
 	if live.State != HalfLive {
 		return FixResult{}, fmt.Errorf("burler: resume needs the fix half live (state %d)", live.State)
@@ -339,7 +331,6 @@ func (e *Engine) ResumeFix(p Profile, opts RunOpts, digest string, live LiveHalf
 }
 
 // concludeFix turns the seats answer, the fixer's result and the run error into the fix half's one result.
-// It reads and classifies them, and acts on what concludeHalf decides, which holds the precedence of the endings.
 // The accepted review is checked against digest.
 func (e *Engine) concludeFix(p *Profile, opts RunOpts, digest string, seats seatengine.Result, runErr error) (FixResult, error) {
 	fixer := seats.Chair
@@ -396,17 +387,18 @@ func lensNames(resolved []lenses.Lens) []string {
 // It matches shuttleengine.ErrRequirementsUnmet under errors.Is.
 type engineRefusalError struct{ message string }
 
+// Error implements error.
 func (e *engineRefusalError) Error() string { return e.message }
 
+// Unwrap supports errors.Is and errors.As.
 func (e *engineRefusalError) Unwrap() error { return shuttleengine.ErrRequirementsUnmet }
 
 // twillEngineRefusal words the refusal of a twill fixer whose engine cannot run fork subagents.
 // It names the model key and the fan key from opts.
 // err is the start error wrapping shuttleengine.ErrRequirementsUnmet.
-// Its text is cut at the last way-forward clause, so the message carries only one.
-// That clause is the one for the caller that supplied the keys.
-// A fixer told a fixer model key (a shed row) is moved to an engine with forks and resumed;
-// one told none (lym burler run) takes shuttle.engine or drops the fan from its profile.
+// The message carries its own way-forward clause in place of the last one in err's text.
+// With a key in opts.FixKey, that clause says to move the key to an engine with forks and resume;
+// with none, to set shuttle.engine to such an engine or remove the fan from the profile, and re-run.
 func twillEngineRefusal(opts RunOpts, err error) error {
 	const wayForwardMarker = "; way forward: "
 	refusal := err.Error()

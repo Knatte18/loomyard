@@ -1,4 +1,4 @@
-// pushretry_test.go pins the retryable-refusal classifier and the bounded push retry loop.
+// pushretry_test.go pins the retryable-refusal classifier and the bounded push retry.
 // It runs offline, against a fake push and a recording sleep.
 
 package gitrepo
@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// pushRejection returns the error of a git push that exited 1 with stderr.
 func pushRejection(stderr string) error {
 	return &gitexec.GitError{Args: []string{"push"}, ExitCode: 1, Stderr: stderr}
 }

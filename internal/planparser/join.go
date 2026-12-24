@@ -1,4 +1,6 @@
-// join.go implements JoinParts, the plan format's write path for a plan joined from the plans of the parts of a split task, and ExportMet, the test of whether a part's plan delivers an export.
+// join.go implements JoinParts,
+// the plan format's write path for a plan joined from the plans of the parts of a split task,
+// and ExportMet, the test of whether a part's plan delivers an export.
 
 package planparser
 
@@ -11,10 +13,12 @@ import (
 	"strings"
 )
 
-// ErrJoinRefused is wrapped by every error JoinParts returns for a defect in the parts, raised before any file is written.
+// ErrJoinRefused is wrapped by every error JoinParts returns for a defect in the parts,
+// raised before any file is written.
 var ErrJoinRefused = errors.New("planparser: join refused")
 
-// JoinPart is one part of a split task: its name, the directory holding its plan, and its exports as the parts file spells them.
+// JoinPart is one part of a split task:
+// its name, the directory holding its plan, and its exports as the parts file spells them.
 type JoinPart struct {
 	Name    string
 	Dir     string
@@ -47,17 +51,24 @@ const canonicalRenameMechanic = `1. For a file pair (both sides file self glyphs
 // topLevelCardFileRe matches the name of a card file directly under a plan directory.
 var topLevelCardFileRe = regexp.MustCompile(`^\d+-.+\.md$`)
 
-// refuseJoin builds the error JoinParts returns for a defect in the parts.
+// refuseJoin returns an error for a defect in the parts:
+// it wraps ErrJoinRefused and carries the message format and args give.
 func refuseJoin(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrJoinRefused}, args...)...)
 }
 
 // JoinParts joins the plans of parts into the one plan under planDir, titled title, and returns where every card landed.
-// Each part is parsed with ParsePlan, in the order given, which is the parts file's order.
-// Before it writes anything it refuses, with an error wrapping ErrJoinRefused that names the part to fix and the reason, when a part's plan does not parse, two parts' overviews differ in `language:` or `root:`, a part's export is not met by its plan, or a `plan:` handle or new file path is a Create target or Rename New side of cards of two parts.
-// Otherwise it numbers the parts' cards into one sequence from 1 in part order, rewriting each card's heading, `Commit:` prefix and the ids of the cards of its own part, removes every top-level card file and the overview that planDir held, leaving subdirectories in place, writes the joined cards, and writes the overview last.
-// The overview carries a framing paragraph naming the parts for the chair to rewrite, the Card Index, each part's shared decisions under `### Part <name>`, and the canonical rename mechanic when any part has one.
-// A read or write failure is returned without wrapping ErrJoinRefused; running the join again rewrites the whole plan directory from the parts.
+// The order of parts is the parts file's order.
+// The parts' cards are numbered into one sequence from 1 in part order,
+// and each card's heading, `Commit:` prefix and the ids of the cards of its own part follow the new numbers.
+// The joined plan replaces every top-level card file and the overview that planDir held,
+// and subdirectories stay in place.
+// The overview carries a framing paragraph naming the parts for the chair to rewrite, the Card Index,
+// each part's shared decisions under `### Part <name>`, and the canonical rename mechanic when any part has one.
+// The overview is written last, so a partly written plan has none.
+// An error for a defect in the parts wraps ErrJoinRefused, and no file has been written.
+// A read or write failure is returned without wrapping ErrJoinRefused;
+// running the join again rewrites the whole plan directory from the parts.
 func JoinParts(planDir, title string, parts []JoinPart) (*JoinResult, error) {
 	plans := make([]*Plan, len(parts))
 	for i, part := range parts {
@@ -114,7 +125,8 @@ func sameLanguage(a, b *Plan) bool {
 	return !okA && !okB && a.Language == b.Language
 }
 
-// checkJoinable refuses parts whose plans cannot be joined: a language or root that differs, an export no card delivers, or a handle or new path two parts create.
+// checkJoinable refuses parts whose plans cannot be joined:
+// a language or root that differs, an export no card delivers, or a handle or new path two parts create.
 func checkJoinable(parts []JoinPart, plans []*Plan) error {
 	for i := 1; i < len(parts); i++ {
 		if !sameLanguage(plans[0], plans[i]) {
@@ -143,7 +155,8 @@ func checkJoinable(parts []JoinPart, plans []*Plan) error {
 	return nil
 }
 
-// createdRefs returns the plan's Create targets and Rename New sides that name something new: a `plan:` handle as written, and any other as its disk path.
+// createdRefs returns the plan's Create targets and Rename New sides that name something new:
+// a `plan:` handle as written, and any other as its disk path.
 func createdRefs(plan *Plan) []string {
 	var refs []string
 	add := func(ref string) {
@@ -171,9 +184,11 @@ func createdRefs(plan *Plan) []string {
 }
 
 // ExportMet reports whether a card of the plan creates the export: a Create target or a Rename New side.
-// An existing member a card re-signs or deletes is never an export, since the parts check refuses an export that already exists.
-// A path export is met by its disk path, a glyph exactly, and a `plan:` handle exactly or by the declaration it names: a handle whose body ParseRef reads with the same Unit and Name as the export's.
-// The resolve pass canonicalizes a declared handle by spelling its owner chain from the declaration head, so the canonical spelling on disk still meets an export written as drafted.
+// An existing member a card re-signs or deletes is never an export, since an export must not already exist.
+// A path export is met by its disk path, a glyph exactly,
+// and a `plan:` handle exactly or by the declaration it names:
+// a handle whose body reads with the same unit and name as the export's.
+// A handle in its canonical spelling on disk, with its owner chain, therefore still meets an export written as drafted.
 func ExportMet(plan *Plan, export string) bool {
 	for _, card := range plan.Cards {
 		for _, group := range card.TargetGroups {
@@ -196,7 +211,8 @@ func ExportMet(plan *Plan, export string) bool {
 	return false
 }
 
-// refsMatch reports whether ref names what export names: the same string, the same disk path, or two handles that read to one unit and name.
+// refsMatch reports whether ref names what export names:
+// the same string, the same disk path, or two handles that read to one unit and name.
 func refsMatch(plan *Plan, ref, export string) bool {
 	if ref == export {
 		return true
@@ -255,7 +271,8 @@ func joinedOverview(title string, parts []JoinPart, plans []*Plan, indexLines []
 	return b.String()
 }
 
-// writeJoinedPlan replaces the top-level card files and overview of planDir with cards and overview, writing the overview last.
+// writeJoinedPlan replaces the top-level card files and overview of planDir with cards and overview,
+// writing the overview last.
 func writeJoinedPlan(planDir string, cards map[string][]byte, overview string) error {
 	if err := os.MkdirAll(planDir, 0o755); err != nil {
 		return err

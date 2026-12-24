@@ -1,5 +1,5 @@
 // testmain_test.go runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// so their temp files are removed with the run.
 
 package shuttlefake
 

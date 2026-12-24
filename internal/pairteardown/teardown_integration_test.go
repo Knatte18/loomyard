@@ -1,8 +1,8 @@
 //go:build !windows
 
 // teardown_integration_test.go drives the composite on real hub pairs with real reed sessions and a stub driver strand.
-// One test refuses a single pair's teardown in turn, and two end and remove pairs in turn;
-// each runs over its own hub and tmux server, so the three run in parallel.
+// The tests cover refused teardowns, and the ending and removal of pairs.
+// Each test runs over its own hub and tmux server, so the tests run in parallel.
 
 package pairteardown_test
 
@@ -140,6 +140,7 @@ func (p *livePair) requireUntouched(t *testing.T) {
 	t.Fatalf("stub driver strand %s is not live: %+v", p.guid, res.Strands)
 }
 
+// writeFile writes content to the file at path, creating its parent directories as needed.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -150,6 +151,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// removeFile removes the file at path.
 func removeFile(t *testing.T, path string) {
 	t.Helper()
 	if err := os.Remove(path); err != nil {
@@ -209,7 +211,7 @@ func startAndReap(t *testing.T, cmd *exec.Cmd) <-chan struct{} {
 	return done
 }
 
-// waitUntil polls cond until it holds, failing the test with what after a few seconds.
+// waitUntil waits until cond holds, failing the test with what after a few seconds.
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -255,7 +257,6 @@ func runSteps(t *testing.T, steps []struct {
 	}
 }
 
-// TestRun_RefusalsLeaveTheSessionAndStrandsLive refuses one live pair's teardown for each refusal in turn.
 // Each refusal leaves the pair as it was, so the next step reuses it once the step has undone its own setup.
 // Steps run serially, since they share the pair; the step that re-anchors the pair comes last.
 func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
@@ -399,7 +400,6 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 	})
 }
 
-// TestRun_RemovalsEndTheSessionAndRemoveThePair removes a live pair of one hub per step through Run.
 // Steps run serially, since they share the hub and its tmux server.
 func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 	tiergate.Require(t, 2)
@@ -518,8 +518,6 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 	})
 }
 
-// TestEndSession_LoopHandOverAndGoneWorktree ends a live pair's session of one hub per step:
-// over a live loop, for a pair handed over to another machine, and for a task worktree removed by hand.
 // Steps run serially, since they share the hub's tmux server.
 // The step that ends the hub's last session by name comes last:
 // it asserts that the server's socket file goes with that session.
@@ -548,8 +546,8 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 				t.Fatalf("create the steps directory: %v", err)
 			}
 
-			// The stand-in loop is a process holding the loop lock; the stand-in child is its own process group holding a grandchild.
-			// The shell locks its own descriptor and execs sleep, so the process that holds the lock keeps the recorded pid.
+			// The loop's shell locks its own descriptor and execs sleep,
+			// so the process that holds the lock keeps the recorded pid.
 			loop := execkit.Command("sh", "-c", `exec 9>"$1"; flock 9 && exec sleep 300`, "sh", lockPath)
 			grandchildFile := filepath.Join(t.TempDir(), "grandchild.pid")
 			child := execkit.Command("sh", "-c", `sleep 300 & echo $! > "$1"; wait`, "sh", grandchildFile)
@@ -634,7 +632,6 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			}
 		}},
 		{"TaskWorktreeRemovedByHandEndsTheSessionByName", func(t *testing.T) {
-			// Runs last: it ends the only live session on the hub's server, so the server's socket file must go.
 			p := addLivePair(t, h, tmux, "pt-gone")
 			if _, err := gitexec.Run([]string{"worktree", "remove", "--force", p.h.PairCodeWorktree(p.slug)}, p.h.PrimeWorktree()); err != nil {
 				t.Fatalf("remove the task worktree by hand: %v", err)

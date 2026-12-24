@@ -1,4 +1,4 @@
-// autonomytoggle.go implements the hidden `autonomy-set` verb that a click on the auto toggle of reed's bar runs.
+// autonomytoggle.go implements the hidden `autonomy-set` verb, for a click on the auto toggle of reed's bar.
 
 package beamcli
 

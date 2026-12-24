@@ -1,7 +1,4 @@
-// verdict_test.go table-drives ParseReview over its happy paths and every fail-loud rule it documents.
-// It covers frontmatter presence and closure, YAML validity, verdict spelling and per-finding key completeness.
-// It also covers severity and class vocabularies, duplicate ids and verdict/findings consistency.
-// The optional Origin field's pass-through is covered with and without the field present.
+// verdict_test.go covers ParseReview and ParseCurrentReview: the review files they accept and the ones they refuse.
 
 package burlerengine
 
@@ -140,8 +137,8 @@ findings:
 			},
 		},
 		{
-			// A cluster round's consolidated review tags each finding with an
-			// origin: key, lens:<name> or handler.
+			// A cluster round's consolidated review tags each finding with an origin: key,
+			// lens:<name> or handler.
 			// ParseReview must carry it onto Finding.Origin without validating its content.
 			name: "cluster findings carry origin",
 			content: `---
@@ -170,8 +167,7 @@ Fix the nil check.
 			},
 		},
 		{
-			// A review file without origin keys parses identically:
-			// origin is optional and never required.
+			// Origin is optional: a review file without origin keys parses identically.
 			name: "findings without origin parse identically",
 			content: `---
 verdict: BLOCKING
@@ -216,7 +212,7 @@ verdict: [APPROVED
 		},
 		{
 			// A summary that opens with a quoted fragment and carries unquoted trailing prose on the same line is invalid YAML.
-			// ParseReview must append a targeted hint rather than yaml.v3's raw, hard-to-act-on parser error.
+			// ParseReview must append a targeted hint, because yaml.v3's raw parser error is hard to act on.
 			name: "malformed quoted summary appends a targeted hint",
 			content: `---
 verdict: BLOCKING

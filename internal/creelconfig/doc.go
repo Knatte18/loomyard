@@ -14,10 +14,10 @@
 // They may also pause, resume and revive any of their runs, or the whole hub.
 // They may do none of these on another hub.
 // The key is classified guard, since it grants this hub's agents authority over those hubs.
-// KeyName renders a key in full for the messages that name it.
+// KeyName renders a key in full.
 //
 // LoadConfig degrades to the template when the hub holds no creel.yaml, so a hub with no file trusts no hub.
-// The module sits apart from the creel engine because configreg registers its template,
-// and the engine would otherwise import configreg's dependencies.
+// The module sits apart from the creel engine,
+// so that registering its template does not make the engine import the registry's dependencies.
 // LoadConfig never resolves cwd itself: the caller hands it the directories.
 package creelconfig

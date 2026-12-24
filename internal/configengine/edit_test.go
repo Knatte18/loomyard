@@ -20,12 +20,6 @@ type editStep struct {
 	leave bool
 }
 
-// TestEdit pins the editing loop.
-// A missing file is scaffolded from the template before the editor runs, and invalid YAML re-opens the editor.
-// An editor that leaves invalid YAML unchanged or fails aborts with ErrAborted, and removes only a file Edit scaffolded.
-// An empty or whitespace-only result aborts and restores the entry bytes of a pre-existing file;
-// a comment-only result saves.
-// A base directory without _lym/ is refused with the not-initialized error before any editor runs.
 func TestEdit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -38,19 +32,23 @@ func TestEdit(t *testing.T) {
 		name  string
 		state baseState
 		steps []editStep
-		// wantSaw is what the first editor invocation read from the file; empty skips the check.
+		// wantSaw is what the first editor invocation read from the file;
+		// empty skips the check.
 		wantSaw     string
 		wantAborted bool
 		wantErr     string
-		// wantFile is the file's final content; nil means the file must not exist.
+		// wantFile is the file's final content;
+		// nil means the file must not exist.
 		wantFile *string
-		// layer is the layer edited; empty means the worktree layer.
+		// layer is the layer edited;
+		// empty means the worktree layer.
 		layer configengine.Layer
 		// board tells the call a board dir, which makes the worktree layer sparse.
 		board bool
 		// categories classify the template for a local or machine edit.
 		categories map[string]configengine.Category
-		// localExisting is the local or machine file before the call; empty means it is absent.
+		// localExisting is the local or machine file before the call;
+		// empty means it is absent.
 		localExisting string
 		// hubWide marks the spec hub-wide and gives the board dir its _lym/config/, as a machine edit needs.
 		// It needs board.
@@ -59,9 +57,12 @@ func TestEdit(t *testing.T) {
 		seedOnly bool
 		// overlay swaps in overlaySpec, renamed to testmod.
 		overlay bool
-		// existing is the worktree file's bytes before the call; empty keeps original.
+		// existing is the worktree file's bytes before the call;
+		// empty keeps original.
 		existing string
-		// defaultFile is the hub default file's bytes before the call; empty leaves it absent. It needs board.
+		// defaultFile is the hub default file's bytes before the call;
+		// empty leaves it absent.
+		// It needs board.
 		defaultFile string
 		// restores marks a row whose abort or refusal writes the entry bytes back, which replaces the file whole.
 		restores bool
@@ -380,7 +381,8 @@ func TestEdit(t *testing.T) {
 				return
 			}
 			assertFileUnchanged(t, path, *tt.wantFile)
-			// A file restored in place is empty for a moment, and a reader then loads the template's values.
+			// A file restored in place is empty for a moment,
+			// and a reader then loads the template's values.
 			if after, err := os.Stat(path); tt.restores && beforeErr == nil && err == nil && os.SameFile(before, after) {
 				t.Errorf("Edit() restored %s in place; want it replaced whole through a rename", path)
 			}
@@ -388,9 +390,6 @@ func TestEdit(t *testing.T) {
 	}
 }
 
-// TestEditPath_ScaffoldsIntoMissingParentDir pins that EditPath creates a missing parent directory.
-// It scaffolds the template there, applies the editor's write, and returns nil.
-//
 //testtiming:keep pins that EditPath creates a missing parent directory chain, which the covering Edit tests never exercise
 func TestEditPath_ScaffoldsIntoMissingParentDir(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -416,5 +415,5 @@ func TestEditPath_ScaffoldsIntoMissingParentDir(t *testing.T) {
 	}
 }
 
-// ptr returns a pointer to s, for a table field where nil means "absent".
+// ptr returns a pointer to s.
 func ptr(s string) *string { return &s }

@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTouched pins which repository paths count as autorun files, at the root and nested, and which do not.
 func TestTouched(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

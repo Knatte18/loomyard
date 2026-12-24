@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pattern"
 )
 
-// PatternFileTarget is the file target rendered into PatternLocalFile, one entry per PATTERN entry.
+// PatternFileTarget is the file target that holds one entry per PATTERN entry.
 const PatternFileTarget = "pattern-file"
 
 // PatternLocalFile is the anchor-relative file the pattern-file target renders into:
@@ -105,7 +105,6 @@ func slugHeldByAnotherEntryError(slug, id string) error {
 
 // ImportPatternEntries stores each of entries as a PATTERN entry, in their order.
 // An entry the store already holds takes the imported text and place.
-// An imported slug held by an entry aimed at no PATTERN target refuses the whole import.
 func (s *Store) ImportPatternEntries(entries []pattern.LocalEntry) error {
 	for _, entry := range entries {
 		if held, found := s.Get(patternSlug(entry.ID)); found && !slices.Contains(held.Targets, PatternFileTarget) {
@@ -129,7 +128,6 @@ func (s *Store) ImportPatternEntries(entries []pattern.LocalEntry) error {
 // there the entry is added after them.
 // An entry aimed at no PATTERN target is no PATTERN entry.
 // A change for its slug is passed over where it removes, or where the store would pass any change over.
-// A change that would add an entry over it is refused.
 func (s *Store) ApplyPatternChanges(changes []PatternChange, committed bool) (changed bool, err error) {
 	adds := !committed && len(s.patternEntries()) > 0
 	for _, change := range changes {

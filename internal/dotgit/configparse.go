@@ -54,7 +54,6 @@ func (s *configScanner) next() byte {
 }
 
 // parseConfig parses the content of one config file into the keys it sets, in order.
-// It fails for content git refuses.
 // Content git accepts but its releases read differently parses with readsApart set:
 // an unquoted value with whitespace other than a space between its words, and a NUL byte.
 func parseConfig(content []byte) (configFileParse, error) {
@@ -122,7 +121,8 @@ func (s *configScanner) sectionHeader() (string, error) {
 	}
 }
 
-// subsectionHeader reads the quoted subsection of a header whose section is name, from the whitespace c after the name.
+// subsectionHeader reads the quoted subsection of a header whose section is name, from the whitespace c after the name,
+// and returns the section and the subsection joined by a dot.
 func (s *configScanner) subsectionHeader(name []byte, c byte) (string, error) {
 	incomplete := fmt.Errorf("%w: an incomplete section header", errConfigSyntax)
 	for {
@@ -268,7 +268,6 @@ func isASCIILetter(c byte) bool {
 // A key written with no value is true.
 // true, yes and on are true, and false, no, off and the empty value are false, in any case.
 // A decimal integer is true unless it is zero.
-// It fails for any other value, which git refuses.
 func ParseConfigBool(value string, hasValue bool) (bool, error) {
 	if !hasValue {
 		return true, nil
@@ -301,9 +300,9 @@ func SplitConfigKey(key string) (section, subsection, variable string, hasSubsec
 }
 
 // configFileParse is the parse of one config file.
-// readsApart is set for a file holding a construct git accepts but its releases read differently,
-// so a listing of the config leaves such a file to git.
-// A read of a few settings the construct cannot reach ignores it.
+// readsApart is set for a file holding a construct git accepts but its releases read differently.
+// A listing of the config cannot trust such a file,
+// but a read of a few settings the construct cannot reach can.
 type configFileParse struct {
 	lines      []configLine
 	readsApart bool
@@ -315,8 +314,7 @@ type configParseCache map[string]configFileParse
 
 // readConfigFile returns the keys the config file at path sets, following no include.
 // found is false for a path that names no file, which git skips.
-// The parse is kept in cache, so a file one call reaches twice, as through two includes, is parsed once.
-// It fails with the read error, or for content parseConfig refuses.
+// The parse is kept in cache, so a file one call reaches twice is parsed once.
 func readConfigFile(path string, cache configParseCache) (parse configFileParse, found bool, err error) {
 	if kept, keptFound := cache[path]; keptFound {
 		return kept, true, nil

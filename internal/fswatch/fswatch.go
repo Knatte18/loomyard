@@ -27,10 +27,9 @@ type Watcher struct {
 	closeErr  error
 }
 
-// Watch opens one fsnotify watcher on dir.
+// Watch returns a Watcher on the directory dir.
 // Its Events channel delivers one Event per create, write, rename or remove of an entry whose base name is in names.
 // When names is empty, it delivers the event of any entry.
-// An fsnotify failure at open or add is returned, so the caller falls back to polling.
 func Watch(dir string, names ...string) (*Watcher, error) {
 	inner, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -70,6 +69,9 @@ func (w *Watcher) Close() error {
 	return w.closeErr
 }
 
+// forward sends on w.events one Event per create, write, rename or remove of an entry whose base name is in wanted,
+// or of any entry when wanted is empty.
+// It runs until the watcher closes, and then closes w.events and w.finished.
 func (w *Watcher) forward(wanted map[string]struct{}) {
 	defer close(w.finished)
 	defer close(w.events)
@@ -102,6 +104,7 @@ func (w *Watcher) forward(wanted map[string]struct{}) {
 	}
 }
 
+// operationName returns the Event.Op value for op, or the empty string when op is no create, write, rename or remove.
 func operationName(op fsnotify.Op) string {
 	switch {
 	case op.Has(fsnotify.Create):

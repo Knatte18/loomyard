@@ -192,7 +192,6 @@ func (r *Repo) RecentMessages(rev string, limit int) ([]string, error) {
 
 // FirstParentMessages returns the SHA and full message of each commit on rev's first-parent chain, newest first.
 // rev may be a range such as `A..B`, which leaves out the commits reachable from A.
-// A range whose two ends resolve in process to one commit lists none, with no git.
 func (r *Repo) FirstParentMessages(rev string) ([]CommitMessage, error) {
 	if strings.HasPrefix(rev, "-") {
 		return nil, ErrInvalidSHA

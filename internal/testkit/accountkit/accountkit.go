@@ -19,7 +19,7 @@ const (
 )
 
 // SeedLoggedInAccount makes Claude account 1 under home and logs it in.
-// The login is a credentials file alone, which is all the account pick reads.
+// The login is a credentials file alone.
 func SeedLoggedInAccount(home string) error {
 	accountDir := filepath.Join(home, AccountDirName)
 	if err := os.MkdirAll(accountDir, 0o755); err != nil {
@@ -32,10 +32,8 @@ func SeedLoggedInAccount(home string) error {
 }
 
 // SeedHome points HOME at a new home under the process run directory that holds Claude account 1 with a login.
-// A test binary calls it from TestMain, before any test reads an account.
-// testmain.Main points the per-user state directory at that run directory.
-// It does so through XDG_STATE_HOME, or on Windows through LOCALAPPDATA.
-// The empty account registry there seeds itself from HOME on its first read.
+// Call it from TestMain, before any test reads an account,
+// in a test binary that runs its tests through testmain.Main.
 func SeedHome() error {
 	home, err := lymtemp.MkdirTemp("home")
 	if err != nil {

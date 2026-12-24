@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAheadCreates asserts the scope holds each created glyph, file and Go unit, and each Create declaration's head.
-// It holds nothing a plan only edits or renames away.
 func TestAheadCreates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -74,8 +72,6 @@ func TestAheadCreates(t *testing.T) {
 	}
 }
 
-// TestValidate_AheadScope asserts path-missing reads a path the ahead scope creates as present,
-// and a reparse keeps the scope.
 func TestValidate_AheadScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

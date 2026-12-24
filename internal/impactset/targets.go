@@ -29,7 +29,8 @@ type Targets struct {
 	Guards map[string][]GuardTest
 	// InsideGuards maps the directory of each package inside the set to its `//lym:guard` tests, sorted by name.
 	// Each test carries its file's tier, and a watched test the diff leaves alone is left out.
-	// A run whose tiers skip a test's tier leaves it to the guard step; the map is nil when there is none.
+	// A run whose tiers skip a test's tier does not cover that test;
+	// the map is nil when there is none.
 	InsideGuards map[string][]GuardTest
 	// BinaryTests are the sorted worktree-relative directories of each package whose tests import `internal/testkit/lymbin`.
 	// It includes packages inside the set and outside it,
@@ -45,16 +46,15 @@ type Targets struct {
 type ModuleTargets struct {
 	// Dir is the module directory relative to the worktree, `.` for the root module.
 	Dir string
-	// Packages are the module-relative package arguments, in the order the module graph lists them.
+	// Packages are the module-relative package arguments, in directory order.
 	Packages []string
 }
 
 // DeriveTargets derives the impacted set of the diff between base and the working tree in worktree.
 // The diff includes uncommitted and untracked files.
 // A fallback is reported as Whole with its reason and is no error.
-// An error is a failure to read git or a package directory, a cancelled ctx, or a *GuardScanError.
-// A *GuardScanError reports a test file the guard or watch scan cannot accept.
-// ctx bounds the derivation: it is checked before each git read, and a cancelled ctx kills a stalled `go list`.
+// A test file whose content cannot be accepted is reported as a *GuardScanError.
+// ctx bounds the derivation: a cancelled ctx stops it between git reads, and kills a stalled `go list`.
 func DeriveTargets(ctx context.Context, worktree, base string) (Targets, error) {
 	return deriveTargetSet(ctx, worktree, base, false)
 }
@@ -62,7 +62,7 @@ func DeriveTargets(ctx context.Context, worktree, base string) (Targets, error) 
 // DeriveChangedTargets derives the packages the diff between base and the working tree in worktree changes.
 // It leaves out the packages whose build or tests reach them.
 // The exception is a package whose test files name a variable that a `//go:embed` directive fills from a changed file.
-// A Go file the embed scan cannot read or parse widens the set to Whole.
+// A Go file that cannot be read or parsed in the search for such a package widens the set to Whole.
 // A change to the `cmd/lym` main package adds no package whose tests build the binary.
 // Guards then holds the guard tests of every package outside the changed ones, those of their dependents included.
 // Its diff, fallbacks to Whole, errors and ctx bound match the impacted set's over the same worktree and base.
@@ -111,7 +111,7 @@ func deriveTargetSet(ctx context.Context, worktree, base string, changedOnly boo
 	var dirs, rootDirs []string
 	for _, p := range pkgs {
 		dirs = append(dirs, p.Dir)
-		// The guard step runs in the root module, so no other module's guard markers count.
+		// Guard tests run in the root module only, so no other module's guard markers count.
 		if p.ModuleDir == "" {
 			rootDirs = append(rootDirs, p.Dir)
 		}
@@ -138,6 +138,7 @@ func deriveTargetSet(ctx context.Context, worktree, base string, changedOnly boo
 	return targets, nil
 }
 
+// wholeTargets returns the Whole Targets with its base commit, which may be empty, and its reason.
 func wholeTargets(base, fallback string) Targets {
 	return Targets{Whole: true, Fallback: fallback, Base: base}
 }
@@ -166,7 +167,7 @@ func nameStatusDiff(ctx context.Context, worktree, base string) (string, error) 
 
 // ChangedPaths returns every path that differs between base and the working tree:
 // tracked changes, staged or not, a renamed file by both its old and new path, and untracked files that are not ignored.
-// ctx is checked before each git read.
+// A cancelled ctx stops the call only between git reads.
 func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) {
 	output, err := nameStatusDiff(ctx, worktree, base)
 	if err != nil {
@@ -189,8 +190,7 @@ func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) 
 	return paths, nil
 }
 
-// targetsFor is the pure core of the target-set derivation:
-// the changed paths' set over the graph, as targets per module, or a Whole fallback.
+// targetsFor returns the changed paths' set over the graph, as targets per module, or a Whole fallback.
 // The set is the changed packages alone under changedOnly, and the impacted set otherwise.
 // The import paths in joined count as changed packages too.
 // guards and watched map a package directory to its guard tests and its watched tests.

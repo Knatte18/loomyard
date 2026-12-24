@@ -1,4 +1,4 @@
-// shuttle.go holds the shuttle the intake agent runs through, built over a shuttle runner and reed.
+// shuttle.go holds the shuttle the intake agent runs through.
 
 package intakeagent
 
@@ -9,8 +9,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// Shuttle starts and stops the intake agent's strand through a shuttle runner and reads its liveness from reed.
-// A started run is not waited on, since the verb that starts it ends at once: the agent's conclusion stops its strand.
+// Shuttle starts and stops the intake agent's strand and reads its liveness.
+// A started run is not waited on: the agent's conclusion stops its strand.
 type Shuttle struct {
 	runner *shuttleengine.Runner
 	reed   shuttleengine.ReedOps
@@ -21,7 +21,7 @@ func NewShuttle(runner *shuttleengine.Runner, reed shuttleengine.ReedOps) *Shutt
 	return &Shuttle{runner: runner, reed: reed}
 }
 
-// EngineName names the engine a launch with choice resolves to, which the prompt is rendered for.
+// EngineName names the engine a launch with choice resolves to.
 func (s *Shuttle) EngineName(choice shuttleengine.ModelChoice) string {
 	return s.runner.EngineName(choice)
 }
@@ -45,7 +45,7 @@ func (s *Shuttle) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Du
 	return s.runner.UsageLimitWaitWithin(guid, from, to)
 }
 
-// StrandLive reports whether reed holds a live strand of the intake role carrying the full agent name name.
+// StrandLive reports whether a live strand of the intake role carries the full agent name name.
 func (s *Shuttle) StrandLive(name string) (bool, error) {
 	live, err := shuttleengine.LiveStrandsOf(s.reed, "", Role)
 	return slices.Contains(live, name), err

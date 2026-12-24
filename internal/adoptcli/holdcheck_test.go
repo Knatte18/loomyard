@@ -22,7 +22,8 @@ type holdRead struct {
 }
 
 // holdCheckFixture fakes every seam of one hold check and records the calls in order.
-// The Hold seam answers holds in turn and repeats the last; the pull answers pullErrs in turn, then nil.
+// The Hold seam answers holds in turn and repeats the last;
+// the pull answers pullErrs in turn, then nil.
 type holdCheckFixture struct {
 	deps holdCheckDeps
 

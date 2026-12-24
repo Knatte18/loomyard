@@ -43,6 +43,7 @@ type runFakes struct {
 	localHoldsTip bool
 }
 
+// reader returns a runReader that answers every slug alike from f, with no board entry, on a machine named "here".
 func (f runFakes) reader() runReader {
 	child := func(status shedengine.Status) func(string) (shedengine.Status, bool, error) {
 		return func(string) (shedengine.Status, bool, error) { return status, status.State != "", nil }

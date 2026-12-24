@@ -1,5 +1,5 @@
 // actionflow_integration_test.go walks a hub's actions from their release to their settling over one real hub.
-// The runner runs in the test's own process, where the dobby would start it detached, bar in the step that stops one.
+// The runner runs in the test's own process, not detached, bar in the step that stops one.
 
 package actioncli
 
@@ -70,7 +70,7 @@ func newActionFlow(t *testing.T) *actionFlow {
 	return f
 }
 
-// launch runs the runner in this process, with short polls and a short timeout.
+// launch runs the runner in this process, with short waits and a short timeout.
 func (f *actionFlow) launch(slug, runID string) error {
 	runner := hubRunner(f.hub.Location, slug, runID)
 	runner.Waits.Sleep = func(ctx context.Context, _ time.Duration) { sleep(ctx, 20*time.Millisecond) }
@@ -87,7 +87,8 @@ func (f *actionFlow) launch(slug, runID string) error {
 }
 
 // release writes the board afresh with the released action ship, which runs script.
-// The action waits on the task dep, whose status is depStatus, and the released task after waits on the action.
+// The action waits on the task dep, whose status is depStatus,
+// and the released task after waits on the action.
 func (f *actionFlow) release(script, depStatus string) {
 	f.t.Helper()
 	boardkit.WriteBoard(f.t, f.hub.BoardDir(),
@@ -120,7 +121,7 @@ func (f *actionFlow) settle() (action boardengine.Task, afterReady bool) {
 	return f.settleNow()
 }
 
-// settleNow takes one settling step and returns what entries returns after it.
+// settleNow takes one settling step and returns the action ship and whether after waits on nothing.
 func (f *actionFlow) settleNow() (action boardengine.Task, afterReady bool) {
 	f.t.Helper()
 	if _, err := f.keeper.SettleRunning(time.Now(), false); err != nil {
@@ -311,7 +312,8 @@ func flowGivesWay(t *testing.T, f *actionFlow) {
 	movePath := fabriclayout.MoveRecordPath(fabricengine.RecordsWorktreePath(prime, prime.WorktreeName))
 	tests := []struct {
 		name string
-		// interrupt gives the queued run its reason, and clear takes it away again.
+		// interrupt gives the queued run its reason,
+		// and clear takes it away again.
 		interrupt, clear func()
 	}{
 		{"pause", func() { pause(pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: time.Now()}) }, func() { pause(); freeParent() }},

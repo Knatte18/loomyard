@@ -1,9 +1,6 @@
-// creel.go defines the seam between the watcher and creel, the hub's message and inject daemon.
-// It also defines the plain values that cross the seam, and the watcher's record of a failed creel call.
-//
-// The watcher addresses creel by receiver name and reads none of creel's own types,
-// so this package imports no creel package (Told-Geometry Invariant).
-// The production implementation lives in orchcli, and the tests use a recording fake.
+// creel.go defines the seam between the watcher and creel, the hub's message and inject daemon,
+// the plain values that cross the seam, and the watcher's record of a failed creel call.
+// The watcher reads none of creel's own types, so this package imports no creel package (Told-Geometry Invariant).
 
 package orchengine
 
@@ -35,7 +32,8 @@ type Creel interface {
 	Sent(receiver string, since time.Time) ([]CreelSent, error)
 	// Hold holds receiver's deliveries to the watcher's own for duration.
 	Hold(receiver string, duration time.Duration) error
-	// Release ends the watcher's hold on receiver; a hold already gone is not an error.
+	// Release ends the watcher's hold on receiver;
+	// a hold already gone is not an error.
 	Release(receiver string) error
 	// Withdraw removes the watcher's own queued injects to receiver and its own unread mail held by receiver.
 	// It answers the mail it removed.
@@ -83,7 +81,7 @@ const (
 type CreelOutcome struct {
 	State CreelState
 	// SendingAt is the time of the inject's newest sending record, zero while it has none.
-	// Creel journals one for every typing attempt, so the newest is the attempt that was typed.
+	// Every typing attempt has its own sending record, so the newest is the attempt that was typed.
 	SendingAt time.Time
 	// Stall is the reason an expired inject names for the stall it ended in, empty when it names none.
 	Stall string

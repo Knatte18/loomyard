@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// logArchiveRetention is how long an archive entry is kept before the next teardown's prune removes it.
+// logArchiveRetention is how long an archive entry is kept before the next teardown removes it.
 const logArchiveRetention = 30 * 24 * time.Hour
 
 // archiveStampLayout is the layout of an archive entry's directory name, a UTC timestamp.
@@ -65,8 +65,8 @@ func (a logArchive) write(slug string, sources []archiveSource) (entry string, f
 	return entry, files, nil
 }
 
-// createEntry makes the entry directory stamp under slugDir exclusively.
-// When the name is taken, it tries stamp-2, stamp-3 and so on.
+// createEntry makes a new entry directory under slugDir and returns its path.
+// The directory is named stamp, or stamp-2, stamp-3 and so on when the earlier names are taken.
 func createEntry(slugDir, stamp string) (string, error) {
 	for attempt := 1; ; attempt++ {
 		name := stamp
@@ -116,7 +116,8 @@ func copyFile(source, target string) error {
 
 // prune removes every entry older than logArchiveRetention, and each slug directory it leaves empty.
 // A name that is not an archive timestamp and a plain file are left alone;
-// a path already gone counts as removed, and any other failure logs a Warn and pruning goes on.
+// a path already gone counts as removed,
+// and any other failure logs a Warn and pruning goes on.
 func (a logArchive) prune() {
 	slugs, err := os.ReadDir(a.root)
 	if err != nil {
@@ -172,9 +173,8 @@ func (a logArchive) remove(path string) bool {
 	return false
 }
 
-// archivePairLogs copies the pair's trace and verify logs into the hub's log archive, after pruning it.
+// archivePairLogs copies the pair's trace and verify logs into the hub's log archive and prunes that archive.
 // It is best effort: a failure logs a Warn and changes nothing about the teardown.
-// The pair's own files are copied, never moved.
 func (t *Teardown) archivePairLogs(slug string) {
 	anchor, err := t.taskAnchor(slug)
 	if err != nil {
@@ -202,7 +202,8 @@ func (t *Teardown) archivePairLogs(slug string) {
 	}
 }
 
-// regularFilesIn returns the paths of the regular files directly in dir that keep accepts; a missing dir holds none.
+// regularFilesIn returns the paths of the regular files directly in dir that keep accepts;
+// a missing dir holds none.
 func regularFilesIn(dir string, keep func(path string) bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

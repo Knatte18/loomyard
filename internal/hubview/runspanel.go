@@ -287,7 +287,6 @@ func hasRunsLayout(dev *devFiles, hub Hub) bool {
 
 // selectedRun returns the run of the page's hub that the page's query selects.
 // When it returns no run, the line says why.
-// No run is selected, the selected one is not the hub's, or the runs do not read.
 func selectedRun(request PanelRequest) (HubRun, string) {
 	slug := request.Query.Get(runParam)
 	if slug == "" {

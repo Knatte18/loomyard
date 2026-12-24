@@ -1,5 +1,4 @@
 // wildmatch.go matches a path against a glob as git's wildmatch does with WM_PATHNAME.
-// The gitdir and onbranch conditions of a config include match through it.
 
 package dotgit
 
@@ -25,7 +24,6 @@ const (
 // With fold set it matches as WM_CASEFOLD adds.
 // A `*` and a `?` match no slash, and a `**` between slashes matches any number of directories.
 // A bracket matches one byte of a set, and a backslash makes the next byte literal.
-// It fails with errGlobClass for a named character class it meets.
 func matchGlob(pattern, text string, fold bool) (bool, error) {
 	switch matchGlobFrom(pattern, 0, text, 0, fold) {
 	case globMatch:

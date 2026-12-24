@@ -1,17 +1,6 @@
 // cliwire_test.go pins the shared wiring prologue's behaviour at tier 0.
 // Its cases spawn no process and resolve no cwd.
-//
-// The ResolveStandalone tests stay serial, because they redirect XDG_STATE_HOME and LOCALAPPDATA.
-// Those variables and the logger's durable sink are process-global state.
-//
-// burlerFixture mirrors the real descriptor declared in burlercli.
-// It lets this package's tests avoid importing the caller package.
-// Importing it would make cliwire depend on a package it must stay ignorant of.
-//
-// A divergence between the fixture and its real descriptor is not caught here.
-// The composition and integration tests in the CLI package do not catch it either.
-// The package's TestWireModule_DescriptorIsVerbatim test catches it.
-// It pins the real wireModule's field values and the refusals it produces.
+// The ResolveStandalone tests stay serial: they redirect XDG_STATE_HOME, LOCALAPPDATA and the durable sink, all global.
 
 package cliwire
 
@@ -30,7 +19,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// burlerFixture stands in for burlercli's wireModule descriptor.
+// burlerFixture is a stand-in descriptor for the burler CLI, mirroring the real one declared in burlercli.
+// It lets this package's tests avoid importing the caller package,
+// which would make cliwire depend on a package it must stay ignorant of.
+// A divergence from the real descriptor is not caught here, nor by the CLI package's composition and integration tests;
+// that package's TestWireModule_DescriptorIsVerbatim test catches it,
+// pinning the real wireModule's field values and the refusals it produces.
 var burlerFixture = Module{
 	Name:             "burler",
 	StateArtifacts:   "instruction files, shuttle run directories and trace logs",
@@ -39,9 +33,8 @@ var burlerFixture = Module{
 	HubTargetSubject: "the anchor path is already the target",
 }
 
-// hash8AndStateDir returns the state directory and hash8 for target, failing the test on error.
+// hash8AndStateDir returns the state directory and hash8 for target.
 // Call it after the state root is redirected, so the derivation stays hermetic.
-// Callers need the state directory to assert the derived paths.
 func hash8AndStateDir(t *testing.T, target string) (stateDir, hash8 string) {
 	t.Helper()
 	stateDir, hash8, err := standalonestate.Derive(target)
@@ -70,7 +63,6 @@ func setStandaloneStateRoot(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 }
 
-// TestModule_ResolveStandaloneTarget covers target resolution.
 func TestModule_ResolveStandaloneTarget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -149,7 +141,7 @@ func TestModule_ResolveStandaloneTarget(t *testing.T) {
 // A subdirectory resolves to the repository root, and the nearest ".git" wins over the topmost.
 // A directory with no repository above it is returned unchanged.
 // A ".git" file, as a linked worktree writes it, counts as a repository root.
-// It also covers the GIT_CEILING_DIRECTORIES stop, driven through the unexported walk so the test stays parallel.
+// It also covers the GIT_CEILING_DIRECTORIES stop without setting the variable, so the test stays parallel.
 //
 //testtiming:keep pins the nearest-wins and .git-file lift rules, which the target-resolution cases never reach
 func TestRepositoryRootOf(t *testing.T) {
@@ -230,8 +222,7 @@ func TestRepositoryRootOf(t *testing.T) {
 	})
 }
 
-// TestRepositoryRootOf_ReadsGitCeilingDirectoriesFromTheEnvironment pins that RepositoryRootOf takes its ceilings from GIT_CEILING_DIRECTORIES.
-// It is serial because t.Setenv changes process-global state.
+// This test is serial because t.Setenv changes process-global state.
 func TestRepositoryRootOf_ReadsGitCeilingDirectoriesFromTheEnvironment(t *testing.T) {
 	tiergate.Require(t, 0)
 	ceiling := seedGitRepositoryRoot(t, standalonestate.Normalize(t.TempDir()))
@@ -245,8 +236,7 @@ func TestRepositoryRootOf_ReadsGitCeilingDirectoriesFromTheEnvironment(t *testin
 	}
 }
 
-// TestModule_RefuseNestedStandaloneGeometry covers the nested-geometry refusal.
-// It asserts both refusal wordings verbatim, which pins the per-CLI noun phrases as descriptor data.
+// Asserting both refusal wordings verbatim pins the per-CLI noun phrases as descriptor data.
 // The target is normalized with every symlink resolved, but the derived state directory is not.
 // A state home reaching inside the target only through a symlink reads as disjoint.
 // Then lym would write its state tree, run locks and trace logs into the operator's own checkout.
@@ -306,10 +296,6 @@ func TestModule_RefuseNestedStandaloneGeometry(t *testing.T) {
 	})
 }
 
-// TestResolveStandalone_SinkRedirectOrdering pins the prologue's ordering.
-// On success the durable sink points at standalonegeom.LogsDir(stateDir), with the worktree root at the target.
-// On a prologue that fails at the nested-geometry refusal, the sentinel sink set before the call receives the record.
-// That shows the redirect sits after the guard.
 func TestResolveStandalone_SinkRedirectOrdering(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("SuccessRedirectsToStandaloneLogsDir", func(t *testing.T) {
@@ -370,12 +356,11 @@ func TestResolveStandalone_SinkRedirectOrdering(t *testing.T) {
 	})
 }
 
-// requireSpecsSeeded asserts that a successful standalone resolve populated Standalone.SpecsDir.
-// The path must equal standalonegeom.SpecsDir(res.StateDir), and it must be absolute:
-// a deployed spec lives outside the agent's own worktree.
-// The rendered marker must let the agent open it.
-// The named specs must exist on disk and carry a parseable stamp.
-// A resolvable but empty specs directory passes a path assertion alone, so the check asserts file existence.
+// requireSpecsSeeded asserts that res, from a successful standalone resolve, has its specs directory seeded.
+// SpecsDir must be the absolute specs directory derived from res.StateDir:
+// a deployed spec lives outside the agent's own worktree, and the rendered marker must let the agent open it.
+// The named specs must exist on disk and carry a parseable stamp,
+// since a resolvable but empty specs directory passes a path assertion alone.
 func requireSpecsSeeded(t *testing.T, res Standalone) {
 	t.Helper()
 
@@ -399,7 +384,7 @@ func requireSpecsSeeded(t *testing.T, res Standalone) {
 	}
 }
 
-// TestResolveStandalone_Stencils covers the stencils and specs resolve-and-seed steps.
+// TestResolveStandalone_Stencils covers the stencils and specs directories of a standalone resolve.
 // The derived default is seeded on disk.
 // A told stencils directory is returned as given and gains no entries.
 // A told stencils directory does not suppress the specs seed, which has no override flag of its own.
@@ -460,7 +445,7 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 
 	// The refusal rows pin that --stencils-dir is checked at the wiring boundary.
 	// Unchecked, a typo'd value is honoured silently and fails only at the first prompt render.
-	// The failure then comes after the run lock and, standalone, the reed session's tmux boot.
+	// The failure then comes after the run lock and, standalone, the tmux session boot.
 	refusals := []struct {
 		name         string
 		makeTold     func(t *testing.T) string
@@ -510,8 +495,8 @@ func TestResolveStandalone_Stencils(t *testing.T) {
 		target := t.TempDir()
 		stateDir, _ := hash8AndStateDir(t, target)
 
-		// Make the derived stencils directory uncreatable by writing a regular file at its parent, <stateDir>/_lym.
-		// That makes the MkdirAll that stencilstore.Reconcile runs fail.
+		// A regular file at <stateDir>/_lym, the parent of the derived stencils directory,
+		// makes that directory uncreatable.
 		if err := os.MkdirAll(stateDir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", stateDir, err)
 		}

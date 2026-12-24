@@ -1,7 +1,5 @@
 // budgetrecord.go holds what a tier run record keeps of the package budget, the cost ratchet and the test count check:
-// the time budget's findings and notices, the packages' measured costs and the rises past their cost baselines.
-// It holds the rises of the packages' test counts too.
-// It also holds the shape of the slowest tests a record keeps per package.
+// time budget findings and notices, and packages' measured costs, slowest tests, test count rises and cost rises.
 // It renders and finds the budget line, and renders the line of one package's finding.
 
 package gateslot
@@ -163,7 +161,7 @@ type CostRise struct {
 }
 
 const (
-	// budgetFindingsPrefix opens the budget line, which FindBudgetFindings documents.
+	// budgetFindingsPrefix opens the budget line.
 	budgetFindingsPrefix = "budget findings: "
 	// budgetOthersClause opens the budget line's second clause, which states whether another failure stands.
 	budgetOthersClause = " other failures: "
@@ -203,7 +201,7 @@ const (
 )
 
 // TestCountFindingLine renders the line of rise, a test count finding in the tier run labelled run.
-// It opens as a time budget finding's line does, so every reader that drops or finds those lines treats it alike.
+// It opens as a time budget finding's line does, so it is dropped and found as those lines are.
 func TestCountFindingLine(run string, rise TestCountRise) string {
 	return budgetFindingPrefix + run + " " + TestCountRiseText(rise)
 }
@@ -216,14 +214,14 @@ func TestCountRiseText(rise TestCountRise) string {
 }
 
 // TestCountNoticeLine renders the line of rise in the tier run labelled run when a later call judges the count.
-// It is no finding's line, so no reader takes it for a failure.
+// It is no finding's line, so it does not read as a failure.
 func TestCountNoticeLine(run string, rise TestCountRise) string {
 	return fmt.Sprintf("gate test: budget notice: %s %s declares %d tests, past the %d it declares at the merge base with the parent branch; "+
 		"later cards of the plan may delete tests, so this call passes it, and the card gate call over the batch's committed cards judges the count",
 		run, rise.Package, rise.Counted, rise.Baseline)
 }
 
-// BudgetLine renders the budget line a gate call prints for a result holding a finding of time, cost or test count.
+// BudgetLine renders the budget line of a result holding a finding of time, cost or test count.
 // packages are the import paths of the packages the findings name, which the line names sorted and once each.
 // testsChanged are those of packages whose test or fixture files the change edits, which the line names likewise.
 // behind are those of packages whose cost finding was judged against a baseline whose landing the tree lacks.
@@ -265,7 +263,7 @@ type BudgetLineFacts struct {
 
 // BudgetFindingLine renders the line of finding in the tier or guard run labelled run.
 // It names the package, each measured time with its host, the budget and the slowest tests of the time that counted.
-// It never ends with a colon, so no failure report reader takes it for a failed test.
+// It never ends with a colon, so it does not read as a failed test in a failure report.
 func BudgetFindingLine(run string, finding BudgetFinding) string {
 	took := fmt.Sprintf("%s took %.1fs on %s", finding.Package, finding.FirstSeconds, finding.FirstHost)
 	if finding.RerunVoid != "" {
@@ -286,10 +284,10 @@ func BudgetFindingLine(run string, finding BudgetFinding) string {
 }
 
 // CostFindingLine renders the line of overrun, a cost finding in the tier run labelled run.
-// It opens as a time budget finding's line does, so every reader that drops or finds those lines treats it alike.
+// It opens as a time budget finding's line does, so it is dropped and found as those lines are.
 // It names the package, the machine and each rise with its baseline and allowance.
 // It says whether the re-run measured each rise again, so a reader tells a repeated rise from a single sample.
-// For a CPU rise it says that the allowance holds CPUSlackSeconds of slack, so a reader knows noise is allowed for.
+// For a CPU rise it says how much slack for noise the allowance holds.
 // It names where each baseline was measured and what the newest landing measured, or how to get the parent branch's cost.
 func CostFindingLine(run string, overrun CostOverrun) string {
 	samples := "in its run, and its re-run could not measure every rise again"
@@ -376,7 +374,8 @@ func RisesText(rises []CostRise) string {
 	return strings.Join(clauses, ", ")
 }
 
-// riseDecimalsMost caps the decimals riseDecimals tries before it falls back to each figure's shortest exact form.
+// riseDecimalsMost caps the decimals a rise's figures are rounded to,
+// past which each figure renders in its shortest exact form.
 const riseDecimalsMost = 6
 
 // riseDecimals returns the decimals the figures of rise render with, -1 for each figure's shortest exact form.
@@ -420,9 +419,9 @@ func budgetSource(exempt bool) string {
 }
 
 // FindBudgetFindings reads the first budget line in log.
-// A gate call prints it for every result holding a test package over its time budget, cost baseline or test count.
-// It prints it with or without other failures.
-// The line opens with budgetFindingsPrefix and names the packages' import paths joined by ", ".
+// The budget line is that of a result holding a test package over its time budget, cost baseline or test count,
+// with or without other failures.
+// The line opens with `budget findings: ` and names the packages' import paths joined by ", ".
 // It goes on with `; other failures: none` or `; other failures: stand`.
 // Then comes `; tests changed: ` with `none` or the packages whose test or fixture files the change edits.
 // Then may come `; baselines behind: ` with the packages judged against a baseline whose landing the tree lacks.

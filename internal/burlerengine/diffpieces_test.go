@@ -31,11 +31,6 @@ func repeatedLines(prefix string, first, count int) string {
 	return lines.String()
 }
 
-// TestWriteDiffPieces proves each package's files land in pieces of their own, in order, every piece under the cap.
-// It proves the pieces of a package hold its files' text exactly, split at file, hunk and then line boundaries.
-// It proves a split file's later pieces open with its header, and an empty diff writes nothing.
-// It also proves a package is read from the file's path and a deep package still gets a file name.
-// A directory or piece that cannot be written is an error.
 func TestWriteDiffPieces(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -217,9 +212,6 @@ func TestWriteDiffPieces(t *testing.T) {
 	}
 }
 
-// TestEngine_Review_StagesTheDiff proves a profile with a diff gets its pieces written beside the instruction files.
-// Each piece is named in the explore step, with the root and a split package labelled,
-// and a profile without a diff gets neither.
 func TestEngine_Review_StagesTheDiff(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

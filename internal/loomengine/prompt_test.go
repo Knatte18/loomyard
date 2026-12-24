@@ -1,5 +1,5 @@
 // prompt_test.go — declares the package-local test helpers newTestStencilsDir and newMinimalStencilsDir.
-// They seed a hermetic stencils directory from the shipped stencils package defaults.
+// They seed a hermetic stencils directory from the shipped default stencils.
 
 package loomengine
 
@@ -16,7 +16,7 @@ func newTestStencilsDir(t *testing.T) string {
 }
 
 // newMinimalStencilsDir returns a seeded stencils directory without the pattern and friction directive stencils.
-// Tests use it to prove a composer renders its Tier-2-off and PATTERN-inactive path without them.
+// It serves to prove that a composer renders its Tier-2-off and PATTERN-inactive path without them.
 func newMinimalStencilsDir(t *testing.T) string {
 	t.Helper()
 

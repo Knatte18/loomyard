@@ -122,17 +122,14 @@ func readCurrentStamp(path, key string) (s stamp, current bool) {
 	return s, found && s.BuildKey == key
 }
 
-// walkHub reconciles the hub-wide config, the prime and then every pair, re-listing until no unwalked pair remains.
-// A committed hub-wide write is followed by the carry of the board entries' run_settings.
-// It reports whether any step was skipped.
-// The hub-wide write is skipped when the board cannot be brought up to date, and a worktree when it is mid-merge.
-// A failed carry counts as skipped too.
-// So does a prime config file whose fold was held back, or whose removal was not committed.
-// So does an older build's account number whose rename waits for its letter in the hub's account letter list.
-// So does one that waits for the file holding that list to be free of uncommitted changes.
-// The walk mails the lines of the old keys it moved and the renamed beam values it rewrote once it ends.
-// A failed walk mails them too.
-// The next walk finds neither to report, so no later mail can carry them.
+// walkHub reconciles the hub-wide config, the prime and every pair, including a pair that appears during the walk.
+// It also carries the board entries' run_settings once the hub-wide write is committed.
+// It reports skipped when the board cannot be brought up to date, which leaves the hub-wide config unwritten,
+// or when a worktree is mid-merge, the carry fails, a prime config file's fold is held back or its removal not committed,
+// or an older build's account number waits for its letter in the hub's account letter list
+// or for the file holding that list to be free of uncommitted changes.
+// It mails the lines of the old keys it moved and the renamed beam values it rewrote once it ends, after a failure too,
+// since the next walk finds neither to report.
 func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err error) {
 	worktrees, err := fabricengine.CodeWorktrees(geom.WorktreePath)
 	if err != nil {
@@ -237,29 +234,22 @@ func findPrime(worktrees []fabriclayout.CodeWorktree) (fabriclayout.CodeWorktree
 var spawnBoardSync = boardengine.SpawnSync
 
 // reconcileHubWide reconciles the board's hub-wide config, seeded from the prime's anchor, and commits what it wrote.
-// A seed-only module's template base that the pass wrote joins the commit beside its file.
-// A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied.
-// Its marker joins the commit.
-// A board may hold no module's config file once the prime's are folded.
-// It then gets every reinterpretation's marker ahead of the reconcile, so none is applied to it or mailed.
-// Before the reconcile, each config file in the prime's own tracked layer is folded into the board's file and removed.
-// The prime's value wins on a key both set, and the board's file joins the commit.
-// Once the board's commit lands, the prime commits the removal.
-// A failed board write puts the prime's files back with the board's.
-// The files heddle shows at the board's root are rendered afresh from what heddle holds and the build's orch role,
-// and each joins the commit when its bytes changed.
-// The walk renames an older build's account numbers to letters.
-// A hub's account letter list, when set, takes each of those letters it lacks.
-// The commit therefore lands before any rename to that letter.
 // The board is pulled first: when it cannot be brought up to date, nothing is written and skipped is true.
-// A reconcile or commit failure restores the board's config files and those heddle files to their prior bytes.
-// It also removes a marker or template base the pass wrote.
-// Once the commit lands, the hub's orch is mailed what the reinterpretations rewrote or flagged.
-// It is also mailed what the seed-only files took from their template or kept against it.
-// The detached board sync runs whether or not this run committed.
-// So a hub-wide commit an earlier run left unpushed is pushed too.
-// The walk never waits on that push.
-// A refusal of it reaches the orch as a failed-push record; a spawn failure is only logged.
+// Each config file in the prime's own tracked layer is folded into the board's file and removed.
+// The prime's value wins on a key both set, and the prime commits the removal once the board's commit lands.
+// A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied,
+// but a board with no module's config file after the fold gets every marker instead, so none is applied to it or mailed.
+// The commit takes the folded board files, the markers, each seed-only template base written,
+// and each heddle file at the board's root whose rendered bytes changed.
+// The hub's account letter list, when set, takes each letter it lacks that an older build's account number is renamed to,
+// so the commit lands before any rename to that letter.
+// A failed board write restores the prime's files and the board's config and heddle files to their prior bytes,
+// and removes each marker or template base it wrote.
+// Once the commit lands, the hub's orch is mailed what the reinterpretations rewrote or flagged,
+// and what the seed-only files took from their template or kept against it.
+// A successful write, with or without a commit, starts a detached board sync that it never waits on,
+// so a hub-wide commit an earlier run left unpushed is pushed too.
+// A refused push reaches the orch as a failed-push record, and a sync that does not start is only logged.
 // Once the commit lands, moved lists the lines of the old keys the board's files moved; a skipped write moves none.
 // foldDeferred reports that a prime config file was held back, or that the prime's removal commit failed.
 // Once the commit lands, entryCarries holds the entry carry of each change the commit marked as applied.
@@ -364,8 +354,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 
 // recordConfigWriter writes the running build's identity to the config writer file of the hub at boardDir.
 // A file that names a newer build is kept, so a build older than the one that wrote the hub's config never erases it.
-// A failed write is logged and leaves the file as it was,
-// so a refusal on the hub's config stays classed as a config at fault until the next hub-wide commit.
+// A failed write is logged and leaves the file as it was.
 func recordConfigWriter(boardDir string) {
 	running := buildvcs.Running()
 	if configengine.ConfigWriterIsNewer(boardDir, running) {
@@ -383,10 +372,8 @@ func recordConfigWriter(boardDir string) {
 
 // renderHeddleFiles renders every file heddle shows at the root of boardDir afresh.
 // It returns the names of those whose bytes changed.
-// The shipped entries and the orch role they show change with a lym build while heddle.json stays as it is,
-// so the walk a new build runs is what renews them.
-// A failed render is logged and leaves its file as it was,
-// so a heddle store that does not load never blocks the config reconcile.
+// The shipped entries and the orch role they show change with a lym build while heddle.json stays as it is.
+// A failed render, such as of a heddle store that does not load, is only logged and leaves its file as it was.
 func renderHeddleFiles(boardDir string) []string {
 	var changed []string
 	for _, file := range heddleengine.BoltFiles() {
@@ -414,8 +401,8 @@ const WorktreeCommitSubjectPrefix = "lym: reconcile config for build "
 // A failure after the reconcile returned restores the files the walk wrote to their prior bytes.
 // Nothing written is then left uncommitted.
 // A file another process wrote meanwhile, such as an operator's local override, keeps its bytes.
-// A failure inside the reconcile names no file it wrote, so it restores every file of the snapshot.
-// A commit that landed before a later step of it failed keeps them.
+// A failure inside the reconcile names no file it wrote, so it restores every config file under the worktree's anchor.
+// Files in a commit that landed keep their new bytes, even when a later step of the commit fails.
 // A renamed per-task value in the worktree's own beam.yaml is rewritten to the value that now means the same,
 // and the same commit carries the file.
 // So is an older build's account value there, except a number whose letter the hub's account letter list lacks,
@@ -442,7 +429,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		return skipped, nil, failure
 	}
 	// The rendered files are git-excluded, so no commit or merge below touches them.
-	// The seam logs a failed render, which never fails the walk.
+	// A failed render is only logged and never fails the walk.
 	_ = fabricengine.NotifyWorktreeMadeAt(w.Path)
 	blocked, err := f.MergeBlocked()
 	if err != nil {
@@ -559,7 +546,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 // So does every number while the board file holding that list has uncommitted changes.
 // The carry is then reported skipped, so a later walk renames it.
 // It also runs each of carries, the entry carries of the changes this walk applied, over every entry's run_settings.
-// Their markers are already committed, so a failed write leaves those values for the operator, and the log says so.
+// Their markers are already committed, so a failed write leaves those values for the operator.
 // An account letter list that does not read holds every account number and still runs the carries.
 // It mails the hub's orch one line of what it moved and renamed.
 // A failed read or write is logged and reported as skipped, so the next walk tries again.
@@ -622,7 +609,7 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks, carries []en
 }
 
 // notifyMovedKeys logs the lines of the old config keys a walk moved to their new names and the values it renamed.
-// It mails them as one line to the hub's orch through the installed notifier; with no lines, it sends nothing.
+// It mails them as one line to the hub's orch; with no lines, it sends nothing.
 func notifyMovedKeys(boardDir, label string, lines []string) {
 	if len(lines) == 0 {
 		return
@@ -701,7 +688,7 @@ func followedLines(result configsync.Result) []string {
 }
 
 // notifyTemplateFollowed logs what the walk carried into the hub's seed-only files and kept against the template.
-// It mails the same, as one line, to the hub's orch through the installed notifier.
+// It mails the same, as one line, to the hub's orch.
 // With no lines, it sends nothing.
 func notifyTemplateFollowed(boardDir, label string, lines []string) {
 	if len(lines) == 0 {
@@ -735,14 +722,12 @@ func appendMissing(list []string, paths ...string) []string {
 	return list
 }
 
-// snapshotConfig reads every file that a reconcile under anchor may write, and maps an absent one to nil.
-// It covers every registry module's config and local override file and each seed-only module's template base.
-// It covers the config and local override file of every module named by a registered module's cross-module moves too.
-// Retired modules are included, so a restore puts back a file the move emptied and removes one it created.
-// It also covers the reinterpretation markers under anchor.
-// Every file in the config dir is covered too, so a file a reconcile removes is restored.
-// Any read or list failure other than absence is returned naming the path.
-// A snapshot missing a file could not restore it.
+// snapshotConfig returns the bytes of every file that a reconcile under anchor may write or remove,
+// and maps an absent one to nil.
+// These are every file in the config dir, every module's config and local override file,
+// each seed-only module's template base and the reinterpretation markers under anchor.
+// The config and local override file of every module a cross-module move names are covered too, retired modules included,
+// so a restore puts back a file the move emptied and removes one it created.
 func snapshotConfig(anchor string) (map[string][]byte, error) {
 	prior := make(map[string][]byte)
 	configDir := configengine.ConfigDir(anchor)
@@ -787,7 +772,6 @@ func snapshotConfig(anchor string) (map[string][]byte, error) {
 }
 
 // snapshotFile records in prior the bytes of the file at path, or nil when it is absent.
-// Any read failure other than absence is returned naming the path.
 func snapshotFile(prior map[string][]byte, path string) error {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -813,7 +797,6 @@ func appliedResultFile(anchor string, result configsync.Result) string {
 // written holds each file the walk wrote, with the bytes it left there, or nil for a file it removed.
 // A file whose bytes on disk still equal those bytes is the walk's own write.
 // A file another process wrote after the walk is left out, so a restore keeps that process's bytes.
-// A file the walk did not write is never in the result.
 func ownWrites(prior, written map[string][]byte) map[string][]byte {
 	own := map[string][]byte{}
 	for path, left := range written {

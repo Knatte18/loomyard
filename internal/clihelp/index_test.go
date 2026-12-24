@@ -23,8 +23,6 @@ func indexFixtureCommand(use, short, audience string, run bool) *cobra.Command {
 	return cmd
 }
 
-// TestRenderIndex_FormsAndFiltering pins the line forms RenderIndex prints for each audience.
-// It covers groups, leaves, flags, runnable groups, the pruning of entries outside the audience, and skipped entries.
 func TestRenderIndex_FormsAndFiltering(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

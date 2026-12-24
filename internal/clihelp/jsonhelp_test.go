@@ -1,7 +1,5 @@
-// jsonhelp_test.go tests InstallJSONHelp and the renderCmdJSON renderer.
-// It builds a synthetic cobra command tree with a child command, a local flag, and a hidden flag.
-// It asserts the JSON help matches the expected schema.
-// It also asserts that the global --json runs no command, except one that declares its own local --json.
+// jsonhelp_test.go tests InstallJSONHelp and the renderCmdJSON renderer: the schema of the JSON help,
+// and that the global --json runs no command, except one that declares its own local --json.
 
 package clihelp
 
@@ -18,11 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// buildJSONHelpRoot constructs a synthetic root command with:
-//   - the persistent --json and --help flags
-//   - a child subcommand with Use="child"
-//   - a local string flag --verbose on the root
-//   - a hidden local flag --secret on the root
+// buildJSONHelpRoot returns a synthetic root command with the persistent --json and --help flags,
+// a child subcommand with Use="child", a local string flag --verbose and a hidden local flag --secret.
 func buildJSONHelpRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "root",
@@ -50,10 +45,6 @@ func buildJSONHelpRoot() *cobra.Command {
 	return root
 }
 
-// TestInstallJSONHelp_RendersSchema renders the synthetic root's help with the json flag set.
-// It asserts the output is a valid JSON document.
-// Its fields carry the command's own text, its child and its domain flag,
-// and they omit hidden flags, meta flags and the completion subcommand.
 func TestInstallJSONHelp_RendersSchema(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -165,10 +156,6 @@ func TestInstallJSONHelp_FallsThroughToDefaultHelpWhenFlagFalse(t *testing.T) {
 	}
 }
 
-// TestInstallJSONHelp_JSONNeverRunsACommand drives a fresh tree through Execute for each row.
-// Under the global --json, a leaf whose run, pre-run hook or argument check fails prints its JSON help and exits 0;
-// a group does the same.
-// A leaf that declares its own local --json runs with that meaning instead.
 func TestInstallJSONHelp_JSONNeverRunsACommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

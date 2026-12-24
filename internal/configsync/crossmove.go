@@ -112,9 +112,9 @@ func crossMoveLines(oldFile, oldModule, newModule string, changes []yamlengine.M
 	return lines
 }
 
-// moveAcrossModules moves, over layer's files, every key that a registered module's CrossMoves names into that module.
+// moveAcrossModules moves, over layer's files, every key a registered module claims from another into that module.
 // Each old leaf lands at the same leaf path in the owning module's file at the same layer;
-// the leaves of a Drop entry are removed from the old file and land nowhere.
+// the leaves of a key claimed as a drop are removed from the old file and land nowhere.
 // When that file is absent and a value lands, it starts as the sparse header at a base layer and empty elsewhere.
 // An old file the move empties becomes the retired stub, the sparse header or nothing, as the layer and module decide.
 // It returns one Result per file it creates, rewrites, stubs or removes, with the Moved lines on the old file's result.

@@ -21,7 +21,6 @@ import (
 type authRT struct {
 	// transport is the underlying transport that performs the round trip.
 	// A nil value defaults to http.DefaultTransport.
-	// Tests set it to reach an httptest server without a real network hop.
 	transport http.RoundTripper
 	// timeout bounds the original attempt and a 401 replay together, from the end of the pause hold.
 	// Zero means no timeout.
@@ -46,13 +45,11 @@ func closeUnsentBody(req *http.Request) {
 
 // RoundTrip implements http.RoundTripper.
 // It sends req with a resolved token.
-// On a 401 it invalidates the cache and replays once with a fresh token;
-// an environment-sourced token instead yields an error.
+// On a 401 it replays once with a fresh token, unless the rejected token came from the environment.
 //
 // It first waits while a pause covers the call, at the network gate the request's context carries, else at the process's.
-// A wait that the carried gate's context ends fails the request with that context's error, and nothing is sent.
-// The hold sits outside the replay, so a replay is not held twice.
-// The request then goes out under a context that gives a held call its full deadline after the hold.
+// A replay is not held again.
+// A held call's deadline, if any, moves later by the length of the hold.
 func (rt *authRT) RoundTrip(req *http.Request) (*http.Response, error) {
 	held, done, err := pauserecord.NetworkContext(req.Context(), "github")
 	if err != nil {
@@ -76,7 +73,6 @@ func (rt *authRT) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // requestContext derives the context a request goes out under, once a hold of held has ended.
-// It returns the caller's error at once when the caller's context was cancelled.
 // For held zero the caller's context is used unchanged.
 // For held above zero the caller's values are kept and its deadline, if any, moves later by held.
 // A cancellation of the caller before its own deadline has passed still ends the call;
@@ -117,7 +113,7 @@ func (rt *authRT) requestContext(caller context.Context, held time.Duration) (co
 	return ctx, cancel, nil
 }
 
-// cancelOnClose closes the response body it wraps and then cancels the context the request went out under.
+// cancelOnClose is a response body whose closing also cancels the context the request went out under.
 type cancelOnClose struct {
 	io.ReadCloser
 	cancel context.CancelFunc
@@ -153,7 +149,6 @@ func (rt *authRT) authenticate(req *http.Request) (*http.Response, error) {
 	}
 
 	// Invalidate the rejected cache or gh-CLI token, so the re-resolution cannot read it back.
-	// Then resolve a token and replay the request once.
 	invalidateCachedToken()
 	resp.Body.Close()
 
@@ -165,8 +160,8 @@ func (rt *authRT) authenticate(req *http.Request) (*http.Response, error) {
 	return rt.send(req, newTok)
 }
 
-// send clones req and sets its Authorization header to tok.
-// It rewinds the body via GetBody and issues the clone through the underlying transport.
+// send sends a copy of req with its Authorization header set to tok, and returns the response.
+// The copy has a fresh body when req has GetBody.
 func (rt *authRT) send(req *http.Request, tok string) (*http.Response, error) {
 	clone := req.Clone(req.Context())
 	clone.Header.Set("Authorization", "Bearer "+tok)

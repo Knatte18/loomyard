@@ -12,13 +12,12 @@ import (
 // Machine is a row's machine block: the programs a machine needs for a hub of the language, in table order.
 // A language that needs no program has a block with none.
 type Machine struct {
-	// Programs are the programs the language needs.
 	Programs []MachineProgram
 }
 
 // MachineProgram is one program a machine needs on PATH for a hub of a language, with the way to get it.
 // It names at most one install route, an apt package or an install command.
-// One with no route names the hub fact the program must meet, which no check of its presence judges.
+// One with no route names the hub fact the program must meet, which its presence alone does not prove.
 type MachineProgram struct {
 	// Name is the program's name, looked up on PATH and in BinDir.
 	Name string
@@ -54,7 +53,7 @@ type machineProgramFile struct {
 	ProbeEnv []string `yaml:"probe_env"`
 }
 
-// debianPackagePattern is the form of a Debian package name, which holds no character a batch or shell line reads.
+// debianPackagePattern is the form of a Debian package name.
 // It refuses a trailing hyphen, which apt-get reads as a request to remove the package.
 var debianPackagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 
@@ -64,11 +63,7 @@ func IsDebianPackageName(name string) bool {
 	return debianPackagePattern.MatchString(name)
 }
 
-// parseMachine checks a row's machine block, nil for a row without one.
-// It refuses a program with no name or no docs, and one that names both an apt package and an install command.
-// It refuses an install command without a bin_dir, and a bin_dir that is no relative slash path.
-// It refuses a program with no route and no requires, and an apt value that is no Debian package name.
-// It refuses a probe_env entry that is not NAME=value.
+// parseMachine returns the checked machine block of a row's spelled programs, nil for a row without one.
 func parseMachine(spelled *[]machineProgramFile) (*Machine, error) {
 	if spelled == nil {
 		return nil, nil

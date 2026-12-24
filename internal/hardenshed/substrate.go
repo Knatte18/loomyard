@@ -54,7 +54,6 @@ const harnessBriefFormat = "The campaign's substrate is `harness`: a round drive
 // substrateBrief renders the seed's brief of the substrate cfg names:
 // how a round drives a finding, and the rules it keeps there.
 // Only the lym-hub brief names lym's sandbox verbs.
-// It panics on a substrate LoadConfig would have refused.
 func substrateBrief(cfg Config) string {
 	switch cfg.Substrate {
 	case SubstrateLymHub:

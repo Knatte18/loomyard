@@ -1,4 +1,5 @@
-// buildvcs_test.go covers the mapping from build settings onto an Identity, its Clean and Label forms, and OfFile's read of a binary on disk.
+// buildvcs_test.go covers the mapping from build settings onto an Identity, its Clean and Label forms,
+// the flags from StampFlags, and OfFile's read of a binary on disk.
 
 package buildvcs
 

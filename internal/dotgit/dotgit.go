@@ -37,8 +37,7 @@ var ErrNotRepository = errors.New("dotgit: not a git repository")
 // a `.git` file is a gitfile whose `gitdir:` line, relative to dir when not absolute, names it.
 // The git dir's `commondir` file, relative to the git dir when not absolute, names the common dir;
 // without the file, the git dir is the common dir.
-// A missing `.git` entry or a gitfile without a `gitdir:` line is ErrNotRepository.
-// So is a `gitdir:` or `commondir` target that does not exist.
+// The error for a directory with no usable `.git` entry wraps ErrNotRepository.
 func Read(dir string) (Geometry, error) {
 	entry := filepath.Join(dir, ".git")
 	info, err := os.Stat(entry)
@@ -78,15 +77,14 @@ func IsRepository(g Geometry) bool {
 	return requireDir(filepath.Join(g.CommonDir, "objects")) == nil && requireDir(filepath.Join(g.CommonDir, "refs")) == nil
 }
 
-// FindRoot walks up from start to the nearest worktree root, as `git rev-parse --show-toplevel` does.
+// FindRoot returns the nearest worktree root at or above start, as `git rev-parse --show-toplevel` does.
 // start must be absolute, and FindRoot returns the root with its Geometry.
-// A directory whose `.git` is a directory ends the walk only when it is a usable repository;
-// otherwise the walk skips it, as git does.
-// A directory whose `.git` is a file also ends the walk.
-// A missing target, or one that is not a usable repository, is ErrNotRepository;
-// the walk never resolves to an enclosing repository.
-// Reaching the filesystem root without a repository is ErrNotRepository.
-// The returned root is spelled as walked from start, with symlinks left unresolved where git resolves them.
+// A directory whose `.git` is a directory is a root only when it is a usable repository;
+// otherwise it is passed over, as git does.
+// A directory whose `.git` is a file hides every enclosing repository,
+// even when its target is missing or not a usable repository.
+// The error when there is no root to return wraps ErrNotRepository.
+// The returned root is spelled as in start, with symlinks left unresolved where git resolves them.
 func FindRoot(start string) (root string, g Geometry, err error) {
 	dir := filepath.Clean(start)
 	for {
@@ -175,6 +173,7 @@ func resolveAgainst(base, target string) string {
 	return filepath.Join(base, target)
 }
 
+// requireDir returns nil only when path is a directory.
 func requireDir(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {

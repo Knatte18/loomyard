@@ -38,7 +38,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 )
 
-// remoteDeadline bounds one remote git command; a command still running when it expires is killed.
+// remoteDeadline bounds one remote git command;
+// a command still running when it expires is killed.
 // It is a variable only so a test can shorten it.
 var remoteDeadline = 10 * time.Minute
 
@@ -65,14 +66,17 @@ var armDeadline = func(deadline time.Duration) (context.Context, context.CancelF
 // spawnAgainAttempts is how many times a git the host could not start for EAGAIN is tried in all.
 const spawnAgainAttempts = 4
 
-// spawnAgainFirstDelay is the wait before the first retry of such a start; each later wait doubles it.
+// spawnAgainFirstDelay is the wait before the first retry of such a start;
+// each later wait doubles it.
 // It is a variable only so a test can shorten it.
 var spawnAgainFirstDelay = 250 * time.Millisecond
 
-// sleepBeforeRetry waits between start retries; it is a variable only so a test can record the waits instead of sitting them out.
+// sleepBeforeRetry waits between start retries;
+// it is a variable only so a test can record the waits instead of sitting them out.
 var sleepBeforeRetry = time.Sleep
 
-// runCommand runs one git child to completion; it is a variable only so a test can make a start fail.
+// runCommand runs one git child to completion;
+// it is a variable only so a test can make a start fail.
 var runCommand = (*exec.Cmd).Run
 
 // remoteWaitDelay bounds the wait on output pipes after a remote git command exits or is killed.
@@ -80,17 +84,17 @@ var runCommand = (*exec.Cmd).Run
 const remoteWaitDelay = 10 * time.Second
 
 // lowSpeedEnv makes git's HTTPS transport give up on a transfer below 1000 B/s for 60 s,
-// so a stalled connection fails well inside remoteDeadline.
+// so a stalled connection fails well inside the remote deadline.
 var lowSpeedEnv = []string{"GIT_HTTP_LOW_SPEED_LIMIT=1000", "GIT_HTTP_LOW_SPEED_TIME=60"}
 
-// killReporter receives the outcome of every kill of a remote git command; nil drops it.
+// killReporter receives the outcome of every kill of a remote git command;
+// nil drops it.
 var killReporter atomic.Pointer[func(args []string, pid int, groupErr error)]
 
 // SetKillReporter installs the function that receives the outcome of each kill of a remote git command.
 // Such a command timed out, or its call was cancelled.
 // The outcome is the command's args, its pid and the group kill's error, nil when the whole process group was killed.
-// The process owner decides how a kill is reported by installing a reporter;
-// a nil report restores the default, which drops the outcome.
+// A nil report restores the default, which drops the outcome.
 // The reporter only observes a kill after it happened and cannot change the command's result.
 func SetKillReporter(report func(args []string, pid int, groupErr error)) {
 	if report == nil {
@@ -112,8 +116,7 @@ func reportKill(args []string, pid int, groupErr error) {
 // It carries the command that was run and the directory it ran in.
 // It also carries the exit code, the stderr, and the bound that killed a remote command, if one did.
 // Error renders the args, the exit code or bound, and the stderr.
-// It does not render Dir, since the wrapping caller usually already names the repo or worktree.
-// Rendering it too would repeat that in the part of the message an operator reads first.
+// It does not render Dir.
 // Args are rendered verbatim, with no redaction; callers must not pass credentials in args.
 type GitError struct {
 	Args     []string
@@ -124,7 +127,8 @@ type GitError struct {
 	// Timeout is the bound that killed a remote command, zero if none did; ExitCode is -1 when one did.
 	Timeout time.Duration
 
-	// Stalled reports that the remote sent no answer within the stall bound on both attempts; Timeout is that bound.
+	// Stalled reports that the remote sent no answer within the stall bound on both attempts;
+	// Timeout is that bound.
 	Stalled bool
 
 	// HostWait reports that no git ran, since the machine's wait on the remote's host outlasts the caller's limit.
@@ -181,9 +185,10 @@ type floorCache struct {
 	err  error
 }
 
-// check returns the cached answer once one exists; otherwise it runs probe.
+// check returns the cached answer once one exists;
+// otherwise it runs probe.
 // A probe error is returned and not cached, so the next call probes again.
-// A line toolfloor parses is cached with its answer, nil or the *toolfloor.FloorError.
+// A recognised version line is cached with its answer, nil or the *toolfloor.FloorError.
 // An unparseable line is logged once with Warn and cached as admitted.
 func (c *floorCache) check(probe func() (string, error)) error {
 	c.mu.Lock()
@@ -207,10 +212,11 @@ func (c *floorCache) check(probe func() (string, error)) error {
 // gitFloor is the process's git floor answer.
 var gitFloor floorCache
 
-// versionProbe reports git's version line; it is a variable so a test injects one.
+// versionProbe reports git's version line;
+// it is a variable so a test injects one.
 var versionProbe = probeGitVersion
 
-// probeGitVersion runs `git --version` and returns its trimmed stdout, or the exec error when git could not run.
+// probeGitVersion runs `git --version` and returns its trimmed stdout.
 // It spawns git directly, since the floor check cannot gate its own probe.
 func probeGitVersion() (string, error) {
 	logger.Debug("gitexec: spawn", "subcommand", "--version")
@@ -228,7 +234,7 @@ func probeGitVersion() (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// VersionLine returns the line `git --version` prints, trimmed, or the exec error when git could not run.
+// VersionLine returns the line `git --version` prints, trimmed.
 // It probes anew on every call.
 func VersionLine() (string, error) {
 	return probeGitVersion()
@@ -240,8 +246,7 @@ func checkFloor() error {
 	return gitFloor.check(versionProbe)
 }
 
-// runCore spawns git with args in cwd and captures its output, a remote subcommand bounded by remoteDeadline.
-// RunGit and RunStdin are thin wrappers over this shared core, and Run is RunStdin with an empty stdin.
+// runCore spawns git with args in cwd and captures its output, a remote subcommand bounded by the package-wide deadline.
 func runCore(ctx context.Context, args []string, cwd, stdin string, extraEnv []string) (stdout, stderr string, exitCode int, err error) {
 	return runCoreWithin(ctx, args, cwd, stdin, extraEnv, remoteDeadline)
 }
@@ -254,10 +259,11 @@ func runCore(ctx context.Context, args []string, cwd, stdin string, extraEnv []s
 // A non-zero git exit is reported as exitCode with a nil err.
 // A non-empty stdin is fed to git's standard input; an empty one leaves it unset.
 //
-// A remote subcommand runs under deadline and stallBound, in its own process group, with lowSpeedEnv added to the environment;
+// A remote subcommand runs under deadline and a stall bound, in its own process group,
+// with a low-speed limit on HTTPS transfers added to the environment;
 // a local one runs unbounded.
 // A remote subcommand killed for a stall runs once more, since it received nothing from the remote and so changed nothing there.
-// A git the host could not start for EAGAIN is started again as runSpawning says, before any of this judges the result.
+// A git the host could not start for EAGAIN is started again.
 // A remote subcommand to a network host first waits out the machine's wait on that host.
 // The wait ends at the call's limit, or once a probe of the host answers.
 // A wait that would outlast the limit runs no git and returns a *GitError with exit code -1.
@@ -265,14 +271,11 @@ func runCore(ctx context.Context, args []string, cwd, stdin string, extraEnv []s
 // The command's outcome starts, lengthens or clears the wait; a refusal to wait changes it not.
 // The command then waits while a pause covers it, through the network gate ctx carries or else the installed one, if any.
 // A wait that the carried gate's context ends runs no git and returns that context's error, wrapped, with exit code -1.
-// A cancel of ctx ends a standing host wait the same way, before its next sleep.
-// A cancel of ctx also ends a remote subcommand that runs, by the kill its deadline makes, and it is not run again.
+// A cancel of ctx ends a standing host wait the same way.
+// A cancel of ctx also ends a remote subcommand that runs, and it is not run again.
 // Such a call returns ctx's error, wrapped, with exit code -1, and says nothing of the host.
 // A local subcommand runs to its end whatever ctx does, since a kill could leave its write half done.
-// Its bounds start only once it runs.
-// The host wait comes first, so a call asleep in it is not yet marked in flight by the gate.
-// A call that a pause held drops its in-flight mark and reads the host wait again once the pause lifts.
-// It is marked again only after that read.
+// A remote subcommand's bounds start only once it runs.
 // Every host wait of one call counts against the one limit.
 // Every child gets the process environment less GIT_DIR, GIT_WORK_TREE and GIT_OPTIONAL_LOCKS, with GIT_OPTIONAL_LOCKS=0 set, and extraEnv after all of it.
 // Every child for args but a `git config` call also starts with lym's hooks directory.
@@ -345,9 +348,9 @@ func runRemote(ctx context.Context, args []string, cwd, stdin string, extraEnv [
 }
 
 // runSpawning starts git again after a doubling wait while it could not be started for EAGAIN.
-// It makes at most spawnAgainAttempts tries in all.
+// It makes at most a fixed number of tries in all.
 // It returns the first attempt that is not such a failure, or the last one.
-// Each EAGAIN failure is noted in proc's spawn-refusal record, and each retry is logged at Warn;
+// Each EAGAIN failure is recorded as a spawn refusal, and each retry is logged at Warn;
 // git never ran on such a failure, so a retry repeats no side effect, local or remote.
 func runSpawning(ctx context.Context, args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
 	delay := spawnAgainFirstDelay
@@ -363,13 +366,11 @@ func runSpawning(ctx context.Context, args []string, cwd, stdin string, extraEnv
 }
 
 // runAttempt spawns git once with args in cwd and captures its output and exit code.
-// A remote attempt runs under deadline and in its own process group.
-// Its environment gets lowSpeedEnv and a packet trace file added.
-// When stallBound passes under deadline and the trace file is still empty, the remote has sent no answer:
+// A remote attempt runs under deadline, in its own process group, with a low-speed limit on HTTPS transfers.
+// When a stall bound shorter than deadline passes and the remote has sent no answer,
 // the attempt is killed and reports stalled, with a nil err and exit code -1.
 // A cancel of ctx kills a remote attempt too, and its err wraps ctx's error; an ended ctx starts none.
-// git starts with the overrides that keep the repository's hooks and program-running config from running;
-// an attempt that cannot build them starts no git and returns the failure as its err.
+// git starts with the overrides that keep the repository's hooks and program-running config from running.
 func runAttempt(ctx context.Context, args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
 	if remote && ctx.Err() != nil {
 		return "", "", -1, false, cancelledError(args, ctx.Err())
@@ -541,7 +542,7 @@ func RunContext(ctx context.Context, args []string, cwd string) (string, error) 
 }
 
 // RunWithinContext runs a git command and returns its stdout, bounding a remote command by deadline.
-// The deadline replaces the package-wide bound, for a caller that must give up on an unreachable remote sooner.
+// The deadline replaces the package-wide bound.
 // A remote command waits at the network gate ctx carries, ahead of the process's installed gate, before its bound starts.
 // A wait that the carried gate's context ends runs no git and returns that context's error, wrapped.
 // A cancel of ctx ends a remote command that runs the same way, and never a local one.

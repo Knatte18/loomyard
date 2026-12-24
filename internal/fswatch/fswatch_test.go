@@ -13,6 +13,7 @@ import (
 
 const eventTimeout = 10 * time.Second
 
+// receive returns the next event of w, waiting up to eventTimeout for it.
 func receive(t *testing.T, w *Watcher) Event {
 	t.Helper()
 	select {

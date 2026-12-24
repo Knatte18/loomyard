@@ -54,8 +54,6 @@ func renameGroup(oldRef, newRef string) planparser.TargetGroup {
 	}
 }
 
-// TestCostBatchifier_Limits asserts the grouping and per-batch peak the cost batchifier returns.
-// It covers each hard limit and the tie rule.
 func TestCostBatchifier_Limits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -68,8 +66,8 @@ func TestCostBatchifier_Limits(t *testing.T) {
 		}
 		return cards
 	}
-	// resignCard is a card whose Edit group re-signs target.
-	// namingCard is a card that lists target as a Target when asTarget is set, and as a Use otherwise.
+	// resignCard returns a card whose Edit group re-signs target.
+	// namingCard returns a card that lists target as a Target when asTarget is set, and as a Use otherwise.
 	resignCard := func(number int, target string) planparser.Card {
 		return groupCard(number, planparser.TargetGroup{
 			Type:    planparser.CardTypeEdit,
@@ -309,11 +307,6 @@ func TestCostBatchifier_Limits(t *testing.T) {
 	}
 }
 
-// TestCostBatchifier_OptimalAndFeasible checks the cost batchifier's split over a seeded input set.
-// It asserts that the split keeps card order and respects every hard limit.
-// It asserts that each batch reports a peak context whose breakdown components sum to it.
-// It asserts that the split has the fewest batches of any feasible contiguous split.
-// Ties go to the split with the smallest largest peak.
 func TestCostBatchifier_OptimalAndFeasible(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -406,8 +399,9 @@ func feasibleSegment(t *testing.T, plan *planparser.Plan, cards []planparser.Car
 	return len(cards) <= params.MaxCards && peakOf(t, plan, cards, params.Weights, position) <= params.Budget
 }
 
-// bruteForceBest enumerates every contiguous split of cards and prices the k-th segment at position k.
-// It returns the fewest batches over the feasible splits, and the smallest largest peak among those that reach it.
+// bruteForceBest returns the fewest batches over every feasible contiguous split of cards,
+// and the smallest largest peak among the splits that reach it.
+// The k-th segment of a split is priced at position k.
 func bruteForceBest(t *testing.T, plan *planparser.Plan, cards []planparser.Card, params batcher.CostParams) (int, float64) {
 	t.Helper()
 	bestBatches, bestLargest := math.MaxInt, math.Inf(1)

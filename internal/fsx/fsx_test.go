@@ -1,5 +1,4 @@
 // fsx_test.go tests the filesystem-safety primitives in fsx.go.
-// It covers PathGuard rejection and the behavior of AtomicWrite and AtomicWriteBytes.
 
 package fsx_test
 

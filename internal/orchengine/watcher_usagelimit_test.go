@@ -1,4 +1,6 @@
-// watcher_usagelimit_test.go covers the watcher under a usage limit at the orch's own turn end: the hold on its deliveries, no cycle, the wake line and its retries, and the release once the orch answers.
+// watcher_usagelimit_test.go covers the watcher under a usage limit at the orch's own turn end:
+// the hold on its deliveries, no cycle, the wake line and its retries,
+// and the release once the orch answers.
 
 package orchengine
 

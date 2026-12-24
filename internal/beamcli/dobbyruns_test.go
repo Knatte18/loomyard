@@ -1,8 +1,8 @@
-// dobbyruns_test.go pins, over one hubforge hub, what dobby reads of every run it drives.
-// It pins where the pair-reading callers place a task pair.
+// dobbyruns_test.go pins, over one hub, what dobby reads of every run it drives.
+// It pins where the pair reads place a task pair.
 // It pins what DobbyRuns reads of a run's place against its Land row.
 // It also pins the run's ended board entry, plan-ahead mark and pair, and what the Bolt hold reads.
-// It pins which landings this machine counts, and the run state the relay reads of a pair awaiting at a Bouncer row.
+// It pins which landings this machine counts, and the relay's run state of a pair awaiting at a Bouncer row.
 
 package beamcli
 
@@ -31,8 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState drives dobby's run reads over one hub copy.
-// Its cases share the hub and its marker state, so they run in sequence.
 func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -68,7 +66,8 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 	writeTextFile(t, finalizedChild, `{"state":"paused","current_producer":"Finalize","history":[{"producer":"Finalize","outcome":"done","output":"","at":"2026-10-31T10:00:00Z"}]}`)
 
 	// "ahead", "unreadable", "cancelling" and "paused" stay open on the board.
-	// "landed" is done, and the others are gone from it.
+	// "landed" is done,
+	// and the others are gone from it.
 	// "ahead" carries a plan-ahead mark and has no dependency.
 	board := `{"version":1,"entries":[` +
 		`{"id":1,"slug":"ahead","title":"Ahead","kind":"task","labels":["bug"],"ahead_of":["z"]},` +
@@ -97,6 +96,7 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 		return battencli.DobbyRuns(prime, geom, battencli.NewDobbyParents(prime), pauseRecord, runpusher.StartIfAhead)
 	}
 
+	// The subtests share the hub and its marker state, so they run in sequence.
 	t.Run("EachRunsPlaceAgainstItsLandRowAndItsPairAndItsChildStatusAtThePairsAnchor", func(t *testing.T) {
 		views, err := listRuns()
 		if err != nil {
@@ -246,7 +246,8 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 			t.Errorf("DobbyLandings([m1 m0]) = %v, %v; want [here renamed], nil", got, err)
 		}
 
-		// A beam's geometry reads no run whose parent is the prime; the machine-wide read lists them whatever their parent.
+		// A beam's geometry reads no run whose parent is the prime;
+		// the machine-wide read lists them whatever their parent.
 		got, err = battencli.DobbyLandings(prime, dobbyengine.Geometry{Slug: "beam"}, battencli.NewDobbyParents(prime), []string{"m1", "m0"})
 		if err != nil || len(got) != 0 {
 			t.Errorf("DobbyLandings(beam geometry) = %v, %v; want none, nil", got, err)
@@ -274,7 +275,8 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 		tests := []struct {
 			name  string
 			state string
-			// decisionFile is the round-1 circling decision file's content; empty leaves it absent.
+			// decisionFile is the round-1 circling decision file's content;
+			// empty leaves it absent.
 			decisionFile string
 			want         bool
 		}{

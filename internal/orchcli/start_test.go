@@ -1,4 +1,5 @@
-// start_test.go drives the bring-up's beamUp over a fake strandOps, session starter and watcher spawn, asserting the recorded calls and the saved state without a spawn.
+// start_test.go drives the bring-up's beamUp over a fake strandOps, session starter and watcher spawn,
+// asserting the recorded calls and the saved state without a spawn.
 
 package orchcli
 
@@ -180,8 +181,6 @@ func TestRunsWindowTitleOf(t *testing.T) {
 	}
 }
 
-// TestStart_Flow runs the bring-up's broad shapes: a fresh start, a resume and a refusal.
-// It writes its own start and restart stencils, so each launch prompt is compared whole.
 func TestStart_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -233,6 +232,7 @@ func TestStart_Flow(t *testing.T) {
 			t.Parallel()
 
 			h := newStartHarness(t, tt.strands...)
+			// The test writes its own start and restart stencils, so each launch prompt is compared whole.
 			for name, text := range map[string]string{
 				"orch-template-start":   "START {{.role_path}}",
 				"orch-template-restart": "RESTART{{if .role_reread}} REREAD {{.role_path}}{{end}}",
@@ -439,7 +439,7 @@ func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 		t.Parallel()
 
 		h := newStartHarness(t, corpse...)
-		// PauseGeometry tells the prime from a task worktree by its .git entry.
+		// The .git directory makes this worktree the prime, not a task worktree.
 		if err := os.MkdirAll(filepath.Join(h.cli.location.WorktreePath(), ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -500,7 +500,8 @@ func TestStart_LiveStrand(t *testing.T) {
 		wantSessionID string
 		// wantCreelCalls are the creel calls start made, none for a strand the state already names.
 		wantCreelCalls []string
-		// wantStrandAtCalls is the strand the persisted state names at each of those calls, which shows the rounds run around the reset.
+		// wantStrandAtCalls is the strand the persisted state names at each of those calls,
+		// which shows the rounds run around the reset.
 		wantStrandAtCalls []string
 		// withdrawErr fails the first withdraw: start then binds nothing and reports creel's error.
 		withdrawErr error
@@ -637,7 +638,8 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 		marked bool
 		// relaunch is the restart the watcher runs over the seeded state.
 		relaunch func(c *orchCLI, st orchengine.State) (orchengine.State, error)
-		// resumeErr is what the resume fails with; nil starts it.
+		// resumeErr is what the resume fails with;
+		// nil starts it.
 		resumeErr error
 		// wantResumes is the session id each launch resumed, in launch order, empty for a fresh launch.
 		wantResumes []string
@@ -1205,7 +1207,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		seedStrand string
 		// stopping seeds WatcherStopping and holds watch.lock for the whole run.
 		stopping bool
-		// stopFirst runs the stop verb, then reports no strand as reed does after the removal.
+		// stopFirst runs the stop verb, then reports no strand, as after the removal.
 		stopFirst bool
 		// away makes the operator away from the orch, which the pointer the launch carries says.
 		away bool
@@ -1214,7 +1216,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		// roleCurrent renders the role files and records the session as launched after them,
 		// so no role file is newer than the launch.
 		roleCurrent bool
-		// phase is the phase the seeded state holds; empty seeds idle.
+		// phase is the phase the seeded state holds;
+		// empty seeds idle.
 		phase orchengine.Phase
 		// owed seeds a role reread an earlier launch handed and no turn end has settled.
 		owed bool
@@ -1349,7 +1352,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				t.Errorf("first spec ResumeRunDir = %q; want %q", first.ResumeRunDir, wantResumeRunDir)
 			}
 			launched := h.starter.specs[len(h.starter.specs)-1]
-			// Every fresh launch's pointer names the role; a resume's does when the role may not be current.
+			// Every fresh launch's pointer names the role;
+			// a resume's does when the role may not be current.
 			wantReread := c.wantSource != orchengine.SourceResume || !c.roleCurrent || c.phase != "" || c.owed
 			if names := strings.Contains(launched.Prompt, h.cli.paths.RolePath); names != wantReread {
 				t.Errorf("prompt = %q names the role file %v; want it named only when a role file is newer than the launch, the phase is inside a cycle or a reread is owed", launched.Prompt, names)

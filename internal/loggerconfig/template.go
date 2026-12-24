@@ -1,6 +1,4 @@
-// template.go embeds the default logger.yaml template from template.yaml at build time.
-//
-// ConfigTemplate returns the template as a string.
+// template.go embeds the default logger.yaml template from template.yaml.
 
 package loggerconfig
 

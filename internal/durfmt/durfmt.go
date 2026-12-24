@@ -1,4 +1,4 @@
-// durfmt.go holds the duration formats the status panes, the account usage lines and the timing report print.
+// durfmt.go holds the short text formats for durations, such as `1h05m`.
 
 package durfmt
 
@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// FormatMinutes renders d in whole minutes as `12m`, `1h05m` or `2d03h`, so a pane line changes at most once a minute.
+// FormatMinutes renders d in whole minutes as `12m`, `1h05m` or `2d03h`, so the text changes at most once a minute.
 // A negative d renders as `0m`.
 func FormatMinutes(d time.Duration) string {
 	minutes := max(int(d/time.Minute), 0)

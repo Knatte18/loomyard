@@ -1,5 +1,5 @@
-// creelseam.go declares creelSeam, the production adapter that satisfies orchengine.Creel over a creelcli Go client.
-// It also holds the functions that fold creel's journal entries into the watcher's plain values.
+// creelseam.go declares creelSeam, the production adapter that satisfies orchengine.Creel over a creel client.
+// It also holds the functions that turn creel's journal entries into the watcher's plain values.
 
 package orchcli
 
@@ -14,7 +14,7 @@ import (
 // orchWatchProgram is the program name the orch watcher signs creel calls with, whatever its environment's strand name.
 const orchWatchProgram = "ORCHWATCH"
 
-// The creel journal event names the folds in this file match on.
+// The creel journal event names.
 const (
 	eventPosted      = "posted"
 	eventRead        = "read"
@@ -28,7 +28,7 @@ const (
 // kindInject is the kind a journal entry carries for an inject, rather than for mail or a reply.
 const kindInject = "inject"
 
-// creelClient is the subset of the creelcli Go client that the adapter calls.
+// creelClient is the subset of a creel client's methods that creelSeam needs.
 type creelClient interface {
 	Shortname() string
 	Post(receiver, body string) (int64, error)
@@ -53,7 +53,7 @@ func (s creelSeam) Post(receiver, body string) (int64, error) {
 	return s.client.Post(receiver, body)
 }
 
-// MailReadAt folds the journal entries of mail id into the time it was read.
+// MailReadAt returns the time the journal shows mail id was read, zero when it shows no read.
 func (s creelSeam) MailReadAt(id int64) (time.Time, error) {
 	entries, err := s.client.Log(creelengine.LogFilter{ID: id})
 	if err != nil {
@@ -62,7 +62,7 @@ func (s creelSeam) MailReadAt(id int64) (time.Time, error) {
 	return readAtOf(id, entries), nil
 }
 
-// MailWithdrawn folds the journal entries of mail id into whether a withdraw returned it undelivered.
+// MailWithdrawn reports whether the journal shows that a withdraw returned mail id undelivered.
 func (s creelSeam) MailWithdrawn(id int64) (bool, error) {
 	entries, err := s.client.Log(creelengine.LogFilter{ID: id})
 	if err != nil {
@@ -90,7 +90,7 @@ func (s creelSeam) Inject(receiver string, step orchengine.CreelStep, ttl time.D
 	return s.client.Inject(receiver, step.Text, ttl)
 }
 
-// InjectOutcome folds the journal entries of inject id into where it stands.
+// InjectOutcome returns where inject id stands according to the journal.
 func (s creelSeam) InjectOutcome(id int64) (orchengine.CreelOutcome, error) {
 	entries, err := s.client.Log(creelengine.LogFilter{ID: id})
 	if err != nil {
@@ -99,8 +99,7 @@ func (s creelSeam) InjectOutcome(id int64) (orchengine.CreelOutcome, error) {
 	return injectOutcomeOf(id, entries), nil
 }
 
-// Sent folds the journal entries the watcher posted to receiver since the given time.
-// It returns them as the posts and injects it sent.
+// Sent returns the posts and injects that the journal shows the watcher sent to receiver since the given time.
 func (s creelSeam) Sent(receiver string, since time.Time) ([]orchengine.CreelSent, error) {
 	from, err := agentname.FormatProgram(s.client.Shortname(), orchWatchProgram)
 	if err != nil {
@@ -137,11 +136,10 @@ func (s creelSeam) Withdraw(receiver string) ([]orchengine.CreelWithdrawn, error
 	return withdrawn, nil
 }
 
-// injectOutcomeOf folds entries, oldest first, into the outcome of inject id.
+// injectOutcomeOf returns the outcome of inject id that entries record; entries are oldest first.
 // The newest sending, injected, unconfirmed or expired entry decides the state;
 // an expired entry with the withdrawn reason reads as withdrawn, and an inject with none is queued.
-// SendingAt is the time of the newest sending entry, since every typing attempt journals one,
-// and a busy attempt requeues the inject.
+// SendingAt is the time of the newest sending entry; an inject has one for each typing attempt.
 // Stall is the reason of an expired entry other than a withdrawal.
 func injectOutcomeOf(id int64, entries []creelengine.LogEntry) orchengine.CreelOutcome {
 	var outcome orchengine.CreelOutcome
@@ -190,7 +188,7 @@ func withdrawnOf(id int64, entries []creelengine.LogEntry) bool {
 	return false
 }
 
-// sentOf folds entries, oldest first, into the posts and injects they record.
+// sentOf returns the posts and injects that entries record; entries are oldest first.
 func sentOf(entries []creelengine.LogEntry) []orchengine.CreelSent {
 	var sent []orchengine.CreelSent
 	for _, entry := range entries {

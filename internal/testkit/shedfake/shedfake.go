@@ -1,16 +1,12 @@
-// Package shedfake fakes the shed-layer seams and the producer Call helpers.
+// Package shedfake fakes the shed-layer seams and offers helpers that call a producer.
 // The seams are the shuttle, the burler half runner, the seat runner, the merge shuttle and the Weaver run seams.
 //
-// Shuttle satisfies shedadapters.Shuttle.
-// BurlerHalfRunner satisfies shedadapters.BurlerHalfRunner, and SeatRunner satisfies shedadapters.SeatRunner.
-// MergeShuttle satisfies mergeresolve.Shuttle.
-// Each fake satisfies its interface structurally, so no consumer package is imported here.
-// This lets shedadapters' and landingshed's in-package tests use the kit.
 // Every fake exposes fields and optional func overrides, and none asserts anything.
 // CallOK and RequireOutcome are the only assertions the kit makes.
 //
-// internal/burlerengine's in-package tests keep their own Shuttle fake.
-// The kit imports burlerengine for BurlerHalfRunner's types, so burlerengine's own tests cannot import it.
+// Import no package here that consumes a fake: that package's in-package tests could then not use the kit.
+// internal/burlerengine's in-package tests cannot import the kit,
+// which imports burlerengine for BurlerHalfRunner's types.
 package shedfake
 
 import (
@@ -31,14 +27,15 @@ import (
 
 // Shuttle is a fake shuttle seam.
 // Run and Attach answer the scripted fields, and RunGated and AttachGated evaluate the gate once.
-// Fields are read after the code under test has returned; the fake locks only its own writes.
+// Fields are read after the code under test has returned;
+// only the fake's own writes are synchronized.
 type Shuttle struct {
 	mu sync.Mutex
 
 	// Result and Err are Run's answer when RunFn is nil.
 	Result shuttleengine.Result
 	Err    error
-	// RunFn replaces the scripted Run answer, for a consumer that dispatches per spec.
+	// RunFn replaces the scripted Run answer, for an answer that depends on the spec.
 	RunFn func(spec shuttleengine.Spec) (shuttleengine.Result, error)
 	// DuringRun runs before Run answers, so a test can cancel a context or write files as if mid-run.
 	DuringRun func()
@@ -73,7 +70,7 @@ func (f *Shuttle) EngineName(choice shuttleengine.ModelChoice) string {
 	return engineName(choice)
 }
 
-// engineName names the choice's own engine, and claude, the engine every seeded stencil set has a copy for, for none.
+// engineName names the choice's own engine, and claude for a choice naming none.
 func engineName(choice shuttleengine.ModelChoice) string {
 	if choice.Engine == "" {
 		return "claude"
@@ -114,9 +111,9 @@ func (f *Shuttle) AttachIfLive(spec shuttleengine.Spec) (shuttleengine.Result, b
 	return f.Attach(spec)
 }
 
-// RunGated records gate, delegates to Run, then evaluates the gate once.
-// The gate is consulted only when it is non-empty and the delegated outcome is OutcomeDone:
-// a closure's error is returned, otherwise a GateOutcome is stamped onto the Result.
+// RunGated records gate, answers as Run does, then evaluates the gate once.
+// The gate is consulted only when it is non-empty and Run's outcome is OutcomeDone,
+// and its verdict is stamped onto the Result as a GateOutcome.
 // No re-prompt loop is simulated.
 func (f *Shuttle) RunGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (shuttleengine.Result, error) {
 	f.mu.Lock()
@@ -159,8 +156,8 @@ func (f *Shuttle) AttachGated(spec shuttleengine.Spec, gate shuttleengine.GateSp
 	return result, found, nil
 }
 
-// evalGateList runs gate's entries once each in list order: off entries (Attempts 0) are skipped,
-// and it stops at the first failure.
+// evalGateList reports whether gate passes, running its entries once each in list order up to the first failure.
+// Off entries (Attempts 0) are skipped.
 func evalGateList(gate shuttleengine.GateSpec) (bool, error) {
 	for _, entry := range gate {
 		if entry.Attempts <= 0 {
@@ -191,12 +188,14 @@ type BurlerHalfRunner struct {
 	FixResults    []burlerengine.FixResult
 	FixErrs       []error
 
-	// LiveReviews and ProbeReviewErrs script ProbeReview; ResumeReviewResults and ResumeReviewErrs script ResumeReview.
+	// LiveReviews and ProbeReviewErrs script ProbeReview;
+	// ResumeReviewResults and ResumeReviewErrs script ResumeReview.
 	LiveReviews         []burlerengine.LiveHalf
 	ProbeReviewErrs     []error
 	ResumeReviewResults []burlerengine.ReviewResult
 	ResumeReviewErrs    []error
-	// LiveFixes and ProbeFixErrs script ProbeFix; ResumeFixResults and ResumeFixErrs script ResumeFix.
+	// LiveFixes and ProbeFixErrs script ProbeFix;
+	// ResumeFixResults and ResumeFixErrs script ResumeFix.
 	LiveFixes        []burlerengine.LiveHalf
 	ProbeFixErrs     []error
 	ResumeFixResults []burlerengine.FixResult
@@ -210,7 +209,8 @@ type BurlerHalfRunner struct {
 	ProbeFixCalls     int
 	ResumeFixCalls    int
 
-	// GotReviewProfiles and GotReviewOpts hold Review's inputs; the other Got*Opts fields hold the other verbs' RunOpts.
+	// GotReviewProfiles and GotReviewOpts hold Review's inputs;
+	// the other Got*Opts fields hold the other verbs' RunOpts.
 	GotReviewProfiles  []burlerengine.Profile
 	GotReviewOpts      []burlerengine.RunOpts
 	GotProbeReviewOpts []burlerengine.RunOpts
@@ -332,13 +332,14 @@ type SeatRunner struct {
 	Results []seatengine.Result
 	Errs    []error
 
-	// LiveTables and ProbeErrs script Probe; ResumeResults and ResumeErrs script Resume.
+	// LiveTables and ProbeErrs script Probe;
+	// ResumeResults and ResumeErrs script Resume.
 	LiveTables    []seatengine.LiveTable
 	ProbeErrs     []error
 	ResumeResults []seatengine.Result
 	ResumeErrs    []error
 
-	// RunFn, ProbeFn and ResumeFn replace the scripted answers, for a consumer that dispatches per table.
+	// RunFn, ProbeFn and ResumeFn replace the scripted answers, for answers that depend on the table.
 	RunFn    func(table seatengine.Table) (seatengine.Result, error)
 	ProbeFn  func(table seatengine.Table) (seatengine.LiveTable, error)
 	ResumeFn func(table seatengine.Table, live seatengine.LiveTable) (seatengine.Result, error)
@@ -359,11 +360,9 @@ type SeatRunner struct {
 	GateReason   string
 }
 
-// stampGate evaluates table's gate once for a done chair whose result carries no GateOutcome.
-// It stamps the outcome onto result.Chair.
-// It returns result and err unchanged unless err is nil, the gate is non-empty, the chair is done,
-// and the result carries no GateOutcome.
-// An error from evaluating the gate is returned with result.
+// stampGate evaluates table's gate once and stamps the verdict onto result.Chair as a GateOutcome.
+// It returns result and err unchanged, without evaluating the gate, unless err is nil, the gate is non-empty,
+// the chair is done and the result carries no GateOutcome.
 func (f *SeatRunner) stampGate(table seatengine.Table, result seatengine.Result, err error) (seatengine.Result, error) {
 	if err != nil || len(table.Gate) == 0 || result.Chair.Outcome != shuttleengine.OutcomeDone || result.Chair.Gate != nil {
 		return result, err
@@ -468,6 +467,8 @@ func (f *MergeShuttle) Run(spec shuttleengine.Spec) (shuttleengine.Result, error
 	return res, err
 }
 
+// indexSeam, weaverRunner, verifyFixer and reedOps are placeholder seams:
+// each is a non-nil value of its interface, and calling a method on one panics.
 type (
 	indexSeam    struct{ planindex.Index }
 	weaverRunner struct{ weaverengine.StrandRunner }
@@ -476,8 +477,8 @@ type (
 )
 
 // WeaverSeams returns a weaverengine.RunDeps of placeholder seams for constructor checks.
-// Runner, Fixer, Reed and Geom.Index are placeholders that embed their interface,
-// so each is non-nil for a constructor check and panics if called.
+// Runner, Fixer, Reed and Geom.Index are non-nil placeholders that pass a constructor check,
+// and calling a method on one panics.
 // CommitRecords and RecordsHead are no-op closures.
 // Geom.VerifyHold is a verify pause hold over an empty pause record.
 func WeaverSeams() weaverengine.RunDeps {

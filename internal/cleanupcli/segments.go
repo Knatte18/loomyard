@@ -1,5 +1,4 @@
 // segments.go declares the cleanup verb's segments, one per module that owns leftover state, and the runner that drives them.
-// Each segment only calls its owner's cleanup function in-process, so no module learns another's state.
 
 package cleanupcli
 
@@ -41,8 +40,8 @@ type segmentResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// runSegments runs every segment in order and never stops early:
-// a failing segment's error goes into its own result, and the next segment still runs.
+// runSegments runs every segment in order, also after one fails, and returns their results.
+// A failing segment's error goes into its own result.
 // It reports false when any segment failed.
 func runSegments(segments []segment, apply bool) ([]segmentResult, bool) {
 	results := make([]segmentResult, 0, len(segments))
@@ -68,16 +67,15 @@ func battenListed(report battencli.CleanupReport) map[string]any {
 
 // tempSweep finds the temp directories dead lym processes left, and removes them when apply is true.
 // ctx bounds the processes the removal starts.
-// The error means the temp root could not be opened; an entry that could not be swept is in the report.
+// The report holds each entry that could not be swept.
 type tempSweep func(ctx context.Context, apply bool) (lymtemp.SweepReport, error)
 
 // sweepUserTemp sweeps the current user's temp root, which every lym process on the machine shares.
 // It finds the temp directories dead lym processes left there, and removes them when apply is true.
-// On Linux a directory the user is denied removing is removed as the root of a user namespace.
-// That namespace maps the user's subordinate ids.
-// A process the user ran in such a namespace can leave a tree only a subordinate id may empty.
+// On Linux a directory the user is denied removing is removed too,
+// such as a tree only a subordinate id may empty, left by a process the user ran in a user namespace.
 // Elsewhere such a directory stays and the report holds the denial.
-// The error means the temp root could not be opened; an entry that could not be swept is in the report.
+// An entry that could not be swept is in the report.
 func sweepUserTemp(ctx context.Context, apply bool) (lymtemp.SweepReport, error) {
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
@@ -87,7 +85,7 @@ func sweepUserTemp(ctx context.Context, apply bool) (lymtemp.SweepReport, error)
 }
 
 // primeSegments returns the cleanup segments of the hub prime at location and of the handoffs of every orch of the hub.
-// The verb runs them in the order they are listed here.
+// The segments come in the order they run.
 func primeSegments(ctx context.Context, location *lymcwd.Location, sweepTemp tempSweep) []segment {
 	return segmentsOver(ctx, location, orchcli.HubOrchs, sweepTemp)
 }

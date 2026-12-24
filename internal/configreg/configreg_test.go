@@ -51,8 +51,8 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 	}
 }
 
-// TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne pins a registration of the gate module.
-// Dropping either leaves a hub's gate.yaml holding the retired copies key or the writer keys at scope diff.
+// Dropping the retired copies reinterpretation or the own scope one
+// leaves a hub's gate.yaml holding the retired copies key or the writer keys at scope diff.
 func TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -70,8 +70,7 @@ func TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne(t
 	}
 }
 
-// TestLookup_BatcherChecksEveryProfile pins the batcher module's load check.
-// The load check builds every profile, so it refuses a broken one no implementer names.
+// The batcher module's load check refuses a broken profile even when no implementer names it.
 func TestLookup_BatcherChecksEveryProfile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -121,9 +120,8 @@ func TestLookup_ProfilesMovesTheJacquardBlocksLast(t *testing.T) {
 	}
 }
 
-// TestNames pins the registry's ORDER and shape: every `lym config` surface renders it in registry order,
-// so an out-of-sort or repeated entry is user-visible, and every module carries a template and a load check.
-// Membership is pinned by TestRegistration_MatchesDeclarers.
+// Every `lym config` surface renders the registry in its order, so an out-of-sort or repeated entry is user-visible.
+// Membership is pinned by a separate test.
 func TestNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -148,9 +146,7 @@ func TestNames(t *testing.T) {
 	}
 }
 
-// TestModules_SeedOnlyAndHubWideFlags pins which modules carry the SeedOnly, HubWide and SeedsFromPrime flags.
 // Seed-only modules hold an open-ended, operator-owned key set; hub-wide modules describe facts about the hub.
-// The test body lists the members of each set.
 //
 //testtiming:keep pins which modules carry the SeedOnly and HubWide flags, which the covering TestFill never asserts
 func TestModules_SeedOnlyAndHubWideFlags(t *testing.T) {
@@ -181,9 +177,6 @@ func TestModules_SeedOnlyAndHubWideFlags(t *testing.T) {
 	}
 }
 
-// TestModules_RowsRegisterTheirReinterpretation pins the reinterpretation each listed module registers.
-// The hub walk runs a module's reinterpretation only while its row declares it.
-//
 // Only the drift default change carries the board entries' run_settings and the local layers.
 //
 //testtiming:keep pins the orch, loom, motif, drift and batcher rows' Reinterpretations entries, which no walk test reads
@@ -226,11 +219,8 @@ func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 	}
 }
 
-// TestModules_EveryTemplateKeyClassified pins that each module's Categories classify every template unit.
-// It also pins that Categories name only paths the template holds.
-// The derived LocalKeys, LocalDenied and MachineKeys must match the record.
-// It is the one test that pins each module's whole key set, so a key nobody classified fails here,
-// and each failure names the key and the list or function it goes in.
+// Categories must name only paths the template holds,
+// and the derived LocalKeys, LocalDenied and MachineKeys must match the record.
 //
 //testtiming:keep pins the classification of every module's whole key set, which TestPrepareRunSettings never asserts
 func TestModules_EveryTemplateKeyClassified(t *testing.T) {
@@ -316,8 +306,8 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 	}
 }
 
-// keyListWayForward names the keys to add to and drop from the expected list called list in this test,
-// so that it matches got.
+// keyListWayForward returns a message on how to make the expected list called list match got:
+// which keys to add to it and drop from it, or to sort it when only the order differs.
 // It is the way forward when the classification change behind the mismatch is meant.
 func keyListWayForward(list string, got, want []string) string {
 	var steps []string
@@ -333,7 +323,6 @@ func keyListWayForward(list string, got, want []string) string {
 	return "if the classification is meant, " + strings.Join(steps, " and ") + " in this test"
 }
 
-// TestKeyListWayForward pins the message that tells which keys to add to or drop from an expected list.
 func TestKeyListWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -389,7 +378,7 @@ func holdsPath(units []string, entry string) bool {
 	return false
 }
 
-// TestModules_LocalLayerRefusals pins the local-layer verdict of keys that no loader test pins through its real load.
+// The table holds keys whose local-layer verdict no loader test pins through its real load.
 //
 //testtiming:keep pins per-module local-layer verdicts and the refusal naming file and key, which TestLayerRunSettings never asserts
 func TestModules_LocalLayerRefusals(t *testing.T) {
@@ -529,9 +518,6 @@ func TestLookup(t *testing.T) {
 	}
 }
 
-// TestFingerprint pins what the registry fingerprint is sensitive to.
-// It changes with a module's template, flags, open maps, per-name maps, name and overlay documents.
-// It does not change with its CheckLoad hook or an empty overlay.
 func TestFingerprint(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

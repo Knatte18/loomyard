@@ -1,4 +1,4 @@
-// campaign.go holds Preflight's check of a hardener campaign: the refusals a run meets before any agent spends tokens.
+// campaign.go holds the preflight check of a hardener campaign: the refusals a run meets before any agent spends tokens.
 
 package hardenshed
 
@@ -21,7 +21,7 @@ type LiveKey struct {
 	// Tiers are the key's own tiers.
 	Tiers []int
 	// Tested are the tiers a run of the key tests.
-	// They are Tiers with each tier's covers, as `lym gate test` narrows `{test_targets}`.
+	// They are Tiers with each tier's covers.
 	Tested []int
 }
 
@@ -39,19 +39,18 @@ type CampaignCheck struct {
 	Route func(key string) (string, error)
 }
 
-// CheckCampaign returns the first refusal of a campaign Preflight must not start, or nil.
+// CheckCampaign returns the first refusal of a campaign that must not start, or nil.
 // Each refusal names its way forward and ends with `lym loom resume`.
 // The refusals come in this order:
 // a harness substrate naming no harness command;
 // a package whose directory the worktree lacks;
 // the live key naming the billed tier, or naming more than one tier when copies run;
-// on the lym-hub substrate, a package holding no test of a tier the live key runs;
+// on the lym-hub substrate, whose tier markers are lym's own, a package holding no test of a tier the live key runs;
 // an empty reviewer or fixer list;
 // a reviewer list of two or more entries whose cyclic expansion repeats a model in neighbouring rounds;
 // and a soft cap of review rounds above the hard cap.
-// A config naming no package passes, since the seed pass then finds the module from the task's title and labels.
+// A config naming no package passes.
 // The template's live key passes, so a campaign needs no gate write of the hub's.
-// The tier-test check reads lym's own tier markers, so it runs on the lym-hub substrate alone.
 func CheckCampaign(in CampaignCheck) error {
 	cfg := in.Config
 
@@ -102,7 +101,6 @@ func CheckCampaign(in CampaignCheck) error {
 
 // copiesRun reports whether the live gate runs its concurrent copies.
 // They run when the live tests drive no LLM session, the concurrency is above 1 and the campaign names packages.
-// A copies call runs the same explicit packages in every copy.
 func copiesRun(llmDriving bool, concurrency int, packages []string) bool {
 	return !llmDriving && concurrency > 1 && len(packages) > 0
 }

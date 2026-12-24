@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecideDrive pins every row of the rule table, in order, with one row per stop class and the neighbours that decide between adjacent rows.
 func TestDecideDrive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -55,7 +54,7 @@ func TestDecideDrive(t *testing.T) {
 		name  string
 		stop  Stop
 		facts driveFacts
-		// records, when set, derive the facts' RepairCount through repairCount.
+		// records, when set, are the settle records the facts' RepairCount is counted from.
 		records          []SettleRecord
 		want             driveAction
 		wantFrictionNote bool
@@ -187,8 +186,6 @@ func TestDecideDrive(t *testing.T) {
 	}
 }
 
-// TestWakeRestarts pins when a completed wake restarts a stop key's repair count.
-// The count and the last re-step come from the settle records.
 func TestWakeRestarts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -245,8 +242,6 @@ func TestWakeRestarts(t *testing.T) {
 	}
 }
 
-// TestParseDriveStop covers the envelope's decode: an interrupted loop, a loop's pause reason and undecodable bytes.
-// Each decoded row also pins the stop key, which falls back to the top-level state when the loop object names none.
 func TestParseDriveStop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -255,8 +250,9 @@ func TestParseDriveStop(t *testing.T) {
 		name     string
 		envelope string
 		want     Stop
-		wantKey  StopKey
-		wantErr  bool
+		// wantKey's state is the envelope's top-level state when the loop object names none.
+		wantKey StopKey
+		wantErr bool
 	}{
 		{
 			name:     "interrupted loop object with its trace paths",

@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLaunchRemoteControlName_UnlistedStrandTakesTheFixedStrandName pins the name a launch passes.
-// Reed lists no orch strand in this case.
 func TestLaunchRemoteControlName_UnlistedStrandTakesTheFixedStrandName(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

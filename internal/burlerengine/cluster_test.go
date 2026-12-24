@@ -1,8 +1,6 @@
-// cluster_test.go tests auditClusterRound and auditFixRound against each violation kind:
-// fork-count mismatch, Agent call in a fork, write in a fork, a changed target, a push in a fork, and named spawns.
-// It also covers the cases that only warn,
-// and a twill fixer's fresh subagent, which the fix-round audit neither checks nor counts.
-// It matrixes the pushes read from a fork's Bash commands.
+// cluster_test.go tests the cluster-round and fix-round fork audits, violations and warnings alike,
+// including a twill fixer's fresh subagent, which the fix-round audit neither checks nor counts,
+// and the pushes read from a fork's Bash commands.
 
 package burlerengine
 
@@ -18,7 +16,6 @@ import (
 )
 
 // cleanFork returns a ForkReport that breaks no cluster-audit rule.
-// Tests mutate a copy of this base to trigger exactly one violation at a time.
 func cleanFork(path string) shuttleengine.ForkReport {
 	return shuttleengine.ForkReport{
 		TranscriptPath: path,
@@ -52,7 +49,8 @@ func TestAuditClusterRound(t *testing.T) {
 	tests := []struct {
 		name  string
 		forks []shuttleengine.ForkReport
-		// target is what became of the target; nil stands for one that was compared and did not change.
+		// target is what became of the target;
+		// nil stands for one that was compared and did not change.
 		target *shuttleengine.ForkTarget
 		// noAudit runs the case on a nil audit, and unrecorded on an audit with no comparison of the target.
 		noAudit, unrecorded bool
@@ -63,7 +61,8 @@ func TestAuditClusterRound(t *testing.T) {
 		wantErr      string
 		wantErrIs    error
 		wantWarnings []string
-		// fix runs the case through the fix-round audit, and wantForks is the fork count that audit must report.
+		// fix runs the case through the fix-round audit,
+		// and wantForks is the fork count that audit must report.
 		fix       bool
 		wantForks int
 		// wantWayForward is the text a violation's error ends with.

@@ -1,4 +1,5 @@
-// configchange_test.go covers the wording of config-change events, and that an untracked layer's values stay out of it.
+// configchange_test.go covers the wording of config-change events,
+// and that an untracked layer's values stay out of it.
 
 package hubevents_test
 

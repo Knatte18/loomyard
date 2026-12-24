@@ -19,7 +19,7 @@ import (
 )
 
 // carryHub lays out a board dir holding boardJSON, and a prime and one worktree called task-a, under a temp dir.
-// The board dir is a git checkout with no commit, laid out by hand so no git process runs.
+// The board dir is a git checkout with no commit, and no git process runs to make it.
 // It returns the walk geometry and the hub's code worktrees, the prime first.
 func carryHub(t *testing.T, boardJSON string) (Geometry, []fabriclayout.CodeWorktree) {
 	t.Helper()
@@ -42,9 +42,6 @@ func carryHub(t *testing.T, boardJSON string) (Geometry, []fabriclayout.CodeWork
 	return geom, []fabriclayout.CodeWorktree{{Path: prime, Anchor: prime, Main: true}, {Path: task, Anchor: task}}
 }
 
-// TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard pins when the carry leaves board.json alone.
-// A carry that cannot read the board is skipped with board.json as it was.
-// A board with no old key is never written.
 func TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

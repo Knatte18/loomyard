@@ -1,6 +1,5 @@
 // discussion_test.go — untagged Tier-1 unit tests for the loom producers' prompts and the shared twill fixtures.
-// Pure Go over an in-memory Config and a temp-dir modelspec registry;
-// no live hub, reed, or network involved.
+// They need no live hub or other process and no network.
 
 package loomengine
 
@@ -27,12 +26,6 @@ func lensNames(resolved []lenses.Lens) []string {
 	return names
 }
 
-// TestProducerSpecs_SkillsAndParentDirective verifies each loom producer carries its config role.
-// It also checks that no producer carries skills of its own.
-// It checks that the prompt names the told parent, and that an empty parent renders the no-parent variant.
-// Every row reads the lead and its prompt through seatengine.Prompts, under a geometry that names the parent.
-// The operator-ban line is absent only for the interactive Discussion.
-//
 //testtiming:keep pins the told parent, the no-parent variant and the operator-ban line, which TestSeatTables does not assert
 func TestProducerSpecs_SkillsAndParentDirective(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -46,7 +39,7 @@ func TestProducerSpecs_SkillsAndParentDirective(t *testing.T) {
 		t.Fatalf("modelspec.LoadRegistry(t.TempDir()) = _, %v; want nil error", err)
 	}
 
-	// leadOfTable builds a table over a seeded stencils directory and returns the lead and its prompt.
+	// leadOfTable returns the lead and its prompt for the table that build makes from a seeded stencils directory.
 	// The prompt is composed under a geometry that names parent.
 	leadOfTable := func(build func(stencilsDir string) (seatengine.Table, error), parent string) (seatengine.Seat, string, error) {
 		stencilsDir := newTestStencilsDir(t)
@@ -58,7 +51,7 @@ func TestProducerSpecs_SkillsAndParentDirective(t *testing.T) {
 			WorktreeRoot: layout.WorktreePath(),
 			AnchorPath:   layout.AnchorPath(),
 			StencilsDir:  stencilsDir,
-			// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
+			// A seat that names no engine needs a default, for its edit directive.
 			DefaultEngine: "claude",
 			ParentName:    parent,
 			Shortname:     "ly",

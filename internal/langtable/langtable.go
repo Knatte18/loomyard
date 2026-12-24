@@ -27,7 +27,7 @@ var shippedFile []byte
 type ScopeKind int
 
 // The scope kinds a row may name.
-// The zero kind narrows nothing, so a gate config built with no row runs every tier whole.
+// The zero kind narrows nothing.
 const (
 	// ScopeWhole narrows nothing: every scoped form runs whole, bar a diff of inert paths alone, which runs nothing.
 	ScopeWhole ScopeKind = iota
@@ -153,7 +153,7 @@ const (
 var dependencyKindNames = []string{"none", "go-sum", "nuget-lock", "uv-lock", "npm-lock", "cargo-lock"}
 
 // PlanKind names the plan-language code a language's plans turn on:
-// its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding a test scoper reads.
+// its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding for a test scoper.
 type PlanKind int
 
 // The plan kinds a row may name.
@@ -211,47 +211,47 @@ const (
 // importRemoverKindNames are the import remover kinds' names in the table file, indexed by kind.
 var importRemoverKindNames = []string{"none", "dotnet-style"}
 
-// ScopeKinds returns every scope kind: the names a row may spell, and the kinds a registry must cover.
+// ScopeKinds returns every scope kind: the names a row may spell.
 func ScopeKinds() []ScopeKind {
 	return kindsOf[ScopeKind](scopeKindNames)
 }
 
-// RedFirstKinds returns every red-first kind: the names a row may spell, and the kinds a registry must cover.
+// RedFirstKinds returns every red-first kind: the names a row may spell.
 func RedFirstKinds() []RedFirstKind {
 	return kindsOf[RedFirstKind](redFirstKindNames)
 }
 
-// ExtrasKinds returns every gate extras kind: the names a row may spell, and the kinds a registry must cover.
+// ExtrasKinds returns every gate extras kind: the names a row may spell.
 func ExtrasKinds() []ExtrasKind {
 	return kindsOf[ExtrasKind](extrasKindNames)
 }
 
-// BuildCacheKinds returns every build cache kind: the names a row may spell, and the kinds a registry must cover.
+// BuildCacheKinds returns every build cache kind: the names a row may spell.
 func BuildCacheKinds() []BuildCacheKind {
 	return kindsOf[BuildCacheKind](buildCacheKindNames)
 }
 
-// ToolchainKinds returns every toolchain kind: the names a farm block may spell, and the kinds a registry must cover.
+// ToolchainKinds returns every toolchain kind: the names a farm block may spell.
 func ToolchainKinds() []ToolchainKind {
 	return kindsOf[ToolchainKind](toolchainKindNames)
 }
 
-// DependencyKinds returns every dependency kind: the names a farm block may spell, and the kinds a registry must cover.
+// DependencyKinds returns every dependency kind: the names a farm block may spell.
 func DependencyKinds() []DependencyKind {
 	return kindsOf[DependencyKind](dependencyKindNames)
 }
 
-// PlanKinds returns every plan kind: the names a row may spell, and the kinds a registry must cover.
+// PlanKinds returns every plan kind: the names a row may spell.
 func PlanKinds() []PlanKind {
 	return kindsOf[PlanKind](planKindNames)
 }
 
-// FormatterKinds returns every formatter kind: the names a row may spell, and the kinds a registry must cover.
+// FormatterKinds returns every formatter kind: the names a row may spell.
 func FormatterKinds() []FormatterKind {
 	return kindsOf[FormatterKind](formatterKindNames)
 }
 
-// ImportRemoverKinds returns every import remover kind: the names a row may spell, and the kinds a registry must cover.
+// ImportRemoverKinds returns every import remover kind: the names a row may spell.
 func ImportRemoverKinds() []ImportRemoverKind {
 	return kindsOf[ImportRemoverKind](importRemoverKindNames)
 }
@@ -467,7 +467,7 @@ func (r Row) DeclaresTestFiles() bool {
 // A file with one of the row's source extensions whose base name opens with a name prefix is one too.
 // So is such a file under a directory whose name ends in a directory suffix.
 // A row that names no pattern reads every path as a test file.
-// A cap built on it then over-covers rather than lets a test edit through.
+// That over-covers rather than lets a test edit through.
 func (r Row) IsTestFile(p string) bool {
 	if !r.DeclaresTestFiles() || r.NamesTestFile(p) {
 		return true
@@ -632,8 +632,7 @@ func (t Table) SourceExtensionsOf(kind ScopeKind) []string {
 	return extensions
 }
 
-// Shipped returns the table lym ships, parsed once.
-// It panics on a shipped file that does not parse, which a test of this package catches before release.
+// Shipped returns the table lym ships.
 var Shipped = sync.OnceValue(func() Table {
 	table, err := Parse(shippedFile)
 	if err != nil {
@@ -718,13 +717,7 @@ var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 var interpreterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // Parse reads a table file.
-// It refuses an unknown key, a row with no name, two rows of one name and a kind its concern does not declare.
-// It also refuses a source extension two rows share and an extension not of a dot and lowercase letters and digits.
-// It refuses a script interpreter not of a lowercase letter followed by lowercase letters, digits and dashes.
-// That holds for a row's interpreters and the unrowed ones alike.
-// It refuses a glyph alphabet name that equals another row's name or that two rows share.
-// It refuses a row with both a farm block and a farm reference, and a farm reference to a row that owns no block.
-// A block must name a program, a version pattern that compiles and a relative program path.
+// A farm block must name a program, a version pattern that compiles and a relative program path.
 // Its run settings must be of the form NAME=value, with no placeholder but {home}, {temp}, {root} and {toolchain}.
 // A row's session settings must be of the form NAME=value too, each name once.
 // A row's preset must map module names to dotted keys and their values, each name once.
@@ -895,7 +888,6 @@ func parsePlan(spelled planFile) (Plan, error) {
 }
 
 // parseSession resolves a row's session settings into variable names and values.
-// An entry that is not NAME=value, and a name given twice, are refused.
 func parseSession(spelled sessionFile) (Session, error) {
 	if len(spelled.Settings) == 0 {
 		return Session{}, nil

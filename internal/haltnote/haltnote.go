@@ -14,7 +14,8 @@ const NoteID = "loom-halt"
 
 const (
 	titlePrefix = "loom halted "
-	// minFence is the shortest fence around the reason; a reason that holds a backtick run as long gets a longer one.
+	// minFence is the shortest fence around the reason;
+	// a reason that holds a backtick run as long gets a longer one.
 	minFence      = "```"
 	fenceRune     = '`'
 	historyHeader = "history:"
@@ -26,7 +27,8 @@ const (
 	// The field counts the further identical steps folded into the row and names the newest one's time.
 	repeatsPrefix = "repeats "
 	lastAtInfix   = ", last at "
-	// parentHeader opens a section that older binaries wrote; Parse skips every line under it.
+	// parentHeader opens a section found only in older notes;
+	// every line under it is skipped.
 	parentHeader   = "parent fabric status:"
 	rowSeparator   = " / "
 	noteFileName   = NoteID + ".md"
@@ -39,7 +41,8 @@ type Note struct {
 	Producer string
 	State    string
 	Reason   string
-	// Anomaly is the anomaly kind the halt classifies as; empty omits the `anomaly:` line.
+	// Anomaly is the anomaly kind the halt classifies as;
+	// empty omits the `anomaly:` line.
 	Anomaly string
 	// HistoryEntries is the value of the `history_entries:` line.
 	HistoryEntries int
@@ -64,8 +67,7 @@ type Row struct {
 // Render returns the halt note file for n: a title, the reason in a fence, then the producer, state and history lines.
 // The reason keeps its line breaks.
 // Its fence is longer than every backtick run in it, so a markdown report with fences of its own stays whole.
-// A history row that folds repeated steps carries `repeats <N>, last at <time>`,
-// so a note written at a repeat halt shows the repeat and its time.
+// A history row that folds repeated steps carries `repeats <N>, last at <time>`.
 // A history row whose step handed the run on ends with `routed to <producer>`.
 func Render(n Note) []byte {
 	var b strings.Builder
@@ -96,7 +98,7 @@ func Render(n Note) []byte {
 	return []byte(b.String())
 }
 
-// fenceFor returns the fence Render puts around reason:
+// fenceFor returns the fence to put around reason:
 // three backticks, or one more than the longest backtick run in reason, so no line of reason closes it.
 func fenceFor(reason string) string {
 	longest, run := 0, 0
@@ -117,7 +119,8 @@ func isFenceLine(line string) bool {
 }
 
 // cutReason splits text at its fenced reason.
-// The opening fence is the first fence line; the reason runs to the next line equal to it.
+// The opening fence is the first fence line;
+// the reason runs to the next line equal to it.
 // It returns the reason, the text after the closing fence, and false when text holds no closed fence.
 func cutReason(text string) (reason, rest string, ok bool) {
 	for offset := 0; offset < len(text); {
@@ -139,7 +142,6 @@ func cutReason(text string) (reason, rest string, ok bool) {
 
 // Parse reads a halt note back, skipping every line it does not know.
 // The reason keeps its line breaks.
-// It errors only when the `producer:` or `state:` line is missing.
 func Parse(data []byte) (Note, error) {
 	var n Note
 	var sawProducer, sawState bool
@@ -191,6 +193,7 @@ func Parse(data []byte) (Note, error) {
 	return n, nil
 }
 
+// parseRow returns the history row that line holds, and false when line holds none.
 func parseRow(line string) (Row, bool) {
 	body, ok := strings.CutPrefix(line, "- ")
 	if !ok {

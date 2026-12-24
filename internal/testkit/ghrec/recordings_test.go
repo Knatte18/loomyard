@@ -1,4 +1,4 @@
-// recordings_test.go replays each scenario over its recording through a real pullrequest client.
+// recordings_test.go replays each scenario over its recording through a real pull request client.
 // It also pins how a recording is made and what a replay answers and refuses.
 
 package ghrec_test
@@ -145,9 +145,7 @@ func TestReplayClient_SendsToTheReplayAndDecodes(t *testing.T) {
 	}
 }
 
-// TestRecorderAndReplay_BindTheTestsOwnValues records a run of requests, then saves and loads the recording.
-// It replays the loaded recording with other bound values.
-// The answers it records are opaque text the kit never interprets, standing for no GitHub answer.
+// The answers the test records are opaque text the kit never interprets, standing for no GitHub answer.
 func TestRecorderAndReplay_BindTheTestsOwnValues(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -412,9 +410,7 @@ func TestReplay_FailsABodyReadWithTheTextTheClientReadWhenRecorded(t *testing.T)
 	}
 }
 
-// TestRecorderAndReplay_KeepTheHeadersGoGithubReads records a redirected request and replays it through go-github.
-// The replay follows the kept Location to the moved answer.
-// go-github reads that answer's rate-limit, Retry-After and OTP headers.
+// go-github reads an answer's rate-limit, Retry-After and OTP headers.
 func TestRecorderAndReplay_KeepTheHeadersGoGithubReads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

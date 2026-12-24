@@ -1,11 +1,6 @@
 // refusal.go declares the pure decisions behind orch's refusals.
 // The pre-run's rule is that every orch verb runs from the hub's prime worktree or a beam.
 // The bring-up's refusals are the checks of a worktree and a beam before orch comes up.
-//
-// refuseNonPrime repeats a sibling cli package's check with orch wording rather than importing it.
-// A cli package importing another would couple two cobra seams.
-// The caller runs fabricengine.RequireDrivableWorktree first.
-// The name comparison alone admits the prime's fabric sibling, whose own prime is itself.
 
 package orchcli
 
@@ -39,22 +34,19 @@ type beamFacts struct {
 
 // ownLandingHold reports whether a held beam's hold is its own pawl run's:
 // the beam pair's own run status is found, not done, and its current producer is the producer half of the board status.
-// That covers Finalize and Beam-Down, and a halt at a retired row, before the move off it lifts it;
-// a hold whose producer the pair's own run does not stand at is held by something else.
+// That covers Finalize and Beam-Down, and a halt at a retired row, before the move off it lifts it.
 func ownLandingHold(boardStatus *string, run shedengine.Status, runFound bool) bool {
 	producer, isRunStatus := boardengine.RunStatusProducer(boardStatus)
 	return isRunStatus && runFound && run.State != shedengine.StateDone && run.CurrentProducer == producer
 }
 
 // beamUpRefusal returns nil when an orch may come up in the beam slug, or in the prime when slug is empty, on the machine here.
+// Otherwise it returns a refusal that names its way forward.
 // owner is the machine the worktree reads as owned by, empty for none.
 // elsewhere says owner is another machine than here.
 // moveWayForward is the way forward of a standing anchor change, empty for none.
-// A root-driven beam, rootDriven, is refused naming where its tasks are driven and the adopt that makes it self-driven;
-// a worktree another machine owns is refused naming the owner and the takeover;
-// a standing anchor change is refused naming its way forward;
-// and a beam whose entry a run other than its own landing holds is refused naming that run's status verb.
-// A beam held by its own landing, ownLanding, is no refusal.
+// An orch may come up when the beam is not root-driven (rootDriven), no other machine owns the worktree,
+// no anchor change stands, and no run other than the beam's own landing (ownLanding) holds its entry.
 func beamUpRefusal(slug, here, owner string, elsewhere bool, moveWayForward string, held, ownLanding bool, status string, rootDriven bool) error {
 	subject, adopted := fmt.Sprintf("beam %q", slug), slug
 	if slug == "" {
@@ -76,8 +68,11 @@ func beamUpRefusal(slug, here, owner string, elsewhere bool, moveWayForward stri
 }
 
 // refuseNonPrime returns nil only when primeNameErr is nil and worktreeName equals primeName or the worktree is a beam.
-// An unresolvable prime name is a refusal, never a pass-through: it means the hub geometry is already broken,
+// An unresolvable prime name means the hub geometry is already broken,
 // and orch must not create a session from an unverified vantage point.
+// Run fabricengine.RequireDrivableWorktree first:
+// the name comparison alone admits the prime's fabric sibling, whose own prime is itself.
+// Do not import a sibling cli package for this check: a cli package importing another would couple two cobra seams.
 func refuseNonPrime(worktreeName, primeName string, primeNameErr error, beam bool) error {
 	if primeNameErr != nil {
 		return fmt.Errorf("orch: cannot verify this is the hub's prime worktree: %w", primeNameErr)

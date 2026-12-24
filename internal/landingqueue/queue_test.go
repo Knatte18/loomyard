@@ -16,8 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMain runs the package's tests under testmain.Main.
-// Their temp files then live in the process run directory and go with it.
+// TestMain runs the package's tests with their temp files in the process run directory,
+// so the files go with it.
 func TestMain(m *testing.M) {
 	os.Exit(testmain.Main(m))
 }
@@ -50,6 +50,7 @@ func testEntry(slug string, second int) Entry {
 	}
 }
 
+// join joins entry to the queue of store.
 func join(t *testing.T, store *Store, entry Entry) {
 	t.Helper()
 	if err := store.Join(entry); err != nil {
@@ -57,6 +58,7 @@ func join(t *testing.T, store *Store, entry Entry) {
 	}
 }
 
+// setOutcome gives the entry of slug in store an outcome and its commit.
 func setOutcome(t *testing.T, store *Store, slug string, outcome Outcome, commit string) {
 	t.Helper()
 	if err := store.SetOutcome(slug, outcome, commit); err != nil {
@@ -64,6 +66,7 @@ func setOutcome(t *testing.T, store *Store, slug string, outcome Outcome, commit
 	}
 }
 
+// read returns the entry of slug in store, found false when none stands.
 func read(t *testing.T, store *Store, slug string) (Entry, bool) {
 	t.Helper()
 	entry, found, err := store.Read(slug)
@@ -73,6 +76,7 @@ func read(t *testing.T, store *Store, slug string) (Entry, bool) {
 	return entry, found
 }
 
+// slugs returns the slugs of the entries of store in join order.
 func slugs(t *testing.T, store *Store) []string {
 	t.Helper()
 	entries, err := store.Entries()

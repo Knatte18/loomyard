@@ -10,8 +10,7 @@ import (
 )
 
 // Carrier carries the hub's hibernate request for the running process, the prime's dobby.
-// It takes up a pending request no live process carries, and runs the request's sequence in a goroutine of its own,
-// so the dobby's ticks never wait on it.
+// It takes up a pending request no live process carries, and runs the request's sequence without blocking its caller.
 // It is safe for concurrent use.
 type Carrier struct {
 	deps Deps
@@ -20,8 +19,8 @@ type Carrier struct {
 	// The phase field is the last phase that sequence wrote.
 	running bool
 	phase   Phase
-	// sequences tracks the goroutine of every sequence, so a caller in the package can wait for each to end,
-	// its last write to the request file included.
+	// sequences tracks the goroutine of every sequence;
+	// waiting on it waits for each to end, its last write to the request file included.
 	sequences sync.WaitGroup
 }
 
@@ -40,10 +39,9 @@ func (c *Carrier) setPhase(phase Phase) {
 }
 
 // Tick takes up the pending request when no sequence of this carrier is in flight.
-// It starts the sequence in a goroutine and returns at once.
+// It starts the sequence and returns at once.
 // No request, a terminal one and one another live process carries are left alone.
-// The error is a failed read or write of the request file, or a failed lift of the pause entry a takeover clears;
-// the sequence's own errors are logged when it ends.
+// The sequence's own errors are logged when it ends.
 func (c *Carrier) Tick() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -97,13 +95,11 @@ func (c *Carrier) HoldsReexec() bool {
 }
 
 // takeUp records the running process as the carrier of the pending request under the request lock.
-// It returns the request to carry.
-// It takes up a request no live process carries, and one naming the running process itself.
-// A re-exec of the process leaves such a request behind.
-// No request, a terminal one, and one another live process carries are left alone.
+// It returns the request to carry and reports whether it took one up.
+// It takes up a request that is not terminal when no live process carries it,
+// or when it names the running process itself, as a re-exec of the process leaves it.
 // A request taken up in the pausing or confirming phase has the pause entry it owns lifted and goes back to waiting,
 // so its sequence starts again from the trigger.
-// A failed lift writes nothing and is returned.
 func takeUp(deps Deps) (Request, bool, error) {
 	var taken Request
 	ok := false

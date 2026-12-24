@@ -61,10 +61,9 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the ide module's configuration through the hub-wide layer stack under dirs.
-// A hub whose base file is absent resolves the template under the local layer present.
-// This keeps opening a window from failing on a hub not yet reconciled.
-// It refuses an ide.open_files entry that is empty, absolute or climbs out of the worktree, naming the key.
+// LoadConfig returns the ide module's hub-wide configuration for dirs.
+// For a hub with no base ide.yaml it returns the template's values under any local override,
+// so that opening a window does not fail on a hub not yet reconciled.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

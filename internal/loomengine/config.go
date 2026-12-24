@@ -1,9 +1,6 @@
-// config.go loads loom's configuration: the Config type mirrors the keys of loom.yaml.
-// LoadConfig validates and resolves those keys.
-// A bad value fails at load time, not hours into a run when its producer first spawns.
-// The discussion perch's keys live in motif.yaml, which LoadConfig reads through LoadMotifConfig.
-// The plan perch's keys live in arras.yaml, which LoadConfig never reads.
-// Config.WithTapestry copies them in for the callers that serve the Plan-Review segment.
+// config.go holds the paths of loom's files and loom's configuration.
+// The configuration comes from loom.yaml, and the discussion perch's keys from motif.yaml.
+// Loading it never reads arras.yaml, which holds the plan perch's keys.
 
 package loomengine
 
@@ -31,23 +28,21 @@ import (
 // A lower configured value is raised to it with one warning.
 const stepIdleTimeoutFloorMin = 1
 
-// discussionDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName.
-// The joined path is the discussion phase's output directory.
+// discussionDirName is the name of the discussion phase's output directory under `_lym`.
 // loomengine is this segment's sole declarer.
 const discussionDirName = "discussion"
 
-// landingDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName.
-// The joined path is the directory holding the landing change description.
+// landingDirName is the name of the directory under `_lym` that holds the landing change description.
 // loomengine is this segment's sole declarer.
 const landingDirName = "landing"
 
-// projectDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName.
-// The joined path is the directory of every beam's project record, with one subdirectory per beam slug.
+// projectDirName is the name of the directory under `_lym` that holds every beam's project record,
+// with one subdirectory per beam slug.
 // loomengine is this segment's sole declarer.
 const projectDirName = "project"
 
-// reworkDirName is the relative-path segment loomengine joins onto LoomDurableDir.
-// The joined path is the directory holding one round-<N> directory per rejection round.
+// reworkDirName is the name of the directory under loom's durable run directory
+// that holds one round-<N> directory per rejection round.
 // loomengine is this segment's sole declarer.
 const reworkDirName = "rework"
 
@@ -57,24 +52,21 @@ const reworkDirName = "rework"
 // The loom status file and its two locks live in internal/shedrun's run directory, not under this segment.
 const loomDirName = lymdirs.LoomDirName
 
-// reviewsDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName.
-// The joined path is the durable run root of the review segments.
+// reviewsDirName is the name of the review segments' durable run root under `_lym`.
 // loomengine is this segment's sole declarer.
 const reviewsDirName = "reviews"
 
-// amendmentRecordFileName is the file name loomengine joins onto LoomDurableDir.
-// The joined path is the plan amendment record.
+// amendmentRecordFileName is the file name of the plan amendment record in loom's durable run directory.
 // loomengine is this segment's sole declarer.
 const amendmentRecordFileName = "amendment.yaml"
 
-// frictionDirName is the relative-path segment loomengine joins onto LoomDurableDir.
-// The joined path is the Tier 2 friction leaf's directory.
+// frictionDirName is the name of the Tier 2 friction leaf's directory under loom's durable run directory.
 // loomengine is this segment's sole declarer.
 const frictionDirName = "friction"
 
-// DiscussionDirRel returns the discussion output directory relative to the worktree anchor.
-// It is the join of lymdirs.LymDirName and discussionDirName.
-// Callers building a fabric commit pathspec use it so they never name a directory segment loomengine owns.
+// DiscussionDirRel returns the path of the discussion output directory, `_lym/discussion`,
+// relative to the worktree anchor.
+// It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
 func DiscussionDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, discussionDirName)
 }
@@ -87,15 +79,13 @@ func DiscussionDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), DiscussionDirRel())
 }
 
-// LandingDirRel returns the landing directory relative to the worktree anchor.
-// It is the join of lymdirs.LymDirName and landingDirName.
-// Callers building a fabric commit pathspec use it so they never name a directory segment loomengine owns.
+// LandingDirRel returns the path of the landing directory, `_lym/landing`, relative to the worktree anchor.
+// It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
 func LandingDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, landingDirName)
 }
 
 // LandingDir returns the path to the directory holding the landing change description for this worktree.
-// The description file inside it is named by the summaryparser package.
 // It is AnchorPath-anchored.
 // Per the Cwd Resolution Invariant, no other package may construct this path.
 func LandingDir(l *lymcwd.Location) string {
@@ -147,7 +137,7 @@ func BeamLandingLockPath(l *lymcwd.Location) string {
 }
 
 // DiscussionDecisionRecordRel returns the worktree-anchor-relative path of the decision record.
-// A caller building a fabric commit pathspec for the record alone never has to name a segment loomengine owns.
+// It suits a fabric commit pathspec for the record alone, which then names no segment loomengine owns.
 func DiscussionDecisionRecordRel() string {
 	return filepath.Join(DiscussionDirRel(), "decision-record.md")
 }
@@ -207,12 +197,11 @@ func ProjectSupportLog(l *lymcwd.Location, slug string) string {
 	return filepath.Join(ProjectDir(l, slug), "support-log.md")
 }
 
-// LoomDriverLog returns the path to the file capturing the stdout and stderr of the detached driver.
-// It holds the output of the driver for this worktree's session bootstrap.
-// It is AnchorPath-anchored; it lives under the ephemeral tree at the mirrored subpath of the durable status file.
-// It follows the Durable-vs-Ephemeral State Invariant.
-// It exists as an accessor rather than an inline path because cmd/lym's transient guard walks
-// constructors, not call sites.
+// LoomDriverLog returns the path to the file capturing the stdout and stderr of the detached driver
+// for this worktree's session bootstrap.
+// It is AnchorPath-anchored, in loom's directory under the never-tracked dot-lym directory,
+// per the Durable-vs-Ephemeral State Invariant.
+// Never build this path inline: the transient-path guard checks path-building functions, not call sites.
 func LoomDriverLog(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName, "driver.log")
 }
@@ -220,8 +209,7 @@ func LoomDriverLog(l *lymcwd.Location) string {
 // LoomBootstrapLock returns the path to the advisory lock file serialising the bootstrap's probe-and-spawn sequence.
 // It is AnchorPath-anchored; it lives under the ephemeral tree at the mirrored subpath of the durable status file.
 // It follows the Durable-vs-Ephemeral State Invariant.
-// It is a third lock, distinct from the per-persist status lock and from the whole-run lock.
-// It is released before the success envelope is printed.
+// It is distinct from the per-persist status lock and from the whole-run lock.
 func LoomBootstrapLock(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName, "bootstrap.lock")
 }
@@ -230,20 +218,20 @@ func LoomBootstrapLock(l *lymcwd.Location) string {
 // `lym loom step` records it after every completed step.
 // `lym loom start` records it right before it spawns a driver.
 // It holds the persisted history length and state as that step or spawn left them.
-// It suppresses at most one entry observation, the first.
-// It does so only when the voucher's history length and state equal what was recorded.
-// A voucher whose spawn then fails its readiness check stays until the next start or completed step overwrites it.
-// Until then, it suppresses at most one later matching observation.
+// It suppresses at most one entry observation, the first,
+// and only when the voucher's history length and state equal what was recorded.
+// After a spawn that fails its readiness check, it stays until the next start or completed step overwrites it,
+// and until then suppresses at most one later matching observation.
 // A driver start that is spawned and then dies mid-run is not noted,
 // and its evidence stays in the driver log and trace.
-// It is AnchorPath-anchored; it lives under the ephemeral tree at the mirrored subpath of the durable status file.
-// It is ephemeral because the voucher is never tracked, per the Durable-vs-Ephemeral State Invariant.
 // It exists because a completed step leaves the status file byte-identical to a driver that died mid-run:
 // state running, run lock free, history non-empty.
 // Without this voucher, the next run's entry observation reads as a crash-resume for a task in which nothing crashed.
 // A step killed mid-producer never writes it, so a genuine step-crash still reports.
-// Losing the voucher, as a fresh clone or a fabric re-wire does, costs at most one spurious crash-resume note.
-// That cost is why it is machine-local rather than durable.
+// It is AnchorPath-anchored, in loom's directory under the never-tracked dot-lym directory,
+// per the Durable-vs-Ephemeral State Invariant.
+// It is machine-local rather than durable because losing it, as a fresh clone or a fabric re-wire does,
+// costs at most one spurious crash-resume note.
 func LoomHandoffVoucher(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName, "handoff-voucher.json")
 }
@@ -255,37 +243,34 @@ func LoomHandoffVoucherLock(l *lymcwd.Location) string {
 }
 
 // LoomScratchDir returns the path to loom's ephemeral scratch directory for this worktree.
-// It is AnchorPath-anchored, under lymdirs.DotLymDirName joined with loomDirName.
+// It is `.lym/loom` under the worktree anchor.
 // It is the mirrored-subpath counterpart of the durable "loom" segment, per the Durable-vs-Ephemeral State Invariant.
-// The directory is the run directory that shedrun owns.
 func LoomScratchDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName)
 }
 
-// LoomReworkDirRel returns the worktree-anchor-relative path of the rework directory.
-// It exists so a caller building a fabric commit pathspec never has to name a directory segment loomengine owns.
+// LoomReworkDirRel returns the path of the rework directory, `_lym/loom/rework`, relative to the worktree anchor.
+// It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
 func LoomReworkDirRel() string {
 	return filepath.Join(LoomDurableDirRel(), reworkDirName)
 }
 
 // LoomReworkDir returns the root holding one round-<N> directory per rejection round for this worktree.
 // It is durable: each round's findings, record, coverage map and prior-generation archive are tracked run content.
-// The round that wrote them commits them with the new plan generation.
+// They are committed with the new plan generation.
 // It sits under the durable loom directory.
 // Per the Cwd Resolution Invariant, no other package may construct this path.
 func LoomReworkDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), LoomReworkDirRel())
 }
 
-// LoomReviewsDirRel returns the path of the reviews directory relative to the worktree anchor:
-// the join of lymdirs.LymDirName and reviewsDirName.
-// It exists so a caller building a fabric commit pathspec never has to name a directory segment loomengine owns.
+// LoomReviewsDirRel returns the path of the reviews directory, `_lym/reviews`, relative to the worktree anchor.
+// It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
 func LoomReviewsDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, reviewsDirName)
 }
 
 // LoomReviewsDir returns the path to the root every review segment's `run_subdir` resolves against for this worktree.
-// It is the value that shedrecipe.Env.RunRoot takes.
 // It is durable: the files written under it are tracked content committed by loom's per-transition status commit.
 // Its timestamped archive siblings are committed the same way.
 // Per the Cwd Resolution Invariant, no other package may construct this path.
@@ -293,8 +278,7 @@ func LoomReviewsDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), LoomReviewsDirRel())
 }
 
-// LoomDurableDirRel returns the path of loom's durable run directory relative to the worktree anchor:
-// the join of lymdirs.LymDirName and loomDirName.
+// LoomDurableDirRel returns the path of loom's durable run directory, `_lym/loom`, relative to the worktree anchor.
 // Everything under this directory is tracked run content committed by loom's per-transition status commit.
 func LoomDurableDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, loomDirName)
@@ -307,9 +291,9 @@ func LoomDurableDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), LoomDurableDirRel())
 }
 
-// LoomAmendmentRecordRel returns the path of the plan amendment record relative to the worktree anchor:
-// the durable directory's relative path joined with amendmentRecordFileName.
-// It exists so a caller building a fabric commit pathspec never has to name a segment loomengine owns.
+// LoomAmendmentRecordRel returns the path of the plan amendment record, `_lym/loom/amendment.yaml`,
+// relative to the worktree anchor.
+// It suits a fabric commit pathspec, which then names no segment loomengine owns.
 func LoomAmendmentRecordRel() string {
 	return filepath.Join(LoomDurableDirRel(), amendmentRecordFileName)
 }
@@ -352,9 +336,8 @@ func LoomFrictionDir(l *lymcwd.Location) string {
 	return filepath.Join(LoomDurableDir(l), frictionDirName)
 }
 
-// LoomFrictionDirRel returns the path of the friction directory relative to the worktree anchor:
-// the join of the durable directory's relative path and the friction segment.
-// A reader of a git tree applies filepath.ToSlash to it.
+// LoomFrictionDirRel returns the path of the friction directory, `_lym/loom/friction`, relative to the worktree anchor.
+// To look it up in a git tree, apply filepath.ToSlash to it.
 func LoomFrictionDirRel() string {
 	return filepath.Join(LoomDurableDirRel(), frictionDirName)
 }
@@ -396,7 +379,7 @@ func LandingCheckpointSlug(subject string) (string, bool) {
 // Config represents the resolved loom.yaml configuration, one nested struct per area of the file.
 // Its Plan and Parts areas hold the plan perch's values, which arras.yaml owns;
 // they stay at their zero value until arras.yaml is applied to the config.
-// Its Discussion area holds the discussion perch's values, which motif.yaml owns and LoadConfig fills from it.
+// Its Discussion area holds the discussion perch's values, which motif.yaml owns and loading fills in.
 type Config struct {
 	Discussion DiscussionConfig `yaml:"-"`
 	Code       CodeConfig       `yaml:"code"`
@@ -552,7 +535,7 @@ func (e *advisorShapeError) Error() string {
 	return e.text
 }
 
-// UnmarshalYAML accepts a sequence of mappings with the keys name and model and rejects any other shape, a string entry included.
+// UnmarshalYAML accepts a sequence of mappings with the keys name and model.
 func (l *DiscussionAdvisorList) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.SequenceNode {
 		return &advisorShapeError{text: fmt.Sprintf("value at line %d is not a list of {name, model} entries; %s", node.Line, advisorWayForward)}
@@ -570,7 +553,7 @@ func (l *DiscussionAdvisorList) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // ConfigOpenMaps returns the loom.yaml paths whose value is a scalar, a per-round list or a list of entries.
-// The configengine carries those values whole through reconcile and --set.
+// Those values are carried whole through reconcile and --set.
 func ConfigOpenMaps() []string {
 	return []string{
 		"review.reviewer_model", "review.fixer_model",
@@ -633,9 +616,8 @@ func ConfigSpec() configengine.Spec {
 			"code.review_parent_timeout_min": none,
 			"notify_parent_on":               none,
 		},
-		// The pr area and its old flat names set the PR-Review row's parent ask and in-place fixes.
-		// Both are gone: the parent orch never reviews a pull request.
-		// The PR-Review session fixes every finding in place.
+		// The pr area and its old flat names are retired: the parent orch never reviews a pull request,
+		// and the PR-Review session fixes every finding in place.
 		RetiredKeys: map[string]configengine.Category{
 			"fan_review":                   none,
 			"pr_review":                    none,
@@ -717,12 +699,11 @@ func segmentModelKeys(cfg Config) []segmentModelList {
 	}
 }
 
-// LoomModule is the config module whose YAML file holds the model keys a seat's refusal names.
+// LoomModule is the name of the config module whose YAML file holds loom's model keys.
 const LoomModule = "loom"
 
-// validateDiscussionAdvisors rejects an advisor whose name is missing or blank, or repeats an earlier entry.
-// It rejects a name that seatengine.ValidateSeatName refuses.
-// It rejects a model that is no model-spec or that the registry does not define.
+// validateDiscussionAdvisors checks that each advisor has a valid, non-blank seat name that no earlier entry has,
+// and a model-spec that reg defines.
 // Each error names the key and the 1-based entry.
 func validateDiscussionAdvisors(advisors DiscussionAdvisorList, reg modelspec.Registry) error {
 	refuse := func(entry int, err error) error {
@@ -761,8 +742,8 @@ func fanKeys(cfg Config) []lenses.FanKey {
 	}
 }
 
-// ValidateLocalValues checks the review budget and hard-cap keys a local-layer document sets, through reviewbudget.
-// Other keys are left to the config load.
+// ValidateLocalValues checks the review budget and hard-cap keys a local-layer document sets.
+// It checks no other key.
 // A refusal is marked configengine.ErrInvalid and names the key.
 func ValidateLocalValues(document []byte) error {
 	var budgets map[string]any
@@ -774,10 +755,8 @@ func ValidateLocalValues(document []byte) error {
 
 // LoadConfig loads and unmarshals configuration for the loom module strictly through the layer stack under dirs.
 // It validates model-spec grammar at load time, and reads lenses.yaml and models.yaml through the same dirs.
-// It fills Config.Discussion from the motif module under the same dirs, through LoadMotifConfig.
-// loom.review.max_bounces and the per-perch budgets are refused below 0:
-// null taking loom.review.max_bounces and 0 giving zero rounds,
-// and each refusal names the command for the layer its value comes from.
+// It fills Config.Discussion from the motif module under the same dirs.
+// A null per-perch budget takes loom.review.max_bounces, and a budget of 0 gives zero rounds.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module
@@ -836,8 +815,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(reviewJudgeKey), err)
 	}
 
-	// The judge and seed override keys are validated only when non-empty:
-	// an empty value takes its fallback key at run start and must load cleanly.
+	// An empty judge or seed override takes its fallback key at run start, so it must load cleanly.
 	for _, override := range []struct {
 		key   string
 		value string
@@ -854,16 +832,15 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		}
 	}
 
-	// loom.friction.model is validated only when non-empty: a present-but-empty value means Tier 2 is off.
-	// It must load cleanly, unlike the four role keys above, which are always required.
+	// A present-but-empty loom.friction.model means Tier 2 is off.
+	// It must load cleanly, unlike the role keys above, which are always required.
 	if cfg.Friction.Model != "" {
 		if _, err := modelspec.Parse(cfg.Friction.Model); err != nil {
 			return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(frictionModelKey), err)
 		}
 	}
 
-	// loom.driver is validated only when non-empty, like loom.friction.model above: an empty value means
-	// "defer to the engine default", the meaning an empty shuttleengine.Spec.Model already carries.
+	// An empty loom.driver means "defer to the engine default".
 	// It must load cleanly, not be forced to name a literal alias.
 	if cfg.Driver != "" {
 		if _, err := modelspec.Parse(cfg.Driver); err != nil {
@@ -871,12 +848,10 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		}
 	}
 
-	// The three timeouts are checked here, so a value that can only be a mistake fails at load time.
-	// A negative minute count flows into time.Duration(n) * time.Minute on a shuttleengine.Spec:
-	// it is caught only when the producer it governs first spawns or resumes.
-	// Zero is accepted and means something per key.
-	// For two of them Spec.Timeout treats 0 as "defer to shuttle.run_timeout_min".
-	// For loom.review.assist_reviewer_timeout_min, 0 takes the whole room left before loom.review.timeout_min.
+	// The three timeouts are checked here, so a negative minute count, which can only be a mistake,
+	// fails at load time, not when the producer it governs first spawns or resumes.
+	// Zero is accepted and means something per key: for two of them it is "defer to shuttle.run_timeout_min",
+	// and for loom.review.assist_reviewer_timeout_min it takes the whole room left before loom.review.timeout_min.
 	deferToShuttle := "defer to " + shuttleRunTimeoutName()
 	for _, knob := range []struct {
 		key       string
@@ -892,8 +867,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		}
 	}
 
-	// loom.step_idle_timeout_min is a wake interval's cousin:
-	// a value below the floor is raised to it with one Warn and never refused.
+	// loom.step_idle_timeout_min is a wake interval's cousin, so a value below the floor is never refused.
 	if cfg.StepIdleTimeoutMin < stepIdleTimeoutFloorMin {
 		logger.Warn("loom config key is below its floor and is raised to it", "key", FullKeyName(stepIdleTimeoutMinKey), "value", cfg.StepIdleTimeoutMin, "floor", stepIdleTimeoutFloorMin)
 		cfg.StepIdleTimeoutMin = stepIdleTimeoutFloorMin

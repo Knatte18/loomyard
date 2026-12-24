@@ -1,5 +1,5 @@
 // watchdogline_test.go covers the CPU watchdog's quit line, the tier timeout line and the closing and budget lines:
-// their rendering and the search a verify gate runs over a log.
+// their rendering and the search for them in a log.
 
 package gateslot
 
@@ -147,7 +147,7 @@ func TestWatchdogLine(t *testing.T) {
 		Package: "example.com/m/a", BudgetSec: 60, FirstSeconds: 75, FirstHost: "neve", RerunVoid: "its test runner crashed",
 		SlowestTests: []TestTime{{Test: "TestSlow", Seconds: 70}},
 	})
-	// The finding is one of its run's cause lines, so the failed-test readers a flaky rerun uses must name none of its tests.
+	// The finding is one of its run's cause lines, so the failed-test readers must name none of its tests.
 	report := FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  " + findingLine + "\n" + FailedRunsPrefix + "tier0 (exit 1)\n"
 	if got := NamedFailedTests(report); got != nil {
 		t.Errorf("NamedFailedTests(report with a finding) = %+v; want none", got)

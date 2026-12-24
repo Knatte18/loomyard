@@ -69,17 +69,13 @@ var markdownEntries = []Entry{
 var shippedStore = withMarkdownEntries(decodeShipped(shippedJSON), markdownEntries)
 
 // Glossary returns lym's full glossary: one line per lym term, with its meaning and the words never to use for it.
-// It is kept apart from shipped.json so a term is edited as markdown.
-// It is read on demand, since an orch session's prompt carries only the glossary's core.
 func Glossary() string {
 	return glossaryText
 }
 
-// ShellDirectoryRule returns the shipped rule that forbids `cd`, without its heading.
-// A prompt carries it word for word to an agent that reads no instruction file.
+// ShellDirectoryRule returns the shipped rule that forbids `cd`, without its heading,
+// for a prompt to carry word for word to an agent that reads no instruction file.
 // It is the shipped text even where a lym override of the entry is in force.
-// It panics when the shipped layer lacks the entry or the entry has no heading.
-// Either is a bug in the lym build itself.
 func ShellDirectoryRule() string {
 	entry, found := shippedStore.Get(shellDirectorySlug)
 	if !found {
@@ -93,7 +89,6 @@ func ShellDirectoryRule() string {
 }
 
 // withMarkdownEntries returns store with entries added.
-// It panics when an entry is invalid or its slug is taken, since either is a bug in the lym build itself.
 func withMarkdownEntries(store Store, entries []Entry) Store {
 	for _, entry := range entries {
 		if err := ValidateEntry(entry); err != nil {
@@ -107,9 +102,7 @@ func withMarkdownEntries(store Store, entries []Entry) Store {
 	return store
 }
 
-// decodeShipped decodes the embedded shipped layer and panics on any defect.
-// A malformed shipped layer means a bug in the lym build itself.
-// The defects are a decode failure, an entry that fails ValidateEntry, and two entries sharing a slug.
+// decodeShipped decodes data as the shipped layer and checks it.
 func decodeShipped(data []byte) Store {
 	store, err := decodeBytes(data)
 	if err != nil {
@@ -133,7 +126,7 @@ func decodeShipped(data []byte) Store {
 // Overrides holds the lym overrides in force, and is empty while the hub's heddle.lym_override setting is off.
 // OverrideWarning is set when the setting is on but the override file did not load.
 // In that case Overrides is empty and the shipped texts stand.
-// Derived holds the entries built from the hub's config, which a render or the overview adds;
+// Derived holds the entries built from the hub's config, which are added after the store files are read;
 // DerivedWarning is set when one could not be built.
 type Layers struct {
 	Repository      Store
@@ -151,11 +144,10 @@ type LayeredEntry struct {
 	Overridden bool
 }
 
-// Ordered returns the entries in render order:
+// Ordered returns the entries in the render order of every target:
 // the shipped layer's in order, the derived ones, then the repository's in order.
 // Each entry is marked with its layer.
 // A shipped entry carries the text of its override when Overrides holds one that is not blank.
-// This is the render order of every target.
 func (l Layers) Ordered() []LayeredEntry {
 	var layered []LayeredEntry
 	for _, entry := range shippedStore.Ordered() {
@@ -212,8 +204,8 @@ func readLayers(boltDir string) (layers Layers, whole bool, err error) {
 
 // refuseShipped refuses a new repository entry under slug when the shipped layer holds it.
 // Its message names the way forward.
-// The caller asks it only for a slug its store holds no entry under.
-// An entry that shares a shipped slug therefore stays open to change and removal.
+// slug is one the repository's store holds no entry under,
+// so an entry that shares a shipped slug stays open to change and removal.
 func refuseShipped(slug string) error {
 	if _, found := shippedStore.Get(slug); found {
 		return fmt.Errorf("entry %q ships with lym and is read-only, so no entry can be created under it; way forward: give the new entry another slug, or tune the shipped text with `lym heddle set %s --layer %s` in a hub whose heddle.yaml sets %s", slug, slug, OverrideLayer, configengine.KeyName(configModule, LymOverrideKey))

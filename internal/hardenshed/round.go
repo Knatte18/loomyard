@@ -1,4 +1,4 @@
-// round.go decorates a Harden round row so it reaps the sandbox around its work and writes the round's Go files.
+// round.go decorates a Harden round row so it reaps the sandbox around its work and writes the round's record files.
 
 package hardenshed
 
@@ -104,13 +104,12 @@ type roundRow struct {
 // so the commits file lists every commit the round's calls made.
 // A fix row writes the round's commits file when inner returned no error, and then archives the round.
 // Every reap adds its strays to the round's stray report.
-// A reap, file or archive error is joined to inner's error and names its way forward.
 // It returns inner's outcome and pointer.
 func WrapRow(inner shedengine.ShedProducer, deps RowDeps) shedengine.ShedProducer {
 	return &roundRow{inner: inner, deps: deps}
 }
 
-// Call runs the decorated row; see WrapRow.
+// Call runs the decorated row.
 func (r *roundRow) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	round, err := r.round()
 	if err != nil {
@@ -175,7 +174,7 @@ func (r *roundRow) reap(round int, point ReapPoint) error {
 }
 
 // startHead returns the commit the round's fix row first started at.
-// A call after the first reads it from the round's head file; the first call reads the worktree's head and records it.
+// The first call records it in the round's head file.
 func (r *roundRow) startHead(round int) (string, error) {
 	recorded, found, err := readRoundRecord[RoundHead](r.deps.RunDir, "head", round)
 	if err != nil {

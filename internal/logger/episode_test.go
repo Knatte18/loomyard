@@ -97,10 +97,7 @@ func TestEpisode_WarnsOncePerEpisodeAndInfoOnRecovery(t *testing.T) {
 	}
 }
 
-// TestEpisodeSet_RestoreContinuesTheEpisode pins that a set restored from saved tick counts continues each open episode.
-// A restored episode logs at Debug while it repeats and at Info on recovery.
-// A key absent from the restore warns on its first failure.
-// It is not parallel: it captures the process-global logger output and verbosity.
+// Not parallel: it captures the process-global logger output and verbosity.
 func TestEpisodeSet_RestoreContinuesTheEpisode(t *testing.T) {
 	tiergate.Require(t, 0)
 	buf := withCapturedOutput(t)

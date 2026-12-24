@@ -1,5 +1,4 @@
 // detachrun.go decides what a detached runner records: its lease, its exit and its card line's phase and exit.
-// Its functions turn the facts a runner read into a result the runner writes.
 
 package gatecore
 
@@ -19,7 +18,7 @@ func LeaseDeadline(stored time.Time, found bool, proposed time.Time) time.Time {
 }
 
 // LeaseLapsed reports whether a lease that was read no longer holds at now.
-// A lease that does not exist has lapsed; a lease that holds at now has not.
+// A lease that does not exist has lapsed.
 func LeaseLapsed(found bool, deadline, now time.Time) bool {
 	return !found || !deadline.After(now)
 }
@@ -48,7 +47,8 @@ func CallExit(signalNumber int32, code int, leasePassedDuringCall bool) Exit {
 
 // CardLineExit returns the exit code of a card-verify run whose line ended as how says.
 // An empty how is a pass and exits 0.
-// A line that `exited N` with N not zero exits N, and any other failure exits 1.
+// A line that `exited N` with N not zero exits N,
+// and any other failure exits 1.
 func CardLineExit(how string) int {
 	if how == "" {
 		return 0

@@ -71,7 +71,7 @@ import (
 )
 
 // hubLocation returns a *lymcwd.Location standing in for a real hub's prime.
-// It creates only the worktree's .git directory; wire's hub branch tolerates the rest being absent.
+// It creates only the worktree's .git directory.
 func hubLocation(t *testing.T, hub, worktreeName, anchorRel string) *lymcwd.Location {
 	t.Helper()
 	loc := &lymcwd.Location{HubPath: hub, WorktreeName: worktreeName, AnchorRel: anchorRel}
@@ -81,11 +81,11 @@ func hubLocation(t *testing.T, hub, worktreeName, anchorRel string) *lymcwd.Loca
 	return loc
 }
 
-// setStandaloneStateRoot points the environment variables standalonestate.Derive reads at fresh t.TempDir() values,
-// so a case that reaches wireStandalone stays hermetic.
+// setStandaloneStateRoot points the environment variables that locate the standalone state directory
+// at fresh t.TempDir() values, so a case that reaches standalone wiring stays hermetic.
 // It must not run under t.Parallel, since t.Setenv panics there.
 // It also registers a cleanup that clears the durable sink override:
-// wireStandalone sets that process-global override,
+// standalone wiring sets that process-global override,
 // and a leaked one would defeat the testing.Testing() sink suppression for every later test in the binary.
 func setStandaloneStateRoot(t *testing.T) {
 	t.Helper()
@@ -104,14 +104,9 @@ func stateDirFor(t *testing.T, target string) string {
 	return stateDir
 }
 
-// TestWire_SelectsModeAndWiresItsFields covers wire's dispatch on the told mode.
-// Hub mode (loc non-nil) reports mode "hub", an empty stateDir and the hub stencils directory.
-// It leaves the reed bring-up seam nil, since hub mode's reed session is not run's to boot.
-// Standalone mode (loc nil) reports mode "standalone" with the derived state directory and its stencils directory.
-// It also arms the in-process reed bring-up seam.
 // A nil loc covers both a plain downloaded repository and a non-repository directory, which wire cannot tell apart.
 // The standalone subtest sets the process environment, so the test is not t.Parallel;
-// the hub subtest touches no global state and runs in parallel.
+// the hub subtests touch no global state and run in parallel.
 //
 //testtiming:keep pins the mode, stateDir, stencilsDir and reed-seam values per mode, which the stencils-dir and runner tests covering its blocks do not assert
 func TestWire_SelectsModeAndWiresItsFields(t *testing.T) {
@@ -223,8 +218,6 @@ func TestWire_SelectsModeAndWiresItsFields(t *testing.T) {
 	})
 }
 
-// TestWire_TargetDirRefusedInHubMode proves that --target-dir is refused in hub mode, with an error naming the flag.
-// The refusal happens before any config loads, so it holds on an empty hub with no module config on disk.
 func TestWire_TargetDirRefusedInHubMode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -242,10 +235,9 @@ func TestWire_TargetDirRefusedInHubMode(t *testing.T) {
 	}
 }
 
-// TestWire_StencilsDirFlag covers --stencils-dir in both modes.
-// An absolute value is honoured as given, and a relative value resolves against cwd.
-// Stored as an absolute path, one string names one directory for the CLI and for the pane burler.
-// The told directory must exist on disk, since wiring stats it at the boundary.
+// A relative --stencils-dir is stored as an absolute path,
+// so one string names one directory for the CLI and for the pane burler.
+// The told directory must exist on disk.
 // The standalone subtests set the process environment and so are not t.Parallel.
 func TestWire_StencilsDirFlag(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -314,11 +306,8 @@ func TestWire_StencilsDirFlag(t *testing.T) {
 	})
 }
 
-// TestWireHub_AbsentStencilsDirIsRefused proves that hub mode refuses a --stencils-dir that does not exist.
 // Without this check, a typo'd directory fails only at the first instruction render.
 // That happens after the run lock and substrate boot.
-// The boundary stat goes through the same cliwire.Module method standalone's prologue uses,
-// so the two modes cannot drift apart on it.
 func TestWireHub_AbsentStencilsDirIsRefused(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -336,22 +325,14 @@ func TestWireHub_AbsentStencilsDirIsRefused(t *testing.T) {
 	}
 }
 
-// TestWireStandalone_RunnerReachesPublicEntryPointWithoutToldPathError checks a standalone runner reaches reed.
-// NewRunner's containment assertion refuses the anchor and worktree-root pair that standalone detaches.
-// Standalone detaches the pair because the derived state directory sits outside the target repository.
-// The refusal sets the runner's held toldErr, which every public entry point returns at once, without reaching reed.
-// A runner that is merely non-nil proves nothing.
-// The test therefore drives c.engine.Review with a minimal validateReview-passing Profile,
-// and it asserts the returned error is non-nil and is not a told-path refusal.
+// A runner that is merely non-nil proves nothing:
+// NewRunner's containment assertion refuses the anchor and worktree-root pair that standalone detaches,
+// because the derived state directory sits outside the target repository,
+// and a refused runner returns that error from every public entry point without reaching reed.
 //
-// AddStrand self-heals a cold worktree instead of failing fast, so a bare wire would spawn a real tmux server.
-// The test points its configured multiplexer binary at a path that is never created.
-// A first wire call resolves the standalone state directory onto the receiver and spawns nothing.
-// wireStandalone only assigns its boot closure and never executes it.
-// A reed config is then seeded under that state directory with the reed.tmux key set to the missing path.
-// The session probe of sessionSubstrateLocked then fails at process lookup, so nothing is spawned.
-// A fresh CLI receiver wires again to pick up the seeded config and drives the same entry point.
-// This keeps the tier0 test inside the Test Tier Purity Invariant.
+// The configured multiplexer binary must stay a path that is never created:
+// AddStrand self-heals a cold worktree instead of failing fast, so a bare wire would spawn a real tmux server,
+// and this tier0 test must stay inside the Test Tier Purity Invariant.
 func TestWireStandalone_RunnerReachesPublicEntryPointWithoutToldPathError(t *testing.T) {
 	tiergate.Require(t, 0)
 	target := t.TempDir()
@@ -362,15 +343,13 @@ func TestWireStandalone_RunnerReachesPublicEntryPointWithoutToldPathError(t *tes
 		t.Fatalf("write fixture file: %v", err)
 	}
 
-	// The first wire call only resolves and assigns the standalone state directory onto the receiver.
-	// wireStandalone assigns its c.reedUp boot closure without executing it, so this call spawns nothing.
+	// This first call only yields the standalone state directory, and it spawns nothing.
 	primer := &burlerCLI{}
 	if err := primer.wire(nil, preflight.ModeStandalone, target, "", ""); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
 	}
 
-	// Seed a reed config under the state directory this invocation derived.
-	// Its multiplexer key points at a path that is never created, so no process is ever spawned.
+	// The seeded reed config's multiplexer key points at a path that is never created, so no process is ever spawned.
 	// MkdirAll, not os.Mkdir: the first wire call has already created this state directory's _lym tree,
 	// so a single-level Mkdir would fail before the config is written.
 	configDir := configengine.ConfigDir(primer.stateDir)
@@ -380,8 +359,8 @@ func TestWireStandalone_RunnerReachesPublicEntryPointWithoutToldPathError(t *tes
 	noSuchTmux := filepath.Join(t.TempDir(), "no-such-tmux-binary")
 	rawTemplate := reedengine.ConfigTemplate()
 	lines := strings.SplitN(rawTemplate, "\n", 2)
-	// The whole template is written, not a single-key fragment.
-	// The degrading config loader resolves a present file rather than merging it over the template.
+	// Write the whole template, never a single-key fragment:
+	// a present config file is not merged over the template.
 	seededConfig := fmt.Sprintf("tmux: %s\n%s", noSuchTmux, lines[1])
 	configFile := configengine.ConfigFile(primer.stateDir, "reed")
 	if err := os.WriteFile(configFile, []byte(seededConfig), 0o644); err != nil {
@@ -412,10 +391,6 @@ func TestWireStandalone_RunnerReachesPublicEntryPointWithoutToldPathError(t *tes
 	}
 }
 
-// TestWireHub_LeavesDurableSinkDirUntouched guards against hub mode being routed through the standalone sink redirect.
-// It sets a sentinel override before calling wireHub, then asserts the sink still writes to that sentinel.
-// A wireHub that overwrote the override would send the trace file somewhere else.
-//
 //testtiming:keep pins that wireHub leaves the durable sink override untouched, which the mode test covering its blocks never reads back
 func TestWireHub_LeavesDurableSinkDirUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -444,7 +419,7 @@ func TestWireHub_LeavesDurableSinkDirUntouched(t *testing.T) {
 
 // seedGitRepositoryRoot marks dir as a git repository root by creating its ".git" entry, and returns dir.
 // It writes no git objects and spawns no git.
-// A real repository would prove nothing extra, and building one would breach the Test Tier Purity Invariant.
+// Building a real repository would breach the Test Tier Purity Invariant.
 func seedGitRepositoryRoot(t *testing.T, dir string) string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
@@ -453,8 +428,6 @@ func seedGitRepositoryRoot(t *testing.T, dir string) string {
 	return dir
 }
 
-// TestWireStandalone_SubdirectoryOfRepositoryWiresLikeItsRoot checks wiring from a repository subdirectory.
-// It must land on the same derived state directory that wiring from the repository root lands on.
 func TestWireStandalone_SubdirectoryOfRepositoryWiresLikeItsRoot(t *testing.T) {
 	tiergate.Require(t, 0)
 	repoRoot := seedGitRepositoryRoot(t, t.TempDir())
@@ -476,8 +449,7 @@ func TestWireStandalone_SubdirectoryOfRepositoryWiresLikeItsRoot(t *testing.T) {
 	}
 }
 
-// TestWireModule_DescriptorIsVerbatim pins burler's own wireModule descriptor field values.
-// The shared wiring package asserts only its local fixtures, so this test is the check on burler's descriptor text.
+// This test is the check on burler's own descriptor text.
 func TestWireModule_DescriptorIsVerbatim(t *testing.T) {
 	tiergate.Require(t, 0)
 	if wireModule.Name != "burler" {
@@ -546,7 +518,7 @@ const (
 	fixChairRole    = "burler-fix"
 )
 
-// halfShuttle is a seatengine.Shuttle double whose started seats finish at once.
+// halfShuttle is a shuttle double whose started seats finish at once.
 // A reviewer writes review to its output file and is done, or dies when review is empty;
 // a fixer writes a fixer report to its output file and is done.
 // It records every spec it starts.
@@ -581,7 +553,7 @@ func (s *halfShuttle) startedRoles() []string {
 	return roles
 }
 
-// halfHandle is the started seat of a halfShuttle; it names its strand as the seats engine expects.
+// halfHandle is the started seat of a halfShuttle.
 type halfHandle struct {
 	spec   shuttleengine.Spec
 	review string
@@ -622,15 +594,6 @@ func (h halfHandle) Wait() (shuttleengine.Result, error) {
 // Stop is a no-op; the half is already over.
 func (h halfHandle) Stop() error { return nil }
 
-// TestRunCmd drives burler's run verb through its own RunE with seams in place of the live substrate.
-// One row proves it calls c.reedUp once, through a recording fake that fails;
-// the call then stops there, with c.engine nil.
-// One row proves a review with findings runs the fixer and maps the four model flags onto the two halves;
-// it also reports each half's identity.
-// One row proves a review with no findings runs no fixer and reports fixSkipped beside the Go-written fixer report.
-// One row proves a reviewer that died runs no fixer and reports the death as the outcome.
-// One row proves it rejects the retired --model flag.
-//
 //testtiming:keep the round-driving rows pin the run verb's flag mapping, the fixer's gating on the review and the envelope, which no other test reaches
 func TestRunCmd(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -701,6 +664,7 @@ fixer-report-path: reviews/fixer-report.md
 			t.Fatalf("write profile: %v", err)
 		}
 
+		// c.engine stays nil: the failing c.reedUp stops the call before the engine is needed.
 		c := &burlerCLI{cwd: dir}
 		var bringUps int
 		c.reedUp = func() error {
@@ -863,14 +827,8 @@ fixer-report-path: reviews/fixer-report.md
 	})
 }
 
-// TestProductionFiles_NeverReferenceHubWatchdogMechanism proves standalone never touches the hub watchdog.
-// The scan forbids three things that belong to hub mode alone: the hub lock path (fabriclayout.HubScratchDir).
-// It also forbids the daemon spawn verb ("reed watchdog").
-// It also forbids the seam that owns the detached spawn (reedengine.SpawnWatchdog).
-//
 // The scan also covers internal/standalonegeom, because reedengine is also standalone's engine,
-// so this package's own files alone do not show the property.
-// This test spawns nothing and stays tier0.
+// so this package's own files alone do not show that standalone never touches the hub watchdog.
 //
 //testtiming:keep internal/loomcli/cli_test.go names this test
 func TestProductionFiles_NeverReferenceHubWatchdogMechanism(t *testing.T) {

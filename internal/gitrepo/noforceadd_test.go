@@ -1,6 +1,7 @@
-// noforceadd_test.go machine-checks PATTERN-gitrepo-client-boundary for internal/gitrepo's own non-test source:
-// it must never reintroduce a `git add -f` branch or the retired `hasPathspecMagic` helper.
-// The test has no build tag and reads source text without spawning git, so it runs in tier0, the offline tier.
+// noforceadd_test.go machine-checks PATTERN-gitrepo-client-boundary
+// for the non-test .go files directly in internal/gitrepo:
+// they must hold no `git add -f` branch and no `hasPathspecMagic` helper.
+// The test spawns no git, so it runs in tier0, the offline tier.
 
 package gitrepo
 
@@ -13,7 +14,7 @@ import (
 )
 
 // noForceAddBannedTokens are the raw substrings that gitrepo's own non-test .go source may not contain:
-// the `-f` argv entry of a `git add` force-add branch, and any reference to the retired hasPathspecMagic helper.
+// the `-f` argv entry of a `git add` force-add branch, and any reference to the hasPathspecMagic helper.
 var noForceAddBannedTokens = []string{
 	`"-f"`,
 	"hasPathspecMagic",
@@ -23,9 +24,6 @@ var noForceAddBannedTokens = []string{
 // Finding fewer means the directory resolution is misconfigured, not that the package has shrunk.
 const noForceAddMinScannedFiles = 5
 
-// TestNoForceAdd_GitrepoSourceHasNoForceAddBranch scans the non-test .go files directly in internal/gitrepo.
-// It fails if any file contains a banned token, which keeps a `git add -f` branch from reappearing.
-// The retired `hasPathspecMagic` helper is banned the same way.
 func TestNoForceAdd_GitrepoSourceHasNoForceAddBranch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// awayLine and presentLine end a pointer rendered under setOperatorAway's away file.
+// awayLine and presentLine end a pointer rendered with an away file.
 const (
 	awayLine    = " The operator is away since 2026-01-02 03:04 +00:00: ask nothing you may settle yourself."
 	presentLine = " The operator is present."

@@ -31,7 +31,7 @@ import (
 const actionChildWaitBound = 10 * time.Second
 
 // flight is the state of one item's latest action.
-// A Server guards the fields that change after the flight is published.
+// The server's lock guards the fields that change after the flight is published.
 type flight struct {
 	action string
 	owner  string
@@ -47,7 +47,7 @@ type flight struct {
 }
 
 // runAction starts request's verb as a child and returns its flight.
-// One goroutine waits on the child until it ends, so the request's own wait cuts no write of the verb.
+// The request's own wait on the child cuts no write of the verb.
 func (s *Server) runAction(hub Hub, request actionRequest) (*flight, error) {
 	key := hub.Shortname + "/" + request.key
 	run := &flight{action: request.name, owner: request.owner, ended: make(chan struct{})}
@@ -122,7 +122,8 @@ func (s *Server) runAction(hub Hub, request actionRequest) (*flight, error) {
 }
 
 // startChild starts the lym verb args in the worktree at dir, in its own process group.
-// The verb's envelope goes to stdout, and its log lines go to the server's own error output.
+// The verb's envelope goes to stdout,
+// and its log lines go to the server's own error output.
 func (s *Server) startChild(dir string, args []string, stdout *bytes.Buffer) (*exec.Cmd, error) {
 	binary, err := s.cfg.LymBinary()
 	if err != nil {
@@ -160,8 +161,8 @@ func writeFindings(findings []actionFinding) (string, error) {
 	return file.Name(), nil
 }
 
-// verbRefusal returns the refusal of an ended verb, empty for one that succeeded.
-// It reads the last envelope on the verb's output, and the wait's error when the output holds none.
+// verbRefusal returns the refusal of an ended verb from its output and its wait's error,
+// empty for one that succeeded.
 func verbRefusal(stdout []byte, waitErr error) string {
 	lines := bytes.Split(bytes.TrimSpace(stdout), []byte("\n"))
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -247,7 +248,7 @@ func statusOf(run flight, now time.Time, shortname, key string) actionStatus {
 	return actionStatus{Action: run.action, Done: true, Refusal: run.refusal}
 }
 
-// writeStatus answers status with the status line, which the page swaps into the item's.
+// writeStatus answers status with the item's status line, as a fragment of the page.
 func writeStatus(w http.ResponseWriter, status int, line actionStatus) {
 	writeFragment(w, status, inboxTemplate(), "status", line)
 }
@@ -307,7 +308,6 @@ func (s *Server) serveAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveEnd ends the running child of one key, and starts none.
-// The autonomy write's child is under no process record, so it is refused with the child's process id.
 func (s *Server) serveEnd(w http.ResponseWriter, r *http.Request) {
 	hub, _, ok := s.lookupHub(w, r)
 	if !ok {
@@ -324,7 +324,7 @@ func (s *Server) serveEnd(w http.ResponseWriter, r *http.Request) {
 			actionStatus{Refusal: fmt.Sprintf("the %s write has no end action; end its process, pid %d", run.action, run.pid)})
 		return
 	}
-	// Ending a record signals nothing on Windows, so the operator ends the process by hand.
+	// lym cannot end a process on Windows, so the operator ends it by hand.
 	if runtime.GOOS == "windows" {
 		writeStatus(w, http.StatusUnprocessableEntity, actionStatus{Refusal: fmt.Sprintf(
 			"lym cannot end pid %d on Windows; way forward: run `taskkill /PID %d /T /F`", run.pid, run.pid)})

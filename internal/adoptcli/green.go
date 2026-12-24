@@ -28,14 +28,14 @@ type greenDeps struct {
 
 // greenEnd runs the green end of the subject's adopt check.
 // It removes the subject's fix task and returns a line when the removal fails, naming its way forward.
-// It clears no hold and starts no run: the hold check does both once every subject is green.
+// It clears no hold and starts no run.
 func greenEnd(deps greenDeps) []string {
 	return removeFixTask(deps)
 }
 
 // removeFixTask removes the subject's adopt-check front task, in whatever status it stands not done.
-// It returns a line when the removal fails.
-// The removal ends a running task's run first,
+// Removing a running task also ends its run.
+// It returns a line when the removal fails,
 // and the line carries the failing step's error with the command that finishes it by hand.
 func removeFixTask(deps greenDeps) []string {
 	tasks, err := deps.Tasks()

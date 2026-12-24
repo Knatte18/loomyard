@@ -7,7 +7,8 @@ package costkit
 import "syscall"
 
 // cpuSeconds returns the user and system CPU time of this process and of every child it waited for.
-// A child's own waited children count too, and a process left running counts nothing.
+// A child's own waited children count too,
+// and a process left running counts nothing.
 func cpuSeconds() (user, system float64) {
 	var self, children syscall.Rusage
 	// getrusage fails only for an unknown who or a bad address, neither of which these calls can pass.

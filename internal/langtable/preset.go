@@ -41,8 +41,6 @@ func (m PresetModule) Keys() []string {
 
 // parsePreset reads a row's spelled preset: a mapping of module names, each to a mapping of dotted keys and their values.
 // An absent preset is none.
-// It refuses any other shape, an empty name, a module or a key named twice and a module with no key.
-// It also refuses a null value and a quoted scalar value.
 func parsePreset(spelled yaml.Node) (Preset, error) {
 	if spelled.Kind == 0 {
 		return nil, nil

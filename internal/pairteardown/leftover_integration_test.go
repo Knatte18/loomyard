@@ -141,12 +141,11 @@ func refuseCodePushesNaming(t *testing.T, h *hubforge.Hub, part string) {
 	}
 }
 
-// TestRemoveOrphanPair drives RemoveOrphanPair over an orphan pair, each step over a hub copy of its own.
-// The pair holds commits origin lacks on both sides and an uncommitted file.
 func TestRemoveOrphanPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The orphan pair holds commits origin lacks on both sides and an uncommitted file.
 	const slug = hubforge.TemplatePairSlug
 	// requireRefused fails the test unless the removal of slug errs with wantErr and leaves the pair standing, untagged.
 	requireRefused := func(t *testing.T, h *hubforge.Hub, wantErr string) {
@@ -216,10 +215,6 @@ func TestRemoveOrphanPair(t *testing.T) {
 	})
 }
 
-// TestRemovalsOfAReviewPair drives each removal a review pair can meet, one pair for each step of a flow over one hub.
-// The requests ask for origin steps, as a landed run's teardown and a cancel do, and no removal takes one.
-// Each slug is the last segment of its branch's name, and the records origin holds the author's branch of that name.
-// The steps run one after another, since each compares the origins' refs from before its removal.
 func TestRemovalsOfAReviewPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -233,6 +228,7 @@ func TestRemovalsOfAReviewPair(t *testing.T) {
 		_, err = teardown.Run(context.Background(), request)
 		return err
 	}
+	// The requests ask for origin steps, and no removal of a review pair takes one.
 	tests := []struct {
 		name   string
 		slug   string
@@ -250,7 +246,10 @@ func TestRemovalsOfAReviewPair(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
+		// Not parallel: each step compares the origins' refs from before its removal.
 		t.Run(tt.name, func(t *testing.T) {
+			// Each slug is the last segment of its branch's name,
+			// and the records origin holds the author's branch of that name.
 			gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+tt.slug, "HEAD")
 			gitkit.Git(t, h.PrimeRecords(), "push", "--quiet", "origin", fabriclayout.RecordsBranchName("main")+":refs/heads/"+fabriclayout.RecordsBranchName(tt.slug))
 			hubforge.AddPairWith(t, h, tt.slug, fabricengine.AddOptions{OriginBranch: tt.slug})
@@ -306,13 +305,11 @@ func heldNetworkContext(t *testing.T, slug string) (context.Context, *bool) {
 	return pauserecord.WithGate(context.Background(), gate), &held
 }
 
-// TestRemoveBenchPairs drives RemoveBenchPairs over a hub, in a flow of two calls for one task.
-// The task has bench pairs and a pair whose slug only shares the task's prefix, which both calls leave standing.
-// The call that has an archive tag push refused runs last, since its hook stays on the code origin.
 func TestRemoveBenchPairs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The pair sharedPrefix only shares the task's prefix, so every call leaves it standing.
 	const (
 		task         = "ta"
 		ended        = "ta-b1"
@@ -329,6 +326,7 @@ func TestRemoveBenchPairs(t *testing.T) {
 		}
 	}
 
+	// Not parallel: the steps share one hub and task.
 	t.Run("LiveAndBoardNamedPairsAreEndedOrKeptAndTheRestArchivedAndRemoved", func(t *testing.T) {
 		for _, slug := range []string{ended, kept, sharedPrefix} {
 			hubforge.AddPair(t, h, slug)
@@ -363,6 +361,7 @@ func TestRemoveBenchPairs(t *testing.T) {
 		}
 	})
 
+	// Not parallel, and last: its hook that refuses an archive tag push stays on the code origin.
 	t.Run("ARefusedArchiveTagPushKeepsTheBenchPair", func(t *testing.T) {
 		// The archived pair holds nothing origin lacks, so its removal pins that a pair with nothing to archive goes too.
 		const (

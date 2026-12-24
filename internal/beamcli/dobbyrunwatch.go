@@ -38,11 +38,7 @@ func runWatchDeps(prime *lymcwd.Location, settings *tickBoard, post func(ctx con
 }
 
 // arbiterHoldsChildStop returns a reader of whether the arbiter holds the halted stop of the run slug's child at now.
-// It judges the stop by the rule batten's notice of the stop waits for the arbiter by, over the task worktree's facts.
-// The stop's episode, and when the arbiter was seen off in it, are those the run's batten recorded for the child's state.
-// A verdict the child recorded after that episode began means the record is of an earlier stop,
-// and the episode then begins at the verdict.
-// With no such record the episode begins when the child's status file was written.
+// The hold is counted from when the stop's current episode began.
 // The driver's park marker ends the hold.
 // A child with no status file, or one neither blocked nor awaiting, is not held.
 func arbiterHoldsChildStop(prime *lymcwd.Location) func(slug string, now time.Time) (bool, error) {
@@ -66,7 +62,7 @@ func arbiterHoldsChildStop(prime *lymcwd.Location) func(slug string, now time.Ti
 				return false, err
 			}
 		} else if verdictAt := lastVerdictAt(status.History); verdictAt.After(since) {
-			// The child halted again before batten saw it run.
+			// The child halted again before it was seen running.
 			since = verdictAt
 		}
 		parkAt, parked, err := modTimeIfPresent(shedrun.ParkMarker(pair, shedrun.SelfRunID))

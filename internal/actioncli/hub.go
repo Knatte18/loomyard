@@ -205,7 +205,8 @@ func readStanding(prime *lymcwd.Location, slug, runID string) (actionengine.Stan
 	} else if hold, held := owners.HoldOf(slug); held {
 		standing.Blocked = fmt.Sprintf("an adopt by the machine %q holds the hub", hold.Machine)
 	} else if moving {
-		// The pull leaves the code behind under an anchor change, and the change moves the paths the script runs in.
+		// The pull leaves the code behind under an anchor change,
+		// and the change moves the paths the script runs in.
 		standing.Blocked = "an anchor change of the prime stands"
 	}
 	return standing, nil

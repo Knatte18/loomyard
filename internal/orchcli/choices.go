@@ -1,5 +1,4 @@
 // choices.go holds the pure decisions of the own-hold walk, the launch's remote-control strand and the hub notifiers.
-// Each takes the facts its caller read and reads nothing itself.
 
 package orchcli
 
@@ -7,7 +6,6 @@ import "strings"
 
 // holdStepFacts is what the walk for a hold of this machine knows about one subject.
 type holdStepFacts struct {
-	// root reports whether the subject is the root.
 	root bool
 	// listed reports whether a hold of this machine lists the subject.
 	listed bool

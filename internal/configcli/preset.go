@@ -1,6 +1,4 @@
 // preset.go — the lym config preset verb, which writes a language row's preset into the hub's config.
-//
-// Each module of the preset is one write to the module's file at the board dir, committed in the Bolt checkout.
 
 package configcli
 
@@ -47,7 +45,8 @@ func presetCommand() *cobra.Command {
 	return cmd
 }
 
-// runPreset runs lym config preset for language from the worktree the cwd in ctx resolves to.
+// runPreset runs lym config preset for language from the worktree the cwd in ctx resolves to,
+// and returns the exit code.
 // Each module it wrote then re-renders the board when the write may change a value the board's settings show.
 func runPreset(ctx context.Context, out io.Writer, language, why string) int {
 	l, _, commit, err := resolveReal(ctx)
@@ -76,12 +75,10 @@ func presetLanguages(languages langtable.Table) []string {
 }
 
 // applyPreset writes the preset of the row named language into the hub's default layer, module by module in its order.
-// Each module's keys are one write to its hub file, checked by the module's loader and committed as a --set there is.
-// A language with no preset, a worktree of no hub and a write the guard refuses are refused before any write.
+// Each module's keys are one write to its hub file, checked and committed as a --set there is.
 // It stops at the first module whose write fails or is not committed,
 // and the refusal names the modules already written.
 // It returns the modules it wrote.
-// A preset naming a module the registry lacks is a defect of the table, and it panics before any write.
 func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, language string, commit hubCommitFunc) (int, []langtable.PresetModule) {
 	row, _ := languages.Lookup(language)
 	if len(row.Preset) == 0 {

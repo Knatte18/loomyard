@@ -28,7 +28,7 @@ func TestArbiterHoldsChildStop(t *testing.T) {
 	}
 	statusPath := shedrun.StatusFile(pair, shedrun.SelfRunID)
 	parkPath := shedrun.ParkMarker(pair, shedrun.SelfRunID)
-	// The memory record of the run's batten, as its Run-Shed row writes it.
+	// The memory record of the run's batten for its Run-Shed row.
 	memoryPath := filepath.Join(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed+"-memory.json")
 	base := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	holds := arbiterHoldsChildStop(prime)

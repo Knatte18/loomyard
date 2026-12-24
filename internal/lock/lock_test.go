@@ -114,7 +114,6 @@ func TestAcquireWriteLock(t *testing.T) {
 	})
 }
 
-// TestTryAcquireWriteLock verifies non-blocking acquisition and contention reporting.
 func TestTryAcquireWriteLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -202,8 +201,6 @@ func TestTryAcquireWriteLock(t *testing.T) {
 	})
 }
 
-// TestAcquireWriteLockWithin verifies bounded acquisition.
-// It succeeds on a free or released path, and expires without an error on a held one.
 func TestAcquireWriteLockWithin(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -222,7 +219,7 @@ func TestAcquireWriteLockWithin(t *testing.T) {
 		releaseAfter time.Duration
 		wait         time.Duration
 		wantLocked   bool
-		// wantNotePrefix is what HolderNote starts with once the wait ran out; empty asserts nothing.
+		// wantNotePrefix is what the holder note starts with once the wait ran out; empty asserts nothing.
 		wantNotePrefix string
 	}{
 		{name: "free lock is acquired within the wait", wait: time.Minute, wantLocked: true},
@@ -283,9 +280,6 @@ func TestAcquireWriteLockWithin(t *testing.T) {
 	}
 }
 
-// TestTryAcquireReadLock verifies that shared holders coexist.
-// An exclusive holder makes the attempt report false without an error,
-// and the lock is acquirable once the exclusive holder releases.
 func TestTryAcquireReadLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -364,5 +358,5 @@ func TestAcquireReadLock(t *testing.T) {
 	})
 }
 
-// NOTE: gofrs/flock's OS-level implementation guarantees that locks are automatically released on process death.
-// It uses flock on Unix and LockFileEx on Windows, so no subprocess test is required to verify this property.
+// NOTE: the operating system, Unix or Windows, guarantees that locks are automatically released on process death,
+// so no subprocess test is required to verify this property.

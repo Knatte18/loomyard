@@ -39,11 +39,6 @@ func TestConfiguredRemoteURL_StartsNoGit(t *testing.T) {
 	}
 }
 
-// TestRemoteURL_MatchesGit asks each row's remote URL and push URL of RemoteURL and of git, and wants the same answer.
-// Either both answer the same URL, or both refuse.
-// The rows cover a URL and a push URL, insteadOf and pushInsteadOf rewrites, and a remote set outside the repository.
-// They cover a remote an included file configures, and the configs RemoteURL leaves to git:
-// a remote with no URL and a hasconfig include.
 // Not parallel: each row places its global config through GIT_CONFIG_GLOBAL, which RemoteURL and git both read.
 func TestRemoteURL_MatchesGit(t *testing.T) {
 	tiergate.Require(t, 1)

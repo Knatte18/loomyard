@@ -1,4 +1,4 @@
-// gitrepo.go defines the Repo type and the read, stage and commit primitives that run git through gitexec and go-git.
+// gitrepo.go defines the Repo type and its read, stage and commit primitives.
 
 package gitrepo
 
@@ -26,7 +26,6 @@ import (
 var ErrNoCommits = errors.New("gitrepo: repository has no commits")
 
 // ErrInvalidSHA is returned when a caller-supplied SHA is not a valid hex object name.
-// The check runs before git is reached.
 var ErrInvalidSHA = errors.New("gitrepo: invalid SHA")
 
 // ErrIndexNotEmpty is returned by CommitEmpty when the index has staged changes.
@@ -75,11 +74,10 @@ func New(path string) *Repo {
 	return &Repo{path: path}
 }
 
-// NewContext returns a Repo wrapping the git checkout at path, for work whose network calls a gate on ctx holds.
+// NewContext returns a Repo wrapping the git checkout at path.
 // Its remote calls and the pause admissions of its remote-refs and push round locks go through the gate ctx carries.
 // That gate comes ahead of the process's installed gate.
-// A wait there that the carried gate's context ends fails the call with that context's error, and no git runs.
-// The end of ctx also ends a remote call that runs and a wait for either lock, with ctx's error.
+// The end of ctx also ends a remote call that runs and a wait for either lock.
 // It ends no local git call.
 // It performs no I/O.
 func NewContext(ctx context.Context, path string) *Repo {
@@ -95,44 +93,42 @@ func (r *Repo) callContext() context.Context {
 }
 
 // NewBare returns a Repo wrapping the bare repository at path. It performs no I/O.
-// Every git run of the handle names path as the repository.
-// lym's git takes no bare repository a call does not name.
 func NewBare(path string) *Repo {
 	return &Repo{path: path, gitDirArgs: bareGitDirArgs}
 }
 
-// run executes a git subcommand against this Repo's checkout.
+// run executes a git subcommand against the checkout.
 func (r *Repo) run(args ...string) (stdout, stderr string, code int, err error) {
 	//gitexec:raw — the raw half of the gitrepo checked/raw pair, by design; each of its callers carries its own justification
 	return gitexec.RunGitContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path)
 }
 
-// runChecked executes a git subcommand against this Repo's checkout.
+// runChecked executes a git subcommand against the checkout.
 // A non-zero exit is a failure;
 // it returns *gitexec.GitError, recoverable via errors.As, when git ran and rejected the command.
 func (r *Repo) runChecked(args ...string) (string, error) {
 	return gitexec.RunContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path)
 }
 
-// runCheckedStdin executes a git subcommand against this Repo's checkout with stdin on its standard input.
+// runCheckedStdin executes a git subcommand against the checkout with stdin on its standard input.
 // It fails as runChecked does.
 func (r *Repo) runCheckedStdin(stdin string, args ...string) (string, error) {
 	return gitexec.RunStdin(slices.Concat(r.gitDirArgs, args), r.path, stdin)
 }
 
-// runCheckedEnv executes a git subcommand against this Repo's checkout with env added to its environment.
+// runCheckedEnv executes a git subcommand against the checkout with env added to its environment.
 // It fails as runChecked does.
 func (r *Repo) runCheckedEnv(env []string, args ...string) (string, error) {
 	return gitexec.RunWithEnv(slices.Concat(r.gitDirArgs, args), r.path, env)
 }
 
-// runCheckedWithin executes a remote git subcommand against this Repo's checkout, bounded by deadline.
+// runCheckedWithin executes a remote git subcommand against the checkout, bounded by deadline.
 // It fails as runChecked does.
 func (r *Repo) runCheckedWithin(deadline time.Duration, args ...string) (string, error) {
 	return gitexec.RunWithinContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path, deadline)
 }
 
-// geometry reads the checkout's git dir and common dir through dotgit on first use.
+// geometry returns the checkout's git dir and common dir.
 // It returns the same result for the handle's life.
 func (r *Repo) geometry() (dotgit.Geometry, error) {
 	r.geometryOnce.Do(func() {
@@ -177,9 +173,8 @@ func (r *Repo) CurrentSHA() (string, error) {
 }
 
 // StageAndCommit stages the given files and commits them with msg.
-// It returns ("", false, nil) when the files hold no change to commit (not an error).
+// It returns ("", false, nil) when the files hold no change to commit.
 // Returns the new HEAD SHA with committed=true on a successful commit.
-// It commits first and checks the index only when the commit fails.
 // Files must be plain relative paths;
 // files is never wildcard-staged.
 func (r *Repo) StageAndCommit(msg string, files []string) (sha string, committed bool, err error) {
@@ -237,7 +232,6 @@ func (r *Repo) NewPathsIn(pathspec []string) ([]string, error) {
 // CommitEmpty records an empty commit whose tree is identical to its parent's.
 // It uses `git commit --allow-empty`.
 // It returns ErrIndexNotEmpty when the index is dirty.
-// On success it always records a commit.
 func (r *Repo) CommitEmpty(msg string) (sha string, err error) {
 	_, err = r.CurrentSHA()
 	switch {
@@ -278,7 +272,6 @@ func (r *Repo) CommitEmpty(msg string) (sha string, err error) {
 // CommitPathAllowEmpty commits the working tree's copy of relPath alone with msg, via `git commit --allow-empty`.
 // It lands a commit even when relPath has no change against HEAD, so such a commit has its parent's tree.
 // Any other path already staged in the index stays staged and stays out of the commit.
-// git refuses a relPath that matches no tracked or present file, and that error is returned wrapped.
 // It returns the new HEAD SHA.
 func (r *Repo) CommitPathAllowEmpty(msg, relPath string) (sha string, err error) {
 	if _, err := r.runChecked("commit", "--allow-empty", "-m", msg, "--", relPath); err != nil {
@@ -349,7 +342,6 @@ func (r *Repo) SHAExists(sha string) bool {
 }
 
 // commitByHash resolves sha to its commit object, peeling it as `git rev-parse <sha>^{commit}` does.
-// Tree or blob hashes report an error.
 func commitByHash(repo *git.Repository, sha string) (*object.Commit, error) {
 	if len(sha) == hex.EncodedLen(len(plumbing.ZeroHash)) {
 		return repo.CommitObject(plumbing.NewHash(sha))
@@ -380,7 +372,6 @@ func (r *Repo) CurrentBranch() (string, error) {
 }
 
 // ChangedFilesSince returns the repo-relative paths that differ between sha and HEAD in committed history.
-// It ignores uncommitted changes.
 // It returns ErrInvalidSHA if sha is invalid.
 // The returned order is not contractual.
 func (r *Repo) ChangedFilesSince(sha string) ([]string, error) {

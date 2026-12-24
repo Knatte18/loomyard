@@ -1,13 +1,9 @@
-// cli.go exposes the cobra command tree for the ide module.
-//
-// Command() returns the root "ide" command with four subcommands — spawn, menu, seed and open.
-// spawn and menu wrap the handler bodies.
+// cli.go exposes the cobra command tree for the ide module: the root "ide" command with spawn, menu, seed and open.
 // seed writes an existing worktree's VS Code setup and the user's lym key bindings, and launches nothing.
 // The setup is the .vscode/ config, the window title and colours, and the workspace files for the prime or a beam.
 // With no slug it seeds the worktree it runs in, the prime included.
 // open starts VS Code on a pair's folder and takes a slug.
-// Layout resolution happens once in a PersistentPreRunE.
-// That keeps the no-arg "lym ide" listing from requiring a git repo.
+// The no-arg "lym ide" listing requires no git repo.
 
 package idecli
 
@@ -118,10 +114,8 @@ func Command() *cobra.Command {
 // slugVerbCommand builds the operator-audience verb name <slug> that runs action on an existing worktree of the hub.
 // The verb prints the slug and the fields action returns.
 // With slugOptional, the slug may be left out and names the worktree the verb runs in, the prime included.
-// Before calling action it refuses a slug that fails the slug grammar.
-// It also refuses a slug whose worktree directory under the hub does not exist,
-// so the verb acts only on a directory directly under the hub.
-// The location is read through l when the verb runs, after the root's pre-run has resolved it.
+// action gets only a slug that passes the slug grammar and names a worktree directory directly under the hub.
+// *l need not be set until the verb runs.
 func slugVerbCommand(l **lymcwd.Location, name, short string, slugOptional bool, action func(*lymcwd.Location, string) (map[string]any, error)) *cobra.Command {
 	use := name + " <slug>"
 	if slugOptional {

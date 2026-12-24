@@ -62,6 +62,7 @@ func (r *WorktreeSeamRecorder) TookIn(event fabriclayout.WorktreeEvent) error {
 	return r.Inner.TookIn(event)
 }
 
+// record records an event of kind, with whether the Bolt checkout existed and the result of each check.
 func (r *WorktreeSeamRecorder) record(kind string, event fabriclayout.WorktreeEvent) {
 	_, boltErr := os.Stat(event.BoltDir)
 	recorded := RecordedWorktreeEvent{Kind: kind, Event: event, BoltPresent: boltErr == nil, Checks: map[string]bool{}}
@@ -105,8 +106,7 @@ func RequireOneWorktreeEvent(t testing.TB, seam *WorktreeSeamRecorder, dir, kind
 }
 
 // RequireCloneMadeWorktreeEvent fails the test unless a clone under dir fired two made events for one worktree.
-// It returns the first of them.
-// The first is the clone's wiring event; the second is the one its hub walk fires when it reconciles the prime.
+// It returns the first of them, the clone's wiring event.
 func RequireCloneMadeWorktreeEvent(t testing.TB, seam *WorktreeSeamRecorder, dir string) RecordedWorktreeEvent {
 	t.Helper()
 	found := seam.Under(dir, WorktreeMade)

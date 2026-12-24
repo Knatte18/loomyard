@@ -30,7 +30,8 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
-// commandsDeadline bounds a commands process that hangs; no passing run comes near it.
+// commandsDeadline bounds a commands process that hangs;
+// no passing run comes near it.
 const commandsDeadline = 3 * time.Minute
 
 // newRunDirectory lays out a run directory under ramRoot, with a git repository as its tree.
@@ -66,9 +67,8 @@ type commandsRun struct {
 	result      farmwire.RunResult
 }
 
-// completedRun runs request through bin's commands mode over runDir, with env on top of the test's environment.
-// The process gets the request on its standard input, which stays open until it has ended.
-// It writes the result to its descriptor 3.
+// completedRun runs request through bin's commands mode over runDir, with env on top of the test's environment,
+// and returns what the process gave once it has ended.
 func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest, env ...string) commandsRun {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), commandsDeadline)
@@ -80,6 +80,7 @@ func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest,
 	}), env...)
 	log := &bytes.Buffer{}
 	cmd.Stderr = io.MultiWriter(os.Stderr, log)
+	// The process gets the request on its standard input, which stays open until it has ended.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +94,7 @@ func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { result.Close() })
+	// The process writes the result to its descriptor 3.
 	cmd.ExtraFiles = []*os.File{resultWriter}
 	err = cmd.Start()
 	resultWriter.Close()

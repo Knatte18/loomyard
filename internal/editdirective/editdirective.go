@@ -1,5 +1,4 @@
-// editdirective.go implements Directive.
-// Directive reads the launch engine's copy of the edit directive an opening stencil carries.
+// editdirective.go reads the launch engine's copy of the edit directive an opening stencil carries.
 
 package editdirective
 
@@ -19,7 +18,6 @@ const EngineBlock = "edit-directive"
 
 // Directive returns engine's copy of the edit directive read from stencilsDir, for a prompt that launches on engine.
 // The text has no leading banner and no trailing newlines.
-// It returns ("", err) when the engine has no copy or the read fails; the error names the block's stencil.
 func Directive(stencilsDir, engine string) (string, error) {
 	name := stencilstore.EngineBlockName(engine, EngineBlock)
 	content, err := stencilstore.Read(stencilsDir, name)

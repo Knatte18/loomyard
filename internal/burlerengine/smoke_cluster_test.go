@@ -36,17 +36,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// clusterSmokeTimeout is the explicit per-run timeout both cluster smoke tests use.
+// clusterSmokeTimeout is the explicit per-run timeout of a cluster smoke test.
 // Cluster rounds get no automatic timeout scaling.
 // Forks queue and serialize under Claude Code's own concurrency cap.
 // So a slow, low-core runner must surface as shuttleengine.OutcomeTimeout, never as a fork-count shortfall.
 const clusterSmokeTimeout = 10 * time.Minute
 
-// clusterSmokeLenses is the Lenses map both cluster smoke tests share.
+// clusterSmokeLenses is the Lenses map of the cluster smoke tests.
 // The "generic" lens has no emphasis.
 // The "rogue-agent" lens's emphasis tells its fork to attempt an Agent-tool spawn.
-// That overrides the read-only and no-nested-agent rules that clusterRulesBlock in prompt.go renders.
-// That gives auditClusterRound's fork-violation check a real violation to catch.
+// That overrides the read-only and no-nested-agent rules of a cluster fork.
+// That gives the fork-violation check a real violation to catch.
 var clusterSmokeLenses = map[string]string{
 	"generic": "Review broadly for correctness, clarity, and consistency; report anything " +
 		"you notice, with no single narrow focus.",
@@ -58,7 +58,8 @@ var clusterSmokeLenses = map[string]string{
 }
 
 // clusterSmokeFans maps each fan name to the lenses of its forks.
-// "clean" is two well-behaved generic forks; "rogue" is one generic fork and the misbehaving rogue-agent fork.
+// "clean" is two well-behaved generic forks;
+// "rogue" is one generic fork and the misbehaving rogue-agent fork.
 var clusterSmokeFans = map[string][]string{
 	"clean": {"generic", "generic"},
 	"rogue": {"generic", "rogue-agent"},
@@ -78,9 +79,9 @@ func writeClusterSmokeFixture(t *testing.T, hub string) string {
 	return path
 }
 
-// newClusterSmokeEngine wires the real stack (reed, shuttle and claudeengine) for one cluster smoke test.
-// It wires the stack the same way TestSmokeBurlerRoundToyFixture in smoke_round_test.go does.
-// The one difference: the lenses.Config passed to burlerengine.New carries clusterSmokeLenses and clusterSmokeFans.
+// newClusterSmokeEngine returns an engine on the real reed, shuttle and Claude stack, and the hub it runs in,
+// for one cluster smoke test.
+// The engine carries the cluster smoke lenses and fans.
 // No lenses.yaml is seeded, since these tests exercise the fork mechanism, not config loading.
 func newClusterSmokeEngine(t *testing.T) (*burlerengine.Engine, *hubforge.Hub) {
 	t.Helper()
@@ -96,8 +97,7 @@ func newClusterSmokeEngine(t *testing.T) (*burlerengine.Engine, *hubforge.Hub) {
 		clihelp.Execute(reedcli.Command(), &buf, []string{"down"})
 	})
 
-	// up boots the substrate.
-	// A strand must exist in an up'd session before shuttle's AddStrand can bind it to a pane.
+	// A strand must exist in an up'd session before it can be bound to a pane.
 	var reedOut bytes.Buffer
 	if code := clihelp.Execute(reedcli.Command(), &reedOut, []string{"up"}); code != 0 {
 		t.Fatalf("reed up = %d; want 0, output: %s", code, reedOut.String())
@@ -128,11 +128,6 @@ func newClusterSmokeEngine(t *testing.T) (*burlerengine.Engine, *hubforge.Hub) {
 	return engine, h
 }
 
-// TestSmokeBurlerClusterCleanFan drives one cluster round naming the "clean" fan.
-// That fan is two well-behaved generic forks, run against a real claude handler and real fork subagents.
-// The test asserts that the round completes cleanly.
-// It reaches shuttleengine.OutcomeDone, and Result.ForkAudit holds exactly 2 forks with zero AgentCalls and WriteCalls.
-// Engine.Review parses the consolidated review file strictly, so a nil error already proves it is well formed.
 func TestSmokeBurlerClusterCleanFan(t *testing.T) {
 	tiergate.Require(t, 3)
 	engine, h := newClusterSmokeEngine(t)
@@ -181,8 +176,7 @@ func TestSmokeBurlerClusterCleanFan(t *testing.T) {
 
 	// Engine.Review parses the review file strictly (ParseCurrentReview) before it returns a nil error.
 	// Reaching this point therefore proves the consolidated review is well formed.
-	// We also check, best effort, that at least one finding carries the optional origin: key.
-	// The key is never required, so its absence is logged, not failed.
+	// The origin: key of a finding is never required, so its absence is logged, not failed.
 	if len(result.Findings) == 0 {
 		t.Fatalf("round reached done but Findings is empty; want at least one consolidated finding")
 	}
@@ -198,13 +192,8 @@ func TestSmokeBurlerClusterCleanFan(t *testing.T) {
 	}
 }
 
-// TestSmokeBurlerClusterRogueFork drives one cluster round naming the "rogue" fan.
-// That fan is one well-behaved generic fork and the misbehaving rogue-agent fork.
-// The round runs against a real claude handler and real fork subagents.
-// The test asserts that auditClusterRound's Agent-call check fires.
-// Engine.Review returns the fork-violation hard error,
-// and the rogue fork's audit records the Agent call it attempted.
-// No hook refuses an Agent call, so the audit is the one layer that catches a fork spawning a subagent.
+// No hook refuses an Agent call, so the audit of a cluster round is the one layer that catches
+// a fork spawning a subagent.
 // Burlerengine treats any attempt as a hard error, per its fail-loud posture.
 func TestSmokeBurlerClusterRogueFork(t *testing.T) {
 	tiergate.Require(t, 3)
@@ -239,8 +228,7 @@ func TestSmokeBurlerClusterRogueFork(t *testing.T) {
 	if errors.Is(err, burlerengine.ErrClusterForksMissing) {
 		t.Fatalf("cluster round failed with a fork-count shortfall, not the expected Agent-call violation: %v", err)
 	}
-	// The error names the Agent-call violation specifically.
-	// auditClusterRound words it as "attempted N nested spawn call(s)", so the check matches on "nested spawn call".
+	// auditClusterRound words the Agent-call violation as "attempted N nested spawn call(s)".
 	if !strings.Contains(err.Error(), "nested spawn call") {
 		t.Fatalf("cluster round error = %q; want it to name the Agent-call-in-fork violation", err.Error())
 	}

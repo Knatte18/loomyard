@@ -16,7 +16,6 @@ const (
 )
 
 // LocalReadOnly returns a copy of env whose one GOTOOLCHAIN entry, last, is `GOTOOLCHAIN=local`.
-// It appends `-mod=readonly` to the GOFLAGS value a child sees.
 // The copy holds one GOFLAGS entry, just before the GOTOOLCHAIN entry:
 // the value of env's last GOFLAGS entry, which a child sees, then `-mod=readonly`.
 // A nil env stands for the process's environment.

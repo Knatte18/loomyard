@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckFixerReport covers every refusal of ParseFixerReport and CheckFixerReport, each with its way forward.
-// It also covers the reports they let through and the reports the engine writes itself.
-// It covers the gate entry over an unparseable review too.
 func TestCheckFixerReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +36,8 @@ func TestCheckFixerReport(t *testing.T) {
 		report   string
 		findings []Finding
 		routed   bool
-		// wantErr is a text the refusal holds, besides the way forward; empty means the report passes.
+		// wantErr is a text the refusal holds, besides the way forward;
+		// empty means the report passes.
 		wantErr string
 	}{
 		{name: "a complete report passes", report: frontmatter("dispositions:\n" + fixedF1 + fixedF2), findings: []Finding{design, scope}},
@@ -133,7 +131,7 @@ func TestCheckFixerReport(t *testing.T) {
 	})
 }
 
-// parseAndCheckFixerReport runs the parse and then the check over a report, returning the first refusal.
+// parseAndCheckFixerReport returns the first refusal from the parse and the check over a report.
 func parseAndCheckFixerReport(content string, findings []Finding, routed bool) error {
 	report, err := ParseFixerReport([]byte(content))
 	if err != nil {

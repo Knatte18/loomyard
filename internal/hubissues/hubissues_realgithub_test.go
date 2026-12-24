@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The public repository the real-GitHub test reads, which holds pull requests and open issues.
+// The public repository on real GitHub, which holds pull requests and open issues.
 const (
 	realOwner    = "Knatte18"
 	realRepoName = "lym-test"
@@ -30,7 +30,7 @@ const (
 )
 
 // openRealRepo returns the repository the constants name, and whether it reads with a token.
-// With a token in the environment it is the Repo the intake reads through in production;
+// With a token in the environment it is opened as in production;
 // without one it reads the public repository unauthenticated.
 func openRealRepo(t *testing.T) (*hubissues.Repo, bool) {
 	t.Helper()
@@ -53,13 +53,6 @@ func untrustedFor(login string, read hubissues.IssueRead) bool {
 	return slices.ContainsFunc(authors, func(author string) bool { return author != login })
 }
 
-// TestRepo_ReadsRealGitHub reads the pull requests the constants name through Repo's issue calls.
-// The open listing leaves the open pull request out.
-// Each fetched pull request carries its number, state, pull request mark, URL, title, author and creation time.
-// Its comments come oldest first, as many as the pull request counts, each with its author and time.
-// With a token, one fresh read carries the comments the listing returned.
-// The open-issue reads carry the listing's issues.
-// Each verdict is untrusted exactly when an author is not the token's login.
 func TestRepo_ReadsRealGitHub(t *testing.T) {
 	tiergate.Require(t, 4)
 	t.Parallel()

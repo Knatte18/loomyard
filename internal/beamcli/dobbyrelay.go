@@ -43,9 +43,9 @@ import (
 // Through it the relay reads and answers what an older build's module left in that mailbox.
 // The relay takes over that module's relay files and hands their draft offers to the module's cache.
 // It mails the nearest live orch up the beam chain from worktree.
-// It reads the level of a run slug through autonomy, and the level of the dobby's own worktree for the empty slug.
+// autonomy gives the level of a run slug, and the empty slug takes the level of the dobby's own worktree.
 // runs lists the runs under the dobby, and record appends the relay's hub events.
-// The relay's answerers read their model and timeout from the dobby's config layers dirs.
+// dirs are the dobby's config layers, which set the model and timeout of the relay's answerers.
 func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomyClient *creelcli.GoClient, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*relayengine.Relay, error) {
 	client, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, relayengine.ProgramName)
 	if err != nil {
@@ -114,7 +114,8 @@ func nearestLiveOrch(worktree *lymcwd.Location, sender string) func() (string, b
 }
 
 // relayAnswererDeps fills the answerer's seams for the relay of the dobby of worktree, whose config layers are dirs.
-// An answerer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
+// An answerer runs in the dobby's worktree,
+// and its model-spec is resolved against the hub's registry at each start.
 // A run's records are read from its task worktree over the hub of prime.
 func relayAnswererDeps(prime, worktree *lymcwd.Location, dirs configengine.Dirs) relayengine.AnswererDeps {
 	return relayengine.AnswererDeps{
@@ -181,7 +182,7 @@ func pairRunState(prime *lymcwd.Location) func(slug string) (relayengine.RunStat
 // lastListedRunSlugs returns a lister of the slugs of the runs runs lists.
 // A listing that fails answers the last listing that succeeded, since an empty one would read every run as gone.
 // Until a listing has succeeded it answers the slugs unknown.
-// The relay calls it under its own lock, so it holds no lock of its own.
+// The lister is not safe for concurrent use.
 func lastListedRunSlugs(runs func() ([]dobbyengine.RunView, error)) func() ([]string, bool) {
 	var last []string
 	listedOnce := false
@@ -202,7 +203,8 @@ func lastListedRunSlugs(runs func() ([]dobbyengine.RunView, error)) func() ([]st
 // handRunLine returns a post of one line about a run, which relay takes as an item of kind and mails the orch.
 // tags gives the creel tags the relay's mail of a line about slug carries.
 // Nil means the mail carries its run's tag alone,
-// so no mail replaces an unread one, and the run's teardown drops it unread.
+// so no mail replaces an unread one,
+// and the run's teardown drops it unread.
 func handRunLine(relay *relayengine.Relay, kind relayengine.Kind, tags func(slug string) creelengine.PostTags) func(ctx context.Context, slug, line string) error {
 	return func(ctx context.Context, slug, line string) error {
 		item := relayengine.Item{Kind: kind, Slug: slug, Line: line}
@@ -220,10 +222,10 @@ func handDobbyLine(relay *relayengine.Relay, kind relayengine.Kind) func(ctx con
 	}
 }
 
-// handRunWatchLine returns the run watch's post, which relay takes and mails the orch.
+// handRunWatchLine returns a post of one line about a run, which relay takes as a run-watch item and mails the orch.
 // The post reports whether the line was posted.
 // A line the relay cannot send because no orch strand is recorded answers not posted with no error,
-// so the run watch keeps the line owed and counts no failed attempt.
+// so the line stays owed and counts as no failed attempt.
 func handRunWatchLine(relay *relayengine.Relay) func(ctx context.Context, slug, line string) (bool, error) {
 	return func(ctx context.Context, slug, line string) (bool, error) {
 		err := relay.Hand(ctx, relayengine.Item{Kind: relayengine.KindRunWatch, Slug: slug, Line: line})
@@ -236,14 +238,15 @@ func handRunWatchLine(relay *relayengine.Relay) func(ctx context.Context, slug, 
 
 // handLeveledLine returns a post of one line drawn at a level, which relay takes as an item of kind and mails the orch.
 // The mail does not carry the level.
-// orch resolves the orch the line goes to, and nil leaves that to the relay.
+// orch resolves the orch the line goes to,
+// and nil leaves that to the relay.
 func handLeveledLine(relay *relayengine.Relay, kind relayengine.Kind, orch func() (string, bool)) func(ctx context.Context, line string, level dobbyengine.AutonomyLevel) error {
 	return func(ctx context.Context, line string, _ dobbyengine.AutonomyLevel) error {
 		return relay.Hand(ctx, relayengine.Item{Kind: kind, Line: line, Orch: orch})
 	}
 }
 
-// ownLiveOrchStrand returns a resolver of the orch strand of worktree itself, with no walk up the beam chain.
+// ownLiveOrchStrand returns a resolver of the orch strand of worktree itself.
 // It reports no strand while that orch is not live, since a recorded strand does not say the orch runs.
 func ownLiveOrchStrand(worktree *lymcwd.Location) func() (string, bool) {
 	return func() (string, bool) {
@@ -257,14 +260,13 @@ func ownLiveOrchStrand(worktree *lymcwd.Location) func() (string, bool) {
 }
 
 // dobbyPrograms are the run relay and the autonomy module of one dobby.
-// The dobby's tick hook runs the relay, and the dobby drives the module through its module seams.
 type dobbyPrograms struct {
 	relay  *relayengine.Relay
 	module *autonomyengine.Module
 }
 
-// newDobbyPrograms builds the run relay and the autonomy module of the dobby of geom over the hub of prime.
-// geom's worktree is worktree, and each is built as dobbyRelay and dobbyAutonomyModule build it.
+// newDobbyPrograms builds the run relay and the autonomy module of the dobby of geom, whose worktree is worktree,
+// over the hub of prime.
 // Both share one creel client signed as the module's scoped program.
 func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (dobbyPrograms, error) {
 	autonomyClient, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, autonomyengine.ProgramName)
@@ -282,7 +284,8 @@ func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometr
 	return dobbyPrograms{relay: relay, module: module}, nil
 }
 
-// tick runs one tick of the relay, which logs a failing step once per episode, so a failure fails no tick of the dobby.
+// tick runs one tick of the relay.
+// A failing step is only logged, once per episode, so it fails no tick of the dobby.
 func (p dobbyPrograms) tick(ctx context.Context) {
 	_ = p.relay.Tick(ctx, time.Now())
 }

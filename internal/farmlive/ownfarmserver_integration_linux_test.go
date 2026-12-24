@@ -1,5 +1,6 @@
 // ownfarmserver_integration_linux_test.go runs a peer service that keeps the farm user's server of its own machine.
-// The service runs in the test's process, and a built lym serves in place of the farm user's.
+// The service runs in the test's process,
+// and a built lym serves in place of the farm user's.
 
 package farmlive_test
 
@@ -38,7 +39,8 @@ type farmUserMachine struct {
 	dirs    peerengine.Dirs
 	release lymrelease.Machine
 	signer  ed25519.PrivateKey
-	// installed is the farm user's lym, and flags are the serve flags of its server.
+	// installed is the farm user's lym,
+	// and flags are the serve flags of its server.
 	installed string
 	flags     []string
 	statusDir string
@@ -101,7 +103,7 @@ func (m *farmUserMachine) deploy(t *testing.T, serial uint64, path string) {
 	netkit.Hold(t, m.release, signed, pluginTar)
 }
 
-// login returns the command the farm user's login runs for word.
+// login returns the command the farm user's login runs for word, and records word as asked for.
 func (m *farmUserMachine) login(ctx context.Context, word string) *exec.Cmd {
 	m.mu.Lock()
 	m.logins = append(m.logins, word)
@@ -197,8 +199,6 @@ func (m *farmUserMachine) awaitFailed(t *testing.T, serial uint64) {
 	})
 }
 
-// TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds drives one farm through four releases.
-// Its steps run in order, each on what the ones before it left.
 func TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds(t *testing.T) {
 	tiergate.Require(t, 5)
 	t.Parallel()
@@ -208,6 +208,7 @@ func TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds(t *testing.T) {
 	failing, failingBuild := buildOf(t, bin, "fails its start")
 	last, lastBuild := buildOf(t, bin, "last")
 	const install, start, stop = peerengine.ReleaseInstallWord, peerengine.EntryStart, peerengine.EntryStop
+	// The steps run in order, each on what the ones before it left.
 	m := newFarmUserMachine(t, bin, failingBuild)
 
 	// No server runs, so the release goes in through the login and the server is started.
@@ -237,7 +238,8 @@ func TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds(t *testing.T) {
 		t.Errorf("logins up to the failed release = %q; want %q", got, want)
 	}
 
-	// A change of the peer record has the service look at once, and the failed release still stands.
+	// A change of the peer record has the service look at once,
+	// and the failed release still stands.
 	from := m.syncs.Load()
 	m.farmFor(t, peerengine.FarmFor{All: true})
 	waitUntil(t, "two more syncs", filepath.Dir(m.dirs.RecordPath()), func() bool { return m.syncs.Load() >= from+2 })

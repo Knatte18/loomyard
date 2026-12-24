@@ -13,10 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// WeaverGeometry builds a weaverengine.Geometry for l from the paths l already resolved.
-// It reads l's accessors and passes them through unchanged.
-// Weaver's own accessors name the run, reports, scratch and prompts directories.
-// It performs no cwd resolution of its own.
+// WeaverGeometry builds a weaverengine.Geometry for l.
 // ParentName is the parent's name; when the parent cannot be resolved, a warning is logged and it stays empty.
 func WeaverGeometry(l *lymcwd.Location) weaverengine.Geometry {
 	anchorPath := l.AnchorPath()

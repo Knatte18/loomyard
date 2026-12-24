@@ -150,7 +150,7 @@ func throttleKey(machine string) string {
 	return "throttle:" + machine
 }
 
-// throttleArgs takes how long a throttle holds, one of throttleDurations.
+// throttleArgs takes how long a throttle holds, which is one of the listed durations.
 func throttleArgs(_ InboxItem, form url.Values) (actionArgs, error) {
 	duration, err := time.ParseDuration(form.Get("for"))
 	if err != nil || !slices.Contains(throttleDurations, duration) {
@@ -264,7 +264,8 @@ type actionRequest struct {
 	findings []actionFinding
 }
 
-// itemKey names one inbox item within its hub; ask is 0 for any item but an ask.
+// itemKey names one inbox item within its hub;
+// ask is 0 for any item but an ask.
 func itemKey(kind InboxKind, slug string, ask int) string {
 	return fmt.Sprintf("%s/%s/%d", kind, slug, ask)
 }

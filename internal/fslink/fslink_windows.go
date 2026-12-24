@@ -14,7 +14,6 @@ import (
 )
 
 // utf16Ptr converts a string to a UTF-16 pointer for Windows syscalls.
-// It panics on NUL bytes.
 func utf16Ptr(s string) *uint16 {
 	p, err := windows.UTF16PtrFromString(s)
 	if err != nil {
@@ -24,7 +23,7 @@ func utf16Ptr(s string) *uint16 {
 }
 
 // CreateDirLink establishes a junction from link to target.
-// It refuses to clobber an existing path and creates parent directories.
+// It creates parent directories.
 func CreateDirLink(link, target string) error {
 	if err := prepareLink(link); err != nil {
 		return err
@@ -49,7 +48,7 @@ func CreateDirLink(link, target string) error {
 		0,
 	)
 	if err != nil {
-		os.Remove(link) // Clean up the directory
+		os.Remove(link)
 		return fmt.Errorf("CreateFile(%s): %w", link, err)
 	}
 	defer windows.CloseHandle(handle)
@@ -90,7 +89,7 @@ func CreateDirLink(link, target string) error {
 	var bytesReturned uint32
 	err = windows.DeviceIoControl(handle, windows.FSCTL_SET_REPARSE_POINT, &buf[0], uint32(len(buf)), nil, 0, &bytesReturned, nil)
 	if err != nil {
-		os.Remove(link) // Clean up the directory
+		os.Remove(link)
 		return fmt.Errorf("FSCTL_SET_REPARSE_POINT: %w", err)
 	}
 
@@ -103,8 +102,8 @@ func CreateFileLink(link, target string) error {
 	return fmt.Errorf("create file link %s -> %s: Windows makes a file link only with elevated privileges; way forward: run a session that needs one on a Linux or macOS machine", link, target)
 }
 
-// readReparseData opens path with reparse-point semantics.
-// It returns the reparse data buffer, truncated to the bytes Windows wrote.
+// readReparseData returns the reparse data buffer of path itself, not of its target,
+// holding only the bytes Windows wrote.
 func readReparseData(path string) ([]byte, error) {
 	handle, err := windows.CreateFile(
 		utf16Ptr(path),
@@ -120,7 +119,8 @@ func readReparseData(path string) ([]byte, error) {
 	}
 	defer windows.CloseHandle(handle)
 
-	const maxReparseSize = 16 * 1024 // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+	// MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+	const maxReparseSize = 16 * 1024
 	buf := make([]byte, maxReparseSize)
 	var bytesReturned uint32
 	err = windows.DeviceIoControl(
@@ -192,7 +192,6 @@ func IsLink(path string) (bool, error) {
 }
 
 // PointsTo returns the resolved absolute target of a link, with no \??\ prefix.
-// Returns an error if link is not a link or if the target does not exist.
 func PointsTo(link string) (string, error) {
 	isLink, err := IsLink(link)
 	if err != nil {
@@ -219,10 +218,8 @@ func PointsTo(link string) (string, error) {
 }
 
 // RawTarget returns the literal target recorded in link's own reparse point data, one hop only.
-// It returns the substitute name written for the link, without resolving it further or requiring it to exist.
-// Ownership checks need this one hop: a fully resolved path differs from it whenever the target is a link,
-// and it fails outright when a later segment is missing.
-// Returns an error if link is not a link.
+// The target is not resolved further and need not exist.
+// A fully resolved path differs from it whenever the target is a link.
 func RawTarget(link string) (string, error) {
 	isLink, err := IsLink(link)
 	if err != nil {

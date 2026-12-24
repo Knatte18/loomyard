@@ -1,4 +1,4 @@
-// startedlines_test.go covers the started line's round trip through its sole parser.
+// startedlines_test.go covers the started line's round trip through formatting and parsing.
 
 package gateslot_test
 

@@ -40,7 +40,8 @@ const (
 
 // SlotPriority returns the priority a call of the gate key key takes its slots with.
 // A call whose run holds a parent lock comes first, whatever its key.
-// A call of the card or batch key comes next, and every other call, one with no key included, comes last.
+// A call of the card or batch key comes next,
+// and every other call, one with no key included, comes last.
 func SlotPriority(key string, holdsParentLock bool) Priority {
 	switch {
 	case holdsParentLock:
@@ -100,6 +101,7 @@ type heldTicket struct {
 	rank Priority
 }
 
+// queueDir returns the path of the directory of the pool's queue tickets.
 func (p *Pool) queueDir() string {
 	return filepath.Join(p.Dir, queueDirName)
 }
@@ -134,9 +136,9 @@ func (p *Pool) queueTicket(w Waiter) (*ticket, error) {
 	return held, nil
 }
 
-// lockNewTicket takes the lock of the ticket file at path, which the caller names after its own process.
+// lockNewTicket takes the lock of the ticket file at path, which must be named after the calling process.
 // The file exists before it is locked, so a probe of the queue can lock it first, for an instant;
-// the lock is retried for that instant, and a lock still held afterwards is an error.
+// the lock is still taken after such a probe.
 func lockNewTicket(path string) (*lock.FileLock, error) {
 	for range ticketLockAttempts {
 		fileLock, acquired, err := lock.TryAcquireWriteLock(path)
@@ -151,7 +153,8 @@ func lockNewTicket(path string) (*lock.FileLock, error) {
 	return nil, errors.Join(fmt.Errorf("take gate queue ticket: %s is locked by another holder", path), removeIfPresent(path))
 }
 
-// dropTicket removes the ticket's description and file and then releases its lock; a nil ticket holds nothing.
+// dropTicket removes the ticket's description and file and then releases its lock;
+// a nil ticket holds nothing.
 // A failure is logged, since the wait it served has already ended.
 func dropTicket(t *ticket) {
 	if t == nil {
@@ -185,11 +188,9 @@ func (p *Pool) outranked(priority Priority) (bool, error) {
 }
 
 // heldTickets returns the queue tickets whose lock a waiter holds, in name order.
-// It probes each ticket with a shared lock, which a waiter's exclusive lock refuses and another probe's does not.
-// Concurrent probes therefore never count each other as waiters.
-// A ticket file of any rank that no process holds is removed with its description once it is older than staleTicketAge,
+// Concurrent calls never count each other as waiters.
+// A ticket file of any rank that no process holds is removed with its description once it is older than a minute,
 // so a crashed waiter counts as ahead of nobody.
-// A file the probe's own lock created again, because its waiter dropped the ticket after the listing, is removed at once.
 func (p *Pool) heldTickets() ([]heldTicket, error) {
 	entries, err := os.ReadDir(p.queueDir())
 	if errors.Is(err, os.ErrNotExist) {
@@ -244,7 +245,8 @@ func (p *Pool) heldTickets() ([]heldTicket, error) {
 }
 
 // Waiters returns the waiters whose ticket's lock is held right now, oldest first.
-// A ticket a crashed waiter left behind is dropped, and one older than a minute is removed.
+// A ticket a crashed waiter left behind is dropped,
+// and one older than a minute is removed.
 // A held ticket whose description is not yet written is left out.
 func (p *Pool) Waiters() ([]Waiter, error) {
 	tickets, err := p.heldTickets()

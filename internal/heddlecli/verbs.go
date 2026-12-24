@@ -1,5 +1,5 @@
 // verbs.go holds the heddle verbs: list, get, set, remove, show, render and glossary.
-// It also holds the locked write set and remove share and their render into every live worktree of the hub.
+// It also holds the locked write of a store file and its render into every live worktree of the hub.
 
 package heddlecli
 
@@ -29,7 +29,7 @@ const stdinTextFile = "-"
 // operatorAnnotation marks a verb as one an operator runs.
 var operatorAnnotation = map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator}
 
-// entryView is the JSON form of an entry the verbs print.
+// entryView is the printed JSON form of an entry.
 type entryView struct {
 	Slug       string                  `json:"slug"`
 	Layer      string                  `json:"layer"`
@@ -53,7 +53,7 @@ func layerWarnings(layers heddleengine.Layers) []string {
 	return []string{layers.OverrideWarning}
 }
 
-// fileTargetView is the JSON form list prints of a file target and the anchor-relative files it renders into.
+// fileTargetView is the printed JSON form of a file target and the anchor-relative files it renders into.
 type fileTargetView struct {
 	Target string   `json:"target"`
 	Files  []string `json:"files"`
@@ -92,7 +92,7 @@ const noRenderFlag = "no-render"
 // noRenderFlagUsage is the help text of the --no-render flag.
 const noRenderFlagUsage = "save the change without rendering it into the hub's worktrees, such as for all but the last of a run of edits"
 
-// worktreeFailure is a worktree whose render after a write failed or left a file unwritten, as the verbs print it.
+// worktreeFailure is the printed JSON form of a worktree whose render after a write failed or left a file unwritten.
 type worktreeFailure struct {
 	Worktree string `json:"worktree"`
 	Error    string `json:"error"`
@@ -295,9 +295,7 @@ Examples:
 }
 
 // setOverride stores the text of textFile as the hub's override of the shipped entry slug.
-// With render set it then renders the hub's worktrees as every write does.
-// It refuses --order, --targets and --when-tracks, a missing --text-file, and a hub that leaves heddle.lym_override off.
-// A refusal saves nothing.
+// With render set it then renders the hub's worktrees.
 func (c *heddleCLI) setOverride(cmd *cobra.Command, slug, textFile string, render bool) error {
 	if cmd.Flags().Changed("order") || cmd.Flags().Changed("targets") || cmd.Flags().Changed(whenTracksFlag) {
 		return c.fail(cmd, fmt.Errorf("heddle: --layer %s overrides a shipped entry's text alone, so it takes no --order, --targets or --%s; way forward: give --text-file only", heddleengine.OverrideLayer, whenTracksFlag))
@@ -455,15 +453,14 @@ Example:
 }
 
 // storeFile is a file in the Bolt checkout a write changes: its name and how it is loaded and saved.
-// It is written under the Bolt write lock with HEDDLE.md and the files it indexes rendered beside it,
-// and the board's sync commits it after the write.
+// It is written under the Bolt write lock.
 type storeFile struct {
 	name string
 	load func() (heddleengine.Store, error)
 	save func(store heddleengine.Store) error
 }
 
-// repositoryFile returns heddle.json, saved through c's save seam.
+// repositoryFile returns heddle.json.
 func (c *heddleCLI) repositoryFile() storeFile {
 	return storeFile{
 		name: heddleengine.FileName,
@@ -487,7 +484,7 @@ func slugField(slug string) map[string]any { return map[string]any{"slug": slug}
 // finishWrite applies change to file under the Bolt write lock and prints the result, which opens with fields.
 // With render set it then renders every file target into every live worktree of the hub.
 // It prints the worktrees rendered and failed and the warnings of the rendered ones.
-// It starts the board's detached Bolt sync last, so no render waits behind the sync's hold of the lock.
+// It starts the board's detached Bolt sync last.
 // A refusal prints as the verb's error and renders and syncs nothing.
 // A sync that did not start prints beside the result.
 // It pulls and commits nothing in the foreground.
@@ -506,6 +503,7 @@ func (c *heddleCLI) finishWrite(cmd *cobra.Command, fields map[string]any, file 
 			fields["render_warnings"] = warnings
 		}
 	}
+	// The sync starts after the renders, so no render waits behind the sync's hold of the lock.
 	if warning := c.syncAfterSave(file); warning != "" {
 		fields["warning"] = warning
 	}
@@ -633,7 +631,7 @@ func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) 
 	return nil
 }
 
-// applyChange loads file, applies change and saves it; a refused change saves nothing.
+// applyChange loads file, applies change and saves it.
 func applyChange(file storeFile, change func(*heddleengine.Store) error) error {
 	store, err := file.load()
 	if err != nil {

@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// arbiterRow is one case of TestArbiterRecords: a call of the function it names and what that call must answer.
+// arbiterRow is one test case: a call of the function it names and what that call must answer.
 type arbiterRow struct {
 	name string
 	// strand, when non-nil, is set as the process's strand name, so the row does not run in parallel.
@@ -33,8 +33,7 @@ type arbiterRow struct {
 	wantErr string
 }
 
-// TestArbiterRecords covers the arbiter's strand names, event drafts, attempt directories, verdicts and markers.
-// It does not run in parallel: its strand rows set the process environment.
+// TestArbiterRecords does not run in parallel: its rows with a strand set the process environment.
 func TestArbiterRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	rows := slices.Concat(arbiterStrandRows(), arbiterEventRows(), arbiterAttemptRows(), arbiterVerdictRows(), arbiterMarkRows())
@@ -63,6 +62,7 @@ func TestArbiterRecords(t *testing.T) {
 	}
 }
 
+// arbiterStrandRows covers which strand names are an arbiter's.
 func arbiterStrandRows() []arbiterRow {
 	var rows []arbiterRow
 	for _, tt := range []struct {
@@ -134,7 +134,7 @@ func arbiterEventRows() []arbiterRow {
 	return rows
 }
 
-// testAttempt returns the attempt record the attempt rows write under number n.
+// testAttempt returns the attempt record numbered n.
 func testAttempt(n int) ArbiterAttempt {
 	return ArbiterAttempt{
 		Number:       n,
@@ -149,13 +149,15 @@ func testAttempt(n int) ArbiterAttempt {
 	}
 }
 
-// parsedAttempt is what a ParseArbiterAttemptDir row compares; verdict is "none" when the directory holds none.
+// parsedAttempt is the compared summary of a parsed attempt directory;
+// verdict is "none" when the directory holds none.
 type parsedAttempt struct {
 	number  int
 	applied bool
 	verdict string
 }
 
+// arbiterAttemptRows covers how attempt records are written, read, listed and parsed.
 func arbiterAttemptRows() []arbiterRow {
 	rows := []arbiterRow{
 		{
@@ -295,6 +297,7 @@ func arbiterAttemptRows() []arbiterRow {
 	return rows
 }
 
+// arbiterVerdictRows covers which verdict files are read, which are refused and what an absent one answers.
 func arbiterVerdictRows() []arbiterRow {
 	var rows []arbiterRow
 	for _, tt := range []struct {
@@ -377,6 +380,7 @@ func arbiterVerdictRows() []arbiterRow {
 	})
 }
 
+// arbiterMarkRows covers the applied mark, the marker's removal and the file paths of an attempt directory.
 func arbiterMarkRows() []arbiterRow {
 	return []arbiterRow{
 		{
@@ -418,8 +422,6 @@ func arbiterMarkRows() []arbiterRow {
 	}
 }
 
-// TestArbiterJSONRecords pins the envelope and marker round trip, and that an absent file reports found false.
-// It also pins that an unparseable file is an error.
 func TestArbiterJSONRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

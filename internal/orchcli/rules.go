@@ -21,7 +21,7 @@ import (
 // orchRulesSlug is the slug of the heddle entry that holds the repository's orch rules.
 const orchRulesSlug = "repo-orch-rules"
 
-// legacyOrchRulesSlug is the slug the repository's orch rules entry had before it was renamed.
+// legacyOrchRulesSlug is the former slug of the repository's orch rules entry.
 // A hub that still holds an entry under it keeps it rendering until the next write, which takes the entry over.
 const legacyOrchRulesSlug = "orch-rules"
 
@@ -78,8 +78,8 @@ carries slug and cleared, and a warning when the sync did not start.`, orchRules
 }
 
 // writeOrchRules stores the content of from, resolved against cwd when relative, as the orch rules entry of the hub cwd lies in.
-// changeStore applies the change to the store of the hub cwd lies in; a test replaces it to reach the sync warning.
-// It returns 0 on success and 1 on any refusal, whose message names the way forward.
+// changeStore applies the change to the store of the hub cwd lies in.
+// It returns 0 on success and 1 on any refusal.
 func writeOrchRules(out io.Writer, cwd, from string, changeStore func(cwd string, change func(*heddleengine.Store) error) (string, error)) int {
 	if from == "" {
 		return output.Err(out, "lym orch rules needs --from <file>")
@@ -107,7 +107,7 @@ func writeOrchRules(out io.Writer, cwd, from string, changeStore func(cwd string
 // applyOrchRules makes text the orch rules entry's text, aimed at the orch-prompt target alone.
 // A blank text removes the entry instead.
 // Either way it removes an entry under the legacy slug, so the rules never render twice.
-// A new entry takes the legacy entry's order and condition when there was one, else orchRulesOrder and no condition;
+// A new entry takes the legacy entry's order and condition when there was one, else the default order and no condition;
 // an existing one keeps its order and condition.
 func applyOrchRules(store *heddleengine.Store, text string) error {
 	_, exists := store.Get(orchRulesSlug)

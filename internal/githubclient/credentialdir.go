@@ -25,7 +25,7 @@ var ErrCredentialMigration = errors.New("githubclient: the token files in lym's 
 
 // CredentialDir returns lym's per-user credential directory, under its per-user state directory.
 // The GitHub token cache, the Slack token file and the release private key live there.
-// It first moves each token file it finds at the old place, the config directory, under a lock:
+// It first moves each token file it finds at the old place, the config directory:
 // one the credential directory lacks moves, a newer one replaces the credential directory's, and an older one is removed.
 // A directory that does not resolve is an error matching ErrNoCredentialDir, with no directory.
 // A move that fails is an error matching ErrCredentialMigration that comes with the directory,
@@ -100,7 +100,7 @@ func oldPlaceTokenNames(oldDir string) ([]string, error) {
 // otherwise it removes the file at oldPath.
 // A file at oldPath that is not a regular file is an error and stays:
 // a link would move as a link and leave the token at its target.
-// Across filesystems the file is copied, then removed.
+// The move also works across filesystems.
 func migrateTokenFile(oldPath, newPath string) error {
 	oldInfo, err := os.Lstat(oldPath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -129,7 +129,7 @@ func migrateTokenFile(oldPath, newPath string) error {
 }
 
 // copyTokenFile moves the token file at oldPath to newPath on another filesystem, which a rename cannot reach.
-// It writes a temp file readable by its owner alone beside newPath, renames it onto newPath, then removes oldPath.
+// newPath is replaced atomically by a file readable by its owner alone.
 func copyTokenFile(oldPath, newPath string) error {
 	data, err := os.ReadFile(oldPath)
 	if err != nil {

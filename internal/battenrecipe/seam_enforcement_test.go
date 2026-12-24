@@ -1,14 +1,6 @@
 // seam_enforcement_test.go enforces this package's Told-Geometry Invariant membership.
 // Production code in internal/battenrecipe takes every absolute path it operates on from its caller.
 // It has no direct production import of internal/lymcwd.
-//
-// The allowlist below is a membership list rather than a denylist of internal/lymcwd:
-// it catches the excluded import and any other import that would drag geometry resolution in.
-// It needs no list maintenance beyond a genuine new dependency.
-//
-// github.com/Knatte18/loomyard/contracts/recipes sits outside internal/, so it must be allowlisted explicitly:
-// the stdlib test counts an import as standard library when its first path segment contains no dot.
-// A full module path never satisfies that test.
 
 package battenrecipe
 
@@ -33,8 +25,6 @@ var battenrecipeAllowedImports = []string{
 // It is named so a violation is reported by name rather than only implied by its absence from the allowlist above.
 const battenrecipeDeniedLymcwdImport = "github.com/Knatte18/loomyard/internal/lymcwd"
 
-// TestToldGeometryInvariant_AllowlistOnly verifies the import allowlist.
-// It also asserts that no production import path is battenrecipeDeniedLymcwdImport.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/battenrecipe", battenrecipeAllowedImports...)

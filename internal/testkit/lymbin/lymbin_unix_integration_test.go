@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRun_TimesOutNamingTheTimeout passes whether or not the sleeper starts within the timeout.
-// Either way the sleeper outlives the timeout.
 func TestRun_TimesOutNamingTheTimeout(t *testing.T) {
 	tiergate.Require(t, 1)
 	self, err := os.Executable()
@@ -26,6 +24,8 @@ func TestRun_TimesOutNamingTheTimeout(t *testing.T) {
 	t.Setenv(helperEnv, helperRoleSleeper)
 	t.Setenv(helperPidFileEnv, filepath.Join(t.TempDir(), "pids"))
 
+	// The test passes whether or not the sleeper starts within the timeout:
+	// either way the sleeper outlives the timeout.
 	out, code, err := Run(self, t.TempDir(), 200*time.Millisecond)
 
 	if !errors.Is(err, ErrTimeout) || code != -1 || !strings.Contains(err.Error(), "after 200ms") {

@@ -1,4 +1,4 @@
-// prompt.go holds the two marker-value helpers the table builders share.
+// prompt.go holds the shared marker-value helpers.
 // setOffParagraph sets a block off as its own paragraph.
 // modeRules builds the {{.mode_rules}} block of the discussion prompt.
 

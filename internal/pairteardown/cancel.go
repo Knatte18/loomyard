@@ -1,5 +1,5 @@
-// cancel.go holds the cancel phase of the teardown, for a caller that ends the run for good.
-// The phase ends a pair's owned processes and strands first, and waits for the run lock after them.
+// cancel.go holds the cancel phase of the teardown, which ends a pair's run for good.
+// The phase ends the pair's owned processes and strands.
 
 package pairteardown
 
@@ -38,27 +38,22 @@ type CancelRequest struct {
 
 // CancelResult reports what the cancel phase ended.
 type CancelResult struct {
-	// Ended lists the pair's registered processes and those below them that the owner-record end signalled and found gone.
+	// Ended lists the pair's registered processes and those below them that the phase signalled and found gone.
 	Ended []runproc.Ended
 	// StrandsStopped names the live strands of the task worktree that were stopped.
 	StrandsStopped []string
 	// SessionEnded is true when the session end ran.
 	SessionEnded bool
-	// TaskWorktreeGone is true when the task worktree was already gone, so no strand was stopped through shuttle.
+	// TaskWorktreeGone is true when the task worktree was already gone, so StrandsStopped is empty.
 	TaskWorktreeGone bool
 }
 
-// EndForCancel ends the pair's registered processes and strands, then its loop and session, for a caller that ends the run for good.
-// It skips the quiet wait, the removal refusal probe and the pre-end run-lock wait.
-// It waits for the run lock after the processes are ended.
-// With the task worktree present, the phase ends the owned processes under the write locks of the prime and the pair.
-// It probes the driver lock, then runs req.AfterEnd and terminates the drift capture job.
-// It stops the strands, ends the loop, waits for the run lock and ends the session.
-// Without the task worktree, only the owned-process end, req.AfterEnd and the drift capture job's termination run.
-// The session end runs by name.
-// With the task worktree present, the strand stop is followed by closing the run's open pull request.
-// The cancel ends the run for good, so a left-open pull request would look like pending work.
-// A hook that reports busy gets the owned-process end and the probe once more, then the hook again;
+// EndForCancel ends the pair's registered processes, drift capture job and strands, then its loop and session,
+// for a caller that ends the run for good.
+// It does not wait for the pair to go quiet first, and it does not probe whether a removal would be refused.
+// With the task worktree present, it also closes the run's open pull request.
+// Without the task worktree, it stops no strand and ends no loop, and it ends the session by name.
+// A req.AfterEnd that reports busy runs once more, after the processes are ended again;
 // a lock still busy then is refused.
 // Every refusal wraps ErrDriverBusy where a busy holder caused it.
 // It names `lym batten cancel <slug>` as the way to run the phase again.
@@ -152,7 +147,7 @@ func (t *Teardown) EndForCancel(ctx context.Context, req CancelRequest) (CancelR
 	return res, nil
 }
 
-// cancelRetry names the command that runs the cancel phase again, the way forward of every refusal the phase raises.
+// cancelRetry names the command that runs the cancel phase again.
 func cancelRetry(slug string) string {
 	return fmt.Sprintf("`lym batten cancel %s`", slug)
 }
@@ -162,7 +157,7 @@ func cancelAgain(err error, slug string) error {
 	return fmt.Errorf("%w; for this cancel, run \"lym batten cancel %s\" again once the holder ends", err, slug)
 }
 
-// endOwnedUnderWriteLocks ends the pair's registered processes under the records write locks and releases the locks as soon as the end returns.
+// endOwnedUnderWriteLocks ends the pair's registered processes under the records write locks, held only for that end.
 // The ended processes are added to res.
 func (t *Teardown) endOwnedUnderWriteLocks(slug string, res *CancelResult) error {
 	release, err := t.holdWriteLocks(slug)
@@ -196,7 +191,6 @@ func cancelSurvivorsError(slug string, survivors []runproc.Ended, goos string) e
 // holdRecordsWriteLocks takes the prime's records write lock, and the pair's while its records worktree stands.
 // Each lock waits at most t.writeLockWait.
 // The returned release drops what was taken.
-// A lock still held at the bound releases what was taken and refuses with an ErrDriverBusy that names the lock's path.
 func (t *Teardown) holdRecordsWriteLocks(slug string) (release func() error, err error) {
 	worktrees := []string{fabricengine.RecordsWorktree(t.prime)}
 	if pair := fabricengine.RecordsWorktreePath(t.prime, slug); fileExists(pair) {
@@ -233,7 +227,7 @@ func writeLockBusyError(slug, lockDir string) error {
 		ErrDriverBusy, lockDir, cancelRetry(slug))
 }
 
-// stopPairStrands stops every live strand of the present task worktree through shuttle's stop verb and returns their names.
+// stopPairStrands stops every live strand of the present task worktree and returns their names.
 // A strand stopped before a failure stays in the returned names.
 func (t *Teardown) stopPairStrands(slug string) ([]string, error) {
 	task, err := t.taskLocation(slug)

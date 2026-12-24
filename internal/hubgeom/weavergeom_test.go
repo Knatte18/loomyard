@@ -83,7 +83,7 @@ func TestWeaverGeometry(t *testing.T) {
 			}
 			boardDir := fabriclayout.BoardDir(hub)
 			gateConfig := configengine.ConfigFile(boardDir, "gate")
-			// No board directory exists yet, so fabricengine.ConfigDirs tells no board and the standalone way forward applies.
+			// No board directory exists yet, so the error gives the standalone way forward.
 			if _, err := got.GateSlots.Limits(); err == nil || !strings.Contains(err.Error(), gateConfig) || !strings.Contains(err.Error(), `run "lym config gate"`) || !strings.Contains(err.Error(), "_lym directory") {
 				t.Errorf("GateSlots.Limits() before gate.yaml exists = %v; want an error naming %q, lym config gate and the _lym directory", err, gateConfig)
 			}

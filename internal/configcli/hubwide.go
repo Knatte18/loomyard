@@ -1,7 +1,7 @@
 // hubwide.go — the board-dir branch of the config verbs.
 //
 // A hub-wide module's file, and any module's repo default (--layer default), is read and written at the board dir.
-// Its edits are committed in the Bolt checkout through a commit seam, where a worktree-layer write syncs fabric.
+// Its edits are committed in the Bolt checkout.
 
 package configcli
 
@@ -44,7 +44,8 @@ type configDirs struct {
 	// location is the worktree's place in its hub, which a write that depends on the worktree's kind reads.
 	location *lymcwd.Location
 
-	// prime marks the hub's prime, whose tracked config is the board dir's file; it is false with no board dir.
+	// prime marks the hub's prime, whose tracked config is the board dir's file;
+	// it is false with no board dir.
 	prime bool
 
 	// layer is the --layer value: empty, or one of the four layer names.
@@ -54,7 +55,7 @@ type configDirs struct {
 
 	// hubWriteGuard, when set, is called with the written module's name before a hub-wide write.
 	// It returns a refusal message, or "" to allow the write.
-	// A print or a per-worktree write never calls it, so those spawn no git.
+	// A print or a per-worktree write never calls it.
 	hubWriteGuard func(module string) (string, error)
 
 	// afterWrite, when set, is called with the module's name after the menu's editor save of that module succeeds.
@@ -67,12 +68,12 @@ type configDirs struct {
 // hubWriteRefusal returns a refusal message when a hub-wide write of module from l must not go through.
 // It returns "" when the write may go through.
 // A write is refused from a worktree that is not the hub's prime.
-// It is refused from a session whose strandName parses as a name carrying a slug, wherever its worktree resolves.
+// It is refused from a session whose strandName carries a slug, wherever its worktree resolves.
 // Such a session passes when sandboxWrite reports it a run of another hub that owns l's hub as a sandbox.
 // It is still refused a write of the creel module, whose sandbox and trusted hub lists it could otherwise extend:
 // an owner run listing its own hub there would write that hub through the sandbox's runs.
 // A refusal of a creel write therefore names only the write from the prime worktree as its way forward.
-// A write of every module to its template, such as a reconcile, sets no value of its caller's choosing.
+// A write of every module to its template sets no value of its caller's choosing.
 // It passes an empty module.
 // A sandboxWrite that fails refuses the write.
 // The refusal names the cause, except for a creel write, which resolving the cause would not permit.
@@ -113,7 +114,6 @@ func hubWriteRefusal(l *lymcwd.Location, module, strandName string, sandboxWrite
 // It refuses when module is beam and a written key is beam.autonomy_cells or an entry under it.
 // The write must also land in the worktree layer,
 // and the strand name in the environment must carry a slug and be no orch strand.
-// A beam's orch passes, as does a session with no strand name.
 // The refusal guards a mistaken write, not a determined agent: it reads the strand name the environment holds.
 func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) error {
 	if module != beamsetting.Module {
@@ -142,10 +142,10 @@ func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) er
 		configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey), strandName)
 }
 
-// refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins from an agent session.
+// refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins, or an entry under it,
+// from an agent session.
 // The list says whose GitHub issues reach the board with no vetting by the operator,
 // so every agent is refused, the hub's orch and a run that may write the hub as a sandbox included.
-// It refuses when module is board and a written key is board.intake_trusted_logins or an entry under it.
 // The refusal guards a mistaken write, not a determined agent: it reads the marks the environment holds.
 func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
 	if module != boardengine.ConfigSpec().Name || !slices.ContainsFunc(keys, func(key string) bool {
@@ -208,17 +208,15 @@ func validLayer(layer string) bool {
 	return layer == "" || slices.Contains(layerNames, configengine.Layer(layer))
 }
 
-// engineDirs returns the directories configengine addresses a layer file by.
+// engineDirs returns the directories a layer file is addressed by.
 func (d configDirs) engineDirs() configengine.Dirs {
 	return configengine.Dirs{Anchor: d.worktree, Board: d.board, Prime: d.prime}
 }
 
 // selectedLayer returns the layer a verb addresses for module.
 // An empty --layer selects the module's own default.
-// --layer worktree on a hub-wide module, or in the prime, is refused with the ways forward.
 // A hub-wide module's default with no board is the worktree layer, the one file a standalone worktree has.
 // In the prime every module's default is the hub file, since the prime has no worktree file.
-// --layer machine is refused on a module that classifies no machine key.
 func (d configDirs) selectedLayer(module configreg.Module) (configengine.Layer, error) {
 	switch {
 	case d.layer == "" && module.HubWide && d.board == "":
@@ -264,7 +262,7 @@ var errHubFileLoad = errors.New("hub config file would not load with the edit")
 
 // newHubCommit returns the hub-commit seam over the board repo at boardDir:
 // a scoped commit of the module file under the board write lock.
-// It leaves the push to the board's background pusher, which it starts once the commit is made.
+// It does not wait for the push, which runs in the background once the commit is made.
 func newHubCommit(boardDir string) hubCommitFunc {
 	return func(module string, write func() error) error {
 		_, committed, err := fabricengine.NewBolt(boardDir).CommitWritten("config: edit "+module, func() ([]string, error) {
@@ -298,13 +296,11 @@ func startBoardPusher(boardDir string) {
 // It seeds absent bases sparse from the prime's anchor and never fills a present base that is not seed-only;
 // a present seed-only file follows its template against the template base kept beside it.
 // A dry run writes nothing and takes no guard.
-// apply is refused when guard refuses.
-// Otherwise it holds the board write lock and runs a dry run first,
-// so a file that fails to parse leaves every file unwritten.
-// Then the reconcile writes, its files are committed in the Bolt checkout,
-// and the board's background pusher is started to push the commit.
+// An apply holds the board write lock, commits the files it wrote in the Bolt checkout
+// and has the commit pushed in the background.
+// A file that fails to parse leaves every file unwritten.
 // A write that fails part-way is undone, restoring every config file of the board dir.
-// A write that succeeded but was not committed is reported as an error naming the files left for the next board sync.
+// A write that succeeded but was not committed leaves its files for the next board sync.
 // A successful apply that rewrote a file of a module holding a setting the board shows re-renders the board.
 func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard func() (string, error)) int {
 	board := fabricengine.ConfigDirs(l).Board
@@ -424,6 +420,7 @@ type fileSnapshot struct {
 	existed bool
 }
 
+// snapshotFile returns a snapshot of the file at path, which records its absence when there is no file.
 func snapshotFile(path string) (fileSnapshot, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -453,7 +450,7 @@ func rollBack(path string, snap fileSnapshot, cause error) error {
 // refuseMovedAwayEdit refuses an editor save holding a key the spec's MovedAway names.
 // The refusal names the first such key, in path order, and the new full key, and gives the new module as its way forward.
 // A spec with no MovedAway passes every document.
-// So does a document that does not parse, which the strict load that follows refuses.
+// So does a document that does not parse.
 func refuseMovedAwayEdit(spec configengine.Spec, saved []byte) error {
 	if len(spec.MovedAway) == 0 {
 		return nil
@@ -482,7 +479,7 @@ func validateHubFile(boardDir string, module configreg.Module) error {
 // checkHubModule loads module's board file alone through its own loader.
 // For a module that declares commands, it checks each command dir, resolving relative dirs against the worktree root.
 // A hub-wide write runs only from the prime, so a dir is checked against the prime.
-// A module with a hub check in hubgeom.HubConfigChecks is checked against the places of the hub that check reads.
+// A module that has a hub check is checked against the places of the hub that check reads.
 func checkHubModule(dirs configDirs, module configreg.Module) error {
 	boardDirs := configengine.Dirs{Board: dirs.board}
 	if err := checkModuleWrite(module, boardDirs); err != nil {

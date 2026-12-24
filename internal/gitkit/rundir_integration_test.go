@@ -1,6 +1,5 @@
 // rundir_integration_test.go pins that a test binary under testmain.Main keeps its temp files in a run directory.
 // The run directory lies under the lym temp root, and nothing is left behind after a passing or a failing run.
-// The test re-executes the gitkit test binary as its own helper.
 
 package gitkit
 
@@ -87,8 +86,7 @@ func TestRunDirectory_HoldsEveryTempFileAndIsGoneAfterTheRun(t *testing.T) {
 	}
 }
 
-// runDirectoryOf returns the run directory directly under root that holds path,
-// and it fails the test when path lies outside root.
+// runDirectoryOf returns the run directory directly under root that holds path.
 func runDirectoryOf(t *testing.T, root, path string) string {
 	t.Helper()
 	rel, err := filepath.Rel(root, path)

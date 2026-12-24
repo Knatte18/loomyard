@@ -17,10 +17,6 @@ import (
 // cartFile is the fixture file that declares the Cart class and the total function.
 const cartFile = "src/shop/cart.ts"
 
-// TestGlyphChain_TypeScript runs typescript plans over a copy of the TypeScript fixture.
-// It asserts the exact findings of each step.
-// A TypeScript glyph parses, resolves, names a handle and is judged through its own alphabet.
-// Its unit is the file's repository-relative path, so a file's self glyph is the file.
 func TestGlyphChain_TypeScript(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

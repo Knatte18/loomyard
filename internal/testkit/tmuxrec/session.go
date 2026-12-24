@@ -113,7 +113,7 @@ func newSession(t testing.TB, socket string, startupTimeoutS int, outside func(b
 	if err := os.MkdirAll(worktree, 0o755); err != nil {
 		t.Fatalf("tmuxrec: create the worktree: %v", err)
 	}
-	// Reed's launch scripts sit in a per-user directory named by the worktree's hash, which differs between runs.
+	// The launch script directory is per user and differs between runs.
 	launchDir, err := reedengine.LaunchScriptDir(worktree)
 	if err != nil {
 		t.Fatalf("tmuxrec: resolve the launch script directory: %v", err)
@@ -123,9 +123,9 @@ func newSession(t testing.TB, socket string, startupTimeoutS int, outside func(b
 	if err != nil {
 		t.Fatalf("tmuxrec: load the reed config template: %v", err)
 	}
-	// Reed pins the session's shell by the path the executable search finds, which differs between hosts.
+	// The session's shell is pinned by the path the executable search finds, which differs between hosts.
 	// A host without the shell binds its configured name, so the session still builds;
-	// reed's first start there then fails, as it would in production.
+	// the first start there then fails, as it would in production.
 	shellPath, err := reedengine.ResolveShellPath(cfg.Shell)
 	if err != nil {
 		shellPath = cfg.Shell
@@ -201,7 +201,7 @@ func PlaySession(t testing.TB, name string) (*Session, *Replay) {
 }
 
 // IdleSession builds a session whose reed answers from the package's recording named name.
-// It serves a kit that fills session seams its tests build but do not drive.
+// It is for a session that a test builds but does not drive.
 // It never skips.
 // On an operating system other than the recording's, each call the session makes goes unanswered and fails.
 // No replay is returned, so nothing checks what the session left unanswered.
@@ -216,12 +216,10 @@ func IdleSession(t testing.TB, name string) *Session {
 }
 
 // PlayOutside returns the reedengine.Outside that answers from the package's recording named name.
-// It serves a reed whose session is named session.
-// It binds only the recording's session name, so it serves a reed whose calls name no path of the recording's hub.
-// A reed that reads the status of a session that is not running is one such.
+// It serves a reed whose session is named session and whose calls name no path of the recording's hub.
 // It skips the test on an operating system other than the recording's, whose tmux calls differ.
-// A call the recording holds no answer to fails in reed, and the test fails at cleanup naming each such call.
-// A replay no call reached fails the test at cleanup too.
+// The test fails at cleanup if a call had no recorded answer, naming each such call.
+// It fails at cleanup too if no call reached the replay.
 func PlayOutside(t testing.TB, name, session string) reedengine.Outside {
 	t.Helper()
 	rec, err := Embedded(name)

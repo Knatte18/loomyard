@@ -1,5 +1,5 @@
 // lensreport.go holds the file name rule of a lens report beside its record.
-// PathPattern gives the pattern for a prompt, Path gives one lens's path, and IsReportName checks a directory entry.
+// PathPattern gives the path pattern for any lens, Path gives one lens's path, and IsReportName checks a file name.
 // Returned reads whether a report says its lens returned.
 
 package lensreport
@@ -43,7 +43,8 @@ func Path(recordPath, lens string) string {
 }
 
 // IsReportName reports whether name is the file name of a lens report beside a record whose file name is recordName.
-// Both are base names; a name with an empty lens is no report.
+// Both are base names;
+// a name with an empty lens is no report.
 func IsReportName(recordName, name string) bool {
 	lens, ok := strings.CutPrefix(name, reportStem(recordName)+reportInfix)
 	if !ok {

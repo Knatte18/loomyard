@@ -13,11 +13,6 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// TestGlyphChain_FileOnly runs plans of the none language over a copy of the Python fixture.
-// Their cards name whole files by path.
-// No step reads a target as a glyph:
-// the plan gates run their file-level checks alone, the done-checks and drift detection report nothing,
-// and the scope guard covers a changed symbol by the file or directory a card names.
 func TestGlyphChain_FileOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,5 +1,5 @@
 // cli_test.go drives the help module through a small root with the help command mounted.
-// It mounts the command the way cmd/lym's newRoot mounts it.
+// It mounts the command the way the shipped binary does.
 
 package helpcli
 
@@ -35,7 +35,6 @@ func newFixtureRoot() *cobra.Command {
 	return root
 }
 
-// TestHelpCommand_Behaviors pins topic help, the index per audience, and the refusals.
 func TestHelpCommand_Behaviors(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

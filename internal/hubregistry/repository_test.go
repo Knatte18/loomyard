@@ -16,7 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newHubWithOrigin creates a hub as newHub does and a git repository as its prime worktree.
+// newHubWithOrigin creates a hub directory under root holding a Bolt shortname record of shortname,
+// with a git repository as its prime worktree, and returns its path.
 // The repository has an origin remote of originURL, or none when originURL is empty.
 func newHubWithOrigin(t *testing.T, root, name, shortname, originURL string) string {
 	t.Helper()
@@ -32,8 +33,6 @@ func newHubWithOrigin(t *testing.T, root, name, shortname, originURL string) str
 	return hub
 }
 
-// TestRepositoryName pins the owner/repo a hub's origin names and the refusals of an origin that names none.
-// It also pins the hub's own name: the repository's, or the directory's for a refused origin.
 func TestRepositoryName(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -76,8 +75,6 @@ func TestRepositoryName(t *testing.T) {
 	}
 }
 
-// TestLookupRepository pins that a recorded shortname resolves to its hub's repository.
-// It also pins the refusals of a shortname that cannot.
 func TestLookupRepository(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

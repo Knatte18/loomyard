@@ -1,76 +1,69 @@
 // Package pairteardown is the one sequence that ends a pair.
 // It waits for the pair's loom driver to go quiet and probes for removal refusals.
 // It then kills the pair's step loop, ends the pair's reed session, and removes the pair.
-// `lym fabric remove` calls Teardown.Run.
-// Batten's Worktree-Teardown row calls its phases, Teardown.EndSession and Teardown.RemovePair.
-// Every route shares one sequence and cannot drift.
+// Teardown.Run runs the whole sequence, and Teardown.EndSession and Teardown.RemovePair are its two phases.
 // The package also reads the inputs a run's state is derived from, and reads and clears a run's park mark.
 //
-// The sequence lives in its own package because reedengine imports fabricengine:
-// fabric cannot end a session itself without an import cycle.
+// The sequence has its own package because fabric cannot end a session itself without an import cycle.
 // The package sits outside the Fabric Vocabulary owner set,
 // so it says "pair" and "task worktree" and passes fabriclayout.RemoveResult through whole.
 //
 // # Sequence
 //
-// EndSession runs these steps in order and stops at the first failure:
+// EndSession waits for the pair's driver to go quiet, bounded by Request.QuietWait.
+// With the task worktree present, a pair with nothing left to do skips the wait and every driver check.
+// Nothing left to do is an ended or owned_elsewhere Request.Verdict,
+// a live pause entry covering the slug, a local board entry that reads done,
+// a Finalize Done in the status history with no live registered batten
+// (batten still runs Land and deploy after Finalize Done),
+// or, with Request.QuietAtQuestion, agents that are idle at a question.
+// A skipped pair's run lock still counts.
+// A holder waiting at the network gate passes at once,
+// and so does a step waiting on an agent that a pause interrupted,
+// or, with Request.QuietAtQuestion, on one idle at a question,
+// so such a run is removed with no wait.
+// Any other holder is waited for, for a bounded time.
+// One that remains is refused with ErrDriverBusy and nothing ended.
+// `--force` answers dirtiness only, never the wait.
+// RemoveQuietWait is the quiet wait of `fabric remove`, which also takes RefuseWhenBusy and QuietAtQuestion.
 //
-//  1. Quiet wait, bounded by Request.QuietWait.
-//     With the task worktree present, a pair with nothing left to do skips the wait and every driver check.
-//     Nothing left to do is an ended or owned_elsewhere Request.Verdict,
-//     a live pause entry covering the slug, a local board entry that reads done,
-//     a Finalize Done in the status history with no live registered batten
-//     (batten still runs Land and deploy after Finalize Done),
-//     or, with Request.QuietAtQuestion, agents that are idle at a question.
-//     A skipped pair's run lock is then read.
-//     A holder waiting at the network gate passes at once,
-//     and so does a step waiting on an agent that a pause interrupted,
-//     or, with Request.QuietAtQuestion, on one idle at a question,
-//     so such a run is removed with no wait.
-//     Any other holder is waited for, bounded by runLockWait.
-//     One that remains is refused with ErrDriverBusy and nothing ended.
-//  2. Refusal probe.
-//     Topology.RemoveRefusal answers whether Remove would refuse, with nothing touched.
-//     A refusal is returned unchanged and ends no session, strand or registered process.
-//  3. Owned-process end.
-//     runproc.End ends every process registered under the pair's slug and the processes below them,
-//     for a present or a gone task worktree.
-//     It spares the calling process and its ancestors, the orch's provider process and a teardown child.
-//     Survivors, or a driver lock still held, are an ErrDriverBusy refusal with Request.RefuseWhenBusy
-//     and no loop end or session end after it.
-//     Without RefuseWhenBusy they are set on SessionResult.Survivors and SessionResult.DriverWasLive,
-//     and the sequence goes on.
-//     The pair's drift capture job is then terminated by name.
-//  4. Loop end.
-//     With the task worktree present, the pair's step loop and its in-flight step tree are killed.
-//     The loop lock is then held through the session end,
-//     and its teardown mark bars every later loop up to the removal.
-//  5. Run-lock wait, bounded by runLockWait, so the session ends only after the in-flight step is dead.
-//  6. Session end.
-//     With the task worktree gone it goes by name, so no path under the gone worktree is recreated.
-//     A failure before the session end restores the loop's pid file.
+// A refusal of the removal is returned by EndSession unchanged and ends no session, strand or registered process.
+// Otherwise EndSession ends every process registered under the pair's slug and the processes below them,
+// for a present or a gone task worktree.
+// It spares the calling process and its ancestors, the orch's provider process and a teardown child.
+// Survivors, or a driver lock still held, are an ErrDriverBusy refusal with Request.RefuseWhenBusy
+// and no loop end or session end after it.
+// Without RefuseWhenBusy they are set on SessionResult.Survivors and SessionResult.DriverWasLive,
+// and the teardown goes on.
+// The pair's drift capture job is terminated.
+// With the task worktree present, the pair's step loop and its in-flight step tree are killed,
+// and the loop's teardown mark bars every later loop up to the removal.
+// The session ends only after the in-flight step is dead.
+// With the task worktree gone, no path under it is recreated.
 //
-// RemovePair then archives the pair's logs and calls Topology.Remove.
-// A refusal raised only by Remove means the pair changed between probe and removal; the session is already ended.
+// RemovePair archives the pair's logs and removes the pair.
+// A refusal raised only by the removal itself means the pair changed after EndSession; the session is already ended.
 // Request.ClearStray makes RemovePair delete a directory that is no worktree at the task worktree's path.
 // The delete happens once the removal left the pair gone.
 // A failed delete returns an error wrapping fabricengine.ErrStrayPathKept;
 // a delete that removed a directory sets StrayPathDeleted on the result.
+//
+// ErrPairNotFound is the done post-condition of both phases:
+// a teardown re-entered after a completed removal reports done;
+// one re-entered after an interruption finishes a half-removed pair.
 //
 // # Standing landings
 //
 // Every removal refuses with ErrLandingStands while LandingStands reads true for the pair:
 // a landing of its run is still owed, the pair carries other runs' landings,
 // or the parent's branch has an unrecorded landing commit of the run that origin lacks.
-// Teardown.Run refuses before the session end, and RemovePair refuses before its snapshot.
-// EndForCancel refuses before it ends any process.
-// A refusal touches nothing.
+// Teardown.Run, RemovePair and EndForCancel refuse this way, and such a refusal touches nothing.
 // A successful RemovePair removes the pair's push ledger entry, with the records commit it held back.
 //
 // # Pull request
 //
 // A pair torn down unlanded leaves no open pull request that looks like pending work.
-// RemovePair closes the run's recorded pull request before the archive and the removal; EndForCancel does too.
+// RemovePair and EndForCancel close the run's recorded pull request.
 // A merged or closed pull request is left as it is.
 // A task worktree already gone has no record to read, so a Warn says a pull request may stay open.
 // A failure logs a Warn and never stops the teardown.
@@ -78,7 +71,8 @@
 // # Run mail
 //
 // After a successful removal, RemovePair drops the hub's unread creel mail tagged with the removed pair's slug.
-// It drops through the dropper `InstallRunMailDropper` sets, because creel's client tests import this package.
+// The drop goes through the dropper `InstallRunMailDropper` sets,
+// since importing creel would make an import cycle in its client tests.
 // With no dropper installed nothing is dropped, and a failed drop never fails the teardown.
 //
 // # Log archive
@@ -86,7 +80,7 @@
 // RemovePair copies the pair's trace logs and `verify-<n>.log` files into `fabriclayout.LogArchiveDir`.
 // It copies them before the removal.
 // It writes one timestamped entry per teardown under the pair's slug.
-// The archive copies and never moves, and it never fails or delays the teardown.
+// The archive never fails or delays the teardown.
 // Each teardown first prunes entries older than 30 days.
 //
 // # Sandbox clear
@@ -101,14 +95,14 @@
 // After a successful removal, RemovePair settles the board entry of the removed pair's slug,
 // so no route leaves a run's claim behind.
 // A landed run's entry is marked done, and so is a review pair's whose subject is gone.
-// Landed is the request's Landed flag or a Finalize Done in the status history, read before the removal.
+// Landed is the request's Landed flag or a Finalize Done in the status history.
 // A task worktree already gone is not landed.
 // Otherwise the entry is settled from the batten run's state:
 // a run never seeded, or one paused, blocked, failed or awaiting, clears it; a done run marks it done.
 // A running run holds the claim while it has a live lifecycle owner, and the settle only warns.
 // With no owner alive the claim is still kept, and the warning names `lym batten cancel <slug>`.
 // A board or status read failure warns and writes nothing, and a failed removal settles nothing.
-// A removal with Request.LeaveClaim set reads no landed answer and settles no claim; the caller clears it.
+// A removal with Request.LeaveClaim set settles no claim; the caller clears it.
 // A run whose Finalize merged but failed its done mark holds no Finalize Done,
 // so its entry ends cleared, for the operator to mark done with `lym board set-status`.
 //
@@ -122,7 +116,7 @@
 //
 // # Run FSM inputs
 //
-// ReadRun reads a slug's tracked records and the act rule's machine-local inputs once, for every verb that asks the rule.
+// ReadRun reads a slug's tracked records and the act rule's machine-local inputs once.
 // It reads the pair's child record from the task worktree when the pair stands here;
 // otherwise it reads origin's fetched records.
 // It never reads a cache a fresh machine lacks.
@@ -133,7 +127,6 @@
 // Every other reader then sees that run unparked too.
 // A RunListing reads many runs of one moment as ReadRun does.
 // It reads them against one reading of the board's entries, the owners and this machine's name.
-// It opens each repository once for all of them.
 // Its ReadPushed reads a run as with no pair standing here,
 // so a run another machine owns is read from its fetched records even beside a local pair.
 // ReadRunPulled is ReadRun behind a pull of the hub's Bolt, so a hold another machine wrote is read.
@@ -141,11 +134,11 @@
 //
 // # Local mode
 //
-// Request.Local removes the pair through Topology.RemoveLocal:
-// no origin step, and no board read or write, so the claim settlement is skipped whole.
+// Request.Local removes the pair with no origin step and no board read or write,
+// so the claim settlement is skipped whole.
 // A busy teardown lock or records write lock surfaces from RemovePair as fabricengine.ErrPairBusy.
-// A local-mode caller passes RefuseWhenBusy with a zero QuietWait,
-// so a busy driver is ErrDriverBusy at once with nothing ended, unless its Verdict skips the driver checks.
+// In local mode, with RefuseWhenBusy and a zero QuietWait,
+// a busy driver is ErrDriverBusy at once with nothing ended, unless its Verdict skips the driver checks.
 //
 // Request.Snapshot is the force case, in local and origin mode alike.
 // It keeps the uncommitted paths of the pair's task and records worktrees under a local snapshot tag before the removal.
@@ -154,25 +147,23 @@
 //
 // # Cancel phase
 //
-// EndForCancel serves `lym batten cancel`, from the prime and after its own refusals.
+// EndForCancel is the cancel phase, run from the prime.
 // A cancel ends the holder instead of waiting for it,
 // so it skips the quiet wait, the removal refusal probe and the pre-end run-lock wait.
 // It ends the run's owned processes under the prime's and the pair's records write locks.
-// It then runs the driver-lock probe and CancelRequest.AfterEnd;
-// after those it ends the drift capture job, the strands, the loop, the run lock and the session.
+// CancelRequest.AfterEnd runs after those processes are ended,
+// and before the drift capture job, the strands, the loop, the run lock and the session are ended.
 // Locks and waits are bounded by CancelLockWait.
 // Survivors, a held lock or a held driver lock refuse with ErrDriverBusy.
 // With CancelRequest.Keep the teardown's loop-lock mark is withdrawn; without it the mark stays for the removal.
 // Every refusal names `lym batten cancel <slug>` as the way to run the phase again.
 // The removal after a cancel without Keep is RemovePair with Request.LeaveClaim.
 // That removal sets Request.DiscardTaskBranch.
-// The task branch's discard then runs in the removal's teardown child after its other remote steps,
-// and the cancel waits on neither.
+// The cancel waits on neither the task branch's discard nor the removal's other remote steps.
 //
 // # Origin seams
 //
-// `Teardown.OriginSeams` builds the seams the origin reconcile takes by injection,
-// so every call site reads a live pair and removes an ended entry's pair the same way.
+// `Teardown.OriginSeams` builds the seams the origin reconcile takes by injection.
 // `LivePair` is the negation of the quiet rule's probe.
 // A slug a live hub pause entry covers reads not live, since its driver is interrupted.
 // `Teardown` runs the local mode with RefuseWhenBusy under the ended verdict.
@@ -195,14 +186,13 @@
 //
 // # Handing a run over
 //
-// PushRun is the push the background pusher, the teardown and the catch-up run.
-// Every such push outside fabric goes through it.
+// PushRun is the one push of a run outside fabric.
 // A push of a run's pair stops short of the records commit a landing holds.
 // A push of a beam holding landings stops its code side below the oldest one, unless its caller sets the ceiling.
 // A rejected records push that meets another machine's takeover entry for the run gets a hand-over, not a replay.
 // A rejected push of the prime's records hands over every batten run taken over on origin, then pushes the rest.
-// HandOver ends the processes this machine runs for the run and archives the local tips.
-// It then moves the owed code tip and writes the hand-over mark.
+// HandOver ends the processes this machine runs for the run, archives the local tips,
+// moves the owed code tip and writes the hand-over mark.
 // Unless the caller runs inside the pair, it removes the local pair; inside the pair the parent's dobby removes it.
 // While the run's landing entry stands, it keeps the pair until that landing is dropped.
 // Its error wraps fabricengine.ErrHandedOver and names the new owner, so the caller stops.
@@ -214,11 +204,10 @@
 //
 // # Leftover pairs
 //
-// RemoveHandedOverPair serves the dobby for a run this machine handed over from inside its pair.
-// It ends the run's processes and the pair's reed session, then removes the pair in local mode with force.
-// RemoveOrphanPair serves the dobby for a pair no board entry or batten run names.
-// It rechecks that the pair is an orphan with no live process.
-// It then archives the code and records tips under owner archive tags and tears the pair down.
+// RemoveHandedOverPair removes the pair of a run this machine handed over from inside that pair.
+// It ends the run's processes and the pair's reed session, and removes the pair in local mode with force.
+// RemoveOrphanPair removes a pair only when no board entry or batten run names it and it has no live process.
+// It archives the code and records tips under owner archive tags before it tears the pair down.
 // Neither settles a board claim or touches a batten record, and a failed archive removes nothing.
 //
 // # Review pairs
@@ -227,11 +216,11 @@
 // IsReview tells one from its origin record, its board entry or its run's review record.
 // Both its branches carry that branch's name, which origin may hold for the author's own pair.
 // Every removal of one therefore takes no origin step, whatever its request asks:
-// EndSession probes and RemovePair removes it locally, with its records kept under a local set-aside tag.
+// it is removed locally, with its records kept under a local set-aside tag.
 // The board claim is settled as for any other pair.
 // A landed or forced removal of one goes over its uncommitted paths, which a local snapshot tag keeps.
 //
-// RemoveBenchPairs serves a run's teardown for the bench pairs its darn writer made, slugs `<slug>-b<N>`.
+// RemoveBenchPairs removes the bench pairs a run's darn writer made, slugs `<slug>-b<N>`.
 // It archives and removes each the orphan way, but it ends a live process instead of refusing it.
 // It leaves standing a pair whose slug a board entry or batten run names.
 //
@@ -251,7 +240,7 @@
 //
 // # Ending before a bare session end
 //
-// EndBeforeSessionDown serves `lym reed down`, which ends a session with no teardown.
+// EndBeforeSessionDown ends a run's processes before its session is ended with no teardown.
 // It reads only local state and makes no network call.
 // A run passes when it is not running or has a live pause entry or a done board entry.
 // So does a run with a Finalize Done and no live batten.
@@ -263,16 +252,4 @@
 // It then ends the slug's registered processes, sparing the dobby, the orch and teardown children.
 // The dobby is spared because a beam's dobby serves its member runs.
 // A running, unpaused run is refused with an error wrapping ErrRunRunning and nothing ended.
-//
-// # Caller policies
-//
-// `fabric remove` passes RemoveQuietWait with Request.RefuseWhenBusy and Request.QuietAtQuestion:
-// a driver still busy when the bound is spent is never ended, and EndSession returns ErrDriverBusy.
-// `--force` answers dirtiness only, never the wait.
-// Batten passes a zero wait without RefuseWhenBusy, since it already waited its own driver exit grace:
-// a busy driver is ended anyway, and SessionResult.DriverWasLive reports it.
-//
-// ErrPairNotFound is the done post-condition of both phases:
-// a teardown re-entered after a completed removal reports done;
-// one re-entered after an interruption relies on Remove finishing a half-removed pair.
 package pairteardown

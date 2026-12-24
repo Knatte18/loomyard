@@ -44,7 +44,8 @@ type fakeSubstrates struct {
 
 	// spared is the roles the last owner-record end spared.
 	spared []string
-	// parent is the slug's parent, empty for the prime; cancelling is whether a cancel is under way.
+	// parent is the slug's parent, empty for the prime;
+	// cancelling is whether a cancel is under way.
 	parent     string
 	cancelling bool
 	// owned lists the live owned processes, and ownedUnder answers those of the owners it names ahead of it.
@@ -66,6 +67,8 @@ type awaitCall struct {
 	paused, quietAtQuestion bool
 }
 
+// teardown returns a Teardown over fake substrates that answer from f and record calls in it.
+// f must script quiets for a run that waits for quiet.
 func (f *fakeSubstrates) teardown() *Teardown {
 	call := func(name string) { f.calls = append(f.calls, name) }
 	return &Teardown{
@@ -198,8 +201,6 @@ func TestRemovePair_ClearStray(t *testing.T) {
 	}
 }
 
-// TestTeardown_CallSequence drives Run through the fake substrates.
-// The calls of a stopped row end at the step that stopped it, so nothing after it ran.
 func TestTeardown_CallSequence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -215,8 +216,9 @@ func TestTeardown_CallSequence(t *testing.T) {
 		name  string
 		fakes fakeSubstrates
 		// request is run with the slug filled in.
-		request   Request
-		wantErr   error
+		request Request
+		wantErr error
+		// The calls of a stopped row end at the step that stopped it, so nothing after it ran.
 		wantCalls string
 		// wantAwait, when set, is what the pre-end run-lock wait must have been called with.
 		wantAwait *awaitCall
@@ -387,8 +389,6 @@ func TestTeardown_CallSequence(t *testing.T) {
 	}
 }
 
-// TestLoopTeardown_LockMarkAndRunLockWait drives the loop-ending helpers over real lock and pid files.
-// The kill and the sleep are fakes.
 func TestLoopTeardown_LockMarkAndRunLockWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

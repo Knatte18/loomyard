@@ -31,7 +31,8 @@ func TestCompareNamesWhatChangedInTheWorktree(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// act runs between the marks; dir is the marked worktree and other a second worktree of its repository.
+		// act runs between the marks;
+		// dir is the marked worktree and other a second worktree of its repository.
 		act func(t *testing.T, dir, other string)
 		// want holds a leading part of each change in order, and wantRefs the ref each names.
 		want     []string

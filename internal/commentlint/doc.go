@@ -5,10 +5,10 @@
 //
 // Lint and LintCommitRange are told the worktree, the base and the extensions of the source files to read.
 // They resolve no cwd.
-// They scan a source file's text as Go source, so a caller hands them the extensions of Go source alone.
+// They scan a source file's text as Go source, so the extensions must be those of Go source alone.
 // Lint diffs the working tree against the base, HEAD when the base is empty, untracked source files included,
 // so an uncommitted fix is checked as it stands.
-// LintCommitRange diffs the base against HEAD and reads no working tree, for a gate that verifies the committed tree.
+// LintCommitRange diffs the base against HEAD and reads no working tree, so it checks the committed tree.
 // Both detect renames, so a pure rename adds no line.
 // A diff with no source file yields no findings, and so does an empty extension list.
 //

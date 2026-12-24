@@ -25,19 +25,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRun_RemoteBounds drives the bounds on a remote git command through git's ext:: transport:
-// a remote that accepts and never answers, with no network.
-// Its rows run serially because they set process-global state:
-// the remote deadline, the stall bound, the stall check seam and the deadline seam;
-// the kill reporter, the pause network gate and the process environment.
-// A deadline ends its attempt once the row's remote is ready, so no row sits out a deadline in real time.
-// The deadline reported in the error is still the configured one.
 func TestRun_RemoteBounds(t *testing.T) {
 	tiergate.Require(t, 1)
+	// Git's ext:: transport stands in for a remote, such as one that accepts and never answers, with no network.
+	// The rows are serial: they set process-global state,
+	// such as test seams, the kill reporter, the pause network gate and the environment.
+	// A deadline ends its attempt once the row's remote is ready, so no row sits out a deadline in real time.
+	// The deadline reported in the error is still the configured one.
 	const deadline = time.Second
 	gitexec.SetRemoteDeadlineForTest(t, deadline)
 
 	var mu sync.Mutex
+	// kill is one kill report: the command's args and the error from killing its process group.
 	type kill struct {
 		args     []string
 		groupErr error
@@ -136,7 +135,8 @@ func TestRun_RemoteBounds(t *testing.T) {
 			t.Fatalf("a local command woke the pause wait %d times; want none", len(wakes))
 		}
 
-		// A gate carried on the call's context holds the call with no gate installed, and its context's end frees it unrun.
+		// A gate carried on the call's context holds the call with no gate installed,
+		// and its context's end frees it unrun.
 		restore()
 		if err := os.Remove(marker); err != nil {
 			t.Fatalf("remove %s: %v", marker, err)
@@ -328,7 +328,8 @@ func TestRun_RemoteBounds(t *testing.T) {
 	if !t.Run("a remote that never answers is killed at the stall bound and run once more", func(t *testing.T) {
 		// A stall bound under the deadline arms the stall check.
 		// The check runs once the attempt's ext command has counted its run,
-		// so a loaded machine's git start-up never reaches the check; the long deadline leaves that start-up room.
+		// so a loaded machine's git start-up never reaches the check;
+		// the long deadline leaves that start-up room.
 		const stall = deadline / 5
 		gitexec.SetRemoteDeadlineForTest(t, 10*deadline)
 		gitexec.SetStallBoundForTest(t, stall)
@@ -470,7 +471,8 @@ func TestRun_RemoteBounds(t *testing.T) {
 	}
 
 	t.Run("a local command is neither bounded nor given the low-speed environment or a packet trace", func(t *testing.T) {
-		// t.Setenv registers the restore of the operator's value; the unset keeps an exported GIT_TRACE_PACKET out of the child.
+		// t.Setenv registers the restore of the operator's value;
+		// the unset keeps an exported GIT_TRACE_PACKET out of the child.
 		t.Setenv("GIT_TRACE_PACKET", "")
 		if err := os.Unsetenv("GIT_TRACE_PACKET"); err != nil {
 			t.Fatalf("unset GIT_TRACE_PACKET: %v", err)

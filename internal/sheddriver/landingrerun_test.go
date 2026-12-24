@@ -1,5 +1,4 @@
 // landingrerun_test.go pins lym's one re-run of a landing halted on a transient kind.
-// It drives the driver over fake seams and a temp run directory.
 
 package sheddriver
 
@@ -17,10 +16,6 @@ import (
 // landingTransientKind is the one halt kind the fake transient check marks transient.
 const landingTransientKind = "budget-only"
 
-// TestGoDriver_LandingRerun pins when lym re-runs a landing halt once and when it hands the halt back.
-// A transient kind is re-run once per visit of the row, across a driver restart;
-// a second halt in the same visit and any other kind are handed back,
-// and a halt the re-run left counts toward the row's third halt.
 func TestGoDriver_LandingRerun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

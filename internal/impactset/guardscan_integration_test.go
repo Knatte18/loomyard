@@ -18,8 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestModuleGuardTests_OverAModule walks one module through the scan and each way it can fail.
-// The steps share the module and run in order, so the test is parallel as a whole and no step is.
+// The steps share one module and run in order, so the test is parallel as a whole and no step is.
 func TestModuleGuardTests_OverAModule(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -15,12 +15,10 @@ import (
 )
 
 // PrimeOfHub returns the location of the prime worktree of the hub at hub.
-// It asks each worktree of the hub that has its records sibling beside it which worktree is the main one.
+// The prime is the main worktree that the hub's worktrees with a records sibling name,
+// and it lies in the hub directory.
 // Any other git checkout in the hub directory, such as a standalone clone, has no records sibling,
 // so it is never taken for the prime.
-// An answer counts only when the main worktree it names lies in the hub directory.
-// It fails when no answer counts.
-// It also fails on more than one named prime, with an error naming each prime and the worktrees that name it.
 func PrimeOfHub(hub string) (*lymcwd.Location, error) {
 	children, err := os.ReadDir(hub)
 	if err != nil {

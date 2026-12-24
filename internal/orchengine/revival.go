@@ -19,9 +19,9 @@ func StripRemoteControlArgument(line string) string {
 	return remoteControlArgument.ReplaceAllString(line, "")
 }
 
-// RevivalFilter returns the rewrite a reed resume or relaunch applies to a stored command line.
+// RevivalFilter returns the rewrite to apply to a stored command line on a resume or relaunch.
 // The line keeps its --remote-control argument only while the orch.yaml under dirs sets orch.remote_control on.
-// The file is read at each call, so a change to it applies to the next revival.
+// A change to that file applies to the next revival.
 // A file that cannot be loaded cannot ask for remote control, so the argument is dropped then.
 func RevivalFilter(dirs configengine.Dirs) func(line string) string {
 	return func(line string) string {

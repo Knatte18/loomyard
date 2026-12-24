@@ -15,8 +15,8 @@ import (
 )
 
 // ListedAccounts returns the account each task of slugs runs on, by slug.
-// It reads the row each task's worktree holds on this machine.
-// The account is the row's account number, with the first hub letter that maps to that number now.
+// The account is the account number of the row the task's worktree holds on this machine,
+// with the first hub letter that maps to that number now.
 // A task whose worktree holds no row here runs on none and is left out.
 // A task whose row does not read is marked unread, and failures joins the error of each.
 func ListedAccounts(prime *lymcwd.Location, slugs []string) (accounts map[string]boardengine.ListedAccount, failures error) {

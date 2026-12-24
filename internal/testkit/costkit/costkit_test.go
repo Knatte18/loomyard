@@ -20,7 +20,7 @@ import (
 // countDeadline bounds the wait for a count the kit reads from another goroutine to arrive.
 const countDeadline = time.Minute
 
-// awaitCost polls the kit's figures until done holds for them, and fails the test at countDeadline.
+// awaitCost returns the kit's figures once done holds for them, and fails the test when the wait passes its deadline.
 func awaitCost(t *testing.T, done func(testcost.Cost) bool) testcost.Cost {
 	t.Helper()
 	for deadline := time.Now().Add(countDeadline); ; time.Sleep(10 * time.Millisecond) {

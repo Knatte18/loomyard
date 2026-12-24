@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 )
 
-// hubPushSummary fills the reads of the push summary over the hub of prime.
+// hubPushSummary returns the reads of the push summary over the hub of prime.
 func hubPushSummary(prime *lymcwd.Location) dobbyengine.PushSummaryDeps {
 	var timingWarnings, unreadableWaits, unreadableBeams logger.EpisodeSet
 	return dobbyengine.PushSummaryDeps{

@@ -1,4 +1,4 @@
-// gitentry.go holds Main's check for a `.git` that appears directly in a shared temp directory during a run.
+// gitentry.go holds the check for a `.git` that appears directly in a shared temp directory during a run.
 // It also holds the watch that names the test binaries and processes running at the moment the entry appeared.
 
 package testmain
@@ -74,7 +74,7 @@ func presentGitEntries(dirs []string) map[string]bool {
 	return present
 }
 
-// runCheckingGitEntries snapshots the `.git` entries in dirs, watches dirs while it calls run, and checks them after.
+// runCheckingGitEntries calls run and checks dirs for a `.git` entry that appears during the call.
 // snapshot names the processes running at the moment the watch sees an entry appear.
 // It returns run's exit code, or 1 when the check blames this run for an entry, and names each finding on w.
 func runCheckingGitEntries(w io.Writer, dirs []string, snapshot func(dir string, at time.Time) gitEntrySighting, run func() int) int {
@@ -86,7 +86,7 @@ func runCheckingGitEntries(w io.Writer, dirs []string, snapshot func(dir string,
 
 // watchGitEntries watches dirs for a `.git` being created and calls snapshot the moment one is.
 // The returned stop ends the watches and returns every sighting per entry path, in the order they were taken.
-// A directory whose watch cannot be opened yields no sighting; its entries are still checked after the run.
+// A directory whose watch cannot be opened yields no sighting.
 func watchGitEntries(dirs []string, snapshot func(dir string, at time.Time) gitEntrySighting) (stop func() map[string][]gitEntrySighting) {
 	var (
 		mu        sync.Mutex
@@ -200,9 +200,9 @@ func removeStrayGitEntry(path string, info fs.FileInfo) string {
 	return fmt.Sprintf("testmain: could not remove %s: %v; remove it by hand", path, err)
 }
 
-// snapshotProcesses returns the sighting of a `.git` that appeared in dir at at, read from /proc.
+// snapshotProcesses returns the sighting of a `.git` that appeared in dir at at.
 // Off Linux it returns an unattributed sighting.
-// So it does when the table it reads holds no readable entry for this binary itself.
+// So it does when the process table holds no readable entry for this binary itself.
 func snapshotProcesses(dir string, at time.Time) gitEntrySighting {
 	if runtime.GOOS != "linux" {
 		return gitEntrySighting{at: at}
@@ -252,7 +252,7 @@ func classifyProcesses(self int, dir string, procs []processInfo) (others, inDir
 }
 
 // descendsFrom reports whether pid is ancestor or one of its descendants, following parents.
-// A parent chain that loops or leaves the table ends the walk.
+// A parent chain that loops or leaves parents before it reaches ancestor gives false.
 func descendsFrom(pid, ancestor int, parents map[int]int) bool {
 	seen := map[int]bool{}
 	for pid > 0 && !seen[pid] {

@@ -62,7 +62,6 @@ func TestPatternEntryRefusals(t *testing.T) {
 	})
 }
 
-// TestPatternFileRender pins the rendered file, and that the rules read back from the anchor are its overview.
 func TestPatternFileRender(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

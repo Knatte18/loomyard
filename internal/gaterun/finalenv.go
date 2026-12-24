@@ -8,8 +8,8 @@ import "strings"
 const goFlagsEnvName = "GOFLAGS"
 
 // FinalEnv is the last say over the environment of an attempt's build and commands.
-// It applies after the tier's env and the test cache flag the gate opens GOFLAGS with,
-// so no entry of theirs undoes it.
+// Apply it after the tier's env and the test cache flag that opens GOFLAGS,
+// so that no entry of theirs undoes it.
 type FinalEnv struct {
 	// Set holds entries that replace every entry of the same name.
 	Set []string

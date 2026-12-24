@@ -55,8 +55,7 @@ statusline is what Claude Code's status line runs to record an account's usage.`
 	return claude
 }
 
-// locationHere resolves the worktree of the working directory.
-// Outside a worktree of a hub it refuses, naming that accounts belong to a hub and the way forward.
+// locationHere returns the worktree of the working directory.
 func locationHere() (*lymcwd.Location, error) {
 	cwd, err := lymcwd.Getwd()
 	if err != nil {
@@ -72,8 +71,7 @@ func locationHere() (*lymcwd.Location, error) {
 	return location, nil
 }
 
-// accountKeeperHere resolves the current worktree and returns the account keeper over it.
-// Outside a worktree of a hub it refuses, naming that accounts belong to a hub and the way forward.
+// accountKeeperHere returns the account keeper over the current worktree.
 func accountKeeperHere() (shuttleengine.AccountKeeper, error) {
 	location, err := locationHere()
 	if err != nil {
@@ -105,8 +103,8 @@ func workingLocation() *lymcwd.Location {
 }
 
 // machineKeeperAt returns the account keeper for a machine-wide verb run at location.
-// At a worktree of a hub it is built over the hub's config directories, and at a nil location over none.
-// It is told no worktree.
+// At a worktree of a hub the keeper is over the hub's config directories, and at a nil location over none.
+// The keeper has no worktree.
 func machineKeeperAt(location *lymcwd.Location) (shuttleengine.AccountKeeper, error) {
 	var dirs configengine.Dirs
 	if location != nil {
@@ -120,18 +118,19 @@ func machineKeeperAt(location *lymcwd.Location) (shuttleengine.AccountKeeper, er
 }
 
 // withKeeper runs run over the current worktree's account keeper and sets the exit code it returns.
-// A refusal to build the keeper is printed through output.Err.
+// A refusal to build the keeper is printed, not returned.
 func withKeeper(cmd *cobra.Command, run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
 	return runWith(cmd, accountKeeperHere, run)
 }
 
 // withMachineKeeper runs run over the machine-wide account keeper and sets the exit code it returns.
+// A refusal to build the keeper is printed, not returned.
 func withMachineKeeper(cmd *cobra.Command, run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
 	return runWith(cmd, machineKeeper, run)
 }
 
 // runWith runs run over the keeper build returns and sets the exit code it returns.
-// A refusal to build the keeper is printed through output.Err.
+// A refusal to build the keeper is printed, not returned.
 func runWith(cmd *cobra.Command, build func() (shuttleengine.AccountKeeper, error), run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil
@@ -283,8 +282,8 @@ Example:
 	return cmd
 }
 
-// statuslineCmd returns the `claude statusline` verb Claude Code's status line runs.
-// It reads no stencils, so it skips the root's stencil seed pass.
+// statuslineCmd returns the `claude statusline` verb.
+// The verb skips the stencil seed pass, since it reads no stencils.
 func statuslineCmd() *cobra.Command {
 	var call shuttleengine.StatusLineCall
 	cmd := &cobra.Command{

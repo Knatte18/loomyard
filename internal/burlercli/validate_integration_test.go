@@ -1,6 +1,5 @@
-// validate_integration_test.go drives the validate-review verb's round checks against a real task worktree.
-// The worktree comes from hubforge.
-// The verb resolves it from the seam cwd and reads the run directory through its link.
+// validate_integration_test.go drives the validate-review verb's round checks against a real task worktree,
+// whose review runs sit behind a link.
 
 package burlercli
 
@@ -46,11 +45,6 @@ func layOutRoundOne(t *testing.T, runDir string, brokenRecord bool) {
 	}
 }
 
-// TestValidateReviewVerb_RoundChecks runs the verb on an incremental round 2 review.
-// Its `prior` list misses round 1's finding.
-// It exits 1 with the round-check refusal only for a review in a run directory under the resolved worktree's review runs.
-// Every other placement gets the parse alone and exits 0.
-// A run directory whose round context cannot be built exits 0 and names the builder's error in `round_checks`.
 func TestValidateReviewVerb_RoundChecks(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

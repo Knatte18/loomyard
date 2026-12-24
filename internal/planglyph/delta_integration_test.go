@@ -15,14 +15,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// deltaFixtureRepo is a throwaway git repository under a test's temporary directory, built by newGlyphChainRepo.
+// deltaFixtureRepo is a throwaway git repository under a test's temporary directory.
 // Its methods fail the test t names.
 type deltaFixtureRepo struct {
 	t    *testing.T
 	root string
 }
 
-// git runs one git invocation against the fixture's root, failing the test immediately on error.
+// git runs one git command against the fixture's root and returns its trimmed output.
 func (f *deltaFixtureRepo) git(args ...string) string {
 	f.t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", f.root}, args...)...)
@@ -33,8 +33,8 @@ func (f *deltaFixtureRepo) git(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// writeAndCommit writes content to path, repository-relative, and commits it, returning the
-// resulting commit's SHA.
+// writeAndCommit writes content to path, repository-relative, and commits it,
+// returning the resulting commit's SHA.
 func (f *deltaFixtureRepo) writeAndCommit(path, content, message string) string {
 	f.t.Helper()
 	full := filepath.Join(f.root, filepath.FromSlash(path))
@@ -49,11 +49,9 @@ func (f *deltaFixtureRepo) writeAndCommit(path, content, message string) string 
 	return f.git("rev-parse", "HEAD")
 }
 
-// TestHostileGit_RunsNoPlantedCodeAndIsNoQuarryOutage turns git and the repository's config against the queries.
 // A git that gives no answer partway through Delta or EncloseAt is the failed call's own error:
 // quarry alone reports such a read as a skipped file or a rejected target, not as a failed query.
-// A program the repository's config plants never runs during Delta.
-// It is serial: it replaces PATH, since both queries reach git with no per-call seam.
+// This test is serial: it replaces PATH, since both queries reach git with no per-call seam.
 func TestHostileGit_RunsNoPlantedCodeAndIsNoQuarryOutage(t *testing.T) {
 	tiergate.Require(t, 1)
 	if runtime.GOOS == "windows" {

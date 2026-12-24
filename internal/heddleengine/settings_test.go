@@ -44,7 +44,7 @@ func writeAgentsConfig(t *testing.T, bolt, content string) {
 	}
 }
 
-// settingsStore returns a repository store holding one claude-settings entry per text, in order, each set through Set.
+// settingsStore returns a repository store holding one claude-settings entry per text, in order.
 func settingsStore(t *testing.T, texts ...string) Store {
 	t.Helper()
 	var store Store
@@ -259,9 +259,6 @@ func TestRenderClaudeSettingsDropsTheRecordWithTheLastEntry(t *testing.T) {
 		`{"model": "opus", "attribution": {"commit": "x"}, `+derivedBesideEnvA+`}`)
 }
 
-// TestShippedClaudeSettings pins the Claude settings the shipped layer sets in every worktree.
-// It also pins the effort defaults derived from the template's agents.yaml.
-// It pins that a first render writes them as Show prints them.
 func TestShippedClaudeSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -291,9 +288,6 @@ func TestShippedClaudeSettings(t *testing.T) {
 	}
 }
 
-// TestClaudeSettingsCarryTheAgentDefaults pins the effortLevel and subagent effort variable of Show and Render.
-// Both hold the efforts table's default of the hub's agents.yaml.
-// An agents.yaml which fails to load leaves both out and makes Render warn.
 func TestClaudeSettingsCarryTheAgentDefaults(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

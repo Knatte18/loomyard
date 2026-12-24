@@ -37,9 +37,8 @@ func reconcileHub(prime *lymcwd.Location, apply bool) (fabriclayout.OriginReport
 	return fabricengine.ReconcileOrigin(prime, scope, teardown.OriginSeams(cleanupSeamOptions(prime)), fabricengine.ReconcileOptions{})
 }
 
-// cleanupSeamOptions returns the hub's seam options extended with the wake hold.
-// WakeHeld reads the pause record for a live entry of the slug whose caller is the hibernate request's wake.
-// LiftWakeHold lifts that entry by identity through tender.
+// cleanupSeamOptions returns the hub's seam options for prime, extended to report and lift a slug's wake hold.
+// A wake hold is a live pause entry the hibernate request's wake wrote for the slug.
 func cleanupSeamOptions(prime *lymcwd.Location) pairteardown.SeamOptions {
 	opts := pairteardown.HubSeamOptions(prime)
 	opts.WakeHeld = func(slug string) (bool, error) {

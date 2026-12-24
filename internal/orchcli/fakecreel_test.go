@@ -1,4 +1,4 @@
-// fakecreel_test.go declares the fakes of creel the orch verb tests build their receiver with: a recording orchengine.Creel and a scripted creelClient.
+// fakecreel_test.go declares the fakes of creel: a recording orchengine.Creel and a scripted creelClient.
 
 package orchcli
 

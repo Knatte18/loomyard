@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPackagesFailedOutsideTests pins that only a report's failed-outside-any-test lines name packages, each once.
 func TestPackagesFailedOutsideTests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -60,14 +59,12 @@ func TestPackagesFailedOutsideTests(t *testing.T) {
 	}
 }
 
-// rerunWant is what RerunTargets reads from a report when that differs from what FailedTests reads.
+// rerunWant is the rerun a case expects of its report when that differs from the failed tests it expects.
 type rerunWant struct {
 	targets []FailedTest
 	ok      bool
 }
 
-// TestFailedTests pins which failure reports name their failed tests: only one whose every failure is a named test.
-// It pins too what a rerun of the report runs: those tests, and whole each package failed only by a process left running.
 func TestFailedTests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -81,7 +78,7 @@ func TestFailedTests(t *testing.T) {
 		log    string
 		want   []FailedTest
 		wantOK bool
-		// rerun is what RerunTargets reads; nil when it reads what FailedTests does.
+		// rerun is nil when the report's rerun matches want and wantOK.
 		rerun *rerunWant
 	}{
 		{
@@ -185,11 +182,9 @@ func TestFailedTests(t *testing.T) {
 	}
 }
 
-// leakedLine is the line a package's test main prints for a process its tests left running.
+// leakedLine is the output line that names a process a package's tests left running.
 const leakedLine = `testmain: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`
 
-// TestNamedFailedTests pins that every named failed test of a report is read, whatever else the report holds.
-// A test below the report's cut line is not read.
 func TestNamedFailedTests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -264,7 +259,6 @@ func TestNamedFailedTests(t *testing.T) {
 	}
 }
 
-// TestTierFailureNames pins that the failures named under tier and guard runs are read, whatever else the report holds.
 func TestTierFailureNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -336,7 +330,6 @@ func TestTierFailureNames(t *testing.T) {
 	}
 }
 
-// TestTierRunFailures pins which failure reports list tier and guard runs alone, and how each failure is named.
 func TestTierRunFailures(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -431,7 +424,6 @@ func TestTierRunFailures(t *testing.T) {
 	}
 }
 
-// TestFailedTestsCall pins the command that runs failed tests alone: one call per tier in tier order, quoted per shell.
 func TestFailedTestsCall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
+// testmain_test.go runs the package's tests under the hermetic git environment.
 // The hub-backed integration test never reaches the operator's gitconfig,
 // and every temp file lives in the process run directory.
 

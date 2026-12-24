@@ -165,7 +165,8 @@ func (l *lexer) skipCharLiteral() {
 
 // stringOrOther handles a `"`, `$` or `@` at the scan position.
 // A string literal of any form is consumed.
-// A verbatim identifier is emitted without its `@`, and any other use is punctuation.
+// A verbatim identifier is emitted without its `@`,
+// and any other use is punctuation.
 func (l *lexer) stringOrOther() {
 	i := l.pos
 	dollars, verbatim := 0, false

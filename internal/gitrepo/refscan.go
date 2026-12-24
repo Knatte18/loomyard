@@ -1,9 +1,5 @@
-// refscan.go holds the ref, reflog and config reads.
-// They are ForEachRef, RefTips, RefObject, BranchCheckouts, and the upstream and symbolic-ref reads.
-// They also cover the reflog, the config reads, the remote names and the commit-object probes.
-// ForEachRef, RefTips, RefObject, BranchCheckouts, Reflog, VerifyCommit and HasCommit answer in process.
-// So does the config listing.
-// Each runs git only where its read in process cannot answer as git would.
+// refscan.go holds the ref, upstream, symbolic-ref, reflog and config reads,
+// the remote names and the commit-object probes.
 
 package gitrepo
 
@@ -46,11 +42,6 @@ func (e RefEntry) Commit() (string, bool) {
 // ForEachRef lists the refs matching patterns, sorted by name, as `git for-each-ref` matches them:
 // a pattern names a ref or a prefix of whole path components, and may hold glob characters.
 // No pattern lists every ref.
-// The refs are read in process.
-// git answers for a pattern with a glob character and for a ref whose object is missing.
-// It also answers for a linked worktree with per-worktree refs.
-// It also answers for a repository whose ref storage is not the files backend.
-// So it does where the environment redirects what git reads, as GIT_INDEX_FILE does.
 func (r *Repo) ForEachRef(patterns ...string) ([]RefEntry, error) {
 	for _, pattern := range patterns {
 		if strings.HasPrefix(pattern, "-") {
@@ -85,8 +76,7 @@ type RefTip struct {
 // RefTips lists the refs matching patterns, sorted by name, with the object each names.
 // A pattern names a ref or a prefix of whole path components, and may hold glob characters;
 // no pattern lists every ref.
-// It opens no object, so it also lists a ref whose object is missing or corrupt.
-// The refs are read in process, and git answers where ForEachRef's does.
+// It also lists a ref whose object is missing or corrupt.
 func (r *Repo) RefTips(patterns ...string) ([]RefTip, error) {
 	for _, pattern := range patterns {
 		if strings.HasPrefix(pattern, "-") {
@@ -136,10 +126,6 @@ type BranchCheckout struct {
 }
 
 // BranchCheckouts lists every local branch, sorted by name, with the worktree that has it checked out.
-// The branches and worktrees are read in process.
-// git answers for a bare repository and for a branch several worktrees have checked out.
-// It also answers for a repository whose ref storage is not the files backend.
-// So it does where the environment redirects what git reads, as GIT_INDEX_FILE does.
 func (r *Repo) BranchCheckouts() ([]BranchCheckout, error) {
 	if branches, answered := r.branchCheckoutsInProcess(); answered {
 		return branches, nil
@@ -194,8 +180,8 @@ func (r *Repo) SymbolicRef(name string) (string, error) {
 	return strings.TrimSpace(stdout), nil
 }
 
-// HeadBranchThroughGit reports the branch that HEAD names and whether HEAD is detached, reading through git.
-// It answers as HeadRef does, and also reads a repository whose ref storage is not the files backend.
+// HeadBranchThroughGit reports the branch that HEAD names and whether HEAD is detached.
+// It reads a repository of any ref storage, not only the files backend.
 // A symbolic HEAD answers its short branch name with detached false, whether or not the branch has a commit yet.
 // A HEAD holding a hash answers ("", true, nil).
 func (r *Repo) HeadBranchThroughGit() (branch string, detached bool, err error) {
@@ -221,8 +207,6 @@ type ReflogEntry struct {
 
 // Reflog returns the reflog of the full ref name ref, newest first.
 // A ref with no reflog is a *gitexec.GitError.
-// The reflog file is read in process when it holds only well-formed entries of commits the store holds.
-// git answers otherwise.
 func (r *Repo) Reflog(ref string) ([]ReflogEntry, error) {
 	if strings.HasPrefix(ref, "-") {
 		return nil, ErrInvalidSHA
@@ -269,10 +253,7 @@ type ConfigEntry struct {
 // ConfigEntries returns every config setting whose key matches the regular expression pattern, in git's order.
 // A setting written with no value has an empty value.
 // A pattern that matches no key yields none.
-// The settings are read in process, from every scope.
-// `git config --get-regexp` answers instead for a pattern that is no Go regular expression,
-// or that has a leading `!` or an upper-case letter.
-// It also answers where the in-process read cannot answer as git would.
+// The settings come from every scope.
 func (r *Repo) ConfigEntries(pattern string) ([]ConfigEntry, error) {
 	if entries, answered := r.configEntriesInProcess(pattern); answered {
 		return entries, nil
@@ -388,7 +369,6 @@ func (r *Repo) ReadCommitObject(sha string) error {
 
 // VerifyCommit resolves rev to the full hex name of the commit it names.
 // A revision that names no commit is a *gitexec.GitError.
-// A revision that resolves in process to a commit answers without git.
 func (r *Repo) VerifyCommit(rev string) (string, error) {
 	if strings.HasPrefix(rev, "-") {
 		return "", ErrInvalidSHA

@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRestepRecorded asserts a record re-steps a status only when it is a restep at that status's own stop key.
 func TestRestepRecorded(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

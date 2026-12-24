@@ -71,10 +71,6 @@ type FixerReport struct {
 }
 
 // ParseFixerReport parses the frontmatter of a fixer-report.
-// It refuses a report with no frontmatter, an unclosed one or invalid YAML.
-// It also refuses a top-level key other than `dispositions` and `spawned`.
-// It refuses a disposition outside the six legal values too.
-// Each refusal ends with the way forward.
 func ParseFixerReport(content []byte) (FixerReport, error) {
 	header, err := fixerReportHeader(content)
 	if err != nil {
@@ -126,12 +122,13 @@ func fixerReportHeader(content []byte) (string, error) {
 
 // CheckFixerReport judges a fixer-written report against the findings of the accepted review.
 // With decisionsRouted, a decision-class finding is the parent's and needs no entry.
-// It refuses the first of these it finds, with the way forward:
-// a `spawned` key; an entry for an id the review lacks or a listed twice; a finding with no entry;
-// a disputed entry without a legal ground, a rebuttal or `<path>:<line>` evidence;
-// a fixed-differently, deferred, ruling or to-parent entry without a reason;
-// a ruling on a finding that is not decision-class or on a round that routes no decisions;
-// and a to-parent entry on a finding that is not design-class or on a round that routes no decisions.
+// It returns nil only for a report that meets all of the following.
+// It has no `spawned` key, each entry names a different finding of the review,
+// and every finding that needs an entry has one.
+// A disputed entry has a legal ground, a rebuttal and `<path>:<line>` evidence,
+// and a fixed-differently, deferred, ruling or to-parent entry has a reason.
+// A ruling is on a decision-class finding and a to-parent entry on a design-class one,
+// each only on a round that routes decisions.
 func CheckFixerReport(report FixerReport, findings []Finding, decisionsRouted bool) error {
 	if report.Spawned != nil {
 		return fmt.Errorf("burler: fixer-report carries a `spawned` key, which only the engine writes; %s by removing the `spawned` key", fixerReportWayForward)
@@ -233,7 +230,7 @@ func isPathLine(item string) bool {
 }
 
 // FixerReportGateEntry returns the gate entry that re-prompts a fixer to repair its report at reportPath.
-// The gate reads the review at reviewPath through ParseCurrentReview and fails with the parse or check error.
+// The gate checks the report against the review at reviewPath and fails with the parse or check error.
 // It lets the run through once its re-prompt budget is spent, so a slip in the frontmatter never fails the round.
 func FixerReportGateEntry(reportPath, reviewPath string, decisionsRouted bool) shuttleengine.GateEntry {
 	return shuttleengine.GateEntry{
@@ -244,7 +241,7 @@ func FixerReportGateEntry(reportPath, reviewPath string, decisionsRouted bool) s
 	}
 }
 
-// fixerReportGate returns the closure of the fixer-report entry; see FixerReportGateEntry.
+// fixerReportGate returns the gate of the fixer-report entry.
 // A missing or refused report, or a review that no longer parses, is a failed result, never a gate error.
 func fixerReportGate(reportPath, reviewPath string, decisionsRouted bool) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {

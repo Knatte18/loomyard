@@ -1,8 +1,6 @@
-// drift.go implements DetectDrift: noticing when the code moved out from under the plan, and repairing only what quarry itself asserts or the batch's implementer reports.
-// The signal is deterministic: the delta's deleted symbols intersected with the remaining plan's own references.
-// Every rewrite this file performs is gated twice before it ever touches a byte:
-// a rename matching a declared Rename card's own pair is that card's expected outcome, never drift, and a renamed symbol nothing in the plan references is logged only.
-// Only the exact tier and reported renames auto-repair; the evidence tier never calls RewriteRefs or AppendAmendment at all.
+// drift.go implements DetectDrift: noticing when the code moved out from under the plan,
+// and repairing only what quarry itself asserts or the batch's implementer reports.
+// It also reports the symbols a batch removed that the pending plan still names.
 
 package planglyph
 
@@ -17,25 +15,11 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// renameCardPairs indexes every declared Rename card's own Old->New pair, plan-wide over the FULL
-// plan — completed cards included — so DetectDrift's gate one can recognize a rename that is a
-// card's own expected outcome. The full plan matters: the card whose rename the delta reports is
-// exactly the one left out of the pending view when a batch is recorded, so a pair index built over pending
-// alone could never match the recording batch's own outcome (round fable5-high-r3, F6).
-//
-// The New side is normalized through resolveKeyFor (donecheck.go), because the plan format REQUIRES
-// a symbol Rename pair's New side to be a plan: handle -- the rename-to-not-handle check enforces
-// exactly that -- while quarry's delta reports the new symbol under its bare glyph. Comparing the
-// two verbatim can therefore never match for any plan that passes its own validator, which silently
-// turned every declared rename into detected drift.
-//
-// EVERY declared destination is kept per Old side, not just the last one seen. A map[string]string
-// silently dropped all but the final pair whenever two cards declared a rename of the same symbol
-// — nothing in the plan format forbids that, and no check reports it — so gate one stopped
-// recognizing the other card's own expected outcome, and the exact tier auto-repaired a declared
-// rename as drift: a plan-wide RewriteRefs plus an amendment recording a "repair" the plan had
-// asked for (crucible round opus-high-r9, R9-4). Gate one's question is "is this rename SOME
-// declared card's own expected outcome?", so any declared destination matching is a pass.
+// renameCardPairs maps each old side of the Rename pairs in plan to every new side declared for it,
+// since two cards may rename the same symbol.
+// A new side written as a plan: handle is given as the bare glyph, the form a rename delta reports.
+// plan must be the full plan, completed cards included:
+// the card whose rename has just landed may be one of them.
 func renameCardPairs(plan *planparser.Plan) map[string][]string {
 	pairs := make(map[string][]string)
 	for _, c := range plan.Cards {
@@ -61,51 +45,27 @@ type driftRepair struct {
 	cards        []planparser.Card
 }
 
-// DetectDrift computes its signal deterministically — the delta's deleted symbols intersected with
-// the remaining plan's own references — and applies two gates before any rewrite. Gate one: a
-// rename that matches a declared Rename card's own pair is that card's expected outcome, never
-// drift, and produces no finding and no repair. Gate two: a renamed symbol nothing in the
-// remaining plan references is logged only, never rewritten.
+// DetectDrift finds the symbols delta renamed or deleted that pending still references,
+// and repairs the plan under planDir for the exact renames in delta and the renames in reported.
+// reported holds the renames the batch's implementer reported, which delta may not prove,
+// such as a function renamed and changed in one commit.
+// Where both rename the same old glyph, the exact rename wins.
 //
-// Past the gates, an exact-tier detection — an entry of delta.Renamed, which quarry populates only
-// under its own AST-exact conditions with no threshold — auto-repairs: the old->new substitution is
-// applied plan-wide through one planparser.RewriteRefs call, the reloaded plan is revalidated with
-// one batched resolve against worktreeRoot — whose ANSWERS are read, so a repair that rewrote a ref
-// into a glyph quarry cannot resolve is reported as a blocking finding rather than passing silently,
-// scoped to the glyphs this repair introduced and no others — and exactly one planparser.Amendment is appended per
-// repair, carrying now, the (first, sorted) referencing card, the old and new glyph, the tier word
-// "exact", and sha. Auto-repairing only the tier quarry itself asserts is what keeps loomyard from
-// deciding what quarry deliberately returns as undecided.
+// A rename that matches a pair a Rename card of fullPlan declares is that card's expected outcome:
+// it gives no finding and no repair.
+// A renamed symbol that nothing in pending references is only logged.
+// Every other rename is rewritten throughout the plan and recorded as one amendment holding now, sha,
+// the first referencing card, the old and new glyph, and the tier "exact" or "reported".
+// In a glyph-language plan, a new glyph from a repair that does not resolve under worktreeRoot is a blocking finding,
+// and the amendment is still recorded.
 //
-// worktreeRoot is not part of this function's signature in the batch plan's own prose, which
-// describes only the mechanical rewrite; it is added here because "revalidate with one batched
-// resolve" is not otherwise performable — planglyph never derives a worktree root of its own (the
-// told-geometry-for-planglyph Shared Decision), so the caller must tell it exactly as every other
-// entry point in this package already does.
+// A deleted symbol that pending references, with no repair and no rename candidate,
+// is a blocking plan-references-deleted-symbol finding for each referencing card.
+// One with rename candidates gets an informational rename-candidate finding instead, and is never repaired from them.
 //
-// A deleted symbol the remaining plan still references with no rename pair at all is a blocking
-// finding, check ID plan-references-deleted-symbol. This never collides with the exact-tier
-// handling above: quarry's own delta engine removes an exact pair's constituents from Deleted
-// entirely, so a symbol reaching this check was never renamed under quarry's own AST-exact
-// conditions. It does NOT get that exclusion for free at the evidence tier, where quarry
-// deliberately leaves both endpoints in place, so this function excludes every RenameCandidates
-// entry from the sweep itself.
-//
-// reported holds the renames the batch's implementer reported, which quarry may not prove, such as a function renamed and changed in one commit.
-// Each passes the same two gates and joins the same rewrite, revalidation and amendment as an exact-tier rename, with the amendment tier "reported";
-// its old glyph is excluded from both sweeps, as an exact pair's constituents are.
-// A reported pair whose old glyph the exact tier already renamed is skipped, so the AST-proven answer wins.
-// A reported new glyph that does not resolve is the post-repair resolve's blocking finding.
-//
-// now and sha are taken as parameters rather than read from a clock or a repository inside this
-// function, so the whole detector is deterministic and testable without a fixture.
-//
-// When a batch is recorded, fullPlan and pending split the detector's two questions across two views of the plan:
-// gate one's"is this rename a declared card's own expected outcome?" reads
-// fullPlan, because the declaring card is typically the very batch being recorded and therefore
-// absent from pending; every reference question — refCards for the repair set and both sweeps —
-// reads pending, DetectDrift's own stated signal (the delta intersected with what the plan still
-// has to do). A caller with no completed cards passes the same *Plan for both.
+// fullPlan is the plan with its completed cards, and pending is what the plan still has to do:
+// the card that declares a rename is typically in the batch just completed, and so absent from pending.
+// A caller with no completed cards passes the same plan for both.
 func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot string, delta quarry.GitDeltaAnswer, reported []planindex.Rename, sha, now string) ([]Finding, error) {
 	renamePairs := renameCardPairs(fullPlan)
 	refCards := targetCards(pending)
@@ -143,13 +103,11 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		queue(r.Old, r.New, "reported")
 	}
 
-	// Every symbol quarry offered evidence-tier rename candidates for is excluded from the
-	// deleted-symbol sweep below. Quarry deliberately leaves an evidence-tier candidate's endpoints
-	// in Created and Deleted — suppressing either for a pair it has not resolved would be a silent
-	// pick in disguise — so without this exclusion the same symbol reports both a blocking
-	// "deleted with no corresponding rename" and the informational candidate block that directly
-	// contradicts it, and the blocking half kills the batch before any reviewer sees the evidence.
-	// Its disposition belongs to the candidate finding alone.
+	// Quarry deliberately leaves an evidence-tier candidate's endpoints in Created and Deleted,
+	// since suppressing either for a pair it has not resolved would be a silent pick in disguise.
+	// Without this exclusion the same symbol gets both a blocking "deleted with no corresponding rename" finding
+	// and the informational candidate finding that contradicts it,
+	// and the blocking one kills the batch before any reviewer sees the evidence.
 	hasCandidates := make(map[string]bool, len(delta.RenameCandidates))
 	for _, entry := range delta.RenameCandidates {
 		hasCandidates[entry.ID] = true
@@ -174,12 +132,9 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		}
 	}
 
-	// Evidence-tier candidates: gate two applies here too — a deleted symbol nothing in the
-	// remaining plan references gets no finding, exactly as an unreferenced exact-tier rename gets
-	// none above. This tier never calls RewriteRefs or AppendAmendment: an amendment records a
-	// repair, and no repair happens here — the rename-versus-genuine-delete decision is the
-	// reviewer's, never the pipeline's. Candidate order is quarry's own deterministic ordering,
-	// carried through unchanged: never re-sorted, re-ranked, or truncated.
+	// Never call RewriteRefs or AppendAmendment for the evidence tier: an amendment records a repair,
+	// and the rename-versus-genuine-delete decision is the reviewer's, never the pipeline's.
+	// Never re-sort, re-rank or truncate the candidates: their order is quarry's own deterministic ordering.
 	for _, entry := range delta.RenameCandidates {
 		cards := refCards[entry.ID]
 		if _, repaired := subs[entry.ID]; repaired || len(cards) == 0 {
@@ -230,29 +185,18 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		if err != nil {
 			return findings, err
 		}
-		// Per-key answer coverage, mirroring doneCheckVerdicts' own guard (donecheck.go): every
-		// target THIS post-repair batch actually requested must carry an answer, since
-		// ensureResolveCoverage (repo.go) only pins the batch's own length against itself and says
-		// nothing about which key each position landed on. The scope is answer coverage only — an
-		// introduced glyph absent from the reloaded plan entirely (an unlanded substitution, or a
-		// newID that failed glyph.Parse inside collectGlyphTargets) keeps today's silent behavior
-		// deliberately: a glyph absent from the reloaded plan cannot drift, and whatever IS in the
-		// plan is governed by ordinary validation. Returning here — before the amendment loop —
-		// means no amendment is appended on a coverage miss, exactly like the sibling transport-error
-		// path above.
+		// ensureResolveCoverage only checks the number of answers, not which target each one is for.
+		// An introduced glyph absent from the reloaded plan, from an unlanded substitution
+		// or a newID that does not parse, deliberately passes in silence:
+		// it cannot drift, and ordinary validation governs whatever the plan does hold.
 		if err := ensurePostRepairCoverage(targets, results); err != nil {
 			return findings, err
 		}
-		// The resolve ANSWERS are read, not just its transport error. Discarding them made
-		// "revalidated" mean only "quarry was reachable": a repair that rewrote a ref into a glyph
-		// answering not_found, ambiguous, or a pre-resolution rejection passed this step silently and
-		// the amendment was appended as if the repair had worked (crucible round opus-medium-r6,
-		// R6-11).
-		// Only the glyphs THIS repair introduced are judged. The question here is "did the
-		// substitution produce something quarry can resolve", not "is the whole plan clean" — the
-		// plan's own status policy is resolvePass's job, runs with the Create and file-rename
-		// exclusions that make it correct, and surfacing it from a drift repair would report
-		// unrelated pre-existing plan state as a consequence of the rename.
+		// The answers are judged, not only the resolve's error:
+		// a repair can write a glyph that answers not_found, ambiguous or a pre-resolution rejection.
+		// Judge only the glyphs this repair introduced.
+		// The whole plan's status policy is resolvePass's job, which needs its Create and file-rename exclusions,
+		// so judging every answer here would report unrelated plan state as a consequence of the rename.
 		introduced := make(map[string]bool, len(subs))
 		for _, newID := range subs {
 			introduced[newID] = true
@@ -292,11 +236,13 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 	return findings, nil
 }
 
-// RemovedTargets reports every symbol delta deleted that a card of pending targets or uses, as one blocking later-target-removed finding per card and symbol.
-// It is the batch-end check that hands a batch back to its implementer while the implementer still holds the batch's context, to keep the name or report the rename.
-// A symbol quarry renamed exactly is no finding, since quarry drops it from the deleted list, and neither is one reported lists as an old glyph.
-// Nor is a symbol a card of own declares as a Delete target or a Rename pair's old side: a declared removal a later card still names is the plan's defect, not the implementer's.
-// A finding names the evidence-tier rename candidates quarry offered for its symbol.
+// RemovedTargets reports every symbol delta deleted that a card of pending targets or uses,
+// as one blocking later-target-removed finding per card and symbol.
+// A symbol renamed exactly is not among delta's deleted ones and is no finding,
+// and neither is one reported lists as an old glyph.
+// Nor is a symbol a card of own declares as a Delete target or a Rename pair's old side:
+// a declared removal a later card still names is the plan's defect, not the implementer's.
+// A finding names the evidence-tier rename candidates delta offers for its symbol.
 // It reads and writes nothing, so a caller may refuse on its findings before any plan rewrite.
 func RemovedTargets(pending *planparser.Plan, own []planparser.Card, delta quarry.GitDeltaAnswer, reported []planindex.Rename) []Finding {
 	declared := make(map[string]bool)
@@ -345,23 +291,10 @@ func RemovedTargets(pending *planparser.Plan, own []planparser.Card, delta quarr
 	return findings
 }
 
-// ensurePostRepairCoverage reports the ErrQuarryUnavailable-wrapped infrastructure error DetectDrift
-// returns when results does not carry an answer for every entry of targets: the per-key answer
-// coverage guard for DetectDrift's post-repair resolve, mirroring doneCheckVerdicts' own per-key
-// guard (donecheck.go). ensureResolveCoverage (repo.go) already pins the batch's own LENGTH against
-// itself, but says nothing about which key each position landed on — a length match with a duplicate
-// or substituted key would still leave a requested target unanswered, and that miss would otherwise
-// read as a silent pass through the introduced-glyph filter below DetectDrift applies to results.
-//
-// The guard's scope is answer coverage only: it asserts every target actually requested in the
-// post-repair batch received an answer. An introduced glyph absent from the reloaded plan entirely
-// (an unlanded substitution, or a newID that fails glyph.Parse inside collectGlyphTargets) keeps
-// today's silent behavior deliberately — a glyph absent from the reloaded plan cannot drift, and
-// whatever is in the plan is governed by ordinary validation.
-//
-// It is split out of DetectDrift so the guard is reachable from a unit test, the same reason
-// ensureResolveCoverage is split out of resolveTargets: a real quarry.Repo always satisfies the
-// positional contract, so no test through one can produce the breach.
+// ensurePostRepairCoverage returns nil when results carries an answer for every entry of targets,
+// and otherwise an error wrapping ErrQuarryUnavailable.
+// Answers are matched by target, not counted:
+// a duplicate or substituted answer leaves a requested target unanswered.
 func ensurePostRepairCoverage(targets []string, results []quarry.ResolveResult) error {
 	index := resultByTarget(results)
 	for _, target := range targets {

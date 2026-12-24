@@ -28,10 +28,8 @@ const autonomySetLockName = "autonomy-set.lock"
 // The child gets env as its environment, or this process's when env is nil.
 // started, unless nil, is called with the child's process id once it runs, and the set then waits for the child to end.
 // When the orch already reads level, it writes nothing and starts no child.
-// A per-worktree lock spans the read and the write, so two quick sets never interleave their write and read-back.
-// A failed write is an error naming the child's first line of output and the way forward.
-// So is a write whose level cannot be read back.
-// So is a write the orch does not read because a local override of the key wins over it.
+// Two quick sets in one worktree never interleave their write and read-back.
+// A nil error means the orch reads level.
 func SetAutonomy(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why string, lymBinary func() (string, error), env []string, started func(pid int)) error {
 	lockPath := lock.TrackedLockPath(location.AnchorPath(), autonomySetLockName)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {

@@ -20,9 +20,10 @@ import (
 type Record struct {
 	// StrandGUID is the shuttle strand the agent runs in.
 	StrandGUID string `json:"strand_guid"`
-	// AgentName is the strand's full agent name, which the board compares with a writing session's name.
+	// AgentName is the strand's full agent name, compared with a writing session's name.
 	AgentName string `json:"agent_name"`
-	// StartedAt is when the agent started; its time limit runs from it.
+	// StartedAt is when the agent started;
+	// its time limit runs from it.
 	StartedAt time.Time `json:"started_at"`
 	// ReportPath is the one file the agent writes.
 	ReportPath string `json:"report_path"`
@@ -88,7 +89,8 @@ func ReadRecord(path string) (Record, bool, error) {
 
 // RecordVerdicts writes the verdicts of one read made by the strand named strandName into the record at path.
 // verdicts maps an issue number to whether the read saw it untrusted.
-// A verdict for an issue outside the listing is ignored, and a set verdict is never cleared.
+// A verdict for an issue outside the listing is ignored,
+// and a set verdict is never cleared.
 // It refuses with an error wrapping ErrNotNamed when no record stands or the record names another strand.
 func RecordVerdicts(path, strandName string, verdicts map[int]bool) error {
 	return state.UpdateJSON(path, lockPath(path), func(record Record, found bool) (Record, error) {
@@ -104,7 +106,7 @@ func RecordVerdicts(path, strandName string, verdicts map[int]bool) error {
 	})
 }
 
-// takeRecord reads the record at path and removes it, holding its lock across both.
+// takeRecord removes the record at path and returns it, with no other write of the record in between.
 // It reports false when none stands.
 func takeRecord(path string) (Record, bool, error) {
 	held, err := lock.AcquireWriteLock(lockPath(path))

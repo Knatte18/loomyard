@@ -50,7 +50,7 @@ const unplaced = -1
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
 // So is a member with a file or package ref that covers it.
-// Whether a shared ref makes a dependency follows planparser.DependencyEdge.
+// A shared ref makes a dependency only when the two cards, and the way each names the ref, also make one.
 // Every edge runs from the earlier card to the later one, so the graph is acyclic and plan order is one valid order.
 //
 // The result holds every input card exactly once.
@@ -60,8 +60,8 @@ const unplaced = -1
 // Batches come in the order they were formed.
 // The k-th batch is at position before + k.
 //
-// Each batch opens with the first unplaced card whose dependencies are all placed.
-// It then takes the card sharing the most files and directories with the batch, lowest plan index on a tie.
+// A batch's first card is the first unplaced card whose dependencies are all placed.
+// Each further card is the one sharing the most files and directories with the batch, lowest plan index on a tie.
 // A card's files are those its targets and Uses name, and its directories are those of its targets.
 // A card with nothing in common still joins when it fits.
 // A batch of two or more cards holds at most MaxCards cards and keeps its estimated peak within Budget,
@@ -213,8 +213,8 @@ func buildCardGraph(plan *planparser.Plan, cards []planparser.Card) cardGraph {
 		resigned := resignTargets(plan, earlier)
 		for j := i + 1; j < len(cards); j++ {
 			conflict := conflictsWithEarlier(plan, cards[j], targets, resigned)
-			// The plan's delete-order check lets an earlier card still reference what a later one removes.
-			// It relies on plan order running that earlier card first.
+			// A plan may have an earlier card still reference what a later one removes,
+			// and that holds only when plan order runs that earlier card first.
 			if conflict || removesOrRenames(cards[j]) || unparsed[i] || unparsed[j] ||
 				planparser.DeclaresDependency(cards[j], earlier) || sharesDependencyRef(plan, earlier, cards[j]) {
 				graph.dependencies[j] = append(graph.dependencies[j], i)
@@ -263,8 +263,8 @@ func namesUnparsedGlyph(plan *planparser.Plan, card planparser.Card) bool {
 
 // sharesDependencyRef reports whether the refs the two cards share make later depend on earlier.
 // It holds when later uses a target of earlier, when earlier uses a target of later, or when both target one ref.
-// In each case planparser.DependencyEdge must also accept the pair.
-// Refs are shared when refsOverlap says so, and an empty ref is ignored.
+// In each case the two cards, and the way each names the ref, must also make a dependency.
+// Refs that name overlapping code are shared, and an empty ref is ignored.
 func sharesDependencyRef(plan *planparser.Plan, earlier, later planparser.Card) bool {
 	earlierTargets, laterTargets := trimmedRefs(earlier.Targets), trimmedRefs(later.Targets)
 	for _, use := range trimmedRefs(later.Uses) {
@@ -319,7 +319,6 @@ func refsOverlap(plan *planparser.Plan, a, b string) bool {
 
 // UnmetDependency returns the first card of batch that depends on a card of pending, and that card.
 // found is false when batch may run before every card of pending.
-// A caller holding a batch fixed asks it whether the plan, as it now reads, still allows that batch to run first.
 func UnmetDependency(plan *planparser.Plan, batch, pending []planparser.Card) (dependant, dependency planparser.Card, found bool) {
 	cards := slices.Concat(batch, pending)
 	sort.Slice(cards, func(i, j int) bool { return cards[i].Number < cards[j].Number })

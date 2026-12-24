@@ -1,4 +1,4 @@
-// guard.go tells the board which sessions are the intake agent's and how the record bounds their writes.
+// guard.go tells which sessions are the intake agent's and how the record bounds their board writes.
 
 package intakeagent
 
@@ -13,7 +13,7 @@ func IsStrand(strandName string) bool {
 	return err == nil && agentname.MatchesRole(name.Role, Role)
 }
 
-// BoardListing returns the reader a board judges an intake strand's writes by.
+// BoardListing returns a reader of the listing that bounds an intake strand's board writes.
 // Each call reads the record at recordPath, reporting false when none stands.
 func BoardListing(recordPath string) func() (boardengine.IntakeListing, bool, error) {
 	return func() (boardengine.IntakeListing, bool, error) {

@@ -1,4 +1,4 @@
-// finding_test.go pins the eight Kind constants' exact string values and Finding.String's substring contract.
+// finding_test.go pins the Kind constants' exact string values and Finding.String's substring contract.
 
 package shedcheckkit
 

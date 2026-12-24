@@ -1,6 +1,6 @@
 // repo_test.go tests the exported query wrappers TOC, Glyphs, Resolve and Expand,
 // and the classification of a query that runs git.
-// It also declares writeFixtureRepo, the on-disk Go fixture builder that the package's test files share.
+// It also declares writeFixtureRepo, the shared on-disk Go fixture builder.
 
 package planglyph
 
@@ -21,7 +21,6 @@ func writeFixtureRepo(t *testing.T, files map[string]string) string {
 	return plankit.Repo(t, files)
 }
 
-// TestTOC_Success asserts TOC delegates to quarry.Repo.TOC and returns its answer unchanged.
 func TestTOC_Success(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
@@ -35,8 +34,6 @@ func TestTOC_Success(t *testing.T) {
 	}
 }
 
-// TestTOC_QuarryUnavailable asserts that TOC's error satisfies errors.Is(err, ErrQuarryUnavailable).
-// The check applies when the repository itself cannot be opened.
 func TestTOC_QuarryUnavailable(t *testing.T) {
 	tiergate.Require(t, 0)
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
@@ -47,7 +44,6 @@ func TestTOC_QuarryUnavailable(t *testing.T) {
 	}
 }
 
-// TestGlyphs_Success asserts Glyphs delegates to quarry.Repo.Glyphs and returns its answer unchanged.
 func TestGlyphs_Success(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
@@ -61,7 +57,6 @@ func TestGlyphs_Success(t *testing.T) {
 	}
 }
 
-// TestResolve_Success asserts Resolve delegates to quarry.Repo.Resolve and returns its result slice unchanged.
 func TestResolve_Success(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
@@ -75,7 +70,6 @@ func TestResolve_Success(t *testing.T) {
 	}
 }
 
-// TestExpand_Success asserts that Expand returns the underlying quarry's answer unchanged.
 func TestExpand_Success(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\ntype T struct{}\n"})
@@ -92,9 +86,9 @@ func TestExpand_Success(t *testing.T) {
 // gitCallError stands for a git call that failed other than by git rejecting it.
 type gitCallError struct{}
 
+// Error implements error.
 func (*gitCallError) Error() string { return "git did not start" }
 
-// TestGitQueryError pins the precedence between a git failure, a quarry error and a short answer.
 func TestGitQueryError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -159,9 +153,6 @@ func TestGitQueryError(t *testing.T) {
 	}
 }
 
-// TestEnsureResolveCoverage pins the coverage guard on a batched Resolve answer.
-// An answer covering fewer or more targets than asked is ErrQuarryUnavailable.
-// The uncovered targets are never silently exempted from the resolve-backed validation pass.
 func TestEnsureResolveCoverage(t *testing.T) {
 	tiergate.Require(t, 0)
 	targets := []string{"sub#A", "sub#B"}

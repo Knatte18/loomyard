@@ -20,8 +20,10 @@ type heldTB struct {
 	errors   []string
 }
 
+// Cleanup holds f for the caller to run.
 func (h *heldTB) Cleanup(f func()) { h.cleanups = append(h.cleanups, f) }
 
+// Errorf records the formatted error.
 func (h *heldTB) Errorf(format string, args ...any) {
 	h.errors = append(h.errors, fmt.Sprintf(format, args...))
 }

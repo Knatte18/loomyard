@@ -22,9 +22,9 @@ import (
 
 var installReplayOnce sync.Once
 
-// InstallReplay registers boardengine.FabricReplay and hubevents.Replayer as fabricengine Bolt replayers.
+// InstallReplay registers the Bolt replayers of the board and of the hub events.
 // It registers them once per process.
-// A test binary never runs the lym root pre-run that registers them,
+// A test binary does not register them on its own,
 // so a test that reaches a Bolt replay or the ended-set rule calls this first.
 // The registrations are never restored, so parallel tests share the one registration of each value.
 func InstallReplay(tb testing.TB) {

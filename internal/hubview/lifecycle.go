@@ -30,14 +30,14 @@ type lifecycle struct {
 	closing bool
 	// actions holds the note of each action in flight by its key.
 	actions map[string]func() string
-	// changed is told the notes of the actions in flight whenever they change; nil tells nobody.
+	// changed is told the notes of the actions in flight whenever they change;
+	// nil tells nobody.
 	// It runs under the lock, so its calls come in the order of the changes.
 	changed func(notes []string)
 }
 
 // begin registers the action of key as in flight and returns the call that ends it.
 // note describes the action each time it is asked.
-// It refuses while the server is closing, and while an action of the same key is in flight.
 func (l *lifecycle) begin(key string, note func() string) (end func(), err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -20,7 +20,8 @@ type autonomyView struct {
 	Worktree string `json:"worktree"`
 	// Level is the worktree's level, or halts when the level did not read.
 	Level string `json:"level"`
-	// Read reports whether the level read; when it did not, every row is taken at its halts cell.
+	// Read reports whether the level read;
+	// when it did not, every row is taken at its halts cell.
 	Read bool `json:"read"`
 	// Table is the settlement table's resolved action rows as one markdown table, every config key named in full.
 	Table string `json:"table"`
@@ -100,8 +101,8 @@ Example:
 	}
 }
 
-// readAutonomy reads the reading of the worktree named acting in the hub of prime and pairs it with the resolved table.
-// A level that did not read reads as halts; a value the key does not take is also returned as the refusal naming its fix.
+// readAutonomy returns the autonomy reading of the worktree named acting in the hub of prime, with the resolved table.
+// A level that did not read reads as halts.
 func readAutonomy(prime *lymcwd.Location, acting string) (*autonomyView, error) {
 	reading, refusal := hubgeom.AutonomyWithRefusal(prime, acting)
 	return autonomyViewOf(acting, reading), refusal

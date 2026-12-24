@@ -398,8 +398,8 @@ func (made madeRepositories) placementOf(call gitCall) placement {
 }
 
 // refPlacementOf returns the placement of call for the refs it writes.
-// It differs from placementOf in a directory with no repository the fork is known to have made:
-// below a scratch directory that is a throwaway one, and the scratch directory itself is outside.
+// In a directory with no repository the fork is known to have made,
+// one below a scratch directory is a throwaway one, and the scratch directory itself is outside.
 func (made madeRepositories) refPlacementOf(call gitCall) placement {
 	place := made.placementOf(call)
 	if root, _ := made.innermost(call.dir); place != placedUnknown || !call.dirKnown || root != "" {

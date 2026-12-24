@@ -62,7 +62,8 @@ type haltRun struct {
 	onStartCheck func()
 	// unreadableSettle skips reading the settle records back, which leaves the outcome without them.
 	unreadableSettle bool
-	// wantExit is how the driver must end; empty is a hand-back.
+	// wantExit is how the driver must end;
+	// empty is a hand-back.
 	wantExit Exit
 }
 
@@ -253,9 +254,6 @@ func checkHandBackStamp(t *testing.T, outcome haltOutcome) {
 	}
 }
 
-// TestGoDriver_HandBackClassOfAStop pins the class a stop takes for each kind of stop the driver tells apart.
-// It also pins what that class records and counts at the row.
-// A stop outside the settlement table records and stamps nothing.
 func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -352,11 +350,6 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 	}
 }
 
-// TestGoDriver_FailedArbiterAttemptKeepsTheEscalation pins the hand-back when the arbiter's attempt is refused.
-// It also pins the hand-back when the step handed the attempt fails to run.
-// The run stays at the review escalation the arbiter resumed, so the hand-back keeps that stop's identity and class.
-// It records the facts on the stop record and the Awaiting entry, stamps its notice, and the entry counts once.
-// With the status unreadable the hand-back counts without the history.
 func TestGoDriver_FailedArbiterAttemptKeepsTheEscalation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -388,6 +381,8 @@ func TestGoDriver_FailedArbiterAttemptKeepsTheEscalation(t *testing.T) {
 				stepErrs: tt.stepErrs, statusErrAfterStep: tt.statusErr,
 			})
 
+			// The run stays at the review escalation the arbiter resumed,
+			// so the hand-back keeps that stop's identity and class.
 			id := outcome.record.Stop.ID
 			var actions []string
 			for _, record := range outcome.settle {
@@ -416,9 +411,6 @@ func TestGoDriver_FailedArbiterAttemptKeepsTheEscalation(t *testing.T) {
 	}
 }
 
-// TestGoDriver_HaltIdentityAndStores pins which identity a driver restarted at a halt gives the stop it finds.
-// It also pins that a stop record or a halt seam that fails or is unwired never stops a hand-back.
-// The notice carries the facts in every row.
 func TestGoDriver_HaltIdentityAndStores(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -439,18 +431,21 @@ func TestGoDriver_HaltIdentityAndStores(t *testing.T) {
 	tests := []struct {
 		name string
 		run  haltRun
-		// corruptRecord seeds a stop record that does not decode; blockRecord puts a file where its directory would be.
+		// corruptRecord seeds a stop record that does not decode;
+		// blockRecord puts a file where its directory would be.
 		corruptRecord bool
 		blockRecord   bool
 		// blockSettle puts a directory where the settle records would be.
-		// The corrupt record must then still stand when the start check runs, and no settle action is read back.
+		// The corrupt record must then still stand when the start check runs,
+		// and no settle action is read back.
 		blockSettle bool
 		// record and settle seed what an earlier driver left.
 		record      *shedrun.StopRecord
 		settle      []SettleRecord
 		wantStamp   string
 		wantActions []string
-		// wantClass is the class on the stop record, unnamed when empty; wantVerdict is its settler, orch when empty.
+		// wantClass is the class on the stop record, unnamed when empty;
+		// wantVerdict is its settler, orch when empty.
 		wantClass   stopclass.Class
 		wantVerdict string
 		// checkRecordings holds the RecordHalt calls to wantRecordings.

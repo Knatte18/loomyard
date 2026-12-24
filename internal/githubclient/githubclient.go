@@ -1,4 +1,4 @@
-// githubclient.go constructs the authenticated *github.Client this package hands to every consumer:
+// githubclient.go constructs the authenticated *github.Client:
 // New and NewWithBaseURL, plus the request timeout they share, and Login, the token's own login.
 // See doc.go for the package's full design record:
 // resolution chain, cache, authenticating transport, and the GitHub surface consumers need.
@@ -18,11 +18,11 @@ import (
 )
 
 // clientTimeout bounds the whole HTTP round trip, the original attempt and the 401 replay together.
-// authRT applies it after the pause hold ends, so a hold does not use it up.
+// A pause hold does not use it up.
 const clientTimeout = 30 * time.Second
 
 // New returns an authenticated *github.Client against the real GitHub API.
-// Credentials are resolved lazily and non-blockingly by authRT.
+// Credentials are resolved lazily and non-blockingly.
 func New() (*github.Client, error) {
 	return NewWithBaseURL("", nil)
 }
@@ -30,7 +30,6 @@ func New() (*github.Client, error) {
 // NewWithBaseURL returns an authenticated *github.Client that sends requests to baseURL.
 // An empty baseURL keeps the real GitHub API.
 // Its inner transport is httpClient's Transport, or the default when httpClient is nil.
-// Tests use this to target httptest servers.
 func NewWithBaseURL(baseURL string, httpClient *http.Client) (*github.Client, error) {
 	var inner http.RoundTripper
 	if httpClient != nil {
@@ -58,7 +57,6 @@ func NewWithBaseURL(baseURL string, httpClient *http.Client) (*github.Client, er
 }
 
 // Login returns the login of the account client's token belongs to, read fresh from GitHub's authenticated-user endpoint.
-// A caller judges an author against it, so a response that names no login is an error.
 func Login(ctx context.Context, client *github.Client) (string, error) {
 	user, _, err := client.Users.Get(ctx, "")
 	if err != nil {

@@ -45,7 +45,6 @@ func parentRulesBlock(stencilsDir, engine string, opts RunOpts) (string, error) 
 }
 
 // withParentCoverage returns table with the parent coverage entry of the ask opts names appended to its gate.
-// The entry follows the review-parse entry, so it runs only at an arrival whose review parses.
 // A round whose opts hold no ask returns table unchanged.
 func (e *Engine) withParentCoverage(table seatengine.Table, p *Profile, opts RunOpts) seatengine.Table {
 	if opts.ParentAsk == 0 {
@@ -56,17 +55,18 @@ func (e *Engine) withParentCoverage(table seatengine.Table, p *Profile, opts Run
 }
 
 // ParentCoverageGateEntry returns the gate entry that holds a round's chair to every finding of its parent's report.
-// Each evaluation first sets the ask numbered number timeout when it is still pending-post or open,
+// Evaluating it sets the ask numbered number timeout when it is still pending-post or open,
 // so an ask the chair did not wait for is closed before its review can be accepted.
-// Then, when the ask is done with findings, it fails naming each report id that the review leaves uncovered.
+// It fails when the ask is done with findings and the review leaves report ids uncovered, naming each of them.
 // A report id is covered when a finding of the review at reviewPath tagged origin parent lists it in its parent_ids.
 // It never passes on its cap, so a review that leaves an id uncovered fails the gate.
 func ParentCoverageGateEntry(files ParentReviewFiles, number int, reviewPath string) shuttleengine.GateEntry {
 	return shuttleengine.GateEntry{Name: ParentCoverageEntryName, Gate: parentCoverageGate(files, number, reviewPath), Attempts: parentCoverageAttempts}
 }
 
-// parentCoverageGate returns the closure of the parent coverage entry; see ParentCoverageGateEntry.
-// A done ask whose report cannot be read is a gate error, since the report is lym's own file.
+// parentCoverageGate returns the gate that holds a round's chair to every finding of its parent's report,
+// judged against the review at reviewPath.
+// Each evaluation first sets the ask numbered number timeout when it is still pending-post or open.
 func parentCoverageGate(files ParentReviewFiles, number int, reviewPath string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		ask, found, err := EndParentAsk(files, number, ParentAskTimeout, "")

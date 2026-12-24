@@ -14,7 +14,6 @@ import (
 
 // pullBolt brings the Bolt at boardDir, in the hub at hubRoot, up to date from origin, for the dobby of the beam slug.
 // Each local change the pull's replay lost or refused is recorded in the hub's event record, with the dobby as actor.
-// A pull that skips, as a dirty or diverged Bolt does, is an error carrying the skip's way forward.
 func pullBolt(hubRoot, boardDir, slug string) error {
 	rec := fabricengine.NewMutations(hubRoot)
 	skip, detail, err := fabricengine.NewBolt(boardDir).Pull(fabricengine.EnvSyncOptions(), rec)

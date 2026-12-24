@@ -1,5 +1,4 @@
-// handle_test.go covers splitHandleDeclaration and handleUnit, two pure string helpers.
-// It also covers referencedHandles, which maps each handle to the cards that name it.
+// handle_test.go covers the `plan:` handle functions and the handle-malformed check's file-unit rule.
 
 package planparser
 
@@ -112,9 +111,6 @@ func TestHandleUnit(t *testing.T) {
 	}
 }
 
-// TestHandleIndexes asserts referencedHandles maps each handle-shaped target or use to the cards naming it.
-// A non-handle ref has no entry.
-//
 //testtiming:keep pins referencedHandles map contents, which TestValidate_Findings reaches only as findings
 func TestHandleIndexes(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -140,14 +136,6 @@ func TestHandleIndexes(t *testing.T) {
 	}
 }
 
-// TestCheckHandleMalformed_FileUnitRule asserts that a handle whose unit half names a ".go" file is refused.
-// The refusal is a handle-malformed finding naming the package-directory fix.
-// Such a handle canonicalizes to a member spelling that the resolver can never answer,
-// so the plan would validate clean and then wedge at the creating card's own done-check.
-// The rule binds a handle whose unit half is read, that is, a Create declaration's handle.
-// It does not bind a handle claimed only as a Rename pair's to-side.
-// Its unit canonicalization takes from the resolved old side.
-// The rule is gated off for every language but go.
 func TestCheckHandleMalformed_FileUnitRule(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -230,9 +218,6 @@ func TestCheckHandleMalformed_FileUnitRule(t *testing.T) {
 	}
 }
 
-// TestHandleBody asserts HandleBody strips the plan: prefix of a handle-shaped ref.
-// It also asserts that every other shape is reported as not a handle, in agreement with IsHandleRef.
-//
 //testtiming:keep pins HandleBody's prefix strip and IsHandleRef's agreement with it, which TestCardTargetDirs does not assert
 func TestHandleBody(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -1,7 +1,4 @@
 // cli.go builds the cobra command tree for the orch module and wires its verbs to the engines they call.
-// The parent "orch" command's PersistentPreRunE resolves the cwd and hands the location to wireCLI;
-// wireCLI fills one receiver that every verb closes over, so no verb re-resolves geometry itself.
-// BeamUp and BeamDown run the same wiring for a caller that is no orch verb.
 
 package orchcli
 
@@ -37,7 +34,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// strandOps is the slice of reed the verbs read, so untagged tests substitute a fake.
+// strandOps is the slice of reed's strand operations that untagged tests replace with a fake.
 type strandOps interface {
 	Strands() ([]reedengine.StrandStatus, error)
 	RemoveStrand(guid string) error
@@ -53,10 +50,12 @@ type reedStrandOps struct {
 	replace func(guid string, spec reedengine.AddSpec) (reedengine.Strand, error)
 }
 
+// newReedStrandOps returns the strand operations of reed.
 func newReedStrandOps(reed *reedengine.Engine) reedStrandOps {
 	return reedStrandOps{status: reed.Status, remove: reed.RemoveStrand, add: reed.AddStrand, replace: reed.ReplaceStrand}
 }
 
+// AddStrand adds a strand built from spec and returns it.
 func (o reedStrandOps) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 	return o.add(spec)
 }
@@ -66,6 +65,7 @@ func (o reedStrandOps) ReplaceStrand(guid string, spec reedengine.AddSpec) (reed
 	return o.replace(guid, spec)
 }
 
+// Strands returns the status of every strand.
 func (o reedStrandOps) Strands() ([]reedengine.StrandStatus, error) {
 	result, err := o.status()
 	if err != nil {
@@ -80,12 +80,12 @@ func (o reedStrandOps) RemoveStrand(guid string) error {
 	return err
 }
 
-// orchCLI is the receiver every orch verb hangs off, populated by wireCLI.
+// orchCLI is the receiver every orch verb hangs off.
 type orchCLI struct {
 	location   *lymcwd.Location
 	cfg        orchengine.Config
 	shuttleCfg shuttleengine.Config
-	// orchSkills is the orch role's skill list from agents.yaml, which the watcher re-sends when the orch reloads.
+	// orchSkills is the orch role's skill list from agents.yaml.
 	orchSkills []string
 	engines    shuttleengine.EngineSet
 	runner     *shuttleengine.Runner
@@ -94,43 +94,43 @@ type orchCLI struct {
 	recordStop  func(guid string) error
 	paths       orchengine.Paths
 	stencilsDir string
-	// pauseRecordPath is the hub's pause record; status, refresh and distill read it to tell a request held by a hub pause.
+	// pauseRecordPath is the hub's pause record, which tells a request held by a hub pause.
 	pauseRecordPath string
 
 	reedUp  func() error
 	starter sessionStarter
-	// newCreel builds the creel seam the watcher and the bring-up call creel through, signing as the ORCHWATCH program.
+	// newCreel builds the creel seam, which signs as the ORCHWATCH program.
 	newCreel     func() (orchengine.Creel, error)
 	spawnWatcher func() error
 	// dobbyStep is locked while the watcher's dobby check runs a step, and while the watcher replaces its binary.
 	dobbyStep sync.Mutex
-	// startLockWait is how long `stop` waits for start.lock before it refuses.
+	// startLockWait is how long `stop` waits for start.lock.
 	startLockWait time.Duration
 	sleep         func(time.Duration)
-	// executable returns the path of the running lym binary, which the runs strand's command names.
+	// executable returns the path of the running lym binary.
 	executable func() (string, error)
 	// currentBuild identifies the running lym build, which tells a runs strand of this build from an older one.
 	currentBuild func() (statuspane.BuildIdentity, error)
 	// runsWindowTitle names the strand's window on add or replace: `beam: prime` in the prime, `beam: <slug>` in a beam;
 	// with the beam's board handle once the board names one; a live strand of this build keeps its title until replaced.
 	runsWindowTitle func() string
-	// reconcile judges and moves the hub's branches against origin; a Prepare bring-up runs it before any strand decision.
+	// reconcile judges and moves the hub's branches against origin.
 	reconcile func() (fabriclayout.OriginReport, error)
 	// readBeamFacts reads the owner, standing anchor change and landing hold a bring-up refuses on; nil refuses nothing.
 	readBeamFacts func() (beamFacts, error)
-	// claimPrime records this machine as prime owner if the board has none; a Prepare bring-up calls it after reconcile.
+	// claimPrime records this machine as prime owner if the board has none.
 	// claimed names this machine after a claim, lostTo the other machine when its claim won; nil skips the claim.
 	claimPrime func() (claimed, lostTo string, err error)
-	// endOwned ends the processes of each run another machine owns in a Prepare bring-up; nil skips the end.
+	// endOwned ends the processes of each run another machine owns; nil skips the end.
 	// endDobby is set when the entry is a beam, whose dobby the end takes too.
 	endOwned func(location *lymcwd.Location, slug string, endDobby bool) error
-	// isBeam reports whether the board entry slug is a beam, which decides endDobby; nil reads no entry as a beam.
+	// isBeam reports whether the board entry slug is a beam; nil reads no entry as a beam.
 	isBeam func(slug string) (bool, error)
 	// startDobby starts this worktree's dobby when it is not live and reports the outcome; nil starts none.
-	// Its failure never stops the bring-up: it becomes a warning.
+	// A failure is only a warning.
 	startDobby func() (dobbyengine.StartEntry, error)
 	// startRelay starts the hub's Slack relay when it is down and reports the outcome; nil, as for a beam, starts none.
-	// Its failure never stops the bring-up: it becomes a warning.
+	// A failure is only a warning.
 	startRelay func() (slackengine.StartOutcome, error)
 	// dobbyLive reports whether this worktree's dobby holds its lock; nil leaves the dobby alone on a bring-down.
 	dobbyLive func() (bool, error)
@@ -145,11 +145,10 @@ type orchCLI struct {
 	endOrch func() ([]runproc.Ended, error)
 	// endSubject ends every process this machine runs for the worktree's subject but its dobby.
 	// The dobby hands the subject over itself.
-	// The watcher calls it once another machine owns the worktree.
 	endSubject func() error
-	// reapInherited waits on the children a re-exec'd watcher inherited, which `watch` calls before it starts anything.
+	// reapInherited waits on the children a re-exec'd watcher inherited.
 	reapInherited func()
-	// machineName answers this machine's name, which the remote session's name carries.
+	// machineName answers this machine's name.
 	machineName func() (string, error)
 	// fixedOrchStrandName answers the name creel addresses this worktree's orch strand by while reed lists none.
 	// A beam's name carries its slug.
@@ -193,7 +192,7 @@ func Command() *cobra.Command {
 	return commandOf(&orchCLI{})
 }
 
-// commandOf returns the orch command tree built on c, so a test can read what PersistentPreRunE wires into c.
+// commandOf returns the orch command tree built on c.
 func commandOf(c *orchCLI) *cobra.Command {
 	parent := &cobra.Command{
 		Use:   "orch",
@@ -238,7 +237,6 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 }
 
 // wireCLI fills c for the worktree at location: the config, the reed engine, the runner, the paths and every seam.
-// It refuses a worktree that is neither the hub's prime nor a beam before it reads any config.
 func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
 		return fmt.Errorf("orch: lym orch runs from the hub's prime worktree or a beam: %w", err)

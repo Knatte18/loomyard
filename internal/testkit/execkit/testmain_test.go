@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main, which starts the measurement the tests read.
+// testmain_test.go starts the measurement the package's tests read.
 
 package execkit_test
 

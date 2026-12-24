@@ -1,9 +1,7 @@
 // seam_enforcement_test.go pins the Told-Geometry Invariant for internal/cliwire.
-// Production code in this package takes every absolute path it operates on from its caller,
-// and it has no direct production import of internal/lymcwd.
-// The allowlist is a membership list rather than an internal/lymcwd denylist,
-// so it also catches any other import that would drag geometry resolution in.
-// Adding a genuine new dependency means extending the list.
+// Production code takes every absolute path it operates on from its caller, with no direct import of internal/lymcwd.
+// The allowlist also catches any other import that would drag geometry resolution in;
+// a genuine new dependency means extending it.
 
 package cliwire
 
@@ -32,9 +30,6 @@ var cliwireAllowedImports = []string{
 // Naming it reports a violation by name, not only by its absence from the allowlist.
 const cliwireDeniedLymcwdImport = "github.com/Knatte18/loomyard/internal/lymcwd"
 
-// TestToldGeometryInvariant_AllowlistOnly verifies that every non-test .go file in this package
-// imports only stdlib or an entry in cliwireAllowedImports, and separately asserts that no
-// production import path is cliwireDeniedLymcwdImport.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/cliwire", cliwireAllowedImports...)

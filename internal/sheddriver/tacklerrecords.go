@@ -1,6 +1,6 @@
 // tacklerrecords.go declares the records a run's tackler leaves on disk.
 // The records are the role name, the verdict words, the worktree snapshot, the attempt's files and the in-flight marker.
-// Every function takes the directory or path it works on; internal/shedrun declares where those live.
+// Every function takes the directory or path it works on.
 
 package sheddriver
 
@@ -18,7 +18,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TacklerRole is the agent-name role of a tackler strand; a second tackler of a run takes the numbered form.
+// TacklerRole is the agent-name role of a tackler strand;
+// a second tackler of a run takes the numbered form.
 const TacklerRole = "tackler"
 
 // The three verdict words a tackler writes.
@@ -51,7 +52,7 @@ func (s WorktreeSnapshot) Equal(other WorktreeSnapshot) bool {
 	return s.Head == other.Head && s.Branch == other.Branch && maps.Equal(s.Dirty, other.Dirty)
 }
 
-// TacklerAttempt is attempt.json: the record the Go driver writes before it spawns a tackler,
+// TacklerAttempt is attempt.json: the record of an attempt, written before its tackler spawns,
 // so the attempt counts against the spawn budget whatever happens next.
 type TacklerAttempt struct {
 	Number       int              `json:"number"`
@@ -90,9 +91,8 @@ func ReadTacklerAttempt(dir string) (TacklerAttempt, error) {
 
 // ListTacklerAttempts reads every subdirectory of tacklerDir as an attempt, sorted by Number.
 // An absent tacklerDir lists none.
-// The driver writes attempt.json before it spawns.
-// A subdirectory without one holds an attempt that never began, and is skipped.
-// One whose attempt.json does not read is an error naming it, since the count of attempts is the spawn budget.
+// A subdirectory without attempt.json holds an attempt that never began, and is skipped:
+// the file is written before the spawn.
 func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
 	entries, err := os.ReadDir(tacklerDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -123,7 +123,8 @@ func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
 }
 
 // NewestTacklerAttempt returns the newest attempt directory recorded for key under tacklerDir.
-// The directory is empty when there is none; applied reports whether that attempt carries the applied mark.
+// The directory is empty when there is none;
+// applied reports whether that attempt carries the applied mark.
 func NewestTacklerAttempt(tacklerDir string, key StopKey) (dir string, applied bool, err error) {
 	attempts, err := ListTacklerAttempts(tacklerDir)
 	if err != nil {
@@ -168,8 +169,8 @@ type TacklerVerdict struct {
 	Question string `yaml:"question"`
 }
 
-// ReadTacklerVerdict reads the verdict file at path; an absent file returns found false.
-// It refuses a file that does not decode, an unknown key and a verdict word outside the three.
+// ReadTacklerVerdict reads the verdict file at path;
+// an absent file returns found false.
 func ReadTacklerVerdict(path string) (TacklerVerdict, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -192,8 +193,8 @@ func ReadTacklerVerdict(path string) (TacklerVerdict, bool, error) {
 	return v, true, nil
 }
 
-// TacklerEnvelope is envelope.json, the Go driver's validated result for an attempt.
-// Cause is empty for the agent's own verdict and names the failure that made the driver hand back otherwise.
+// TacklerEnvelope is envelope.json, the validated result for an attempt.
+// Cause is empty for the agent's own verdict and names the failure that forced a hand-back otherwise.
 type TacklerEnvelope struct {
 	Verdict       string `json:"verdict"`
 	Reason        string `json:"reason"`
@@ -211,7 +212,8 @@ func WriteTacklerEnvelope(path string, e TacklerEnvelope) error {
 	return writeRecordJSON(path, e)
 }
 
-// ReadTacklerEnvelope reads the envelope at path; an absent file returns found false.
+// ReadTacklerEnvelope reads the envelope at path;
+// an absent file returns found false.
 func ReadTacklerEnvelope(path string) (TacklerEnvelope, bool, error) {
 	var e TacklerEnvelope
 	found, err := readRecordJSON(path, &e)
@@ -256,7 +258,8 @@ func WriteTacklerMarker(path string, m TacklerMarker) error {
 	return writeRecordJSON(path, m)
 }
 
-// ReadTacklerMarker reads the marker at path; an absent file returns found false.
+// ReadTacklerMarker reads the marker at path;
+// an absent file returns found false.
 func ReadTacklerMarker(path string) (TacklerMarker, bool, error) {
 	var m TacklerMarker
 	found, err := readRecordJSON(path, &m)
@@ -266,7 +269,8 @@ func ReadTacklerMarker(path string) (TacklerMarker, bool, error) {
 	return m, true, nil
 }
 
-// RemoveTacklerMarker removes the marker at path; an absent one is not an error.
+// RemoveTacklerMarker removes the marker at path;
+// an absent one is not an error.
 func RemoveTacklerMarker(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("sheddriver:remove tackler marker: %w", err)

@@ -1,3 +1,5 @@
+// fslink_test.go tests creating, detecting, resolving and removing links against real files in a temp directory.
+
 package fslink
 
 import (
@@ -10,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeFile writes content to the file at path.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
@@ -17,15 +20,13 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestCreate exercises link creation across clobber refusal and parent directory creation.
 func TestCreate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// setup prepares the test directory and returns (link, target).
-		// It may call t.Skip when the platform cannot create links.
+		// setup may call t.Skip when the platform cannot create links.
 		setup func(t *testing.T) (link, target string)
 		// verify runs post-condition checks after CreateDirLink.
 		verify  func(t *testing.T, link, target string)
@@ -129,9 +130,6 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-// TestCreateFileLink pins how CreateFileLink behaves on each platform.
-// On Windows it refuses, names its way forward, and leaves the link's parent uncreated.
-// Elsewhere it makes a link whose in-place write reaches the target, and it refuses to clobber an existing path.
 func TestCreateFileLink(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -165,7 +163,6 @@ func TestCreateFileLink(t *testing.T) {
 	}
 }
 
-// TestIsLink exercises link detection across created links, regular files, directories, and missing paths.
 func TestIsLink(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -248,7 +245,6 @@ func TestIsLink(t *testing.T) {
 	}
 }
 
-// TestPointsTo exercises target resolution for valid links, non-links, and dangling links.
 func TestPointsTo(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -330,7 +326,6 @@ func TestPointsTo(t *testing.T) {
 	}
 }
 
-// TestRemove exercises link removal, target preservation, and idempotence.
 func TestRemove(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

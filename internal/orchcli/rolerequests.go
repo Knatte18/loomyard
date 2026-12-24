@@ -1,6 +1,5 @@
 // rolerequests.go reads which request mails can reach the orch:
 // from the orch worktree's config, and from the run settings of each released task the orch's worktree drives.
-// The role render reads the answer to point only to the on-demand files of those mails.
 
 package orchcli
 
@@ -48,8 +47,9 @@ type runSettings struct {
 // roleRequests reports, per request mail, whether it can reach the orch of the worktree at location.
 // A mail can when its key is on in the worktree's resolved config.
 // It can too when the run settings of a released task this worktree's orch drives turn it on.
-// A key that does not read counts as on, and so does every key when the board or the run profiles do not read,
-// so a failed read never drops a pointer the orch may need.
+// A key that does not read counts as on,
+// and so does every key when the board or the run profiles do not read,
+// so a failed read never hides a mail that may reach the orch.
 func roleRequests(location *lymcwd.Location) map[orchengine.RoleRequest]bool {
 	dirs := fabricengine.ConfigDirs(location)
 	// A task's pair never inherits this worktree's local override layer, so the keys read without it.
@@ -106,8 +106,6 @@ func releasedRunSettingsAt(location *lymcwd.Location, lookup func(module, key st
 // The old key names of both settings are moved to their current names.
 // A task's driver is driverOf's answer, "" for the prime, for a task with a status, since its run has a pair.
 // A task with no status has no pair yet, so the board's project links give its driver.
-// A profile that does not resolve, settings whose names do not move,
-// or a driver that does not read is an error naming the task.
 func releasedRunSettings(tasks []boardengine.Task, beam, defaultRecipe string, profiles runprofile.Profiles, driverOf func(slug string) (string, error)) ([]runSettings, error) {
 	var released []runSettings
 	for _, task := range tasks {

@@ -37,7 +37,8 @@ func ConfiguredRemoteURL(gitDirArgs []string, cwd, name string, push bool) (stri
 	return readRemoteURL(gitDirArgs, cwd, name, push, false)
 }
 
-// readRemoteURL answers ConfiguredRemoteURL's question from the config read in process.
+// readRemoteURL returns the URL `git remote get-url` prints for the remote name, the push URL when push is set,
+// from the config read in process.
 // gitAllowed lets the read ask git to list the config or to name the system config file.
 func readRemoteURL(gitDirArgs []string, cwd, name string, push, gitAllowed bool) (string, error) {
 	gitDir, named := gitDirOf(gitDirArgs)
@@ -55,7 +56,6 @@ func readRemoteURL(gitDirArgs []string, cwd, name string, push, gitAllowed bool)
 // gitDirArgs are the global options a call names the repository's git directory with, as `--git-dir=<path>`;
 // with none, the repository is found from cwd.
 // It reads the config in process, and runs `git remote get-url` only where that read cannot answer as git would.
-// git answers a name no config entry configures, so it refuses an unconfigured name itself.
 func RemoteURL(gitDirArgs []string, cwd, name string, push bool) (string, error) {
 	url, err := readRemoteURL(gitDirArgs, cwd, name, push, true)
 	if !errors.Is(err, ErrRemoteURLNeedsGit) {
@@ -73,7 +73,7 @@ func RemoteURL(gitDirArgs []string, cwd, name string, push bool) (string, error)
 }
 
 // gitDirOf returns the git directory gitDirArgs name, empty for none.
-// named is unset for global options other than one `--git-dir=<path>`, which the in-process read does not follow.
+// named is unset for global options other than one `--git-dir=<path>`.
 func gitDirOf(gitDirArgs []string) (gitDir string, named bool) {
 	switch {
 	case len(gitDirArgs) == 0:

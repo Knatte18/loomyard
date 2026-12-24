@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// testmain_test.go is the entry point of the package's tests:
+// their temp files live in the process run directory and go with it.
 
 package orchengine
 

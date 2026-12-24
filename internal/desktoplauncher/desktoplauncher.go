@@ -85,7 +85,6 @@ type Desktop struct {
 // The first of several hubs with one shortname names that shortname's launcher.
 // Each other hub of hubs whose launcher stands gets it rewritten, so its title and lym binary are current too.
 // No hub of hubs keeps a launcher under an earlier file name.
-// A lym path a `.cmd` launcher under WSL cannot quote is an error, and nothing is written.
 // A concurrent Remove never sees a hub's launcher without the all-hubs one.
 func (d Desktop) Add(lymPath, shortname string, hubs []Hub) error {
 	held, err := d.acquireLock()
@@ -170,8 +169,7 @@ func removeRenamed(standing []hubLauncher, kept map[string]string) error {
 
 // Remove removes the launcher of the hub shortname, and the all-hubs launcher once no hub's launcher stands.
 // A launcher already gone is no error.
-// The removal, the read of the launchers left and the all-hubs removal happen under the desktop's lock,
-// so another process's Add never lands between them.
+// Another process's Add never lands between the removal of the hub's launcher and that of the all-hubs one.
 func (d Desktop) Remove(shortname string) error {
 	held, err := d.acquireLock()
 	if err != nil {
@@ -239,7 +237,6 @@ func (d Desktop) hubLaunchers() ([]hubLauncher, error) {
 
 // AddAccount writes the launcher of the Claude account number, which runs `<lymPath> claude login <number>`.
 // It rewrites a launcher that stands, so one naming a lym binary that moved names the current one.
-// A lym path a `.cmd` launcher under WSL cannot quote is an error, and nothing is written.
 func (d Desktop) AddAccount(lymPath string, number int) error {
 	content, err := d.content(lymPath, "Claude account "+strconv.Itoa(number), "claude login "+strconv.Itoa(number))
 	if err != nil {

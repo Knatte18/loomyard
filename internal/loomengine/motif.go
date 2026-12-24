@@ -22,7 +22,7 @@ import (
 //go:embed motif.yaml
 var motifTemplate string
 
-// discussionPerchNames names the one review perch whose keys motif.yaml holds, as reviewbudget takes it.
+// discussionPerchNames names the one review perch whose keys motif.yaml holds.
 var discussionPerchNames = []string{string(PerchDiscussion)}
 
 // MotifConfig is the resolved motif.yaml configuration: the discussion area.
@@ -36,7 +36,7 @@ func MotifConfigTemplate() string {
 }
 
 // MotifConfigOpenMaps returns the motif.yaml paths whose value is a scalar, a per-round list or a list of entries.
-// configengine carries those values whole through reconcile and --set.
+// Those values are carried whole through reconcile and --set.
 func MotifConfigOpenMaps() []string {
 	return []string{
 		"discussion.reviewer_model", "discussion.fixer_model",
@@ -47,7 +47,7 @@ func MotifConfigOpenMaps() []string {
 }
 
 // motifMovedKeys returns the motif.yaml move table, each old flat key mapped to its new dotted path.
-// The names are the flat discussion_* names loom.yaml held before its discussion area moved here.
+// The old keys are the flat discussion_* names of loom.yaml.
 func motifMovedKeys() map[string]string {
 	discussion := string(PerchDiscussion)
 	return map[string]string{
@@ -74,7 +74,7 @@ func motifMovedKeys() map[string]string {
 
 // motifCrossMoves returns the table of keys loom.yaml hands to the motif module.
 // The discussion area moves leaf by leaf, and a scalar discussion lands at discussion.model.
-// Each flat discussion_* name moves to the same flat name, which motifMovedKeys then nests.
+// Each flat discussion_* name moves to the same flat name, which the motif.yaml move table then nests.
 func motifCrossMoves() []configengine.CrossMove {
 	moves := []configengine.CrossMove{{Module: LoomModule, Key: areaDiscussion, Path: areaDiscussion, ScalarLeaf: leafModel}}
 	for _, flat := range slices.Sorted(maps.Keys(motifMovedKeys())) {
@@ -87,7 +87,7 @@ func motifCrossMoves() []configengine.CrossMove {
 // The module is per-worktree.
 // The discussion area's advisors, lenses and two fan keys can hollow or widen a review gate.
 // They are barred from the local layer; every other key may be overridden there.
-// The discussion perch's budget keys come from reviewbudget, without the three run-wide keys, which loom.yaml owns.
+// It holds the discussion perch's budget keys, without the run-wide keys, which loom.yaml owns.
 func MotifConfigSpec() configengine.Spec {
 	none := configengine.CategoryNone
 	guard := configengine.CategoryGuard
@@ -127,7 +127,7 @@ func MotifConfigSpec() configengine.Spec {
 }
 
 // ValidateMotifLocalValues checks the discussion perch's budget and hard-cap keys a local-layer document sets.
-// It goes through reviewbudget, and every other key is left to LoadMotifConfig.
+// Every other key is left to the full config load.
 // A refusal is marked configengine.ErrInvalid and names the key.
 func ValidateMotifLocalValues(document []byte) error {
 	var budgets map[string]any
@@ -139,13 +139,9 @@ func ValidateMotifLocalValues(document []byte) error {
 
 // LoadMotifConfig loads the motif module's configuration strictly through the layer stack under dirs.
 // It validates model-spec grammar at load time, and reads lenses.yaml and models.yaml through the same dirs.
-// It refuses an unparseable discussion model, advisor list, lens fan, judge, seed or gate fixer.
-// It also refuses a negative motif.discussion.timeout_min, a motif.discussion.review_parent_timeout_min below 1,
-// and a discussion perch budget or hard cap below its bound.
 // It reads the run-wide loom.review.max_bounces, loom.review.hard_max_bounces and loom.review.amend_max_bounces.
 // They come from loom.yaml and load through the same dirs,
 // so a motif.discussion.max_bounces of null and a motif.discussion.hard_max_bounces of 0 resolve against them.
-// Each refusal names the module that owns the key it reports.
 func LoadMotifConfig(dirs configengine.Dirs, module string) (MotifConfig, error) {
 	spec := MotifConfigSpec()
 	spec.Name = module

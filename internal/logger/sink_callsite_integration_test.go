@@ -29,7 +29,7 @@ func TestMain(m *testing.M) {
 }
 
 // initPlainGitRepo turns dir into a plain git repository root and returns its symlink-resolved spelling.
-// That spelling is the one lymcwd's own resolution produces, so path assertions compare like with like.
+// That spelling is the one the sink reports, so path assertions compare like with like.
 func initPlainGitRepo(t *testing.T, dir string) string {
 	t.Helper()
 	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
@@ -44,7 +44,7 @@ func initPlainGitRepo(t *testing.T, dir string) string {
 
 // armFallbackSinkFrom points the process at repo and clears the directory override.
 // The next Info-or-above record then takes the cwd-anchored fallback.
-// It sets LYM_TRACE=1 under `go test`, since armDurableSinkLocked skips the fallback entirely without it.
+// It sets LYM_TRACE=1, without which the fallback is skipped under `go test`.
 // It is not parallel-safe: t.Chdir and t.Setenv both panic under t.Parallel.
 func armFallbackSinkFrom(t *testing.T, repo string) {
 	t.Helper()
@@ -54,11 +54,10 @@ func armFallbackSinkFrom(t *testing.T, repo string) {
 	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 }
 
-// TestDurableSink_CwdFallbackFollowsLymOwnership drives the cwd-anchored fallback through its call site.
-// Its steps run in order on one git repository, and the second relies on the first leaving it behind.
-// The test does not call t.Parallel.
-// Its steps chdir and set environment variables, which t.Chdir and t.Setenv refuse under t.Parallel.
 func TestDurableSink_CwdFallbackFollowsLymOwnership(t *testing.T) {
+	// The steps run in order on one git repository, and the second relies on the first leaving it behind.
+	// The test does not call t.Parallel.
+	// Its steps chdir and set environment variables, which t.Chdir and t.Setenv refuse under t.Parallel.
 	tiergate.Require(t, 1)
 	repo := initPlainGitRepo(t, t.TempDir())
 

@@ -1,3 +1,5 @@
+// prompt_test.go tests the renders of the orch role and the orch stencils, and the away line on a pointer.
+
 package orchengine
 
 import (
@@ -96,12 +98,6 @@ func TestRenderFiles_WriteWithoutLeadingComment(t *testing.T) {
 	}
 }
 
-// TestRenderRoleFile_RendersWhatTheWorktreeHasActive pins the view a render reads.
-// The role points to a request mail's file only while a request that file handles can reach the orch.
-// The render carries no autonomy level, and it writes none of the on-demand files an earlier release rendered:
-// a stale copy of one left beside the role is deleted.
-// Every on-demand file is written beside the role, free of its comment and of unfilled markers.
-// The role names each on-demand file that no request owns.
 func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

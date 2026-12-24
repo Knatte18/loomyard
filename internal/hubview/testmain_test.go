@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main.
+// testmain_test.go runs the package's tests under the shared test harness.
 
 package hubview
 

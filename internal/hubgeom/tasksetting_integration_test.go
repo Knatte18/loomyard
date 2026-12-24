@@ -1,4 +1,4 @@
-// tasksetting_integration_test.go drives TaskSettingChain over one real hub from hubforge:
+// tasksetting_integration_test.go tests the per-task beam setting chain over one real hub.
 // The cases cover the board's project chain of tasks under plain projects.
 // They also cover beams on and off this machine, a project loop, a moved task and a slug the board lacks.
 
@@ -36,13 +36,6 @@ func placesOf(chain dobbyengine.TaskSettingChain) []chainPlace {
 	return places
 }
 
-// TestTaskSettingChain pins the places a per-task beam setting is looked up through, nearest first:
-// up the board's project links to the root, then the prime.
-// The prime reads the Bolt checkout's file in place of its worktree's.
-// It also pins the walk through the worktree parents for a slug the board lacks,
-// and that a beam not on this machine is passed over for beam.autonomy and stops beam.account naming the beam.
-// Once those cases pass, it pins the failures the chain names the slug for:
-// a present worktree whose recorded anchor is unusable, and a board that does not read.
 func TestTaskSettingChain(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -1,5 +1,4 @@
-// gogitcaller_test.go is a go/ast scan.
-// It checks that readGoGit is the only function in internal/gitrepo's non-test source that calls goGit.
+// gogitcaller_test.go checks that readGoGit is the only function in internal/gitrepo's non-test source that calls goGit.
 // Any other goGit call would bypass readGoGit's whole-read retry.
 
 package gitrepo
@@ -18,8 +17,6 @@ import (
 // A smaller count means the directory resolution is wrong, not that the package has shrunk.
 const goGitCallerMinScannedFiles = 5
 
-// TestGoGitCallers_OnlyReadGoGitCallsGoGit fails when a non-test function calls goGit outside readGoGit.
-// The scan covers internal/gitrepo's non-test source, and it also fails when it finds no call from readGoGit at all.
 func TestGoGitCallers_OnlyReadGoGitCallsGoGit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

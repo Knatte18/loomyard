@@ -1,5 +1,5 @@
-// spawnorder.go gives reed the hub's worktrees in spawn order,
-// so a restarted server revives sessions in the order their runs started.
+// spawnorder.go lists the hub's worktrees in spawn order for reviving their sessions,
+// so sessions come back in the order their runs started.
 
 package hubgeom
 
@@ -66,7 +66,7 @@ func runStartTime(l *lymcwd.Location) (time.Time, bool) {
 	return started, true
 }
 
-// spawnOrder returns the function reed calls, only when a revival is due, to list the hub's worktrees in spawn order.
+// spawnOrder returns a function that lists the hub's worktrees in spawn order.
 // Prunable worktrees and worktrees that do not resolve are skipped, the latter with a warning.
 func spawnOrder(l *lymcwd.Location) func() ([]reedengine.ReviveEntry, error) {
 	return func() ([]reedengine.ReviveEntry, error) {
@@ -100,7 +100,7 @@ func spawnOrder(l *lymcwd.Location) func() ([]reedengine.ReviveEntry, error) {
 	}
 }
 
-// reviveWorktree revives l's recorded session with a reed engine built from its own reed.yaml and geometry.
+// reviveWorktree revives l's recorded session under l's own reed.yaml and geometry.
 func reviveWorktree(l *lymcwd.Location) (bool, error) {
 	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(l), "reed")
 	if err != nil {

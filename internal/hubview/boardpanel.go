@@ -448,6 +448,7 @@ func (c boardContext) detail(entry boardengine.ViewEntry) (boardDetail, error) {
 	return detail, nil
 }
 
+// handleCell shows the entry's handle, which expands and folds the entry.
 func handleCell(c boardContext, e boardengine.ViewEntry) boardCell {
 	toggle := linkPanel(c.request, boardPanelName, map[string]string{boardOpenParam: toggled(c.request.Query.Get(boardOpenParam), e.Slug)})
 	return boardCell{Text: e.Handle, Toggle: &toggle}
@@ -479,10 +480,12 @@ func actionTitleCell(c boardContext, e boardengine.ViewEntry) boardCell {
 	return titleCell(c, e)
 }
 
+// scriptCell shows the entry's script.
 func scriptCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: e.Script}
 }
 
+// waitedOnByCell shows what waits on the entry.
 func waitedOnByCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: strings.Join(e.WaitedOnBy, ", ")}
 }
@@ -492,6 +495,7 @@ func actionStatusCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: boardengine.ActionStatusText(&e.Status), Note: e.Settled}
 }
 
+// labelsCell shows the entry's types and areas as one list.
 func labelsCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: strings.Join(slices.Concat(e.Types, e.Areas), ", ")}
 }
@@ -508,6 +512,7 @@ func slugCell(c boardContext, e boardengine.ViewEntry) boardCell {
 	return cell
 }
 
+// recipeCell shows the entry's recipe, with its profile in parentheses when it has one.
 func recipeCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	text := e.Recipe
 	if e.Profile != "" {
@@ -526,14 +531,17 @@ func atCell(c boardContext, e boardengine.ViewEntry) boardCell {
 	return cell
 }
 
+// ownerCell shows the entry's owner.
 func ownerCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: e.Owner}
 }
 
+// accountCell shows the entry's account.
 func accountCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: e.Account}
 }
 
+// afterCell shows what the entry waits on.
 func afterCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: strings.Join(e.WaitsOn, ", ")}
 }
@@ -561,10 +569,12 @@ func priorityCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{}
 }
 
+// ageCell shows how long ago the entry was created.
 func ageCell(c boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: boardengine.FormatAge(parseStamp(e.Created), c.request.Now)}
 }
 
+// revisedCell shows how long ago the entry was revised.
 func revisedCell(c boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: boardengine.FormatAge(parseStamp(e.Revised), c.request.Now)}
 }

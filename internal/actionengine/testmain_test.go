@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main, so every temp file lives in the process run directory.
+// testmain_test.go sets up the package's test run, in which every temp file lives in the process run directory.
 
 package actionengine_test
 

@@ -7,7 +7,8 @@ package burlerengine
 // No field is validated, so the caller must populate every field with a usable absolute path.
 type Geometry struct {
 	// WorktreeRoot is the root that relative paths in review and fix profiles resolve against.
-	// In hub mode it is the anchor path; in standalone mode it is the reviewed target directory.
+	// In hub mode it is the anchor path;
+	// in standalone mode it is the reviewed target directory.
 	WorktreeRoot string
 	// AnchorPath is the base the per-round .lym/burler instruction directory joins onto.
 	AnchorPath string

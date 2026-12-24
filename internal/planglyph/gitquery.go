@@ -1,11 +1,10 @@
-// gitquery.go holds the classification both git-running quarry queries share:
-// which error, if any, a query that ran git reports.
+// gitquery.go decides which error, if any, a quarry query that ran git reports.
 
 package planglyph
 
 import "fmt"
 
-// gitQueryFacts is what a caller read after a quarry query that ran git.
+// gitQueryFacts is the outcome of one quarry query that ran git.
 type gitQueryFacts struct {
 	// GitFailure is the captured failure of a git call that failed other than by git rejecting it.
 	GitFailure error
@@ -18,7 +17,6 @@ type gitQueryFacts struct {
 	CountedAs string
 	// Results is the answer's length.
 	Results int
-	// Targets is the target count.
 	Targets int
 }
 

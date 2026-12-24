@@ -33,7 +33,6 @@ func FarmServerAt(statusDir string) peerservice.FarmEnd {
 // It holds CAP_SYS_ADMIN, CAP_NET_ADMIN and CAP_SYS_RESOURCE there as ambient capabilities.
 // So it and what it execs can mount in that namespace and make network namespaces whose loopback they bring up.
 // They can also write that namespace's sysctls, such as user.max_user_namespaces.
-// A host that refuses an unprivileged user namespace fails the test.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
 func StartFarm(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
 	tb.Helper()

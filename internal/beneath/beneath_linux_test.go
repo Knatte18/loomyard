@@ -92,6 +92,7 @@ func TestOpenAndDialFollowNoLink(t *testing.T) {
 	})
 }
 
+// writeFile writes content to the file at path.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -99,6 +100,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// readFile returns the content of the file at path.
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -108,6 +110,7 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+// symlink creates link as a symbolic link to target.
 func symlink(t *testing.T, target, link string) {
 	t.Helper()
 	if err := os.Symlink(target, link); err != nil {

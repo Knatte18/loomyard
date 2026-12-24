@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWatcher_DeferRefusalAndNoteGate drives a refused defer to the end of the note phase in both cycle modes.
 func TestWatcher_DeferRefusalAndNoteGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -114,7 +113,6 @@ func TestWatcher_DeferRefusalAndNoteGate(t *testing.T) {
 	}
 }
 
-// TestWatcher_DeferRefusalIsPostedOncePerDefer pins how many refusals reach the orch across failures and repeated defers.
 func TestWatcher_DeferRefusalIsPostedOncePerDefer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

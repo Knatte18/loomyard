@@ -68,10 +68,9 @@ func hubListPaths(root string) (path, lockPath string) {
 }
 
 // NewSandbox makes a fresh throwaway hub under deps.Root, records it in the root's hub list, and returns it with its lym.
-// It seeds the hub's bares and clones the hub in a container of its own, then has the sandbox config committed.
+// The hub sits in a container of its own, has its own bares, and has the sandbox config committed.
 // It rebuilds the `.dev-bin` lym only when its revision is not the worktree HEAD's or it is marked modified.
-// The hub list is written under a lock, so another process lists the hub.
-// A failure after the container is made removes the container, the seeded bares included, before the error returns.
+// Another process can list the hub.
 func NewSandbox(deps SandboxDeps) (SandboxHub, error) {
 	if err := os.MkdirAll(deps.Root, 0o755); err != nil {
 		return SandboxHub{}, fmt.Errorf("create the sandbox root: %w", err)
@@ -90,7 +89,7 @@ func NewSandbox(deps SandboxDeps) (SandboxHub, error) {
 	return hub, nil
 }
 
-// buildSandboxHub seeds, clones and records the hub inside container, and settles the lym that runs it.
+// buildSandboxHub makes a recorded sandbox hub inside container and returns it with the lym that runs it.
 func buildSandboxHub(deps SandboxDeps, container string) (SandboxHub, error) {
 	codeBare, recordsBare, err := deps.Seed(container)
 	if err != nil {
@@ -137,7 +136,7 @@ func deployWhenStale(deps SandboxDeps) error {
 }
 
 // ListSandbox returns the hubs recorded under root, in the order they were made.
-// It reads the hub list alone, so an entry outlives its directory until a reap prunes it.
+// An entry outlives its directory until a reap prunes it.
 func ListSandbox(root string) ([]string, error) {
 	path, lockPath := hubListPaths(root)
 	list, _, err := state.ReadJSON[hubList](path, lockPath)

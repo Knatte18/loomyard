@@ -9,16 +9,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// ResumeContext renders the one-line pointer the session-start hook delivers after a compaction.
-// It reads the persisted state, and it writes the delivery mark with now and the pointer.
-// A resuming phase with a pending pointer returns that pointer.
-// A compacting phase renders the resume prompt, naming the cycle's note.
-// Every other phase renders the reload prompt, naming the role alone.
-// Each returned text says whether the operator is away or present at the time of the call;
+// ResumeContext returns the one-line pointer to deliver to the session after a compaction,
+// and records the delivery in the resume mark, with now and the pointer.
+// In the resuming phase with a pending pointer it returns that pointer.
+// In the compacting phase it returns the resume prompt, which names the cycle's note.
+// Otherwise it returns the reload prompt, which names the role alone.
+// When p.AwayPath is set, the returned text also says whether the operator is away or present at the time of the call;
 // the mark holds the pointer without that sentence.
-// Every case but the pending pointer renders the role file first,
+// Except when it returns a pending pointer, it also renders the role file,
 // so the file the pointer names is current when the session reads it.
-// A missing state file, or a render failure, returns an error and writes no mark.
 func ResumeContext(p Paths, stencilsDir string, now time.Time) (string, error) {
 	st, found, err := state.ReadJSON[State](p.StatePath, p.StateLockPath)
 	if err != nil {

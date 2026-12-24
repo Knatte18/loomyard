@@ -40,7 +40,7 @@ func assertParityBool(t *testing.T, oracle, impl bool) {
 }
 
 // assertParityFileList fails the test unless the CLI oracle and gitrepo return the same set of file paths.
-// Order is not part of the contract: no consumer relies on it, so both lists are sorted before comparison.
+// Order is not part of the contract.
 func assertParityFileList(t *testing.T, oracle, impl []string) {
 	t.Helper()
 
@@ -79,7 +79,6 @@ func assertParityErrClass(t *testing.T, oracleErr, oracleTarget, implErr, implTa
 
 // assertParityErrPresence fails the test unless oracleErr and implErr are either both nil or both non-nil.
 // Use it where neither side defines a typed sentinel, such as a detached-HEAD failure.
-// Only error-versus-no-error agreement is meaningful there.
 func assertParityErrPresence(t *testing.T, oracleErr, implErr error) {
 	t.Helper()
 
@@ -159,12 +158,10 @@ func requireCheckoutParity(t *testing.T, dir, branch, head, shared string, chang
 	assertParityFileList(t, changed, files)
 }
 
-// TestParity runs the CLI oracle and gitrepo over one committed repository.
-// It asserts they agree on the SHA, branch, changed-file, geometry and ref reads.
-// The steps run in one fixed order.
+// TestParity's steps share one repository, so they run in one fixed order,
+// and none of them calls t.Parallel.
 // The file-list steps each take their own base commit and add commits on main,
 // and the detached-HEAD step runs before the orphan step because both leave HEAD off main.
-// The top-level test calls t.Parallel; no step does, because the steps share the repository.
 func TestParity(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -177,7 +174,6 @@ func TestParity(t *testing.T) {
 		name string
 		run  func(t *testing.T)
 	}{
-		// This case checks gitrepo.CurrentSHA, which reads through go-git, against the oracle on a committed repository.
 		{"CurrentSHA agrees on a committed repo", func(t *testing.T) {
 			oracleSHA, oracleErr := gitoracle.CurrentSHA(t, dir)
 			if oracleErr != nil {
@@ -192,8 +188,7 @@ func TestParity(t *testing.T) {
 		}},
 		// A well-formed but absent SHA and a non-hex string both report false.
 		// Neither side treats the lookup itself as a failure worth surfacing.
-		// A tree or blob SHA is a valid-hex object name but not a commit, so it reports false, never true.
-		// The `^{commit}` peel is what makes this so.
+		// A tree or blob SHA is a valid-hex object name but not a commit, so it reports false.
 		// The missing and non-hex rows cannot show it, since neither of those SHAs resolves to any object.
 		{"SHAExists agrees on committed, missing, non-hex, tree and blob shas", func(t *testing.T) {
 			tests := []struct {
@@ -404,9 +399,8 @@ func TestParity(t *testing.T) {
 				}
 			}
 		}},
-		// The ref reads answer in process, and each answer must equal git's own.
-		// The fixture adds an annotated tag, a symbolic ref under refs/remotes, branches whose names share a prefix,
-		// and a linked worktree with a commit of its own, so it has reflogs in both kinds of git directory.
+		// Each ref read must equal git's own answer.
+		// The linked worktree has a commit of its own, so there are reflogs in both kinds of git directory.
 		{"ref listings, branch checkouts, reflogs and commit probes agree with git", func(t *testing.T) {
 			gitkit.MustRun(t, dir, "git", "worktree", "prune")
 			gitkit.MustRun(t, dir, "git", "tag", "-a", "-m", "annotated", "parity-annotated")
@@ -548,8 +542,7 @@ func TestParity(t *testing.T) {
 				}
 			}
 		}},
-		// ChangedPaths answers in process for two commits with no filter and plain pathspecs, and through git elsewhere.
-		// Each answer, in order, must equal git's own, whichever side gave it.
+		// Each answer, in order, must equal git's own.
 		// The repository is this step's own, so the steps after it see the shared one as it was.
 		{"ChangedPaths agrees with git on commits, trees, filters and pathspecs", func(t *testing.T) {
 			diffDir, diffRepo := newRepo(t)
@@ -608,7 +601,6 @@ func TestParity(t *testing.T) {
 			}
 		}},
 		// Both return a non-ASCII filename verbatim: the on-disk literal, never core.quotePath's C-quoted escape form.
-		// The two results agree with each other.
 		{"ChangedFilesSince returns a non-ASCII path verbatim on both sides", func(t *testing.T) {
 			since := requireCurrentSHA(t, repo)
 			const filename = "å.txt"
@@ -635,7 +627,7 @@ func TestParity(t *testing.T) {
 		}},
 		// A pure rename (identical content) is one entry under git's default rename detection.
 		// Both sides instead report it as two entries: the old path as deleted, the new path as added.
-		// Both must apply the --no-renames convention, and they agree with each other.
+		// Both must apply the --no-renames convention.
 		{"ChangedFilesSince reports both sides of a rename on both sides", func(t *testing.T) {
 			const oldName, newName = "old.txt", "new.txt"
 			writeFile(t, dir, oldName, "content that stays identical")
@@ -714,9 +706,6 @@ func TestParity(t *testing.T) {
 	}
 }
 
-// TestMixedBackend_RepackBetweenCommitAndRead reads through one handle a commit that a repack left in a pack alone.
-// Each row looks up an object first, so the handle's pack index predates the row's commit and pack.
-// SHAExists swallows a failed read, so over a stale index it would answer false for good.
 func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -742,6 +731,8 @@ func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
+		// Each row looks up an object first, so the handle's pack index predates the row's commit and pack.
+		// SHAExists swallows a failed read, so over a stale index it would answer false for good.
 		if repo.SHAExists(absentSHA) {
 			t.Fatal("SHAExists(absent) = true; want false")
 		}

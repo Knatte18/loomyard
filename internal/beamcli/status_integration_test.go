@@ -1,4 +1,4 @@
-// status_integration_test.go runs "lym beam status" through clihelp.ExecuteIn over a hubforge hub with one local beam.
+// status_integration_test.go runs "lym beam status" over a hubforge hub with one local beam.
 
 package beamcli_test
 

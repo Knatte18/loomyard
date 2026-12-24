@@ -1,6 +1,6 @@
 // raddletable.go implements RaddleTable, the table factory of the Raddle-Write row, and the raddle run's modes.
-// RaddleTable is a pure composer: it resolves the raddle agent's model and names the file the agent ends on,
-// and it returns the seatengine.Table that the row's seat producer runs.
+// RaddleTable is a pure composer: it returns the raddle agent's seatengine.Table,
+// with the agent's model and the file the agent ends on.
 // It does no spawning, polling or filesystem writing itself.
 
 package loomengine
@@ -24,7 +24,7 @@ const raddleRole = agentname.RoleRaddle
 const raddleStencil = "raddle-template-agent"
 
 // RaddleMode is how a raddle run gets the approval that files its proposal.
-// Raddle-Write records it in the run's raddle state at its first call, and every later reader takes it from there.
+// The run's raddle state records it at the first Raddle-Write call, and it is read from there afterwards.
 type RaddleMode string
 
 // The modes of a raddle run.
@@ -45,8 +45,7 @@ func (m RaddleMode) AwaitsApproval() bool {
 
 // RaddleModeAt returns the mode a raddle run records at its first call.
 // autoApprove is the loom.raddle.auto_approve setting, which decides at every autonomy level.
-// The mode is auto when it is true and parent, where the run's parent approves the proposal, when it is false;
-// its error is returned as is.
+// The mode is auto when it is true and parent, where the run's parent approves the proposal, when it is false.
 func RaddleModeAt(autoApprove func() (bool, error)) (RaddleMode, error) {
 	auto, err := autoApprove()
 	if err != nil {
@@ -58,8 +57,7 @@ func RaddleModeAt(autoApprove func() (bool, error)) (RaddleMode, error) {
 	return RaddleModeParent, nil
 }
 
-// raddlePresentRules says how to present the proposal to its approver.
-// The interactive and parent modes share it.
+// raddlePresentRules says how to present the proposal to its approver in the interactive and parent modes.
 const raddlePresentRules = "Show the parts as a table with a column of each part's recipe, such as `darn`, a column of its profile, such as `solid`, " +
 	"and a column of its dependencies, by part slug, so what each part runs as and the order read from the table alone. " +
 	"In the text around the table, give only the reasons for each recipe and profile and the alternatives you set aside, never the recipe or profile again. " +
@@ -70,7 +68,7 @@ const raddlePresentRules = "Show the parts as a table with a column of each part
 // raddleModeRules returns the {{.mode_rules}} block of the raddle agent.
 // In auto mode the agent ends on the complete proposal file with no operator present.
 // In interactive mode it checks the proposal and puts it to the operator in the pane;
-// in parent mode it puts it to its parent in a creel post that expects a reply.
+// in parent mode it puts it to its parent in a `lym creel post` that expects a reply.
 // Either way it shows a table of the parts with their recipes, profiles and dependencies.
 // It names the order departures with their costs, and says that the tasks land released.
 // The prose around the table keeps only the reasons for each recipe and profile and the alternatives set aside.
@@ -130,8 +128,7 @@ func raddleReturnNote(mode RaddleMode, returnReason, proposalPath, returnedPath 
 // it fills the prompt's return note with the set-aside proposal's path.
 // The opening stencil is read at call time from stencilsDir.
 // The prompt points at the proposal format spec under specsDir.
-// The seat engine renders the seat's parent directive from its geometry.
-// The table carries no gate; the producer entry sets it.
+// The table carries no gate.
 func RaddleTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry, slug string, mode RaddleMode, returnReason string) (seatengine.Table, error) {
 	if slug == "" {
 		return seatengine.Table{}, fmt.Errorf("loom: RaddleTable: slug must not be empty")

@@ -27,17 +27,16 @@ type HandoffCleanup struct {
 // so a restart still resumes from it.
 // With apply false it removes nothing and lists the files apply would remove.
 // A newer partial handoff an aborted cycle left is removed with the rest.
-// It removes nothing and says why in the result when the orch is not idle or no handoff is recorded.
-// It likewise removes nothing, and says why, when the recorded handoff is gone.
-// A missing p.Dir returns at once.
-// The state lock, when taken, is held from the state read through the last removal,
-// so a cycle cannot enter handoff-requested in between.
+// It removes nothing and says why in the result when the orch is not idle,
+// no handoff is recorded or the recorded handoff is gone.
+// A missing p.Dir gives a result with nothing removed and no reason.
+// With apply true, a cycle cannot enter handoff-requested between the read of the state and the last removal.
 func CleanupHandoffs(p Paths, apply bool) (HandoffCleanup, error) {
 	return cleanupHandoffs(p, apply, nil)
 }
 
 // cleanupHandoffs runs one handoff cleanup and calls beforeRemove, when it is not nil, before the first removal.
-// Tests pass beforeRemove to interleave a cycle after the decision.
+// beforeRemove is where a test can interleave a cycle after the decision.
 func cleanupHandoffs(p Paths, apply bool, beforeRemove func()) (HandoffCleanup, error) {
 	result := HandoffCleanup{Removed: []string{}}
 

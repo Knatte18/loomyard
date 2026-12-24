@@ -22,7 +22,7 @@ import (
 
 const traceHead = "headsha"
 
-// tracePlan is a plan of cards that each target one kind of ref.
+// tracePlan returns a plan of cards that each target one kind of ref.
 func tracePlan() *planparser.Plan {
 	return &planparser.Plan{Language: "go", Cards: []planparser.Card{
 		{Number: 3, Slug: "alpha", Targets: []string{"internal/a#Run"}},
@@ -35,8 +35,9 @@ func tracePlan() *planparser.Plan {
 	}}
 }
 
-// traceState records cards 3 and 4 in one batch, 5 and 6 in another, and card 7 in a batch with no card commit.
-// Card 12 sits in a batch record that predates the Cards field.
+// traceState returns a run state that records cards 3 and 4 in one batch, 5 and 6 in another,
+// and card 7 in a batch with no card commit.
+// Card 12 sits in a batch record without Cards.
 func traceState() *runplan.State {
 	return &runplan.State{Batches: map[int]*runplan.BatchState{
 		1:  {Slug: "alpha", Cards: []string{"03-alpha", "04-beta"}, StartSHA: "s1", CardSHAs: []string{"c3", "c4"}},
@@ -46,17 +47,17 @@ func traceState() *runplan.State {
 	}}
 }
 
-// buildFailure is the go test output of a package that fails to build with one error at location.
+// buildFailure returns the go test output of a package that fails to build with one error at location.
 func buildFailure(pkg, location string) string {
 	return "# " + testModule + "/" + pkg + "\n" + location + ": boom\nFAIL\t" + testModule + "/" + pkg + " [build failed]\n"
 }
 
-// found is an enclose answer holding one member in file.
+// found returns an enclose answer holding one member in file.
 func found(file, member string) quarry.EncloseResult {
 	return quarry.EncloseResult{Status: quarry.StatusFound, File: file, Symbols: []quarry.Symbol{{ID: member, File: file}}}
 }
 
-// outsideMembers is an enclose answer for a location inside no member of file.
+// outsideMembers returns an enclose answer for a location inside no member of file.
 func outsideMembers(file string) quarry.EncloseResult {
 	return quarry.EncloseResult{Status: quarry.StatusNotFound, File: file, Unit: file + "#"}
 }

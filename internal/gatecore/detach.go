@@ -1,5 +1,4 @@
 // detach.go decides how the front of a capped `lym gate test` call chooses, waits and answers.
-// Its functions turn the facts a front read into a result the front acts on.
 
 package gatecore
 
@@ -30,7 +29,7 @@ const RestartFlag = "restart"
 
 // CapEntryFacts are what a call shows before any directory is read.
 type CapEntryFacts struct {
-	// FlagShapeRefused is whether the call's flags are malformed, which the in-process run refuses.
+	// FlagShapeRefused is whether the call's flags are malformed.
 	FlagShapeRefused bool
 	// TmuxTierWithoutPackage is whether a run agent's call of the tmux tier names no package.
 	TmuxTierWithoutPackage bool
@@ -108,23 +107,23 @@ func PlaceCall(facts PlacementFacts) Placement {
 	return placement
 }
 
-// KeepWarmFacts are what the keep-warm resolver answered for a call's strand.
+// KeepWarmFacts are the keep-warm answer for a call's strand.
 type KeepWarmFacts struct {
 	// Cap is how long the call waits for its run before it answers that the run goes on.
 	Cap time.Duration
-	// Fallback is whether the resolver fell back to its default cap.
+	// Fallback is whether the keep-warm answer fell back to the default cap.
 	Fallback bool
 }
 
-// KeepWarmVerdict is whether the resolver's answer caps the call, and whether its fallback is logged.
+// KeepWarmVerdict is whether the keep-warm answer caps the call, and whether its fallback is logged.
 type KeepWarmVerdict struct {
 	// Capped is whether the call is capped.
 	Capped bool
-	// WarnFallback is whether the front logs that the resolver fell back.
+	// WarnFallback is whether the front logs that the keep-warm answer fell back.
 	WarnFallback bool
 }
 
-// CapByKeepWarm decides whether the resolver's answer caps the call.
+// CapByKeepWarm decides whether the keep-warm answer caps the call.
 // A cap of zero or less leaves the call uncapped, and a fallback answer still caps and is logged once.
 func CapByKeepWarm(facts KeepWarmFacts) KeepWarmVerdict {
 	return KeepWarmVerdict{Capped: facts.Cap > 0, WarnFallback: facts.Fallback}
@@ -188,9 +187,9 @@ const (
 )
 
 // ChooseRun decides which run a front waits on.
-// A tree change alone never abandons a joinable run, so a caller polling after an edit keeps the run it waits on.
+// A tree change alone never abandons a joinable run, so a caller repeating its call after an edit keeps the run it waits on.
 // Only RestartFlag supersedes a run that can be joined, and only one started over a tree that changed since,
-// so a caller that polls again with RestartFlag joins the run its first call started.
+// so a caller that repeats its call with RestartFlag joins the run its first call started.
 func ChooseRun(facts RunFacts) RunChoice {
 	switch {
 	case !facts.Found:
@@ -316,7 +315,7 @@ type ReplayFacts struct {
 type ReplayVerdict struct {
 	// Exit is the call's exit code.
 	Exit int
-	// BusyLine is whether the front prints the line saying the run's own 75 was no busy hub.
+	// BusyLine is whether the front prints the line saying the run's own busy code was no busy hub.
 	BusyLine bool
 	// TreeChangedLine is whether the front prints the line saying the result is for the tree the run started over.
 	TreeChangedLine bool

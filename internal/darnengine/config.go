@@ -41,16 +41,19 @@ type Config struct {
 	WriterTimeoutMin int `yaml:"writer_timeout_min"`
 	// WriterTimeoutNoticeMin is the lead of the timeout warning, in minutes before that budget runs out.
 	// The warning goes to the writer's session and the run's parent.
-	// 0 turns the warning off, and a lead at or past the budget warns as the session starts.
+	// 0 turns the warning off,
+	// and a lead at or past the budget warns as the session starts.
 	WriterTimeoutNoticeMin int `yaml:"writer_timeout_notice_min"`
 	// VerifyAttempts caps the re-prompts of a verify gate, the writer's or a Code-Review fix round's, before the run halts.
 	VerifyAttempts int `yaml:"verify_attempts"`
 	// VerifyBudgetMin is how many minutes a verify gate may run from its first check before the run's parent gets a notice.
 	// 0 turns the notice off.
 	VerifyBudgetMin int `yaml:"verify_budget_min"`
-	// GateFixer is the model-spec of the cold fixer of Darn-Write's verify gate; empty turns the fixer off.
+	// GateFixer is the model-spec of the cold fixer of Darn-Write's verify gate;
+	// empty turns the fixer off.
 	GateFixer string `yaml:"gate_fixer"`
-	// ReportDir is the worktree-relative directory the writer commits the task's report under; empty asks for no report file.
+	// ReportDir is the worktree-relative directory the writer commits the task's report under;
+	// empty asks for no report file.
 	ReportDir string `yaml:"report_dir"`
 	// TreeScope maps each worktree-relative tree path, without a trailing slash, to its test target at a tree-scoped site.
 	// An empty target means the tree has no tests of its own.
@@ -59,7 +62,7 @@ type Config struct {
 }
 
 // ConfigOpenMaps returns the darn.yaml keys whose value is the operator's own tree map.
-// configengine carries such a key whole through reconcile and --set.
+// Such a key is carried whole through reconcile and --set.
 func ConfigOpenMaps() []string {
 	return []string{"tree_scope"}
 }
@@ -69,7 +72,7 @@ func ConfigOpenMaps() []string {
 // no task run_settings sets it.
 // verify, tree_scope_verify and pr_review are retired keys.
 // The driver, tackler and arbiter keys are retired too, and shed.yaml alone holds them.
-// They are closed to the local layer, so a local file that still sets one is refused with the shed way forward.
+// They are closed to the local layer.
 func ConfigSpec() configengine.Spec {
 	categories := map[string]configengine.Category{
 		"writer":                    configengine.CategoryNone,
@@ -112,13 +115,11 @@ var shedOnlyKeys = []string{
 // shedOnlyKeyWayForward is the way forward a refusal of a shed-only key ends with.
 const shedOnlyKeyWayForward = "remove the key from the refused local file, profile block or run_settings object, and set it under the shed module instead: in a local file, in the pair's local shed.yaml; in a profile block or run_settings, in the shed object"
 
-// LoadConfig loads and unmarshals the darn module's configuration strictly through the hub-wide layer stack under dirs.
-// It validates the darn.writer key's model-spec grammar at load time and leaves darn.verify_attempts to its reader.
-// It refuses a negative darn.writer_timeout_notice_min.
-// It refuses a darn.report_dir that leaves the worktree or has a records directory in its path.
+// LoadConfig loads the darn module's configuration strictly through the hub-wide layer stack under dirs.
+// It validates the darn.writer key's model-spec grammar at load time and does not validate darn.verify_attempts.
 // It returns a darn.report_dir it keeps in clean slash form.
 // It returns darn.tree_scope keyed by trimmed tree path.
-// It refuses a malformed or repeated tree key wrapping ErrTreeScopeKey.
+// An error for a malformed or repeated tree key wraps ErrTreeScopeKey.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
 	spec.Name = module
@@ -173,7 +174,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 }
 
 // normalizeTreeScope returns cfg's darn.tree_scope keyed by trimmed tree path.
-// On a malformed key or a repeated tree it returns the refusal instead.
 func normalizeTreeScope(cfg Config) (map[string]string, error) {
 	keys := make([]string, 0, len(cfg.TreeScope))
 	for key := range cfg.TreeScope {
@@ -199,9 +199,8 @@ func normalizeTreeScope(cfg Config) (map[string]string, error) {
 	return trees, nil
 }
 
-// NormalizeTrees returns trees keyed by trimmed tree path, or the refusal of a malformed key or a repeated tree.
+// NormalizeTrees returns trees keyed by trimmed tree path.
 // Every error wraps ErrTreeScopeKey.
-// Another config module's tree map takes the same key rule through it.
 func NormalizeTrees(trees map[string]string) (map[string]string, error) {
 	return normalizeTreeScope(Config{TreeScope: trees})
 }
@@ -209,7 +208,6 @@ func NormalizeTrees(trees map[string]string) (map[string]string, error) {
 // WithEditorWayForward appends the editor way forward to an error wrapping ErrTreeScopeKey.
 // It is needed because --set cannot remove a key the hub file holds.
 // Every other error, nil included, is returned unchanged.
-// A caller that refuses on a load error of the hub darn.yaml passes that error through it.
 func WithEditorWayForward(err error) error {
 	if !errors.Is(err, ErrTreeScopeKey) {
 		return err
@@ -224,7 +222,7 @@ func WithEditorWayForward(err error) error {
 // A path touches every tree it lies in, nested trees included.
 // The targets are the touched trees' non-empty targets, deduplicated, in tree-path order, so no path text reaches them.
 // When no touched tree has a target, as for a docs-only or empty diff, the answer is (nil, true).
-// Every darn site runs that scoped answer as nothing.
+// That scoped answer means there is nothing to run.
 func TreeScopedTargets(cfg Config, paths []string) ([]string, bool) {
 	if len(cfg.TreeScope) == 0 {
 		return nil, false

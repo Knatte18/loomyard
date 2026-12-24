@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// ReadOriginRun reads the run record of slug, whose parent is the prime, on origin, as the adopt over prime does.
+// ReadOriginRun reads the run record of slug, whose parent is the prime, on origin.
 func ReadOriginRun(prime *lymcwd.Location, slug string) (shedengine.Status, bool, error) {
 	deps, err := hubDepsAs(prime, machinename.Name)
 	if err != nil {
@@ -21,7 +21,7 @@ func ReadOriginRun(prime *lymcwd.Location, slug string) (shedengine.Status, bool
 	return deps.OriginRun(slug, "")
 }
 
-// Outcome, SlugOutcome and DeployState name the verb's result types for the external test package.
+// Outcome, SlugOutcome and DeployState name the verb's result types.
 type (
 	Outcome     = outcome
 	SlugOutcome = slugOutcome
@@ -30,7 +30,6 @@ type (
 
 // ReadDeployState reads the deploy step's state over prime:
 // it judges the build readInstalled returns against the prime's head.
-// It exists so the external integration test, a separate package, can read that state.
 func ReadDeployState(prime *lymcwd.Location, readInstalled func() (buildvcs.Identity, error)) (DeployState, error) {
 	return readDeployState(prime, readInstalled)
 }

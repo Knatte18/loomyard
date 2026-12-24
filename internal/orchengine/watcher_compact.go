@@ -24,9 +24,9 @@ const (
 	abortCompactTimedOut = "compaction timed out"
 )
 
-// startCompacting renders the focus first, so a stencil failure changes nothing, then persists compacting.
+// startCompacting persists compacting and leaves the `/compact` itself unsent.
 // The caller must have seen the note gate pass, so the note becomes LastHandoff.
-// The `/compact` itself is sent by the next tickCompacting.
+// A stencil failure changes nothing.
 func (w *Watcher) startCompacting(st State, now time.Time) error {
 	if _, err := RenderCompactFocus(w.stencilsDir); err != nil {
 		return err
@@ -60,16 +60,14 @@ func (w *Watcher) reloadAfterCompaction(st State, now time.Time) error {
 // The inject counts as still queued when its step is pending and not yet typed.
 // That holds when creel never answered its send, or when creel reads it queued or sending.
 // The withdraw is receiver-wide: it also removes any other queued watcher item to the orch.
-// Creel's withdraw leaves an inject a delivery attempt holds,
-// and a busy attempt puts it back in the queue,
-// so the outcome is read again after the withdraw.
-// One still queued or sending keeps the step pending and answers errCompactInFlight, so the next call withdraws again.
+// An inject still queued or sending after the withdraw keeps the step pending and answers errCompactInFlight,
+// so the next call withdraws again.
 // Past the handoff timeout from the phase entry, such a step is dropped with a warning.
-// A resume line the withdraw removed has its pause-record mark cleared;
-// a failed clear drops a withdrawn step, keeps the line in State.ResumeLineWithdrawn, and fails the call,
+// A resume line the withdraw removed has its pause-record mark cleared.
+// When that clear fails, a withdrawn step is still dropped and State.ResumeLineWithdrawn keeps the line,
 // and a later call clears the mark although no withdraw runs.
-// A creel failure is recorded through creelFailed.
-// It is answered with errCompactWithdrawHeld, which leaves the phase as it was for the next call to retry.
+// A creel failure is recorded and answered with errCompactWithdrawHeld,
+// which leaves the phase as it was for the next call to retry.
 // A failure of the read after the withdraw also keeps a withdrawn resume line in State.ResumeLineWithdrawn.
 func (w *Watcher) withdrawQueuedCompact(st *State) error {
 	if st.Pending == nil || st.PhaseInjected {
@@ -147,8 +145,7 @@ func (w *Watcher) clearWithdrawnResumeLine(st *State) error {
 	return nil
 }
 
-// holdOnCreelFailure records a failed creel call through creelFailed and answers errCompactWithdrawHeld;
-// when saving the record fails, it answers that save error instead.
+// holdOnCreelFailure records a failed creel call and, once the record is saved, answers errCompactWithdrawHeld.
 func (w *Watcher) holdOnCreelFailure(st *State, err error) error {
 	if saveErr := w.creelFailed(st, err); saveErr != nil {
 		return saveErr
@@ -156,12 +153,12 @@ func (w *Watcher) holdOnCreelFailure(st *State, err error) error {
 	return errCompactWithdrawHeld
 }
 
-// tickCompacting searches the transcript from State.ReadingTurnEnd for a compaction boundary on every tick.
-// It searches every tick because a compaction ends without a turn end.
-// The boundary is searched for rather than read off the newest entry.
-// A message answered right after the boundary would hide it there.
-// The phase completes on a boundary after the phase was entered, whatever follows it;
-// an earlier boundary never completes it.
+// tickCompacting completes the compacting phase on a compaction boundary found from State.ReadingTurnEnd on.
+// The boundary must be after the phase was entered, whatever follows it;
+// an earlier boundary never completes the phase.
+// The search for it must not wait for a turn end, since a compaction ends without one.
+// Nor may the boundary be read off the newest entry:
+// a message answered right after the boundary would hide it there.
 // With no such boundary, the compact never completed once a turn end is read after its typing.
 // It never completed either past the handoff timeout.
 // The phase then returns to idle with the reason.

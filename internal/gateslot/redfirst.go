@@ -1,5 +1,4 @@
-// redfirst.go holds what `lym gate red-first` and the site that runs it share.
-// They share the call, its exit codes and the record names.
+// redfirst.go holds the call, exit codes and record names of `lym gate red-first`.
 
 package gateslot
 
@@ -10,7 +9,7 @@ import (
 
 // RedFirstGreenExit is the exit code of a `lym gate red-first` call.
 // Every test the diff adds or changes passed on the base in that call.
-// The site reads it as a fix whose test would have passed before the fix.
+// It means the fix's test would have passed before the fix.
 const RedFirstGreenExit = 3
 
 // RedFirstNoTestExit is the exit code of a `lym gate red-first` call whose diff adds or changes no test.
@@ -20,7 +19,7 @@ const RedFirstNoTestExit = 4
 // The cause is a hub whose language row names the red-first kind none,
 // or a C# change whose tests no filter selects by name or no tier of the gate key can run.
 // It is also a C# change whose tier run discovered no test.
-// The site passes it, since no check can show the test red there and the writer cannot change that.
+// It counts as a pass, since no check can show the test red there and the writer cannot change that.
 const RedFirstUnjudgedExit = 5
 
 // BugLabel is the board label of an entry whose run must show its fix's test failing on the merge base.
@@ -46,7 +45,7 @@ func LiftsRedFirst(title string) bool {
 const proseExtension = ".md"
 
 // ProseOnly reports whether a diff that changes the slash-separated paths changes only prose.
-// Such a fix has no code a red-first test could reach, so the red-first gate passes it without a record.
+// Such a fix has no code a red-first test could reach, so it passes the red-first gate without a record.
 // An empty diff changes nothing and is not prose-only.
 func ProseOnly(paths []string) bool {
 	if len(paths) == 0 {
@@ -60,7 +59,7 @@ func ProseOnly(paths []string) bool {
 	return true
 }
 
-// RedFirstCall renders the call a site runs to check that the diff's tests fail on the merge base.
+// RedFirstCall renders the call that checks that the diff's tests fail on the merge base.
 // It is `lym gate red-first --gate <key>`, and runs the tiers of the named gate key.
 func RedFirstCall(key string) string {
 	return "lym gate red-first --gate " + key

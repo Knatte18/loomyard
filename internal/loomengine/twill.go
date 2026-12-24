@@ -45,9 +45,7 @@ const (
 )
 
 // twillLenses returns the lenses of the named fan, resolved against lenses.yaml's layer stack under dirs.
-// key is the key in module's config file that names the fan, and each error names it with the way forward.
-// Three cases are refused: an unreadable lenses.yaml; a fan that is undefined or holds no lenses;
-// or a fan naming an undefined lens.
+// key is the key in module's config file that names the fan.
 func twillLenses(dirs configengine.Dirs, fan, module, key string) ([]twilldirective.Lens, error) {
 	lensesConfig, err := lenses.Load(dirs)
 	if err != nil {
@@ -65,12 +63,10 @@ func twillLenses(dirs configengine.Dirs, fan, module, key string) ([]twilldirect
 }
 
 // planLensDirective returns the twill directive for the Plan-Write lead's prompt.
-// It fills the directive with the plan host's values.
 // The lenses are the named fan's, resolved through lenses.yaml's layer stack under dirs.
 // The forks review the overview and every card file its Card Index names.
 // The writer records the lens review in the plan directory's lens review file.
 // It saves each fork's report beside it, in the format of the spec deployed under specsDir.
-// A fan that does not resolve is refused naming the arras.plan.lenses key.
 // With fixerOn set, a cold fixer clears the plan gate's findings, so the writer is told to run no validator.
 // The spawn point drops the validator's pass, and the directive carries no self-check command.
 // The directive is worded for engine, the engine the writer launches on.
@@ -116,8 +112,6 @@ func planLensDirective(layout *lymcwd.Location, dirs configengine.Dirs, stencils
 // discussionLensDirective returns the twill directive for the Discussion-Write prompt.
 // The lenses come from the named fan, resolved against lenses.yaml's layer stack under dirs.
 // The writer saves each fork's report beside the support log, in the format of the spec deployed under specsDir.
-// An unreadable lenses.yaml, or a fan that does not resolve, is refused.
-// The error names the motif.discussion.lenses key and the way forward.
 // With fixerOn set, a cold fixer clears the discussion gate's findings,
 // so the spawn point drops the validator's pass, and the directive carries no final self-check.
 // The directive is worded for engine, the engine the writer launches on.

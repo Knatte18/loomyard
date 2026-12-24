@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig_WarnsOfADiscussionBlockInLoom verifies each worktree loom.yaml that loads with a warning.
-// The value the warning is about is not read.
 // It captures the process-wide log, so it does not run in parallel.
 func TestLoadConfig_WarnsOfADiscussionBlockInLoom(t *testing.T) {
 	tiergate.Require(t, 0)

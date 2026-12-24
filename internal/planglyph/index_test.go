@@ -20,12 +20,6 @@ type noFabricReference struct{}
 func (noFabricReference) MatchPath(string) (string, bool)     { return "", false }
 func (noFabricReference) MatchSpelling(string) (string, bool) { return "", false }
 
-// TestIndex_AppendsPlanChecks asserts the index reports two checks in its format, rework and dispatch validations.
-// `fabric-vocabulary-name` flags a declared host-geometry name, and `edit-test-file` flags a test file under Edit.
-// A completed card is dropped at dispatch for the first check;
-// for the second, it is dropped at format validation, which dispatch never runs.
-// A test file the repository holds with no symbol is admitted;
-// a file with a member, a file the repository lacks, and a file quarry cannot parse are rejected.
 func TestIndex_AppendsPlanChecks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -59,7 +53,8 @@ func TestIndex_AppendsPlanChecks(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// files, when set, makes the worktree root a repository holding them; it is an empty directory otherwise.
+		// files, when set, makes the worktree root a repository holding them;
+		// it is an empty directory otherwise.
 		files    map[string]string
 		run      func(plan *planparser.Plan, root string) ([]Finding, error)
 		check    string
@@ -234,8 +229,6 @@ func TestIndex_AppendsPlanChecks(t *testing.T) {
 	}
 }
 
-// TestResolveGlyphs asserts the index answers each glyph by the same status policy a card ref gets.
-// The answers keep the glyphs' order, and a quarry failure comes back as an error.
 func TestResolveGlyphs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

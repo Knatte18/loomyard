@@ -23,23 +23,24 @@ func ConfigTemplate() string {
 // configModule is the config module name desktop.yaml is loaded under.
 const configModule = "desktop"
 
-// The placement keys of desktop.yaml, which a refused value names.
+// The placement keys of desktop.yaml.
 const (
 	// WindowPlacementKey is the key of the machine's default mode for the desktop a new terminal window lands on.
 	WindowPlacementKey = "window_placement"
-	// retiredTilingKey held the smallest tile of the grids window placement once built; a machine file may still hold it.
+	// retiredTilingKey is a retired key that a machine file may still hold.
 	retiredTilingKey = "tiling"
 )
 
 // Config represents the resolved desktop.yaml configuration.
 type Config struct {
-	// WindowCommand is the shell command run after lym opens a window; empty runs nothing.
+	// WindowCommand is the shell command run after lym opens a window;
+	// empty runs nothing.
 	WindowCommand string `yaml:"window_command"`
 	// WindowWaitMs is the milliseconds to wait after opening a window before the window command runs.
 	WindowWaitMs int `yaml:"window_wait_ms"`
 
 	// Buttons is the machine's additional status-bar buttons, a mapping of the groups task, beam and prime.
-	// The node is decoded and validated only where the status bar renders it.
+	// The node is held as written, neither decoded nor validated.
 	Buttons yaml.Node `yaml:"buttons"`
 
 	// WindowPlacement is the machine's default mode for the desktop a new terminal window lands on: off, same or next.
@@ -48,7 +49,7 @@ type Config struct {
 
 // ConfigSpec returns the desktop module's layered-load spec.
 // Every key describes the machine's desktop,
-// so each machine sets them in its own machine override and the local layer refuses them.
+// so each machine sets them in its own machine override.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     configModule,
@@ -65,11 +66,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the desktop module's configuration through the hub-wide layer stack under dirs.
-// A hub whose base file is absent resolves the template under the machine and local layers present.
-// Opening a window therefore never fails on a hub not yet reconciled.
-// It refuses a negative desktop.window_wait_ms, naming the key.
-// It also refuses a desktop.window_placement other than off, same or next, naming the key and the command that sets it.
+// LoadConfig returns the desktop module's configuration from the hub-wide layers under dirs.
+// A hub not yet reconciled, whose base file is absent, gets the template under the machine and local layers present.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

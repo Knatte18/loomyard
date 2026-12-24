@@ -17,9 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReflectionPromptAndSpec covers the prompt's directives, runs directory and grouped note list.
-// It also covers the Spec's role, segment, output file, model and timeout.
-// It runs with and without a parent, and on both engines.
 func TestReflectionPromptAndSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -86,7 +83,6 @@ func TestReflectionPromptAndSpec(t *testing.T) {
 	}
 }
 
-// TestScanRuns covers the scan's slugs and order, and the temp names and stray files it passes over.
 func TestScanRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

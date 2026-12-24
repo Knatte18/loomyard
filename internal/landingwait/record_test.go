@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAppend verifies each wait lands after the ones before it, in a record Append creates when it is absent,
-// and that a key the record's type does not declare survives the rewrite.
 func TestAppend(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -58,7 +56,6 @@ func TestAppend(t *testing.T) {
 	}
 }
 
-// TestParse verifies a record with an unknown key decodes and one that is not JSON is an error.
 func TestParse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

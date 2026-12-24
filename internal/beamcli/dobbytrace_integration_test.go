@@ -1,4 +1,4 @@
-// dobbytrace_integration_test.go pins that each exit `lym beam dobby` takes before dobbyengine.Run logs a line.
+// dobbytrace_integration_test.go pins that each exit `lym beam dobby` takes before the dobby runs logs a line.
 // After a re-exec, each such exit also leaves a notice, over a hubforge hub.
 
 package beamcli

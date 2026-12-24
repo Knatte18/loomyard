@@ -1,5 +1,5 @@
-// glyphchain_helper_test.go holds the shape table and the fixture and plan builders.
-// The glyph-chain legs of both test tiers share them.
+// glyphchain_helper_test.go holds the shape table and the fixture and plan builders
+// for the glyph-chain legs of both test tiers.
 
 package planglyph
 
@@ -15,14 +15,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
 
-// findingKey is the part of a finding a chain leg asserts: which check fired on which card at what severity.
+// findingKey is the part of a finding that says which check fired on which card at what severity.
 type findingKey struct {
 	check    string
 	card     string
 	severity Severity
 }
 
-// createLeg is a Create leg: a draft handle declared by head, and the canonical handle quarry derives from head.
+// createLeg is a Create leg: a draft handle declared by head, and the canonical handle derived from head.
 type createLeg struct {
 	draft     string
 	head      string
@@ -36,8 +36,10 @@ type renameLeg struct {
 	canonical string
 }
 
-// codeEdit is one textual change to a fixture file: old is replaced by new, and an empty old appends new to the file.
-// With whole set, new is the file's whole content, and the file and its directories need not exist.
+// codeEdit is one textual change to a fixture file: old is replaced by new,
+// and an empty old appends new to the file.
+// With whole set, new is the file's whole content,
+// and the file and its directories need not exist.
 type codeEdit struct {
 	path  string
 	old   string
@@ -45,11 +47,11 @@ type codeEdit struct {
 	whole bool
 }
 
+// appendText returns an edit that appends text to the file at the fixture-relative path.
 func appendText(path, text string) codeEdit { return codeEdit{path: path, new: text} }
 
 // applyEdits applies edits to the files of the fixture copy at root.
-// Each non-empty old must occur exactly once in its file,
-// so a stale edit fails loudly instead of silently changing nothing.
+// Each non-empty old must occur exactly once in its file.
 func applyEdits(t *testing.T, root string, edits []codeEdit) {
 	t.Helper()
 	for _, e := range edits {
@@ -79,6 +81,8 @@ func applyEdits(t *testing.T, root string, edits []codeEdit) {
 	}
 }
 
+// replaceText returns an edit that replaces old with new in the file at the fixture-relative path.
+// A non-empty old must occur exactly once in that file.
 func replaceText(path, old, new string) codeEdit { return codeEdit{path: path, old: old, new: new} }
 
 // shapeRow is one member shape class and the legs the chain runs on it; a nil leg is not run for the row.
@@ -92,7 +96,6 @@ type shapeRow struct {
 	// deleteGlyphs are the targets of the Delete leg's one card.
 	deleteGlyphs []string
 	// createEdits, renameEdits and deleteEdits are the code change each leg's card describes.
-	// The legs that need a real commit apply them to a fixture copy.
 	createEdits []codeEdit
 	renameEdits []codeEdit
 	deleteEdits []codeEdit
@@ -102,7 +105,7 @@ type shapeRow struct {
 	// resigns lists the arrows the leg writes, defaulting to glyph with resignHead.
 	resignHead string
 	resigns    []resignLeg
-	// resignFindings is the exact finding set ValidateFormat reports for the arrow leg, empty when it validates clean.
+	// resignFindings is the exact finding set the plan gate reports for the arrow leg, empty when it validates clean.
 	resignFindings []findingKey
 }
 
@@ -204,7 +207,7 @@ func shapeRows() []shapeRow {
 			// and the rename carries the method's receiver along.
 			glyph:      "shapes#Generic",
 			resignHead: `type Generic[E any] struct{ value, extra E }`,
-			// The method names the type in its receiver, the member card 11 counts as a caller.
+			// The method names the type in its receiver, so it is a member that counts as a caller.
 			resigns:     []resignLeg{{"shapes#Generic", "type Generic[E any] struct{ value, extra E }"}, {"shapes#Generic.GenericMethod", "func (g *Generic[E]) GenericMethod(count int) E"}},
 			create:      &createLeg{"plan:shapes#draft", "type NewGeneric[E any] struct{}", "plan:shapes#NewGeneric"},
 			createEdits: []codeEdit{appendText(shapesFile, "\ntype NewGeneric[E any] struct{}\n")},
@@ -293,7 +296,6 @@ func shapeRows() []shapeRow {
 		},
 	}
 
-	// Fill the fields every row derives from its glyph and legs.
 	for i := range rows {
 		r := &rows[i]
 		r.name = r.glyph
@@ -315,7 +317,7 @@ func shapeRows() []shapeRow {
 }
 
 // copyChainFixture copies the committed fixture tree testdata/name into a fresh temporary directory and returns it,
-// so no leg touches the committed tree or another leg's copy.
+// so changes there touch neither the committed tree nor another copy.
 func copyChainFixture(t *testing.T, name string) string {
 	t.Helper()
 	dst := t.TempDir()
@@ -332,7 +334,8 @@ func copyGlyphChainFixture(t *testing.T) string {
 }
 
 // writeLanguagePlan writes a valid on-disk plan directory declaring language.
-// Card N carries cards[N-1] as its body, and the sections are written after the overview's Card Index.
+// Card N carries cards[N-1] as its body,
+// and the sections are written after the overview's Card Index.
 // It returns the directory with the parsed plan.
 func writeLanguagePlan(t *testing.T, language string, cards []string, sections ...plankit.Section) (string, *planparser.Plan) {
 	t.Helper()
@@ -363,22 +366,27 @@ func writeLanguagePlan(t *testing.T, language string, cards []string, sections .
 // renameMechanic is the overview section a plan carrying a Rename group must have.
 var renameMechanic = plankit.Section{Heading: "Rename mechanic", Body: "Rename through the glyph chain."}
 
+// editCard returns an Edit card listing targets.
 func editCard(targets ...string) string {
 	return "**Edit:**\n" + bullets(targets) + "\n**Intent:** edit\n\n**ImpactSummary:** none\n"
 }
 
+// deleteCard returns a Delete card listing targets.
 func deleteCard(targets ...string) string {
 	return "**Delete:**\n" + bullets(targets) + "\n**Intent:** delete\n\n**ImpactSummary:** none\n"
 }
 
+// createCard returns a Create card that maps the draft handle of leg to its head with an arrow.
 func createCard(leg *createLeg) string {
 	return fmt.Sprintf("**Create:**\n- `%s` -> `%s`\n\n**Intent:** create\n", leg.draft, leg.head)
 }
 
+// renameCard returns a Rename card that maps old to draft with an arrow.
 func renameCard(old, draft string) string {
 	return fmt.Sprintf("**Rename:**\n- `%s` -> `%s`\n\n**Intent:** rename\n", old, draft)
 }
 
+// resignCard returns an Edit card that maps the glyph of each leg to its head with an arrow.
 func resignCard(legs ...resignLeg) string {
 	var b strings.Builder
 	b.WriteString("**Edit:**\n")
@@ -389,6 +397,7 @@ func resignCard(legs ...resignLeg) string {
 	return b.String()
 }
 
+// bullets returns targets as a markdown list, one code span per line, each line ending in a newline.
 func bullets(targets []string) string {
 	var b strings.Builder
 	for _, target := range targets {
@@ -397,8 +406,7 @@ func bullets(targets []string) string {
 	return b.String()
 }
 
-// planGateKeys runs ValidateFormat over plan against the fixture copy at root.
-// It returns the findings as sorted keys.
+// planGateKeys returns the plan gate's findings for plan against the fixture copy at root, as sorted keys.
 func planGateKeys(t *testing.T, plan *planparser.Plan, root string) []findingKey {
 	t.Helper()
 	findings, err := ValidateFormat(plan, root)
@@ -420,7 +428,7 @@ func sortedKeys(findings []Finding) []findingKey {
 	return keys
 }
 
-// assertDispatch fails unless ValidateDispatch over plan with no completed card reports exactly want.
+// assertDispatch fails unless dispatch validation of plan with no completed card reports exactly want.
 func assertDispatch(t *testing.T, plan *planparser.Plan, root string, want []findingKey) {
 	t.Helper()
 	findings, err := ValidateDispatch(plan, root, nil, nil)
@@ -435,7 +443,7 @@ func assertDispatch(t *testing.T, plan *planparser.Plan, root string, want []fin
 	}
 }
 
-// assertPlanGate fails unless ValidateFormat over plan reports exactly want.
+// assertPlanGate fails unless the plan gate on plan reports exactly want.
 func assertPlanGate(t *testing.T, plan *planparser.Plan, root string, want []findingKey) {
 	t.Helper()
 	got := planGateKeys(t, plan, root)
@@ -500,12 +508,13 @@ func coveredTargetCard(covers []string) string {
 	return deleteWithEdit([]string{"callees#Target"}, append(slices.Clone(covers), "callers#UseTarget"))
 }
 
-// editWithResign is an Edit card whose first bullet maps glyphID to head with an arrow, followed by the plain targets.
+// editWithResign returns an Edit card whose first bullet maps glyphID to head with an arrow,
+// followed by the plain targets.
 func editWithResign(glyphID, head string, targets ...string) string {
 	return fmt.Sprintf("**Edit:**\n- `%s` -> `%s`\n%s\n**Intent:** resign\n\n**ImpactSummary:** none\n", glyphID, head, bullets(targets))
 }
 
-// deleteWithEdit is a card with a Delete group and an Edit group.
+// deleteWithEdit returns a card with a Delete group and an Edit group.
 func deleteWithEdit(deleted, edited []string) string {
 	return "**Delete:**\n" + bullets(deleted) + "\n**Edit:**\n" + bullets(edited) + "\n**Intent:** delete\n\n**ImpactSummary:** none\n"
 }

@@ -1,4 +1,6 @@
-// startdobbies_test.go pins that `lym beam start` starts the worktree's dobby once, before it touches a strand, that a dobby that does not start only warns, and that a bring-up for another verb reads a dobby that did not start as an error.
+// startdobbies_test.go pins that `lym beam start` starts the worktree's dobby once, before it touches a strand,
+// that a dobby that does not start only warns,
+// and that a bring-up for another verb reads a dobby that did not start as an error.
 
 package orchcli
 
@@ -33,10 +35,12 @@ func TestStart_StartsTheDobbiesFirst(t *testing.T) {
 		wantFirst string
 		// wantWarning is the text the report's warnings name, empty for no warning.
 		wantWarning []string
-		// relay, when true, wires the relay seam, which answers relayErr; when false the start has no relay seam.
+		// relay, when true, wires the relay seam, which answers relayErr;
+		// when false the start has no relay seam.
 		relay    bool
 		relayErr error
-		// skipOrch sets BeamUpOptions.SkipOrch, and wantNoOrch expects no orch start and no watcher.
+		// skipOrch sets BeamUpOptions.SkipOrch,
+		// and wantNoOrch expects no orch start and no watcher.
 		skipOrch   bool
 		wantNoOrch bool
 	}{
@@ -145,7 +149,6 @@ func TestStart_StartsTheDobbiesFirst(t *testing.T) {
 	})
 }
 
-// TestBringUpLocation pins that the prime's name brings up the prime without resolving anything, and that any other name brings up the location resolved from that worktree's directory.
 func TestBringUpLocation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -194,7 +197,6 @@ func TestBringUpLocation(t *testing.T) {
 	}
 }
 
-// TestDobbyStartError pins that a bring-up whose dobby started or was live passes, and that a refused, failed or unreported dobby start is an error naming the worktree and its cause.
 func TestDobbyStartError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

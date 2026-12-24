@@ -12,8 +12,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// Engine drives the review and fix halves of burler rounds through a seat engine.
-// It resolves Profile paths against geom.WorktreeRoot and Profile.ClusterFan against cfg's lens/fan library.
+// Engine drives the review and fix halves of burler rounds.
+// It resolves Profile paths against the worktree root,
+// and Profile.ClusterFan against the lens and fan library it was built with.
 type Engine struct {
 	seats       *seatengine.Engine
 	geom        Geometry
@@ -26,7 +27,7 @@ type Engine struct {
 
 // seatSkills returns the skills every seat of p's half loads:
 // the engine's language skills when p marks a code round, and nil otherwise.
-// The role's own skills come from agents.yaml (role `burler`) through each seat's ConfigRole.
+// The role's own skills, which agents.yaml sets for role `burler`, are not among them.
 func (e *Engine) seatSkills(p *Profile) []string {
 	if !p.LanguageSkills {
 		return nil
@@ -37,14 +38,12 @@ func (e *Engine) seatSkills(p *Profile) []string {
 // New returns an Engine ready to run halves.
 // It resolves relative Profile paths against geom.WorktreeRoot, and any Profile.ClusterFan against cfg.
 // cfg is the lens and fan library in lenses.yaml, loaded by lenses.Load.
-// It builds its own seat engine over shuttle, told geom's paths and names and stencilsDir.
-// geom is the told geometry the caller supplies, built by hubgeom.BurlerGeometry in hub mode.
+// The halves run over shuttle.
+// geom is the told geometry, built by hubgeom.BurlerGeometry in hub mode.
 // stencilsDir is the absolute stencils directory.
 // The halves read their seat and instruction stencils from it at call time.
-// frictionDir is told rather than derived: burlerengine must not import loomengine.
-// internal/hubgeom and internal/standalonegeom construct burlerengine.Geometry under the Told-Geometry Invariant,
-// so an explicit constructor parameter is the remaining told seam.
-// An empty value means Tier 2 is off for this engine.
+// frictionDir is told rather than derived, under the Told-Geometry Invariant: burlerengine must not import loomengine.
+// An empty frictionDir means Tier 2 is off for this engine.
 // languageSkills are the hub's language skills a code round's seats load after the burler role's skills, empty for none.
 func New(shuttle seatengine.Shuttle, geom Geometry, cfg lenses.Config, stencilsDir, frictionDir string, languageSkills []string) *Engine {
 	seats := seatengine.New(shuttle, seatengine.Geometry{
@@ -89,7 +88,7 @@ type Half struct {
 	APIError   string
 	DeathCause string
 	// RunDir is the kept shuttle run directory.
-	// A caller surfaces it when the half dies or times out, so an operator can inspect the run's artifacts.
+	// It lets an operator inspect the run's artifacts when the half dies or times out.
 	RunDir string
 	// StartError is the start error of a half that never started, empty for a half that started.
 	// It names the run dir, the strand, and whether the strand was removed.
@@ -103,21 +102,17 @@ type Half struct {
 	Engine string
 }
 
-// repairReportBeforeGate wraps told, a fix half's own gate closure, in a per-round closure.
-// That closure also instructs the fixer to rewrite fixerReportPath when the gate fails.
+// repairReportBeforeGate returns a gate that gives the result of told, a fix half's own gate,
+// and on a failure that is not terminal also instructs the fixer to rewrite fixerReportPath.
+// The fixer writes that report before its gate runs,
+// so without a rewrite the judge would consume a report on a state the repair has since changed.
 //
-// It exists because the fixer writes its fixer-report before its gate runs.
-// If a gate fails, re-prompts, and then passes, the round would trust a report written before the repair.
-// That report claims a fix over a state that has since changed, and the judge consumes it.
-//
-// It calls told exactly once.
-// On a non-nil error, a passing result or a terminal one it returns that result verbatim.
-// A terminal failure, such as a budget-only stop, ends the session with no re-prompt, so no repair follows it.
-// On any other failing result it appends to GateResult.Findings a blank line and an instruction naming fixerReportPath.
-// The instruction requires the report to be rewritten to reflect the repair the agent is about to make.
-// The instruction rides the findings file and never the Send line, which must stay a single line.
-//
-// It is composed in fixTable, not in the caller's closure; only the round's profile knows its own fixer-report path.
+// Each call of the returned gate calls told exactly once.
+// A non-nil error, a passing result or a terminal one comes back verbatim:
+// a terminal failure, such as a budget-only stop, ends the session with no re-prompt, so no repair follows it.
+// On any other failing result, GateResult.Findings gains a blank line and an instruction naming fixerReportPath,
+// to rewrite the report to reflect the repair the agent is about to make.
+// The instruction must never go on the Send line, which must stay a single line.
 func repairReportBeforeGate(told shuttleengine.Gate, fixerReportPath string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		result, err := told()

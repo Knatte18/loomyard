@@ -1,13 +1,5 @@
-// ensure_integration_test.go drives Ensure through broad flows over real hubforge hubs.
+// ensure_integration_test.go drives Ensure through broad flows over real hubs.
 // Each flow keeps to what only git and a real hub show; the walk's decisions are table rows that need no hub.
-// One flow walks a stale hub holding every kind of change a walk carries.
-// It then walks the hub again, as a pair call and as a failed walk.
-// Others cover concurrent walks beside a mid-merge skip and pairs that come and go.
-// More cover a failed board write and the fold of the prime's config files into the board's.
-// They also cover an unpushed hub-wide commit, a failed pair commit beside another process's write,
-// and a walk with no notifier, no working worktree seam and a board remote it cannot reach.
-// One more covers a board with no config yet, where the walk marks every reinterpretation and mails nothing.
-// The test that swaps the process's notifier and worktree seam runs alone; every other test runs in parallel.
 
 package hubreconcile_test
 
@@ -220,7 +212,6 @@ func markForeignMerge(t *testing.T, codeDir string) {
 }
 
 // staleHub is a hub with the pair pair-a and no build stamp.
-// The test binary builds its template once, however many tests copy it.
 // A test whose rules concern the prime alone walks the pair too, as a pair holding the template's config moves nothing.
 var staleHub = &hubforge.Registration{
 	Key:  "hubreconcile-stale",
@@ -237,8 +228,7 @@ func newStaleHub(t *testing.T) *hubforge.Hub {
 // newerHubWideKey is a fabric key the running template lacks, as a newer binary writes.
 const newerHubWideKey = "newer_fixture_key: 1"
 
-// newerWorktreeKey is a logger key the running template lacks.
-// The test plants it in the pair's worktree file.
+// newerWorktreeKey is a logger key the running template lacks, for the pair's worktree file.
 const newerWorktreeKey = "newer_worktree_key: 1"
 
 // oldLoomKey is a loom config file holding one key under its old name.
@@ -325,13 +315,15 @@ func TestEnsure_FailedPairCommitKeepsAConfigFileWrittenBesideTheWalk(t *testing.
 // nor a board write's commit of its own files.
 var walkCommitFilter = []string{"--invert-grep", "--grep=^hub events: append$", "--grep=^board write$"}
 
-// walkLog returns a git log of the board repo at board over the commits walkCommitFilter keeps, with the given log arguments.
+// walkLog returns a git log of the board repo at board, with the given log arguments,
+// over the commits that are neither an append to the event record nor a board write's commit of its own files.
 func walkLog(t *testing.T, board string, args ...string) string {
 	t.Helper()
 	return gitkit.Git(t, board, append(append([]string{"log"}, args...), walkCommitFilter...)...)
 }
 
-// lastWriteCommitFiles returns the paths of the board repo's newest commit that walkCommitFilter keeps.
+// lastWriteCommitFiles returns the paths of the board repo's newest commit
+// that is neither an append to the event record nor a board write's commit of its own files.
 // board is the board repo's path.
 func lastWriteCommitFiles(t *testing.T, board string) []string {
 	t.Helper()
@@ -434,18 +426,6 @@ func assertRendered(t *testing.T, anchor string, want bool) {
 	}
 }
 
-// TestEnsure_StaleWalk walks a stale hub holding every kind of change a walk carries.
-// Its stamp names the running build, but a deleted repo default makes that stamp stale.
-// The board is one commit behind its upstream, so the walk pulls it first.
-// The walk keeps keys a newer binary wrote, moves old keys and renames retired values.
-// It folds the prime's committed beam.yaml and loom.yaml into the board's files, and the prime commits their removal.
-// It applies a reinterpretation, carries a template change into a seed-only file and reseeds the deleted default.
-// It moves the hub to two autonomy levels and carries drift.judge_ask_parent's new default through every file kind,
-// and a false set again after the carries is kept by the second walk.
-// It writes scribe's new skill names into a language.yaml that holds the old ones.
-// A second walk commits and mails nothing, yet asks for the board's sync again, so a commit left unpushed is pushed too.
-// A pair call reconciles its pair alone.
-// A walk that fails in the pair names the file, leaves its tree as it was and still mails what it moved.
 func TestEnsure_StaleWalk(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -523,6 +503,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		"mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: off}\n    drift: {judge_ask_parent: false}\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("profiles"), hubProfiles, "fixture: profiles seeded from an older template, with solid's darn rounds tuned")
 	gitkit.CommitFile(t, board, configengine.TemplateBaseFileRel("profiles"), olderTemplate, "fixture: the older template as the profiles' base")
+	// The stamp names the running build, but the deleted repo default makes it stale.
 	writeCurrentStamp(t, geom)
 	boardBranch := pushBoardFromSecondClone(t, board)
 	// The machine file sits under the board dir's never-tracked .lym, which no reconcile reads or writes.
@@ -932,16 +913,6 @@ func boardRunSettings(t *testing.T, h *hubforge.Hub) string {
 	return string(settings)
 }
 
-// TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater walks a board with no remote.
-// The board holds a value a reinterpretation rewrites, a beam.yaml and an entry's old run_settings key,
-// and the prime commits a beam.yaml of its own.
-// It holds neither the heddle overview nor the profiles' template base.
-// A walk whose board write fails restores every board file, the overview and the prime's beam.yaml,
-// and the prime makes no commit.
-// A walk whose run_settings carry fails commits the board's write and folds the prime's beam.yaml into the board's.
-// It leaves the stamp stale.
-// The next walk commits the board's write once, carries the run_settings and makes no second fold commit.
-// It stamps the build.
 func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1037,14 +1008,6 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	assertStamped(t, geom, true, "after the carry")
 }
 
-// TestEnsure_FoldsThePrimesConfigIntoTheBoard walks a hub whose prime commits a beam.yaml and a loom.yaml of its own.
-// The board's beam.yaml holds a per-task and a worktree-wide setting.
-// The walk lays each prime file over the board's file of its module and removes the prime's file.
-// The prime's value wins on a key both set, and a key only the board sets stays.
-// The prime commits that removal once, with the fold subject, and the walk mails a line for each file folded.
-// A second walk folds and commits nothing.
-// The board's slack.yaml holds a value the reinterpretation flags,
-// and a mail the notifier reports not posted leaves the walk done.
 func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1056,6 +1019,7 @@ func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
 	loomRel := configengine.ConfigFileRel("loom")
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), "remind_after_min: 0\n", "fixture: slack.yaml holding a value the reinterpretation flags")
 	unmarkReinterpretation(t, board)
+	// A mail the notifier reports not posted must still leave the walk done.
 	orchMail.answer(board, mailAnswer{unposted: true})
 	gitkit.CommitFile(t, records, beamRel, "pull_request: \"off\"\nmax_runs: 6\n", "fixture: the prime's beam.yaml")
 	gitkit.CommitFile(t, records, loomRel, "code:\n  max_bounces: 2\n", "fixture: the prime's loom.yaml")
@@ -1134,7 +1098,7 @@ func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
 // The prime is mid-merge, or the file holds an uncommitted edit, is untracked or does not parse.
 // The prime's file and the board's keep their bytes, and the prime gets no commit.
 // Nothing is staged and the stamp stays absent.
-// A file that does not parse fails the prime's own step, which names the file to fix or delete.
+// A file that does not parse fails the walk with an error that names the file to fix or delete.
 func TestEnsure_LeavesAPrimeBeamFileItMustNotCommitInto(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1287,8 +1251,7 @@ type unpushedHubWide struct {
 	before      int
 }
 
-// arrangeUnpushedHubWide brings the fresh hub h to an unpushedHubWide by running the walk once.
-// The walk stamps the build and asks for the board's detached sync, and the stamp is then removed.
+// arrangeUnpushedHubWide brings the fresh hub h to an unpushedHubWide, with one walk of the hub already run.
 func arrangeUnpushedHubWide(t *testing.T, h *hubforge.Hub) *unpushedHubWide {
 	t.Helper()
 
@@ -1424,13 +1387,8 @@ func (refusingSeam) Made(fabriclayout.WorktreeEvent) error {
 
 func (refusingSeam) TookIn(fabriclayout.WorktreeEvent) error { return nil }
 
-// TestEnsure_WithoutANotifierOrAWorkingSeam walks a hub with no notifier and a worktree seam that refuses.
-// The hub's board remote cannot be reached.
-// It does not call t.Parallel: it swaps the process's notifier and worktree seam and captures the logger.
-// The walk skips the hub-wide write and logs the fetch failure, yet reconciles the worktrees and ends without an error.
-// Nothing is committed on the board or carried, and neither the stamp nor the config writer file is written.
-// No worktree is rendered, and the old key the walk moved in the pair is logged for want of a notifier.
 func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
+	// Not parallel: it swaps the process's notifier and worktree seam and captures the logger.
 	tiergate.Require(t, 1)
 
 	h := newStaleHub(t)

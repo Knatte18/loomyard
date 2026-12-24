@@ -7,8 +7,7 @@ import "fmt"
 // Kind is the stable, machine-readable discriminator a caller filters or allowlists on.
 type Kind string
 
-// The finding kinds, in the fixed order Check reports them:
-// the declaration order of this const block is also Check's fixed check order.
+// The finding kinds, declared in the fixed order in which Check checks and reports them.
 const (
 	KindBadEntry           Kind = "bad-entry"
 	KindNoTerminals        Kind = "no-terminals"
@@ -21,10 +20,9 @@ const (
 )
 
 // Finding is one defect Check reports.
-// There is no severity field: every Finding is a defect, and Kind is what a caller discriminates on.
 //
-// Kind, Producer, and Target are the pinned contract: every test asserts them literally.
-// Message is human-readable prose, and no test pins its wording.
+// Kind, Producer, and Target are the pinned contract.
+// Message is human-readable prose, and its wording is not pinned.
 type Finding struct {
 	Kind     Kind
 	Producer string

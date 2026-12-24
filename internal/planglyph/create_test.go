@@ -1,4 +1,5 @@
-// create_test.go covers createFindings' inversion of the resolve verdict for Create groups.
+// create_test.go covers createFindings' inversion of the resolve verdict for Create groups,
+// and matchHandleResults' guard against an unanswered handle.
 
 package planglyph
 
@@ -27,12 +28,6 @@ func createPlan(target string) *planparser.Plan {
 	}
 }
 
-// TestCreateFindings_ResolvedTargets covers createFindings' inversion of a resolve answer for a Create target: a found or multipart target already exists and blocks, a missing symbol in an existing unit passes, and a missing symbol in a missing unit is informational.
-// A glyph target is answered by a real resolve of a fixture repository.
-// A plan: handle target is answered by an index keyed by the handle the card itself spells: the handle is the shape the plan format prescribes for creating something genuinely new, so leaving it out left the inversion — and its misspelled-unit protection — inert in exactly the case it exists for; an index with no entry for the handle leaves createFindings running cleanly with no finding, rather than inventing a verdict it has no answer for.
-// An ambiguous answer means two declarations of one name in one package.
-// It blocks as already existing and is never reported as an unrecognized status.
-// Its detail names each declaring file and build constraint, since the candidates share one glyph ID.
 func TestCreateFindings_ResolvedTargets(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -43,15 +38,19 @@ func TestCreateFindings_ResolvedTargets(t *testing.T) {
 		target string
 		// index, when non-nil, answers the target directly instead of a resolve of files.
 		index map[string]quarry.ResolveResult
-		// wantStatus and wantUnit are the fixture assumptions about the resolve answer; an empty wantUnit skips the unit check.
+		// wantStatus and wantUnit are the fixture assumptions about the resolve answer;
+		// an empty wantUnit skips the unit check.
 		wantStatus quarry.Status
 		wantUnit   quarry.Status
-		// wantCheck is the one finding's check; empty means no finding.
+		// wantCheck is the one finding's check;
+		// empty means no finding.
 		wantCheck    string
 		wantSeverity Severity
 		// wantDetails are substrings of the finding's detail.
 		wantDetails []string
 	}{
+		// An ambiguous answer means two declarations of one name in one package.
+		// The candidates share one glyph ID, so the detail names each declaring file and build constraint.
 		{
 			name: "ambiguous already exists",
 			files: map[string]string{
@@ -110,6 +109,8 @@ func TestCreateFindings_ResolvedTargets(t *testing.T) {
 			wantCheck:    "create-new-unit",
 			wantSeverity: SeverityInformational,
 		},
+		// A plan: handle is the shape the plan format prescribes for creating something new,
+		// so the inversion and its misspelled-unit protection must cover it.
 		{
 			name:   "handle with no answer produces no finding",
 			target: "plan:sub#Bar",
@@ -188,15 +189,10 @@ func TestCreateFindings_ResolvedTargets(t *testing.T) {
 	}
 }
 
-// TestCreateFindings_UnreadableStatusFailsClosed is R9-6's regression: the Create inversion must
-// fail CLOSED on an answer it cannot read.
-//
-// A Create target is excluded from statusFindings by resolvePass, and statusFindings owns the only
-// other reader of a result carrying no Status — quarry's pre-resolution rejection of the target
-// string itself, which crucible round opus-high-r9 confirmed live is reachable for a path-shaped
-// ref — so without a default arm here such a result had no reader at all and passed the inversion
-// silently, which under the inversion reads as "the target does not exist yet, carry on".
 func TestCreateFindings_UnreadableStatusFailsClosed(t *testing.T) {
+	// The Create inversion must fail closed on an answer it cannot read:
+	// passing it silently reads as "the target does not exist yet, carry on".
+	// A pre-resolution rejection of the target string carries no Status, and a path-shaped ref can get one.
 	tiergate.Require(t, 0)
 	t.Run("pre-resolution rejection is blocking glyph-rejected", func(t *testing.T) {
 		index := map[string]quarry.ResolveResult{
@@ -225,10 +221,6 @@ func TestCreateFindings_UnreadableStatusFailsClosed(t *testing.T) {
 	})
 }
 
-// TestMatchHandleResults pins F3's per-key guard (crucible round fable-high-r10): a Create handle
-// whose expected glyph got no answer is ErrQuarryUnavailable, never a silent drop — createFindings
-// reads an absent index entry as "not a glyph target" and would skip the Create inversion entirely,
-// which under the inversion means "does not exist yet, carry on".
 func TestMatchHandleResults(t *testing.T) {
 	tiergate.Require(t, 0)
 	expected := map[string]string{"plan:sub#New": "sub#New"}

@@ -106,7 +106,7 @@ func parseNameStatus(output string) []fileChange {
 }
 
 // readChange returns the base text and the new text of one changed file.
-// The base side comes from git at baseRevision;
+// The base side is the file at baseRevision;
 // the new side comes from the working tree with workingTree, and from HEAD otherwise.
 // A file with no base side has an empty base text.
 func readChange(worktree, baseRevision string, workingTree bool, change fileChange) (baseText, newText string, err error) {

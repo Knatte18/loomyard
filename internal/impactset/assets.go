@@ -23,7 +23,6 @@ const embedDirective = "//go:embed "
 // A test file names the variable through its import of the embedding package.
 // It uses the import's alias, or else the import path's last element.
 // A deleted file counts by its old path.
-// An error is a package directory that cannot be read or a Go file the parser rejects.
 func embedAssetTestPackages(worktree string, graph moduleGraph, changedPaths []string) (map[string]bool, error) {
 	embedded := map[string]map[string][]string{}
 	changedVariables := map[string]map[string]bool{}

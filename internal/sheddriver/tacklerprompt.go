@@ -1,6 +1,4 @@
 // tacklerprompt.go implements the tackler session's launch prompt and shuttle spec.
-// Both are pure composers:
-// the shed tackler stencil filled over one stop's paths, and the spec the tackler launches from.
 
 package sheddriver
 
@@ -20,7 +18,8 @@ import (
 const tacklerStencilName = "shed-template-tackler"
 
 // TacklerPromptInput carries what the tackler stencil's markers are filled from.
-// ReportPath and ParentName may be empty; every other field is required.
+// ReportPath and ParentName may be empty;
+// every other field is required.
 type TacklerPromptInput struct {
 	RunID string
 	Slug  string
@@ -42,13 +41,10 @@ type TacklerPromptInput struct {
 }
 
 // RenderTacklerPrompt composes the tackler session's launch prompt for the engine named engine.
-// It reads the tackler stencil from stencilsDir through stencilstore.Read.
-// It fills the stencil with the input and the edit directive of engine.
+// It fills the tackler stencil in stencilsDir with the input and the edit directive of engine.
 // It also fills in the hand-back parent directive, naming the input's parent.
 // The hand-back directive is rendered because the verdict file is the tackler's only channel.
 // An empty report path is filled as the literal "none".
-// An empty Recipe or GotoRows is a wiring fault and is refused, naming the marker.
-// A read or fill error is returned wrapped with the stencil's name.
 func RenderTacklerPrompt(stencilsDir, engine string, in TacklerPromptInput) (string, error) {
 	for _, required := range []struct{ marker, value string }{{"recipe", in.Recipe}, {"goto_rows", in.GotoRows}} {
 		if required.value == "" {
@@ -99,25 +95,17 @@ func pathOrNone(path string) string {
 }
 
 // tacklerSpec composes the shuttleengine.Spec the tackler session launches from.
-// It takes the composed prompt and the verdict and case-brief paths.
-// It also takes the engine the prompt was rendered for and the resolved tackler settings.
+// engine is the engine the prompt was rendered for, and must be the engine settings' model choice resolves to.
+// settings are the resolved tackler settings.
 //
 // The prompt is the tackler's whole procedure.
-// PromptEngine is engine, which must be the engine settings' model choice resolves to.
-// ConfigRole is the tackler role, whose skills come from agents.yaml (role `tackler`).
-// OutputFiles holds only verdictPath, so shuttle's completion check reads the verdict through allOutputFilesExist;
-// reed drops a finished strand on resume.
+// The verdict file is the only output file.
 // The case brief is not an output file, since only an escalate writes it;
 // caseBriefPath reaches the prompt input alone, which is why it is not read here.
-// ModelChoice is the settings' choice whole, which carries the resolved engine, provider model id, effort and version.
-// Timeout bounds the tackler's run.
-// Role is TacklerRole, which reed forms into `<shortname>:<slug>:tackler`;
 // NameOverride is left empty so a second attempt numbers its role.
 // Segment is the coordinator, the driver's, because the tackler acts for the driver.
-// Interactive is false, shuttle's autonomous posture, which adds the operator-prompt deny an unattended session needs.
+// Interactive is false, the autonomous posture, which adds the operator-prompt deny an unattended session needs.
 // ForkSubagents is false and Parent is empty: the tackler spawns nothing and has no session to message.
-// APIErrorRetries is SettlerAPIErrorRetries.
-// A turn the provider's API ended is re-sent; past the re-sends the run ends and the stop is handed back.
 func tacklerSpec(prompt, verdictPath, caseBriefPath, engine string, settings TacklerSettings) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:          prompt,

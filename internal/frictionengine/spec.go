@@ -22,7 +22,6 @@ import (
 )
 
 // reflectionStencilName is the registered name of the reflection agent's prompt.
-// It is spelled here once, so the package's Go source names the stencil in one place.
 const reflectionStencilName = "friction-template-reflection"
 
 // ReflectionRole is the agent-name role of the reflection agent's strand.
@@ -83,10 +82,9 @@ type PromptInput struct {
 	Parent string
 }
 
-// ReflectionPrompt composes the reflection agent's launch prompt for the engine named engine.
-// It reads the reflection stencil from stencilsDir at call time and fills its markers from in.
+// ReflectionPrompt composes the reflection agent's launch prompt for the engine named engine,
+// from the reflection stencil that stands in stencilsDir at call time, with its markers filled from in.
 // The edit directive in it is the copy for engine, so the prompt suits the engine the agent runs on.
-// A stencil read or fill error is returned wrapped with the stencil's name.
 func ReflectionPrompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	template, err := stencilstore.ReadForEngine(stencilsDir, engine, reflectionStencilName)
 	if err != nil {
@@ -131,7 +129,7 @@ func renderNoteList(notes []Note) string {
 
 // ReflectionSpec composes the shuttle spec the reflection agent launches from.
 // PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
-// OutputFiles holds reportPath alone, and ConfigRole is the friction role, whose skills come from agents.yaml.
+// OutputFiles holds reportPath alone, and ConfigRole is the friction role, for its skills in agents.yaml.
 // Segment is the coordinator, since the agent works for the hub rather than for one run.
 // The agent is autonomous: no operator is present, and it has nothing to fan out over.
 func ReflectionSpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {

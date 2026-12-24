@@ -76,14 +76,17 @@ const (
 )
 
 // KindReleaseRefused is a release whose lym failed the install probe on this machine.
-// Its actor is the farm listener, and its what names the serial and the cause.
+// Its actor is the farm listener,
+// and its what names the serial and the cause.
 const KindReleaseRefused = "release-refused"
 
 // The kinds of the web log's lines.
 const (
-	// KindWebSearch is a web search an agent asked its provider for; the line's what is the query.
+	// KindWebSearch is a web search an agent asked its provider for;
+	// the line's what is the query.
 	KindWebSearch = "web-search"
-	// KindWebFetch is a page fetch an agent asked its provider for; the line's what is the URL.
+	// KindWebFetch is a page fetch an agent asked its provider for;
+	// the line's what is the URL.
 	KindWebFetch = "web-fetch"
 )
 
@@ -111,7 +114,8 @@ const (
 )
 
 // legacyKindKnockOff is the kind an earlier build recorded a knock-off under.
-// A line holding it decodes with KindKnockOff, and the line itself is kept as written.
+// A line holding it decodes with KindKnockOff,
+// and the line itself is kept as written.
 const legacyKindKnockOff = "severe-post"
 
 // BatchableClasses returns the classes whose events may reach the orch in the batched report in place of a wake.
@@ -146,7 +150,8 @@ func ActorFromEnv() string {
 	return ActorOperator
 }
 
-// Entry names the board entry an event concerns; both fields are empty for an event about no entry.
+// Entry names the board entry an event concerns;
+// both fields are empty for an event about no entry.
 type Entry struct {
 	Handle string
 	Slug   string
@@ -154,7 +159,7 @@ type Entry struct {
 
 // Event is one line of the hub's event record.
 // Time is in UTC, and ID is unique across the hub's machines.
-// Class, Beam and Delivery are set on a run event the dobby or the driver sends the orch, and empty on any other.
+// Class, Beam and Delivery are set on a run event sent to the orch, and empty on any other.
 // Class is its event class and Beam the worktree of the beam its run or agent serves.
 // Delivery is how it reached the orch.
 // Session is the provider's own id of the session a web log line's call came from, and empty on any other line.
@@ -193,7 +198,8 @@ type eventLine struct {
 	Session  string    `json:"session,omitempty"`
 }
 
-// knownKeys is the set of lower-cased JSON keys eventLine declares; a decoded key outside it is kept in Unknown.
+// knownKeys is the set of lower-cased JSON keys this binary knows;
+// a decoded key outside it is kept in Unknown.
 var knownKeys = func() map[string]bool {
 	keys := map[string]bool{}
 	lineType := reflect.TypeFor[eventLine]()
@@ -230,7 +236,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// UnmarshalJSON implements json.Unmarshaler, keeping every key eventLine does not declare in Unknown.
+// UnmarshalJSON implements json.Unmarshaler, keeping every unknown key in Unknown.
 // A knock-off an earlier build recorded under its former kind reads as KindKnockOff.
 func (e *Event) UnmarshalJSON(data []byte) error {
 	var known eventLine
@@ -343,7 +349,8 @@ type Span struct {
 }
 
 // ReadSpan reads the events of the record in the Bolt checkout at boltDir whose time is at or after since, in time order.
-// An absent record reads as empty, and a line that does not decode is skipped.
+// An absent record reads as empty,
+// and a line that does not decode is skipped.
 func ReadSpan(boltDir string, since time.Time) (Span, error) {
 	_, lines, err := readLines(FilePath(boltDir))
 	if err != nil {

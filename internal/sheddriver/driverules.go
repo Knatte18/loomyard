@@ -1,9 +1,6 @@
-// driverules.go holds the shed driver's closed rule table as pure functions.
-// It parses the stop the loop's envelope names, or builds one from a status.
-// It also holds the disk facts the loop reads before deciding, and the one decision the table returns.
-// No branch reads a row or recipe name.
-// Each branch reads the envelope's fields, its kind, its transient class, its refusal kind and the facts,
-// and the budget-exhausted and precondition-unmet rows alone read the prefix of the reason or error text.
+// driverules.go holds the shed driver's closed rule table as pure functions, with no rule reading a row or recipe name.
+// It also parses or builds the stop the table judges, from the loop's envelope or a status,
+// and holds the disk facts read before deciding and the one decision the table returns.
 
 package sheddriver
 
@@ -22,7 +19,8 @@ import (
 // driveRepairCap is how many re-steps of one interrupted stop the driver makes before the tackler is asked.
 const driveRepairCap = 2
 
-// wakeRestartGap is how much later than a stop key's last re-step a completed-wake stamp must be to restart the key's repair count.
+// wakeRestartGap is how much later than a stop key's last re-step
+// a completed-wake stamp must be to restart the key's repair count.
 // A loop that died sooner after its re-step than this counts against the cap, so a loop that keeps dying still reaches the tackler.
 const wakeRestartGap = 10 * time.Minute
 
@@ -30,8 +28,8 @@ const wakeRestartGap = 10 * time.Minute
 const networkWaitBase = 15 * time.Second
 
 // networkWait returns the wait before the re-step that follows repairCount earlier re-steps of a network stop:
-// networkWaitBase doubled once per earlier re-step, capped at ceiling.
-// A ceiling of zero or less caps it at networkWaitBase.
+// the base network wait doubled once per earlier re-step, capped at ceiling.
+// A ceiling of zero or less caps it at the base wait.
 func networkWait(repairCount int, ceiling time.Duration) time.Duration {
 	if ceiling <= 0 {
 		ceiling = networkWaitBase
@@ -75,23 +73,24 @@ type Stop struct {
 
 	Raw        []byte
 	FromStatus bool
-	// Restep is set by the loop on a stop whose run an orch goto moved, so the loop re-steps instead of deciding.
+	// Restep is true on a stop whose run an orch goto moved: such a stop is re-stepped instead of decided.
 	Restep bool
-	// HandBack is true on a blocked stop that is a landing halt only the orch's resume lifts, as the loop's envelope marks it or the driver's told check answers for a status.
+	// HandBack is true on a blocked stop that is a landing halt only the orch's resume lifts,
+	// as the loop's envelope marks it or the driver's told check answers for a status.
 	HandBack bool
 	// DeliberateStop is true when the loop's envelope marks the stop as one lym made on purpose.
 	DeliberateStop bool
 	// ResumeStop is true when the loop's envelope marks the stop as a lym end the run's next driver resumes.
 	ResumeStop bool
-	// HaltStamp and HaltKey are the stamps and the halt key a hand-back recorded for the stop, for a recipe's notify seam.
+	// HaltStamp and HaltKey are the stamps and the halt key a hand-back recorded for the stop.
 	// Both are empty before the hand-back and for a stop outside the settlement table.
 	HaltStamp string
 	HaltKey   string
 }
 
-// parseDriveStop decodes the envelope shedverbs.RunUntilStop prints.
-// A stop that leaves the run paused with no reason of its own takes the loop's pause_reason, the one the status file records.
-// An unknown key is tolerated, and bytes that do not decode are refused.
+// parseDriveStop decodes the loop's stop envelope.
+// A stop that leaves the run paused with no reason of its own takes the loop's pause_reason.
+// An unknown key is tolerated.
 func parseDriveStop(envelope []byte) (Stop, error) {
 	var decoded struct {
 		OK           bool   `json:"ok"`
@@ -156,9 +155,10 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 	}, nil
 }
 
-// stopFromStatus builds the stop the driver acts on from a status alone.
+// stopFromStatus returns the stop built from a status alone.
 // It has FromStatus set and no kind.
-// A paused status carries its pause_reason as the stop's reason, and a failed status reads as an error stop.
+// A paused status carries its pause_reason as the stop's reason,
+// and a failed status reads as an error stop.
 // handsBack is the told check of a landing halt, answered for a blocked status's current producer and error.
 // A nil handsBack marks nothing.
 func stopFromStatus(st shedengine.Status, handsBack func(producer, reason string) bool) Stop {
@@ -182,7 +182,8 @@ func stopFromStatus(st shedengine.Status, handsBack func(producer, reason string
 	}
 }
 
-// Key is the stop key the stop left: the loop's current producer, history length and state, falling back to the top-level state.
+// Key returns the stop key the stop left: the loop's current producer, history length and state,
+// falling back to the top-level state.
 func (s Stop) Key() StopKey {
 	state := s.LoopState
 	if state == "" {
@@ -191,7 +192,7 @@ func (s Stop) Key() StopKey {
 	return StopKey{CurrentProducer: s.CurrentProducer, HistoryLength: s.HistoryLength, State: state}
 }
 
-// driveFacts carries the disk reads the loop makes before deciding.
+// driveFacts carries the disk reads made before a stop is decided.
 type driveFacts struct {
 	// EscalationPending is true when the arbiter would admit the awaiting stop:
 	// its eligibility, not whether an escalation is pending.
@@ -222,7 +223,7 @@ type driveFacts struct {
 	LandingRerun bool
 }
 
-// driveAction is what the loop does for a decision.
+// driveAction is the action a decision names.
 type driveAction string
 
 const (
@@ -240,7 +241,8 @@ const (
 // driveDecision is the table's answer for one stop.
 // Rule is the rule text the stop report quotes.
 // FrictionNote asks for a friction note on a paused stop that carries no reason, from the envelope or the status.
-// Wait is how long a re-step waits before it steps; zero steps at once.
+// Wait is how long a re-step waits before it steps;
+// zero steps at once.
 // SyncBoard asks for a board sync before the re-step.
 type driveDecision struct {
 	Action       driveAction
@@ -366,7 +368,8 @@ func awaitsApproval(stop Stop) bool {
 }
 
 // networkFailure reports whether stop is an error a git transport or GitHub API failure left:
-// the remote did not answer, and the same step can succeed once it does.
+// the remote did not answer,
+// and the same step can succeed once it does.
 func networkFailure(stop Stop) bool {
 	if stop.OK {
 		return false

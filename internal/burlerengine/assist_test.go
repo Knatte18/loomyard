@@ -17,7 +17,7 @@ import (
 // assistRole is the strand role of the review table's assistant seat.
 var assistRole = seatengine.SeatRole(ReviewRolePrefix, AssistSeatName)
 
-// assistOpts is the RunOpts of an assisted round: a chair on claude and a codex assistant, in round 2b.
+// assistOpts returns the RunOpts of an assisted round: a chair on claude and a codex assistant, in round 2b.
 func assistOpts() RunOpts {
 	return RunOpts{
 		Review:        shuttleengine.ModelChoice{Engine: "claude"},
@@ -50,9 +50,6 @@ func newAssistShuttle(assist halfScript) *fakeShuttle {
 	}
 }
 
-// TestAssistPaths proves the assistant's report and end marker sit under the anchor's .lym.
-// They sit at the review's subpath when the review is under the anchor's _lym, and under burler/assist otherwise.
-// A retry's token gives other paths than the first attempt's.
 func TestAssistPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

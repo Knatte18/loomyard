@@ -17,9 +17,6 @@ import (
 // circleFile is the fixture module shapes.circle, under the src source root that holds no __init__.py.
 const circleFile = "src/shapes/circle.py"
 
-// TestGlyphChain_Python runs python plans over a copy of the Python fixture and asserts the exact findings of each step.
-// A Python glyph parses, resolves, names a handle and is judged through its own alphabet.
-// Its unit is a dotted module that the file's path below its source root spells.
 func TestGlyphChain_Python(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -204,7 +201,7 @@ func TestGlyphChain_Python(t *testing.T) {
 		tests := []struct {
 			name  string
 			cards []string
-			// build is the code change the delta reports, applied to the fixture copy before DetectDrift revalidates.
+			// build is the code change the delta reports, applied to the fixture copy before DetectDrift runs.
 			build    []codeEdit
 			delta    quarry.DeltaAnswer
 			findings []findingKey

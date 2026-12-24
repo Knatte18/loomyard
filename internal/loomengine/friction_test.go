@@ -1,5 +1,5 @@
 // friction_test.go — untagged Tier-1 unit tests for LoomDurableDir, LoomFrictionDir and the friction archive names.
-// Pure path arithmetic over a hand-built lymcwd.Location, no live hub, reed, or network involved.
+// They need no live hub or other process and no network.
 
 package loomengine
 
@@ -13,10 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoomFrictionPaths verifies the friction paths at a subpath anchor, whose AnchorRel is not ".".
-// The accessors must follow the anchored subpath, not the bare worktree root.
-// LoomDurableDir sits under the durable _lym tree, and LoomDurableDirRel is its anchor-relative suffix.
-// LoomFrictionDir sits beneath LoomDurableDir.
 func TestLoomFrictionPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

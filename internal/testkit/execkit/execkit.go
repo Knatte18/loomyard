@@ -5,7 +5,7 @@
 // A package the kit imports, directly or through another, cannot import it from its in-package tests.
 // Those tests keep os/exec.
 // A command counts once it is built, as the one process it starts.
-// git takes no command from the kit: the cost measurement counts every git process from its own trace events,
+// git takes no command from the kit: the cost measurement counts every git process itself,
 // so a git command built here would count twice.
 // A process the code under test starts stays out of the kit's reach.
 //
@@ -27,7 +27,6 @@ import (
 const gitProgram = "git"
 
 // Command returns the command that runs name with args, as exec.Command does, and counts its process.
-// It panics when name is git.
 func Command(name string, args ...string) *exec.Cmd {
 	refuseGit(name)
 	costkit.CountProcess()
@@ -36,7 +35,6 @@ func Command(name string, args ...string) *exec.Cmd {
 
 // CommandContext returns the command that runs name with args, as exec.CommandContext does, and counts its process.
 // ctx kills the process when it is done before the process ends.
-// It panics when name is git.
 func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
 	refuseGit(name)
 	costkit.CountProcess()

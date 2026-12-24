@@ -15,13 +15,14 @@ import (
 )
 
 // seamFixture is a seam over a store holding a claude-file and a codex-file entry.
-// The worktree's anchor lies anchorRel below its root.
+// The worktree's anchor is its root or a directory below it.
 type seamFixture struct {
 	renderFixture
 	root  string
 	event fabriclayout.WorktreeEvent
 }
 
+// newSeamFixture returns a seam fixture whose anchor is anchorRel, a slash path relative to the worktree's root.
 func newSeamFixture(t *testing.T, anchorRel string) seamFixture {
 	t.Helper()
 	f := newRenderFixture(t, Store{Entries: []Entry{

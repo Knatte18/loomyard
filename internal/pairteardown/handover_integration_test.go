@@ -2,8 +2,6 @@
 
 // handover_integration_test.go drives PushRun and HandOverOwnedElsewhere over hub pairs.
 // The records origin of a pair holds another machine's takeover entry, or the run is handed over from this side.
-// Each hand-over step takes its own copy of a hub with a pushed pair.
-// The pair holds a code and a records commit origin lacks.
 
 package pairteardown_test
 
@@ -54,7 +52,7 @@ type handOverFixture struct {
 var plainPairShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}}
 
 // primedPair is a hub holding the template pair, pushed once, with a code and a records commit origin lacks.
-// A step that hands a run over takes a copy of it, so no step adds a pair or pushes one of its own.
+// A copy of it needs no pair added or pushed.
 var primedPair = &hubforge.Registration{
 	Key:  "pairteardown-primed-pair",
 	Base: plainPairShape,
@@ -72,8 +70,8 @@ var primedPair = &hubforge.Registration{
 	},
 }
 
-// newHandOverFixture copies the primed hub.
-// It builds the fixture around the hub's pair and registers a sleeping process under the pair's slug.
+// newHandOverFixture returns a fixture over a copy of the primed hub,
+// with a sleeping process registered under the pair's slug.
 // The takeover entry is on the pair's records branch only when plantTakeover is set.
 func newHandOverFixture(t *testing.T, plantTakeover bool) *handOverFixture {
 	t.Helper()
@@ -107,8 +105,8 @@ func newHandOverFixture(t *testing.T, plantTakeover bool) *handOverFixture {
 	return f
 }
 
-// plantRunRecord commits the status file of the run slug on branch from a second clone of the records origin.
-// It then pushes the commit.
+// plantRunRecord commits the status file of the run slug to branch on the records origin,
+// leaving the hub's worktrees as they are.
 // A non-nil takeover is written as the record's takeover entry.
 func (f *handOverFixture) plantRunRecord(t *testing.T, branch, slug string, status shedengine.Status, takeover *shedengine.Takeover) {
 	t.Helper()
@@ -182,7 +180,7 @@ func recordNotices() (fabricengine.PushNotifier, *[]string) {
 // skipBackoff is a backoff sleep that returns at once.
 func skipBackoff(time.Duration) {}
 
-// refuseRecordsPushes installs a pre-receive hook on the records origin that refuses every push.
+// refuseRecordsPushes makes the records origin of h refuse every push.
 func refuseRecordsPushes(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 
@@ -195,11 +193,11 @@ func refuseRecordsPushes(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// TestHandOverOwnedElsewhere drives HandOverOwnedElsewhere over hub pairs with commits origin lacks.
-// Each step takes a hub copy of its own, since a hand-over removes the pair and a refused push leaves a hook on origin.
 func TestHandOverOwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	// Each step takes a hub copy of its own, since a hand-over removes the pair and a refused push leaves a hook on origin.
 
 	handOver := func(f *handOverFixture, push pairteardown.RunPush) error {
 		if push.BackoffSleep == nil {
@@ -357,7 +355,6 @@ func writeLedgerEntry(t *testing.T, hubPath string, key pushledger.Key, entry *p
 	}
 }
 
-// TestPushRun_StopsShortOfAHeldRecordsCommit drives every push of a held pair, and of a beam holding a landing.
 func TestPushRun_StopsShortOfAHeldRecordsCommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -467,13 +464,11 @@ func TestPushRun_StopsShortOfAHeldRecordsCommit(t *testing.T) {
 	}
 }
 
-// TestPushRun_HandsOverOnATakeover drives PushRun against another machine's takeover entry.
-// One family of steps covers a takeover met on a pair's own records branch.
-// Two flows cover a push of the prime's records that meets takeovers.
-// Each step takes a hub copy of its own, since a hand-over consumes the pair and the hub's prime records.
 func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	// Each step takes a hub copy of its own, since a hand-over consumes the pair and the hub's prime records.
 
 	run := func(f *handOverFixture, push pairteardown.RunPush) error {
 		push.LockWait = fabriclayout.LockWaitUnbounded
@@ -600,7 +595,8 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 	})
 
 	// primeAhead builds the fixture whose prime records hold unpushed commits of two batten runs, interleaved.
-	// The run slug is taken over on origin, and origin's prime records branch moved past the local tip.
+	// The run slug is taken over on origin,
+	// and origin's prime records branch moved past the local tip.
 	// It returns the fixture, the prime's branch and the prime's local tip before any push.
 	const keptSlug = "kept-run"
 	primeAhead := func(t *testing.T) (*handOverFixture, string, string) {

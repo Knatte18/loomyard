@@ -21,8 +21,6 @@ import (
 )
 
 // judgedParked reports whether slug's run is judged parked from the park mark committed in its present task worktree.
-// The run's other records are read only when the committed record holds a mark,
-// so a failure of those reads never reaches a run that holds none.
 // A worktree with no records checkout holds no mark,
 // and a record that does not decode reads as holding none, with a warning.
 func (t *Teardown) judgedParked(slug string) (bool, error) {
@@ -71,7 +69,6 @@ func committedPlanAhead(task *lymcwd.Location) ([]byte, loomshed.PlanAheadRecord
 
 // originParkMark reads the park mark of slug's plan-ahead record at the tip of its records branch's remote-tracking ref.
 // It returns an empty mark when the ref or the record is absent.
-// It opens its repositories through handles.
 func originParkMark(handles *fabricengine.RepoHandles, prime *lymcwd.Location, slug string) (string, error) {
 	data, found, err := fabricengine.OriginRunRecordsFile(handles, prime, slug, loomengine.PlanAheadRecordRel())
 	if err != nil || !found {
@@ -91,9 +88,9 @@ func parkMarkOf(data []byte) (string, error) {
 
 // ClearParkMark clears the park mark of the plan-ahead record in the task worktree and commits the clear with message.
 // With settle, it also marks a record holding a merged tip that is not settled as merged and settled.
-// A parked run holds no merged tip, so the settle never waits for a mark.
-// It writes and commits only while the working record or the committed one holds the mark or owes the settle,
-// so a write that a crash or a failed commit left uncommitted is committed.
+// A parked run holds no merged tip, so the settle does not depend on the mark.
+// It writes and commits only while the working record or the committed one holds the mark or owes the settle.
+// A write that a crash or a failed commit left uncommitted is committed.
 // A working record that is gone while the committed one holds the mark is written back from it, without the mark.
 // A worktree with no records checkout has nothing to clear.
 func ClearParkMark(task *lymcwd.Location, settle bool, message string) error {

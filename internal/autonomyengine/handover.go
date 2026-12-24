@@ -39,7 +39,6 @@ type LineNote struct {
 
 // Line is one line the dobby hands the module in place of its post to the orch.
 type Line struct {
-	// Kind is the line's kind.
 	Kind LineKind
 	// Text is the line as the orch reads it where the module mails it.
 	Text string
@@ -79,7 +78,6 @@ const (
 
 // Outcome is how the module settled one line.
 type Outcome struct {
-	// Kind is the outcome's kind.
 	Kind OutcomeKind
 	// LeftOut holds the notes the triage agent's start left out.
 	LeftOut []string
@@ -108,13 +106,13 @@ var (
 	errNoOrch = errors.New("no orch strand is recorded, or its orch is not live")
 )
 
-// Hand settles one line the dobby hands it, and returns the outcome the dobby sets its memory by.
+// Hand settles one line, and returns the outcome to set the dobby's memory by.
 // While the dobby's worktree reads a level the module does not run at, it sends nothing.
-// A triage or sweep line asks the note-to-task row at the line's reading:
-// where it gives the module the step, the module starts the triage agent, and otherwise it mails the orch the line.
+// A triage or sweep line starts the triage agent where the note-to-task row at the line's reading
+// gives the module the step, and otherwise is mailed to the orch.
 // A tidy report has its removals taken, and an intake conclusion its issues remembered.
 // A triage agent's conclusion is mailed to the orch.
-// It runs under the module's lock.
+// It is safe for concurrent use.
 func (m *Module) Hand(ctx context.Context, line Line) Outcome {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -190,7 +188,6 @@ type triageStart struct {
 }
 
 // startTriage runs `lym board triage start` over the notes of line and returns what it printed.
-// A run that printed no output is an error.
 func (m *Module) startTriage(ctx context.Context, line Line) (triageStart, error) {
 	payload, err := json.Marshal(struct {
 		Notes []LineNote      `json:"notes"`

@@ -1,7 +1,6 @@
-// dobbydeps.go fills the seams of dobbyengine.Run over a hub.
-// It covers the runs and tasks it reads, the pass it runs, and the notices it sends.
-// It also covers the board tidy it sends, a beam's description rewrite, and the teardown of the leftover pairs it starts.
-// It also covers the hibernate request the prime's dobby carries, and the registration of the dobby process itself.
+// dobbydeps.go fills the dobby's seams over a hub: the runs and tasks it reads, the pass it runs, the notices it sends,
+// the board tidy it sends, a beam's description rewrite, the teardown of the leftover pairs it starts,
+// the hibernate request the prime's dobby carries, and the registration of the dobby process itself.
 
 package beamcli
 
@@ -92,7 +91,6 @@ func gateHoldTags(slug string) creelengine.PostTags {
 
 // dobbyGateHolders returns a read of the live gate slot holders of prime's hub, each with its tier's timeout.
 // The timeout is zero for a holder with no tier or with a tier the gate config does not declare.
-// A gate config that does not load and a holder record that does not read each fail the call.
 func dobbyGateHolders(prime *lymcwd.Location) func() ([]dobbyengine.GateHolder, error) {
 	return func() ([]dobbyengine.GateHolder, error) {
 		cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
@@ -127,8 +125,8 @@ func requirePosted(posted bool, err error) error {
 }
 
 // runAutonomyLevels reads the beam.autonomy of a dobby's runs.
-// The level is read for each run the dobby lists, so a run it posts no mail about still has a refused value told.
-// A refusal goes to the dobby's orch through post once per episode, so a mistyped level does not pass unseen.
+// A refusal goes to the dobby's orch once per episode, also for a run the dobby posts no mail about,
+// so a mistyped level does not pass unseen.
 // The episode ends at the run's next read that succeeds.
 // It is safe for concurrent use.
 type runAutonomyLevels struct {
@@ -146,7 +144,7 @@ type runAutonomyLevels struct {
 // readLevelInTick reads the autonomy level of the run slug from the tick's board reading.
 // It reports whether the read succeeded, and tells the orch of a refused value first.
 // A failed read answers halts, which is not the run's own level.
-// The tick's board reading is dropped at each tick's start, so a level read between ticks may be one tick old.
+// A level read between ticks may be one tick old.
 func (s *runAutonomyLevels) readLevelInTick(slug string) (dobbyengine.AutonomyLevel, bool) {
 	reading, refusal := hubgeom.AutonomyWithRefusalFromBoard(s.worktree, slug, func() ([]boardengine.Task, error) {
 		return s.tick.readTasks(slug)
@@ -160,7 +158,7 @@ func (s *runAutonomyLevels) readLevelInTick(slug string) (dobbyengine.AutonomyLe
 // A failed read with no refusal leaves the episode as it is.
 // A post that fails leaves the episode untold, so the run's next refused read posts again.
 // A post that keeps failing warns once, until a post or a read of the run succeeds.
-// The post runs unlocked, so a slow one holds up no other mail.
+// A slow post holds up no other mail.
 // A mail about the same run may go out ahead of it.
 func (s *runAutonomyLevels) tellRefusal(slug string, refusal error, read bool) {
 	s.mu.Lock()
@@ -210,7 +208,7 @@ func (b *tickBoard) forget() {
 }
 
 // readTasks returns the tick's reading of the board's entries, for the beam settings of the run slug.
-// It reads the board only when it holds no reading, and a failed read holds none.
+// A failed read is not kept.
 func (b *tickBoard) readTasks(slug string) ([]boardengine.Task, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -234,7 +232,7 @@ func (b *tickBoard) taskSettingChain(slug string) (dobbyengine.TaskSettingChain,
 }
 
 // registerDobby records this process as the dobby of geom in the run-process registry under runProcDir.
-// The owner is the beam's slug, so the pair teardown of a landed beam ends its dobby;
+// The owner is the beam's slug;
 // the prime's dobby has the hub owner instead.
 func registerDobby(runProcDir string, geom dobbyengine.Geometry) error {
 	return runproc.Register(runProcDir, subjectOwner(geom), runproc.SelfRecord(runproc.RoleDobby))
@@ -253,9 +251,8 @@ func subjectOwner(geom dobbyengine.Geometry) string {
 const boltHoldGrace = 10 * time.Second
 
 // syncBoltHoldEntries brings the bolt-hold entries of the runs in scope in line with the hold the local Bolt records.
-// Machine and standing come from the Bolt's holds, and a run holding its parent lock gets no entry.
-// A hub whose Bolt records no hold and whose pause record holds no bolt-hold entry has nothing to settle,
-// so the tender deps, which wire every pair of the hub, are built only when there is.
+// A run holding its parent lock gets no entry.
+// A hub whose Bolt records no hold and whose pause record holds no bolt-hold entry has nothing to settle.
 func syncBoltHoldEntries(prime *lymcwd.Location, recordPath, boardDir string, scope, held []string) error {
 	owners, err := boardengine.ReadOwners(boardDir)
 	if err != nil {
@@ -373,13 +370,13 @@ func restartHubPushers(prime *lymcwd.Location, start func(runpusher.Target) (boo
 	pruneEpisodes.Recover(prime.HubPath, "beamcli: the push ledger prunes again", "hub", prime.HubPath)
 }
 
-// hubDobbyDeps fills every seam of dobbyengine.Run over the hub of prime, for the dobby of geom.
+// hubDobbyDeps fills every seam of the dobby of geom over the hub of prime.
 // The dobby starts the pushers of the worktrees it drives that are ahead of origin.
 func hubDobbyDeps(prime *lymcwd.Location, geom dobbyengine.Geometry) (dobbyengine.Deps, error) {
 	return hubDobbyDepsStarting(prime, geom, runpusher.StartIfAhead)
 }
 
-// hubDobbyDepsStarting fills every seam of dobbyengine.Run over the hub of prime, for the dobby of geom.
+// hubDobbyDepsStarting fills every seam of the dobby of geom over the hub of prime.
 // The dobby's ticks and run reads start the pushers of the worktrees that are ahead of origin through startPusher.
 // Its log lines are appended to the file the dobby tells.
 // The dobby's own working directory is the hub root, so every path comes from prime and geom.
@@ -693,7 +690,7 @@ func liveCatchUpWait(prime *lymcwd.Location, slug string) (*dobbyengine.CatchUpW
 	return record.CatchUp, err
 }
 
-// tearDownLeftovers tears down each of pairs by its kind in a goroutine of its own.
+// tearDownLeftovers tears down each of pairs by its kind in the background.
 // opts bounds the origin reconcile that tears down the ended runs' pairs.
 // It then regenerates the hub workspace file once, so it no longer lists a removed pair.
 // The channel delivers once, mapping each slug to nil when its pair was removed and to the reason otherwise;
@@ -723,7 +720,7 @@ func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair,
 
 // tearDownLeftover tears down one leftover pair that is not an ended run's.
 // A handed-over run's local pair is removed in local mode, and an orphan's after its tips are archived.
-// A landed, cancelled or halted review run's pair goes through the pair teardown with its task branch on origin;
+// A landed, cancelled or halted review run's pair is torn down with its task branch on origin;
 // a landed or halted review's claim is marked done, and a cancelled or halted review's batten record goes with its pair.
 // The cancel chose the removal, so the cancelled run's teardown answers dirtiness with force.
 // A landed run's pair is left standing while origin lacks it, its landing is still owed or what it reviews stands,
@@ -812,7 +809,7 @@ func endedTeardownResult(slug string, report fabriclayout.OriginReport, reconcil
 // waitReminderDeps fills the wait reminder seams of the dobby of worktree, whose beam slug is slug, over the hub of prime.
 // Only the wait rows that wait on the operator alone get reminders:
 // a row such as Beam-Await also waits on the beam's members, so it gets none.
-// The Slack geometry resolves at each read, so a hub it fails for loses its reminders and never its dobby.
+// A hub whose Slack geometry does not resolve loses its reminders and never its dobby.
 func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath string, dirs configengine.Dirs) dobbyengine.WaitReminderDeps {
 	return dobbyengine.WaitReminderDeps{
 		Rows: []string{loomshed.NamePRReview, loomshed.NameSamplerSession},
@@ -849,7 +846,6 @@ func knockOffDeps(prime, worktree *lymcwd.Location, slug string, orch func(ctx c
 		Arbiters: func(run string, battenRun bool) ([]dobbyengine.ArbiterAttemptReading, error) {
 			return battencli.ArbiterAttempts(prime, run, battenRun)
 		},
-		// The lookup goes through shuttle, by run and the arbiter role, in the reed session the arbiter runs in.
 		ArbiterLive: func(_ context.Context, run string, battenRun bool) (bool, error) {
 			return battencli.ArbiterStrandLive(prime, run, battenRun)
 		},
@@ -868,7 +864,7 @@ func knockOffDeps(prime, worktree *lymcwd.Location, slug string, orch func(ctx c
 
 // timingMedians returns the median per-run time of each phase of each recipe over the hub's landed runs since since.
 // The hub is the one of prime.
-// The medians are the timing report's; a phase no landed run holds reads with no runs.
+// A phase no landed run holds reads with no runs.
 func timingMedians(ctx context.Context, prime *lymcwd.Location, since time.Time) (map[string]map[string]dobbyengine.PhaseMedianReading, error) {
 	report, err := reportcli.ComputeTiming(ctx, prime, reportengine.TimingOptions{Since: since, By: reportengine.BucketWeek})
 	if err != nil {
@@ -965,11 +961,11 @@ func holdReexec(holds func() bool, check func(beforeExec func(), failed func(err
 // slackRelayGaveUpEpisode is the episode key of a start of the Slack relay that gave up.
 const slackRelayGaveUpEpisode = "slack-relay-gave-up"
 
-// ensureSlackRelay brings the hub's Slack relay back on a tick of the prime's dobby, while the operator is away.
+// ensureSlackRelay brings the hub's Slack relay back while the operator is away.
 // It starts nothing for a hub with no Slack setup.
 // It also starts nothing while the operator is present at every orch whose slack button is on.
 // A start that gave up is logged at Warn once per episode through episodes.
-// It gave up because the relay died young too many starts in a row, and it is not an error, so the tick goes on.
+// It gave up because the relay died young too many starts in a row, and it is not an error.
 func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error {
 	geometry, err := hubgeom.SlackGeometry(prime.HubPath)
 	if err != nil {
@@ -989,8 +985,6 @@ func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error
 
 // runShedDuration reads key from the batten recipe's Run-Shed row as a count of unit.
 // It returns fallback when the row names no count or a count that is not positive.
-// The row's notice_probe_s is the cadence the run's own wait probes at.
-// Its notice_quiet_min is the quiet window of the run notices.
 func runShedDuration(key string, unit, fallback time.Duration) (time.Duration, error) {
 	recipe, err := shedbuild.Parse(recipes.BattenRecipe)
 	if err != nil {
@@ -1035,7 +1029,7 @@ func fileExists(path string) (bool, error) {
 	return true, nil
 }
 
-// pairLocation returns slug's task pair as a location at the pair's own anchor, with no git call.
+// pairLocation returns slug's task pair as a location at the pair's own anchor.
 func pairLocation(prime *lymcwd.Location, slug string) (*lymcwd.Location, error) {
 	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
 	if err != nil {

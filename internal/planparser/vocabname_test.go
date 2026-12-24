@@ -11,13 +11,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckFabricVocabularyName covers the plan-declared names the fabric-vocabulary scan refuses or admits.
-// Side-token names come from fabricvocab.SideTokens, so this file spells none of them:
-// a file outside the owner set may not spell a side token.
 func TestCheckFabricVocabularyName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// Side-token names come from fabricvocab.SideTokens, so this file spells none of them:
+	// a file outside the owner set may not spell a side token.
 	for _, side := range fabricvocab.SideTokens() {
 		side := side
 		capitalized := strings.ToUpper(side[:1]) + side[1:]

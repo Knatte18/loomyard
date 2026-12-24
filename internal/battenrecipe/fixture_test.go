@@ -1,5 +1,4 @@
-// fixture_test.go holds testEnv, the package-internal test scaffolding that the other test files in this package reuse.
-// It pairs the shared full Env from envkit with a shedbuild.ShedPaths whose paths sit beside the Env's status file.
+// fixture_test.go holds testEnv, the package-internal test scaffolding.
 
 package battenrecipe
 

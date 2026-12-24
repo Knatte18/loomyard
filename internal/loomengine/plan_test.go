@@ -1,6 +1,6 @@
 // plan_test.go — untagged Tier-1 unit tests for the seat tables: discussion, raddle, parts, parts-plan and plan.
 // Pure Go over an in-memory Config, the built-in model registry and a seeded stencils directory;
-// the seat prompts are composed through seatengine.Prompts, which starts nothing.
+// nothing is started.
 
 package loomengine
 
@@ -46,7 +46,8 @@ const (
 	templateDiscussionFan = "twill-discussion"
 )
 
-// The seat tables a seatRow can name; a row naming none builds no table.
+// The seat tables a seatRow can name;
+// a row naming none builds no table.
 const (
 	discussionSeats = "discussion"
 	raddleSeats     = "raddle"
@@ -55,13 +56,14 @@ const (
 	planSeats       = "plan"
 )
 
-// seatRow is one case of TestSeatTables: the table it builds, its config and arguments, and what it asserts.
+// seatRow is one case of the seat-table test: the table it builds, its config and arguments, and what it asserts.
 type seatRow struct {
 	name      string
 	table     string
 	anchorRel string
 	cfg       Config
-	// stencils returns the stencils directory; nil seeds every registry stencil.
+	// stencils returns the stencils directory;
+	// nil seeds every registry stencil.
 	stencils func(t *testing.T) string
 	// plant writes the files the row needs before the table is built.
 	plant func(t *testing.T, layout *lymcwd.Location, stencilsDir string)
@@ -71,16 +73,17 @@ type seatRow struct {
 	boardLensesYAML string
 	emptySlug       bool
 	fixerOn         bool
-	// tiers is the plan and parts-plan gate tiers text; empty means "none".
+	// tiers is the plan and parts-plan gate tiers text;
+	// empty means "none".
 	tiers string
-	// snapshot hands PlanTable one snapshot directory.
+	// snapshot hands the plan table one snapshot directory.
 	snapshot     bool
 	mode         RaddleMode
 	returnReason string
 	runTimeout   time.Duration
 	// wantErr, when set, is every fragment the refusal must hold.
 	wantErr []string
-	// refusedByValidate lets the refusal come from the table's Validate rather than from the builder.
+	// refusedByValidate lets the refusal come from validating the table rather than from building it.
 	refusedByValidate bool
 	check             func(t *testing.T, built builtSeats)
 }
@@ -90,16 +93,19 @@ type builtSeats struct {
 	layout      *lymcwd.Location
 	stencilsDir string
 	table       seatengine.Table
-	// prompts holds each seat's composed prompt by seat name; the lead's is at "".
+	// prompts holds each seat's composed prompt by seat name;
+	// the lead's is at "".
 	prompts map[string]string
 	hooks   *partsPlanHooks
 }
 
-// snapshotDir is the snapshot directory a row with snapshot set hands PlanTable.
+// snapshotDir returns the snapshot directory that a row with snapshot set hands the plan table.
 func snapshotDir(layout *lymcwd.Location) string {
 	return AheadSnapshotDir(AheadSnapshotsDir(layout), "dependency")
 }
 
+// run builds the table the row names, resolving its models in reg, and fails the test unless the row's expectations hold.
+// A row naming no table only runs its check.
 func (row seatRow) run(t *testing.T, reg modelspec.Registry) {
 	t.Helper()
 	if row.table == "" {
@@ -178,7 +184,6 @@ func (row seatRow) run(t *testing.T, reg modelspec.Registry) {
 	}
 }
 
-// TestSeatTables builds each seat table over config rows and checks the seats and composed prompts Go builds.
 // The subpath-anchored plan rows and the worktree-root PATTERN.md rows prove which root each path is taken from.
 //
 //testtiming:keep pins every seat field, the anchor-rooted paths and the fragment choices, which no producer-level test asserts
@@ -210,11 +215,12 @@ func TestSeatTables(t *testing.T) {
 // discussionAdvisors are the two named advisors a discussion row takes its first entries from.
 var discussionAdvisors = DiscussionAdvisorList{{Name: "critic", Model: "sonnet[low]"}, {Name: "skeptic", Model: "opus[high]"}}
 
-// withAdvisors sets the first n advisors of discussionAdvisors.
+// withAdvisors returns a config edit that sets the discussion advisors to the first n of the two named advisors.
 func withAdvisors(n int) func(*Config) {
 	return func(c *Config) { c.Discussion.Advisors = discussionAdvisors[:n] }
 }
 
+// discussionRows returns the discussion table's rows that expect a table.
 func discussionRows(t *testing.T) []seatRow {
 	t.Helper()
 	var rows []seatRow
@@ -345,6 +351,8 @@ func discussionRows(t *testing.T) []seatRow {
 	return rows
 }
 
+// checkDiscussionSeats returns a row check that the table, its seats and their prompts
+// are those of a discussion with that many advisors, interactive or autonomous.
 func checkDiscussionSeats(advisors int, interactive bool) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		table, layout := b.table, b.layout
@@ -442,6 +450,8 @@ func checkDiscussionSeats(advisors int, interactive bool) func(*testing.T, built
 	}
 }
 
+// checkDiscussionForks returns a row check that, in a table with two advisors,
+// the lead forks exactly when lensed is set, and the advisors never do.
 func checkDiscussionForks(lensed bool) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		if len(b.table.Seats) != 3 {
@@ -468,6 +478,8 @@ func checkDiscussionForks(lensed bool) func(*testing.T, builtSeats) {
 	}
 }
 
+// checkDiscussionLensReview returns a row check that the lead prompt holds the lens review,
+// listing wantLenses in order and no other lens of dropped.
 func checkDiscussionLensReview(wantLenses, dropped []string) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		layout, prompt := b.layout, b.prompts[""]
@@ -491,7 +503,7 @@ func checkDiscussionLensReview(wantLenses, dropped []string) func(*testing.T, bu
 	}
 }
 
-// checkValidatorLoop checks that the lead prompt holds every loop line exactly when the fixer is off,
+// checkValidatorLoop returns a row check that the lead prompt holds every loop line exactly when the fixer is off,
 // and the gated self-check step exactly when it is on.
 func checkValidatorLoop(fixerOn bool, loopLines ...string) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
@@ -506,6 +518,7 @@ func checkValidatorLoop(fixerOn bool, loopLines ...string) func(*testing.T, buil
 	}
 }
 
+// discussionRefusalRows returns the discussion table's rows that expect a refusal.
 func discussionRefusalRows() []seatRow {
 	setModel := func(model string) func(*Config) {
 		return func(c *Config) { c.Discussion.Model = model }
@@ -544,6 +557,7 @@ func discussionRefusalRows() []seatRow {
 	return rows
 }
 
+// raddleRows returns the raddle table's rows and the rows for RaddleModeAt.
 func raddleRows() []seatRow {
 	const reason = "the board moved: the entry other was revised"
 	cfg := seatConfig()
@@ -559,7 +573,7 @@ func raddleRows() []seatRow {
 	}
 	rows = append(rows, seatRow{name: "an empty slug is refused", table: raddleSeats, anchorRel: "backend", cfg: cfg, mode: RaddleModeAuto, emptySlug: true, wantErr: []string{}})
 
-	// The mode a raddle run records follows the auto-approve setting, read once whatever it answers.
+	// The raddle mode follows the auto-approve setting, read once whatever it answers.
 	errSetting := errors.New("setting unreadable")
 	for _, tt := range []struct {
 		name    string
@@ -585,6 +599,8 @@ func raddleRows() []seatRow {
 	return rows
 }
 
+// checkRaddleSeats returns a row check that the table, its lead and the lead prompt
+// are those of a raddle in mode with returnReason, which is empty for none.
 func checkRaddleSeats(mode RaddleMode, returnReason string) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		table, layout := b.table, b.layout
@@ -641,6 +657,7 @@ func withParts(depth string, max int) func(*Config) {
 	return func(c *Config) { c.Parts.Depth, c.Parts.Max = depth, max }
 }
 
+// partsRows returns the parts table's rows.
 func partsRows() []seatRow {
 	rows := []seatRow{{
 		name: "the lead's role, segment, timeout, inputs, output and model", anchorRel: "backend",
@@ -741,22 +758,25 @@ func writePartsFile(t *testing.T, layout *lymcwd.Location, content string) {
 	writeSeatFile(t, partsparser.File(layout.AnchorPath()), content)
 }
 
+// plantTwoParts writes twoPartsFile as the parts file of layout.
 func plantTwoParts(t *testing.T, layout *lymcwd.Location, _ string) {
 	t.Helper()
 	writePartsFile(t, layout, twoPartsFile)
 }
 
-// partsPlanHooks are the per-part closures a row passes to the parts plan table builder.
-// They record the parts the closures were built for and the parts whose accept ran.
+// partsPlanHooks are the per-part hooks a row passes to the parts plan table.
+// They record the parts a gate or an accept was built for and the parts whose accept ran.
 type partsPlanHooks struct {
 	gated, accepts, accepted []string
 }
 
+// gates records part and returns one gate, named "gate-" followed by part.
 func (h *partsPlanHooks) gates(part string) (shuttleengine.GateSpec, error) {
 	h.gated = append(h.gated, part)
 	return shuttleengine.GateSpec{{Name: "gate-" + part}}, nil
 }
 
+// accept records part and returns an accept that records part as accepted when called.
 func (h *partsPlanHooks) accept(part string) func(shuttleengine.Result) error {
 	h.accepts = append(h.accepts, part)
 	return func(shuttleengine.Result) error {
@@ -765,15 +785,17 @@ func (h *partsPlanHooks) accept(part string) func(shuttleengine.Result) error {
 	}
 }
 
+// findingsPath returns the gate findings path of part.
 func (h *partsPlanHooks) findingsPath(part string) string {
 	return "/findings/" + part + ".md"
 }
 
-// withTimeouts sets plan.timeout_min and parts.chair_timeout_min.
+// withTimeouts returns a config edit that sets plan.timeout_min and parts.chair_timeout_min.
 func withTimeouts(planTimeoutMin int, chairTimeoutMin *int) func(*Config) {
 	return func(c *Config) { c.Plan.TimeoutMin, c.Parts.ChairTimeoutMin = planTimeoutMin, chairTimeoutMin }
 }
 
+// partsPlanRows returns the parts plan table's rows.
 func partsPlanRows() []seatRow {
 	rows := []seatRow{{
 		name: "one writer seat per part in file order, and the chair over every part overview", anchorRel: "backend",
@@ -826,6 +848,8 @@ func partsPlanRows() []seatRow {
 	return rows
 }
 
+// checkPartsPlanSeats checks that the table, its seats and their prompts are those of a chair
+// and one writer per part of twoPartsFile.
 func checkPartsPlanSeats(t *testing.T, b builtSeats) {
 	table, layout, hooks := b.table, b.layout, b.hooks
 	if table.RolePrefix != PartsPlanRole || table.Segment != segmentcolor.Plan || table.Interactive {
@@ -893,11 +917,12 @@ func checkPartsPlanSeats(t *testing.T, b builtSeats) {
 	}
 }
 
-// withPlanLenses sets arras.plan.lenses.
+// withPlanLenses returns a config edit that sets arras.plan.lenses.
 func withPlanLenses(fan string) func(*Config) {
 	return func(c *Config) { c.Plan.Lenses = fan }
 }
 
+// planRows returns the plan table's rows.
 func planRows(t *testing.T) []seatRow {
 	t.Helper()
 	var rows []seatRow
@@ -912,7 +937,8 @@ func planRows(t *testing.T) []seatRow {
 
 	for _, tt := range []struct {
 		name, anchorRel string
-		// patternAt returns the root PATTERN.md is planted in; nil plants none.
+		// patternAt returns the root PATTERN.md is planted in;
+		// nil plants none.
 		patternAt func(*lymcwd.Location) string
 	}{
 		{"PATTERN.md at the worktree root", "", (*lymcwd.Location).WorktreePath},
@@ -1053,6 +1079,8 @@ func planRows(t *testing.T) []seatRow {
 	return rows
 }
 
+// checkPlanLead returns a row check that the table, its lead and the lead prompt are those of a plan,
+// with forks and the lens review exactly when wantForks is set.
 func checkPlanLead(wantForks bool) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		table, layout := b.table, b.layout
@@ -1103,6 +1131,8 @@ func checkPlanLead(wantForks bool) func(*testing.T, builtSeats) {
 	}
 }
 
+// checkPlanLensReview returns a row check that the lead prompt holds the lens review,
+// listing wantLenses in order and no other lens of dropped.
 func checkPlanLensReview(wantLenses, dropped []string) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		prompt := b.prompts[""]
@@ -1133,6 +1163,7 @@ func checkPlanLensReview(wantLenses, dropped []string) func(*testing.T, builtSea
 	}
 }
 
+// planRefusalRows returns the plan table's rows that expect a refusal for its model-spec, stencil or lens fan.
 func planRefusalRows() []seatRow {
 	setPlan := func(model, fan string) Config {
 		return seatConfig(func(c *Config) { c.Plan.Model, c.Plan.Lenses = model, fan })
@@ -1141,7 +1172,7 @@ func planRefusalRows() []seatRow {
 	fanRefusal := []string{"plan.lenses", templatePlanFan, "lenses.yaml", `set the key to ""`}
 	rows := []seatRow{
 		{name: "unparsable plan model-spec", cfg: setPlan("opus[effort", ""), wantErr: []string{"plan role model-spec"}},
-		// The table builder reads no stencil; Validate reads every seat's.
+		// The table builder reads no stencil, so this row's refusal comes from validating the table.
 		{name: "missing stencil", cfg: setPlan(model, ""), refusedByValidate: true, wantErr: []string{"loom-template-plan"},
 			plant: func(t *testing.T, _ *lymcwd.Location, stencilsDir string) {
 				stencilkit.Remove(t, stencilsDir, planStencil)
@@ -1196,6 +1227,7 @@ func seatGeometry(layout *lymcwd.Location, stencilsDir string) seatengine.Geomet
 	}
 }
 
+// resolveTemplateFan returns the lenses of fan as the embedded lenses template defines it.
 func resolveTemplateFan(t *testing.T, fan string) []lenses.Lens {
 	t.Helper()
 	config, err := lenses.Load(configengine.Dirs{Anchor: t.TempDir()})
@@ -1209,6 +1241,7 @@ func resolveTemplateFan(t *testing.T, fan string) []lenses.Lens {
 	return resolved
 }
 
+// requireHolds fails the test unless text holds every string of wants; what names text in the failure.
 func requireHolds(t *testing.T, what, text string, wants ...string) {
 	t.Helper()
 	for _, want := range wants {
@@ -1218,6 +1251,7 @@ func requireHolds(t *testing.T, what, text string, wants ...string) {
 	}
 }
 
+// requireLacks fails the test unless text holds no string of unwanted; what names text in the failure.
 func requireLacks(t *testing.T, what, text string, unwanted ...string) {
 	t.Helper()
 	for _, fragment := range unwanted {
@@ -1255,6 +1289,7 @@ func requireLenses(t *testing.T, prompt string, wantLenses, dropped []string) {
 	}
 }
 
+// requireUnderAnchor fails the test unless path is under the anchor path of layout.
 func requireUnderAnchor(t *testing.T, layout *lymcwd.Location, path string) {
 	t.Helper()
 	if !strings.HasPrefix(path, layout.AnchorPath()+string(filepath.Separator)) {
@@ -1311,7 +1346,7 @@ func writeTestPattern(t *testing.T, dir string) {
 	writeSeatFile(t, filepath.Join(dir, "PATTERN.md"), "# PATTERN\n")
 }
 
-// declaredBullet is the one declared PATTERN change the record planted by writeDeclaredPatternRecord holds.
+// declaredBullet is a PATTERN changes bullet that declares one addition.
 const declaredBullet = "- `PATTERN-example-entry` — adds: the new rule text"
 
 // writeDeclaredPatternRecord writes an active PATTERN.md at layout's worktree root.
@@ -1325,8 +1360,8 @@ func writeDeclaredPatternRecord(t *testing.T, layout *lymcwd.Location, body stri
 // malformedDeclaredBullet is a PATTERN changes bullet with an unknown action.
 const malformedDeclaredBullet = "- `PATTERN-example-entry` — frobnicates: nothing"
 
-// newTestSpecsDir returns a real, empty directory to pass as the specsDir argument of a table builder.
-// specs_dir is a required marker, so an empty value fails the table's validation.
+// newTestSpecsDir returns a real, empty directory to pass as the specsDir argument of a table builder,
+// whose specs_dir marker is required.
 func newTestSpecsDir(t *testing.T) string {
 	t.Helper()
 	return t.TempDir()

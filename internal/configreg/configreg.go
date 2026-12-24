@@ -1,6 +1,5 @@
-// configreg.go declares the registry of config modules and their templates, which the config CLI and its callers read.
-// The config modules of the registered shuttle engines come from shuttleengines.ConfigModules.
-// It also marks which modules are hub-wide, so callers branch on the registry rather than on a module name.
+// configreg.go declares the registry of config modules and their templates, including those of the registered shuttle engines.
+// It also marks which modules are hub-wide; branch on that mark rather than on a module name.
 
 package configreg
 
@@ -56,16 +55,16 @@ type Module struct {
 	// Template returns the module's default YAML template.
 	Template func() string
 	// OpenMaps names the template's keys whose entries belong to the repository, as dotted paths.
-	// configsync carries them whole through reconcile.
+	// A reconcile carries them whole.
 	OpenMaps []string
 	// PerNameMaps names the template's keys whose entries the operator names, as dotted paths.
-	// configsync keeps the names the file changed and every entry the template lacks, and never copies a template name in.
+	// A reconcile keeps the names the file changed and every entry the template lacks, and never copies a template name in.
 	PerNameMaps []string
 	// SeedOnly marks a module whose key set is open-ended and owned by the operator (e.g. models.yaml aliases).
-	// configsync materializes a seed-only module's template when its file is absent,
-	// and it never prunes a present file down to the template or strips it sparse.
-	// The board dir's reconcile merges each template change into a present file against its base;
-	// it keeps every value the operator set. A worktree's copy is never rewritten.
+	// On reconcile, a seed-only module's absent file is created from its template,
+	// and a present file is never pruned down to the template or stripped sparse.
+	// A present file in the board dir gets each template change on reconcile and keeps every value the operator set.
+	// A worktree's copy is never rewritten.
 	SeedOnly bool
 	// RunSettingsBlocks marks a seed-only module whose file holds module-keyed settings objects.
 	// Each second-level mapping, such as <profile>.<recipe>, is one such object.
@@ -78,10 +77,10 @@ type Module struct {
 	// SeedsFromPrime marks a hub-wide module whose absent hub file is seeded from the prime's worktree copy.
 	// The seed is sparse.
 	SeedsFromPrime bool
-	// CheckValues, when non-nil, checks the values of a local-layer document after its keys pass configengine.ValidateLocal.
+	// CheckValues, when non-nil, checks the values of a local-layer document after its keys pass local validation.
 	// It checks only the keys its module names, and returns an error marked configengine.ErrInvalid that names the key.
 	CheckValues func(document []byte) error
-	// CheckLoad runs the module's loader over the layer stack under dirs and returns its error, discarding the config.
+	// CheckLoad checks that the module loads from the layer stack under dirs, and returns the load error.
 	// Every module sets it, so a write is checked against what a later reader refuses.
 	CheckLoad func(dirs configengine.Dirs) error
 	// CheckWrite, when non-nil, checks a write to the module's file where that is stricter than CheckLoad.
@@ -91,7 +90,7 @@ type Module struct {
 	// It refuses a write over a stack that already failed, so a file holding a refused value stays unwritable.
 	// An editor save and a hand edit run no such check.
 	CheckResult func(dirs configengine.Dirs) error
-	// CheckDirs, when non-nil, loads the module under dirs and refuses a command dir the worktree at worktreeRoot lacks.
+	// CheckDirs, when non-nil, refuses a command dir set under dirs that the worktree at worktreeRoot lacks.
 	// A module with command keys sets it, so a hub-wide write refuses a dir that would fail every run in the prime.
 	CheckDirs func(dirs configengine.Dirs, worktreeRoot, anchorDir string) error
 	// Reinterpretations lists the changes a binary made to what a value in the hub base file means, in order.
@@ -99,7 +98,7 @@ type Module struct {
 	Reinterpretations []Reinterpretation
 	// Spec returns the module's layered-load spec: its name, template, open maps, hub-wide flag and per-key classification.
 	Spec func() configengine.Spec
-	// LocalKeys are the keys of a hub-wide module that a local override may set, read from the module's spec.
+	// LocalKeys are the keys of a hub-wide module that a local override may set.
 	// It is nil for a per-worktree module.
 	LocalKeys []string
 	// LocalDenied are the dotted key paths a local override may not set in a per-worktree module.
@@ -112,26 +111,27 @@ type Module struct {
 // A value a hub holds only through a whole per-name entry was never chosen by that hub.
 // Such a value may instead move forward to the new template default, the rewrite reporting each move.
 type Reinterpretation struct {
-	// ID names the change; once applied, the hub-wide reconcile records it as a board marker, so each hub applies it once.
+	// ID names the change;
+	// once applied, the hub-wide reconcile records it as a board marker, so each hub applies it once.
 	ID string
 	// Rewrite receives the hub base file's bytes, nil when the file is absent and RunsWithoutFile is set,
 	// and the hub's code worktrees, the prime first.
 	// It returns the bytes, rewritten only if a value changed; one line per change or unsettled value, naming a way forward.
 	Rewrite func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
 	// RunsWithoutFile marks a change that also reads the hub beyond its base file, such as the worktrees' own files.
-	// The walk then runs Rewrite with no bytes when the base file is absent, instead of writing only the marker.
+	// Rewrite then runs with no bytes when the base file is absent, where otherwise only the marker is written.
 	RunsWithoutFile bool
 	// FlagEntries, when non-nil, judges what the entries of the board at boardDir hold of the change.
 	// It returns one line per unsettled value, naming a way forward, and writes nothing.
-	// The walk runs it once per hub, behind the same marker as Rewrite, whether or not the base file is present.
+	// It runs once per hub, behind the same marker as Rewrite, whether or not the base file is present.
 	FlagEntries func(boardDir string) []string
 	// CarryEntrySettings, when non-nil, rewrites one board entry's run_settings across the change.
 	// It returns the settings and one line per change, and settings it leaves alone come back with no line.
-	// The walk runs it over every entry once per hub, in the run_settings carry that follows the walk that set the marker.
+	// It runs over every entry once per hub, in the run_settings carry that follows the setting of the marker.
 	CarryEntrySettings func(settings map[string]any) (map[string]any, []string)
 	// CarryLocal, when non-nil, rewrites the local layers of the told worktrees across the change.
 	// It returns one line per file rewritten and one per value it flags.
-	// The local layer is untracked, so the walk runs it once per machine, behind a marker beside the build stamp.
+	// The local layer is untracked, so CarryLocal runs once per machine, behind a marker beside the build stamp.
 	CarryLocal func(worktrees []configengine.HubWorktree) (carried, flagged []string)
 }
 
@@ -146,7 +146,7 @@ func withLocalBounds(m Module) Module {
 	return m
 }
 
-// checkLoad adapts a loader to Module.CheckLoad.
+// checkLoad adapts a loader to a check that returns only its error.
 func checkLoad[T any](load func(configengine.Dirs) (T, error)) func(configengine.Dirs) error {
 	return func(dirs configengine.Dirs) error {
 		_, err := load(dirs)
@@ -154,7 +154,7 @@ func checkLoad[T any](load func(configengine.Dirs) (T, error)) func(configengine
 	}
 }
 
-// checkLoadNamed adapts a loader that takes its module name to Module.CheckLoad.
+// checkLoadNamed adapts a loader that takes its module name to a check that returns only its error.
 func checkLoadNamed[T any](load func(configengine.Dirs, string) (T, error), module string) func(configengine.Dirs) error {
 	return func(dirs configengine.Dirs) error {
 		_, err := load(dirs, module)
@@ -228,7 +228,7 @@ func Template(name string) (func() string, bool) {
 	return nil, false
 }
 
-// Lookup returns the registered module for the name, with its template and open maps.
+// Lookup returns the registered module for the name.
 // It returns (Module{}, false) if the module name is unknown.
 func Lookup(name string) (Module, bool) {
 	for _, m := range Modules() {
@@ -256,7 +256,7 @@ func Fingerprint() string {
 	return fingerprintOf(Modules())
 }
 
-// fingerprintOf returns the lowercase hex SHA-256 of modules in their given order, with length-prefixed fields.
+// fingerprintOf returns the lowercase hex SHA-256 of modules in their given order.
 func fingerprintOf(modules []Module) string {
 	hash := sha256.New()
 	writeField := func(field string) {

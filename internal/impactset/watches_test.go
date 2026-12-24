@@ -1,4 +1,4 @@
-// watches_test.go parses fixture test files written under t.TempDir and matches watched tests against changed paths.
+// watches_test.go parses fixture test files and matches watched tests against changed paths.
 
 package impactset
 

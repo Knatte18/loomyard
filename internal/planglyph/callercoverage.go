@@ -1,8 +1,7 @@
-// callercoverage.go implements caller-uncovered: a card that deletes or re-signs a member while some Go code still references it and no admissible card's target covers that code.
-// It also holds memberReferences, the reference computation delete-before-reference shares, so one plan-gate pass runs one type load for both checks.
-// References come from a type-checked load where it answers (typesload.go) and from a token scan elsewhere, which resolves a package-level reference by import path and nested modules included, so the whole-tree form reads the tree and belongs to the plan gates.
-// A method reference the scan matches by name alone is reported informationally, since its receiver is not resolved; a typed one is blocking.
-// Where a load covers a file, the scan keeps only the lines whose identifier the load left without type information, which bounds the scan's shadowed-import false negative to files and identifiers without types.
+// callercoverage.go implements caller-uncovered: a card that deletes or re-signs a member
+// while some Go code still references it and no admissible card's target covers that code.
+// It also computes the references to those members;
+// a method reference matched by name alone is informational, since its receiver is not resolved, and a typed one is blocking.
 
 package planglyph
 
@@ -36,7 +35,8 @@ type coverageSubject struct {
 	// deleted is false for a re-signed member.
 	deleted bool
 	symbols []quarry.Symbol
-	// dir, packageClause and importPath locate the declaring package; importPath is empty when no go.mod covers dir.
+	// dir, packageClause and importPath locate the declaring package;
+	// importPath is empty when no go.mod covers dir.
 	dir           string
 	packageClause string
 	importPath    string
@@ -44,15 +44,18 @@ type coverageSubject struct {
 	receiver string
 }
 
-// referenceSite is one identifier of a Go file that is named like a subject, with the context that decides whether it references the subject.
+// referenceSite is one identifier of a Go file that is named like a subject,
+// with the context that decides whether it references the subject.
 type referenceSite struct {
 	// dir and packageClause are the file's directory, worktree-relative, and package clause.
 	dir           string
 	packageClause string
-	// afterPeriod reports a "." directly before the identifier, and qualifier the identifier left of that "." or "" when there is none.
+	// afterPeriod reports a "." directly before the identifier,
+	// and qualifier the identifier left of that "." or "" when there is none.
 	afterPeriod bool
 	qualifier   string
-	// imports maps the name each import is bound to onto its path; dotImports holds the paths imported with ".".
+	// imports maps the name each import is bound to onto its path;
+	// dotImports holds the paths imported with ".".
 	imports    map[string]string
 	dotImports map[string]bool
 }
@@ -60,8 +63,9 @@ type referenceSite struct {
 // majorVersionSuffix matches the "/vN" major-version element a module path ends in.
 var majorVersionSuffix = regexp.MustCompile(`/v[0-9]+$`)
 
-// importPathOf returns the import path of the package at dir: the module path of the go.mod of ModuleOf(modules, dir), joined with dir relative to that module.
-// It returns "" when that go.mod does not exist, and an error only when one exists but cannot be read.
+// importPathOf returns the import path of the package at dir, a directory relative to worktreeRoot,
+// under the go.mod of the module among modules that holds dir.
+// It returns "" when that go.mod does not exist or declares no module path.
 func importPathOf(worktreeRoot string, modules []string, dir string) (string, error) {
 	module := planparser.ModuleOf(modules, dir)
 	source, err := os.ReadFile(filepath.Join(worktreeRoot, filepath.FromSlash(module), "go.mod"))
@@ -81,11 +85,11 @@ func importPathOf(worktreeRoot string, modules []string, dir string) (string, er
 	return path.Join(modulePath, strings.TrimPrefix(dir, module)), nil
 }
 
-// callerCoverageFindings reports caller-uncovered for every deleted or re-signed member of plan, given answers, the plan gate's one batched resolve answer.
-// A deleted member's reference inside a later card's Edit code is delete-before-reference's, so it is reported as that check's finding and never as caller-uncovered, whether or not an admissible target also covers it.
-// The walk runs only when a subject exists.
-// The references are memberReferences' over every Go file that names a subject, so one type load serves both checks.
-// A failed type load adds one informational reference-scan-only finding, whether or not the scan found a reference.
+// callerCoverageFindings reports caller-uncovered for every deleted or re-signed member of plan,
+// given answers, the resolve results by ref.
+// A deleted member's reference inside a later card's Edit code is reported as delete-before-reference instead,
+// whether or not an admissible target also covers it.
+// A failed type load adds one informational reference-scan-only finding, whether or not a reference is found.
 func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers map[string]quarry.ResolveResult, partitioned map[string]bool, loader typesLoader) ([]Finding, error) {
 	subjects, err := coverageSubjects(plan, worktreeRoot, answers, partitioned)
 	if err != nil || len(subjects) == 0 {
@@ -139,10 +143,11 @@ func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers 
 	return append(findings, deleteOrderFindings(subjects, resolved, nameOnly, regions, regions)...), nil
 }
 
-// memberReferences returns, per subject, the lines of each Go file in candidates that reference it: resolved, where the reference is typed or resolved by import path, and nameOnly, where a method is matched by its name alone.
-// References come from a type-checked load through loader where it answers, and from the import-path scan elsewhere: in every file the load did not check, and on each line of a checked file that has an identifier without type information.
-// A nil loader runs no load, leaving every file to the scan.
-// A load that fails does the same: loadErr holds its error beside the scan's full answer, and err stays nil.
+// memberReferences returns, per subject, the lines of each Go file in candidates that reference it:
+// resolved, where the reference is typed or resolved by import path,
+// and nameOnly, where a method is matched by its name alone.
+// A nil loader runs no type load.
+// A failed type load leaves err nil: loadErr holds its error, and resolved and nameOnly still cover every candidate.
 func memberReferences(plan *planparser.Plan, worktreeRoot string, subjects []coverageSubject, candidates []string, loader typesLoader) (resolved, nameOnly []map[string][]int, loadErr, err error) {
 	checked, typed, unresolved, loadErr := loadTypedReferences(plan, worktreeRoot, subjects, candidates, loader)
 	scanFiles := make([]string, 0, len(candidates))
@@ -164,9 +169,12 @@ func memberReferences(plan *planparser.Plan, worktreeRoot string, subjects []cov
 	return resolved, nameOnly, loadErr, nil
 }
 
-// combineReferences merges one subject's typed and scanned references into the lines resolved to it and the lines matched by name alone, each by file.
-// In a checked file only a scanned line the load left unresolved for the subject counts, since a typed non-reference such as a call on another type never returns as a name match.
-// A package-level subject's scanned lines are resolved by import path and merge with its typed lines; a method's scanned lines stay name-only, less those the load already counted.
+// combineReferences returns one subject's references as lines by file:
+// resolved holds the lines resolved to the subject, and nameOnly the lines matched by name alone.
+// A package-level subject's scanned lines are resolved by import path, so they go to resolved with its typed lines;
+// a method's scanned lines are name-only, except those typed also holds.
+// In a file that checked marks, a scanned line counts only when unresolved holds it,
+// since a typed non-reference, such as a call on another type, must never return as a name match.
 func combineReferences(subject coverageSubject, checked map[string]bool, typed, unresolved, scanned map[string][]int) (resolved, nameOnly map[string][]int) {
 	resolved = make(map[string][]int)
 	nameOnly = make(map[string][]int)
@@ -210,7 +218,8 @@ func hasUnresolvedLine(unresolved []map[string][]int, file string) bool {
 	return slices.ContainsFunc(unresolved, func(lines map[string][]int) bool { return len(lines[file]) > 0 })
 }
 
-// coverageSubjects returns, in card and body order, every member glyph a card deletes or re-signs whose answer holds its declaration.
+// coverageSubjects returns, in card and body order,
+// every member glyph a card deletes or re-signs whose answer holds its declaration.
 // A member listed more than once on one card is one subject.
 func coverageSubjects(plan *planparser.Plan, worktreeRoot string, answers map[string]quarry.ResolveResult, partitioned map[string]bool) ([]coverageSubject, error) {
 	// modules is read on the first subject, since the walk costs a tree read.
@@ -278,8 +287,8 @@ func coverageSubjects(plan *planparser.Plan, worktreeRoot string, answers map[st
 }
 
 // candidateFiles returns, sorted and slash-separated relative to root, every Go file under root that holds an identifier named like a subject, without deciding whether it references one.
-// It skips the directories ignoredByGoTool names and every file that is not Go source.
-// Comments and string literals never count, since the scanner drops the first and yields the second as one token.
+// It skips the testdata and vendor directories and those whose names start with "." or "_".
+// Comments and string literals never count.
 func candidateFiles(root string, subjects []coverageSubject) ([]string, error) {
 	names := make(map[string]bool, len(subjects))
 	for _, subject := range subjects {
@@ -338,10 +347,15 @@ func namesAnIdentifier(source []byte, names map[string]bool) bool {
 	}
 }
 
-// scanReferences tokenizes the Go files at files, slash-separated relative to root, and returns, per subject, the lines of each file that reference it.
-// Comments and string literals never match, since the scanner drops the first and yields the second as one token.
-// A package-level subject is referenced by its bare identifier inside its own package, and elsewhere by an import of its import path under that import's name, a dot and the identifier, or by the bare identifier through a dot import.
-// A method subject is referenced by a dot followed by its identifier, anywhere, unless the identifier left of the dot is a name the file imports.
+// scanReferences returns, per subject, the lines of each Go file in files, slash-separated relative to root,
+// that reference it.
+// Comments and string literals never match.
+// A package-level subject is referenced by its bare identifier inside its own package.
+// Elsewhere it is referenced through an import of its import path,
+// as that import's name, a dot and the identifier, or as the bare identifier through a dot import;
+// with no import path known, it is referenced as its package clause, a dot and the identifier.
+// A method subject is referenced by a dot followed by its identifier, anywhere,
+// unless the identifier left of the dot is a name the file imports.
 // That exclusion also drops a method call on a local variable that shadows an imported package's name.
 // An occurrence inside one of the subject's own resolved spans is its declaration, not a reference.
 func scanReferences(root string, files []string, subjects []coverageSubject) ([]map[string][]int, error) {
@@ -374,7 +388,8 @@ func scanReferences(root string, files []string, subjects []coverageSubject) ([]
 }
 
 // scanFileReferences adds to references the lines of the Go source file at relative that reference each subject.
-// subjectClauses maps the import path of each subject's package onto its package clause, the name an unaliased import of it binds.
+// subjectClauses maps the import path of each subject's package onto its package clause,
+// the name an unaliased import of it binds.
 func scanFileReferences(relative string, source []byte, subjects []coverageSubject, subjectClauses map[string]string, references []map[string][]int) {
 	imports, dotImports := importsOf(relative, source, subjectClauses)
 	fileSet := token.NewFileSet()
@@ -421,8 +436,10 @@ func scanFileReferences(relative string, source []byte, subjects []coverageSubje
 	}
 }
 
-// importsOf returns the names the imports of the Go source file at relative are bound to, mapped onto their paths, and the set of paths imported with ".".
-// An import's name is its alias, else the package clause of the subject it is the import path of, else the last element of its path without a major-version suffix.
+// importsOf returns the names the imports of the Go source file at relative are bound to, mapped onto their paths,
+// and the set of paths imported with ".".
+// An import's name is its alias, else the package clause of the subject it is the import path of,
+// else the last element of its path without a major-version suffix.
 // A file that does not parse past its imports yields what was read.
 func importsOf(relative string, source []byte, subjectClauses map[string]string) (map[string]string, map[string]bool) {
 	imports := make(map[string]string)
@@ -457,7 +474,9 @@ func importsOf(relative string, source []byte, subjectClauses map[string]string)
 
 // referencesSubject reports whether the identifier at site, named like subject, is a reference to it.
 // A method is referenced by any identifier after a dot whose left side is not an imported package name.
-// A package-level member is referenced by its bare identifier inside its declaring package, and elsewhere through an import of its import path; with no import path known it is referenced as the declaring package clause, a dot and the identifier.
+// A package-level member is referenced by its bare identifier inside its declaring package,
+// and elsewhere through an import of its import path;
+// with no import path known it is referenced as the declaring package clause, a dot and the identifier.
 func referencesSubject(subject coverageSubject, site referenceSite) bool {
 	if subject.isMethod {
 		_, imported := site.imports[site.qualifier]
@@ -483,8 +502,10 @@ func insideOwnSpan(subject coverageSubject, file string, line int) bool {
 }
 
 // coveredByTarget reports whether a target of an admissible card covers line of file.
-// A re-signed member admits only its own card, since no earlier card can call a signature that does not exist yet; a deleted member admits its own card and every earlier one.
-// A target covers the line when it is the file's self glyph, the self glyph of the file's directory, or a member glyph whose resolved span holds the line.
+// A re-signed member admits only its own card, since no earlier card can call a signature that does not exist yet;
+// a deleted member admits its own card and every earlier one.
+// A target covers the line when it is the file's self glyph, the self glyph of the file's directory,
+// or a member glyph whose resolved span holds the line.
 func coveredByTarget(plan *planparser.Plan, subject coverageSubject, file string, line int, answers map[string]quarry.ResolveResult, partitioned map[string]bool) bool {
 	for _, c := range plan.Cards {
 		admissible := c.Number == subject.card.Number || (subject.deleted && c.Number < subject.card.Number)
@@ -531,7 +552,7 @@ func insideLaterEditRegion(regions []editRegion, cardNumber int, file string, li
 	return len(laterEditRegions(regions, cardNumber, file, line)) > 0
 }
 
-// uncoveredFinding is the caller-uncovered finding for subject's references at lines of file.
+// uncoveredFinding returns the caller-uncovered finding for subject's references at lines of file.
 // It is always blocking, since every reference it reports is resolved to the subject.
 func uncoveredFinding(subject coverageSubject, file string, lines []int) Finding {
 	verb, way := coverageVerbAndWay(subject, []string{file})
@@ -547,7 +568,8 @@ func uncoveredFinding(subject coverageSubject, file string, lines []int) Finding
 	}
 }
 
-// unresolvedMethodFinding is the informational caller-uncovered finding for a method subject, one per subject: references maps each file onto the lines where its name follows a dot.
+// unresolvedMethodFinding returns the informational caller-uncovered finding for a method subject, one per subject:
+// references maps each file onto the lines where its name follows a dot.
 // The receiver of those matches is not resolved, so none is known to call the method.
 func unresolvedMethodFinding(subject coverageSubject, references map[string][]int) Finding {
 	files := make([]string, 0, len(references))
@@ -573,7 +595,8 @@ func unresolvedMethodFinding(subject coverageSubject, references map[string][]in
 }
 
 // coverageVerbAndWay returns what subject's card does to the member and how a finding about it is cleared.
-// files are the files the finding names; when any ends in _test.go the way offers only the member glyph, since listing a test file under Edit is refused.
+// files are the files the finding names;
+// when any ends in _test.go the way offers only the member glyph, since listing a test file under Edit is refused.
 func coverageVerbAndWay(subject coverageSubject, files []string) (verb, way string) {
 	listing := "list the file, or the member glyph whose body holds the reference"
 	if slices.ContainsFunc(files, func(file string) bool { return strings.HasSuffix(file, "_test.go") }) {

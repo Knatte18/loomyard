@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWatcher_FollowsAConfigChangedWhileItRuns changes the hard cap under one live watcher.
-// The contents differ in length, so each write reads as a change whatever the file system's time resolution.
 func TestWatcher_FollowsAConfigChangedWhileItRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,6 +22,7 @@ func TestWatcher_FollowsAConfigChangedWhileItRuns(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The contents differ in length, so each write reads as a change whatever the file system's time resolution.
 	write := func(content string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

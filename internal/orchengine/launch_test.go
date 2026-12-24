@@ -1,3 +1,5 @@
+// launch_test.go tests the orch's start decision and its choice of start prompt.
+
 package orchengine
 
 import (
@@ -25,6 +27,7 @@ func TestDecideStart(t *testing.T) {
 	}
 }
 
+// existsOnly returns an existence check that reports true for the given paths and no other.
 func existsOnly(paths ...string) func(string) bool {
 	return func(p string) bool {
 		for _, q := range paths {

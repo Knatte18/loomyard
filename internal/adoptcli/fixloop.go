@@ -1,4 +1,4 @@
-// fixloop.go files the fix task of a failed adopt check through the `fronttask` package, up to the try limit.
+// fixloop.go files the fix task of a failed adopt check, up to the try limit.
 // It keeps the try count in the hold and words that task's slug and body.
 
 package adoptcli
@@ -29,7 +29,7 @@ import (
 const (
 	// fixSlugPrefixHead opens the slug of every fix task.
 	fixSlugPrefixHead = "adopt-fix-"
-	// fixSlugNumberRoom is the room the `-t999` suffix of a fix slug keeps within `boardengine.MaxSlugLength`.
+	// fixSlugNumberRoom is the room the `-t999` suffix of a fix slug keeps within the board's maximum slug length.
 	fixSlugNumberRoom = len("-t999")
 	// fixSlugHashDigits is the count of hex digits of the subject's SHA-256 a cut prefix carries.
 	fixSlugHashDigits = 6
@@ -43,7 +43,7 @@ const (
 	fixLabelBug  = "bug"
 	fixLabelGate = "gate"
 	// fixLimitLineOpening opens the line that says a subject's fix tries ran out.
-	// The hold check posts that line as the dobby's notice.
+	// That line is posted as the dobby's notice.
 	fixLimitLineOpening = "the fix tries of "
 )
 
@@ -91,10 +91,10 @@ func fixRunHalted(status shedengine.Status, escalationEligible bool) bool {
 }
 
 // fixSlugPrefix returns the slug prefix of the subject's fix tasks:
-// `adopt-fix-<subject>` when that and `-t999` fit `boardengine.MaxSlugLength`.
+// `adopt-fix-<subject>` when that and `-t999` fit the board's maximum slug length.
 // Otherwise the prefix is `adopt-fix-`, the subject cut short, and a hyphen;
-// the tail is the first `fixSlugHashDigits` hex digits of the full subject's SHA-256.
-// The cut leaves room for the tail, so two long subjects sharing their cut get two prefixes.
+// the tail is the first few hex digits of the full subject's SHA-256.
+// Two long subjects sharing their cut get two prefixes.
 func fixSlugPrefix(subject string) string {
 	if full := fixSlugPrefixHead + subject; len(full)+fixSlugNumberRoom <= boardengine.MaxSlugLength {
 		return full
@@ -124,7 +124,7 @@ func nextFixSlug(prefix string, taken []string) string {
 }
 
 // failedTiers returns the failed tiers of record as `tier<N>` words and its failed tests as `<package> <test>` lines.
-// The lines are capped at `maxListedFailures`, and more counts the failed tests past that cap.
+// The lines are capped at the limit of listed failures, and more counts the failed tests past that cap.
 func failedTiers(record CheckRecord) (tiers, tests []string, more int) {
 	for _, tier := range record.Tiers {
 		if tier.Outcome != checkFailed {
@@ -213,7 +213,6 @@ func fixBody(subject, rerun string, record CheckRecord, suiteLog string) string 
 //  3. The try count the hold records is at the limit.
 //     Nothing is filed or removed.
 //  4. The own fix task is a draft or halted, and it is removed.
-//     A failed removal files nothing.
 //  5. A fix task is filed with the next free slug.
 //     The adopt-fix hold is written with the try count plus one between the entry's creation and its release.
 //
@@ -372,7 +371,7 @@ func fixRemovalError(deps fixDeps, slug string, err error) string {
 // The try limit is `beam.adopt_fix_tries` of the config stack of the subject's worktree,
 // and the board's vocabulary is the prime's.
 // FixHold writes the hold of this machine with the subject's tries alone.
-// It leaves Tries and Rerun unset, which its caller sets.
+// It leaves Tries and Rerun unset; the caller must set them.
 func hubFixDeps(prime *lymcwd.Location, subject string) (fixDeps, error) {
 	worktree, err := resolveSubjectWorktree(prime, subject)
 	if err != nil {
@@ -427,7 +426,6 @@ func hubFixDeps(prime *lymcwd.Location, subject string) (fixDeps, error) {
 
 // hubEscalationEligible returns the escalation read of the hub of prime:
 // whether the batten run of a slug stands at a producer whose escalation the arbiter admits.
-// The read goes through the readers of the slug's pair.
 // A run record or a pair that does not read counts as not eligible.
 func hubEscalationEligible(prime *lymcwd.Location) func(slug string) bool {
 	return func(slug string) bool {

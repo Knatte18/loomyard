@@ -11,10 +11,10 @@ import (
 // teardownProgram is the program name the drop of a removed run's mail is signed with.
 const teardownProgram = "TEARDOWN"
 
-// InstallRunMailDropper installs pairteardown's run mail dropper for this process,
+// InstallRunMailDropper installs the run mail dropper for this process,
 // so a pair's teardown drops the unread creel mail about its run, signed as the TEARDOWN program.
-// A hub with no creel journal holds no mail, so the drop starts no daemon there.
-// Creel refuses a program claim from the pane of a strand that is no orch's, so a teardown run there drops nothing.
+// The drop starts no daemon in a hub with no creel journal.
+// A teardown run from the pane of a strand that is no orch's drops nothing.
 func InstallRunMailDropper() {
 	pairteardown.InstallRunMailDropper(dropRunMail)
 }

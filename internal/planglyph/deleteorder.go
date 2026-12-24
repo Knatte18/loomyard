@@ -1,5 +1,5 @@
-// deleteorder.go implements LaterDeleteReferences, the delete-before-reference check: a card that deletes a symbol while a later card's Edit code still references it.
-// The references come from the computation caller-uncovered shares (memberReferences), so a member is found by identity and never by its bare word.
+// deleteorder.go implements LaterDeleteReferences, the delete-before-reference check:
+// a card that deletes a symbol while a later card's Edit code still references it.
 
 package planglyph
 
@@ -36,7 +36,8 @@ const (
 	shapePackage
 )
 
-// classifyDeleteOrderRef classifies ref and returns its parsed glyph for the member and package shapes, and its repository-relative path for the file and package shapes.
+// classifyDeleteOrderRef classifies ref and returns its parsed glyph for the member and package shapes,
+// and its repository-relative path for the file and package shapes.
 func classifyDeleteOrderRef(plan *planparser.Plan, ref string) (refShape, glyph.Glyph, string) {
 	if planparser.IsHandleRef(ref) {
 		return shapeOther, glyph.Glyph{}, ""
@@ -82,7 +83,8 @@ type editTarget struct {
 	path  string
 }
 
-// collectEditTargets returns, in card and body order, every Edit- and Extends-group target of cards, limited to member glyphs and files.
+// collectEditTargets returns, in card and body order, every Edit- and Extends-group target of cards,
+// limited to member glyphs and files.
 func collectEditTargets(plan *planparser.Plan, cards []planparser.Card) []editTarget {
 	var edits []editTarget
 	for _, c := range cards {
@@ -101,7 +103,8 @@ func collectEditTargets(plan *planparser.Plan, cards []planparser.Card) []editTa
 	return edits
 }
 
-// buildEditRegions returns the code each of edits covers: the whole file for a file target, and each resolved span for a member glyph answered in index.
+// buildEditRegions returns the code each of edits covers:
+// the whole file for a file target, and each resolved span for a member glyph answered in index.
 // A member whose answer cannot be read adds a glyph-rejected finding instead of a region.
 func buildEditRegions(edits []editTarget, index map[string]quarry.ResolveResult, partitioned map[string]bool) ([]editRegion, []Finding) {
 	var regions []editRegion
@@ -139,6 +142,7 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 		return nil, nil
 	}
 
+	// pendingDelete is one Delete target to check, with the card that deletes it and its shape.
 	type pendingDelete struct {
 		card  planparser.Card
 		ref   string
@@ -214,7 +218,8 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 
 	allRegions, regionFindings := buildEditRegions(edits, index, partitioned)
 	findings = append(findings, regionFindings...)
-	// Cards added from deleting only supply exemption regions; a holder is reported only from a card in later.
+	// Cards added from deleting only supply exemption regions;
+	// a holder is reported only from a card in later.
 	regions := slices.DeleteFunc(slices.Clone(allRegions), func(r editRegion) bool {
 		return !slices.ContainsFunc(later, func(c planparser.Card) bool { return c.Number == r.card.Number })
 	})
@@ -238,12 +243,17 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 	return append(findings, importFindings...), err
 }
 
-// deleteOrderFindings returns, for each deleted subject, the delete-before-reference findings for its references that lie inside a later card's Edit region.
-// A line that an Edit region of the deleting card or an earlier card also holds is skipped, since that card rewrites it before any later card runs.
+// deleteOrderFindings returns, for each deleted subject,
+// the delete-before-reference findings for its references that lie inside a later card's Edit region.
+// A line that an Edit region of the deleting card or an earlier card also holds is skipped,
+// since that card rewrites it before any later card runs.
 // A resolved line gets one blocking finding, naming the first later card whose region holds it.
-// A method's name-only lines get one informational finding per subject, naming every file with its lines and each later card whose region holds one of them.
-// resolved and nameOnly are memberReferences' answers, one map per subject; a re-signed subject is skipped, since its references are caller-uncovered's.
-// regions are the later cards' Edit regions, the only ones reported; allRegions adds the deleting cards' regions and serves only the rewritten-line exemption.
+// A method's name-only lines get one informational finding per subject,
+// naming every file with its lines and each later card whose region holds one of them.
+// resolved and nameOnly hold, for each subject in the same order, the referencing lines of each file;
+// a re-signed subject is skipped.
+// regions are the later cards' Edit regions, in card order, and the only ones reported;
+// allRegions adds the deleting cards' regions and serves only the rewritten-line exemption.
 func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[string][]int, regions, allRegions []editRegion) []Finding {
 	var findings []Finding
 	for i, subject := range subjects {
@@ -304,7 +314,9 @@ func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[st
 	return findings
 }
 
-// unrewrittenLaterEditRegions returns, in order, the regions of cards numbered above cardNumber whose code holds line of file, or none when a region of allRegions of a card numbered at or below cardNumber also holds it.
+// unrewrittenLaterEditRegions returns, in order,
+// the regions of cards numbered above cardNumber whose code holds line of file,
+// or none when a region of allRegions of a card numbered at or below cardNumber also holds it.
 func unrewrittenLaterEditRegions(regions, allRegions []editRegion, cardNumber int, file string, line int) []editRegion {
 	rewritten := slices.ContainsFunc(allRegions, func(r editRegion) bool {
 		return r.card.Number <= cardNumber && r.holds(file, line)
@@ -315,9 +327,12 @@ func unrewrittenLaterEditRegions(regions, allRegions []editRegion, cardNumber in
 	return laterEditRegions(regions, cardNumber, file, line)
 }
 
-// laterImportFindings returns a blocking delete-before-reference finding for each quoted import of a package that a card in deleting deletes, found in the code of a later card's region.
+// laterImportFindings returns a blocking delete-before-reference finding
+// for each quoted import of a package that a card in deleting deletes,
+// found in the code of a later card's region.
 // A package is deleted by a package self glyph in a Delete group.
-// Only regions in Go files outside the directories the go tool ignores are searched, and a region file absent from disk is skipped.
+// Only regions in Go files outside the directories the go tool ignores are searched,
+// and a region file absent from disk is skipped.
 func laterImportFindings(plan *planparser.Plan, deleting []planparser.Card, regions []editRegion, worktreeRoot string) ([]Finding, error) {
 	linesOf := make(map[string][]string)
 	readLines := func(file string) ([]string, error) {
@@ -411,7 +426,8 @@ func ignoredByGoTool(dirName string) bool {
 	return dirName == "testdata" || dirName == "vendor" || strings.HasPrefix(dirName, ".") || strings.HasPrefix(dirName, "_")
 }
 
-// isGoToolSource reports whether file, slash-separated and relative to the worktree root, is Go source in a directory the go tool reads.
+// isGoToolSource reports whether file, slash-separated and relative to the worktree root,
+// is Go source in a directory the go tool reads.
 func isGoToolSource(file string) bool {
 	if path.Ext(file) != ".go" {
 		return false
@@ -423,10 +439,11 @@ func isGoToolSource(file string) bool {
 	return !slices.ContainsFunc(strings.Split(dir, "/"), ignoredByGoTool)
 }
 
-// partitionedAnswers classifies each ambiguous answer of answers once, reading its candidate files under worktreeRoot, and returns the targets whose candidates no single build environment selects together.
-// A pass that consults one answer many times builds the map once, so no candidate file is read again per consultation.
-// It tests the candidates rather than the status: only an ambiguous answer carries two or more.
-// goSource reports whether the candidates are Go source; without it no answer is partitioned.
+// partitionedAnswers returns the targets of answers whose ambiguous candidates
+// no single build environment selects together.
+// worktreeRoot is the root the candidate files are read under.
+// goSource reports whether the candidates are Go source;
+// without it no answer is partitioned.
 func partitionedAnswers(goSource bool, worktreeRoot string, answers map[string]quarry.ResolveResult) map[string]bool {
 	partitioned := make(map[string]bool)
 	for target, answer := range answers {
@@ -437,8 +454,12 @@ func partitionedAnswers(goSource bool, worktreeRoot string, answers map[string]q
 	return partitioned
 }
 
-// answerSymbols returns the declarations a resolve answer names: the symbols of a found or multipart answer, the candidates of an ambiguous one that partitioned reports partitioned by build constraints, and none for a not_found or any other ambiguous one.
-// readable is false for an answer outside quarry's four-value vocabulary, a pre-resolution rejection included, so the caller fails closed.
+// answerSymbols returns the declarations a resolve answer names:
+// the symbols of a found or multipart answer,
+// the candidates of an ambiguous one that partitioned reports partitioned by build constraints,
+// and none for a not_found or any other ambiguous one.
+// readable is false for an answer whose status is none of found, multipart, ambiguous and not_found,
+// a pre-resolution rejection included.
 func answerSymbols(r quarry.ResolveResult, partitioned bool) (symbols []quarry.Symbol, readable bool) {
 	switch r.Status {
 	case quarry.StatusFound, quarry.StatusMultipart:
@@ -455,7 +476,8 @@ func answerSymbols(r quarry.ResolveResult, partitioned bool) (symbols []quarry.S
 	}
 }
 
-// unreadableAnswerFinding is the blocking glyph-rejected finding for a target of card whose answer answerSymbols could not read; noun names the target's group.
+// unreadableAnswerFinding returns the blocking glyph-rejected finding for a target of card whose answer could not be read;
+// noun names the target's group.
 func unreadableAnswerFinding(card planparser.Card, noun, target string, r quarry.ResolveResult) Finding {
 	return Finding{
 		Check:    "glyph-rejected",

@@ -1,7 +1,6 @@
 // watcher_replies.go is the watcher's handling of the orch's replies to the note request.
-// It honours a `defer` of a soft cycle and refuses one of any other cycle by mail.
-// It also keeps the note gate shut while the orch still has such a refusal to act on.
-// An unread refusal is withdrawn when the note phase aborts.
+// It honours a `defer` of a soft cycle and refuses one of any other cycle by mail,
+// and it keeps the note gate shut while the orch still has such a refusal to act on.
 
 package orchengine
 
@@ -27,12 +26,12 @@ const (
 // It cannot act on a reply until then.
 var errNotBound = errors.New("orch: the watcher is not bound to the recorded strand yet")
 
-// readReplies handles the messages of the watcher's creel mailbox before the client acknowledges the read.
+// readReplies handles the messages of the watcher's creel mailbox.
 // A failure leaves the messages unread.
 // Only a reply from the orch strand whose `reply_to` is the pending note request or its newest refusal counts;
 // every other message is logged and dropped.
 // A `defer` body declines a soft cycle whose note is still unwritten.
-// In any other cycle whose note is unwritten it is recorded as a refusal owed, which the handoff phase posts.
+// In any other cycle whose note is unwritten it is recorded as a refusal owed, to be posted in the handoff phase.
 // It is ignored once the note is written, since the cycle goes on at the turn's end.
 // A body starting with `written` is logged and dropped, since the note gate reads the note itself.
 // Any other body is logged and dropped too.
@@ -104,13 +103,13 @@ func (w *Watcher) postDeferRefusal(st *State, now time.Time) error {
 }
 
 // settleDeferRefusal reports whether a passed note gate may act, given a refusal posted during the phase.
-// A refusal the orch has read starts or continues a turn, so the newest turn end must come after the read.
-// The two times are compared in whole seconds.
+// A refusal the orch has read starts or continues a turn,
+// so the newest turn end must come in a later second than the read.
 // A turn end recorded before the read, in the same second included, never counts:
 // mail that wakes an idle orch follows the turn end that left it idle, and the note is written in the new turn.
 // An unread refusal is withdrawn, so it never reaches the session after its context was cleared or compacted.
 // One that creel did not remove is being read, and one with no id yet is still being sent: both answer false.
-// A failed creel call is recorded through `creelFailed` and answers false.
+// A failed creel call is recorded and answers false.
 func (w *Watcher) settleDeferRefusal(st *State) (bool, error) {
 	if st.DeferRefusal != DeferRefusalSent {
 		return true, w.clearWithdrawnResumeLine(st)
@@ -137,7 +136,7 @@ func (w *Watcher) settleDeferRefusal(st *State) (bool, error) {
 
 // abortHandoff ends the note phase with reason, withdrawing first a refusal the orch has not read.
 // Without the withdraw the refusal would later tell the orch that an ended cycle still waits for its note.
-// A failed creel call is recorded through `creelFailed` and keeps the phase, so the next tick tries the abort again.
+// A failed creel call is recorded and keeps the phase.
 func (w *Watcher) abortHandoff(st State, reason string) error {
 	if st.DeferRefusal == DeferRefusalSent && st.RequestID != 0 {
 		readAt, err := w.creel.MailReadAt(st.RequestID)
@@ -157,11 +156,11 @@ func (w *Watcher) abortHandoff(st State, reason string) error {
 }
 
 // withdrawUnreadRefusal withdraws the unread refusal st holds and reports whether creel removed it.
-// A refusal an earlier withdraw removed, whose answer or save was lost, counts as removed:
-// creel journals it as withdrawn, though a later withdraw no longer lists it.
+// A refusal an earlier withdraw removed, whose answer or save was lost, counts as removed,
+// though a later withdraw no longer lists it.
 // The withdraw is receiver-wide, so it can also remove the resume line of a lifted pause;
-// State.ResumeLineWithdrawn records that and is saved before any call that can fail.
-// A failed creel call is recorded through `creelFailed` and answers held.
+// State.ResumeLineWithdrawn records that and is saved, also when a later call fails.
+// A failed creel call is recorded and answers held.
 func (w *Watcher) withdrawUnreadRefusal(st *State) (removed, held bool, err error) {
 	name, err := w.orchName(*st)
 	if err != nil {

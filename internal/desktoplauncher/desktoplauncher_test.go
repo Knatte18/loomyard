@@ -1,4 +1,4 @@
-// desktoplauncher_test.go covers the launcher files Add writes, Remove takes away and Shortnames lists.
+// desktoplauncher_test.go covers writing, removing and listing the launcher files.
 // Each test works in a temporary desktop.
 
 package desktoplauncher_test

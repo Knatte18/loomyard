@@ -1,6 +1,4 @@
 // moveaccount.go implements the hidden `move-account` orch verb and its detached start.
-// A change of the account setting of the prime or a beam starts it.
-// So does a bring-up run inside the orch's own pane that checks the orch's account.
 // The orch's relaunch then outlives the process that asked for it, which may be the orch itself.
 
 package orchcli
@@ -41,7 +39,7 @@ const actionNotRunning = "not-running"
 // StartAccountMove starts `<lym> orch move-account` detached in the worktree at location.
 // The child waits for the process afterPID to exit.
 // It then relaunches the orch with a resume when its setting resolves to another account than it runs on.
-// A process afterPID that still runs after the wait leaves the orch unmoved, with the reason in the log.
+// The orch is moved only when the process afterPID exits within the child's wait.
 // The child's output is appended to the orch's watch log.
 // StartAccountMove returns once the child has started.
 // It is a no-op under go test, since the running binary there is the test binary.
@@ -74,7 +72,7 @@ func startAccountMove(location *lymcwd.Location, afterPID int, onFailedCheck boo
 	return nil
 }
 
-// moveAccountCmd builds the hidden `move-account` subcommand, which startAccountMove launches detached.
+// moveAccountCmd builds the hidden `move-account` subcommand, which is launched detached.
 func (c *orchCLI) moveAccountCmd() *cobra.Command {
 	var afterPID int
 	var onFailedCheck bool
@@ -117,7 +115,7 @@ it detached, and so does lym beam start run inside the orch's own pane.`,
 	return cmd
 }
 
-// awaitExit waits until the process pid is gone, for at most moveAccountWaitCap; a pid of 0 waits for nothing.
+// awaitExit waits until the process pid is gone, for at most the move's wait cap; a pid of 0 waits for nothing.
 func awaitExit(pid int, sleep func(time.Duration)) {
 	for waited := time.Duration(0); pid > 0 && waited < moveAccountWaitCap && proc.IsRunning(pid); waited += moveAccountWaitTick {
 		sleep(moveAccountWaitTick)
@@ -130,9 +128,6 @@ func awaitExit(pid int, sleep func(time.Duration)) {
 // It holds start.lock while it does.
 // An orch on that account already is left alone.
 // An orch with no live strand is left to its next bring-up.
-// That bring-up checks the run of the strand the orch state records, when still listed, before it resumes it;
-// with no strand listed it resumes on the recorded account, and the bring-up after it checks it.
-// A renewal that fails is an error.
 func (c *orchCLI) moveAccount(always bool) (BeamUpReport, error) {
 	report := BeamUpReport{Worktree: c.location.WorktreeName}
 	if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
@@ -176,12 +171,12 @@ func (c *orchCLI) moveAccount(always bool) (BeamUpReport, error) {
 	return report, nil
 }
 
-// checkOrchAccount checks the account of the live orch strand for a bring-up, relaunching the orch when the check fails.
-// A bring-up that runs inside the strand's own pane checks nothing itself:
-// removing the strand would end the bring-up before the new orch launched, leaving no orch.
+// checkOrchAccount checks the account of the live orch strand, relaunching the orch when the check fails.
+// A call from inside the strand's own pane checks nothing itself:
+// removing the strand would end the calling process before the new orch launched, leaving no orch.
 // It starts a detached move instead, which waits for this process to exit, then checks and relaunches,
 // and it adds a warning to report that says so.
-// A process still running after the move's wait leaves the orch unmoved, which the warning names.
+// The orch is moved only when this process exits within the move's wait, as the warning says.
 // A move that does not start adds a warning naming the way forward, and the orch runs on.
 // It returns the prompt source of a relaunch made here, empty when it relaunched nothing.
 func (c *orchCLI) checkOrchAccount(strand reedengine.StrandStatus, report *BeamUpReport) (string, error) {

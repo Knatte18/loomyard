@@ -20,18 +20,18 @@ import (
 const sinkMaxBytes = 8 * 1024 * 1024
 
 // LogsDir returns the worktree-level directory where the durable trace sink writes one file per process.
-// The directory lies under the ephemeral `.lym` directory, which is anchored at `AnchorPath`.
-// It is never under the durable, fabric-synced `_lym` tree.
+// The directory lies under the ephemeral `.lym` directory at the anchor path of l,
+// never under the durable, synced `_lym` tree.
 func LogsDir(l *lymcwd.Location) string {
 	return LogsDirAt(l.AnchorPath())
 }
 
 // LogsDirAt returns the trace-file directory under anchorPath.
-// It is for a caller that holds an anchor path rather than a `lymcwd.Location`.
 func LogsDirAt(anchorPath string) string {
 	return filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.LogsDirName)
 }
 
+// sinkHeader holds the static fields of the trace file's header record.
 type sinkHeader struct {
 	Command      string
 	Argv         []string
@@ -56,8 +56,6 @@ func armHeader() {
 }
 
 // Arm captures the durable sink's static header fields ahead of the first log call.
-// It takes sinkMu itself, because every reader and writer of headerOnce and header must agree on one mutex.
-// Callers outside the package cannot hold sinkMu, so Arm must take it.
 func Arm() {
 	sinkMu.Lock()
 	defer sinkMu.Unlock()
@@ -80,10 +78,10 @@ var sinkBytesWritten int64
 var sinkTruncated bool
 
 // ensureDurableSink lazily resolves and arms the durable trace-file sink, at most once per sink generation.
-// It runs under sinkMu, which the sink's other entry points also take, so an arm never interleaves with a redirect.
-// It never keeps a file handle open between calls: the trace file is opened, header-written, and closed again here.
-// Every later record is written by opening, appending to and closing the file under sinkMu.
-// No descriptor is ever held pinned to the old location, so the sink survives its directory being renamed mid-process.
+// It reports whether the sink came up.
+// An arm never interleaves with a redirect of the sink directory.
+// It leaves no file open, so no descriptor stays pinned to the old location
+// when the sink directory is renamed mid-process.
 // Callers must not hold sinkMu: it is a plain, non-reentrant Mutex, so a nested call deadlocks.
 func ensureDurableSink() bool {
 	sinkMu.Lock()
@@ -96,10 +94,9 @@ func ensureDurableSink() bool {
 	return sinkOK
 }
 
-// armDurableSinkLocked performs the one-time resolve, open and header write of the durable sink.
+// armDurableSinkLocked does the one-time setup of the durable sink: it creates the trace file and writes its header.
 // It reports whether the sink came up.
 // Callers hold sinkMu.
-// It is a separate function so every failure path is a plain `return false` at one level of nesting.
 func armDurableSinkLocked() bool {
 	dir, worktreeRoot, anchorPath, ok := resolveSinkDirLocked()
 	if !ok {
@@ -208,8 +205,7 @@ func TraceFile() string {
 }
 
 // TraceDir returns the directory the durable sink would write to, or "" when none resolves.
-// It lets a caller list trace files by trace id without arming a sink of its own;
-// it never arms the sink, creates anything, or sweeps, so the directory need not exist yet.
+// It never arms the sink, creates anything, or sweeps, so the directory need not exist yet.
 func TraceDir() string {
 	sinkMu.Lock()
 	defer sinkMu.Unlock()
@@ -223,10 +219,9 @@ func TraceDir() string {
 
 // isLymWorktree reports whether layout names a worktree lym owns, by the durable `_lym` tree at its anchor.
 //
-// The gate is needed because `lymcwd.Resolve` succeeds for any plain git repository, since no hub is required.
-// Without the gate, the cwd-anchored resolution writes trace files into a checkout lym does not own.
-// A non-zero exit, reported through `NotifyExit`, force-arms the sink, so refused commands reach this gate too.
-// In standalone mode nothing lym writes may land in the repository it drives.
+// A plain git repository without that tree is not owned, and no trace file may be written into it,
+// not even for a refused command that exits non-zero:
+// in standalone mode nothing lym writes may land in the repository it drives.
 //
 // A command run in a git worktree that lym has not wired therefore writes no trace file.
 // That is intended: writing one there would be the defect.
@@ -254,8 +249,8 @@ func headerLine() string {
 }
 
 // writeDurable writes p to the durable sink, enforcing the size cap and truncation marker.
-// Each write opens the sink file, appends, and closes it again, all under sinkMu.
-// No descriptor outlives the call, so a directory rename cannot invalidate one.
+// It holds no file open after it returns, so a rename of the sink directory invalidates no descriptor.
+// Callers must not hold sinkMu.
 func writeDurable(p []byte) (int, error) {
 	sinkMu.Lock()
 	defer sinkMu.Unlock()
@@ -276,9 +271,8 @@ func writeDurable(p []byte) (int, error) {
 	return n, err
 }
 
-// appendToSink opens sinkPath, appends p, and closes the file again.
+// appendToSink appends p to the trace file at sinkPath and holds no file open after it returns.
 // Callers hold sinkMu.
-// Every append to the durable sink after its header goes through here.
 func appendToSink(p []byte) (int, error) {
 	f, err := os.OpenFile(sinkPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {

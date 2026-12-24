@@ -1,6 +1,5 @@
-// resolve.go implements statusFindings, the resolve status policy layered onto every batched
-// Resolve answer that is not a Create group's own target — Create's inversion is card 18's, in
-// create.go, and is deliberately not woven in here so this policy stays readable on its own.
+// resolve.go implements statusFindings, the resolve status policy
+// layered onto every batched Resolve answer that is not a Create group's own target.
 
 package planglyph
 
@@ -14,12 +13,10 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// targetCards indexes plan's cards by every glyph target they reference — Targets, Uses, and both
-// Pairs endpoints alike — so a resolve-backed finding can be attributed to every card that
-// references the target, one finding per referencing card, rather than one unattributed finding.
-// A card referencing the same target more than once (both endpoints of every Pairs entry are also
-// projected into Targets, so a Rename card always does) is indexed once per target, never once per
-// occurrence — otherwise one defect reported as two identical findings against the same card.
+// targetCards returns plan's cards indexed by every glyph target they reference:
+// Targets, Uses and both Pairs endpoints alike.
+// A card referencing the same target more than once stands once under that target,
+// so one defect is never reported as two identical findings against the same card.
 func targetCards(plan *planparser.Plan) map[string][]planparser.Card {
 	index := make(map[string][]planparser.Card)
 	seen := make(map[string]map[string]bool)
@@ -57,24 +54,23 @@ func sortedCards(cards []planparser.Card) []planparser.Card {
 	return sorted
 }
 
-// statusFindings turns each of results into the finding its Status (or, absent a Status, its
-// Error/Reason pre-resolution rejection) calls for, attributed to every card that references the
-// target: found and multipart both pass with no finding — multipart marks one symbol the language
-// lets be declared in several places, not a defect; ambiguous is the blocking finding
-// glyph-ambiguous, listing every ResolveResult.Candidates entry by its ID, file and build
-// constraint, unless classifyAmbiguity reports the candidates partitioned by build constraints,
-// which pass like multipart; a self glyph two alphabets both match is ambiguous with no candidates,
-// and its detail is crossAlphabetDetail's instead of an empty list; not_found is the
-// blocking finding glyph-not-found, whose detail branches on ResolveResult.Unit — found means the
-// unit is there and only the member is missing (a misspelled member), not_found means the unit
-// itself is missing (a misspelled unit); and EVERY other answer is the blocking finding
-// glyph-rejected — a result carrying no Status at all, which is quarry's pre-resolution rejection
-// carrying Error and Reason instead, and equally a status outside quarry's four-value vocabulary,
-// so the policy fails closed rather than passing an answer it has not been taught to read.
+// statusFindings returns the findings that the Status of each of results calls for,
+// or, absent a Status, its Error and Reason,
+// attributed to every card that references the target.
+// found and multipart both pass with no finding:
+// multipart marks one symbol the language lets be declared in several places, not a defect.
+// ambiguous is the blocking finding glyph-ambiguous, listing every candidate by its ID, file and build constraint,
+// unless the candidates are partitioned by build constraints, which pass like multipart.
+// A self glyph two alphabets both match is ambiguous with no candidates,
+// and its detail names the matching languages and the way forward instead of an empty list.
+// not_found is the blocking finding glyph-not-found,
+// whose detail tells a missing member in an existing unit (a misspelled member)
+// from a missing unit (a misspelled unit).
+// EVERY other answer is the blocking finding glyph-rejected, so the policy fails closed:
+// a result carrying no Status at all, which is a pre-resolution rejection carrying Error and Reason instead,
+// and equally a status outside the four-value resolve vocabulary.
 //
-// This function does not special-case a Create group's targets: resolvePass excludes those before
-// calling statusFindings, and create.go's createFindings handles them instead, so this policy
-// stays readable on its own.
+// results holds no Create group's target: this policy does not special-case one.
 //
 // created maps the glyph of each member a Create handle names to the number of the earliest card that creates it.
 // A not_found target that created holds is no finding for a card numbered at or after its creator.
@@ -91,8 +87,9 @@ func statusFindings(plan *planparser.Plan, worktreeRoot string, results []quarry
 		verdict, readable, classified := resolveVerdict(plan.GoToolchain(), worktreeRoot, r)
 		switch {
 		case !readable:
-			// Fail closed: an absent Status is quarry's pre-resolution rejection of the target string itself, and any other value is a vocabulary this package has not been taught.
-			// resolveVerdict routes both here rather than passing them, so widening quarry's four-value vocabulary can never silently pass (crucible round opus-high-r9, R9-6).
+			// Fail closed: an absent Status is quarry's pre-resolution rejection of the target string itself,
+			// and any other value is a vocabulary this package has not been taught.
+			// Neither is passed, so widening quarry's four-value vocabulary can never silently pass.
 			for _, c := range cards {
 				findings = append(findings, Finding{
 					Check:    "glyph-rejected",
@@ -167,11 +164,13 @@ func missingDetail(r quarry.ResolveResult, creator int, created bool, members []
 	return detail
 }
 
-// resolveVerdict is the glyph-not-found status policy both statusFindings and ResolveGlyphs apply, so the two can never disagree about what resolves.
-// Found and multipart are GlyphFound; ambiguous is GlyphFound when classifyAmbiguity reports the candidates partitioned by build constraint, else GlyphAmbiguous; not_found is GlyphMissing.
-// readable is false for a pre-resolution rejection and for a status outside quarry's vocabulary, which are GlyphMissing, so the policy fails closed.
-// The classification of an ambiguous answer is returned for the candidate list and is the zero value for any other answer.
-// goSource reports whether the candidates are Go source, whose build constraints the classification reads.
+// resolveVerdict returns the glyph-not-found status policy's verdict on r.
+// Found and multipart are GlyphFound; not_found is GlyphMissing;
+// ambiguous is GlyphFound when the candidates are partitioned by build constraint, else GlyphAmbiguous.
+// readable is false for a pre-resolution rejection and for an unknown status,
+// which are GlyphMissing, so the policy fails closed.
+// classified is the classification of an ambiguous answer and is the zero value for any other answer.
+// goSource reports whether the candidates are Go source.
 func resolveVerdict(goSource bool, worktreeRoot string, r quarry.ResolveResult) (verdict planindex.GlyphVerdict, readable bool, classified ambiguity) {
 	switch r.Status {
 	case quarry.StatusFound, quarry.StatusMultipart:
@@ -189,15 +188,12 @@ func resolveVerdict(goSource bool, worktreeRoot string, r quarry.ResolveResult) 
 	}
 }
 
-// candidateList renders a batched Resolve answer's ambiguous candidates for an operator-facing
-// detail: each candidate's ID, with its declaring file and build constraint appended in
-// parentheses when the answer carries a file (Resolve fills Symbol.File because its entries span
-// files). The file is the
-// load-bearing half for the one ambiguity Go actually produces — the same name declared twice in
-// one unit — where every candidate shares a single glyph ID, so an ID-only rendering read
-// "ambiguous among: X, X", naming the collision without locating either declaration (crucible
-// round fable5-high-r2, F-R2-2). One renderer serves both ambiguous arms — statusFindings above
-// and createFindings (create.go) — so the two details cannot drift.
+// candidateList renders the ambiguous candidates of a resolve answer for an operator-facing detail:
+// each candidate's ID, with its declaring file and build constraint appended in parentheses
+// when it carries a file.
+// The file must not be left out.
+// In the one ambiguity Go produces, the same name declared twice in one unit,
+// every candidate shares a single glyph ID, so an ID alone locates neither declaration.
 func candidateList(candidates []constrainedCandidate) string {
 	parts := make([]string, 0, len(candidates))
 	for _, cand := range candidates {
@@ -211,8 +207,10 @@ func candidateList(candidates []constrainedCandidate) string {
 }
 
 // crossAlphabetDetail reports whether r is quarry's answer for a self glyph that two alphabets both match, and renders its detail.
-// Such an answer is ambiguous with no candidates and carries the matching languages, so it is told apart by those two facts and its status is never read.
-// The detail names the languages and the way forward, which constructs no path: name the file, a `.cs` file declaring the namespace or a file of the directory, as a slashed path self glyph, or a member, as `lym quarry glyphs` lists them.
+// Such an answer is ambiguous with no candidates and carries the matching languages.
+// The detail names the languages and the way forward, which constructs no path:
+// name the file, a `.cs` file declaring the namespace or a file of the directory, as a slashed path self glyph,
+// or a member, as `lym quarry glyphs` lists them.
 func crossAlphabetDetail(r quarry.ResolveResult) (string, bool) {
 	if len(r.Candidates) != 0 || len(r.Languages) == 0 {
 		return "", false
@@ -223,12 +221,10 @@ func crossAlphabetDetail(r quarry.ResolveResult) (string, bool) {
 	), true
 }
 
-// unreadableStatusDetail renders the glyph-rejected detail for a result whose Status neither
-// statusFindings nor createFindings can read: quarry.ResolveResult.Rejected reports whether r is
-// quarry's pre-resolution rejection of the target string itself, carried by Error and Reason
-// instead, while any other value is a resolve status outside the four-value vocabulary quarry
-// documents. noun names what the target is to the caller ("target", "Create target", "done-check
-// target"), so one renderer serves every fail-closed status policy in the package.
+// unreadableStatusDetail renders the glyph-rejected detail for r, a result whose Status cannot be read:
+// either a pre-resolution rejection of the target string itself, carried by Error and Reason instead,
+// or a resolve status outside the documented four-value vocabulary.
+// noun names what the target is to the caller, such as "target", "Create target" or "done-check target".
 func unreadableStatusDetail(noun, target string, r quarry.ResolveResult) string {
 	if r.Rejected() {
 		return fmt.Sprintf("%s %q was rejected before resolution: error %s, reason %q", noun, target, r.Error, r.Reason)

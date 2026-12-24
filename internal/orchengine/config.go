@@ -1,7 +1,5 @@
 // config.go defines the Config type, which mirrors orch.yaml's keys, and LoadConfig, which loads it.
-// LoadConfig resolves the orch config file through configengine.LoadOrTemplate with ConfigTemplate.
-// It falls back to the embedded template when the file is absent in every layer.
-// orch never reads config files or knows their on-disk layout itself.
+// LoadConfig falls back to the embedded template when the file is absent in every layer.
 
 package orchengine
 
@@ -17,8 +15,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Template defaults. The accessors floor a non-positive value to its default;
-// the poll interval is floored by pollFloor instead.
+// Template defaults.
+// A non-positive configured value is floored to its default,
+// except the poll interval, whose floor is one second.
 const (
 	defaultThresholdTokens     = 200000
 	defaultSoftThresholdTokens = 150000
@@ -28,7 +27,8 @@ const (
 	defaultPollIntervalMS      = 2000
 )
 
-// pollFloor is the shortest watcher tick interval; a configured value below it is floored to it.
+// pollFloor is the shortest watcher tick interval;
+// a configured value below it is floored to it.
 const pollFloor = time.Second
 
 // A compile-time check: the build fails when the template's poll interval is below pollFloor.
@@ -49,22 +49,36 @@ const permissionBypass = "bypass"
 // Config represents the resolved orch.yaml configuration.
 // Read the numeric knobs through their accessors, which floor a non-positive value.
 type Config struct {
-	Model  string `yaml:"model"`  // Model alias; empty is the provider default.
-	Effort string `yaml:"effort"` // Effort level in shuttle's engine vocabulary; empty is the provider default.
+	// Model alias;
+	// empty is the provider default.
+	Model string `yaml:"model"`
+	// Effort level in the engine's vocabulary;
+	// empty is the provider default.
+	Effort string `yaml:"effort"`
 
-	PermissionMode string `yaml:"permission_mode"` // Only bypass is accepted; LoadConfig resolves an empty value to bypass and refuses any other.
-	CycleMode      string `yaml:"cycle_mode"`      // CycleClear or CycleCompact; read it through Mode, which resolves empty to CycleCompact.
+	// Only bypass is accepted;
+	// an empty value resolves to bypass.
+	PermissionMode string `yaml:"permission_mode"`
+	// CycleClear or CycleCompact; read it through Mode, which resolves empty to CycleCompact.
+	CycleMode string `yaml:"cycle_mode"`
 
-	ThresholdTokens     int `yaml:"threshold_tokens"`      // Hard cap: context tokens at which the watcher cycles the session.
-	SoftThresholdTokens int `yaml:"soft_threshold_tokens"` // Context tokens at which the watcher may cycle at a natural break.
-	SoftIdleS           int `yaml:"soft_idle_s"`           // Seconds the newest turn end must be quiet before a soft cycle, and a DEFER's hold.
-	IdleGraceS          int `yaml:"idle_grace_s"`          // Seconds idle after the newest event before acting.
-	HandoffTimeoutS     int `yaml:"handoff_timeout_s"`     // Seconds the session gets to write its handoff.
-	PollIntervalMS      int `yaml:"poll_interval_ms"`      // Watcher tick interval in milliseconds.
+	// Hard cap: context tokens at which the watcher cycles the session.
+	ThresholdTokens int `yaml:"threshold_tokens"`
+	// Context tokens at which the watcher may cycle at a natural break.
+	SoftThresholdTokens int `yaml:"soft_threshold_tokens"`
+	// Seconds the newest turn end must be quiet before a soft cycle, and a DEFER's hold.
+	SoftIdleS int `yaml:"soft_idle_s"`
+	// Seconds idle after the newest event before acting.
+	IdleGraceS int `yaml:"idle_grace_s"`
+	// Seconds the session gets to write its handoff.
+	HandoffTimeoutS int `yaml:"handoff_timeout_s"`
+	// Watcher tick interval in milliseconds.
+	PollIntervalMS int `yaml:"poll_interval_ms"`
 
 	// RemoteControl reports whether every orch session lym launches or resumes starts with the provider's remote control on.
 	RemoteControl bool `yaml:"remote_control"`
-	// RemoteControlName is the template of the remote session's name; read it through RemoteControlSessionName.
+	// RemoteControlName is the template of the remote session's name;
+	// read it through RemoteControlSessionName.
 	RemoteControlName string `yaml:"remote_control_name"`
 }
 
@@ -99,9 +113,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals orch module configuration through the layer stack under dirs.
-// An absent config file in every layer resolves the embedded template;
-// a layer file that exists but is invalid still errors.
+// LoadConfig returns orch module configuration as resolved through the layer stack under dirs.
+// An absent config file in every layer resolves the embedded template.
 // module names the config file to read, so a caller may load a sibling file with orch's shape.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec := ConfigSpec()
@@ -143,10 +156,10 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 }
 
 // RemoteControlSessionName returns the remote session's name of the orch strand named name on machine.
-// It fills orch.remote_control_name in one pass.
-// {machine} takes machine and {hub} the hub's shortname.
+// The result is orch.remote_control_name with its placeholders filled:
+// {machine} takes machine and {hub} the hub's shortname,
 // {role} takes the strand's role and {name} its full name.
-// Other brace text stays literal.
+// A filled-in value is not filled again, and other brace text stays literal.
 func (c Config) RemoteControlSessionName(machine string, name agentname.Name) string {
 	return strings.NewReplacer(
 		remoteControlMachinePlaceholder, machine,
@@ -212,8 +225,8 @@ func (c Config) HandoffTimeout() time.Duration {
 }
 
 // PollInterval returns the watcher's tick interval.
-// A value below pollFloor, non-positive included, is floored to pollFloor so a zero can never busy-spin.
-// It floors silently; the config load warns once when the value is below the floor.
+// A value below one second, non-positive included, is floored to one second so a zero can never busy-spin.
+// It floors silently.
 func (c Config) PollInterval() time.Duration {
 	interval := time.Duration(c.PollIntervalMS) * time.Millisecond
 	if interval < pollFloor {

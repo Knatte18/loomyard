@@ -4,7 +4,6 @@ package gatecore
 
 // WatchPathsTier is one kept tier of a call that sets gate.tiers.<tier>.watch_paths.
 type WatchPathsTier struct {
-	// Number is the tier number.
 	Number int
 	// Touched is the first changed path a pattern of the tier matches, empty when none does.
 	Touched string

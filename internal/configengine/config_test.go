@@ -22,7 +22,7 @@ import (
 type baseState int
 
 const (
-	// baseAbsent returns a base directory that does not exist on disk.
+	// baseAbsent leaves the base directory nonexistent on disk.
 	baseAbsent baseState = iota
 	// baseNone creates the base directory and nothing in it: no _lym/.
 	baseNone
@@ -65,7 +65,7 @@ func newBase(t *testing.T, state baseState, module, content string) (baseDir, pa
 	return baseDir, configengine.ConfigFile(baseDir, module)
 }
 
-// boardSpec returns the per-worktree spec for the module named "board", which the loader tests load.
+// boardSpec returns the per-worktree spec for the module named "board".
 func boardSpec(template string, openMaps []string) configengine.Spec {
 	return configengine.Spec{Name: "board", Template: []byte(template), OpenMaps: openMaps}
 }
@@ -102,13 +102,12 @@ const openMapTemplate = "name: x\nlabels:\n  bug: a bug\n  feature: a feature\n"
 
 // loadCase is one config file against a template, loaded by a strict or a degrading loader.
 type loadCase struct {
-	name     string
-	template string
-	content  string
-	openMaps []string
-	// perNameMaps are the spec's per-name map paths.
+	name        string
+	template    string
+	content     string
+	openMaps    []string
 	perNameMaps []string
-	// env is set for the row with t.Setenv.
+	// env holds the environment variables set for the row.
 	env map[string]string
 	// wantFill is the one key-path the fill line names; empty means no fill line.
 	wantFill    string
@@ -139,11 +138,7 @@ func checkLoaded(t *testing.T, tc loadCase, resolved []byte, buf *logcapture.Buf
 	assertFileUnchanged(t, path, tc.content)
 }
 
-// TestLoad pins what the strict loader returns for a present file.
-// File values beat template defaults, a present empty value or emptied list is kept, and an extra key is tolerated.
-// A missing key loads at its template default with one fill line, and the file is left untouched.
-// Env markers resolve, and a declared open map is carried whole.
-// It serializes its rows because they swap the process-global logger output and set env variables.
+// Not parallel: the rows swap the process-global logger output and set env variables.
 func TestLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []loadCase{
@@ -249,8 +244,6 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// TestLoad_Refusals pins the strict loader's refusals and the text that names the way forward:
-// an absent file points at "lym config reconcile", a refusal reconcile cannot fix never hints at it.
 func TestLoad_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -401,7 +394,6 @@ func TestLoad_Refusals(t *testing.T) {
 	}
 }
 
-// TestMarkInvalid pins the mark's contract: the error text is unchanged, the wrapped error stays reachable, and a nil error stays nil.
 func TestMarkInvalid(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -422,10 +414,7 @@ func TestMarkInvalid(t *testing.T) {
 	}
 }
 
-// TestLoadOrTemplate pins the degrading loader.
-// A provably absent _lym/, config file or base directory resolves the template, with env overrides honored.
-// A present file loads exactly as the strict loader loads it.
-// It serializes its rows, because they swap the process-global logger output and set env variables.
+// Not parallel: the rows swap the process-global logger output and set env variables.
 func TestLoadOrTemplate(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -531,9 +520,6 @@ func TestLoadOrTemplate(t *testing.T) {
 	}
 }
 
-// TestLoadOrTemplate_UnsetRequiredEnv_WrapsAsConfigTemplate pins the error wrap of the fallback path.
-// With no _lym/ on disk, a template with a required ${env:NAME} marker and no variable returns an error.
-// The error names "config template:" and the module, and never a config file, since none exists on disk.
 func TestLoadOrTemplate_UnsetRequiredEnv_WrapsAsConfigTemplate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -554,9 +540,8 @@ func TestLoadOrTemplate_UnsetRequiredEnv_WrapsAsConfigTemplate(t *testing.T) {
 	}
 }
 
-// TestFindBaseDir pins that a base directory holding _lym/ is returned as is.
-// A base directory without it is refused with an error that satisfies errors.Is(err, ErrNotInitialized).
-// The sentinel is wrapped, not returned bare; the text still says "not initialized", since strict callers match on it.
+// The sentinel is wrapped, not returned bare;
+// the error text must keep saying "not initialized", since it is matched on.
 //
 //testtiming:keep pins FindBaseDir's own return value and its wrapped sentinel, which the covering Edit rows only match as text
 func TestFindBaseDir(t *testing.T) {
@@ -598,9 +583,6 @@ func TestFindBaseDir(t *testing.T) {
 	}
 }
 
-// TestErrNotInitialized_NotMatchedByUnrelatedError pins that the sentinel matches by identity.
-// A hand-constructed error with the same text does not satisfy errors.Is(err, configengine.ErrNotInitialized).
-//
 //testtiming:keep pins that the sentinel matches by identity and not by message text, which no covering test asserts
 func TestErrNotInitialized_NotMatchedByUnrelatedError(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -612,10 +594,6 @@ func TestErrNotInitialized_NotMatchedByUnrelatedError(t *testing.T) {
 	}
 }
 
-// TestConfigPaths pins the path constructors that configengine declares.
-// ConfigDir and ConfigFile live under LymDirName, and StagingFile lives under the .lym counterpart.
-// ConfigFileRel is relative and in lockstep with ConfigFile.
-// LymDirName is "_lym", as declared in internal/lymdirs.
 func TestConfigPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

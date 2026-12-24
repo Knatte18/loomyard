@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files live in the process run directory and go with it.
+// testmain_test.go sets up the package's test run.
+// The tests' temp files live in the process run directory and go with it.
 
 package agentconfig_test
 

@@ -1,4 +1,5 @@
-// hub_test.go pins the spawn of a land action: the command it builds, its output file, its spawn log and the refusal of a key outside the action table.
+// hub_test.go pins the spawn of a land action:
+// the command it builds, its output file, its spawn log and the refusal of a key outside the action table.
 
 package fronttask
 

@@ -30,9 +30,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOrchInBeam runs its rows as steps over one hub, which holds the beam "b" and a task pair.
 // The permission-mode row goes last, since it writes orch.yaml into the Bolt checkout, the prime's tracked config.
-// It calls t.Parallel as a whole and no row does, since the rows share the one hub.
+// The test calls t.Parallel as a whole and no row does, since the rows share the one hub.
 func TestOrchInBeam(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

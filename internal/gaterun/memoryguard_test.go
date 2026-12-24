@@ -27,7 +27,7 @@ const (
 	otherPID      = 60
 )
 
-// guardTree is a tier's tree: a shell, the go command, the test binary and one child the binary started.
+// guardTree returns a tier's tree: a shell, the go command, the test binary and one child the binary started.
 func guardTree(binaryRSS, childRSS int64) []proc.ProcessSample {
 	return []proc.ProcessSample{
 		{PID: 1, Path: "/bin/sh", RSS: 1 << 20},

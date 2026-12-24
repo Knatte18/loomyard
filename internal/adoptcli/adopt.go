@@ -1,6 +1,6 @@
 // adopt.go holds the types and helpers the foreground adopt shares.
 // It names the request, the outcome and the seams of every step, and resolves the request over the board's entries.
-// The ordered steps are in foreground.go.
+// The ordered steps are in `foreground.go`.
 
 package adoptcli
 
@@ -47,8 +47,10 @@ type stopError struct {
 	wayForward string
 }
 
+// Error implements error.
 func (e *stopError) Error() string { return e.err.Error() + "; " + e.wayForward }
 
+// Unwrap returns what went wrong, without the way forward.
 func (e *stopError) Unwrap() error { return e.err }
 
 // stopWith returns the error that stops the adopt with the message format and args describe, followed by wayForward.
@@ -84,7 +86,7 @@ type beamStepsOutcome struct {
 	Warnings         []string `json:"warnings,omitempty"`
 }
 
-// beamStepsOf returns the beam steps outcome of report, copying the fields adopt reports.
+// beamStepsOf returns the beam steps outcome of report, with the fields adopt reports.
 func beamStepsOf(report orchcli.BeamUpReport) *beamStepsOutcome {
 	return &beamStepsOutcome{
 		Dobby: report.Dobby, DobbyDetail: report.DobbyDetail, Action: report.Action,
@@ -112,8 +114,8 @@ type outcome struct {
 	CheckLines          []string
 }
 
-// adoptDeps holds the seam of every step, which the hub fills and the tests fake.
-// Identity reads this machine's identity, which every comparison of a recorded owner with this machine reads;
+// adoptDeps holds the seam of every step.
+// Identity reads this machine's identity, for comparing a recorded owner with this machine;
 // a nil Identity reads the name Machine returns alone.
 // PullBolt brings the local Bolt level with origin.
 // ParentOf names the slug of the pair a slug was forked from, or "" for the prime.
@@ -140,7 +142,7 @@ type outcome struct {
 // LandingHeld reports whether the pawl run of the beam slug holds the beam's landing hold.
 // The hold keeps the beam's steps from running; nil reads as no hold.
 // ResolveAccount resolves afresh the Claude account of a worktree the adopt added a pair for or takes a task over in.
-// It picks among this machine's registered accounts, and its refusal stops the adopt.
+// It picks among this machine's registered accounts.
 // PrimeName is the prime worktree's directory name.
 // Now reads the clock the hold is stamped with.
 type adoptDeps struct {
@@ -178,7 +180,7 @@ func (deps adoptDeps) hereIdentity(here string) (machinename.Identity, error) {
 	return deps.Identity()
 }
 
-// rerunOf returns the command that adopts subjects again, the way forward every stop of an adopt names.
+// rerunOf returns the command that adopts subjects again.
 func rerunOf(subjects []string) string {
 	return "lym adopt " + strings.Join(subjects, " ")
 }
@@ -203,9 +205,8 @@ func normalizedRequest(req request) request {
 	return req
 }
 
-// validateRequest holds the checks an adopt makes before any step.
-// It refuses a request that names no subject, one that pairs --all with slugs, and the take-hold flag with --all.
-// It then resolves the request over the board's owners and returns the beam slugs it adopts and whether it adopts root.
+// validateRequest checks req before any step of an adopt.
+// It resolves req over the board's owners and returns the beam slugs it adopts and whether it adopts root.
 func validateRequest(deps adoptDeps, req request) (slugs []string, root bool, err error) {
 	req = normalizedRequest(req)
 	if req.All && len(req.Slugs) > 0 {
@@ -225,11 +226,8 @@ func validateRequest(deps adoptDeps, req request) (slugs []string, root bool, er
 }
 
 // namedEntries resolves the request to the beam project slugs it adopts and whether it adopts root.
-// validateRequest calls it over the owners it reads.
-// --all names root and every self-driven beam project that is not done; a root-driven beam moves with root.
-// It refuses a slug the board does not hold, a note, or a done entry.
-// It refuses a task and names the beam or `root` that moves its run.
-// It refuses a grouping project and names the adopt that moves its tasks, and `lym beam create`, which makes it a beam.
+// --all names root and every self-driven beam project that is not done;
+// a root-driven beam moves with root.
 func namedEntries(deps adoptDeps, owners boardengine.Owners, req request) (slugs []string, root bool, err error) {
 	if req.All {
 		for slug, entry := range owners.Entries {
@@ -274,7 +272,7 @@ type openRun struct {
 
 // movedRuns lists, sorted by slug, the open runs under the beams adopted, and under root when rootAdopted.
 // A run is open when its entry is an open task or beam project and the record read returns for it is not done:
-// it moves with an adopted beam, or with root when root is adopted, as movingParent judges;
+// it moves with an adopted beam, or with root when root is adopted;
 // the pawl run of each adopted beam is listed with it.
 // A beam that is a member of an adopted beam, or of root, is listed too, though it keeps its own owner.
 // read returns a slug's run record given its parent, reporting false when none exists.
@@ -318,7 +316,7 @@ func openRunSlugs(runs []openRun) []string {
 }
 
 // projectOf returns the adopted project that moves slug:
-// slug itself when it is an adopted beam, else the beam movingParent answers, else `root` for one moving with the prime.
+// slug itself when it is an adopted beam, else the beam it moves with, else `root` for one moving with the prime.
 func projectOf(deps adoptDeps, owners boardengine.Owners, adopted []string, slug string) (string, error) {
 	if slices.Contains(adopted, slug) {
 		return slug, nil
@@ -334,7 +332,7 @@ func projectOf(deps adoptDeps, owners boardengine.Owners, adopted []string, slug
 }
 
 // movingParent returns the slug of the parent that slug moves with, "" for the prime.
-// It is the parent deps.ParentOf answers, walked up past each open beam owners marks root-driven:
+// It is the nearest parent above slug that is not an open beam owners marks root-driven:
 // such a beam records no owner, so it and everything under it move with the worktree above it.
 func movingParent(deps adoptDeps, owners boardengine.Owners, slug string) (string, error) {
 	parent, err := deps.ParentOf(slug)
@@ -353,7 +351,8 @@ func movingParent(deps adoptDeps, owners boardengine.Owners, slug string) (strin
 // addError words a refused pair add of slug, whose hold the command rerun adopts again.
 // A refusal for a leftover local branch is reworded.
 // Its own way forward would drop this machine's unpushed commits on that branch with no archive.
-// The reworded text says to keep the tip under an archive tag first, and it ends with rerun.
+// The reworded text says to keep the tip under an archive tag first,
+// and it ends with rerun.
 func addError(slug, rerun string, err error) string {
 	var exists *fabricengine.ErrBranchExists
 	if errors.As(err, &exists) {
@@ -363,7 +362,8 @@ func addError(slug, rerun string, err error) string {
 }
 
 // ownerWriteError words a refused adopt write with its way forward.
-// A hold or registration refusal carries its own way forward; any other refusal names rerun.
+// A hold or registration refusal carries its own way forward;
+// any other refusal names rerun.
 func ownerWriteError(err error, rerun string) error {
 	var holdRefusal *boardengine.HoldRefusal
 	var registration *boardengine.RegistrationError

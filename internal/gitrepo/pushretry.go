@@ -1,7 +1,6 @@
-// pushretry.go — the bounded retry the plain, never-forced push primitives wrap around a push.
+// pushretry.go — the bounded retry of a plain, never-forced push, and the test for a remote refusal no rerun clears.
 // It repeats a push only when the server refuses the pushed ref with a bare "(failed)" or a remote "cannot lock ref".
 // A caller may name further retryable reasons.
-// IsPermanentRemoteRejection tells a remote refusal no rerun clears from those.
 
 package gitrepo
 
@@ -20,15 +19,14 @@ import (
 // The error also wraps the last push error, and never ErrPushRejected.
 var ErrPushRetriesExhausted = errors.New("gitrepo: push retries exhausted")
 
-// pushMaxAttempts is the total number of pushes the plain push primitives give a retryably refused push.
+// pushMaxAttempts is the total number of pushes a retryably refused plain push gets.
 const pushMaxAttempts = 4
 
-// pushBaseBackoff is the plain push primitives' delay before the second attempt; each later delay doubles it.
+// pushBaseBackoff is the delay before a plain push's second attempt; each later delay doubles it.
 const pushBaseBackoff = time.Second
 
-// PushBackoffDelays returns the delays the plain push primitives sleep between their attempts, in order:
-// pushBaseBackoff, then each doubled, one fewer than pushMaxAttempts.
-// A caller that retries a push on the same schedule passes or sleeps these delays.
+// PushBackoffDelays returns the delays between the attempts of a plain push, in order, for a retry on the same schedule:
+// a base delay, then each doubled, one delay fewer than there are attempts.
 func PushBackoffDelays() []time.Duration {
 	delays := make([]time.Duration, 0, pushMaxAttempts-1)
 	delay := pushBaseBackoff
@@ -39,6 +37,7 @@ func PushBackoffDelays() []time.Duration {
 	return delays
 }
 
+// remoteRejectedPrefix opens git's per-ref line for a ref the remote refused.
 const remoteRejectedPrefix = "! [remote rejected]"
 
 // retryablePushRefusal finds the "! [remote rejected] <src> -> <dst> (<reason>)" line in err's stderr that refuses ref.
@@ -115,26 +114,25 @@ func namesLocalRef(name, ref string) bool {
 	return name == ref || name == localHeadsPrefix+ref || name == localTagsPrefix+ref
 }
 
-// PushWithRetry calls push once, then once more after each delay in delays.
-// It sleeps each delay between attempts, and only while push fails with a retryable remote refusal of ref.
+// PushWithRetry calls push, and calls it again after each delay in delays
+// while it fails with a retryable remote refusal of ref.
+// Only a bare "(failed)" and a "cannot lock ref" reason are retryable.
 // A non-retryable error returns unchanged on its attempt;
 // an exhausted retry returns an error wrapping ErrPushRetriesExhausted and the last push error.
 // A nil sleep sleeps the delay plus up to half of it as jitter.
-// Only a bare "(failed)" and a "cannot lock ref" reason are retryable.
+// Each retry logs a Warn.
 //
 // On the records repository the refusal `! [remote rejected] main -> main (failed)` is a ref-update race:
 // the remote refuses a ref update that raced another writer of that repository's `main`,
 // and the local ref is not stale.
-// The retry is the intended path for it,
-// and the Warn each retry logs is the signal that surfaced the race.
+// The retry is the intended path for it.
 func PushWithRetry(push func() error, ref string, ns RefNamespace, delays []time.Duration, sleep func(time.Duration)) error {
 	return PushWithRetryReasons(push, ref, ns, delays, sleep, nil)
 }
 
 // PushWithRetryReasons calls push and retries a remote refusal of ref whose reason contains one of extraReasons.
 // A bare "(failed)" and a "cannot lock ref" refusal are retried whatever extraReasons holds.
-// The check still reads only the "remote rejected" line naming ref,
-// and the number of attempts stays one more than delays holds,
+// The number of attempts stays one more than delays holds,
 // so a refusal that never clears still ends in an error wrapping ErrPushRetriesExhausted.
 func PushWithRetryReasons(push func() error, ref string, ns RefNamespace, delays []time.Duration, sleep func(time.Duration), extraReasons []string) error {
 	if sleep == nil {

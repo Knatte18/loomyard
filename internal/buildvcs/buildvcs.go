@@ -42,13 +42,13 @@ type Identity struct {
 	Time     time.Time `json:"vcs_time"`
 }
 
-// Clean reports a stamped, unmodified build: a non-empty Revision with Modified false.
+// Clean reports whether the build is stamped and unmodified: a non-empty Revision with Modified false.
 func (id Identity) Clean() bool {
 	return id.Revision != "" && !id.Modified
 }
 
 // Label renders the identity for a commit message and a log line:
-// the first shortRevisionLength characters of the revision, or `unknown` when it is empty;
+// at most the first 12 characters of the revision, or `unknown` when it is empty;
 // a `-modified` suffix marks a modified build.
 func (id Identity) Label() string {
 	label := "unknown"
@@ -75,7 +75,6 @@ func Running() Identity {
 }
 
 // OfFile reads the VCS stamp of the Go binary at path.
-// A file that is not a Go binary returns the read error.
 func OfFile(path string) (Identity, error) {
 	info, err := buildinfo.ReadFile(path)
 	if err != nil {
@@ -85,8 +84,7 @@ func OfFile(path string) (Identity, error) {
 	return identityOf(info.Settings, Identity{}), nil
 }
 
-// identityOf maps the vcs.revision, vcs.modified and vcs.time build settings onto an Identity;
-// it ignores every other key.
+// identityOf maps the vcs.revision, vcs.modified and vcs.time build settings onto an Identity.
 // Settings that hold no vcs.revision yield stamped.
 // A vcs.time that is not RFC 3339 leaves Time zero.
 func identityOf(settings []debug.BuildSetting, stamped Identity) Identity {

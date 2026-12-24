@@ -56,7 +56,6 @@ func TestParseRef(t *testing.T) {
 	}
 }
 
-// TestIsDiskCheckedTarget asserts IsDiskCheckedTarget keeps only the path-shaped keys and skips every glyph-spelled one.
 func TestIsDiskCheckedTarget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

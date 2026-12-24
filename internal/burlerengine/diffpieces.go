@@ -53,7 +53,7 @@ type diffPiece struct {
 	Parts   int
 }
 
-// packageDiff is the diff text of one package's files, in the order git wrote them.
+// packageDiff is the diff text of one package's files, in their order in the diff.
 type packageDiff struct {
 	pkg   string
 	files []string
@@ -100,7 +100,7 @@ func writeDiffPieces(dir, diff string, limit pieceCap) ([]diffPiece, error) {
 }
 
 // pieceFileName names the seq-th piece of a diff after its package, with its part number when the package has several.
-// A package path past diffPieceNameMaxBytes keeps its last bytes, which hold its innermost directories.
+// A package path past the name's length cap keeps its last bytes, which hold its innermost directories.
 func pieceFileName(seq int, piece diffPiece) string {
 	name := strings.ReplaceAll(piece.Package, "/", "-")
 	if piece.Package == rootPackage {
@@ -136,10 +136,9 @@ func groupDiffByPackage(diff string) []packageDiff {
 	return groups
 }
 
-// diffFilePackage returns the directory of the file a diff section changes.
-// It reads the section's `+++` line, or its `---` line for a deleted file, so a path holding " b/" is read whole.
-// A section with neither, such as a binary change, is read from its `diff --git` line instead.
-// A section with no path, and a file at the repository root, belong to rootPackage.
+// diffFilePackage returns the directory of the file a diff section changes, a deleted file's included.
+// A path holding " b/" is read whole when the section has `---` and `+++` lines, which a binary change lacks.
+// A section with no path, and a file at the repository root, belong to the root package.
 func diffFilePackage(section string) string {
 	var oldSide, newSide string
 	for _, line := range strings.Split(section, "\n") {
@@ -162,7 +161,8 @@ func diffFilePackage(section string) string {
 }
 
 // diffSidePath returns the path a `---` or `+++` line names after its marker.
-// Git ends a path holding a space with a tab and writes a path holding special bytes as a quoted C string.
+// The tab that ends a path holding a space is dropped,
+// and a path written as a quoted C string, for its special bytes, comes back unquoted.
 func diffSidePath(rest string) string {
 	rest = strings.TrimSuffix(rest, "\t")
 	if strings.HasPrefix(rest, `"`) {
@@ -174,7 +174,7 @@ func diffSidePath(rest string) string {
 }
 
 // diffHeaderPackage returns the directory of the file a section's `diff --git` line names on its new side.
-// A section with no such line belongs to rootPackage.
+// A section with no such line belongs to the root package.
 func diffHeaderPackage(section string) string {
 	header, _, _ := strings.Cut(section, "\n")
 	header = strings.ReplaceAll(header, `"`, "")

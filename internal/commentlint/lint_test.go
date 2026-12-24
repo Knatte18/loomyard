@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// source wraps comment lines in a Go file, one `//` line each, above a declaration.
+// source returns a Go file in which commentLines, one `//` line each, stand above a declaration.
 func source(commentLines ...string) string {
 	return "package p\n\n" + strings.Join(commentLines, "\n") + "\nfunc F() {}\n"
 }
@@ -26,7 +26,8 @@ func flaggedLines(rule Rule, baseText, newText string) []int {
 	return lines
 }
 
-// proseOfLength returns a sentence of n characters made of short words; n is at least five.
+// proseOfLength returns a sentence of n characters made of short words;
+// n is at least five.
 func proseOfLength(n int) string {
 	return strings.Repeat("y", n%5) + strings.Repeat(" word", n/5)[1:] + "."
 }

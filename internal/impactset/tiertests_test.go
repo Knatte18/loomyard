@@ -21,7 +21,8 @@ func TestHoldsTierTest(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// files are the directory's files, keyed by name; nil leaves the directory absent.
+		// files are the directory's files, keyed by name;
+		// nil leaves the directory absent.
 		files map[string]string
 		tiers []int
 		want  bool
@@ -70,7 +71,8 @@ func TestTestsUseLymBinary(t *testing.T) {
 		name string
 		// rel is the package directory under the case's temp root.
 		rel string
-		// files are the directory's files, keyed by name; nil leaves the directory absent.
+		// files are the directory's files, keyed by name;
+		// nil leaves the directory absent.
 		files map[string]string
 		want  bool
 	}{

@@ -1,5 +1,5 @@
 // tagdelete.go implements the leased, batched delete of tags on a remote.
-// Every tag of one call is queued in the push round before it runs, so the tags share git pushes.
+// The tags of one call share git pushes.
 
 package gitrepo
 
@@ -22,13 +22,12 @@ type TagLease struct {
 }
 
 // DeleteRemoteTagsLeased deletes on the named remote the origin ref ns maps each tag to.
-// Each delete runs under a force-with-lease on the tag's Expect.
+// Each delete is leased on the tag's Expect.
 // It returns one error per tag, in order; nil means the tag was deleted.
-// A tag whose Expect is not a valid hex object name answers ErrInvalidSHA and is never sent.
+// A tag whose Expect is not a valid hex object name answers ErrInvalidSHA.
 // A tag that moved or vanished since Expect was read is a failed lease:
 // its error matches ErrLeaseRejected under errors.Is and names the tag, and it holds back no other tag.
-// Any other failure answers the wrapped git error.
-// The deletes run outside the remote-refs lock, and no local ref is written.
+// It takes no remote-refs lock and writes no local ref.
 func (r *Repo) DeleteRemoteTagsLeased(remote string, tags []TagLease, ns RefNamespace) []error {
 	outcomes := make([]error, len(tags))
 	var requests []roundRequest

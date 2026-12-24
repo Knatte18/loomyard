@@ -36,8 +36,8 @@ func driveWaitLock(recordPath string) string {
 
 // ReadDriveWait reads the wait record at recordPath and whether a driver still holds the lock at driverLockPath.
 // standing is true while the record exists, and driverGone is true when it stands with the lock free: its driver died.
-// A missing record reads as not standing, and a record that does not read or decode returns its error.
-// The lock is only probed, by a non-blocking shared try released at once.
+// A missing record reads as not standing.
+// The lock is only probed: the call neither waits for it nor keeps it.
 func ReadDriveWait(recordPath, driverLockPath string) (wait DriveWait, standing, driverGone bool, err error) {
 	// The lock is probed before the record is read: a driver removes its record before it releases the lock,
 	// so a free lock never pairs with the record of a driver that ended on its own.
@@ -72,7 +72,7 @@ func driverLockFree(path string) (bool, error) {
 }
 
 // noteWait writes the wait record for a wait at the network stop, keeping the first wait's start time.
-// A failed write is logged and the driver waits all the same.
+// A failed write is only logged.
 func (d *goDriver) noteWait(stop Stop) {
 	if d.deps.WaitRecordPath == "" {
 		return
@@ -105,8 +105,7 @@ func (d *goDriver) removeWaitRecord() {
 	}
 }
 
-// wait waits delay before a re-step through the Wait seam, or on the real clock when it is unwired.
-// A context that ends first returns its error.
+// wait waits delay before a re-step.
 func (d *goDriver) wait(ctx context.Context, delay time.Duration) error {
 	logger.Info("sheddriver: drive: waiting for the remote before a re-step", "run", d.deps.RunID, "delay", delay)
 	if d.deps.Wait != nil {

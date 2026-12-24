@@ -33,20 +33,24 @@ type fakeBoard struct {
 	onRemove func()
 }
 
+// statusOf returns a pointer to status.
 func statusOf(status string) *string { return &status }
 
+// log appends call to the call log.
 func (f *fakeBoard) log(call string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
 }
 
+// callLog returns a copy of the call log.
 func (f *fakeBoard) callLog() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.calls)
 }
 
+// deps returns filing and removal seams over the fake board, with the record file at recordPath.
 func (f *fakeBoard) deps(recordPath string) Deps {
 	return Deps{
 		Tasks: func() ([]boardengine.Task, error) {
@@ -99,11 +103,13 @@ func (f *fakeBoard) deps(recordPath string) Deps {
 	}
 }
 
+// recordPathIn returns the path of a record file in a temporary directory of t.
 func recordPathIn(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "records.json")
 }
 
+// readRecords returns the entries of the record file at path.
 func readRecords(t *testing.T, path string) map[string]RecordEntry {
 	t.Helper()
 	read, _, err := state.ReadJSON[records](path, lockPathOf(path))
@@ -113,6 +119,7 @@ func readRecords(t *testing.T, path string) map[string]RecordEntry {
 	return read.Entries
 }
 
+// seedRecords writes entries to the record file at path.
 func seedRecords(t *testing.T, path string, entries map[string]RecordEntry) {
 	t.Helper()
 	if err := state.WriteJSON(path, lockPathOf(path), records{Entries: entries}); err != nil {
@@ -120,6 +127,7 @@ func seedRecords(t *testing.T, path string, entries map[string]RecordEntry) {
 	}
 }
 
+// frontTask returns a task entry with Front set, holding the given slug, project, action and status.
 func frontTask(slug, project, onLand string, status *string) boardengine.Task {
 	return boardengine.Task{Slug: slug, Kind: boardengine.KindTask, Front: true, OnLand: onLand, Project: project, Status: status}
 }

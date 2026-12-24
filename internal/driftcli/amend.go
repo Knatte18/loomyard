@@ -96,7 +96,6 @@ Example:
 }
 
 // readEntriesFile reads the entries file of an amendment.
-// It refuses a file it cannot read or one that holds nothing, and the error names the path.
 func readEntriesFile(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -128,13 +127,10 @@ func (w *worktree) callerBy(verb string) (string, error) {
 	return driftengine.AmendedByParent, nil
 }
 
-// checkParentCaller is the caller check that `drift amend` and `drift defer` run.
-// An empty name, the operator's unnamed shell, passes without resolving any orch.
-// A named caller passes when it is an orch that orchsAbove lists or the one parent resolves.
-// A named caller neither one admits passes when sandbox permits it, and sandbox is read for no other caller.
-// Any other name is refused, and the refusal names the parent and the operator's shell.
-// A caller nothing admits is refused when the chain, the parent or the sandbox permit cannot be read.
-// That refusal names the error and the operator's shell.
+// checkParentCaller returns nil when the caller named strand may run verb, and an error otherwise.
+// An empty name, the operator's unnamed shell, passes.
+// A named caller passes when it is an orch that orchsAbove lists or the one parent resolves,
+// or when sandbox permits it.
 // Bound: the check rests on the strand name and on the shell guard that refuses setting lym's strand variables.
 func checkParentCaller(verb, strand string, orchsAbove func() ([]hubgeom.Parent, error), parent func() (hubgeom.Parent, error), sandbox func() (bool, error)) error {
 	if strand == "" {

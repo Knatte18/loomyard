@@ -6,7 +6,8 @@ import "github.com/Knatte18/loomyard/internal/langtable"
 
 // Scope is the answer of a derivation.
 type Scope struct {
-	// Whole is set when the derivation cannot narrow the run, and Fallback says why.
+	// Whole is set when the derivation cannot narrow the run,
+	// and Fallback says why.
 	Whole    bool
 	Fallback string
 	// Files are the selected test files, relative to the tier's dir, sorted.

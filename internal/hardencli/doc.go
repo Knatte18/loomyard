@@ -1,11 +1,9 @@
 // Package hardencli is the `lym harden` command tree: the verbs over the throwaway sandbox hubs of a hardener run.
-// It holds the commands alone; the sandbox's building, listing and reaping are `internal/hardenshed`'s.
+// It holds the commands alone.
 //
 // # The verbs
 //
-// Each verb resolves its cwd's worktree and reads the run's seed.
-// It refuses outside a worktree whose run's recipe is `hardener`, a worktree with no seed included,
-// and the refusal names the way forward.
+// The verbs run in a worktree whose run's recipe is `hardener`.
 // `clear` also runs in a worktree whose sandbox root exists, whatever its run record says,
 // so a teardown can clear a root its run record no longer names; `new` and `list` get no such exception.
 //

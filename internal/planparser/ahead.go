@@ -1,5 +1,5 @@
 // ahead.go holds the ahead scope: what the plans of a run's unlanded dependencies create.
-// The checks of a plan written ahead of those dependencies read it as present.
+// What the scope creates counts as present for a plan written ahead of those dependencies.
 
 package planparser
 

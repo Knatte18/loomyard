@@ -34,10 +34,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestHubLandDeps_Flow drives the land verbs' seams and then the dobby's landing seams over one hub with the beam b.
-// The steps share the hub and run in order: the land notice and ready flag reads need a beam that no step has set up.
-// It is not parallel, since one step clears the push skip in the process environment.
 func TestHubLandDeps_Flow(t *testing.T) {
+	// The steps share the hub and run in order: the land notice and ready flag reads need a beam that no step has set up.
+	// The test is not parallel, since one step clears the push skip in the process environment.
 	tiergate.Require(t, 1)
 
 	h, dobby := landingHub(t)
@@ -109,8 +108,7 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		gitkit.Git(t, other, "push", "--force", "origin", parentTip+":"+parentBranch)
 	})
 
-	// The seams `ready` judges a beam by.
-	// beam.pull_request is read through the per-task lookup, the beam's own worktree first and its parents' after.
+	// For beam.pull_request, the beam's own worktree comes first and its parents' after.
 	t.Run("ReadyReads", func(t *testing.T) {
 		origin, found, err := land.OriginRecord("b")
 		if err != nil || !found {
@@ -262,7 +260,7 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DraftDescription() error = %v; want nil", err)
 		}
-		// The draft's Merge danger placeholders are refused on purpose; the orch replaces them with a call before recording.
+		// The draft's Merge danger placeholders are refused on purpose, so they get a call before recording.
 		draft, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read the draft: %v", err)

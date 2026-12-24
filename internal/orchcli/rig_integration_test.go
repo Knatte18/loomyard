@@ -27,8 +27,8 @@ import (
 )
 
 // startCreelDaemon runs creel's daemon in process for the hub.
-// It listens on a fake delivery that holds each receiver as a live strand.
-// The client NotifyPrime builds connects to it, so it spawns no daemon of its own.
+// It delivers through a fake that holds each receiver as a live strand.
+// A creel client for the hub connects to this daemon, so the client spawns none of its own.
 func startCreelDaemon(t *testing.T, h *hubforge.Hub, receivers ...string) {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
@@ -157,8 +157,7 @@ func writeBeamAutonomy(t *testing.T, anchor, value string) {
 
 // refusalCase runs verb from cwd and asserts the prime-or-beam refusal.
 // Both a task worktree and the prime's records sibling meet that refusal.
-// TestRefuseNonPrime asserts the beam verbs the task worktree's refusal names.
-// The records sibling's refusal names none.
+// Only the task worktree's refusal names the beam verbs, and refusalCase does not assert them.
 func refusalCase(t *testing.T, cwd, verb string) {
 	t.Helper()
 	var out bytes.Buffer

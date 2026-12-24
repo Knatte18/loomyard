@@ -1,6 +1,5 @@
-// rig_helper_test.go holds the standing fakes and fixtures of the package's in-package tests.
-// Its fakeShuttle is a seatengine.Shuttle double whose handles block until released or stopped.
-// It also holds the review texts, the profile and lens-config builders, the stencil seeders and the text assertions.
+// rig_helper_test.go holds the standing fakes and fixtures of the package's in-package tests,
+// among them the fakeShuttle double of seatengine.Shuttle.
 // Every Geometry built here points WorktreeRoot at a test temp dir, so materialization stays out of the source tree.
 
 package burlerengine
@@ -22,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 )
 
-// newTestStencilsDir seeds a hermetic stencils directory through stencilkit and returns its path.
+// newTestStencilsDir seeds a hermetic stencils directory and returns its path.
 func newTestStencilsDir(t *testing.T) string {
 	t.Helper()
 	dir := stencilkit.Seed(t)
@@ -165,10 +164,13 @@ func (h *fakeHandle) DeliverPendingPrompt() (bool, error) {
 	return h.script.pendingPrompt, h.script.deliverErr
 }
 
+// StrandGUID answers the handle's guid.
 func (h *fakeHandle) StrandGUID() string { return h.guid }
 
+// StrandName answers the seat's role under fakeStrandPrefix.
 func (h *fakeHandle) StrandName() string { return fakeStrandPrefix + h.role }
 
+// RunDir answers the handle's run directory.
 func (h *fakeHandle) RunDir() string { return h.runDir }
 
 // SessionState answers an idle zero reading.
@@ -197,14 +199,14 @@ func (h *fakeHandle) Stop() error {
 	return nil
 }
 
-// diedResult is what a stopped handle's Wait reports.
+// diedResult returns what a stopped handle's Wait reports.
 func (h *fakeHandle) diedResult() shuttleengine.Result {
 	return shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, StrandGUID: h.guid, SessionID: h.role + "-session", RunDir: h.runDir}
 }
 
 // Wait blocks as its script says, then reports the scripted result.
 // For a done outcome it first writes the seat's output file.
-// It then evaluates the seat's gate as the shuttle wait loop does.
+// It then evaluates the seat's gate.
 func (h *fakeHandle) Wait() (shuttleengine.Result, error) {
 	defer h.returned.Store(true)
 
@@ -256,13 +258,12 @@ func (h *fakeHandle) Wait() (shuttleengine.Result, error) {
 	return result, nil
 }
 
-// evaluateGate runs the handle's gate spec like the shuttle wait loop:
-// each entry's closure runs in list order, skipping off entries.
+// evaluateGate returns the outcome of the handle's gate spec, taking the entries in list order and skipping off ones.
 // A failing entry is re-prompted up to its Attempts.
 // Each re-prompt first writes the next rewrites content to the output file, as the seat would.
 // A PassOnCap entry that spent its budget is let through.
-// Any other entry that spent its budget fails the gate and stops the evaluation.
-// A closure's error is returned.
+// Any other entry that spent its budget fails the gate and ends the evaluation.
+// The findings of every failed evaluation are added to the shuttle's gateFindings.
 func (h *fakeHandle) evaluateGate() (*shuttleengine.GateOutcome, error) {
 	outcome := &shuttleengine.GateOutcome{Passed: true}
 	for _, entry := range h.gate {
@@ -382,7 +383,7 @@ func (f *fakeShuttle) ProbeGated(spec shuttleengine.Spec, gate shuttleengine.Gat
 	return f.registerLocked(spec, gate, f.scriptFor(spec)), true, nil
 }
 
-// profileOptions selects how newTestProfile spells its profile.
+// profileOptions selects how a test profile is spelled.
 type profileOptions struct {
 	// absolute spells every path of the profile absolute, as validation leaves one, and names targetdir as a second target.
 	// Otherwise the paths are relative to the root.

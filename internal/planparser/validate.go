@@ -1,6 +1,5 @@
 // validate.go implements Validate and ValidateFormat, which run the plan-format machine checks in a fixed order.
 // The checks are specified in contracts/specs/loom-plan-checks-spec.md.
-// Scheduling is not this file's job: the dependency graph lives in internal/batcher/dag.go.
 
 package planparser
 
@@ -40,7 +39,6 @@ func (v ValidationError) Error() string {
 }
 
 // cardID returns the stable "N-<slug>" identifier that names a card in a finding.
-// It is the form other packages consume for the same card.
 func cardID(c Card) string {
 	return fmt.Sprintf("%d-%s", c.Number, c.Slug)
 }
@@ -53,15 +51,13 @@ func Validate(plan *Plan, worktreeRoot string) []ValidationError {
 
 // ValidateFormat runs every plan-format machine check against plan except the plan-unapproved approval gate.
 // It returns every finding in a fixed order.
-// Approval is not ValidateFormat's business: the approved: flag is written after the review segment settles,
-// so a pre-review caller must not be told the plan is unapproved.
+// Use it on a plan before review: the approved: flag is written after the review settles.
 func ValidateFormat(plan *Plan, worktreeRoot string) []ValidationError {
 	return validate(plan, worktreeRoot, false)
 }
 
 // validate runs the plan-format checks in a fixed order and returns every finding.
-// requireApproved selects whether the plan-unapproved finding from `checkApproved` is included.
-// It is a detail of how the two entry points split the list, not a second exported seam.
+// requireApproved selects whether the plan-unapproved finding is included.
 func validate(plan *Plan, worktreeRoot string, requireApproved bool) []ValidationError {
 	var findings []ValidationError
 
@@ -128,7 +124,7 @@ func checkFormatRecognized(plan *Plan) []ValidationError {
 // checkLanguageRecognized implements plan-language-unrecognized:
 // plan.Language must name a row of the plan's language table, by the row's name or by its glyph alphabet's name.
 // An empty language, the zero value of a hand-built *Plan, names the table's absent plan language.
-// This is a pure lookup: it calls no Resolve, stats no disk, and keeps the package tier1-safe.
+// It reads no disk.
 func checkLanguageRecognized(plan *Plan) []ValidationError {
 	if _, ok := plan.Row(); ok {
 		return nil
@@ -142,11 +138,9 @@ func checkLanguageRecognized(plan *Plan) []ValidationError {
 
 // checkLanguageMismatch implements the pure half of plan-language-mismatch:
 // the plan's language must fit the extensions of the files its cards' Targets name.
-// Targets are read as paths.
 // A file counts toward the row whose source extensions hold its extension, when that row has a glyph alphabet.
-// It fires when they name files of another such row and none of the plan's own row.
+// It fires when the Targets name files of another such row and none of the plan's own row.
 // It stays silent when a Target is a member glyph or a `plan:` handle, since such a ref may name the plan's own code.
-// The resolve-backed half of the check judges such a ref.
 // Under the Go alphabet a self glyph with no file extension, a package, silences it too.
 // It never fires under a row with no glyph alphabet, such as none, or a language that names no row, and reads no disk.
 // The one finding is plan-level, and its way forward is to set `language:` to the files' glyph alphabet or to none.
@@ -221,8 +215,8 @@ func checkApproved(plan *Plan) []ValidationError {
 }
 
 // knownNonCardFiles lists the plan-directory filenames that the `index-file-mismatch` check never reports.
-// Each one is a plan-level file with its own dedicated owner, not a card.
-// Lens report files are skipped by name pattern instead, since each name carries its lens.
+// Each one is a plan-level file, not a card.
+// Lens report files are not listed, since each name carries its lens.
 var knownNonCardFiles = map[string]bool{
 	overviewFileName:   true,
 	AmendmentsFileName: true,
@@ -247,8 +241,7 @@ func checkIndexFileConsistency(plan *Plan) []ValidationError {
 		indexed[cardFileName(c.Number, c.Slug)] = true
 	}
 
-	// An empty Dir means no plan directory was given, not a fault.
-	// ParsePlan always sets Dir, so an empty Dir is the in-memory plan shape that tests build.
+	// An empty Dir means no plan directory was given, as on a hand-built Plan, not a fault.
 	// There is nothing on disk to scan and nothing to report.
 	// The guard runs before the ReadDir it guards, because ReadDir("") always fails.
 	var entries []os.DirEntry
@@ -259,9 +252,8 @@ func checkIndexFileConsistency(plan *Plan) []ValidationError {
 	switch {
 	case plan.Dir == "":
 	case err != nil:
-		// A plan directory that cannot be listed is a finding, not silence.
-		// Without a listing, the half that reports orphaned card files cannot run, and the check must not report clean.
-		// The numbering half below still runs.
+		// A plan directory that cannot be listed is a finding.
+		// Without a listing, orphaned card files cannot be reported, and the check must not report clean.
 		findings = append(findings, ValidationError{
 			Check:  "index-file-mismatch",
 			Detail: fmt.Sprintf("plan directory %s cannot be listed (%v), so no file on disk could be checked against the Card Index", plan.Dir, err),
@@ -337,7 +329,7 @@ func checkCardTypeMissing(plan *Plan) []ValidationError {
 // A card carrying a Custom TargetGroup alongside a group of a different Type is a defect.
 // Custom is a last-resort escape hatch, not a way to bundle an untyped target list onto an ordinary card.
 // Two Custom groups on one card are not a finding.
-// At most one finding is emitted per offending card, never one per offending group.
+// At most one finding is emitted per offending card.
 func checkCustomNotAlone(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -418,7 +410,7 @@ func cardPathMalformedReason(p string) string {
 // Each path- or self-glyph-shaped Targets or Uses entry must map to a disk path.
 // That path must be non-empty, relative, clean, and free of ".." escapes.
 // Symbol-, handle-, and member-glyph-shaped entries are skipped.
-// Pairs is not iterated separately, because both endpoints of every pair are already projected into Targets.
+// Both endpoints of every pair are checked too, since they are part of Targets.
 func checkCardPathMalformed(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -445,10 +437,9 @@ func checkCardPathMalformed(plan *Plan) []ValidationError {
 
 // checkBareSymbolTarget implements bare-symbol-target.
 // A Targets or Uses entry that classifies as a symbol ref is a hard finding.
-// A bare package-qualified symbol cannot have come verbatim from a quarry answer.
+// A bare package-qualified symbol cannot have come verbatim from a glyph lookup's answer.
 // The check is skipped when the plan's language does not enable the glyph alphabet, unrecognized languages included.
-// An unrecognized language is not canonicalized by ParsePlan, so its refs lack the form this check assumes.
-// plan-language-unrecognized already blocks an unrecognized-language plan, so nothing is lost by staying silent.
+// plan-language-unrecognized blocks an unrecognized-language plan.
 func checkBareSymbolTarget(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -478,10 +469,10 @@ func checkBareSymbolTarget(plan *Plan) []ValidationError {
 }
 
 // checkDirectoryTarget implements directory-target.
-// A refKindPath entry that contains a "/" and has no file extension names a directory, not a file.
+// A path entry that contains a "/" and has no file extension names a directory, not a file.
 // It should be spelled as a unit glyph if it is a package, or its files listed instead if it is not code.
 // A slash-free extensionless entry at the repository root is not caught here.
-// It falls to path-missing, or on a Prosa group to prosa-symbol-target, and that narrower coverage is accepted.
+// It falls to path-missing, or on a Prosa group to prosa-symbol-target.
 // An extensionless file under a root other than "." is caught here too.
 // No lexical rule can tell it from a directory.
 // For that case, the detail names the file self glyph as the fix.
@@ -518,9 +509,8 @@ func checkDirectoryTarget(plan *Plan) []ValidationError {
 }
 
 // checkGlyphMalformed implements glyph-malformed.
-// A Targets or Uses entry that contains "#" but fails to parse as a glyph is a hard finding.
-// Without this check, the plan would validate clean while carrying a target that no execution engine can act on,
-// and the defect would surface only deep in a batch's done check, not at the plan gate.
+// A Targets or Uses entry that contains "#" but fails to parse as a glyph is a hard finding:
+// no execution engine can act on it.
 // An entry that another row's glyph alphabet accepts gets a hint naming each such row's `language:` value.
 // The check is skipped when the plan's language does not enable the glyph alphabet, unrecognized languages included.
 func checkGlyphMalformed(plan *Plan) []ValidationError {
@@ -578,7 +568,6 @@ func checkRenameFormat(plan *Plan) []ValidationError {
 
 // checkHandleConsistency implements handle-dangling and handle-collision.
 // These checks run under every plan.Language, including "none": a handle is loomyard grammar, not glyph grammar.
-// Its consistency is checkable without any alphabet.
 func checkHandleConsistency(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -609,7 +598,7 @@ func checkHandleConsistency(plan *Plan) []ValidationError {
 
 	// handle-collision: the same handle is claimed more than once across the plan.
 	// The claims come from two Create sub-bullets, two Rename to-sides, or one of each.
-	// One finding is emitted per colliding handle, not one per claiming card.
+	// One finding is emitted per colliding handle.
 	claimedHandleNames := make([]string, 0, len(claims))
 	for h := range claims {
 		claimedHandleNames = append(claimedHandleNames, h)
@@ -637,16 +626,13 @@ func checkHandleConsistency(plan *Plan) []ValidationError {
 }
 
 // checkHandleMalformed implements handle-malformed.
-// It reports each CreateRaw entry that fails the two-field declaration grammar.
+// It reports each Create: entry that fails the two-field declaration grammar.
 // It also reports each handle-shaped Targets or Uses entry whose text after the handle prefix has no "#".
 // Such an entry names no unit.
 // The first two rules run under every language, because a handle is loomyard grammar, not glyph grammar.
 // Under a go plan, it also reports a handle whose unit half names a ".go" file, not a package directory.
-// The file-unit rule exists because quarry's Name accepts a file unit and echoes it as the canonical ID.
-// Resolve answers members under their package unit only, so the canonical handle never resolves.
-// The plan validates clean, since the Create inversion reads not_found as the expected pre-create answer.
-// The run then wedges at the done check when the creating card's batch is recorded, with no earlier diagnostic.
-// The file-unit rule applies only to a Create declaration's handle, the one whose unit half is actually read.
+// A member spelled under a file unit never resolves, since a member resolves under its package unit only.
+// The file-unit rule applies only to a Create declaration's handle, the one whose unit half is read.
 func checkHandleMalformed(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -703,7 +689,7 @@ func checkHandleMalformed(plan *Plan) []ValidationError {
 // checkResignNotMember implements resign-not-member: an Edit re-sign arrow whose target is not a member glyph.
 // A path, a bare symbol or a plan: handle is the finding.
 // A file or package self glyph is a finding too, since none of these shapes has a prior signature to re-sign.
-// A glyph that glyph.Parse rejects is left to glyph-malformed.
+// A glyph that fails to parse is left to glyph-malformed.
 // The check is skipped when plan.Language does not enable the glyph alphabet.
 func checkResignNotMember(plan *Plan) []ValidationError {
 	var findings []ValidationError
@@ -754,8 +740,8 @@ func resignTargetShape(plan *Plan, target string) (shape string, bad bool) {
 }
 
 // isFileRenamePair reports whether p is a file-rename pair under plan's language.
-// Both p.Old and p.New must classify as refKindGlyph and parse to a glyph whose IsSelf() reports true.
-// Such a pair has no declaration head to name, so the Rename pair shape checks skip it.
+// Both p.Old and p.New must be self glyphs.
+// Such a pair has no declaration head to name.
 func isFileRenamePair(plan *Plan, p MovePair) bool {
 	if _, disp := lookup(gateFileRenamePair, p.Old); disp != dispKeep {
 		return false
@@ -777,16 +763,13 @@ func isFileRenamePair(plan *Plan, p MovePair) bool {
 // checkRenamePairShape implements rename-to-not-handle and rename-from-not-glyph.
 // On a symbol rename the old side must be a glyph, since it names something that exists and will be resolved.
 // The new side must be a plan: handle, whose declaration is derived from the resolved old side.
-// The planner's draft spelling is overwritten at the validation boundary, not trusted.
 // A Rename card therefore needs no declaration head of its own.
 // File-rename pairs are exempt from both checks.
-// Neither check runs when planLanguage reports not-ok (e.g. plan.Language "none").
+// Neither check runs when the plan's language does not enable the glyph alphabet, such as "none".
 //
-// Each check rejects every shape but the one the format admits, rather than listing the shapes it forbids.
-// A list would miss a kind nobody thought to name.
-// Anything that is not the admitted shape is the finding, and refKindName names what it actually was.
-// A self glyph on the old side with a handle on the new side passes both checks.
-// That pair names a file or unit where a symbol rename must name a symbol, so rename-from-not-glyph also flags it.
+// Every shape but the one the format admits is a finding.
+// A self glyph on the old side with a handle on the new side is rename-from-not-glyph too:
+// it names a file or unit where a symbol rename must name a symbol.
 func checkRenamePairShape(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -842,7 +825,7 @@ func checkRenamePairShape(plan *Plan) []ValidationError {
 
 // checkRenameMechanicMissing implements rename-mechanic-missing:
 // a plan with at least one Rename group but an empty RenameMechanic section.
-// A Rename group counts even on a card with other labels, since the requirement is keyed on the group's own type.
+// A Rename group counts even on a card with other labels.
 func checkRenameMechanicMissing(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -869,7 +852,7 @@ func checkRenameMechanicMissing(plan *Plan) []ValidationError {
 // `Test<base>` or `Test<base>_<case>`, where base is Name or T_M, in the same unit or its external test package,
 // and no Rename pair in the plan renames that test.
 // An implementer renames such a test along with its symbol,
-// so a later card still naming the old test is refused when its batch begins.
+// so a later card that still names the old test names a test that no longer exists.
 // The finding is attributed to the renaming card, where the test's own Rename pair belongs.
 func checkRenameLeavesTest(plan *Plan) []ValidationError {
 	var findings []ValidationError
@@ -942,7 +925,6 @@ type cardFieldLabel struct {
 
 // checkCardMissingField implements card-missing-field: every card must carry the Intent: field.
 // A card carrying any Edit, Extends or Delete TargetGroup must also carry the ImpactSummary: field.
-// The requirement is a union over the card's own groups.
 func checkCardMissingField(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -1067,7 +1049,6 @@ func checkCardFieldOverlap(plan *Plan) []ValidationError {
 
 // checkImpactSummaryMultiline implements impact-summary-multiline:
 // an ImpactSummary: field followed by trailing lines is a defect.
-// ImpactSummary is required to stay a single line.
 func checkImpactSummaryMultiline(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -1089,9 +1070,9 @@ func checkImpactSummaryMultiline(plan *Plan) []ValidationError {
 }
 
 // checkProsaSymbolTarget implements prosa-symbol-target:
-// a Prosa group's own target list must hold only file(s)/package(s), never an individual symbol.
-// Only the Prosa group's own refs are checked; a symbol in another group of the same card is not flagged.
-// Under a glyph-enabled plan.Language, a ref passes when it parses as a glyph and that glyph's IsSelf() reports true.
+// a Prosa group's own target list must hold only file(s)/package(s).
+// A symbol in another group of the same card is not flagged.
+// Under a glyph-enabled plan.Language, a ref passes when it parses as a self glyph.
 // The file and unit self glyphs both pass, so a whole package such as "internal/foo#" is a valid target.
 // Any other ref is the finding:
 // a member glyph, a plain path, a bare symbol, or anything that fails to parse as a glyph.
@@ -1114,7 +1095,7 @@ func checkProsaSymbolTarget(plan *Plan) []ValidationError {
 				} else if _, disp := lookup(gateProsaPathOnly, t); disp == dispKeep {
 					continue
 				}
-				// The detail states what the entry must be rather than calling it a symbol.
+				// The detail must not call the entry a symbol.
 				// A bare extensionless directory, for one, is not a symbol.
 				findings = append(findings, ValidationError{
 					Check: "prosa-symbol-target",
@@ -1156,7 +1137,6 @@ func checkCardNumbering(plan *Plan) []ValidationError {
 }
 
 // cardHeadingNumber returns the card number declared by the heading on the first line of c's own card file.
-// It reports false when the file cannot be read or that line does not parse as a card heading.
 func cardHeadingNumber(plan *Plan, c Card) (int, bool) {
 	data, err := plan.ReadFile(cardFileName(c.Number, c.Slug))
 	if err != nil {
@@ -1215,7 +1195,7 @@ func renameTargetsUnion(plan *Plan) map[string]bool {
 	return union
 }
 
-// checkPathMissing reports each path that a card names and that is missing on disk.
+// checkPathMissing implements path-missing: a path that a card names and that is missing on disk is a finding.
 // Every card's Uses entries are checked, as are the refs of its Edit, Extends, Delete, Move and Prosa groups.
 // The Old side of each pair in a Rename group is checked too; Create and Custom refs are not.
 // A path is also satisfied by a Create target or Rename destination of any card.
@@ -1272,7 +1252,7 @@ func checkPathMissing(plan *Plan, worktreeRoot string) []ValidationError {
 	return findings
 }
 
-// rootRelativeGlyphRemedy returns the remedy that path-missing appends when a self glyph's disk path is missing.
+// rootRelativeGlyphRemedy returns the path-missing remedy for a self glyph whose disk path is missing.
 // A glyph is never joined to root:, so `README.md#` under `root: docs` names a file at the worktree root.
 // The remedy is given only when the path joined under root: also passes path-missing's test.
 // Its fixes: name the self glyph of that joined path, or drop the `//` escape or trailing `#` so root: joins it.
@@ -1306,7 +1286,8 @@ func partHoldsHandle(plan *Plan, handle string) bool {
 	return plan.Part != nil && slices.Contains(plan.Part.Handles, handle)
 }
 
-// checkPartSpotTarget reports each target ref that resolves to a shared spot's path under a part scope.
+// checkPartSpotTarget implements part-spot-target:
+// a target ref that resolves to a shared spot's path under a part scope is a finding.
 // It reads every target group's refs and both sides of its pairs, never a card's Uses entries.
 // The chair writes a shared spot's cards.
 // A card that targets one drops the target and says in its **Intent:** what the card needs from the spot.
@@ -1348,10 +1329,8 @@ func checkPartSpotTarget(plan *Plan) []ValidationError {
 // There a Rename pair of two self glyphs is refused when its old side is slash-free and names nothing on disk.
 // Such a pair is a file pair that runs `git mv`,
 // so a namespace pair such as `Glyphchain.Sharp# -> Glyphchain.Core#` would move a path that does not exist.
-// The old side is read as a path entry instead, since its self glyph maps to no disk path.
-// The check asks the disk rather than the file extension, since a dotted namespace also has an extension.
+// The file extension must not decide whether the old side is a file, since a dotted namespace also has an extension.
 // A path that an earlier card creates or renames into is not reported.
-// Dispatch validation drops a finding against a done card, so a pair whose `git mv` has landed is not rechecked.
 // Under any other kind, path-missing covers the same pair, so this check stays silent there.
 func checkRenameNamespacePair(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError

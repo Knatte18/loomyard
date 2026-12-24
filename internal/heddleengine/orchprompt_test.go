@@ -13,12 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRenderOrchPrompt pins the orch prompt file for a store holding an orch-prompt entry and an entry aimed elsewhere.
-// It pins the orch-prompt entries under their slug and source in render order.
-// lym's glossary comes before the repository's entry, and the entry aimed elsewhere is left out.
-// It pins the role whole in a fence widened past its backtick run, after the entries,
-// and its side files in a table after the role, a pipe in an event escaped.
-// It pins a second render changing nothing, and a render with no role reader installed writing no file.
 func TestRenderOrchPrompt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

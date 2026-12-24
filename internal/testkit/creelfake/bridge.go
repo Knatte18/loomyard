@@ -59,7 +59,8 @@ func (b *Bridge) RelayPostReady(sender string) (bool, error) {
 	return !b.relayDown, nil
 }
 
-// Refuse makes SendReady and RelayPostReady answer err for the named sender; a nil err removes the refusal.
+// Refuse makes SendReady and RelayPostReady answer err for the named sender;
+// a nil err removes the refusal.
 func (b *Bridge) Refuse(name string, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -77,7 +78,8 @@ func (b *Bridge) SetRelayLive(live bool) {
 	b.relayDown = !live
 }
 
-// FailNames makes Names answer err; a nil err restores the names.
+// FailNames makes Names answer err;
+// a nil err restores the names.
 func (b *Bridge) FailNames(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -17,7 +17,7 @@ func BenchmarkNewHub(b *testing.B) {
 }
 
 // BenchmarkNewHubParallel measures the full fixture under b.RunParallel.
-// It exercises the parallel safety of NewHub: a sync.Once template read followed by a per-call tb.TempDir().
+// It exercises the parallel safety of NewHub.
 func BenchmarkNewHubParallel(b *testing.B) {
 	tiergate.Require(b, 1)
 	b.RunParallel(func(pb *testing.PB) {
@@ -27,7 +27,7 @@ func BenchmarkNewHubParallel(b *testing.B) {
 	})
 }
 
-// BenchmarkCopyBares measures the bare-copy step alone, without the clone and wire steps of the full fixture.
+// BenchmarkCopyBares measures the bare-copy step of the full fixture alone.
 // That isolation lets the clone-versus-copy comparison be reproduced from inside the repository.
 func BenchmarkCopyBares(b *testing.B) {
 	tiergate.Require(b, 1)

@@ -1,8 +1,6 @@
-// ancestry.go implements the reachability queries that rebase detection and the nearest-older anchor walk need.
+// ancestry.go implements the reachability queries: ancestor checks, merge bases, and commit lists and counts.
 // Object existence does not show reachability.
 // A commit's object can stay in the store after a rebase walks it off history.
-// IsAncestor walks a short history in process and asks git about a long one.
-// The reads that list or count commits run git, and MergeBase reads the object store through go-git.
 
 package gitrepo
 
@@ -22,7 +20,7 @@ func sameFullSHA(a, b string) bool {
 }
 
 // requireCommit returns an error naming sha when the object store holds no commit for it.
-// It reads the store through go-git and never runs git.
+// It never runs git.
 func (r *Repo) requireCommit(sha string) error {
 	_, err := readGoGit(r, func(repo *git.Repository) (struct{}, error) {
 		_, err := commitByHash(repo, sha)
@@ -35,13 +33,8 @@ func (r *Repo) requireCommit(sha string) error {
 }
 
 // IsAncestor reports whether sha is an ancestor of ref, as `git merge-base --is-ancestor` answers it.
-// A commit that is not an ancestor gives false with a nil error; any other git failure is an error.
-// sha and ref are validated before reaching git, returning ErrInvalidSHA.
-// A ref that is the full hex name of sha itself answers true without running git when that commit exists.
-// It answers in process when sha is a full hex name and ref is a full hex name, HEAD or a full ref name.
-// The answer also needs sha to lie within a few hundred commits of ref.
-// It further needs a repository with no replace ref or grafts file.
-// git answers every other question.
+// A commit that is not an ancestor gives false with a nil error.
+// A sha that is not a valid SHA, or a ref starting with a dash, is ErrInvalidSHA.
 func (r *Repo) IsAncestor(sha, ref string) (bool, error) {
 	if !validSHA(sha) {
 		return false, ErrInvalidSHA
@@ -69,8 +62,8 @@ func (r *Repo) IsAncestor(sha, ref string) (bool, error) {
 }
 
 // AncestorSHAs returns the SHAs of every commit reachable from tip, tip included, with one `git rev-list`.
-// It answers which of many commits tip holds in one read instead of one IsAncestor run each.
-// tip is validated before reaching git, returning ErrInvalidSHA; an object git does not know is an error naming it.
+// It answers which of many commits tip holds in one read.
+// A tip that is not a valid SHA is ErrInvalidSHA.
 func (r *Repo) AncestorSHAs(tip string) ([]string, error) {
 	if !validSHA(tip) {
 		return nil, ErrInvalidSHA
@@ -84,9 +77,8 @@ func (r *Repo) AncestorSHAs(tip string) ([]string, error) {
 }
 
 // MergeBase returns the SHA of the best common ancestor of the commits a and b.
-// a and b are validated before the object store is read, returning ErrInvalidSHA;
-// an object the store does not know, and two commits with no common ancestor, are errors naming both.
-// It reads the object store through go-git and never runs git.
+// An a or b that is not a valid SHA is ErrInvalidSHA.
+// It never runs git.
 func (r *Repo) MergeBase(a, b string) (string, error) {
 	if !validSHA(a) || !validSHA(b) {
 		return "", ErrInvalidSHA
@@ -124,7 +116,7 @@ type AheadBehind struct {
 
 // AheadBehind counts the commits that separate a and b with one `git rev-list --left-right --count a...b`.
 // a and b may be any revision git resolves, such as a SHA, a full ref name, HEAD or `@{u}`.
-// A revision starting with a dash is ErrInvalidSHA, and one git cannot resolve is an error naming both.
+// A revision starting with a dash is ErrInvalidSHA.
 func (r *Repo) AheadBehind(a, b string) (AheadBehind, error) {
 	if strings.HasPrefix(a, "-") || strings.HasPrefix(b, "-") {
 		return AheadBehind{}, ErrInvalidSHA
@@ -143,8 +135,8 @@ func (r *Repo) AheadBehind(a, b string) (AheadBehind, error) {
 
 // FirstParentsNotIn maps each commit reachable from tip and not from base to its first parent, empty for a root commit.
 // One git run reads them all, however many there are.
-// tip and base are validated before reaching git, returning ErrInvalidSHA.
-// When they are one full hex name, the map is empty and no git runs; a commit the store does not know is an error.
+// A tip or base that is not a valid SHA is ErrInvalidSHA.
+// When tip and base are one full hex name, the map is empty and no git runs.
 func (r *Repo) FirstParentsNotIn(tip, base string) (map[string]string, error) {
 	if !validSHA(tip) || !validSHA(base) {
 		return nil, ErrInvalidSHA
@@ -176,8 +168,7 @@ func (r *Repo) FirstParentsNotIn(tip, base string) (map[string]string, error) {
 
 // CommitsNotIn returns the SHAs of the commits reachable from tip and not from base, newest first.
 // An empty slice means tip adds nothing over base.
-// tip and base are validated before reaching git, returning ErrInvalidSHA;
-// an object git does not know is an error naming it.
+// A tip or base that is not a valid SHA is ErrInvalidSHA.
 // When tip and base are one full hex name, the answer is empty and no git runs.
 func (r *Repo) CommitsNotIn(tip, base string) ([]string, error) {
 	if !validSHA(tip) || !validSHA(base) {

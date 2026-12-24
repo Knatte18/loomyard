@@ -1,6 +1,6 @@
 // spec_test.go — tier 0 unit tests for DarnTable.
 // Pure Go over an in-memory Config, a temp-dir modelspec registry and seeded stencils;
-// the lead's prompt is composed through seatengine.Prompts, which starts nothing.
+// nothing is started.
 
 package darnengine
 
@@ -54,15 +54,14 @@ func newTestRegistry(t *testing.T) modelspec.Registry {
 	return reg
 }
 
-// leadPrompt returns the prompt of table's lead.
-// It composes the prompt under a geometry over in's stencils directory, naming parentName.
+// leadPrompt returns the prompt of table's lead over in's stencils directory, naming parentName.
 func leadPrompt(t *testing.T, in DarnInputs, parentName string, table seatengine.Table) string {
 	t.Helper()
 	prompts, err := seatengine.Prompts(seatengine.Geometry{
 		WorktreeRoot: in.WorktreeRoot,
 		AnchorPath:   in.WorktreeRoot,
 		StencilsDir:  in.StencilsDir,
-		// Every seat's edit directive is its engine's copy, so a seat naming no engine needs a default.
+		// A seat naming no engine needs a default for its edit directive.
 		DefaultEngine: "claude",
 		ParentName:    parentName,
 		Shortname:     "ly",
@@ -118,9 +117,6 @@ const (
 	longSlugNoteSlug = "`measure-timing-254595-decisions`"
 )
 
-// TestDarnSpec covers the table's lead and settings.
-// It checks the rendered tokens for a first spawn, where the optional prior-work token renders to none.
-// It also checks a spawn that carries prior work, a parent and a friction directory.
 func TestDarnSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -129,7 +125,8 @@ func TestDarnSpec(t *testing.T) {
 	tests := []struct {
 		name      string
 		configure func(in *DarnInputs)
-		// reportDir is the Config's darn.report_dir for the row; empty asks for no report file.
+		// reportDir is the Config's darn.report_dir for the row;
+		// empty asks for no report file.
 		reportDir    string
 		parentName   string
 		wantInPrompt func(in DarnInputs) []string
@@ -260,7 +257,7 @@ func TestDarnSpec(t *testing.T) {
 			if err := table.Validate(in.StencilsDir, ""); err != nil {
 				t.Fatalf("table.Validate() = %v; want nil", err)
 			}
-			// The loom wiring fills this marker blank for a pair under no beam, which only an Optional marker accepts.
+			// This marker is blank for a pair under no beam, which only an Optional marker accepts.
 			table.Values["project_directive"] = ""
 			if err := table.Validate(in.StencilsDir, ""); err != nil {
 				t.Errorf("table.Validate() with a blank project_directive = %v; want nil, the marker is optional", err)
@@ -328,8 +325,6 @@ func TestDarnSpec(t *testing.T) {
 	}
 }
 
-// TestDarnSpec_PromptFollowsWriterEngine covers the Step 4 subagent wording:
-// a writer whose model-spec resolves to Codex gets the Codex copy and no Claude subagent model.
 func TestDarnSpec_PromptFollowsWriterEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -355,8 +350,6 @@ func TestDarnSpec_PromptFollowsWriterEngine(t *testing.T) {
 	}
 }
 
-// TestDarnSpec_Refusals covers the refusal of each empty required field by name.
-// It also covers an unusable writer spec and a stencil missing from the stencils directory.
 func TestDarnSpec_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

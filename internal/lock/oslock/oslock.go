@@ -1,15 +1,11 @@
 // Package oslock holds plain advisory file locks, exclusive and shared, with no rule on where a lock file sits.
 //
-// The lock package builds every lym lock on these and adds its refusal of a lock file in a tracked tree.
-// That refusal reads lym's directory names.
-// A package whose lock files sit only in the system temp directory takes its locks here and imports none of them.
+// It suits a lock file in the system temp directory, and depends on none of lym's directory names.
 //
 // An exclusive holder writes its holder record into the lock file and empties the file before it releases,
 // so a bounded wait that runs out can name the process that holds the lock.
 // A shared lock writes no record, since many processes hold it at once.
 // A holder is recorded on Linux only.
-//
-// The package imports only the standard library, gofrs/flock and the process facts of internal/proc.
 package oslock
 
 import (
@@ -27,7 +23,7 @@ import (
 	"github.com/gofrs/flock"
 )
 
-// boundedWaitRetryDelay is the pause between acquisition attempts while a bounded wait polls a held lock.
+// boundedWaitRetryDelay is the pause between acquisition attempts in a bounded wait for a held lock.
 const boundedWaitRetryDelay = 10 * time.Millisecond
 
 // holderCommandLimit bounds the recorded command line, in runes,
@@ -35,7 +31,7 @@ const boundedWaitRetryDelay = 10 * time.Millisecond
 const holderCommandLimit = 200
 
 // Lock is a held file-based advisory lock, exclusive or shared.
-// Being an OS file lock, it coordinates across processes, since each lym command runs as one short-lived process.
+// Being an OS file lock, it coordinates across processes.
 type Lock struct {
 	fl *flock.Flock
 	// record is the file opened for writing that holds this holder's record, and nil when none was written.
@@ -46,7 +42,6 @@ type Lock struct {
 
 // Holder names the process that holds an exclusive lock, as the lock file records it.
 type Holder struct {
-	// PID is the holder's process id.
 	PID int `json:"pid"`
 	// PIDNamespace names the PID namespace PID belongs to, and is empty where none is readable.
 	PIDNamespace string `json:"pid_namespace,omitempty"`
@@ -90,8 +85,7 @@ func AcquireWrite(lockPath string) (*Lock, error) {
 }
 
 // AcquireWriteContext acquires an exclusive lock on the file at lockPath, blocking until available or until ctx ends.
-// A wait that ctx ends returns ctx's error, wrapped.
-// The operating system's own wait then goes on in the background until the lock comes free, and lets go of it at once.
+// After ctx ends a wait, the lock may still be taken once it comes free, and is then let go of at once.
 func AcquireWriteContext(ctx context.Context, lockPath string) (*Lock, error) {
 	if ctx.Done() == nil {
 		return AcquireWrite(lockPath)
@@ -112,7 +106,7 @@ func AcquireWriteContext(ctx context.Context, lockPath string) (*Lock, error) {
 	case got := <-acquired:
 		return got.lock, got.err
 	case <-ctx.Done():
-		// A blocked flock cannot be interrupted, so the goroutine is left to it and the lock it may still get is released.
+		// A blocked flock cannot be interrupted, so it may still get the lock after ctx ends.
 		go func() {
 			if got := <-acquired; got.err == nil {
 				_ = got.lock.Release()
@@ -192,9 +186,9 @@ func (l *Lock) Release() error {
 }
 
 // recordHolderAt writes this process's holder record into the held lock file at lockPath.
-// It returns the file opened for writing, which the lock keeps to clear the record on release.
+// It returns the file opened for writing, through which the record can be cleared.
 // It creates no file, so a lock file removed since the take gets no record.
-// A record that cannot be written returns nil: the lock stays held, and a refusal cannot name its holder.
+// A record that cannot be written returns nil: the lock stays held, with no holder to name.
 func recordHolderAt(lockPath string) *os.File {
 	file, err := openRecordFile(lockPath, os.O_WRONLY)
 	if err != nil {
@@ -230,7 +224,7 @@ func writeHolder(file *os.File) error {
 }
 
 // holderCommand joins args into one line and makes each control character a space.
-// A line past holderCommandLimit runes is cut there and marked with an ellipsis.
+// A line past the recorded command's limit in runes is cut there and marked with an ellipsis.
 func holderCommand(args []string) string {
 	line := []rune(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

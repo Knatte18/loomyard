@@ -96,7 +96,7 @@ type FarmQueue struct {
 	Report farmwire.QueueReport
 }
 
-// String returns the name a run record and a trace give m: local, farm or none.
+// String returns the name of m: local, farm or none.
 func (m Machine) String() string {
 	switch m {
 	case MachineLocal:
@@ -120,7 +120,7 @@ type Choice struct {
 	LocalRunTime time.Duration
 	// LocalOverrun is the factor this machine's run times were scaled by for its load, 0 when none scaled them.
 	LocalOverrun float64
-	// FarmRunTime is the run's expected run time on the farm, which its lease request sends.
+	// FarmRunTime is the run's expected run time on the farm.
 	FarmRunTime time.Duration
 	// LocalWait and FarmWait are the run's expected waits for slots on this machine and on the farm.
 	LocalWait, FarmWait time.Duration
@@ -165,7 +165,7 @@ type ChoiceRecord struct {
 	LocalWaitSec   float64 `json:"local_wait_seconds"`
 	FarmWaitSec    float64 `json:"farm_wait_seconds"`
 	// LocalOverrun is the factor the local run time and wait were scaled by for this machine's load, 0 when none.
-	// A later weighing divides LocalRunSec by it to compare a run's wall time with its unscaled expected run time.
+	// Unless it is 0, LocalRunSec divided by it is the unscaled expected run time.
 	LocalOverrun float64 `json:"local_overrun,omitempty"`
 	// LocalSlots is this machine's slot count, and LocalHolders and LocalWaiters are its pool's holders and queue tickets.
 	LocalSlots   int          `json:"local_slots"`
@@ -230,7 +230,7 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 }
 
 // ChooseMachine returns the machine a tier run waits on: the one with the earlier expected finish, the farm on a tie.
-// It weighs this machine, unless it is barred, beside every candidate peer, and farmcore.PickMachine decides.
+// It weighs this machine, unless it is barred, beside every candidate peer.
 // A run that already waits on one machine moves only when another's finish is earlier by at least a tenth of its own.
 // A later peer takes the run from an earlier one only by the same tenth.
 // So a tie inside it goes by machine name.
@@ -242,29 +242,6 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 // The one exception is a run pinned to the farm while no farm is a candidate, which waits locally.
 //
 // A machine's expected finish is its expected wait plus the run's expected run time there.
-// The run time on a host is the median wall time of its latest 20 runs of the tier and gate key.
-// Only runs that reached a verdict count, and toward this run time only those started within a day before Placement.Now.
-// A build step, a carried tier, an abandoned run, a run with no verdict and a run with no command count as none.
-// With fewer than 3 such runs it is the other host's median of the tier and gate key, from at least 3 runs there.
-// Then comes the median of the host's latest 20 runs of the tier under every gate key.
-// After it comes the other host's median of those runs.
-// With no run on either host the two are taken as equal.
-// A host with no run of its own or of this machine takes the first run time another candidate has.
-// This machine's run times are then scaled by its overrun, which stands for the load it carries now.
-// They are the run's own run time and those its queue simulates.
-// The overrun is the median ratio of wall time to unscaled expected run time of its latest 5 runs to a verdict.
-// Only runs started within an hour before Placement.Now whose weighing expected a local run time count.
-// An overrun of 1 or less scales nothing.
-//
-// The expected wait simulates the machine's queue.
-// A holder or waiter whose tier ran on neither host within that day takes its run time from every retained run.
-// Locally each held slot frees at its holder's start plus the run time of its tier and gate key,
-// and a holder that is no tier run frees now.
-// A waiter of the run's priority or above then takes its slots in turn, for its own tier's and gate key's run time.
-// On the farm each holder frees at its start plus the run time its caller sent.
-// A hold the farm reports keeps every slot until its last holder's expected end.
-// Each queued request of the run's priority or above takes its slots in turn for the run time its caller sent.
-// The run starts once as many slots as it asks for are free.
 func ChooseMachine(p Placement) Choice {
 	if len(p.Farms) == 0 {
 		return Choice{Machine: MachineLocal}
@@ -331,7 +308,7 @@ func (p Placement) farmHasFreeSlots(report farmwire.QueueReport) bool {
 
 // localWait returns how long the run is expected to wait for this machine's slots, given the runs of the last day.
 // other is the farm host whose runs stand in for a tier this machine has not run.
-// Each run time the queue takes is scaled by overrun, this machine's overrun.
+// overrun is this machine's overrun, which scales the expected run times of holders and waiters.
 func (p Placement) localWait(recent RunHistory, other string, overrun float64) time.Duration {
 	retained := newRunHistory(p.Records, p.Host, time.Time{})
 	runTime := func(tier, gateKey string) time.Duration {

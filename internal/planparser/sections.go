@@ -1,7 +1,6 @@
-// sections.go extracts the overview's four optional plan-level body sections into Plan's fields:
+// sections.go extracts the optional plan-level body sections of the overview, 00-overview.md, into Plan's fields:
 // SharedDecisions, RenameMechanic, Verify and PatternChanges.
 // The sections are "## Shared Decisions", "## Rename mechanic", "## verify:" and "## PATTERN changes".
-// ParsePlan reads all four from 00-overview.md's body.
 
 package planparser
 
@@ -53,8 +52,7 @@ func joinSectionBody(section []string) string {
 // so the first failing command fails the whole check.
 const verifyCommandJoiner = " && "
 
-// joinVerifyCommands chains section's command lines into the single command line the plan's verify runs.
-// Each line is trimmed and joined with verifyCommandJoiner.
+// joinVerifyCommands chains section's command lines, each trimmed, into the single command line the plan's verify runs.
 // It returns "" when section is nil or holds only blank, fence, and comment lines.
 // Two kinds of line are skipped, judged on the trimmed line:
 // a markdown code-fence line, which starts with "```" or "~~~", and a full-line shell comment, which starts with "#".
@@ -84,8 +82,8 @@ const patternChangeSeparator = " — "
 
 // PatternChange is one bullet of the overview's "## PATTERN changes" section.
 // It holds the PATTERN entry the task changes, how it changes, and the declared text.
-// A line fitting no bullet shape is kept with an empty ID and Action and the whole line as Text,
-// so a comparison against the decision record flags it.
+// A line fitting no bullet shape is kept rather than dropped,
+// with an empty ID and Action and the whole line as Text.
 type PatternChange struct {
 	// ID is the backticked entry id without the backticks, such as "PATTERN-cwd-resolution".
 	ID string
@@ -140,7 +138,7 @@ func parsePatternChangeBullet(line string) (PatternChange, bool) {
 	return change, true
 }
 
-// extractPlanSections populates plan's four plan-level body sections from the overview's body.
+// extractPlanSections populates plan's plan-level body sections from the overview's body.
 func extractPlanSections(plan *Plan, body string) {
 	plan.SharedDecisions = joinSectionBody(extractSection(body, sharedDecisionsHeading))
 	plan.RenameMechanic = joinSectionBody(extractSection(body, renameMechanicHeading))

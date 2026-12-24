@@ -19,7 +19,7 @@ const (
 // commentKindNames are the comment kinds' names in the table file, indexed by kind.
 var commentKindNames = []string{"none", "go", "csharp", "python", "typescript", "rust"}
 
-// CommentKinds returns every comment kind: the names a row may spell, and the kinds a registry must cover.
+// CommentKinds returns every comment kind.
 func CommentKinds() []CommentKind { return kindsOf[CommentKind](commentKindNames) }
 
 // String returns the kind's name in the table file.

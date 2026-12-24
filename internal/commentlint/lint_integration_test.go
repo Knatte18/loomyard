@@ -21,6 +21,7 @@ const (
 // goSource are the extensions of the source files the lint reads in a Go repository.
 var goSource = []string{".go"}
 
+// writeFile writes content to the file called name in dir.
 func writeFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -28,6 +29,7 @@ func writeFile(t *testing.T, dir, name, content string) {
 	}
 }
 
+// commitAll commits every change in the repository at dir under message and returns the new commit's hash.
 func commitAll(t *testing.T, dir, message string) string {
 	t.Helper()
 	gitkit.Git(t, dir, "add", "-A")
@@ -35,6 +37,7 @@ func commitAll(t *testing.T, dir, message string) string {
 	return gitkit.Git(t, dir, "rev-parse", "HEAD")
 }
 
+// findingKeys returns each finding as `file:line`, in the order of findings.
 func findingKeys(findings []Finding) []string {
 	var keys []string
 	for _, f := range findings {
@@ -43,8 +46,6 @@ func findingKeys(findings []Finding) []string {
 	return keys
 }
 
-// TestLint_OverARepository walks one repository through a pure rename and a committed edit.
-// It then adds an uncommitted edit and an untracked file.
 // The steps share the repository and run in order, so the test is parallel as a whole and no step is.
 func TestLint_OverARepository(t *testing.T) {
 	tiergate.Require(t, 1)

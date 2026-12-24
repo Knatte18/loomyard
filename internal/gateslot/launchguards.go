@@ -1,4 +1,4 @@
-// launchguards.go reads the gate config facts a session launch builds its shell guard over:
+// launchguards.go reads the gate config facts for a session launch's shell guard:
 // the refused raw commands and the hub's language row.
 
 package gateslot
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// LaunchGuards are the gate config facts a session launch builds its shell guard over.
+// LaunchGuards are the gate config facts for a session launch's shell guard.
 type LaunchGuards struct {
 	// RefuseRaw lists the command prefixes the shell guard refuses to run raw.
 	RefuseRaw []string
@@ -23,13 +23,10 @@ type LaunchGuards struct {
 }
 
 // LoadLaunchGuards returns the gate.refuse_raw list and the language row of the gate config under dirs.
-// A session launch builds its shell guard over them.
-// A launch runs no gate, so a key it does not read never refuses it:
-// when the full load fails past the layer merge, the list and gate.scoper are read from the merged stack alone,
+// A key it does not read never refuses it:
+// when the config fails to load past the layer merge, the list and the row are still returned,
 // and the failure is logged as a warning naming its way forward.
 // An absent hub file yields an empty list and the zero row.
-// A stack that does not merge returns the full load's error.
-// A gate.refuse_raw list that is itself invalid returns that list's error with the gate config's way forward.
 func LoadLaunchGuards(dirs configengine.Dirs) (LaunchGuards, error) {
 	cfg, loadErr := LoadConfig(dirs)
 	if loadErr == nil {

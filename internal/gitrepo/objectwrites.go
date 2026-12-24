@@ -63,7 +63,7 @@ func (r *Repo) WriteTree(entries []TreeObjectEntry) (string, error) {
 
 // WriteRootCommitAs writes a parentless commit holding tree with message, and returns the commit's SHA.
 // name and email are its author and its committer, so it needs no configured identity.
-// An invalid tree returns ErrInvalidSHA before git runs.
+// An invalid tree returns ErrInvalidSHA.
 func (r *Repo) WriteRootCommitAs(tree, message, name, email string) (string, error) {
 	if !validSHA(tree) {
 		return "", ErrInvalidSHA

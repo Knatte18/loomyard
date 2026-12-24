@@ -15,7 +15,7 @@ import (
 // and every plan gate answers caller-uncovered from its scan.
 var defaultTypesLoader typesLoader
 
-// TestMain sets up the hermetic git environment, then runs the tests under testmain.Main.
+// TestMain runs the package's tests with a hermetic git environment.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

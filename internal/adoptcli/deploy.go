@@ -1,4 +1,4 @@
-// deploy.go is adopt's deploy step, run after the adopt write that gives this machine the prime and the hold.
+// deploy.go is adopt's deploy step.
 // It runs the hub's landing deploy when the running lym was built from a commit the prime's head is ahead of,
 // so no run goes on under a lym older than the code it lands.
 
@@ -48,8 +48,7 @@ type deployOutcome struct {
 // It is due when the state has a command and the prime's head is ahead of the running build.
 // A state that does not read is a warning naming the hand deploy, and nothing runs.
 // After a deploy that succeeds, a build still behind or a state that does not read is such a warning too.
-// A deploy that fails stops the step, naming its log and rerun, the command that adopts again.
-// The hold stands meanwhile, since a run let go under the old lym fails on code that lym does not know.
+// rerun is the command that adopts again.
 func deployStale(deps adoptDeps, rerun string) (ran *deployOutcome, warning string, err error) {
 	if deps.DeployState == nil {
 		return nil, "", nil
@@ -129,8 +128,7 @@ func readDeployState(prime *lymcwd.Location, readInstalled func() (buildvcs.Iden
 }
 
 // installedBehind reports whether head is ahead of the commit the installed build was stamped with.
-// It judges that through exists and ancestor over the prime's repository.
-// A build with no VCS stamp is an error, since nothing can judge it.
+// exists and ancestor answer over the prime's repository.
 // A build of head itself is not behind.
 // A build of a commit the repository lacks, as unpushed local work is, is not behind.
 // Nor is a build of a commit that is not an ancestor of head.
@@ -145,9 +143,8 @@ func installedBehind(installed buildvcs.Identity, head string, exists func(sha s
 }
 
 // runAdoptDeploy runs command in the prime's worktree and returns the path of its log.
-// The log is deployLogName in root's adopt scratch directory, and the run ends after `battenshed.DeployTimeout`.
-// A shell that could not start, a timeout and a non-zero exit are errors.
-// It runs nothing and returns an error in a test binary, where the hub's shell command must not run.
+// The log is `deploy.log` in root's adopt scratch directory, and the run ends at the deploy time limit.
+// It runs nothing in a test binary, where the hub's shell command must not run.
 func runAdoptDeploy(prime *lymcwd.Location, command string) (string, error) {
 	if testing.Testing() {
 		return "", errors.New("the deploy runs the hub's shell command, which a test binary must not")
@@ -162,7 +159,7 @@ func runAdoptDeploy(prime *lymcwd.Location, command string) (string, error) {
 }
 
 // deployFailure maps how a deploy command ended to an error.
-// It checks a shell that could not start, then a timeout, then a non-zero exit code.
+// A shell that could not start takes precedence over a timeout, and a timeout over a non-zero exit code.
 // A command that ran and exited zero is nil.
 func deployFailure(result battenshed.DeployResult, err error) error {
 	switch {

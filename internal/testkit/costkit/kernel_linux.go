@@ -31,7 +31,7 @@ const (
 	childrenFile = "children"
 )
 
-// The names /proc/self/io gives the counters of KernelCounts.
+// The names /proc/self/io gives the I/O counters.
 const (
 	readBytesField  = "rchar"
 	writeBytesField = "wchar"
@@ -46,7 +46,8 @@ var (
 	buildVoluntarySwitches   atomic.Int64
 	buildInvoluntarySwitches atomic.Int64
 
-	// adoptOnce makes the binary a subreaper at most once, and subreaper is set once it is one.
+	// adoptOnce makes the binary a subreaper at most once,
+	// and subreaper is set once it is one.
 	adoptOnce sync.Once
 	subreaper atomic.Bool
 	// reapMu guards reaping, which is set while a measurement runs, and keeps two passes from reaping at once.
@@ -107,11 +108,11 @@ func discountBuildKernel(build *os.ProcessState) {
 	buildInvoluntarySwitches.Add(int64(usage.Nivcsw))
 }
 
-// startReaping reaps the orphans the binary adopts on every child's exit until stopReaping.
+// startReaping reaps the orphans the binary adopts on every child's exit, until reaping is stopped.
 // The first call makes the binary a child subreaper.
-// Where the kernel lists no thread's children, a pass cannot find the exited orphans,
-// so the binary stays no subreaper and an orphan goes to whichever process adopts it.
-// A prctl that fails says so on stderr.
+// Where the kernel lists no thread's children, the binary stays no subreaper,
+// and an orphan goes to whichever process adopts it.
+// A failure to become one is only reported on stderr.
 func startReaping() {
 	adoptOnce.Do(func() {
 		if _, err := os.Stat(mainThreadChildren()); err != nil {
@@ -147,7 +148,7 @@ func stopReaping() {
 }
 
 // reapAdoptedOrphans reaps every exited child of the main thread, each an orphan the binary adopted.
-// It does nothing while no measurement runs, and reads no child list while no child has exited.
+// It does nothing while no measurement runs.
 func reapAdoptedOrphans() {
 	reapMu.Lock()
 	defer reapMu.Unlock()

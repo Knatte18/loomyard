@@ -44,7 +44,7 @@ type Deps struct {
 }
 
 // Module is the autonomy module of one dobby.
-// Tick and Hand are safe for concurrent use: each runs under one lock.
+// Tick and Hand are safe for concurrent use.
 type Module struct {
 	deps Deps
 

@@ -48,7 +48,8 @@ type Mark struct {
 	Refs map[string]string `json:"refs"`
 	// CheckedOut lists the branches some worktree of the repository has checked out.
 	CheckedOut []string `json:"checkedOut,omitempty"`
-	// OriginRead reports whether Origin was read; it is false with no branch or no remote named origin.
+	// OriginRead reports whether Origin was read;
+	// it is false with no branch or no remote named origin.
 	OriginRead bool `json:"originRead,omitempty"`
 	// Origin is the head of Branch on origin, empty when origin has no such branch.
 	Origin string `json:"origin,omitempty"`
@@ -147,7 +148,8 @@ func indexDigest(repo *gitrepo.Repo) (string, error) {
 }
 
 // Compare names each difference between two marks of the worktree at dir, before taken ahead of after.
-// A working-tree path that ignored reports true for is left out; paths are slash-separated and relative to dir.
+// A working-tree path that ignored reports true for is left out;
+// paths are slash-separated and relative to dir.
 // The branch either mark's HEAD names is left out, since the change of HEAD covers it.
 // So is a head of origin that only took in commits of the worktree's own branch.
 // The index or the working tree is compared only when both marks read it.

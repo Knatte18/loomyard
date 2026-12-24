@@ -1,5 +1,6 @@
 // dobbywatch.go is the orch watcher's check of the dobby of its worktree.
-// A dobby gone at two reads in a row is started again once, and the orch is told once what came of it.
+// A dobby gone at two reads in a row is started again once,
+// and the orch is told once what came of it.
 
 package orchengine
 
@@ -23,7 +24,8 @@ type DobbyWatch struct {
 	Worktree string
 	// LogPath is the dobby's log, which the lines name as where the cause of its end stands.
 	LogPath string
-	// Every is the time between two reads; below a second it is floored to one.
+	// Every is the time between two reads;
+	// below a second it is floored to one.
 	Every time.Duration
 	// Live reports whether the dobby holds its lock.
 	Live func() (bool, error)
@@ -35,7 +37,8 @@ type DobbyWatch struct {
 	// Hold is locked over each read and the start and posts that follow it, and free while the check waits.
 	// Whoever locks it therefore acts between two such steps, never during one.
 	Hold sync.Locker
-	// After returns a channel that delivers once d has passed; nil takes time.After.
+	// After returns a channel that delivers once d has passed;
+	// nil takes time.After.
 	After func(d time.Duration) <-chan time.Time
 }
 
@@ -44,12 +47,11 @@ type DobbyWatch struct {
 // A dobby that reads not live at two reads in a row is started through Start, once per absence,
 // and the orch is told once of that start or of the error that kept the dobby down.
 // A start that finds the dobby live ends the absence, and the orch is told nothing.
-// The check keeps its state in memory.
-// A new process therefore begins a new absence and may start the dobby once more.
-// It holds no line the old one had not posted.
+// Nothing carries over to a new process:
+// it begins a new absence, may start the dobby once more, and holds no line the old one had not posted.
 // A dobby still not live at two more reads after a start that succeeded is gone again:
 // the orch is told once more, naming the dobby's log, and the dobby is not started again until it has read live.
-// A read that fails acts on nothing and is logged once per episode.
+// A failed read is only logged.
 // A line that does not post is sent again after the next read, ahead of any line owed after it.
 func WatchDobby(ctx context.Context, watch DobbyWatch) {
 	after := watch.After
@@ -90,7 +92,7 @@ type dobbyCheck struct {
 	readFailures, postFailures logger.Episode
 }
 
-// read reads whether the dobby runs and acts on an absence that reached dobbyGoneReads reads in a row.
+// read reads whether the dobby runs and acts on an absence that reached two reads in a row.
 // A dobby that reads live ends the absence.
 func (c *dobbyCheck) read() {
 	live, err := c.watch.Live()
@@ -133,7 +135,7 @@ func (c *dobbyCheck) read() {
 	}
 }
 
-// postOwed posts the owed lines in order and stops at the first that does not post, which the next read retries.
+// postOwed posts the owed lines in order and stops at the first that does not post, which stays owed for the next read.
 func (c *dobbyCheck) postOwed() {
 	for len(c.owed) > 0 {
 		if err := c.watch.Post(c.owed[0]); err != nil {

@@ -1,8 +1,6 @@
-// parentreview.go keeps a run's parent-review asks: the record of each ask to the parent orch,
-// and the parent's report for each answered one.
-// The live record and reports are never tracked; every write also mirrors them under the kept directory,
-// and a missing live record is seeded from that mirror.
-// Every state move is forward-only and runs under the record's one lock, so an answer and a timeout never both land.
+// parentreview.go keeps the record of a run's parent-review asks to the parent orch, and the report for each answered one.
+// The live record and reports are never tracked; their copies under the kept directory seed a missing live record.
+// An ask's state only moves forward, so an answer and a timeout never both land.
 
 package burlerengine
 
@@ -39,7 +37,7 @@ const (
 	ParentAskTimeout ParentAskState = "timeout"
 	// ParentAskNoParent is an ask that never went out because no parent orch resolved.
 	ParentAskNoParent ParentAskState = "no-parent"
-	// ParentAskUndelivered is an ask whose post to a resolved parent orch creel refused or failed; Reason carries the error.
+	// ParentAskUndelivered is an ask whose post to a resolved parent orch was refused or failed; Reason carries the error.
 	ParentAskUndelivered ParentAskState = "undelivered"
 	// ParentAskNotSent is an ask that never went out because its deadline cap left no room; Reason says why.
 	ParentAskNotSent ParentAskState = "not-sent"
@@ -64,7 +62,7 @@ type ParentAsk struct {
 	// Tag is the line tag of the seat that made the ask, which tells one seat's asks from another's in the run's one record.
 	Tag string `json:"tag,omitempty"`
 	// Digest names the content the ask put to the parent when that content can change under the ask, empty otherwise.
-	// The drift judge records the digest of its rulings.
+	// For the drift judge's ask it is the digest of the judge's rulings.
 	Digest string         `json:"digest,omitempty"`
 	State  ParentAskState `json:"state"`
 	// Strand is the orch strand the ask went to, which may answer it whichever orch the run's parent resolves to later.
@@ -228,9 +226,7 @@ func ReadParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
 // A missing live record with a tracked copy is seeded from the copy before mutate sees it:
 // each tracked report is written back to its live path and every report path of the record names the live one.
 // An errParentAskUnchanged from mutate writes nothing, except that a seeded record is still written.
-// Before the live record is written, every report copy and then the record copy are written.
-// Both come from the value about to be written.
-// So a copy of the record never names a done ask whose report copy is missing.
+// A copy of the record never names a done ask whose report copy is missing.
 // Any failure leaves the live record as it stood.
 func updateParentAsks(files ParentReviewFiles, mutate func(record ParentAskRecord, found bool) (ParentAskRecord, error)) error {
 	return state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, found bool) (ParentAskRecord, error) {
@@ -262,7 +258,6 @@ func updateParentAsks(files ParentReviewFiles, mutate func(record ParentAskRecor
 }
 
 // readKeptParentAsks reads the tracked copy of the ask record; found is false when no copy stands.
-// A copy that does not decode is an error naming it and the way forward.
 func readKeptParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
 	path := files.KeptRecordPath()
 	record, found, err := ReadParentAskCopy(path)
@@ -280,7 +275,6 @@ func ReadParentAskCopy(path string) (ParentAskRecord, bool, error) {
 
 // restoreParentReports writes each tracked report copy of record back to its live path.
 // It points every report of record at its live path.
-// A report with no copy still points at its live path.
 func restoreParentReports(files ParentReviewFiles, record *ParentAskRecord) error {
 	for i := range record.Asks {
 		ask := &record.Asks[i]
@@ -304,7 +298,6 @@ func restoreParentReports(files ParentReviewFiles, record *ParentAskRecord) erro
 }
 
 // seedParentAsks restores the live ask record from its tracked copy and returns it; found is false when no copy stands.
-// It serves a read that found no live record.
 func seedParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
 	if files.Kept == "" {
 		return ParentAskRecord{}, false, nil
@@ -326,7 +319,6 @@ func seedParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
 // keepParentAsks writes the tracked copies of record: the report of every ask whose live report stands, then the record.
 // A done ask whose live report is gone keeps the report copy that stands.
 // A report copy whose bytes already stand is not rewritten.
-// A live report that cannot be read and a failed copy write are errors naming the path and the way forward.
 // The copies are written under their own locks, never under the record's lock, which the caller holds.
 func keepParentAsks(files ParentReviewFiles, record ParentAskRecord) error {
 	if files.Kept == "" {
@@ -426,7 +418,7 @@ func EndParentAsk(files ParentReviewFiles, number int, end ParentAskState, reaso
 // ClearParentAsk marks the ended ask numbered number cleared, under the record's lock.
 // A cleared ask answers nothing, so the seat that made it asks again.
 // An ask already cleared is no error.
-// The caller passes an ask it found present and ended; a record that lacks the number is an error naming it.
+// The caller passes an ask it found present and ended.
 func ClearParentAsk(files ParentReviewFiles, number int) error {
 	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		for i := range record.Asks {
@@ -511,6 +503,7 @@ type ParentAnswerRefusal struct {
 	Latest ParentAsk
 }
 
+// Error implements the error interface.
 func (r *ParentAnswerRefusal) Error() string {
 	return fmt.Sprintf("burler: parent-review answer refused (%s); the latest ask is %d, %s", r.Kind, r.Latest.Number, r.Latest.State)
 }

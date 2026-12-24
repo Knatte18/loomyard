@@ -44,7 +44,6 @@ type archiveSlug struct {
 
 // runArchives runs `lym adopt --archives` over the subjects req names, which are beam projects or `root`.
 // It prints the list on out.
-// It refuses no subject, any flag but --archives, a slug the board does not hold and an entry that is not a beam project.
 // It runs no step and writes no hold.
 // It returns the exit code.
 func runArchives(deps archiveDeps, req request, flags callFlags, out io.Writer) int {

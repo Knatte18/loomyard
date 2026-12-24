@@ -1,4 +1,4 @@
-// language.go reads the hub's language row, which gate.scoper names: the gate's reads of the row start here.
+// language.go reads the hub's language row, which gate.scoper names.
 
 package gateslot
 
@@ -38,7 +38,7 @@ func (c Config) GoExtras() bool {
 }
 
 // CommentLintExtensions returns the extensions of the source files the comment lint reads: the row's source extensions.
-// A row that takes no Go extras gets none, since the lint scans its files' `//` comments as Go source.
+// A row that takes no Go extras gets none.
 func (c Config) CommentLintExtensions() []string {
 	if !c.GoExtras() {
 		return nil

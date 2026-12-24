@@ -11,7 +11,7 @@ import (
 )
 
 // adoptSection is the `adopt` section of `beam status`: the adopt hold that stands over the hub.
-// Kind is the hold's kind, Machine the machine that wrote it and At when.
+// Machine is the machine that wrote the hold, and At is when.
 // FixTask and Tries, each subject's fix-try count, are set only under an adopt-fix hold.
 // Rerun is the `lym adopt <subjects>` command, set only for this machine's own hold.
 // Lines is the section rendered as text, opening with `adopt hold`.
@@ -26,7 +26,8 @@ type adoptSection struct {
 	Lines    []string       `json:"lines"`
 }
 
-// adoptSectionOf returns the section for hold; own reports whether the hold's machine reads as this machine.
+// adoptSectionOf returns the section for hold;
+// own reports whether the hold's machine reads as this machine.
 func adoptSectionOf(hold boardengine.Hold, own bool) *adoptSection {
 	subjects := make([]string, len(hold.Subjects))
 	for i, held := range hold.Subjects {

@@ -1,5 +1,4 @@
-// errorrender_test.go covers GitError.Error's rendering rules:
-// the trailing-stderr segment's presence and trimming, and per-arg quoting.
+// errorrender_test.go covers the text GitError.Error renders.
 // It spawns no git, so it carries no //go:build tag.
 
 package gitexec_test
@@ -56,8 +55,8 @@ func TestGitError_Error(t *testing.T) {
 			err:  &gitexec.GitError{Args: []string{"rev-parse", "HEAD"}, ExitCode: 128, Stderr: ""},
 			want: `git rev-parse HEAD: exit 128`,
 		},
-		// Dir is carried for a caller that wants to name the directory itself, and it is never rendered:
-		// nearly every wrapper already names the repo or worktree it operated on.
+		// Dir is carried so that the directory can be named apart from this text, and it is never rendered:
+		// nearly every wrapping message already names the repo or worktree operated on.
 		// Rendering Dir would put the same path twice into the part of the message an operator reads first.
 		{
 			name: "DirNotRendered",

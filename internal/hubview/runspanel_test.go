@@ -50,7 +50,7 @@ func runsTestRun() HubRun {
 	}
 }
 
-// runsTestRuns returns runsTestRun's run and a running run another machine owns.
+// runsTestRuns returns a run halted at Weave and a running run another machine owns.
 // It adds a queued, a landed and a parked run, and the asking sessions of the hub's prime.
 func runsTestRuns() []HubRun {
 	return []HubRun{
@@ -71,7 +71,7 @@ func runsTestRuns() []HubRun {
 	}
 }
 
-// runsTestHub returns a hub of runsTestRuns' runs, whose run records hold a written decision record and review round.
+// runsTestHub returns a hub of runs, whose run records hold a written decision record and review round.
 // A plan and a change description are listed as their rows have yet to write them.
 func runsTestHub(t *testing.T) Hub {
 	t.Helper()

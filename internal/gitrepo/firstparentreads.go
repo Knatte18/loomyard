@@ -1,6 +1,5 @@
-// firstparentreads.go holds the walks of a first-parent history that run git instead of go-git.
-// go-git decodes every commit in process and diffs whole trees to find a path's changes,
-// so its walk of a history of many thousand commits takes tens of seconds where git's takes a fraction of one.
+// firstparentreads.go holds the walks of a first-parent history that run git,
+// which stay fast on a history of many thousand commits.
 
 package gitrepo
 
@@ -19,7 +18,7 @@ type CommitMessage struct {
 
 // ChainCommit is one commit of a first-parent chain:
 // its tree, its author, its committer, its dates in UTC and its full message.
-// The dates hold whole seconds, as git stores them.
+// The dates hold whole seconds.
 type ChainCommit struct {
 	SHA            string
 	Tree           string
@@ -32,7 +31,7 @@ type ChainCommit struct {
 	Message        string
 }
 
-// chainFieldCount is the number of fields of one commit record that FirstParentChain asks git for.
+// chainFieldCount is the number of fields in one commit record of a first-parent chain.
 const chainFieldCount = 9
 
 // FirstParentChain returns tip's first-parent chain, the root first and tip last.
@@ -100,9 +99,9 @@ func (r *Repo) FirstParentSHAs(tip string) ([]string, error) {
 // A commit changes the path when the path, or a file under it, differs from the commit's first parent;
 // a deletion counts, and a root commit changes every path it holds.
 // relPath is slash-separated and repo-relative, and is matched literally, never as a glob.
-// A positive limit returns at most that many of the newest, and git stops its walk once it has found them;
+// A positive limit returns at most that many of the newest;
 // a limit of zero returns them all.
-// A non-empty floor leaves out every commit reachable from it, so the walk stops there.
+// A non-empty floor leaves out every commit reachable from it.
 // tip and a non-empty floor must be valid hex object names, else ErrInvalidSHA.
 func (r *Repo) FirstParentPathCommits(tip, relPath string, limit int, floor string) ([]string, error) {
 	if !validSHA(tip) || (floor != "" && !validSHA(floor)) {

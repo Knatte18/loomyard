@@ -21,29 +21,25 @@
 //
 // An empty strand is an external caller, and the orch's strand is the orch.
 // Any other strand, a name that does not parse included, is an agent.
-// Submit and Cancel refuse an agent, naming the parent session that runs the verb for it.
-// Bound: the refusal guards against a mistaken call; the agents' settings deny any command naming the strand variable.
-// Submit and Cancel also refuse any platform but Linux; Status reads on any platform.
+// Submit and Cancel are for external callers and the orch.
+// Bound: the agent check guards only against a mistaken call.
+// Submit and Cancel are for Linux; Status reads on any platform.
 //
 // # Submit
 //
 // Submit returns at once; the request waits on disk until the prime's dobby takes it up.
-// Each refusal writes nothing.
-// A pending request is refused, whether or not a live daemon carries it.
-// A terminal request and no request are replaced.
-// The exception is a terminal request whose owned pause entry is still live:
-// it is refused, so a pause its wake kept is not forgotten.
-// Of two racing submits one is refused.
+// A terminal request and no request are replaced,
+// except a terminal request whose owned pause entry is still live, so a pause its wake kept is not forgotten.
 // The request records the caller's `ResumeOnWake` as told, since the engine reads no config.
 //
 // # Cancel
 //
-// Cancel ends the pending request: no request and a terminal one succeed with nothing cancelled.
-// A request a live daemon carries in the hibernating phase is refused, since the machine is going down.
+// Cancel ends the pending request, except one a live daemon carries in the hibernating phase,
+// since the machine is going down.
+// No request and a terminal one succeed with nothing cancelled.
 // A request no live daemon carries is cancelled in any phase, the way out after a crash or a cold boot.
 // Cancel stops no process; it lifts the pause entry the request owns, by identity.
 // A request that owns no entry lifts nothing, so a hub pause that stood before the request stays.
-// The carrying dobby's sequence sees the cancel at its next read of the request and ends quietly.
 // Bound: a dobby that ends between its pause's record write and the write of its owned entry leaves that entry live;
 // `lym tender resume` lifts it.
 //
@@ -53,7 +49,7 @@
 // A request no live daemon carries, or one that names the running process itself, is pending.
 // A request in the pausing or confirming phase goes back to waiting with its owned entry lifted.
 // A request taken up in the hibernating or resuming phase ends failed at once with one notice.
-// The sequence runs in a goroutine of its own, so the dobby's ticks never wait on it.
+// `Carrier.Tick` never waits for the sequence.
 // `Carrier.HoldsReexec` reports a sequence in flight past its trigger wait,
 // so a binary re-exec never cuts a pause, a confirmation, a hibernate or a wake in the middle.
 // Bound: a re-exec that passed the check as the sequence moved past waiting cuts it,
@@ -68,7 +64,7 @@
 // The trigger wait writes the reason it still waits into the request, so status shows it.
 // Bound: the wait has no deadline, since the operator cancels a request whose run halted.
 //
-// Firing pauses the hub and confirms the pause through `PauseAndConfirm`, which the hub stop also uses.
+// Firing pauses the hub and confirms the pause through `PauseAndConfirm`.
 // The pause's owned entry is recorded in the request before the grace.
 // A pause that found a live hub entry owns none, so neither the sequence nor Cancel lifts that pause.
 // A pause lifted during its grace cancels the request; a pause error fails it.
@@ -85,7 +81,6 @@
 // When it is not set the owned entry stays live on every path after the wake, a failure included,
 // and the hub stays paused until `lym tender resume` or `lym hibernate cancel` lifts it.
 // After the wake the sequence reconciles the hub with origin through the `Reconcile` seam before it lifts anything.
-// The engine imports no fabric package: `WakeReconcile` is its own view of the report.
 // Each stopped run, and each ended run still busy, gets a pair pause entry that outlives the request.
 // No one chose that pause, so the entry records why lym paused the run.
 // A run whose `WakeRun.Owner` is set is owned by another machine and gets none.

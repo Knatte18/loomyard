@@ -62,7 +62,6 @@ func readableRoot(terminal bool) *cobra.Command {
 	return root
 }
 
-// TestUseReadableOutput pins which invocations print the readable summary and which keep the envelope.
 func TestUseReadableOutput(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,6 +1,4 @@
-// annotations.go declares the cobra command annotation keys that cmd/lym's root pre-run consults.
-// The keys live in internal/clihelp because the packages that set them already import it.
-// So the keys add no dependency edge.
+// annotations.go declares the cobra command annotation keys of this package and the values they take.
 
 package clihelp
 
@@ -41,13 +39,12 @@ const AudienceInternal = "internal"
 // Audiences is the closed set of audience values, in index order.
 var Audiences = []string{AudienceOperator, AudienceRole, AudienceInternal}
 
-// IndexNoteAnnotation is the cobra-annotation key whose value the command index appends to the command's line.
-// The value is appended after one space.
+// IndexNoteAnnotation is the cobra-annotation key whose value the command index appends to the command's line,
+// after one space.
 // The note prints only when the index renders the audience named by the `lym.index-note-audience` annotation;
 // a note without that annotation never prints.
 const IndexNoteAnnotation = "lym.index-note"
 
-// IndexNoteAudienceAnnotation is the cobra-annotation key naming the audience whose index prints the command's note.
-// The command index appends a command's index note only when rendering that audience.
-// It prints no note for a command without this annotation.
+// IndexNoteAudienceAnnotation is the cobra-annotation key naming the only audience whose index prints the command's note.
+// The command index prints no note for a command without this annotation.
 const IndexNoteAudienceAnnotation = "lym.index-note-audience"

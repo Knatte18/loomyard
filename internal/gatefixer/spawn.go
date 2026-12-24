@@ -66,14 +66,14 @@ func StopEnded(stopper Stopper, guid string) error {
 
 // Engines is the engine lookup a fixer's recorded engine name is resolved through.
 // An empty name resolves the default engine, and DefaultName names that engine.
-// EngineName names the engine a model choice launches on, which a caller renders the fixer's prompt for.
+// EngineName names the engine a model choice launches on, which is the engine to render the fixer's prompt for.
 type Engines interface {
 	Lookup(name string) (shuttleengine.Engine, error)
 	DefaultName() string
 	shuttleengine.EngineNamer
 }
 
-// Clock is the time source the wait polls on, so a test advances it without waiting.
+// Clock is the time source of the wait, so a test advances it without waiting.
 type Clock interface {
 	Now() time.Time
 	Sleep(time.Duration)

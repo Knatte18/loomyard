@@ -4,7 +4,7 @@
 // In a task worktree it has the form "<shortname>:<slug>:<role>".
 // The shortname is 2-6 characters of [a-z][a-z0-9];
 // the slug and the role are [a-z][a-z0-9-]*.
-// Every other package forms, parses, validates and matches names through this one (PATTERN-agent-addressing).
+// Form, parse, validate and match names through this package only (PATTERN-agent-addressing).
 // This package imports the standard library only.
 //
 // # Where names are formed
@@ -13,12 +13,12 @@
 // FormatProgram forms it and ParseProgram parses it.
 // A program acting for one beam signs "<shortname>:<slug>:<NAME>".
 // FormatScopedProgram forms it, and ParseProgram reads it as the same (shortname, name) pair.
-// EXTERNAL is the reserved name of a sender creel cannot place.
-// Reed forms a strand's full name once, in AddStrand under its state lock.
-// It stores the name in the strand record, the only key that delivery and lookup resolve through.
+// EXTERNAL is the reserved name of a sender that cannot be placed.
+// A strand's full name is formed once and stored in the strand record;
+// that stored name is the only key that delivery and lookup resolve through.
 // Pane titles and Claude session names are display mirrors.
 // A full name never names a tmux session or socket, since tmux rewrites ':' and '.' there.
-// A per-strand file, such as creel's mail flag, is named by FileName.
+// A per-strand file, such as a mail flag, is named by FileName.
 // A name shown across machines takes the machine's name in front, as "<machine>::<name>".
 // FormatMachineAddress forms it.
 // ParseMachineAddress parses it and IsMachineAddress tells it apart.
@@ -26,19 +26,15 @@
 // The module that spawns an agent owns its role name as a constant declared in that module.
 // It is never an inline literal in the spawn spec.
 // There is no shared list of roles, and the role set stays open.
-// cmd/lym/spawnrole_test.go is a tripwire.
-// It fails a shuttleengine.Spec or reedengine.AddSpec composite literal whose Role is a string literal.
 // A seat table's role is its prefix, declared in the spawning module.
 // Its lead's role is the prefix alone.
 // A later seat's role suffix may come from the recipe or config.
 // The role grammar and the table's uniqueness check bound it.
 //
-// A run's parent is the worktree its pair was created from, recorded once in fabric's origin record.
+// A run's parent is the worktree its pair was created from, recorded once in the origin record.
 // Its agent name is resolved at use as the orch role's name in that worktree.
 // It is never stored in a seed or read from the caller's environment.
 // The hub's shortname is recorded in .lym-shortname at the board root.
-// Only internal/fabricengine reads and writes that file; internal/hubgeom tells the shortname to reed.
-// internal/standalonegeom tells reed a standalone run's derived shortname.
 package agentname
 
 import (
@@ -69,18 +65,15 @@ const (
 	CallerOperator = "operator"
 
 	// ProgramRelay is the program name of a dobby's run relay.
-	// It is declared here because the board judges a write under it as well as the relay signing with it.
 	ProgramRelay = "RELAY"
 	// ProgramAutonomy is the program name of a dobby's autonomy module.
-	// It is declared here because the board judges a write under it as well as the module signing with it.
 	ProgramAutonomy = "AUTONOMY"
 
-	// StrandNameEnv is the env key reed injects with a strand's full name.
+	// StrandNameEnv is the env key that holds a strand's full name.
 	StrandNameEnv = "LYM_STRAND_NAME"
-	// ParentEnv is the env key reed injects with the full name of the session that spawned the worktree's run.
+	// ParentEnv is the env key that holds the full name of the session that spawned the worktree's run.
 	ParentEnv = "LYM_PARENT"
-	// LymBinEnv is the env key reed's launch script exports with the absolute path of the lym binary, not its directory.
-	// The Claude engine's env file reads the same key.
+	// LymBinEnv is the env key that holds the absolute path of the lym binary, not its directory.
 	LymBinEnv = "LYM_BIN"
 
 	sep = ":"
@@ -102,7 +95,10 @@ func (n Name) String() string {
 	return n.Shortname + sep + n.Slug + sep + n.Role
 }
 
+// isLower reports whether c is a lower-case ASCII letter.
 func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
+
+// isDigit reports whether c is an ASCII digit.
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 // ValidateShortname checks the repo shortname grammar [a-z][a-z0-9]{1,5}.
@@ -117,6 +113,8 @@ func ValidateShortname(shortname string) error {
 	return nil
 }
 
+// validateDashed checks the slug and role grammar [a-z][a-z0-9-]*;
+// kind says which of the two v is, "slug" or "role".
 func validateDashed(kind, v string) error {
 	ok := v != "" && isLower(v[0])
 	for i := 1; ok && i < len(v); i++ {
@@ -145,7 +143,7 @@ func RoleFromText(text string) string {
 	return strings.ToLower(strings.Join(strings.Fields(text), "-"))
 }
 
-// Format validates each segment and joins them;
+// Format returns the full name of the validated segments;
 // an empty slug gives the two-segment form.
 func Format(shortname, slug, role string) (string, error) {
 	if err := ValidateShortname(shortname); err != nil {
@@ -162,8 +160,7 @@ func Format(shortname, slug, role string) (string, error) {
 	return Name{Shortname: shortname, Slug: slug, Role: role}.String(), nil
 }
 
-// Parse accepts exactly two segments (prime) or three (task);
-// anything else is an error.
+// Parse accepts exactly two segments (prime) or three (task).
 func Parse(name string) (Name, error) {
 	parts := strings.Split(name, sep)
 	var n Name
@@ -187,8 +184,10 @@ func Parse(name string) (Name, error) {
 // External is the reserved program-sender name of a sender that cannot be placed.
 const External = "EXTERNAL"
 
+// isUpper reports whether c is an upper-case ASCII letter.
 func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 
+// validateProgramName checks the program name grammar [A-Z][A-Z0-9_]*.
 func validateProgramName(name string) error {
 	ok := name != "" && isUpper(name[0])
 	for i := 1; ok && i < len(name); i++ {
@@ -200,7 +199,7 @@ func validateProgramName(name string) error {
 	return nil
 }
 
-// FormatProgram validates the shortname and the upper-case program name and joins them as "<shortname>:<NAME>".
+// FormatProgram returns the validated shortname and upper-case program name as "<shortname>:<NAME>".
 // The upper-case name tells a program sender, such as a batten row, from a strand role.
 func FormatProgram(shortname, name string) (string, error) {
 	if err := ValidateShortname(shortname); err != nil {
@@ -229,19 +228,15 @@ type MachineAddress struct {
 }
 
 // IsMachineAddress reports whether name holds MachineAddressSeparator.
-// It is the routing test for a name that may live on another machine and judges nothing else:
-// ParseMachineAddress refuses a malformed address that passes it.
+// It is the routing test for a name that may live on another machine and judges nothing else.
 func IsMachineAddress(name string) bool {
 	return strings.Contains(name, MachineAddressSeparator)
 }
 
 // ParseMachineAddress parses "<machine>::<name>", where name is a strand's full name of any role.
 // ownNames are this machine's current and former names.
-// An address naming one of them is refused, since a post to this machine takes the bare name.
-// checkMachine judges the machine part.
-// The caller passes the machine name rule, which keeps this package on the standard library.
-// It refuses a malformed address, an own name, a machine that checkMachine refuses,
-// and a name part that is not a strand name.
+// A post to this machine takes the bare name.
+// checkMachine is the machine name rule, which judges the machine part.
 func ParseMachineAddress(address string, ownNames []string, checkMachine func(string) error) (MachineAddress, error) {
 	machine, namePart, found := strings.Cut(address, MachineAddressSeparator)
 	if !found || machine == "" || namePart == "" {
@@ -264,8 +259,8 @@ func ParseMachineAddress(address string, ownNames []string, checkMachine func(st
 	return MachineAddress{Machine: machine, Name: name}, nil
 }
 
-// FormatScopedProgram validates the shortname, the slug and the upper-case program name.
-// It joins them as "<shortname>:<slug>:<NAME>".
+// FormatScopedProgram returns the validated shortname, slug and upper-case program name
+// as "<shortname>:<slug>:<NAME>".
 // An empty slug gives the two-segment form.
 // A scoped sender is a program that acts for one beam, such as the beam's dobby.
 func FormatScopedProgram(shortname, slug, name string) (string, error) {
@@ -352,13 +347,12 @@ func MatchesRole(role, base string) bool {
 	return err == nil && n >= 2 && strconv.Itoa(n) == suffix
 }
 
-// CallerLabel classifies a caller's full strand name into the label the shed history records.
+// CallerLabel classifies a caller's full strand name into its label for the shed history.
 // An empty strand reads as "operator";
 // a strand whose role is "orch" or "driver", or a numbered form of either, reads as that role;
 // any other strand reads as its own role.
-// A strand that does not parse is never refused.
-// Its label is the text after its last ":", or the whole strand when it has none.
-// The label is for reports only and no decision reads it, which bounds a caller choosing its own strand.
+// The label of a strand that does not parse is the text after its last ":", or the whole strand when it has none.
+// The label is for reports only: never base a decision on it, since a caller may choose its own strand.
 func CallerLabel(strand string) string {
 	if strand == "" {
 		return CallerOperator
@@ -375,8 +369,8 @@ func CallerLabel(strand string) string {
 	return role
 }
 
-// Resolve reads a --name-style query: a bare role segment is formed under (shortname, slug);
-// a query containing ":" is parsed as a full name and refused when its shortname or slug differ.
+// Resolve returns the name a --name-style query gives: a bare role segment is formed under (shortname, slug);
+// a query containing ":" is read as a full name.
 func Resolve(shortname, slug, query string) (Name, error) {
 	if !strings.Contains(query, sep) {
 		if _, err := Format(shortname, slug, query); err != nil {
@@ -395,6 +389,7 @@ func Resolve(shortname, slug, query string) (Name, error) {
 	return n, nil
 }
 
+// prefix returns the name without its role segment.
 func (n Name) prefix() string {
 	if n.Slug == "" {
 		return n.Shortname

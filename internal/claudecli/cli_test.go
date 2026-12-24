@@ -12,9 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand pins the subtree's verbs, the argument counts they take and the refusal outside a hub.
-// It pins that set refuses a session of a task's run, naming the env -C route, before it looks for a hub.
-// It changes the working directory and the environment, which are process-global state.
+// `account set` refuses a session of a task's run, naming the env -C route, before it looks for a hub.
+// The test changes the working directory and the environment, which are process-global state.
 // Neither it nor its subtests run in parallel.
 func TestCommand(t *testing.T) {
 	tiergate.Require(t, 0)

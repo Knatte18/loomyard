@@ -16,8 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResolveModelsAndTimeouts verifies what each resolver returns for its config rows, or how it refuses them.
-// A row whose resolver gives a no-room reason carries it as the error.
 func TestResolveModelsAndTimeouts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

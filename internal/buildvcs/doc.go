@@ -10,5 +10,5 @@
 // Running reports the linked values when the build carries no vcs.revision.
 // OfFile does not see them.
 //
-// It is a stdlib-only leaf that sits beside internal/buildinfo, not inside it, because buildinfo stays import-free.
+// It is a stdlib-only leaf; keep it out of internal/buildinfo, which must stay import-free.
 package buildvcs

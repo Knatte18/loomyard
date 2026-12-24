@@ -88,13 +88,7 @@ var (
 // An include is read in place, relative to the file naming it when its path is relative,
 // and an includeIf only when its gitdir or onbranch condition holds.
 // An absent file is skipped, and so is an unreadable system or global file, as git skips them.
-// A file's parse is kept for the call, so a file reached through two includes is parsed once.
-// It fails with ErrConfigUnsupported wherever git's answer could differ from the read:
-// for a file git refuses, or accepts but its releases read differently, or a hasconfig condition;
-// for an include path naming another user's home or git's prefix;
-// for a repository format git does not know;
-// for a bare repository while the system or global config sets `safe.bareRepository`;
-// and for a gitdir condition that only a symlink in the git directory's path decides.
+// An error wrapping ErrConfigUnsupported means only git can list the config.
 func ListConfig(dir, gitDir string, sources ConfigSources) (ConfigListing, error) {
 	repository, bare, err := configRepository(dir, gitDir, sources.Ceilings)
 	if err != nil {
@@ -143,8 +137,7 @@ func unsupported(format string, args ...any) error {
 // It is the one gitDir names, or else the one found from dir.
 // bare is set for a repository found because dir lies in its git directory.
 // git takes such a repository only while `safe.bareRepository` allows it.
-// The walk from dir checks no ceiling that lies above dir, nor any directory above that ceiling.
-// git walks from dir's real path, so a dir whose path holds a symlink is left to git while ceilings are set.
+// No repository is looked for from dir in a ceiling that lies above dir, nor in any directory above that ceiling.
 // A nil repository means git finds none.
 func configRepository(dir, gitDir string, ceilings []string) (repository *Geometry, bare bool, err error) {
 	if gitDir != "" {
@@ -186,8 +179,6 @@ func configRepository(dir, gitDir string, ceilings []string) (repository *Geomet
 }
 
 // ceilingLength returns the length of the longest ceiling that is a proper ancestor of dir, or -1 when none is.
-// The walk checks no directory whose path is that long or shorter.
-// It fails with ErrConfigUnsupported for a dir whose path holds a symlink while ceilings are set.
 func ceilingLength(dir string, ceilings []string) (int, error) {
 	if len(ceilings) == 0 {
 		return -1, nil
@@ -209,7 +200,7 @@ func ceilingLength(dir string, ceilings []string) (int, error) {
 	return longest, nil
 }
 
-// gitDirectoryAt reports whether dir is itself a git directory, as git tests each directory it walks through.
+// gitDirectoryAt reports whether dir is itself a git directory, as git tests it.
 // It returns the directory's Geometry.
 func gitDirectoryAt(dir string) (Geometry, bool) {
 	commonDir, err := readCommonDir(dir)
@@ -241,7 +232,6 @@ func isValidHead(content string) bool {
 
 // readRepositoryFormat reads the repository format from the config in commonDir, as git reads it, with no include:
 // whether the repository turns `extensions.worktreeConfig` on, and its ref storage.
-// It fails with ErrConfigUnsupported for a format version or an extension git does not know, and for a file git refuses.
 func readRepositoryFormat(commonDir string, parses configParseCache) (worktreeConfig bool, refStorage string, err error) {
 	path := filepath.Join(commonDir, configFileName)
 	parse, _, err := readConfigFile(path, parses)
@@ -308,7 +298,8 @@ func (r *configReader) readOutside(sources ConfigSources) error {
 	return nil
 }
 
-// readTop reads the file at path into scope; an empty path reads nothing, as git reads nothing from an empty name.
+// readTop reads the file at path into scope;
+// an empty path reads nothing, as git reads nothing from an empty name.
 // unreadableSkipped skips a file git may not read, as git skips an unreadable system or global file.
 func (r *configReader) readTop(scope, path string, unreadableSkipped bool) error {
 	if path == "" {
@@ -379,7 +370,6 @@ func (r *configReader) includeTarget(path string, line configLine) (target strin
 }
 
 // expandHome returns path with a leading `~/` read as the home directory, its real path when real is set.
-// It fails with ErrConfigUnsupported for a path naming another user's home or git's install prefix.
 func (r *configReader) expandHome(path string, real bool) (string, error) {
 	switch {
 	case strings.HasPrefix(path, "%(prefix)/"):
@@ -420,8 +410,6 @@ func (r *configReader) conditionHolds(path, condition string) (bool, error) {
 }
 
 // gitDirMatches reports whether the repository's git directory matches the gitdir pattern read from the file at path.
-// git matches the directory's real path, and then the path it holds, which a symlink in the path may make differ;
-// a match only the second could make is left to git.
 func (r *configReader) gitDirMatches(path, raw string, fold bool) (bool, error) {
 	if r.repository == nil {
 		return false, nil

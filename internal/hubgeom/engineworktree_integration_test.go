@@ -1,4 +1,4 @@
-// engineworktree_integration_test.go drives EngineWorktree over one real hub from hubforge:
+// engineworktree_integration_test.go drives EngineWorktree over one real hub:
 // the prime, a task pair, a beam marked through the origin record and a beam known only by the board's flag.
 
 package hubgeom_test
@@ -19,12 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEngineWorktree pins the name and kind told for each worktree of a hub.
-// It pins the account directory under the Bolt's scratch tree.
-// It pins the beam.account each worktree's Account reads and the file that set it:
-// the prime reads the Bolt checkout's beam.yaml, never its worktree's, and a beam reads its own beam.yaml.
-// A task reads the prime's file, never its own.
-// A pair whose board entry carries the beam flag before any origin mark reads as a beam.
 func TestEngineWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -51,6 +45,8 @@ func TestEngineWorktree(t *testing.T) {
 		}
 		return location
 	}
+	// The prime and a task read the Bolt checkout's beam.yaml, never their own worktree's;
+	// a beam with a beam.yaml of its own reads that one.
 	primeFile := configengine.ConfigFile(h.BoardDir(), "beam")
 	markedFile := configengine.ConfigFile(locate(markedSlug).AnchorPath(), "beam")
 	writeFile(t, primeFile, "account: 2\n")

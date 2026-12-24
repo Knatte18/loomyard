@@ -1,4 +1,4 @@
-// spawnorder_test.go pins the spawn order the teller hands reed:
+// spawnorder_test.go pins the spawn order:
 // the sort rule and where a pair's start time is read from.
 
 package hubgeom
@@ -15,12 +15,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// spawnCandidateNamed returns a spawn candidate for the worktree called name.
 func spawnCandidateNamed(name string, prime bool, started time.Time, dated bool) spawnCandidate {
 	return spawnCandidate{location: &lymcwd.Location{WorktreeName: name}, prime: prime, started: started, dated: dated}
 }
 
-// TestSortSpawnOrder pins the ordering rule:
-// the prime first whatever its time, dated pairs ascending, undated pairs after them by name, ties by name.
 func TestSortSpawnOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -81,8 +80,6 @@ func TestSortSpawnOrder(t *testing.T) {
 	}
 }
 
-// TestRunStartTime pins that a pair's start time is its run seed's started_at stamp:
-// a seed without a parseable stamp or an absent seed has none, and the seed file's modification time is never read.
 func TestRunStartTime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -135,7 +132,7 @@ func TestRunStartTime(t *testing.T) {
 		t.Errorf("runStartTime() after a rewrite and a touch = (%v, %v), want (%v, true)", got, ok, want)
 	}
 
-	// A seed written without a stamp is dated by WriteSeed.
+	// A seed written without a stamp still has a start time.
 	unstamped := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 	if err := shedrun.WriteSeed(unstamped, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("WriteSeed unstamped: %v", err)

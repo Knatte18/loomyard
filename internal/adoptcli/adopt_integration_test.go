@@ -1,4 +1,4 @@
-// adopt_integration_test.go drives the foreground adopt over two hubforge clones of one remote:
+// adopt_integration_test.go drives the foreground adopt over two hub clones of one remote:
 // a task's run moves from the first clone's machine to the second clone, which runs the adopt check green.
 
 package adoptcli_test
@@ -37,12 +37,6 @@ const (
 	taskSlug     = "alpha"
 )
 
-// TestAdoptIntegration_SecondCloneTakesOver moves a run from the first clone's machine to the second clone.
-// The first clone commits one more transition of the run after its last push.
-// Under go test that commit starts no pusher, so origin lacks it.
-// The second clone reads the run at the last transition origin holds.
-// Its resume re-runs that row.
-// Last, the record is emptied on origin, and the read of it fails naming its place.
 func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -145,8 +139,7 @@ func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
 }
 
 // commitTransitionLocally commits one more running transition of the task's run at the prime l.
-// It goes through the status commit core, as a batten transition does.
-// The core commits and starts the pusher, which under go test spawns nothing.
+// Under go test no pusher is spawned, so the commit stays off origin.
 func commitTransitionLocally(t *testing.T, l *lymcwd.Location) {
 	t.Helper()
 	status, err := json.Marshal(shedengine.Status{CurrentProducer: "Seed-Child", State: shedengine.StateRunning, History: []shedengine.HistoryEntry{}})
@@ -207,7 +200,7 @@ func runStateOf(t *testing.T, h *hubforge.Hub) runfsm.State {
 	return runfsm.Derive(records).State
 }
 
-// slugOutcomeOf returns the outcome of slug in the verb's result, failing the test when the result lacks it.
+// slugOutcomeOf returns the outcome of slug in the verb's result.
 func slugOutcomeOf(t *testing.T, got adoptcli.Outcome, slug string) adoptcli.SlugOutcome {
 	t.Helper()
 	for _, entry := range got.Slugs {

@@ -27,8 +27,6 @@ type Seam struct {
 var _ fabricengine.WorktreeSeam = Seam{}
 
 // Made renders every file target into the event's anchor.
-// It returns an error naming the render's warnings when a target's text stayed unwritten and no file was written.
-// A worktree made with no rendered file has nothing else to tell its operator.
 func (s Seam) Made(ev fabriclayout.WorktreeEvent) error {
 	report, err := s.render(requestOf(ev, nil))
 	if err != nil {

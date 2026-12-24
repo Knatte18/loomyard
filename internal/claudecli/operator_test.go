@@ -18,10 +18,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOperatorVerbs_RegisterLoginAndRunOnAnAccount drives register, login and run outside a hub over a fake claude.
-// On Linux its last step logs in on a terminal under the readable summary.
+// On Linux the last step logs in on a terminal under the readable summary.
 // There claude must see a terminal on both ends.
-// It changes the home directory, the state directory, the PATH and the working directory.
+// The test changes the home directory, the state directory, the PATH and the working directory.
 // These are process-global state, so neither it nor its steps run in parallel.
 func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 	tiergate.Require(t, 1)

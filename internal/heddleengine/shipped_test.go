@@ -10,7 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// recoverPanic returns the message decodeShipped panicked with on data, or "" when it did not panic.
+// recoverPanic returns the message of the panic that decoding data as the shipped layer raised,
+// or "" when it raised none.
 func recoverPanic(data string) (message string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {

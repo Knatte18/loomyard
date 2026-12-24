@@ -48,7 +48,7 @@ var packageNamePattern = regexp.MustCompile(`\bweftname\b`)
 var recordsRepoNamePattern = regexp.MustCompile(`\bloomyard-weft\b`)
 
 // SideTokens returns a fresh copy of the two fabric side tokens,
-// so a test outside the owner set can build a side-token name without spelling one.
+// for building a side-token name without spelling one.
 func SideTokens() []string {
 	return append([]string(nil), sideTokens...)
 }
@@ -73,11 +73,12 @@ func BareTokenIn(s string, stripPackageName bool) bool {
 }
 
 // BareTokenInRootDoc reports whether s contains a side token, for a repo-root markdown file.
-// It strips the records repository's proper name first, so that name passes and every other side token still fails.
+// The records repository's proper name passes, and every other side token still fails.
 func BareTokenInRootDoc(s string) bool {
 	return BareToken(recordsRepoNamePattern.ReplaceAllString(s, ""))
 }
 
+// containsSideToken reports whether lower, a lower-cased string, contains a side token.
 func containsSideToken(lower string) bool {
 	for _, token := range sideTokens {
 		if strings.Contains(lower, token) {

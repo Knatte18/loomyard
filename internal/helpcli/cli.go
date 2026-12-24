@@ -49,7 +49,7 @@ func completeCommandNames(cmd *cobra.Command, args []string, toComplete string) 
 	return completions, cobra.ShellCompDirectiveNoFileComp
 }
 
-// runHelp resolves the words of args word by word from the root and prints the help of the command they reach.
+// runHelp prints the help of the command the words of args reach from the root.
 func runHelp(cmd *cobra.Command, args []string) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil

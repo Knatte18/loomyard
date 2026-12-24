@@ -1,9 +1,8 @@
 // Package hubreconcile reconciles a hub's config once after a binary change, under a hub lock.
 // It commits everything it wrote.
-// Its one entry point is Ensure.
-// Every verb that loads a reconciled config calls it, through EnsureOrWarn, before the load.
+// Call Ensure, or EnsureOrWarn, before loading a reconciled config.
 //
-// The package is told the hub's geometry and derives none (PATTERN-cwd-resolution), so it never imports internal/lymcwd.
+// The package is told the hub's geometry and derives none (PATTERN-cwd-resolution).
 //
 // # Stamp and lock
 //
@@ -17,7 +16,7 @@
 //
 // The walk pulls the board, reconciles and commits the board's config, then reconciles each code worktree the hub lists.
 // It commits each worktree's applied files in that worktree.
-// The board's push goes to the board's background pusher, so no verb waits on the board's push.
+// Ensure does not wait for the board's push.
 // A failed render of heddle targets or of the overview is logged and never fails the walk.
 //
 // The walk removes no key the running binary's template lacks, so an older binary never strips a newer one's settings.
@@ -31,13 +30,13 @@
 // A worktree's step that fails after its reconcile returned restores only the files its own walk wrote.
 // It restores a file only while no one has written it since.
 // A config file another process writes meanwhile, such as an operator's local override, keeps its bytes.
-// A failure inside the reconcile names no file it wrote, so it restores every file of the snapshot.
+// A failure inside the reconcile restores every config file of the step.
 // Steps that already committed keep their commits.
 //
 // # Skips
 //
 // An incomplete pair, a worktree whose directory is gone and a mid-merge worktree are skipped.
-// A mid-merge skip leaves the stamp absent, so the next verb that loads a reconciled config retries.
+// A mid-merge skip leaves the stamp absent, so the next Ensure retries.
 // So do a skipped hub-wide write and a failed carry of the board entries' run_settings.
 // So does a fold whose removal commit in the prime failed.
 // So does a prime config file whose fold was held back.
@@ -49,9 +48,9 @@
 // # Moved keys
 //
 // A reconcile moves the old keys of every config file it reconciles to the paths their module's move table names.
-// The walk mails the hub's orch one line of what it moved, through notifyMovedKeys, even when a later step failed;
+// The walk mails the hub's orch one line of what it moved, even when a later step failed;
 // the pair call only logs its moves.
-// After a committed hub-wide write, carryMovedRunSettings moves the old keys of the board entries' run_settings.
+// After a committed hub-wide write, the walk moves the old keys of the board entries' run_settings.
 // It renames a renamed beam.pull_request or beam.autonomy value there too, on every walk, since no layer admits one.
 // A failed carry leaves board.json as it was and the stamp stale.
 // Each walked worktree's own beam.yaml has such a value renamed too, on every walk, committed with its reconcile;
@@ -69,25 +68,23 @@
 // No machine file is read or written for it.
 //
 // Keys that move between modules take the same path.
-// The pass that moves them can create, rewrite or remove a file of a module no longer registered.
-// A failed step's snapshot therefore covers two files of every module that a registered module's moves name.
+// Moving them can create, rewrite or remove a file of a module no longer registered.
+// A failed step therefore restores two files of every module that a registered module's moves name.
 // Those are the module's config file and its local override file.
-// A restore then puts back a file the pass emptied and removes one it created.
-// A commit lists each file once, though the pass and the owning module's own turn may both report it.
+// The restore puts back a file the move emptied and removes one it created.
 //
 // # Reinterpretations
 //
-// A binary that changes what a base-file value means registers a configreg.Reinterpretation.
+// A binary that changes what a base-file value means registers a reinterpretation.
 // The walk applies each once per hub, guarded by the board marker `_lym/config/reinterpreted-<id>`.
 // One that also judges the board's entries flags them behind the same marker, and rewrites none.
 // One that carries the board entries' run_settings runs that carry over every entry once.
 // It runs in the run_settings carry that follows the walk that set its marker.
 // A failed carry is not retried, since the marker is committed, and the log names the way forward.
 // A new hub holds no earlier value whose meaning changed.
-// `lym fabric clone` therefore calls MarkReinterpretationsOnFirstWrite before it writes any config:
+// Therefore call MarkReinterpretationsOnFirstWrite before a new hub's first config write:
 // on a board that holds no module's config file it writes every marker, so no change is applied and nothing is mailed.
-// The walk and `lym fabric reconcile` do the same for such a board.
-// A clone that stopped before its config write leaves one.
+// The walk does the same for such a board.
 // Once the commit landed, a `[reconcile notice]` line goes to the hub's orch through the InstallNotifier notifier.
 // A reinterpretation rewrites no machine-local override file, since its marker is shared by every machine of the hub.
 //
@@ -110,8 +107,8 @@
 // # The prime's config
 //
 // The board's file of a module is the prime's tracked config, so the prime keeps no config file of its own.
-// Inside the hub-wide write and ahead of the reconcile, the walk folds each config file the prime's anchor still holds.
-// It lays the file into the board's file of that module and removes it.
+// The walk folds each config file the prime's anchor still holds:
+// it lays the file into the board's file of that module and removes it.
 // The prime's file is laid over the board's, so a key both set takes the prime's value, the one the prime ran on.
 // The hub-wide commit carries the board's files.
 // Once it lands, the prime commits the removal under PrimeFoldCommitSubjectPrefix.
@@ -121,17 +118,16 @@
 // So does a prime file with uncommitted changes, which the removal commit would otherwise take in.
 // So do a prime file that does not parse and a beam.yaml whose account number waits for its letter;
 // the walk then leaves the stamp stale.
-// The step runs on every walk, and finds nothing once the prime holds no config file.
+// The step runs on every walk.
 // Each file it folded joins the walk's `[reconcile notice]` to the hub's orch.
 //
 // # Events
 //
-// Every config layer file the walk rewrites records one hub event per changed key, through `boardengine.RecordEvents`.
+// Every config layer file the walk rewrites records one hub event per changed key.
 // The actor is `hubreconcile` and the why is empty.
 // The board's files are of the default layer.
 // A worktree's files are of the worktree layer, and its local override files of the local layer.
 // The events are recorded once the step's write has landed, and a step whose files were restored records none.
-// Recording waits for the landing because the board's write lock is held for the whole hub-wide write.
 //
 // # The pair call
 //
@@ -142,5 +138,4 @@
 //
 // *WorktreeError names the worktree, the file and the cause, and ends with the way forward.
 // EnsureOrWarn logs one Warn for a failure and lets the caller go on with the config as it was.
-// The pair call and the clone's walk keep Ensure and its error.
 package hubreconcile

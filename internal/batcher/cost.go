@@ -29,7 +29,7 @@ type costBatcher struct {
 }
 
 // NewCost returns a cost-model batcher that reports name as its profile name.
-// A card whose own estimated peak context exceeds the budget runs alone, so no input leaves the split infeasible.
+// A card whose own estimated peak context exceeds the budget runs alone.
 func NewCost(name string, p CostParams) Batcher {
 	return costBatcher{name: name, params: p}
 }
@@ -52,17 +52,14 @@ type split struct {
 // The k-th batch of the result is at position before + k.
 // before is the number of batches the run executes ahead of cards[0].
 // A batch's start context grows with its position, so a segment's peak depends on the batch it forms.
-// A one-card segment is always feasible;
-// a longer segment holds at most MaxCards cards and keeps its peak within the budget at its own position.
+// A segment of two or more cards holds at most MaxCards cards and keeps its peak within the budget at its own position.
 // It also contains no card that renames or deletes an earlier card's target in the segment.
-// The budget limits only segments of two or more cards,
-// so a card whose own peak at its position exceeds it still runs alone, and nothing halts or warns;
+// A card whose own peak at its position exceeds the budget still runs alone, and nothing halts or warns;
 // the batch's estimate and the position it was priced at show it.
 // Among splits with the fewest batches, it takes the one whose largest batch has the smallest estimated peak context.
 // That keeps batches balanced; a remaining tie goes to the split whose last batch is shortest.
 // Each returned Batch carries the profile name and its estimated peak context at its own position as Estimate.
 // Its Breakdown holds the components behind that estimate.
-// The search is a dynamic program over (batches so far, last card placed), O(cards² × MaxCards) in segment evaluations.
 func (b costBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes SizeSource, before int) ([]Batch, error) {
 	w := b.params.Weights
 	loads := make([]cardLoad, len(cards))
@@ -90,8 +87,7 @@ func (b costBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes
 			if end-begin > 1 && (end-begin > b.params.MaxCards || peak.value > b.params.Budget || boundaries[begin] < end) {
 				// The peak at the first position only grows as the segment reaches back.
 				// Later positions only add to it, so no longer segment ending here fits either.
-				// The inner loop only lowers begin,
-				// so a longer segment ending at end still holds the covering pair and is infeasible too.
+				// A longer segment ending at end still holds the covering pair and is infeasible too.
 				break
 			}
 			// peak.value is the segment's peak at position before + 1; each later position adds its growth.

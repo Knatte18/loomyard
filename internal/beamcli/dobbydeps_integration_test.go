@@ -115,13 +115,15 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 		t.Errorf("prime UpkeepCall() under the go scoper = %q, %v; want %q and nil", call, err, "lym gate test --gate upkeep")
 	}
 
-	// The watch opens only a directory that exists, and a tick creates it as a side effect.
+	// The watch opens only a directory that exists,
+	// and a tick creates it as a side effect.
 	// So the check comes before any tick.
 	if info, err := os.Stat(filepath.Dir(hibernatecli.RequestPath(prime))); err != nil || !info.IsDir() {
 		t.Errorf("the request's directory after the prime's wiring: stat = %v; want an existing directory", err)
 	}
 
-	// Only the prime's dobby carries the hibernate request; with no request, its tick takes nothing up.
+	// Only the prime's dobby carries the hibernate request;
+	// with no request, its tick takes nothing up.
 	if primeDeps.Tick == nil {
 		t.Fatal("prime Tick = nil; want the hibernate carrier's tick")
 	}
@@ -153,8 +155,6 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	}
 }
 
-// TestHubDobbyDeps_PushSummaryWaitsReadBattenAndPairRecords pins the wired push summary's read of waiting runs.
-// A wait record counts only while a driver holds its run's lock, in the prime and in the pair alike.
 func TestHubDobbyDeps_PushSummaryWaitsReadBattenAndPairRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -175,6 +175,7 @@ func TestHubDobbyDeps_PushSummaryWaitsReadBattenAndPairRecords(t *testing.T) {
 		t.Fatalf("pairLocation(task1) = %v; want nil", err)
 	}
 
+	// A wait record counts only while a driver holds its run's lock, in the prime and in the pair alike.
 	runs := []struct {
 		location *lymcwd.Location
 		id       string
@@ -205,8 +206,6 @@ func TestHubDobbyDeps_PushSummaryWaitsReadBattenAndPairRecords(t *testing.T) {
 	}
 }
 
-// TestHubDobbyDeps_PushSummaryBeamCatchUpWaitsReadLiveBeamDobbies pins the wired push summary's read of beam catch-ups.
-// A beam dobby's recorded wait counts only while the dobby holds its lock.
 func TestHubDobbyDeps_PushSummaryBeamCatchUpWaitsReadLiveBeamDobbies(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -226,6 +225,7 @@ func TestHubDobbyDeps_PushSummaryBeamCatchUpWaitsReadLiveBeamDobbies(t *testing.
 	if err != nil {
 		t.Fatalf("UpdateState() = %v; want nil", err)
 	}
+	// A beam dobby's recorded wait counts only while the dobby holds its lock.
 	read := hubPushSummary(h.Location).BeamCatchUpWaits
 
 	if waits, err := read(); err != nil || len(waits) != 0 {
@@ -241,8 +241,6 @@ func TestHubDobbyDeps_PushSummaryBeamCatchUpWaitsReadLiveBeamDobbies(t *testing.
 	}
 }
 
-// TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord pins the wired push summary's refusal read:
-// the prime's code-branch record refuses the landing target alone, until it is cleared.
 func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -258,6 +256,7 @@ func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 			t.Errorf("Refused(%s) = %q, %v, %v; want %q", key, wayForward, stands, err, want)
 		}
 	}
+	// The prime's code-branch record refuses the landing target alone, until it is cleared.
 	record := fabriclayout.FailedPush{
 		Repo: fabriclayout.RepoCode, RepoPath: prime.WorktreePath(), Branch: gitkit.CurrentBranch(t, prime.WorktreePath()),
 		Prime: true, Class: fabriclayout.PushFailureHeldBack, WayForward: "run the recorded step",
@@ -275,12 +274,10 @@ func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 	requireRefused(pushledger.LandingKey, pushledger.Entry{}, "")
 }
 
-// TestHubDobbyDeps_TickFlow drives the dobbies of one task hub, the prime's and task1's beam's, through their ticks.
-// The steps share the hub and run in order:
-// the wait reminder reads need a hub with no away record, and the relay's start is tried before creel's daemon runs.
-// It redirects the credential directory with t.Setenv, which is process-global state, so it does not run in parallel.
 func TestHubDobbyDeps_TickFlow(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The credential directory is redirected with t.Setenv, which is process-global state,
+	// so this test does not run in parallel.
 	setConfigHome(t, t.TempDir())
 
 	h := hubforge.CopyRegistered(t, &taskHub)
@@ -332,6 +329,9 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		}
 	}
 
+	// The steps share the hub and run in order:
+	// the wait reminder reads need a hub with no away record,
+	// and the relay's start is tried before creel's daemon runs.
 	t.Run("WaitReminderSeams", func(t *testing.T) {
 		if beamDeps.WaitReminders.Post == nil || primeDeps.WaitReminders.Post == nil {
 			t.Error("WaitReminders.Post is nil on a dobby; want it set on the prime's and a beam's")
@@ -392,7 +392,8 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			t.Errorf("prime Tick() with an away operator and no relay = %v, %v; want false and an error matching ErrSpawnUnderTest, which shows the tick reached the spawn", inFlight, err)
 		}
 
-		// A relay that died young five starts in a row is not started again, and that is no error of the tick.
+		// A relay that died young five starts in a row is not started again,
+		// and that is no error of the tick.
 		if err := os.WriteFile(slack.RelayStatePath, []byte(`{"start_failures":5}`), 0o600); err != nil {
 			t.Fatalf("WriteFile(relay state) = %v", err)
 		}
@@ -409,7 +410,8 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 	shortname := startPrimeOrch(t, h)
 
 	// The prime's tick asks for the pushers of the hub's own targets, and its run read for each owned pair's.
-	// A beam's tick asks for none, and every dobby's tick runs its run relay, which leaves its tick record.
+	// A beam's tick asks for none,
+	// and every dobby's tick runs its run relay, which leaves its tick record.
 	t.Run("TicksStartPushersAndRunEveryModule", func(t *testing.T) {
 		requireTickRecord := func(name string, geom dobbyengine.Geometry) {
 			t.Helper()
@@ -476,6 +478,7 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Log() = %v; want nil", err)
 		}
+		// mail is a posted mail's sender, recipient and subject, which body holds.
 		type mail struct{ from, to, body string }
 		relayName := shortname + ":" + slackengine.SlackProgram
 		var got []mail
@@ -493,9 +496,9 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		}
 	})
 
-	// The dobby hands the gate-hold notice, the run notice and the watch line about a run to its run relay.
-	// The relay mails the orch one mail per line, signed in the dobby's scope, at the lowest autonomy level too.
-	// The run's level is read from its beam.yaml when each line is handed on.
+	// Each gate-hold notice, run notice and watch line about a run reaches the orch as one mail from the run relay,
+	// at the lowest autonomy level too.
+	// Each line goes by the autonomy the run's beam.yaml holds when the line is handed on.
 	// The dobby tells its orch of a refused value once, before the first line the relay takes,
 	// and a read that succeeds ends that episode.
 	// A watch line carries its run's tag and no topic, so no mail here replaces another unread one.
@@ -707,9 +710,6 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 	})
 }
 
-// TestHubDobbyDeps_ABeamWithNoOwnerOfItsOwnIsUnderARootAdopt pins the dobby of beam b.
-// b records no owner, so the dobby reads the prime's owner, another machine.
-// Its under-adopt seam must then read b covered by this machine's Bolt hold over root, which holds the dobby up and idle.
 func TestHubDobbyDeps_ABeamWithNoOwnerOfItsOwnIsUnderARootAdopt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -720,6 +720,9 @@ func TestHubDobbyDeps_ABeamWithNoOwnerOfItsOwnIsUnderARootAdopt(t *testing.T) {
 		t.Fatalf("ReadIdentity() = %v; want nil", err)
 	}
 	h := hubforge.CopyRegistered(t, &beamHub)
+	// b records no owner, so the dobby reads the prime's owner, another machine.
+	// Its under-adopt seam must then read b covered by this machine's Bolt hold over root,
+	// which holds the dobby up and idle.
 	boardOf := func(holds string) string {
 		return `{"version":1,"prime_owner":"` + foreign + `",` + holds + `"entries":[` +
 			`{"id":0,"slug":"b","title":"B","kind":"project","labels":["bug"],"beam":true}]}`
@@ -746,14 +749,13 @@ func TestHubDobbyDeps_ABeamWithNoOwnerOfItsOwnIsUnderARootAdopt(t *testing.T) {
 	}
 }
 
-// TestDobbyStatus_ShowsTheIdentityRefusal pins that `lym beam status` shows the identity refusal.
-// That refusal is the one of a machine whose config directory resolves from no variable.
-// The refusal names the variable to set and the restart, and shows while no dobby runs.
-// It sets process environment, so it does not run in parallel.
 func TestDobbyStatus_ShowsTheIdentityRefusal(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// `lym beam status` shows the identity refusal of a machine whose config directory resolves from no variable,
+	// also while no dobby runs.
+	// This test sets process environment, so it does not run in parallel.
 	setConfigHome(t, "")
 	t.Setenv("HOME", "")
 
@@ -770,7 +772,6 @@ func TestDobbyStatus_ShowsTheIdentityRefusal(t *testing.T) {
 	}
 }
 
-// A dobby's wiring reconciles a hub whose build stamp is stale before it builds its dependencies.
 func TestWireDobby_StaleStampReconcilesTheHubBase(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

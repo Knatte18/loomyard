@@ -32,6 +32,8 @@ type reapFake struct {
 	stopCalls    []string
 }
 
+// deps returns the dependencies of a reap of root at point,
+// whose seams answer from f and record in it what they are asked to end and stop.
 func (f *reapFake) deps(root string, point ReapPoint) ReapDeps {
 	return ReapDeps{
 		Root: root, Row: "HardenFix", Point: point, CallerPID: 100,

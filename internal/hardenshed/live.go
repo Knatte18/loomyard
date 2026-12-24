@@ -32,14 +32,13 @@ const copiesClampPrefix = "gate test: --copies asked for"
 // liveWayForward closes the error of a live run that could not be started or awaited.
 const liveWayForward = "way forward: check the key with lym config gate, fix it from the prime, then run lym loom resume"
 
-// LiveRun is the outcome of one `lym gate test` call the live gate made.
+// LiveRun is the outcome of one `lym gate test` call.
 type LiveRun struct {
 	// Passed reports whether the call exited green.
 	Passed bool
 	// Output is the call's output, its started lines included.
 	Output string
 	// Refused is the error text of a call that halted with an ok-false envelope and printed no started line.
-	// It is empty for every other call.
 	Refused string
 }
 
@@ -158,14 +157,12 @@ func packagesOutsideStrayCover(root string, packages []string) ([]string, error)
 
 // NewLiveGate returns the live gate, which runs the campaign's live tests after a fix round and reports the round.
 // Each call runs `harden-live` once, over the campaign's packages, or over the key's own scope when it names none.
-// It then runs `harden-live` again with the concurrent copies when copies run,
-// so the copies run on the tier the key names:
-// the tests drive no LLM session, concurrency is above 1 and the campaign names packages.
+// When copies run, it then runs `harden-live` again with the concurrent copies, on the tier the key names.
+// Copies run when the tests drive no LLM session, concurrency is above 1 and the campaign names packages.
 // It writes the round's live report and fails when the mark is red.
 // The mark is red when the `harden-live` run failed.
 // It is also red when the run started no test binary for a campaign that names packages;
 // with none named, a scope that holds no test starts none.
-// A refused `harden-live` call, or a call that could not run, returns an error and writes no report.
 // A refused copies call is recorded as refused and leaves the mark alone.
 func NewLiveGate(deps LiveDeps) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {

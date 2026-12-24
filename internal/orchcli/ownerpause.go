@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// readBeamFacts reads the facts the bring-up's refusals judge for the worktree at location.
+// readBeamFacts reads the facts the refusals judge for the worktree at location.
 // It reads them from the local Bolt and the move records.
 // The owner of a beam is the effective owner of its slug, resolved up the parent chain of its prime.
 // The prime's owner is the board's prime owner.

@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTrims_CoverEveryBuildCacheKind pins that trims holds an entry for every declared build cache kind.
 func TestTrims_CoverEveryBuildCacheKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

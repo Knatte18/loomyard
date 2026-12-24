@@ -46,7 +46,6 @@ func withTreeScope(trees string) string {
 	return strings.Replace(ConfigTemplate(), "tree_scope: {}", "tree_scope:"+trees, 1)
 }
 
-// TestLoadConfig covers the template's defaults, the darn.tree_scope key, and the load's refusals.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -265,7 +264,6 @@ func writeLocalDarnConfig(t *testing.T, anchor, contents string) string {
 	return localPath
 }
 
-// TestTreeScopedTargets covers the targets tree scope answers for a path, for nested trees, and for a diff.
 func TestTreeScopedTargets(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

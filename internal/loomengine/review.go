@@ -1,8 +1,5 @@
-// review.go resolves the review segments' config into the settings the review rounds run with.
-// It resolves each segment's reviewer and fixer model-spec lists and pairs them with the review round timeout.
-// It returns no seat table, since the review segment has no seat to build.
-// Its prompts are the Bouncer's own stencils, composed inside internal/shedadapters at call time.
-// The caller threads ReviewSettings' values onto shedrecipe.Env.
+// review.go resolves the review segments' config into the models and timeouts their rounds and judges run with.
+// It also caps the waits for the assistant reviewer and the parent to fit inside the surrounding timeouts.
 
 package loomengine
 
@@ -19,7 +16,7 @@ import (
 )
 
 // ReviewSettings holds the review segment's run-wide model and timeout settings.
-// They are resolved once from Config and threaded onto shedrecipe.Env for every review-segment row to fall back to.
+// They are resolved once from Config.
 type ReviewSettings struct {
 	// Models holds the resolved shared reviewer and fixer model lists.
 	// They are the fallback of every segment whose own key is empty.
@@ -42,7 +39,7 @@ type ReviewSettings struct {
 }
 
 // AssistModels is one review segment's resolved assistant reviewer lists, with the config keys they came from.
-// Models holds one model choice per round, the zero choice for an empty entry; Fans holds the fan list.
+// Models holds one model choice per round, the zero choice for an empty entry.
 type AssistModels struct {
 	Models   []shuttleengine.ModelChoice
 	Fans     lenses.FanList
@@ -54,9 +51,9 @@ type AssistModels struct {
 // The uncapped bound is loom.review.assist_reviewer_timeout_min.
 // The cap keeps the assistant's launch and its start retries, its run and one await cap inside the chair's timeout.
 // The chair's timeout is loom.review.timeout_min, or shuttle.run_timeout_min when that key is 0.
-// startAllowance is what shuttle grants a launch and its start retries; awaitCap is the chair's keep-warm cap.
+// startAllowance is the time granted to a launch and its start retries; awaitCap is the chair's keep-warm cap.
 // A zero loom.review.assist_reviewer_timeout_min takes the whole room,
-// so a zero bound never reaches a seat, where it would read as the chair's own timeout.
+// since a zero bound would read as the chair's own timeout.
 // A capped bound logs one Warn naming both keys.
 // A cap that leaves no time returns a zero bound and a non-empty reason naming both keys, and logs a Warn.
 func CapAssistTimeout(cfg Config, runTimeout, startAllowance, awaitCap time.Duration) (time.Duration, string) {
@@ -92,7 +89,7 @@ func chairTimeout(cfg Config, runTimeout time.Duration) time.Duration {
 const ParentConsolidationMargin = 5 * time.Minute
 
 // parentReviewTimeout returns the key holding perch's uncapped parent-review wait, and that wait.
-// Only the discussion and code perches ask the parent, so any other perch is a wiring fault and panics.
+// Only the discussion and code perches ask the parent.
 func parentReviewTimeout(cfg Config, perch Perch) (string, time.Duration) {
 	switch perch {
 	case PerchDiscussion:
@@ -109,7 +106,7 @@ func parentReviewTimeout(cfg Config, perch Perch) (string, time.Duration) {
 // That is motif.discussion.review_parent_timeout_min or loom.code.review_parent_timeout_min.
 // The room is the chair's timeout less startAllowance, one awaitCap and ParentConsolidationMargin.
 // The chair's timeout is loom.review.timeout_min, or runTimeout, shuttle.run_timeout_min, when that key is 0.
-// startAllowance is what shuttle grants a launch and its start retries; awaitCap is the chair's keep-warm cap.
+// startAllowance is the time granted to a launch and its start retries; awaitCap is the chair's keep-warm cap.
 // A capped wait logs one Warn naming the perch's timeout key and loom.review.timeout_min.
 // A room of zero or less returns a zero wait and a non-empty reason naming both keys, and logs a Warn:
 // the round then sends no ask.
@@ -119,7 +116,7 @@ func CapParentReviewWait(cfg Config, perch Perch, runTimeout, startAllowance, aw
 }
 
 // CapParentJudgeWait returns the time from a parent-review ask made for perch's Bouncer judge to its deadline.
-// The judge waits for the parent inside its own session, which shuttle bounds by runTimeout, shuttle.run_timeout_min.
+// The judge waits for the parent inside its own session, which is bounded by runTimeout, shuttle.run_timeout_min.
 // The wait is capped so the judge keeps room to finish before that timeout.
 // The uncapped wait is the perch's own timeout key.
 // That is motif.discussion.review_parent_timeout_min or loom.code.review_parent_timeout_min.
@@ -162,7 +159,8 @@ type segmentModelSource struct {
 	review, fix       burlerengine.ModelSpecList
 }
 
-// loomSegmentModelSource returns the model lists of the review segment named segment.
+// loomSegmentModelSource returns review and fix, the model lists of the review segment named segment,
+// with the config keys holding them.
 // They are held by reviewer_model and fixer_model of the segment's area.
 // The plan segment's keys live in arras.yaml and the discussion segment's in motif.yaml.
 // Every other segment's keys live in loom.yaml.
@@ -194,15 +192,14 @@ var sharedSegmentKeys = SegmentKeys{
 }
 
 // BouncerModels is one review segment's resolved seed and judge pair.
-// Each is an already-resolved engine, model, effort and version.
+// Each is an engine, model, effort and version.
 type BouncerModels struct {
 	Seed  shuttleengine.ModelChoice
 	Judge shuttleengine.ModelChoice
 }
 
 // JudgeSettings holds each review segment's resolved Bouncer models.
-// They are resolved once from Config and threaded onto shedrecipe.Env for each Bouncer row.
-// It carries no timeout, since the Bouncer config carries none.
+// They are resolved once from Config.
 type JudgeSettings struct {
 	Discussion BouncerModels
 	Plan       BouncerModels
@@ -210,7 +207,6 @@ type JudgeSettings struct {
 }
 
 // ResolveJudge resolves each review segment's judge and seed models from cfg.
-// The caller threads the returned JudgeSettings onto shedrecipe.Env.
 // A segment's judge is its own judge key when non-empty, else loom.review.judge.
 // A segment's seed is the first non-empty of its own seed key, loom.review.seed and the segment's resolved judge.
 // An error names the key the failing value came from.
@@ -273,8 +269,6 @@ func resolveKeyedModelChoice(key, raw string, reg modelspec.Registry) (shuttleen
 
 // ResolveReview resolves every entry of the shared reviewer and fixer model-spec lists through reg.
 // It also resolves the list each loom segment sets, and pairs the result with the review round timeout.
-// It returns the ReviewSettings the caller threads onto shedrecipe.Env.
-// Every entry is resolved at run start, so a bad later-round entry fails before round 1.
 func ResolveReview(cfg Config, reg modelspec.Registry) (ReviewSettings, error) {
 	review, err := resolveModelChoices(sharedSegmentKeys.Review, cfg.Review.ReviewerModel, reg)
 	if err != nil {
@@ -363,7 +357,8 @@ func resolveSegmentModels(source segmentModelSource, shared burlerengine.RoundMo
 	return models, keys, nil
 }
 
-// resolveModelChoices parses and resolves each entry of specs, naming key, its file and the 1-based entry index in an error.
+// resolveModelChoices parses and resolves each entry of specs,
+// naming key, its file and the 1-based entry index in an error.
 func resolveModelChoices(key shuttleengine.ModelKey, specs burlerengine.ModelSpecList, reg modelspec.Registry) ([]shuttleengine.ModelChoice, error) {
 	choices := make([]shuttleengine.ModelChoice, 0, len(specs))
 	for i, raw := range specs {

@@ -106,6 +106,7 @@ var (
 	dataSourceAttributes = []string{"TestCaseSource", "TestFixtureSource"}
 )
 
+// frameKind is what an open brace of the file starts: a namespace body, a type body or any other block.
 type frameKind int
 
 const (
@@ -122,7 +123,7 @@ type frame struct {
 	decl int
 }
 
-// sourceParser walks the tokens of one file.
+// sourceParser is the parse state over the tokens of one file.
 type sourceParser struct {
 	// src is the source text the tokens' pos offsets index.
 	src    string
@@ -151,7 +152,7 @@ type sourceParser struct {
 
 // parseSource reads the C# source data of the file rel into its identifier set and type declarations.
 // A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
-// The scan reads the attributes of every branch and cannot tell which one builds.
+// The attributes of every branch count, since which branch builds cannot be told.
 func parseSource(rel string, data []byte) sourceFile {
 	tokens, conditional := lex(data)
 	p := &sourceParser{

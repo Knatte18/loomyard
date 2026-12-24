@@ -1,4 +1,5 @@
-// watcher_pause_test.go drives the watcher over a temp pause record: what it interrupts, holds and queues while a hub pause entry is live and after it is resumed.
+// watcher_pause_test.go drives the watcher over a temp pause record:
+// what it interrupts, holds and queues while a hub pause entry is live and after it is resumed.
 
 package orchengine
 
@@ -405,7 +406,6 @@ func TestWatcher_HubPauseInterruptsAtGraceEndHoldsAndQueuesTheResumeLine(t *test
 	}
 }
 
-// TestCycleRequest_HubPauseTimeIsNotAge pins that the time a hub pause held the watcher counts toward neither the stale age of a cycle request nor the handoff timeout.
 func TestCycleRequest_HubPauseTimeIsNotAge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

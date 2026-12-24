@@ -1,5 +1,5 @@
-// release.go holds the module's offer of the releasable draft tasks under its worktree to the orch.
-// It reads the plan `lym board release-offers` prints, keeps what it offered in its cache, and mails the offers.
+// release.go holds the module's offer of the releasable draft tasks under its worktree to the orch,
+// from the plan `lym board release-offers` prints, and the module's cache, which records what it offered.
 
 package autonomyengine
 
@@ -21,7 +21,7 @@ import (
 // and an offer mailed at the first write is stale by the time the orch reads it.
 const offerQuietWindow = 10 * time.Minute
 
-// offerWaitCap is the longest one offer waits for every waiting offer to stand unchanged for offerQuietWindow.
+// offerWaitCap is the longest one offer waits for every waiting offer to stand unchanged for the quiet window.
 // It stops a draft edited without end from holding back the rest.
 const offerWaitCap = 3 * offerQuietWindow
 
@@ -31,7 +31,7 @@ const planInterval = time.Minute
 // draftOfferKind is the kind of the item that offers the orch releasable drafts, one line each.
 const draftOfferKind = "draft-offer"
 
-// unreadKey is the key the relay's takeover stores for an offer the module has not yet read the entries of.
+// unreadKey is the key stored for a taken-over offer whose entries the module has not yet read.
 // Like a digest an older build stored, it names no slug's revised time, so the next read converts it.
 const unreadKey = "taken-over"
 
@@ -92,9 +92,9 @@ type releasePlan struct {
 	Parked []string `json:"parked"`
 }
 
-// TakeOverOffers records in the cache under paths the draft offers an older build's relay record held:
+// TakeOverOffers records in the cache under paths the draft offers an older build recorded:
 // each slug of offered as offered, and each slug of pending as waiting since the time it maps to.
-// Each is recorded under a key the module's next read of the plan converts to the entries' revised times,
+// Each takes its entries' revised times at the module's next read of the plan,
 // so the module offers no standing draft again and keeps each wait's start.
 // An offer the cache already holds is kept as it stands.
 func TakeOverOffers(paths Paths, offered []string, pending map[string]time.Time) error {
@@ -124,15 +124,16 @@ func TakeOverOffers(paths Paths, offered []string, pending map[string]time.Time)
 }
 
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.
-// It reads the plan at most once per planInterval, and writes no release: the orch judges each offer.
-// Every waiting offer falls due together once none has changed for offerQuietWindow, as the module's ticks read them.
+// A call soon after the last read of the plan does nothing.
+// It writes no release: the orch judges each offer.
+// Every waiting offer falls due together once none has changed for the quiet window, as the module's ticks read them.
 // A write within the window starts its offer's wait again and mails nothing,
 // so a draft the orch edits or releases soon after writing it is offered once, or not at all.
-// Once one offer has waited offerWaitCap, every waiting offer whose own wait has reached the window goes out,
+// Once one offer has waited the wait cap, every waiting offer whose own wait has reached the window goes out,
 // so a draft edited without end holds back no other.
 // An offer the cache holds for the entries as they stand now goes out once;
 // an entry whose revised time changes is offered again, once the window has passed over the change.
-// A key stored before the entries were read is converted to the revised key the first read gives,
+// An offer recorded before its entries were read takes them as the first read finds them,
 // so no standing draft is offered again.
 // An offer, offered or waiting, leaves the cache once its slug names no draft task or project with draft members.
 // One that stops qualifying for a while, such as on a failed level read, is thus not mailed again unchanged,
@@ -140,7 +141,7 @@ func TakeOverOffers(paths Paths, offered []string, pending map[string]time.Time)
 // A park drops the wait of a draft it holds, itself or a project member, so an unpark starts the wait afresh.
 // An offer naming a task released while the plan was made is left out as the offer is mailed, and not recorded,
 // so the next tick plans what is left of it.
-// A plan that does not read fails the step, and the next read tries again.
+// A failed read of the plan is tried again at the next read.
 // An offer that does not reach the orch is not recorded, so the next read makes it again with no new wait.
 func (m *Module) offerDrafts(ctx context.Context, now time.Time) error {
 	if !m.plannedAt.IsZero() && now.Sub(m.plannedAt) < planInterval {
@@ -204,7 +205,7 @@ func (m *Module) offerDrafts(ctx context.Context, now time.Time) error {
 }
 
 // readPlan runs `lym board release-offers` and returns the plan it prints.
-// The verb reads the board and the levels at each run, so a changed board or setting reaches the next read.
+// A changed board or setting reaches the next read.
 func (m *Module) readPlan(ctx context.Context) (releasePlan, error) {
 	var envelope struct {
 		OK    bool   `json:"ok"`
@@ -241,8 +242,8 @@ func (m *Module) isDraftTask(ctx context.Context, slug string) (bool, error) {
 }
 
 // dueOffers returns the offers of waiting that fall due at now, each waiting since the Since pending maps its slug to.
-// Every offer is due once each has waited offerQuietWindow, so offers written minutes apart go out together.
-// Once one has waited offerWaitCap, each that has waited offerQuietWindow is due.
+// Every offer is due once each has waited the quiet window, so offers written minutes apart go out together.
+// Once one has waited the wait cap, each that has waited the quiet window is due.
 func dueOffers(waiting []releaseOffer, pending map[string]pendingOffer, now time.Time) []releaseOffer {
 	quiet, capped := true, false
 	for _, offer := range waiting {
@@ -263,11 +264,9 @@ func dueOffers(waiting []releaseOffer, pending map[string]pendingOffer, now time
 }
 
 // offer mails the orch one draft offer listing the offers of due.
-// It first reads each task of each offer with `lym board get`, since the orch may have released a draft meanwhile.
-// It leaves out each offer naming a task that is no longer a draft.
+// It leaves out each offer naming a task that is no longer a draft, since the orch may have released it meanwhile.
 // An offer of one release names its slug; an offer of several names none, and its line holds one line per release.
 // It returns the offers it mailed, none when it left out every one.
-// A read that fails mails nothing and returns the error, so the next read offers them again.
 func (m *Module) offer(ctx context.Context, due []releaseOffer) ([]releaseOffer, error) {
 	orch, recorded := m.deps.Orch()
 	if !recorded {
@@ -331,12 +330,12 @@ func revisedKey(offer releaseOffer) string {
 }
 
 // isUnread reports whether key was stored before the module read the offer's entries, and names no slug's revised time:
-// a digest an older build stored, or the key the relay's takeover stored.
+// a digest an older build stored, or the key of a taken-over offer.
 func isUnread(key string) bool {
 	return key != "" && !strings.Contains(key, "@")
 }
 
-// offerLine is the line of offer: the task or project that can be released.
+// offerLine returns the line of offer, which names the task or project that can be released.
 // For each task it then names what its depends_on holds and the tasks overlapping it that it lacks.
 func offerLine(offer releaseOffer) string {
 	parts := []string{fmt.Sprintf("draft task %s can be released", offer.Slug)}

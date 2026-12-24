@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedImports admits the agent names, hub events, logger, directory names, records, stencils and settlement table.
+// allowedImports lists the repository packages the module may import.
 var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentname",
 	"github.com/Knatte18/loomyard/internal/hubevents",

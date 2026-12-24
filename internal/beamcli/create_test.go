@@ -23,31 +23,37 @@ const (
 
 // createWorld is the fake hub every createDeps seam reads and writes, and the log of the calls that changed it.
 type createWorld struct {
-	owners   boardengine.Owners
+	owners boardengine.Owners
+	// beams names the parent beam each slug's entry belongs to.
 	beams    map[string]string
 	parents  map[string]string
 	pairs    map[string]bool
 	onOrigin map[string]bool
-	lost     map[string]string
+	// lost names, per slug, the machine whose owner write wins over this one's.
+	lost map[string]string
 	// primeWinner is the machine whose root claim wins over this one's, empty when this machine's claim stands.
 	primeWinner string
 	acting      string
-	// runs holds the state of each slug's batten run; a slug with no entry has no status file.
+	// runs holds the state of each slug's batten run;
+	// a slug with no entry has no status file.
 	runs map[string]shedengine.State
 	// motifRuns holds each slug whose done batten run ran the motif recipe.
 	motifRuns map[string]bool
-	// envelope is what the first pass answers, and startErr what its start fails with.
+	// envelope is what the first pass answers,
+	// and startErr what its start fails with.
 	envelope map[string]any
 	startErr error
-	// startAnchors is the anchor of each StartRun call.
+	// startAnchors is the anchor of each run start.
 	startAnchors []string
-	// orchDown names each beam that is up with its orch down, and orchErr is what the orch read fails with.
+	// orchDown names each beam that is up with its orch down,
+	// and orchErr is what the orch read fails with.
 	orchDown map[string]bool
 	orchErr  error
 	calls    []string
 }
 
-// newCreateWorld returns a hub owned by here with a grouping project, a beam project owned by there, a task, a note and a done project, acted on from the prime.
+// newCreateWorld returns a hub owned by here with a grouping project, a beam project owned by there,
+// a task, a note and a done project, acted on from the prime.
 func newCreateWorld() *createWorld {
 	return &createWorld{
 		owners: boardengine.Owners{Prime: here, Entries: map[string]boardengine.OwnerEntry{
@@ -70,6 +76,7 @@ func newCreateWorld() *createWorld {
 	}
 }
 
+// deps returns create seams that read and write the world.
 func (w *createWorld) deps() createDeps {
 	return createDeps{
 		Acting:      w.acting,
@@ -215,12 +222,11 @@ func TestCreate(t *testing.T) {
 			wantErr: []string{there, "lym adopt outer"},
 		},
 		{
-			name:      "FreshCreateClaimsTheRootRecordsTheOwnerAndStartsTheRunWithItsAnchor",
-			slug:      "group",
-			anchor:    "y",
-			setup:     func(w *createWorld) { w.owners.Prime = "" },
-			wantCalls: []string{"root", "owner", "account", "start"},
-			// The owner step carries the beam flag and the pawl recipe in the one write.
+			name:        "FreshCreateClaimsTheRootRecordsTheOwnerAndStartsTheRunWithItsAnchor",
+			slug:        "group",
+			anchor:      "y",
+			setup:       func(w *createWorld) { w.owners.Prime = "" },
+			wantCalls:   []string{"root", "owner", "account", "start"},
 			wantAnchors: []string{"y"},
 			check: func(t *testing.T, got createResult) {
 				if !got.RootClaimed || !got.OwnerRecorded || !got.RootDriven || !got.RunStarted || got.RunLive || got.FirstPass["pid"] != float64(4242) {

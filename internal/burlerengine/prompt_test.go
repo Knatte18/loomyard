@@ -21,15 +21,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// Placeholder absolute instruction paths that the compose calls of the package's tests pass.
-// The compose functions only bake them into the seat stencils' marker values, so they need not exist on disk.
+// Placeholder absolute instruction paths.
+// They need not exist on disk.
 var (
 	testReviewFiles = reviewFilesIn("/tmp/review-half")
 	testFixFiles    = fixFilesIn("/tmp/fix-half")
 )
 
-// testSpecsDir is the placeholder deployed-specs directory that the compose calls pass.
-// The compose functions only render paths under it.
+// testSpecsDir is the placeholder deployed-specs directory.
+// It need not exist on disk.
 const testSpecsDir = "/tmp/specs"
 
 // The positions of the rendered instruction files in a halfPrompt's Files.
@@ -44,7 +44,7 @@ const (
 	fixStepFile
 )
 
-// composeReview composes p's review half prompt over the placeholder paths, failing the test on error.
+// composeReview composes p's review half prompt over the placeholder paths.
 func composeReview(t *testing.T, stencilsDir string, p *Profile, patternDirective string) halfPrompt {
 	t.Helper()
 	prompt, err := composeReviewPrompt(stencilsDir, testSpecsDir, "claude", p, patternDirective, "", "", testReviewFiles)
@@ -55,13 +55,13 @@ func composeReview(t *testing.T, stencilsDir string, p *Profile, patternDirectiv
 }
 
 // composeFix composes p's fix half prompt over the placeholder paths, with a review's findings as the work.
-// It fails the test on error.
 func composeFix(t *testing.T, stencilsDir string, p *Profile, frictionDirective string) halfPrompt {
 	t.Helper()
 	return composeFixUnder(t, stencilsDir, p, frictionDirective, fixConditions{})
 }
 
-// composeFixUnder composes p's fix half prompt as composeFix does, under conditions.
+// composeFixUnder composes p's fix half prompt over the placeholder paths, under conditions,
+// with a review's findings as the work.
 func composeFixUnder(t *testing.T, stencilsDir string, p *Profile, frictionDirective string, conditions fixConditions) halfPrompt {
 	t.Helper()
 	prompt, err := composeFixPrompt(stencilsDir, testSpecsDir, "claude", p, frictionDirective, fixWork(p.ReviewPath, "", false, FixRerun{}), conditions, testFixFiles)
@@ -71,7 +71,7 @@ func composeFixUnder(t *testing.T, stencilsDir string, p *Profile, frictionDirec
 	return prompt
 }
 
-// chairPrompt renders the chair seat's prompt of a half's table, filled as the seats engine fills it for parentName.
+// chairPrompt renders the chair seat's prompt of a half's table, filled for parentName.
 func chairPrompt(t *testing.T, stencilsDir, parentName string, p *Profile, table seatengine.Table) string {
 	t.Helper()
 	root := filepath.Dir(p.ReviewPath)
@@ -127,9 +127,6 @@ type promptRow struct {
 	fill func(t *testing.T, stencilsDir string, p *Profile) filled
 }
 
-// TestComposePrompt_FillsAndFragments proves each prompt carries the values and fragments Go picks.
-// It also proves the prompt leaves out the other fragment.
-//
 //testtiming:keep pins that an edited on-disk stencil reaches the composed prompt and that a missing marker value is an error naming the marker
 func TestComposePrompt_FillsAndFragments(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -274,8 +271,9 @@ func requireFilePaths(t *testing.T, prompt halfPrompt, want ...string) {
 	}
 }
 
-// requireAddedBlock composes the review half without and with block.
-// It fails the test unless block is led by a blank line and is the whole difference, inside the review step.
+// requireAddedBlock fails the test unless the block, assistBlock followed by parentBlock, is led by a blank line,
+// stands in the review step, and leaves the other instruction files unchanged.
+// The row it returns requires the block to be the review step's whole difference.
 func requireAddedBlock(t *testing.T, stencilsDir string, p *Profile, assistBlock, parentBlock string) filled {
 	t.Helper()
 	block := assistBlock + parentBlock
@@ -418,7 +416,7 @@ func blockRows() []promptRow {
 	}
 }
 
-// roundContextRows covers the round-context values Go fills into the review step, per engine with its own stencil copy.
+// roundContextRows covers the round-context values Go fills into the review step, per engine.
 func roundContextRows() []promptRow {
 	round := func(prior ...PriorFinding) *RoundContext {
 		return &RoundContext{PriorReviewPath: "/runs/round-1-review.md", PriorFixerReportPath: "/runs/round-1-fixer-report.md", Prior: prior}
@@ -580,7 +578,7 @@ func clusterRows() []promptRow {
 			if strings.Index(got, style) > strings.Index(got, security) {
 				t.Errorf("review step = %q; want the style bullet before the security bullet", got)
 			}
-			// The handler saves each fork's report beside the round's review, in the deployed spec's format.
+			// Each fork's report belongs beside the round's review, in the deployed spec's format.
 			report := "verbatim to `" + lensreport.PathPattern(p.ReviewPath) + "`"
 			spec := "`" + stencilstore.Path(testSpecsDir, lensreport.SpecName) + "` defines"
 			return filled{text: got, want: []string{style, security, report, spec}, absent: []string{"Write surface", patternDirective}}
@@ -714,9 +712,6 @@ func stencilRows() []promptRow {
 	)
 }
 
-// TestWarnIfFocusMarkerAbsent covers the helper directly.
-// It logs nothing for an empty focus block or for a template carrying the marker.
-// Otherwise it logs exactly one line naming the stencil and the marker literal.
 // The logger output is process-global, so the test never runs in parallel.
 func TestWarnIfFocusMarkerAbsent(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 )
 
-// RealGit returns the path of the first git on PATH, skipping a PATH entry that is not absolute.
+// RealGit returns the path of the first executable git on PATH, skipping a PATH entry that is not absolute.
 // It reads PATH on every call.
-// It fails with an error wrapping exec.ErrNotFound when no entry that counts holds an executable git.
+// Its error wraps exec.ErrNotFound.
 func RealGit() (string, error) {
 	pathValue := os.Getenv("PATH")
 	for _, entry := range filepath.SplitList(pathValue) {

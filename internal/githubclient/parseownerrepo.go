@@ -1,5 +1,4 @@
-// parseownerrepo.go implements ParseOwnerRepo, a pure standard-library parser.
-// It splits a GitHub remote URL into its owner and repo segments.
+// parseownerrepo.go implements ParseOwnerRepo, which splits a GitHub remote URL into its owner and repo segments.
 
 package githubclient
 
@@ -13,9 +12,6 @@ import (
 // The SSH form is git@github.com:owner/repo.git; the ssh:// form is ssh://git@github.com/owner/repo.git.
 // The HTTPS form is https://github.com/owner/repo.git.
 // The HTTPS form with user info is https://user@github.com/owner/repo.git.
-// It makes no network call and no go-github call.
-// A non-GitHub host, a URL without an owner/repo pair, and an unrecognized shape each yield a distinct wrapped error.
-// A caller can report which failure it hit.
 func ParseOwnerRepo(remoteURL string) (owner, repo string, err error) {
 	path, parseErr := ownerRepoPath(remoteURL)
 	if parseErr != nil {
@@ -33,9 +29,8 @@ func ParseOwnerRepo(remoteURL string) (owner, repo string, err error) {
 	return segments[0], segments[1], nil
 }
 
-// ownerRepoPath strips remoteURL's GitHub-host prefix and returns the remaining owner/repo path.
+// ownerRepoPath returns the owner/repo path that follows remoteURL's GitHub-host prefix.
 // The prefixes are "git@github.com:", "ssh://git@github.com/", "https://github.com/" and "https://<user>@github.com/".
-// It returns an error naming which shape failed to match.
 func ownerRepoPath(remoteURL string) (string, error) {
 	if path, ok := userInfoHTTPSPath(remoteURL); ok {
 		return path, nil

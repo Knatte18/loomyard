@@ -1,5 +1,5 @@
 // counters.go declares the counter kinds a gate tier names and the results formats their tiers set.
-// Beside each kind it declares the facts the gate's tier validation and farm placement read.
+// Beside each kind it declares what its tier may set and what keeps a tier run off the farm.
 
 package langtable
 
@@ -26,7 +26,7 @@ const (
 // counterKindNames are the counter kinds' names as a tier's counter spells them, indexed by kind.
 var counterKindNames = []string{"go-json", "vstest", "pytest", "vitest", "nextest"}
 
-// ResultsFormat names the results file a tier asks its test runner for, which the tier's counter then reads.
+// ResultsFormat names the results file a tier asks its test runner for.
 type ResultsFormat int
 
 // The results formats a tier may set.
@@ -72,7 +72,7 @@ var counterDeclarations = []Counter{
 	CounterNextest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 }
 
-// CounterKinds returns every counter kind: the names a tier may spell, and the kinds a registry must cover.
+// CounterKinds returns every counter kind a tier may name.
 func CounterKinds() []CounterKind {
 	return kindsOf[CounterKind](counterKindNames)
 }

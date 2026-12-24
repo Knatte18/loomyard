@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig covers the template's empty lists, a hub's values beside a retired key and malformed YAML.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -25,6 +24,7 @@ func TestLoadConfig(t *testing.T) {
 		wantErr       bool
 	}{
 		{name: "TemplateValue", hub: "", want: []string{}},
+		// The hub file holds a retired key beside its values.
 		{
 			name:          "HubValue",
 			hub:           "trusted_hubs:\n  - Knatte18/loomyard\n  - Knatte18/other\ntented_slack_daily_bytes: 4096\nsandbox_hubs:\n  - lyt\n  - cs\n",

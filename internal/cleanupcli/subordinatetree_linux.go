@@ -26,7 +26,6 @@ func subordinateTreeRemover(ctx context.Context) func(string) error {
 // removeSubordinateTree removes the tree at path as the root of a user namespace that maps the user's subordinate ids.
 // A process the user ran in such a namespace can leave a directory owned by a subordinate id.
 // The user's own permissions can neither list nor empty that directory.
-// It fails when the host maps the user no subordinate ids or lacks unshare and newuidmap.
 // ctx kills the removal when it ends first.
 func removeSubordinateTree(ctx context.Context, path string) error {
 	cmd := exec.CommandContext(ctx, unshareProgram, "--map-auto", "--map-root-user", "rm", "-rf", "--", path)

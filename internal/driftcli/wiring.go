@@ -49,9 +49,7 @@ func openWorktree(cmd *cobra.Command) (*worktree, error) {
 }
 
 // openSlugWorktree resolves the worktree of the board slug in the hub the command's cwd is in,
-// so a verb acts on a run from any of the hub's worktrees.
-// It resolves the slug's sibling worktree at the cwd's own anchor.
-// A slug that names no worktree is refused, with a pointer to `lym board list`.
+// at the cwd's own anchor, so a verb acts on a run from any of the hub's worktrees.
 func openSlugWorktree(cmd *cobra.Command, slug string) (*worktree, error) {
 	cwd, err := lymcwd.CwdFrom(cmd.Context())
 	if err != nil {

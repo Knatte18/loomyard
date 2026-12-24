@@ -1,6 +1,6 @@
-// shellwords.go reads a fork's Bash command as the fork audit sees it.
+// shellwords.go reads a fork's Bash command.
 // It splits the command into segments of words and resolves a shell path lexically.
-// It expands no variable: a word holding one is a word whose value the audit does not know.
+// It expands no variable, so the value of a word holding one is unknown.
 
 package burlerengine
 
@@ -22,7 +22,8 @@ var shellCodeRunners = []string{
 // shellCommandWrappers holds the command names that run one of their arguments as a command.
 var shellCommandWrappers = []string{"sudo", "doas", "env", "exec", "nohup", "nice", "setsid", "stdbuf", "timeout", "xargs"}
 
-// hereDocument is a here-document that a line of a command opens; its body follows the line.
+// hereDocument is a here-document that a line of a command opens;
+// its body follows the line.
 type hereDocument struct {
 	// delimiter is the word that ends the body, with its quotes removed.
 	delimiter string
@@ -63,10 +64,7 @@ func isUnexpandedShellWord(word string) bool {
 // Any other backslash outside single quotes escapes the next character, so an escaped quote opens no quoted run.
 // A here-document's body is data and yields no segment.
 // Every body of the command splits into segments like any other line in three cases.
-// First, the command may run shell code outside the bodies.
-// It may when a word names a shell-code runner, bare or behind a path, or when output goes to a >( ) process.
-// It may when sudo or doas starts a shell with -s or -i.
-// It may when a command name, or any word behind a wrapper such as env, holds a $ or backquote the audit cannot read.
+// First, the command may run shell code outside the bodies, or output goes to a >( ) process.
 // Second, a body with an unquoted delimiter holds a $( or a backquote.
 // Third, a body has no line equal to its delimiter, or has a line that opens with the delimiter and a ).
 // A << inside (( )) is a shift and opens no here-document.
@@ -229,7 +227,7 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 // mayRunShellCode reports whether a command of segments may run a here-document's body as shell code.
 // It may when a word names a shell-code runner, bare or behind a directory path.
 // A . counts only as a command name or before a word that is no option, so the directory in find . -name does not.
-// It may also when a command name holds a $ or backquote the audit cannot read.
+// It may also when a command name holds a $ or backquote, so its value is unknown.
 // Behind a wrapper such as sudo or env, every word may be the command name.
 // It may also when sudo or doas has an option holding s or i, which may start a shell.
 func mayRunShellCode(segments [][]string) bool {

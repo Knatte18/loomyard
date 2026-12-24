@@ -11,7 +11,6 @@ import (
 )
 
 // runHibernate runs `systemctl hibernate`, which returns once the job is queued.
-// A non-zero exit returns an error carrying the exit and the last line of the output.
 func runHibernate() error {
 	cmd := exec.Command("systemctl", "hibernate")
 	logger.Info("hibernate: running systemctl hibernate")

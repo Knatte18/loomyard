@@ -1,6 +1,5 @@
 // lymsettle_test.go pins the rule table's bounded rows over fake seams and a temp run directory.
-// Each row settles its class itself within the settlement table's bound and sends no notice.
-// It hands the next stop past the bound back with the table's verdict.
+// Each row settles its class itself with no notice, and hands back the next stop past the table's bound with its verdict.
 // The bound counts lym's settles over the row's whole history, across a hand-back, a resume and a wake.
 
 package sheddriver
@@ -21,11 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGoDriver_BoundedRowsSettleOnceThenHandBack pins each bounded row over the stops of its class at one row.
-// The first is settled by the row's own action, which leaves a go-rule re-step record of the class and sends no notice.
-// The next is past the table's bound and is handed back, and the third halt at the row reaches the operator.
-// Each row's class comes from the stop's transient class, its halt entry's Stuck cause or the bounce-budget prefix.
-// Neither a completed wake nor a failed board sync gets a settle of its own.
 func TestGoDriver_BoundedRowsSettleOnceThenHandBack(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

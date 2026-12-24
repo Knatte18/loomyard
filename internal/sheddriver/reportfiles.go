@@ -25,7 +25,7 @@ func EnvelopeFileName(now time.Time, suffix string) string {
 	return fmt.Sprintf("drive-envelope-%s-%s.json", now.Format(reportTimestampLayout), suffix)
 }
 
-// appendToFile appends text to the file at path.
+// appendToFile appends text to the existing file at path.
 func appendToFile(path, text string) error {
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {

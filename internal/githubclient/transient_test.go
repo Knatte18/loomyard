@@ -1,3 +1,5 @@
+// transient_test.go tests how errors from GitHub calls are classified: whether transient, and which HTTP status.
+
 package githubclient
 
 import (
@@ -16,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// errResponse returns a GitHub error response with the given HTTP status.
 func errResponse(status int) *github.ErrorResponse {
 	return &github.ErrorResponse{Response: &http.Response{StatusCode: status}}
 }

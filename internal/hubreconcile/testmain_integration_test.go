@@ -1,9 +1,6 @@
-// testmain_integration_test.go wires this package's test binary into the hermetic git test environment.
-// It installs a detached board sync and an orch notifier once for the binary.
-// Both record each call under its board dir.
-// It also installs heddle's worktree seam and a test-only reinterpretation of the slack module,
-// so every walk renders heddle's file targets, and a walk of a board without that reinterpretation's marker applies it.
-// Tests that walk different hubs therefore run in parallel, and each reads only the calls of its own board.
+// testmain_integration_test.go sets up this package's test binary: a hermetic git environment,
+// per-board records of detached board syncs and orch mail, heddle's worktree seam and a test-only slack reinterpretation.
+// Tests that walk different hubs can therefore run in parallel, and each reads only the calls of its own board.
 
 package hubreconcile_test
 
@@ -34,10 +31,8 @@ var orchMail = &mailRecorder{mailed: map[string][]string{}, answers: map[string]
 // uninstallOrchMail reinstates the notifier the process held before the recorder, which is none.
 var uninstallOrchMail func()
 
-// TestMain runs HermeticGitEnv before any test spawns git.
+// TestMain runs the tests in a hermetic git environment.
 // It sets FABRIC_SKIP_PUSH so a commit's detached push child never re-executes the test binary.
-// It installs the recording board sync and notifier, heddle's worktree seam and the test-only reinterpretation.
-// It then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Setenv("FABRIC_SKIP_PUSH", "1")
@@ -59,7 +54,7 @@ func TestMain(m *testing.M) {
 // fakeReinterpretationID names the test-only reinterpretation of the slack module.
 const fakeReinterpretationID = "test-slack-reminder-seconds"
 
-// fakeMarkerRel is the board-relative path of the marker the test-only reinterpretation writes.
+// fakeMarkerRel returns the board-relative path of the marker the test-only reinterpretation writes.
 func fakeMarkerRel() string {
 	return filepath.ToSlash(configengine.ReinterpretedMarkerRel(fakeReinterpretationID))
 }
@@ -75,7 +70,7 @@ func unmarkReinterpretation(t *testing.T, board string) {
 	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: the test-only reinterpretation not yet applied")
 }
 
-// fakeRewrite is the test-only reinterpretation of slack.yaml.
+// fakeRewrite reinterprets slack.yaml for tests only.
 // It rewrites a slack.remind_after_min of 10 to 600 and flags a slack.remind_after_min of 0, which it leaves as it is.
 func fakeRewrite(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	switch {

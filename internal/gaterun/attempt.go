@@ -90,11 +90,9 @@ type AttemptResult struct {
 // It writes the commands' output and the guards' lines to output.
 // It stops at the first command that exits non-zero, that a guard stopped or that the context ended.
 // A command finds the prebuilt binary through gateslot.PrebuiltLymEnv.
-// The attempt's final override set applies to each command's environment after that entry.
 // A failed attempt whose prebuilt binary is gone once its commands end writes gateslot.PrebuiltLostNoticeLine to output.
-// A failed build and a shell that could not start are reported as a Refusal.
-// When git cannot list the root's untracked files, before or after the commands, no stray file is checked for.
-// UncheckedLine's warning then goes to output.
+// When the root's untracked files cannot be listed, before or after the commands, no stray file is checked for.
+// A warning that says so then goes to output.
 // An attempt that asks for them lists the files the commands wrote under the root:
 // those new after the commands, and those whose size, modification time or mode changed.
 func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptResult {

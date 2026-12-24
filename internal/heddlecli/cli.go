@@ -26,7 +26,7 @@ const groupName = "heddle"
 // heddleCLI holds what the verbs share once the pre-run has resolved the hub.
 // A nil save means heddleengine.Save, and a nil spawnSync means boardengine.SpawnSync.
 // A zero renderer waits heddleengine.DefaultBoltLockWait.
-// So a receiver a test builds by hand behaves like the one the command builds.
+// So a receiver built by hand behaves like the one the command builds.
 type heddleCLI struct {
 	location *lymcwd.Location
 	boltDir  string
@@ -53,7 +53,7 @@ func Command() *cobra.Command {
 	return commandOf(&heddleCLI{})
 }
 
-// commandOf builds the heddle command tree over c, so a test can hand it a receiver with its seams replaced.
+// commandOf builds the heddle command tree over c.
 func commandOf(c *heddleCLI) *cobra.Command {
 	heddle := &cobra.Command{
 		Use:   groupName,
@@ -106,9 +106,6 @@ func (c *heddleCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) e
 }
 
 // wire resolves the hub of cwd into c's location and Bolt checkout.
-// A cwd that does not resolve is refused with the way forward.
-// A worktree fabric does not drive keeps fabric's own error text.
-// A hub without a Bolt checkout is refused, and the error names `lym fabric clone`, which creates one.
 func (c *heddleCLI) wire(cwd string) error {
 	location, err := lymcwd.Resolve(cwd)
 	if err != nil {
@@ -126,9 +123,7 @@ func (c *heddleCLI) wire(cwd string) error {
 	return nil
 }
 
-// namedWorktree returns the location of the worktree of c's hub that name is the last path element of.
-// A name that matches no listed worktree, or only a worktree git marks prunable, is refused.
-// So a render writes and seeds only in an existing worktree of its own hub.
+// namedWorktree returns the location of the existing worktree of c's hub that name is the last path element of.
 func (c *heddleCLI) namedWorktree(name string) (*lymcwd.Location, error) {
 	entries, err := fabricengine.List(c.location.WorktreePath())
 	if err != nil {
@@ -152,15 +147,12 @@ func (c *heddleCLI) namedWorktree(name string) (*lymcwd.Location, error) {
 
 // ChangeStore applies change to the store of the hub cwd lies in, under the Bolt write lock.
 // It then starts the board's detached Bolt sync.
-// It is the write path `lym heddle set` and `remove` use.
-// So another module's verb can write heddle entries of its own through it.
-// A cwd that is no drivable worktree of a hub, or a change the store refuses, returns the error and saves nothing.
 // A sync that did not start after the save returns a warning naming `lym board sync`, with no error.
 func ChangeStore(cwd string, change func(*heddleengine.Store) error) (warning string, err error) {
 	return (&heddleCLI{}).changeStore(cwd, change)
 }
 
-// changeStore applies change through c's seams, so a test can replace the save and the sync.
+// changeStore applies change through c's seams.
 // It renders no worktree.
 func (c *heddleCLI) changeStore(cwd string, change func(*heddleengine.Store) error) (warning string, err error) {
 	if err := c.wire(cwd); err != nil {
@@ -174,14 +166,13 @@ func (c *heddleCLI) changeStore(cwd string, change func(*heddleengine.Store) err
 }
 
 // ChangeStoreAndRender applies change to the repository store of cwd's hub and saves it under the Bolt write lock.
-// A refused change saves nothing and is returned.
 // It then renders every file target into each live worktree of the hub before it starts the sync.
 // Each worktree that failed to render, each render warning and a sync that did not start is one warning, with no error.
 func ChangeStoreAndRender(cwd string, change func(*heddleengine.Store) error) (warnings []string, err error) {
 	return (&heddleCLI{}).changeStoreAndRender(cwd, change)
 }
 
-// changeStoreAndRender applies and renders the change through c's seams, so a test can replace the save and the sync.
+// changeStoreAndRender applies and renders the change through c's seams.
 func (c *heddleCLI) changeStoreAndRender(cwd string, change func(*heddleengine.Store) error) (warnings []string, err error) {
 	if err := c.wire(cwd); err != nil {
 		return nil, err

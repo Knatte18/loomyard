@@ -32,7 +32,7 @@ func runReconcileCLI(t *testing.T, dir string, args ...string) (int, map[string]
 	return code, result
 }
 
-// reconcileModule returns the envelope's modules entry for module, failing the test when it is absent.
+// reconcileModule returns the envelope's modules entry for module.
 func reconcileModule(t *testing.T, result map[string]any, module string) map[string]any {
 	t.Helper()
 	modules, ok := result["modules"].([]any)
@@ -48,13 +48,10 @@ func reconcileModule(t *testing.T, result map[string]any, module string) map[str
 	return nil
 }
 
-// TestConfigReconcileInGitRepo runs `lym config reconcile` over one git repository.
-// A dry run reports without writing, and a --set-planted orphan key is reported by reconcile instead of being lost.
-// --apply prunes the sparse worktree layer without creating an absent file.
-// Its steps run in order in that one repository, so the scenario spawns git once.
 func TestConfigReconcileInGitRepo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	// The steps run in order in one repository, so the scenario spawns git once.
 	tmpDir := t.TempDir()
 
 	if _, _, exitCode, err := gitexec.RunGit([]string{"init"}, tmpDir); err != nil || exitCode != 0 {

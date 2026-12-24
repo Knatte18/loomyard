@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNewReaders_FindNoEscalationAtARowThatIsNoBouncer pins no escalation and no error off a Bouncer row.
 func TestNewReaders_FindNoEscalationAtARowThatIsNoBouncer(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -13,12 +13,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCLI_OrchRunnerReadsNoPause pins that no production file of the package tells a runner a pause geometry,
-// so the runner the orch command wires reads every target uncovered and `lym beam start` types its start lines under a pause entry.
-// The wired runner is built inside the command's pre-run and is unreachable from a test, so the pin is a scan for the call that would give it a geometry.
 func TestCLI_OrchRunnerReadsNoPause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	// No production file of the package may tell a runner a pause geometry:
+	// the runner the orch command wires must read every target uncovered,
+	// so that `lym beam start` types its start lines under a pause entry.
+	// That runner is built inside the command's pre-run and is unreachable from a test,
+	// so the pin is a scan for the call that would give it a geometry.
 
 	files, err := filepath.Glob("*.go")
 	if err != nil {

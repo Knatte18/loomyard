@@ -1,6 +1,6 @@
 // dobbyevents.go holds the seams of the dobby's wiring that carry its run events out of the process:
 // the dobby's own line to the orch and the hub event recorder that names the dobby as actor.
-// It also holds the reader of a run's autonomy reading, which the run relay and the batched report ask.
+// It also holds the reader of a run's autonomy reading.
 
 package beamcli
 
@@ -15,7 +15,6 @@ import (
 )
 
 // scopedOrchNotice returns the post of one line from the dobby of the beam slug, in worktree, to the nearest live orch.
-// It fails when no orch strand is recorded to take the line.
 func scopedOrchNotice(worktree *lymcwd.Location, slug string) func(line string) error {
 	return func(line string) error {
 		return requirePosted(orchcli.NotifyFromScoped(worktree, slug, dobbyProgram, line))
@@ -23,7 +22,7 @@ func scopedOrchNotice(worktree *lymcwd.Location, slug string) func(line string) 
 }
 
 // reading reads the autonomy reading of the run slug, telling the orch of a refused value first.
-// A failed read does not read, so each row answers its halts cell, which is not the run's own.
+// The reading of a failed read has Read false.
 func (s *runAutonomyLevels) reading(slug string) stopclass.Reading {
 	reading, refusal := hubgeom.AutonomyWithRefusal(s.worktree, slug)
 	s.tellRefusal(slug, refusal, reading.Read)

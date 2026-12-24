@@ -12,7 +12,8 @@ import (
 
 // Scope is the answer of a derivation.
 type Scope struct {
-	// Whole is set when the derivation cannot narrow the run, and Fallback says why.
+	// Whole is set when the derivation cannot narrow the run,
+	// and Fallback says why.
 	Whole    bool
 	Fallback string
 	// Projects are the test projects holding a selected class, in path order.
@@ -106,13 +107,13 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 	return scope
 }
 
-// wholeScope is the Scope of a run that cannot be narrowed.
+// wholeScope returns the Scope of a run that cannot be narrowed.
 func wholeScope(reason string) Scope {
 	return Scope{Whole: true, Fallback: reason}
 }
 
 // typeClosure returns the seeded type names and the types declared in the seed files.
-// It adds every type declared in a file whose identifiers name a type already in the set, until nothing changes.
+// The set also holds, transitively, every type declared in a file whose identifiers name a type of the set.
 func typeClosure(sources []sourceFile, s seed) map[string]bool {
 	closure := map[string]bool{}
 	for name := range s.Types {
@@ -182,8 +183,7 @@ func selectClasses(sources []sourceFile, classes []classRef, byName map[string][
 }
 
 // isTestClass reports whether decl is a class that carries a test attribute or has a test method.
-// A non-abstract class is also a test class when its base chain reaches one.
-// The base chain is followed through the scanned sources by name.
+// A non-abstract class is also a test class when its base chain, resolved by name in the scanned sources, reaches one.
 // visited guards a cyclic base chain.
 func isTestClass(decl typeDecl, byName map[string][]classRef, visited map[string]bool) bool {
 	if decl.Kind != "class" {
@@ -225,6 +225,7 @@ type projectIndex struct {
 	byDir map[string][]string
 }
 
+// newProjectIndex returns the index of the `.csproj` paths in projects by their directory.
 func newProjectIndex(projects []string) projectIndex {
 	index := projectIndex{byDir: map[string][]string{}}
 	for _, project := range projects {

@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHardenFileGrantsOnlyTheOwner asserts the hardened file's DACL holds one entry, for the current user.
 func TestHardenFileGrantsOnlyTheOwner(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

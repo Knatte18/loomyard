@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// requireTmux returns the path of the tmux binary, and skips the test when tmux is not on PATH.
 func requireTmux(t *testing.T) string {
 	t.Helper()
 	tmux, err := exec.LookPath("tmux")
@@ -29,13 +30,11 @@ func requireTmux(t *testing.T) string {
 	return tmux
 }
 
+// hasServer reports whether the tmux server on the `-L` key key has a session.
 func hasServer(tmux, key string) bool {
 	return execkit.Command(tmux, "-L", key, "has-session").Run() == nil
 }
 
-// TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly pins the sweep's reach.
-// The server under its directory goes, with a pane child that ignores the hangup `kill-server` sends.
-// A server elsewhere stays.
 func TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmux := requireTmux(t)
@@ -47,6 +46,7 @@ func TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly(t *testing.T) {
 
 	// A sleep length unique to this process names the pane child among every process on the host.
 	payload := []string{"sleep", strconv.Itoa(1_000_000 + os.Getpid())}
+	// The pane child ignores the hangup that `kill-server` sends.
 	immune := fmt.Sprintf("trap '' HUP; %s & wait", strings.Join(payload, " "))
 	start := execkit.Command(tmux, "-L", "swept", "new-session", "-d", "-s", "kit", "sh", "-c", immune)
 	start.Env = append(os.Environ(), "TMUX_TMPDIR="+dir)
@@ -147,7 +147,7 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("output %q does not name the stray process by pid, cwd and argv (want %q)", out.String(), want)
 	}
-	// The landing gate reruns a package failed by this line alone, so the gate's reader must know it.
+	// The landing gate must read this line as a leaked process.
 	if !gateslot.IsLeakedProcessLine(want) {
 		t.Errorf("gateslot.IsLeakedProcessLine(%q) = false; want the stray process's line read as a leaked process", want)
 	}
@@ -187,10 +187,6 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 	}
 }
 
-// TestAfterRun_ProcessOfAnEarlierRun pins which processes count as an earlier run's.
-// One started before the run, and a child it forks later, are killed and named as machine findings.
-// Neither fails the run, and the run does not wait for them to exit.
-// One started in the run's own first tick fails the run.
 func TestAfterRun_ProcessOfAnEarlierRun(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -304,10 +300,6 @@ func TestAfterRun_ProcessOfAnEarlierRun(t *testing.T) {
 	}
 }
 
-// TestProcStartTicks_FollowsTheUptimeClock pins the start time read against /proc/uptime:
-// the test binary started before now, and a child started now reads a start time within the read around its launch.
-// Linux counts both in 1/100 s since boot.
-// It also pins that Main kept the binary's own start time as the run's start.
 func TestProcStartTicks_FollowsTheUptimeClock(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -325,6 +317,7 @@ func TestProcStartTicks_FollowsTheUptimeClock(t *testing.T) {
 		return ticks
 	}
 
+	// Linux counts start times and uptime in 1/100 s since boot.
 	own, ok := procStartTicks(os.Getpid())
 	before := uptimeTicks()
 	if !ok || own == 0 || own > before {

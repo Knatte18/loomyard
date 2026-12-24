@@ -14,13 +14,12 @@ func errOf[T any](_ T, err error) error {
 	return err
 }
 
-// TestInvalidRevisionsAreRefusedBeforeGitRuns calls each method on a directory that is no repository.
-// A method that reached git would return git's error there instead of ErrInvalidSHA.
 func TestInvalidRevisionsAreRefusedBeforeGitRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const valid = "0123456789abcdef0123456789abcdef01234567"
+	// The directory is no repository, so a method that reached git would return git's error instead of ErrInvalidSHA.
 	repo := New(t.TempDir())
 	dest := t.TempDir()
 

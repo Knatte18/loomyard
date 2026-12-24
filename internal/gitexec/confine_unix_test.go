@@ -1,7 +1,6 @@
 //go:build !windows
 
 // confine_unix_test.go drives real git through a repository whose own config and hooks name programs.
-// Each program is a shell script that leaves a marker when it runs.
 // It also drives git at a bare repository and at a submodule, neither of which the call names.
 
 package gitexec_test
@@ -19,10 +18,6 @@ import (
 )
 
 // TestRun_StartsNoProgramTheRepositoryNames enforces the Repository programs rule of `PATTERN-gitrepo-client-boundary`.
-// It runs a commit, checkouts, a merge, diffs and a status in one repository.
-// The repository's hooks, included config and attributes name a program for each.
-// None of them runs, the merge still merges, and lym's own post-checkout hook runs.
-// The included file appears after two calls read the config, so the kept overrides must notice it.
 // Not parallel: it sets LYM_STATE_HOME, which places lym's hooks directory.
 func TestRun_StartsNoProgramTheRepositoryNames(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -59,6 +54,7 @@ func TestRun_StartsNoProgramTheRepositoryNames(t *testing.T) {
 
 	run("init", "-q")
 	run("config", "include.path", "evil.inc")
+	// The included file appears only after two calls have read the config, so the kept overrides must notice it.
 	run("status")
 	run("status")
 	repoHooks := filepath.Join(repo, "repo-hooks")

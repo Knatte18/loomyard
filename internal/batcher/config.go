@@ -14,8 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// moduleName is batcher's own configreg module name.
-// It is a constant rather than a parameter, since loading always reads batcher's own config file.
+// moduleName is batcher's own config module name.
 const moduleName = "batcher"
 
 // config represents the resolved batcher.yaml configuration: the named profiles.
@@ -24,11 +23,9 @@ type config struct {
 }
 
 // profile is one named entry under the batcher.profiles key.
-// The cost parameters are pointers so a missing key is told apart from a zero.
-// AloneAbove is a retired cost parameter;
-// it is read only so a profile still carrying it is refused, not silently ignored.
-// file and layer are the highest layer file holding the profile;
-// they let a retired-key refusal name the file that carries the key.
+// A nil cost parameter is a missing key, which differs from a zero.
+// AloneAbove is a retired cost parameter: a profile still carrying it is refused, not silently ignored.
+// file and layer are the highest layer file holding the profile, the file a retired-key refusal names.
 type profile struct {
 	Batchifier string             `yaml:"batchifier"`
 	AloneAbove *float64           `yaml:"alone_above"`
@@ -47,10 +44,8 @@ var ErrRetiredKey = errors.New("retired key")
 // retiredKeyError builds the refusal for a layer file that sets the retired key name, naming that file.
 // It wraps ErrRetiredKey, is marked configengine.ErrInvalid, and ends in the way forward that layer calls for:
 // delete the key by hand, or, when reconcileRemoves says a reconcile drops it, run that layer's reconcile.
-// Only a reconcile of the default layer rewrites the repo default.
-// Its way forward is to delete the key by hand.
-// It is also to run lym config reconcile --layer default --apply from the hub's prime worktree.
-// A session lym refuses that verb and reports status: FAILED, so the orch runs it.
+// For the default layer that is `lym config reconcile --layer default --apply`, from the hub's prime worktree;
+// a session lym refuses that verb and reports status: FAILED, so the orch runs it.
 // A non-empty instead opens the way forward with where the setting lives now.
 func retiredKeyError(file string, layer configengine.Layer, name string, reconcileRemoves bool, instead string) error {
 	if file == "" {
@@ -71,14 +66,14 @@ func retiredKeyError(file string, layer configengine.Layer, name string, reconci
 }
 
 // retiredProfileKeyError builds the refusal for a profile that carries the retired key below it.
-// A reconcile removes the key only from a profile the template names;
-// it keeps a profile of the operator's own whole, so that profile's way forward is the hand delete alone.
+// The way forward offers a reconcile only for a profile the template names;
+// for a profile of the operator's own, it is the hand delete alone.
 func retiredProfileKeyError(file string, layer configengine.Layer, profileName, key string) error {
 	return retiredKeyError(file, layer, profileKeyName(profileName, key), templateNamesProfile(profileName), "")
 }
 
 // retiredActiveError builds the refusal for a layer file that still sets the retired top-level active key.
-// An implementer names its own profile, so the way forward opens with that key.
+// The way forward opens with the key in which an implementer names its own profile.
 func retiredActiveError(file string, layer configengine.Layer) error {
 	return retiredKeyError(file, layer, keyName(retiredActiveKey), true, activeInstead())
 }
@@ -104,9 +99,8 @@ func ConfigPerNameMaps() []string {
 
 // ConfigSpec returns batcher's layered-load spec.
 // The profiles per-name map only shapes batching and meets no category, so the local layer may hold it.
-// The retired active key held no category either, so a local file holding it reaches the load's own refusal,
-// and its way forward names the key that chooses a profile;
-// a task's run settings that set it are refused with the same key as the way forward.
+// The retired active key has no category either, and its way forward names the key that chooses a profile,
+// for a local file that holds it and for a task's run settings that set it.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:        moduleName,
@@ -133,13 +127,8 @@ func activeInstead() string {
 // chooser is the full name of the config key that chose name, which a refusal of the name cites.
 // An empty name and identity both resolve to the identity batchifier, even with no profile of that name;
 // a configured profile named identity wins over that default.
-// An absent base layer resolves the embedded ConfigTemplate() instead of erroring,
-// but a layer file that exists and is invalid still errors.
-// A name naming no profile is an error, as is a profile of an unknown batchifier kind.
-// A cost profile with a missing or invalid parameter is an error too.
-// A retired active, alone_above, master_base or startup_context in any layer is an error as well.
-// Each such error is marked configengine.ErrInvalid.
-// A retired-key error names the layer file that carries the key and the way forward that file calls for.
+// An absent base layer resolves the embedded template.
+// A refusal of the name or of the config is marked configengine.ErrInvalid.
 // The caller must resolve dirs first; Named never resolves the working directory itself.
 func Named(dirs configengine.Dirs, name, chooser string) (Batcher, error) {
 	cfg, err := loadConfig(dirs)
@@ -161,8 +150,6 @@ func Named(dirs configengine.Dirs, name, chooser string) (Batcher, error) {
 }
 
 // LoadProfiles loads batcher.yaml through the layer stack under dirs and builds every profile it holds, keyed by name.
-// It refuses what Named refuses of the file and of any one profile.
-// A check of the file therefore passes only when every profile an implementer could name builds.
 func LoadProfiles(dirs configengine.Dirs) (map[string]Batcher, error) {
 	cfg, err := loadConfig(dirs)
 	if err != nil {
@@ -179,7 +166,7 @@ func LoadProfiles(dirs configengine.Dirs) (map[string]Batcher, error) {
 	return built, nil
 }
 
-// buildProfile builds the batchifier of the profile named name through the registry.
+// buildProfile builds the batchifier of the profile named name.
 func buildProfile(name string, prof profile) (Batcher, error) {
 	construct, ok := constructors[prof.Batchifier]
 	if !ok {
@@ -190,7 +177,6 @@ func buildProfile(name string, prof profile) (Batcher, error) {
 
 // loadConfig loads and unmarshals batcher.yaml through the layer stack under dirs.
 // It degrades to the embedded template on proven absence.
-// It refuses a layer that still sets the retired active key, naming the highest such layer.
 // Each profile records the highest layer file holding it.
 func loadConfig(dirs configengine.Dirs) (config, error) {
 	spec := ConfigSpec()
@@ -232,7 +218,7 @@ type origins struct {
 }
 
 // layerOrigins finds, across layers in stack order, the highest layer holding each profile and the retired active key.
-// A layer whose profiles: is no mapping is an error marked configengine.ErrInvalid.
+// An error is marked configengine.ErrInvalid.
 func layerOrigins(layers []configengine.LayerDoc) (origins, error) {
 	found := origins{profiles: map[string]configengine.LayerDoc{}}
 	for _, layer := range layers {

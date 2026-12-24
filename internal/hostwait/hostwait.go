@@ -62,6 +62,7 @@ func Machine() (Gate, error) {
 	return Gate{Dir: filepath.Join(stateDir, lymdirs.HostWaitDirName), Now: time.Now, Sleep: time.Sleep}, nil
 }
 
+// recordPath returns the path of host's record in Dir.
 func (g Gate) recordPath(host string) string {
 	return filepath.Join(g.Dir, url.PathEscape(host)+recordSuffix)
 }
@@ -79,15 +80,15 @@ func (e *OutlastsLimitError) Error() string {
 }
 
 // Wait waits until no wait on host stands, and returns how long it waited and when it last read the record.
-// It reads the record again after each sleep, since another process's failure may have lengthened the wait.
+// A wait that another process's failure lengthens meanwhile is waited out too.
 // A call that starts after the returned time may fail into a wait this call did not see, which counts it as in flight.
 // A non-nil limit answers the longest the caller waits in all, asked once and only when a wait stands.
 // A wait that would take the total past it is not slept: Wait returns an *OutlastsLimitError with the wait still to run.
 // A nil limit waits however long the wait runs.
-// A non-nil probe reports whether the host answers a short call, and runs before each sleep and before a refusal.
+// A non-nil probe reports whether the host answers a short call.
 // The time of a probe the host does not answer counts as waited, and so against the limit.
 // An answer proves the network back: Wait clears the wait for every caller of the machine and returns.
-// With a probe, Wait sleeps at most ProbeInterval at a time, so a wait ends soon after the host answers again.
+// With a probe, a wait ends soon after the host answers again.
 // A non-nil error of Cancelled ends a standing wait before its next sleep, and Wait returns that error.
 // An empty host never waits.
 func (g Gate) Wait(host string, limit func() time.Duration, probe func() bool) (waited time.Duration, readAt time.Time, err error) {

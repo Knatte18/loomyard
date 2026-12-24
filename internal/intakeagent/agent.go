@@ -1,5 +1,4 @@
-// agent.go starts and concludes the intake agent through shuttle.
-// It holds the agent's prompt, launch spec, start, deadline and conclusion.
+// agent.go holds the intake agent's prompt, launch spec, start, deadline and conclusion.
 
 package intakeagent
 
@@ -44,7 +43,7 @@ type Strand struct {
 	Name string
 }
 
-// StartRequest is what Start launches the intake agent with.
+// StartRequest is what the intake agent is launched with.
 type StartRequest struct {
 	// RecordPath is the intake record's path.
 	RecordPath string
@@ -65,10 +64,8 @@ type StartRequest struct {
 }
 
 // Start launches the intake agent over req.Issues and writes its record.
-// It holds the record's lock from its read to its write, so a second start waits and then finds the first agent.
-// It refuses while the standing record names a strand that is still live, naming it.
+// A second start made meanwhile waits and then finds the first agent.
 // A record whose strand is gone is replaced.
-// It refuses an empty listing, since the agent would have nothing to take in.
 // A record that cannot be written ends the agent again, so no agent works the board unrecorded.
 func Start(shuttle *Shuttle, req StartRequest) (Record, error) {
 	if len(req.Issues) == 0 {
@@ -98,7 +95,7 @@ func Start(shuttle *Shuttle, req StartRequest) (Record, error) {
 	return started, err
 }
 
-// launch renders the agent's prompt and starts it, returning the record of the started agent.
+// launch starts the intake agent and returns its record.
 func launch(shuttle *Shuttle, req StartRequest) (Record, error) {
 	if err := os.MkdirAll(req.ReportDir, 0o755); err != nil {
 		return Record{}, err
@@ -134,8 +131,7 @@ type PromptInput struct {
 }
 
 // Prompt composes the intake agent's launch prompt for the engine named engine.
-// It reads the intake stencil from stencilsDir at call time and fills its markers from in.
-// A stencil read or fill error is returned wrapped with the stencil's name.
+// It takes the intake stencil as stencilsDir holds it at call time, with its markers filled from in.
 func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	directive, err := parentdirective.Directive(stencilsDir, in.Parent, false)
 	if err != nil {
@@ -174,7 +170,7 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 }
 
 // Spec composes the shuttle spec the intake agent launches from.
-// PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
+// engine is the engine the prompt was rendered for, which must be the one model resolves to.
 // Its skills come from agents.yaml under the intake role.
 // Its segment is the coordinator's, since it acts for the hub.
 func Spec(prompt, reportPath, engine string, model shuttleengine.ModelChoice) shuttleengine.Spec {
@@ -210,11 +206,10 @@ type Conclusion struct {
 	Done bool
 }
 
-// Conclude ends the intake agent the record at recordPath names.
-// It clears the record, stops the strand and reads the report.
+// Conclude ends the intake agent the record at recordPath names, clears the record and returns its report.
 // It reports false when no record stands.
-// The record goes first, so the board refuses the strand's writes from then on;
-// a strand that does not stop is logged, since it ends on its own at its time limit.
+// The strand's board writes are refused once the record is cleared, even if the strand does not stop;
+// that failure is only logged, since the strand ends on its own at its time limit.
 func Conclude(shuttle *Shuttle, recordPath string) (Conclusion, bool, error) {
 	record, found, err := takeRecord(recordPath)
 	if err != nil || !found {
@@ -239,7 +234,8 @@ func ReadReport(path string) (report string, done bool, err error) {
 	return string(data), strings.TrimSpace(lines[len(lines)-1]) == DoneLine, nil
 }
 
-// stopStrand ends the intake agent's strand; a failure is logged, since the agent ends on its own at its time limit.
+// stopStrand ends the intake agent's strand;
+// a failure is logged, since the agent ends on its own at its time limit.
 func stopStrand(shuttle *Shuttle, guid string) {
 	if err := shuttle.StopStrand(guid); err != nil {
 		logger.Warn("intakeagent: the intake agent's strand did not stop", "strand", guid, "error", err)

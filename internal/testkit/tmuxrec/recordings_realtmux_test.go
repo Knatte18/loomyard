@@ -27,8 +27,9 @@ var writeDir = flag.String("tmuxrec.write", "", "write the recordings again from
 // It runs the tier on this machine, since a run on another host cannot reach the directory it writes into.
 const recordCommand = "lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write <dir>"
 
-// realTmux returns the run of tmuxPath on the server of the -L socket key socket, as reed's own tmux call runs it:
-// a server it starts reads no operator config, and a failure carries tmux's standard error in its text.
+// realTmux returns the run of tmuxPath on the server of the -L socket key socket:
+// a server it starts reads no operator config,
+// and a failure carries tmux's standard error in its text.
 func realTmux(tmuxPath, socket string) tmuxrec.TmuxRun {
 	return func(stdin []byte, args ...string) (string, error) {
 		full := append([]string{"-f", os.DevNull, "-L", socket}, args...)
@@ -49,8 +50,6 @@ func realTmux(tmuxPath, socket string) tmuxrec.TmuxRun {
 	}
 }
 
-// TestRecordings_RealTmux drives every scenario over real tmux and compares what reed read with its recording.
-// With -tmuxrec.write it writes each recording again instead.
 func TestRecordings_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()

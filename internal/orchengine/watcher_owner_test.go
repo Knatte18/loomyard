@@ -1,5 +1,4 @@
 // watcher_owner_test.go drives the watcher's owner check.
-// It scripts the owner read and records the end and the strand stop.
 
 package orchengine
 

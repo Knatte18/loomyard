@@ -1,8 +1,5 @@
-// tackler.go implements the shed driver's call to a cold tackler agent.
-// At a stop no rule settles, the call spawns the tackler through shuttle.
-// It waits for the tackler's verdict file and returns the validated envelope.
-// The call works over injected seams, so every branch is testable with a fake shuttle and clock;
-// it moves no run itself.
+// tackler.go implements the shed driver's call to a cold tackler agent at a stop no rule settles.
+// The call returns the validated envelope and moves no run itself.
 
 package sheddriver
 
@@ -26,17 +23,16 @@ const (
 )
 
 // TacklerSettings is the tackler role's resolved model choice, timeout and spawn budget.
-// The call threads it onto the tackler session's launch spec.
 type TacklerSettings struct {
 	shuttleengine.ModelChoice
 	// Timeout is how long one tackler spawn may run.
 	Timeout time.Duration
-	// MaxSpawns is how many tackler spawns a run may use; zero turns the tackler off.
+	// MaxSpawns is how many tackler spawns a run may use;
+	// zero turns the tackler off.
 	MaxSpawns int
 }
 
 // ErrTacklerUnavailable is returned when the tackler is switched off or its spawn budget is spent.
-// The driver then hands back without a spawn.
 var ErrTacklerUnavailable = errors.New("tackler unavailable")
 
 // ErrTacklerResumeReturned is returned when an attempt's resume was applied,
@@ -48,7 +44,8 @@ type TacklerDeps struct {
 	// Closed reports whether the attempt for key, spawned at spawned, was already handed to the parent.
 	// A hand-back settle record for key later than spawned marks it so.
 	Closed func(key StopKey, spawned time.Time) (bool, error)
-	// ReadStatus reads the run's status; found is false when it has no status file.
+	// ReadStatus reads the run's status;
+	// found is false when it has no status file.
 	ReadStatus func() (status shedengine.Status, found bool, err error)
 	// Settings is the resolved tackler role.
 	Settings TacklerSettings
@@ -61,7 +58,8 @@ type TacklerDeps struct {
 	// Producers is the run's producer list, for goto checks.
 	Producers []shedengine.ProducerDef
 	// Snapshot reads the worktree state a tackler must leave as it found it.
-	// It is nil for a recipe that keeps no tamper comparison; the call then records an empty snapshot.
+	// It is nil for a recipe that keeps no tamper comparison;
+	// the call then records an empty snapshot.
 	Snapshot func() (WorktreeSnapshot, error)
 	// PausedWithin reports how long the hub's pause record covered the run's slug inside the window from to.
 	PausedWithin func(from, to time.Time) (time.Duration, error)
@@ -72,7 +70,8 @@ type TacklerDeps struct {
 	// GotoGuard is the recipe's told check of a goto target, run on a verdict's goto after the producer checks;
 	// nil admits every target.
 	GotoGuard shedengine.GotoGuard
-	// Prompt holds the prompt inputs that do not vary per attempt; StencilsDir is where the tackler stencil is read from.
+	// Prompt holds the prompt inputs that do not vary per attempt;
+	// StencilsDir is where the tackler stencil is read from.
 	Prompt      TacklerPromptInput
 	StencilsDir string
 	// Shuttle starts, attaches to and stops the tackler.
@@ -108,7 +107,7 @@ func tacklerRefusal(format string, args ...any) error {
 	return fmt.Errorf("tackler: "+format+"; %s", append(args, HandBackWayForward)...)
 }
 
-// NewTacklerCall reads the status, refusing when it is missing or unreadable.
+// NewTacklerCall reads the status and returns a call over it.
 func NewTacklerCall(deps TacklerDeps, in TacklerInput) (*TacklerCall, error) {
 	status, found, err := deps.ReadStatus()
 	if err != nil {
@@ -204,7 +203,7 @@ func (c *TacklerCall) attachAndConclude(attempt TacklerAttempt, guid string, rem
 	return c.concludeWait(attempt, result, err, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
 }
 
-// attach waits on a live tackler of attempt for at most remaining.
+// attach waits on a live tackler of attempt for at most remaining and reports whether it found one.
 func (c *TacklerCall) attach(attempt TacklerAttempt, remaining time.Duration) (shuttleengine.Result, bool, error) {
 	engine := c.deps.Shuttle.EngineName(c.deps.Settings.ModelChoice)
 	spec := tacklerSpec("", TacklerVerdictPath(attempt.Dir), TacklerCaseBriefPath(attempt.Dir), engine, c.deps.Settings)
@@ -212,9 +211,7 @@ func (c *TacklerCall) attach(attempt TacklerAttempt, remaining time.Duration) (s
 	return c.deps.Shuttle.AttachIfLive(spec, nil)
 }
 
-// settleFresh spawns a new tackler for the stop, after the budget checks.
-// It renders the prompt before it records the attempt,
-// so a render failure leaves no attempt a later call reads as open and spends none of the spawn budget.
+// settleFresh spawns a new tackler for the stop, within the spawn budget, and concludes its attempt.
 func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, error) {
 	settings := c.deps.Settings
 	if settings.MaxSpawns == 0 {
@@ -250,6 +247,8 @@ func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, e
 	promptInput.VerdictPath = TacklerVerdictPath(dir)
 	promptInput.CaseBriefPath = TacklerCaseBriefPath(dir)
 	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
+	// The prompt must be rendered before the attempt is recorded:
+	// a render failure then leaves no attempt a later call reads as open and spends none of the spawn budget.
 	prompt, err := RenderTacklerPrompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
 		return TacklerEnvelope{}, err
@@ -306,9 +305,9 @@ func (c *TacklerCall) recordStartedTackler(attempt TacklerAttempt) error {
 
 // concludeWait concludes attempt after a wait ended with result and waitErr.
 // A verdict on disk wins whatever the wait reported,
-// and the strand is stopped through stop before the verdict is concluded.
+// and the strand is stopped through stop.
 // A timeout extends the deadline by the time a pause covered the run and the time the run waited at usage limits.
-// When that moves it past now, the call attaches again for the remainder.
+// When that moves it past now, the wait goes on for the remainder.
 // A run that ended on an API error is stopped and reads as a hand-back naming the error.
 // Any other run that did not finish is stopped through stop and reads as a hand-back.
 func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (TacklerEnvelope, error) {
@@ -349,7 +348,8 @@ func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.
 // extendDeadline moves attempt's deadline out so the tackler's working time, not the wall time, bounds its run.
 // The time since the spawn that the hub's pause record covered the run counts toward no deadline.
 // Neither does the time the run of strand guid waited at usage limits.
-// A pause record or usage-limit wait that cannot be read counts as none, after a Warn; an empty guid has no wait to read.
+// A pause record or usage-limit wait that cannot be read counts as none and is only logged;
+// an empty guid has no wait to read.
 // It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
 // Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
 func (c *TacklerCall) extendDeadline(attempt *TacklerAttempt, guid string, writeMarker bool) (bool, error) {
@@ -458,7 +458,8 @@ func (c *TacklerCall) gotoRows() []string {
 }
 
 // resumePrecondition returns what stops a resume from being sound at the call's stop, or empty when nothing does.
-// A goto may name only the rows the stop lists, and the recipe's told guard may refuse one of them;
+// A goto may name only the rows the stop lists,
+// and the recipe's told guard may refuse one of them;
 // the guard's refusal or error text is the answer.
 func (c *TacklerCall) resumePrecondition(verdict TacklerVerdict) string {
 	if verdict.Goto == "" {
@@ -488,7 +489,7 @@ func (c *TacklerCall) resumePrecondition(verdict TacklerVerdict) string {
 	return ""
 }
 
-// formatGotoRows renders rows as backticked names joined by "or", the form the tackler prompt names them in.
+// formatGotoRows renders rows as backticked names joined by "or".
 func formatGotoRows(rows []string) string {
 	quoted := make([]string, len(rows))
 	for i, row := range rows {

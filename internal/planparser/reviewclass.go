@@ -11,7 +11,8 @@ import (
 )
 
 // ReviewExempt reports whether plan is exempt from Plan-Review:
-// it has at least one card, every card's every TargetGroups entry is Prosa, and no Prosa target is a source file.
+// it has at least one card, every card's every TargetGroups entry is Prosa,
+// and no Prosa target is a source file.
 // Anything that fails to parse counts as a source file, so the function over-covers rather than under-covers.
 func ReviewExempt(plan *Plan) bool {
 	if len(plan.Cards) == 0 {
@@ -52,7 +53,7 @@ func isSourceTarget(plan *Plan, target string) bool {
 
 // IsTestFile reports whether file, a slash-separated repository-relative path, is a test file of the plan's language row.
 // A row that names no test-file pattern, and a language that names no row, read every path as a test file,
-// so a cap built on it over-covers rather than lets a test edit through.
+// so the answer over-covers rather than lets a test edit through.
 func (p *Plan) IsTestFile(file string) bool {
 	row, ok := p.Row()
 	return !ok || row.IsTestFile(file)

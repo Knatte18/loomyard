@@ -24,7 +24,8 @@ type OwnerWatch struct {
 	Stop func(guid string) error
 	// UnderAdopt reports whether a hold this machine wrote in Bolt covers the beam's subject.
 	// The hold stands until the adopt's check is green.
-	// It is asked only while the owner reads as another machine, and a nil UnderAdopt covers nothing.
+	// It is asked only while the owner reads as another machine,
+	// and a nil UnderAdopt covers nothing.
 	UnderAdopt func() bool
 }
 
@@ -38,12 +39,8 @@ func (w *Watcher) WatchOwner(o OwnerWatch) {
 // When another machine owns the beam, it ends the beam's processes here, stops the orch strand and records the exit.
 // It does none of that when an adopt in flight here covers the beam.
 // While such an adopt covers it, the strand stays up, and the hold's start and end each log once.
-// done is true once the strand is stopped.
-// The strand is stopped even when the end failed, so a failing end never keeps the strand up.
-// The exit reason is recorded whenever the strand was stopped, and done is true then too:
-// a failed end is logged at Warn and is not the tick's error, since the watcher exits at once and never retries it.
-// A failed stop is the tick's error, joined with a failed end, and done stays false.
-// A failed stop leaves the strand, so the next tick ends and stops again.
+// done is true once the strand is stopped, and the exit is recorded then even when the end failed.
+// A failed end never keeps the strand up; it is logged at Warn and is not the tick's error.
 // A failed read reads as not owned elsewhere and logs once per episode.
 func (w *Watcher) ownerTick(st State) (done bool, err error) {
 	if w.owner == nil {

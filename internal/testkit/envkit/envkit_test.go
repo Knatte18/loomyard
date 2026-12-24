@@ -1,3 +1,6 @@
+// envkit_test.go tests the filled environment, its template settings and its nil-seam report.
+// It also guards that every test reflecting over a struct's fields carries a `//lym:seam` marker.
+
 package envkit
 
 import (
@@ -258,14 +261,18 @@ const (
 )
 
 // envSeamStructs returns, sorted, the glyph of shedrecipe.Env and of each struct type it nests by value, recursively.
-// It walks the fields NilSeams walks.
-// A struct from outside the module is walked into but not listed, since it has no worktree glyph.
+// It passes over unexported fields and nil-legal paths.
+// A struct from outside the module is not listed, since it has no worktree glyph, but the structs it nests are.
 func envSeamStructs() []string {
 	seen := map[string]bool{}
 	collectSeamStructs(reflect.TypeFor[shedrecipe.Env](), "", seen)
 	return slices.Sorted(maps.Keys(seen))
 }
 
+// collectSeamStructs adds to seen the glyph of the struct type typ, when typ is a named type of this module,
+// and of each struct type it nests by value, recursively.
+// It passes over unexported fields and nil-legal paths.
+// prefix is the dotted field path that leads to typ, empty for the outermost struct.
 func collectSeamStructs(typ reflect.Type, prefix string, seen map[string]bool) {
 	if unit, ok := strings.CutPrefix(typ.PkgPath(), moduleGlyphPrefix); ok && typ.Name() != "" {
 		seen[unit+"#"+typ.Name()] = true
@@ -500,9 +507,6 @@ func structNamesIn(dir string) (map[string]bool, error) {
 	return names, nil
 }
 
-// TestSeamMarkers_ReflectiveTestsAreMarked proves every test in the module that reflects over struct fields is marked.
-// The marker is a `//lym:seam` line naming the struct the test reflects over.
-//
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
 //lym:guard

@@ -11,5 +11,5 @@
 // and a cut at the end of a text leaves no blank last line behind.
 // A line holding only white space counts as blank.
 //
-// The package does no I/O: its caller reads both texts and writes the results.
+// The package does no I/O: it takes texts and returns the new ones.
 package linemove

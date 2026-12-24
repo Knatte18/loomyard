@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestUndeclaredDependencies asserts the earlier cards card 4's Intent names and its After field does not list.
 func TestUndeclaredDependencies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

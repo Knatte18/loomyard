@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
-// machineHostGate is the process's gate over the machine-wide host waits, built once.
+// machineHostGate is the process's gate over the machine-wide host waits.
 var machineHostGate = sync.OnceValues(hostwait.Machine)
 
 // hostWaitLimit answers the longest this process waits out a wait on a host;
@@ -26,21 +26,20 @@ var hostWaitLimit atomic.Pointer[func() time.Duration]
 // unsleptHolds counts the holds that make this process's remote calls refuse a standing host wait instead of sleeping it.
 var unsleptHolds atomic.Int32
 
-// hostProbe reports whether the host of repository answers a short call from cwd made under ctx; a test replaces it.
+// hostProbe is a test seam that reports whether the host of repository answers a short call from cwd made under ctx.
 var hostProbe = probeHostWithLsRemote
 
 // probeDeadline bounds the one ls-remote that probes whether a host with a standing wait answers again.
 const probeDeadline = 20 * time.Second
 
 // SetHostWaitLimit installs the function that answers the longest this process waits out the machine's wait on a host.
-// A process an agent blocks on installs one, so a wait it would sit out past that bound is refused instead.
 // A remote call whose host wait would end past the bound runs no git.
 // It returns a *GitError with exit code -1, whose Timeout is the wait still to run.
 // IsTransportFailure reads that error as owed.
 // The refusal leaves the host's wait as it stands.
 // limit runs only when a wait stands on the call's host, and again for each later read of that wait by the same call.
 // A limit that costs much to answer should remember its answer.
-// A process that installs none, such as a detached pusher or a daemon, waits at most hostwait.LongestWait in all.
+// A process that installs none waits at most hostwait.LongestWait in all.
 // A nil limit restores that default.
 func SetHostWaitLimit(limit func() time.Duration) {
 	if limit == nil {
@@ -52,7 +51,7 @@ func SetHostWaitLimit(limit func() time.Duration) {
 
 // HoldHostWaitsUnslept makes every remote call of this process refuse a standing host wait instead of sleeping it.
 // The hold lasts until release.
-// A holder of a lock other processes queue on takes it, so no call sleeps a host wait while they wait on the lock.
+// Take the hold under a lock other processes queue on, so no call sleeps a host wait while they wait on the lock.
 // A call still probes the host first, and runs when the host answers.
 // The refusal is the one SetHostWaitLimit's bound returns.
 // The hold covers the whole process: a call another goroutine makes meanwhile refuses a standing wait too.
@@ -62,8 +61,8 @@ func HoldHostWaitsUnslept() (release func()) {
 }
 
 // AwaitRemoteHost waits out the machine's wait on the host that remote reaches from cwd, as a remote call to it would.
-// A caller about to take a lock that its remote calls run under waits here first,
-// so it sleeps no host wait under the lock.
+// Call it before taking a lock that remote calls run under,
+// so those calls sleep no host wait under the lock.
 // It runs no git but the probe of the host, and a wait past the call's limit is left standing unslept.
 // The probe passes the network gate ctx carries, or else the installed one.
 // A cancel of ctx ends the wait before its next sleep.
@@ -94,7 +93,7 @@ func SetHostProbe(probe func(ctx context.Context, repository, cwd string) bool) 
 const defaultRemote = "origin"
 
 // valueOptions are the options of a remote subcommand whose value is the next argument rather than its repository.
-// Clone's -u takes a value too, and repositoryArg reads it as one.
+// Clone's -u takes a value too and is not listed here.
 var valueOptions = map[string]bool{
 	"--depth": true, "-b": true, "--branch": true, "-o": true, "--origin": true, "--reference": true,
 	"--upload-pack": true, "--receive-pack": true, "--exec": true, "-j": true, "--jobs": true,
@@ -142,7 +141,7 @@ func repositoryArg(args []string) string {
 }
 
 // configuredURL returns the URL the remote name reaches in the repository at cwd, empty when it has none.
-// It is the push URL when push is set, and git applies the remote's pushurl and its insteadOf rewrites.
+// It is the push URL when push is set, and the remote's pushurl and its insteadOf rewrites are applied.
 func configuredURL(name, cwd string, push bool) string {
 	url, err := RemoteURL(nil, cwd, name, push)
 	if err != nil {
@@ -153,8 +152,8 @@ func configuredURL(name, cwd string, push bool) string {
 
 // awaitHost waits out the machine's wait on host, as far as the call's limit allows.
 // The limit is the installed one, hostwait.LongestWait when none is installed, and zero under HoldHostWaitsUnslept.
-// Before each sleep and before a refusal it probes repository from cwd under ctx; a host that answers ends the wait.
-// spent is the time earlier calls of awaitHost for the same remote call already waited, and it counts against the limit.
+// A host that answers a probe of repository from cwd under ctx ends the wait.
+// spent is the time already waited for the same remote call, and it counts against the limit.
 // It returns the gate to note the call's outcome with.
 // It also returns the time of its last read of the wait, which counts as the call's start:
 // a failure another process notes after that time counts this call as already in flight.

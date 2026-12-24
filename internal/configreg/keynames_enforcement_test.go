@@ -32,7 +32,7 @@ type keyNameIndex struct {
 	fullNames map[string][]string
 }
 
-// buildKeyNameIndex reads every registered module's template.
+// buildKeyNameIndex returns an index of the keys in every registered module's template.
 // A seed-only module is left out: its keys are names the operator chooses, not template keys.
 // An open or per-name map is indexed as a key, and its entries are not.
 func buildKeyNameIndex(t *testing.T) keyNameIndex {
@@ -61,7 +61,8 @@ func buildKeyNameIndex(t *testing.T) keyNameIndex {
 	return index
 }
 
-// templatePaths returns the dotted path of every key under node, a map's own path included.
+// templatePaths returns the dotted path of every key under node, each behind prefix, a map's own path included.
+// The entries of a map whose path is in leafMaps are left out.
 func templatePaths(node *yaml.Node, prefix string, leafMaps []string) []string {
 	if node.Kind != yaml.MappingNode {
 		return nil
@@ -154,7 +155,7 @@ func isDocumentField(before, after string) bool {
 }
 
 // isKeyNameCall reports whether call renders a key's full name.
-// configengine.KeyName does, and so does each package's own wrapper of it.
+// A call of a function or method whose name ends in KeyName or keyName counts as one.
 func isKeyNameCall(call *ast.CallExpr) bool {
 	var name string
 	switch fun := call.Fun.(type) {
@@ -191,7 +192,6 @@ func stringLiterals(file *ast.File) []*ast.BasicLit {
 	return literals
 }
 
-// TestKeyNames_DetectorReportsOnlyBareNames pins what the key-name scan reports and what it skips.
 func TestKeyNames_DetectorReportsOnlyBareNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -256,10 +256,6 @@ var message = "set it"
 	})
 }
 
-// TestKeyNames_StringLiteralsNameEveryConfigKeyWithItsModule fails on a production literal naming a key bare.
-// A bare name is one without its module, such as `code.max_bounces` for `loom.code.max_bounces`.
-// A message renders a key's full name through configengine.KeyName, and help text spells it in full.
-//
 //lym:guard
 func TestKeyNames_StringLiteralsNameEveryConfigKeyWithItsModule(t *testing.T) {
 	tiergate.Require(t, 0)

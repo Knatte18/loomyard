@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSpawnOrAttach pins the attach, the spawn's spec, record and registration, and the failures a spawn must not outlive.
 func TestSpawnOrAttach(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

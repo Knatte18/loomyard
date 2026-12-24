@@ -1,8 +1,6 @@
-// export_test.go lets package gitexec_test shorten the remote deadline and the stall bound.
-// It runs the stall check and the remote deadline on their own signal and starts the production stall timer and deadline.
-// It injects a git version line, runs the floor check alone and makes a git start fail.
-// It also reads the host a command reaches, notes an outcome of a command on a host and swaps the machine's host gate.
-// It builds the config overrides from a listing and the flags that turn off a diff's external programs.
+// export_test.go lets package gitexec_test control and observe what gitexec keeps to itself:
+// the remote bounds, the git floor check, git starts, the host waits,
+// the config overrides and the flags that turn off a diff's external programs.
 
 package gitexec
 
@@ -73,7 +71,7 @@ func ArmDefaultDeadlineForTest(deadline time.Duration) (context.Context, context
 // SetStallCheckForTest runs each armed stall check once ready reports true, not once the stall bound passes.
 // The override lasts until the test ends.
 // ready receives the attempt's number, counted from 1 across the test, and the path of the attempt's packet trace.
-// It is polled until it reports true or the attempt ends.
+// It may be called repeatedly until it reports true or the attempt ends.
 // It returns a function that reports the bounds the checks were armed with so far, one per armed attempt.
 // It changes process-global state, so the calling test must not be parallel.
 func SetStallCheckForTest(t *testing.T, ready func(attempt int, tracePath string) bool) (armed func() []time.Duration) {
@@ -121,7 +119,7 @@ func SetStallCheckForTest(t *testing.T, ready func(attempt int, tracePath string
 // SetDeadlineForTest ends each remote attempt once ready reports true, not once its deadline passes.
 // The override lasts until the test ends.
 // The error the attempt reports still carries the deadline it was given, as if that deadline had passed.
-// ready is polled until it reports true or the attempt ends.
+// ready may be called repeatedly until it reports true or the attempt ends.
 // It returns a function that reports the deadlines armed so far, one per remote attempt; a local command arms none.
 // It changes process-global state, so the calling test must not be parallel.
 func SetDeadlineForTest(t *testing.T, ready func() bool) (armed func() []time.Duration) {
@@ -161,7 +159,7 @@ func SetDeadlineForTest(t *testing.T, ready func() bool) (armed func() []time.Du
 	}
 }
 
-// CheckFloorForTest runs the git floor check that precedes every command.
+// CheckFloorForTest runs the git floor check and returns its error.
 func CheckFloorForTest() error {
 	return checkFloor()
 }
@@ -180,7 +178,7 @@ func SetVersionProbeForTest(t *testing.T, probe func() (string, error)) {
 	})
 }
 
-// SetRemoteDeadlineForTest sets remoteDeadline to d until the test ends.
+// SetRemoteDeadlineForTest sets the package-wide deadline of a remote git command to d until the test ends.
 // It changes process-global state, so the calling test must not be parallel.
 func SetRemoteDeadlineForTest(t *testing.T, d time.Duration) {
 	t.Helper()
@@ -190,7 +188,7 @@ func SetRemoteDeadlineForTest(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { remoteDeadline = previous })
 }
 
-// SetStallBoundForTest sets stallBound to d until the test ends.
+// SetStallBoundForTest sets the package-wide stall bound of a remote git command to d until the test ends.
 // It changes process-global state, so the calling test must not be parallel.
 func SetStallBoundForTest(t *testing.T, d time.Duration) {
 	t.Helper()

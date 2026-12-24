@@ -1,11 +1,6 @@
 // jsonhelp.go implements the global --json flag, its help renderer and the installer of the HelpFunc.
-// The global --json flag turns every invocation into a help request.
-// lym --json, lym <module> --json and lym <module> <cmd> --json each print JSON help and exit 0.
-// The JSON describes the command's name and its short and long description.
-// It lists the immediate non-hidden subcommands and the local non-meta flags.
-// The command itself never runs.
-// A command that declares its own local --json flag, such as lym shed status --json, shadows the global one.
-// For such a command, --json keeps its own meaning and the command runs.
+// The flag turns every invocation into a request for JSON help, and the command itself never runs,
+// unless the command declares its own local --json flag.
 
 package clihelp
 
@@ -19,7 +14,6 @@ import (
 )
 
 // flagJSON describes a single command flag in the --json help output.
-// The fields carry lowercase JSON tags, which set the output keys.
 type flagJSON struct {
 	Name      string `json:"name"`
 	Shorthand string `json:"shorthand"`
@@ -29,7 +23,6 @@ type flagJSON struct {
 }
 
 // cmdChild describes an immediate subcommand in the --json help output.
-// The fields carry lowercase JSON tags, which set the output keys.
 type cmdChild struct {
 	Name  string `json:"name"`
 	Short string `json:"short"`
@@ -37,7 +30,6 @@ type cmdChild struct {
 }
 
 // cmdJSON is the top-level schema for the --json help output of a command.
-// The fields carry lowercase JSON tags, which set the output keys.
 type cmdJSON struct {
 	Name     string     `json:"name"`
 	Short    string     `json:"short"`
@@ -53,9 +45,8 @@ var metaFlags = map[string]bool{
 	"help": true,
 }
 
-// renderCmdJSON builds the cmdJSON representation of cmd.
-// It collects only non-hidden immediate subcommands and local non-hidden flags.
-// It does not collect the meta flags.
+// renderCmdJSON returns the cmdJSON representation of cmd.
+// It lists only non-hidden immediate subcommands and local non-hidden flags, and no meta flag.
 func renderCmdJSON(cmd *cobra.Command) cmdJSON {
 	result := cmdJSON{
 		Name:  cmd.CommandPath(),
@@ -79,7 +70,7 @@ func renderCmdJSON(cmd *cobra.Command) cmdJSON {
 		})
 	}
 
-	// Local flags only; inherited flags belong to an ancestor command.
+	// Inherited flags belong to an ancestor command.
 	cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
 		if f.Hidden {
 			return
@@ -103,8 +94,7 @@ func renderCmdJSON(cmd *cobra.Command) cmdJSON {
 const JSONFlagUsage = "print the command's help as structured JSON and exit 0; the command itself never runs"
 
 // jsonHelpValue is the pflag.Value behind the global --json flag.
-// Setting it true also sets the shared --help flag.
-// Cobra checks help right after flag parsing, before any pre-run hook, argument validation or Run;
+// Setting it true also sets the shared --help flag,
 // so no command runs under --json, however it is wired.
 type jsonHelpValue struct {
 	json *bool
@@ -119,6 +109,7 @@ func (v *jsonHelpValue) Set(s string) error {
 	}
 	*v.json = b
 	if b {
+		// Cobra checks help right after flag parsing, before any pre-run hook, argument validation or Run.
 		*v.help = true
 	}
 	return nil
@@ -144,26 +135,24 @@ func (v *jsonHelpValue) IsBoolFlag() bool {
 // It renders JSON help when --json is set and delegates to cobra's default renderer otherwise.
 // Every descendant inherits both flags and the HelpFunc, so commands added after this call are covered:
 // under --json, every command, leaf or group, prints its JSON help and exits 0 without running.
-// A descendant that declares its own local json flag shadows the global one, which then stays unset for that command,
+// A descendant that declares its own local json flag shadows the global one,
 // and the command runs with its own --json meaning.
 // Call InstallJSONHelp once during root command construction.
 func InstallJSONHelp(root *cobra.Command) {
 	var jsonFlag, helpFlag bool
 
 	// The shared --help replaces cobra's per-command default, which cobra adds only when no help flag is inherited.
-	// The --json value raises this shared flag.
 	root.PersistentFlags().BoolVarP(&helpFlag, "help", "h", false, "help for this command")
 	root.PersistentFlags().VarPF(&jsonHelpValue{json: &jsonFlag, help: &helpFlag}, "json", "", JSONFlagUsage).NoOptDefVal = "true"
 
-	// Capture cobra's built-in help renderer before overriding it, to delegate to it on the non-JSON path.
+	// cobra's built-in help renderer is reachable only before the override, and the non-JSON path needs it.
 	defaultHelp := root.HelpFunc()
 
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
 		if jsonFlag {
 			data, err := json.MarshalIndent(renderCmdJSON(cmd), "", "  ")
 			if err != nil {
-				// Marshal of our own structs should never fail; fall through to
-				// default help if it somehow does.
+				// Marshal of our own structs should never fail.
 				defaultHelp(cmd, args)
 				return
 			}

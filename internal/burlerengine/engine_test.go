@@ -30,9 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestEngine_ReviewFixAndResume drives both halves of a round over the fake shuttle.
-// It covers the seats they build and what they accept and refuse.
-// It also covers their probe and resume, an assisted round and each class of run error.
 func TestEngine_ReviewFixAndResume(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -47,7 +44,7 @@ func TestEngine_ReviewFixAndResume(t *testing.T) {
 	t.Run("run errors", flowRunErrors)
 }
 
-// flowGeometry is the geometry the seat rows build their engines over.
+// flowGeometry returns a geometry with root as its worktree and anchor, specs under root and claude as default engine.
 func flowGeometry(root string) Geometry {
 	return Geometry{WorktreeRoot: root, AnchorPath: root, Shortname: "tst", Slug: "slug", SpecsDir: filepath.Join(root, "specs"), DefaultEngine: "claude"}
 }
@@ -70,6 +67,7 @@ func readInstructions(t *testing.T, pattern string) string {
 	return all.String()
 }
 
+// flowReviewSeat covers the reviewer seat of a solo, a cluster and a parent-review round.
 func flowReviewSeat(t *testing.T) {
 	t.Parallel()
 	opts := RunOpts{
@@ -162,7 +160,7 @@ func flowReviewSeat(t *testing.T) {
 	}
 }
 
-// flowFixSeat fixes a review holding only a NIT finding, once with a single fixer and once with a twill one.
+// flowFixSeat covers the fix of a review holding only a NIT finding, with a single fixer and with a twill one.
 func flowFixSeat(t *testing.T) {
 	t.Parallel()
 	for name, twill := range map[string]bool{"single fixer": false, "twill fixer": true} {
@@ -278,6 +276,7 @@ func flowFixSeat(t *testing.T) {
 	}
 }
 
+// flowAcceptedReviewAndFix covers an accepted blocking review and its fix, and the refusals of a review.
 func flowAcceptedReviewAndFix(t *testing.T) {
 	t.Parallel()
 	root, p := newTestProfile(t, profileOptions{})
@@ -337,7 +336,7 @@ func flowAcceptedReviewAndFix(t *testing.T) {
 	})
 }
 
-// flowFixWork tables what a fix does with its review and gates: skip, spawn on which work, or refuse.
+// flowFixWork covers what a fix does with its review and gates: skip, spawn on which work, or refuse.
 func flowFixWork(t *testing.T) {
 	t.Parallel()
 	passing := shuttleengine.GateResult{Passed: true}
@@ -439,6 +438,7 @@ func requireProbed(t *testing.T, shuttle *fakeShuttle, role, output string, half
 	}
 }
 
+// flowResumeReview covers the probe of the review half in each state, and the resume of a live one.
 func flowResumeReview(t *testing.T) {
 	t.Parallel()
 	for _, tt := range probeRows {
@@ -474,6 +474,7 @@ func flowResumeReview(t *testing.T) {
 	}
 }
 
+// flowResumeFix covers the probe of the fix half in each state, and the resume of a live one.
 func flowResumeFix(t *testing.T) {
 	t.Parallel()
 	for _, tt := range probeRows {
@@ -664,8 +665,7 @@ func flowAssistedRound(t *testing.T) {
 	})
 }
 
-// flowRunErrors drives one row per class of ending that is no done chair through both halves,
-// so each caller's classification of the run error is reached.
+// flowRunErrors covers how both halves classify the run error of each class of ending that is no done chair.
 func flowRunErrors(t *testing.T) {
 	t.Parallel()
 	notStarted := fmt.Errorf("shuttle: start run: %w", shuttleengine.ErrNotStarted)
@@ -764,7 +764,7 @@ func flowRunErrors(t *testing.T) {
 	})
 }
 
-// firstGlob returns the single path that pattern matches, and fails the test when it matches none or several.
+// firstGlob returns the single path that pattern matches.
 func firstGlob(t *testing.T, pattern string) string {
 	t.Helper()
 	matches, err := filepath.Glob(pattern)

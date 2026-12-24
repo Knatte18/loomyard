@@ -14,9 +14,8 @@ import (
 )
 
 // ErrHalfNotStopped reports that a seat of the round could not be stopped.
-// The seat may still be writing the round's files.
+// The seat may still be writing the round's files, so never archive over them or retry past this error.
 // It wraps the seat engine's stop error, whose message names the way forward.
-// The round never archives over or retries past it.
 var ErrHalfNotStopped = errors.New("burler: a half of the round could not be stopped")
 
 // reviewHandoff holds a finished review as the round accepted it.
@@ -28,15 +27,14 @@ type reviewHandoff struct {
 	warnings []string
 }
 
-// reviewDigest returns the hex SHA-256 of a review file's bytes, the identity the fix half checks the review against.
+// reviewDigest returns the hex SHA-256 of a review file's bytes, the identity the review is checked against.
 func reviewDigest(content []byte) string {
 	sum := sha256.Sum256(content)
 	return hex.EncodeToString(sum[:])
 }
 
 // acceptReview accepts the review a done reviewer left at p.ReviewPath.
-// For a cluster round it first audits the reviewer's forks.
-// It then parses the review file strictly.
+// An accepted review has passed a strict parse and, for a cluster round, an audit of the reviewer's forks.
 // It writes nothing to disk.
 // A review it does not accept comes back with the audit's warnings alone.
 func acceptReview(p *Profile, reviewer shuttleengine.Result) (reviewHandoff, error) {
@@ -61,7 +59,8 @@ func acceptReview(p *Profile, reviewer shuttleengine.Result) (reviewHandoff, err
 	return handoff, nil
 }
 
-// halfOf names a half by the identity of its terminal result, falling back to strandGUID and runDir when the result carries none.
+// halfOf names a half by the identity of its terminal result,
+// falling back to strandGUID and runDir when the result carries none.
 func halfOf(result shuttleengine.Result, strandGUID, runDir string) Half {
 	half := Half{
 		SessionID:            result.SessionID,

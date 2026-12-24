@@ -1,25 +1,15 @@
 // Package fslink provides a unified cross-platform link primitive.
 // It abstracts the differences between Windows junctions and POSIX symlinks.
-// On Windows, links are junctions (mount-point reparse points) created with direct reparse-point syscalls.
-// Those syscalls come from golang.org/x/sys/windows, and creating a junction needs no special privileges.
-// On non-Windows platforms, links are symlinks created via os.Symlink.
+// On Windows, links are junctions (mount-point reparse points), and creating a junction needs no special privileges.
+// On non-Windows platforms, links are symlinks.
 //
-// Public API:
-//   - CreateDirLink(link, target string) error: Create a directory link pointing to target.
-//     On Windows it is a junction, elsewhere a symlink.
-//     It refuses to clobber existing paths and creates missing parent directories.
-//   - CreateFileLink(link, target string) error: Create a symlink to the file target.
-//     Off Windows it refuses to clobber existing paths and creates missing parent directories.
-//     On Windows it refuses before touching the filesystem: a file symlink there needs elevated privileges,
-//     and a junction links only a directory.
-//   - Remove(link string) error: Idempotent removal of a link.
-//     It returns nil if the link does not exist, and wrapped errors otherwise.
-//   - IsLink(path string) (bool, error): Reports whether path is a link.
-//     It returns (false, nil) if path does not exist, and (false, err) on stat errors.
-//     Otherwise it returns (true or false, nil).
-//   - PointsTo(link string) (string, error): Returns the resolved absolute target of a link.
-//     It resolves the chain with filepath.EvalSymlinks; the result has no \??\ prefix.
-//     It errors if link is not a link or if the target does not exist.
+// `CreateDirLink` creates a directory link pointing to a target.
+// `CreateFileLink` creates a symlink to a target file, off Windows only:
+// on Windows a file symlink needs elevated privileges, and a junction links only a directory.
+// Both create the link's missing parent directories.
+// `Remove` removes a link, and returns nil if the link does not exist.
+// `IsLink` reports whether a path is a link.
+// `PointsTo` returns the absolute target of a link, with the whole chain resolved and no \??\ prefix.
 //
 // The tests run on Linux, so only the symlink path is executed.
 // The Windows junction path is reasoned about rather than run.
@@ -32,7 +22,7 @@ import (
 )
 
 // Remove idempotently deletes a link, returning nil if absent.
-// It wraps errors with context and removes only the link entry, never the target.
+// It removes only the link entry, never the target.
 func Remove(link string) error {
 	err := os.Remove(link)
 	if err == nil {

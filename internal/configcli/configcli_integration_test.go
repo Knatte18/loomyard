@@ -41,10 +41,6 @@ import (
 )
 
 // TestConfigOverRealHub drives configuration edits through a real hub with one pair.
-// A per-worktree module edit syncs into the pair's fabric worktree and leaves the code side unchanged.
-// A hub-wide module `--set` changes the hub file and commits it in the Bolt checkout.
-// It leaves the push to the board's pusher, and no per-worktree copy is written.
-// A config write from the prime re-renders the board's README only for a key the board's settings show.
 // Its steps run in order on one hub and pair, so the hub is built once.
 // It does not call t.Parallel: it changes FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH, and t.Setenv panics under t.Parallel;
 // one step also installs the process-global beam mode reader, which a nil reader replaces on that step's cleanup.
@@ -52,13 +48,13 @@ func TestConfigOverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	const slug = "config-hub-test"
 
-	// fabriccli.CloneAndWire has already materialized every registered module's config at BoardDir;
+	// The fixture already holds every registered module's config at BoardDir;
 	// the repo-wide fabric.yaml is there too,
 	// and the records-side primary sits on its RecordsBranchName-suffixed branch.
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 
-	// Topology.Add wires the new pair's junctions itself, reading the wired name-set from the real repo-wide fabric.yaml.
-	// Without that the worktree has no _lym, so configengine.Edit→FindBaseDir would error.
+	// The new pair needs its junctions, wired by the name-set in the real repo-wide fabric.yaml:
+	// without them its worktree has no _lym for a config edit.
 	if _, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{SkipPush: true}); err != nil {
 		t.Fatalf("Topology.Add(%q): %v", slug, err)
 	}
@@ -76,8 +72,8 @@ func TestConfigOverRealHub(t *testing.T) {
 			t.Fatalf("lymcwd.Resolve(%q): %v", codeWorktreePath, err)
 		}
 
-		// A task session's own edit syncs through clihelp.ExecuteIn on the fabric command.
-		// That command runs without a parent, and so passes the role guard.
+		// The edit is a task session's own.
+		// Its sync runs the fabric command without a parent, and so passes the role guard.
 		t.Setenv(agentname.StrandNameEnv, "ly:"+slug+":weaver")
 
 		// loom is per-worktree, so this exercises the fabric-sync path.
@@ -86,7 +82,7 @@ func TestConfigOverRealHub(t *testing.T) {
 			return os.WriteFile(path, []byte(validYAML), 0o644)
 		}
 
-		// sync calls a detached spawnPush that cannot run in-process, so the injected sync commits instead.
+		// The real sync's detached push cannot run in-process, so the injected sync commits instead.
 		injectedSync := func(w io.Writer) int {
 			return clihelp.ExecuteIn(fabriccli.Command(), codeWorktreePath, w, []string{"commit"})
 		}
@@ -373,8 +369,8 @@ func TestConfigOverRealHub(t *testing.T) {
 		})
 	}
 
-	// The two non-terminal inputs of stdinIsTerminal are a file that is no terminal and a reader that is no file;
-	// its terminal branch needs a real terminal, which no test has.
+	// The non-terminal inputs are a file that is no terminal and a reader that is no file;
+	// a terminal input needs a real terminal, which no test has.
 	t.Run("the real command refuses its editor paths when its input is not a terminal", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, "")
 		loomFile := configengine.ConfigFile(codeWorktreePath, "loom")
@@ -459,7 +455,7 @@ func TestConfigOverRealHub(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read the board loom.yaml: %v", err)
 		}
-		// The planted keys are webster_fan, plan_reviewer_fan and plan_fan, none of which loom's template holds.
+		// loom's template holds none of the planted keys.
 		planted := []string{strings.TrimRight(string(current), "\n"), "webster_fan: review-code", "plan_reviewer_fan: review-plan", "plan_fan: stale-fan"}
 		before := []byte(strings.Join(planted, "\n") + "\n")
 		if err := os.WriteFile(loomFile, before, 0o644); err != nil {
@@ -957,7 +953,7 @@ func TestConfigOverRealHub(t *testing.T) {
 				t.Errorf("%s: %s = %q after a refused set; want %q", tt.name, localFile, after, before)
 			}
 
-			// The editor save reaches the same refusal through a separate call site.
+			// The editor save, a path of its own, must reach the same refusal.
 			out.Reset()
 			saveInEditor := func(path string) error {
 				return os.WriteFile(path, []byte("writer: opus\n"), 0o644)
@@ -986,8 +982,6 @@ func boardHead(t *testing.T, boardDir string) string {
 }
 
 // assertBoardCommitUnpushed fails the test when origin's board branch, as the Bolt checkout last recorded it, holds rev.
-// A config write commits in the Bolt checkout and leaves the push to the board's background pusher.
-// A test binary never starts that pusher, so the commit stays off origin.
 func assertBoardCommitUnpushed(t *testing.T, boardDir, rev string) {
 	t.Helper()
 	commit := gitkit.Git(t, boardDir, "rev-parse", rev)
@@ -1002,13 +996,13 @@ func assertBoardCommitUnpushed(t *testing.T, boardDir, rev string) {
 }
 
 // isEventRecordCommit reports whether names, the paths one Bolt commit touches, one per line, mark an event record commit.
-// Such a commit holds the record, and digest.md as well whenever the append changes the digest's rendering.
+// Such a commit holds the record, alone or with digest.md.
 func isEventRecordCommit(names string) bool {
 	return names == hubevents.FileRel || names == hubevents.FileRel+"\n"+hubevents.DigestFileRel
 }
 
 // reconcileBaseEntry returns the entry in the envelope for module that records the reconcile of the module's own file.
-// That entry carries the seed; the test fails when it is absent.
+// That entry carries the seed.
 // A module may also appear in a result that carries no seed, such as a local-layer result,
 // so the first entry of a module is not always the reconcile one.
 func reconcileBaseEntry(t *testing.T, result map[string]any, module string) map[string]any {

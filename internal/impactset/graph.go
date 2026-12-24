@@ -19,7 +19,8 @@ const (
 )
 
 // goListFormat is the `go list -f` template for one line per package.
-// Fields are tab-separated, and the imports within one field are joined by a semicolon.
+// Fields are tab-separated,
+// and the imports within one field are joined by a semicolon.
 const goListFormat = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .Imports ";"}}{{"\t"}}{{join .TestImports ";"}}{{"\t"}}{{join .XTestImports ";"}}`
 
 // pkg is one package of a module of the worktree, as `go list` reports it.
@@ -60,6 +61,7 @@ func parseGoList(output, rootDir string) []pkg {
 	return pkgs
 }
 
+// splitImports returns the import paths of a semicolon-joined list, nil when the list is empty.
 func splitImports(joined string) []string {
 	if joined == "" {
 		return nil
@@ -74,6 +76,7 @@ type moduleGraph struct {
 	byDir        map[string]pkg
 }
 
+// newModuleGraph returns the graph of the packages in pkgs.
 func newModuleGraph(pkgs []pkg) moduleGraph {
 	g := moduleGraph{byImportPath: map[string]pkg{}, byDir: map[string]pkg{}}
 	for _, p := range pkgs {

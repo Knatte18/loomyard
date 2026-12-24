@@ -1,4 +1,5 @@
-// drivehandback_test.go — tier 0 tests for the shed driver's hand-back: the parent messages, the stop report and the park, over fake seams in a temp worktree.
+// drivehandback_test.go — tier 0 tests for the shed driver's hand-back:
+// the parent messages, the stop report and the park.
 
 package sheddriver
 
@@ -13,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriveHandBack covers handBackRun over fake notify, orch-lookup and park seams in a temp worktree:
-// what the stop report holds, how a declined send, a failed send and a missing orch strand read, that the park runs after the report is written and its error is the hand-back's, and that a friction-failed done reports without parking.
 func TestDriveHandBack(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -38,7 +37,8 @@ func TestDriveHandBack(t *testing.T) {
 		wantSent   int
 		// wantParked is true when Park is called with the report path.
 		wantParked bool
-		// wantErr is the text the hand-back's error holds; empty rows expect none.
+		// wantErr is the text the hand-back's error holds;
+		// empty rows expect none.
 		wantErr string
 		// noFrictionDir leaves the report's friction directory empty.
 		noFrictionDir bool

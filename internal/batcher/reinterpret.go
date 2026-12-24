@@ -16,11 +16,11 @@ import (
 const RetiredActiveReinterpretationID = "batcher-active-retired"
 
 // RetireActive carries a hub batcher.yaml across the retirement of its top-level active key.
-// An implementer names its profile in its own config, so the key is removed whatever it named.
+// The profile choice lies outside batcher.yaml, so the key is removed whatever it named.
 // The rewrite line names the key that chooses a profile.
 // It also names the value the key held, or says it held a non-scalar one.
 // A file with no active key is returned unchanged.
-// The worktrees argument is unused, as the rewrite judges the file alone.
+// The worktrees argument is unused.
 func RetireActive(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {

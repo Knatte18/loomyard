@@ -1,5 +1,5 @@
 // dobbywatch.go wires the prime's orch watcher's check of the prime's dobby.
-// It also holds the body of the bring-up of a named worktree, whose report that check reads.
+// It also holds the body of the bring-up of a named worktree.
 
 package orchcli
 
@@ -18,9 +18,10 @@ import (
 // dobbyCheckInterval is the time between two reads of whether the prime's dobby runs.
 const dobbyCheckInterval = time.Minute
 
-// startDobbyWatch starts the check of the prime's dobby on a goroutine of its own when the receiver serves the prime.
+// startDobbyWatch starts the check of the prime's dobby in the background when the receiver serves the prime.
 // It returns the stop, which ends the check and waits for a start in flight to finish.
-// A beam's watcher checks nothing, and neither does a prime's whose check cannot be built, which is logged.
+// A beam's watcher checks nothing.
+// A failure to build the check is only logged.
 func (c *orchCLI) startDobbyWatch(ctx context.Context) (stop func()) {
 	watch, ok, err := c.primeDobbyWatch()
 	if err != nil {
@@ -42,8 +43,7 @@ func (c *orchCLI) startDobbyWatch(ctx context.Context) (stop func()) {
 }
 
 // primeDobbyWatch returns the check of the dobby of the receiver's worktree, and false when that worktree is a beam.
-// The check reads the dobby's lock and brings the prime up again as BeamUpWorktree does.
-// The dobby so comes up with its orch, as every start of a dobby does.
+// The check brings the prime up again, so the dobby comes up with its orch.
 // It posts its lines to the prime's orch, signed as the program a notice about a dobby start signs with.
 func (c *orchCLI) primeDobbyWatch() (orchengine.DobbyWatch, bool, error) {
 	slug, err := c.beamSlug()
@@ -72,8 +72,8 @@ func (c *orchCLI) primeDobbyWatch() (orchengine.DobbyWatch, bool, error) {
 	}, true, nil
 }
 
-// beamUpWorktree brings up the worktree named worktree in the hub of prime, and refuses in a test binary.
-// It returns what the bring-up did, beside the refusal or failure of the bring-up or of its dobby start.
+// beamUpWorktree brings up the worktree named worktree in the hub of prime.
+// It returns what the bring-up did, also beside an error from the bring-up or its dobby start.
 func beamUpWorktree(prime *lymcwd.Location, worktree string) (BeamUpReport, error) {
 	if testing.Testing() {
 		return BeamUpReport{}, ErrBeamUpUnderTest

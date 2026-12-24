@@ -1,5 +1,5 @@
-// donecheck_resolve_test.go covers DoneChecks against fixture repositories, since it resolves against the actual on-disk tree rather than a hand-built []quarry.ResolveResult.
-// The fixtures are plain files that quarry reads; nothing here spawns git.
+// donecheck_resolve_test.go covers DoneChecks against fixture repositories on disk.
+// The fixtures are plain files; nothing here spawns git.
 
 package planglyph
 
@@ -13,16 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDoneChecks_Verdicts covers the done-checks of Create, Delete and Rename groups.
-// It runs them against the tree a batch left behind:
-// a landed Create, Delete or Rename passes,
-// and a Create that never landed, a Delete that survived or a Rename never performed reports its blocking finding.
-// A Rename's new side carries the canonical plan: handle spelling a validated plan's symbol rename always has, proving resolveKeyFor strips it.
-// A batch that never performed its declared Rename leaves the old side resolving and the new side unresolvable.
-// BOTH halves must report rename-not-done.
-// A check inspecting only Create and Delete groups recorded that card clean.
-// A Create test written into its directory's other Go package, the external test package or the package itself, is done.
-// A target no glyph spells, a bare root filename or a path whose directory holds a space, is judged by whether its path exists, and a missing Create names the unit's files and where else its name is declared.
 func TestDoneChecks_Verdicts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -187,6 +177,7 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 			wantChecks: []string{"delete-not-done"},
 		},
 		{
+			// A validated plan's symbol rename always spells its new side as a canonical plan: handle.
 			name:  "Rename landed",
 			files: map[string]string{"sub/a.go": "package sub\n\nfunc Bar() {}\n"},
 			group: planparser.TargetGroup{
@@ -196,6 +187,7 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 			},
 		},
 		{
+			// A Rename never performed must report BOTH halves.
 			name:  "Rename skipped",
 			files: map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"},
 			group: planparser.TargetGroup{
@@ -248,8 +240,6 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 	}
 }
 
-// TestDoneChecks_QuarryUnavailable covers a quarry-unavailable root: the infrastructure error
-// blocks the done-checks rather than passing them.
 func TestDoneChecks_QuarryUnavailable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -25,10 +25,8 @@ const projectRecordsToken = "{{.project_records}}"
 // The records arrive nearest beam first, and each becomes one bullet of the directive.
 // It returns empty for no records, so a run under no beam gets no section.
 // It reads the stencil from stencilsDir at call time.
-// The result fills a prompt's marker,
-// so the token is substituted with a plain replace and the text never passes through stencil.Fill.
-// It opens and ends with a newline, since the marker shares its line with the pattern directive's,
-// so an empty value leaves the prompt's bytes unchanged.
+// The result fills a prompt's marker.
+// A non-empty result opens and ends with a newline, and an empty one leaves the prompt's bytes unchanged.
 func ProjectRecordDirective(stencilsDir string, records []string) (string, error) {
 	if len(records) == 0 {
 		return "", nil

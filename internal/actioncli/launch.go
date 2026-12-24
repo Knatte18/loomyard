@@ -17,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
-// scopeUnitPrefix starts the name of the scope a runner runs in; the runner's pid and ".scope" end it.
+// scopeUnitPrefix starts the name of the scope a runner runs in;
+// the runner's pid and ".scope" end it.
 const scopeUnitPrefix = "lym-action-"
 
 // launchRunner starts the detached runner of the run runID of the action slug in the prime.

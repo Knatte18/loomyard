@@ -1,4 +1,5 @@
-// alphabet_test.go checks that every glyph alphabet the shipped language table names has complete code in alphabetCodes.
+// alphabet_test.go checks that every glyph alphabet the shipped language table names has complete code in alphabetCodes,
+// so a row that adds an alphabet fails here rather than panicking in a plan's validation.
 
 package planglyph
 
@@ -10,8 +11,6 @@ import (
 	"github.com/Knatte18/quarry/glyph"
 )
 
-// TestAlphabetCodes_CoverEveryTableAlphabet fails for a language row whose glyph alphabet has no code or only part of it,
-// so a row that adds an alphabet fails here rather than panicking in a plan's validation.
 func TestAlphabetCodes_CoverEveryTableAlphabet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

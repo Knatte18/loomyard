@@ -36,12 +36,6 @@ func assertConfigFile(t *testing.T, path string, want []byte, when string) {
 	}
 }
 
-// TestSnapshotConfig_RestoresTheWalksOwnWritesAndKeepsAnotherProcesss pins the undo of a failed step under one anchor.
-// The snapshot covers each module's files and the files of a module another module's moves name.
-// It also covers the reinterpretation markers and every other file of the config dir.
-// Restoring the walk's own writes puts back a rewritten and a removed file and removes a created one.
-// A file another process wrote since keeps that process's bytes.
-// Restoring the whole snapshot puts back every file, a marker the walk wrote and a stray file it removed included.
 func TestSnapshotConfig_RestoresTheWalksOwnWritesAndKeepsAnotherProcesss(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

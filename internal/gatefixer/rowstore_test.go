@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRowStore pins the records file's round trip and its keeping of unknown keys, the live read and the terminal mark of one guid.
 func TestRowStore(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

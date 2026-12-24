@@ -11,11 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestApplicable pins which entries a render keeps for a repository's answers.
-// An entry with no condition, or with only a condition kind this binary does not know, is kept.
-// An entry whose glob the repository tracks is kept, and one whose glob it does not track is dropped.
-// An entry whose glob does not read is dropped with a warning naming it and the cause.
-// An empty anchor names no repository, so every entry with a glob is dropped.
 func TestApplicable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -79,9 +79,7 @@ func TestMoveAccountVerb_RelaunchesOnlyOnceTheStartingProcessHasExited(t *testin
 	}
 }
 
-// TestWiredRenewal_MovesARunRecordedOnTheDefaultAccount pins the renewal a hub's wired orch runs over a recorded run.
-// It also pins that the wiring sets the recorder of an interrupted stop.
-// It changes the home and state directories, which are process-global, so it does not run in parallel.
+// The test changes the home and state directories, which are process-global, so it does not run in parallel.
 func TestWiredRenewal_MovesARunRecordedOnTheDefaultAccount(t *testing.T) {
 	tiergate.Require(t, 1)
 	home := t.TempDir()

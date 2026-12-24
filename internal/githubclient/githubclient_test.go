@@ -1,11 +1,6 @@
-// githubclient_test.go is the hermetic, table-driven test suite for the package:
-// the token chain, the on-disk cache and the authenticating RoundTripper.
-// Every case redirects the cache, which lives in the credential directory, to a t.TempDir() through t.Setenv.
-// Every case reaches `gh` only through its injected seam.
-// The Windows-only permissions test lives in githubclient_windows_test.go.
+// githubclient_test.go hermetically tests the token chain, the on-disk cache and the authenticating RoundTripper.
+// githubclient_windows_test.go holds the Windows-only permissions test.
 // No test here calls t.Parallel, since t.Setenv edits the process-global environment.
-// Both files share the helpers declared below:
-// setCacheDir, seedCacheFile, withFakeGHAuthToken, capturedRequest, and newScriptedServer.
 
 package githubclient
 
@@ -45,8 +40,7 @@ func setCacheDir(t *testing.T, dir string) {
 }
 
 // seedCacheFile writes a cache file with the given token and resolved-at time directly.
-// Tests use it to set an age, such as one past the freshness TTL, that the cache writer cannot produce.
-// The writer always stamps the current time.
+// The time may be other than the current time, such as one past the freshness TTL.
 func seedCacheFile(t *testing.T, token string, resolvedAt time.Time) {
 	t.Helper()
 
@@ -70,9 +64,8 @@ func seedCacheFile(t *testing.T, token string, resolvedAt time.Time) {
 	}
 }
 
-// withFakeGHAuthToken replaces the package-level runGHAuthToken seam with fn for the test's duration.
-// It restores the original when the test ends.
-// Tests reach the `gh auth token` shell-out through this seam, so no test spawns a real gh process.
+// withFakeGHAuthToken replaces the `gh auth token` call with fn for the test's duration,
+// so the test spawns no real gh process.
 func withFakeGHAuthToken(t *testing.T, fn func(ctx context.Context) (string, error)) {
 	t.Helper()
 	orig := runGHAuthToken
@@ -80,8 +73,7 @@ func withFakeGHAuthToken(t *testing.T, fn func(ctx context.Context) (string, err
 	t.Cleanup(func() { runGHAuthToken = orig })
 }
 
-// capturedRequest records the parts of an incoming request a transport test
-// cares about: the Authorization header it was sent with and its body.
+// capturedRequest records the Authorization header an incoming request was sent with and its body.
 type capturedRequest struct {
 	authHeader string
 	body       []byte
@@ -112,10 +104,6 @@ func newScriptedServer(t *testing.T, statuses []int, captured *[]capturedRequest
 	return server
 }
 
-// TestResolveToken_Chain covers the full resolution order end to end.
-// Env vars always win over the cache, and GH_TOKEN comes before GITHUB_TOKEN.
-// A fresh cache entry is used when both env vars are empty, and a stale one is not.
-// An unresolvable token surfaces as ErrTokenUnresolvable with an empty token.
 func TestResolveToken_Chain(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -213,12 +201,6 @@ func TestResolveToken_Chain(t *testing.T) {
 	}
 }
 
-// TestCacheDirRedirection_HonoursOverride asserts that the redirection works rather than assuming it.
-// Pointing the environment at an empty temp dir must resolve cacheDir to the credential directory under that temp dir.
-// That is the directory CredentialDir returns, and the cache misses there.
-// It must never silently fall back to a real user path.
-// A relative XDG_STATE_HOME is ignored in favour of the credential directory under HOME.
-//
 //testtiming:keep pins that the cache redirection resolves under the temp dir rather than a real user path, which no other test asserts directly
 func TestCacheDirRedirection_HonoursOverride(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -267,9 +249,6 @@ func isUnder(base, candidate string) bool {
 	return rel == "." || !strings.HasPrefix(rel, "..")
 }
 
-// TestReadCachedToken_MalformedFileIsMiss covers every way the on-disk file can break the two-field schema.
-// Each such file is a cache miss, never a fatal error.
-// A foreign or worn-out file therefore never blocks resolution.
 func TestReadCachedToken_MalformedFileIsMiss(t *testing.T) {
 	tiergate.Require(t, 0)
 	freshTimestamp := time.Now().UTC().Format(time.RFC3339)
@@ -310,10 +289,6 @@ func TestReadCachedToken_MalformedFileIsMiss(t *testing.T) {
 	}
 }
 
-// TestWriteCachedToken_UnwritableDirDegradesToInProcessResolution covers a cache directory that cannot be created.
-// The command must degrade to in-process resolution rather than fail.
-// writeCachedToken must neither panic nor error out loud,
-// and a subsequent resolveToken must still succeed through the faked gh CLI fallback.
 func TestWriteCachedToken_UnwritableDirDegradesToInProcessResolution(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := t.TempDir()
@@ -342,10 +317,6 @@ func TestWriteCachedToken_UnwritableDirDegradesToInProcessResolution(t *testing.
 	}
 }
 
-// TestCache_ConcurrentWriters drives many goroutines through writeCachedToken and readCachedToken at once.
-// No particular write has to win.
-// The file must always be either absent or fully parseable, never left half-written by a torn concurrent write.
-//
 //testtiming:keep pins that concurrent writers never leave a torn cache file, which the sequential cache tests do not exercise
 func TestCache_ConcurrentWriters(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -391,13 +362,6 @@ func TestCache_ConcurrentWriters(t *testing.T) {
 	}
 }
 
-// TestAuthRT_401Handling covers the transport's 401 contract.
-// A 401 on a cache-sourced token invalidates it and resolves a fresh one exactly once.
-// The request is then replayed with that token, never in a loop.
-// The replay rewinds the request body byte-identical through req.GetBody, which a drained replay would silently skip.
-// A second consecutive 401 goes back to the caller unchanged.
-// An environment-sourced token is never replayed, since replaying it reproduces the identical value.
-// The 401 surfaces instead as an error naming the rejected variable and wrapping ErrTokenRejected.
 func TestAuthRT_401Handling(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -424,6 +388,7 @@ func TestAuthRT_401Handling(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 			wantAuth:   []string{"Bearer cached-token", "Bearer fresh-token"},
 		},
+		// Replaying an environment-sourced token would send the identical value again.
 		{
 			name:       "env-sourced token is never replayed",
 			ghTokenEnv: "env-token",
@@ -501,9 +466,6 @@ func TestAuthRT_401Handling(t *testing.T) {
 	}
 }
 
-// TestRunGHAuthTokenSeam_HonoursGhAuthTokenTimeout checks the timeout on the seam.
-// A fake that hangs like a stuck `gh` process must still let resolveToken return once ghAuthTokenTimeout elapses.
-// Without the context deadline, this test would hang forever.
 func TestRunGHAuthTokenSeam_HonoursGhAuthTokenTimeout(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
@@ -512,13 +474,11 @@ func TestRunGHAuthTokenSeam_HonoursGhAuthTokenTimeout(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "")
 
 	// Shrink the timeout so the test proves the seam engages without paying the production wait.
-	// It uses the same save, override and restore shape as withFakeGHAuthToken does for runGHAuthToken.
 	origTimeout := ghAuthTokenTimeout
 	ghAuthTokenTimeout = 10 * time.Millisecond
 	t.Cleanup(func() { ghAuthTokenTimeout = origTimeout })
 
-	// The fake records the time its context has left at entry.
-	// It then respects the deadline instead of running forever, as the real `gh auth token` subprocess does.
+	// The fake respects the deadline instead of running forever, as the real `gh auth token` subprocess does.
 	var deadlineSet bool
 	var leftAtEntry time.Duration
 	withFakeGHAuthToken(t, func(ctx context.Context) (string, error) {
@@ -545,9 +505,7 @@ func TestRunGHAuthTokenSeam_HonoursGhAuthTokenTimeout(t *testing.T) {
 	}
 }
 
-// TestAuthRT_WaitsWhileAPauseCoversTheProcess pins that a request waits at entry while a live pause covers the process.
-// It writes one gate line, and the request goes out once the pause is resumed.
-// It is not parallel: the pause network gate is process-wide state.
+// Not parallel: the pause network gate is process-wide state.
 func TestAuthRT_WaitsWhileAPauseCoversTheProcess(t *testing.T) {
 	tiergate.Require(t, 0)
 	setCacheDir(t, t.TempDir())
@@ -641,30 +599,24 @@ func TestAuthRT_WaitsWhileAPauseCoversTheProcess(t *testing.T) {
 // roundTripFunc is an http.RoundTripper that answers through a function.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
+// RoundTrip implements http.RoundTripper.
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
-// TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease pins the deadline a request goes out under around a pause hold.
-// A held call goes out with its caller deadline moved later by the held time.
-// The move applies even when that deadline passed during the hold.
-// A held call whose own deadline passed during the hold is ended only by the moved deadline.
-// A held call's client timeout runs from the release.
-// An unheld call and a call admitted before the pause keep their deadlines.
-// A cancellation ends a held call, both during the hold and after the release.
-// Where a request reaches a server, the gate's clock reports every hold as a minute and the client timeout is an hour,
-// so a held request has a minute after the release to get there however loaded the machine is.
-// The subtest that waits out a moved deadline runs on a fake clock and reaches no server.
-// It is not parallel: the pause network gate is process-wide state.
+// Not parallel: the pause network gate is process-wide state.
 func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 	tiergate.Require(t, 0)
 	setCacheDir(t, t.TempDir())
 	t.Setenv("GH_TOKEN", "test-token")
 	t.Setenv("GITHUB_TOKEN", "")
 
+	// Where a request reaches a server, the gate's clock reports every hold as heldFor,
+	// so a held request has heldFor of its client timeout after the release to get there, however loaded the machine is.
 	const (
 		heldFor          = time.Minute
 		transportTimeout = time.Hour
 	)
 
+	// env is what a subtest's sleep and handler functions act on.
 	type env struct {
 		caller  context.Context
 		cancel  context.CancelFunc
@@ -673,6 +625,7 @@ func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 		release  func()
 		released time.Time
 	}
+	// result is what one request through run observed.
 	type result struct {
 		err    error
 		sleeps int32

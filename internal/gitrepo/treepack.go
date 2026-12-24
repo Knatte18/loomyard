@@ -81,13 +81,13 @@ type treeEntry struct {
 	mode, blob string
 }
 
-// WorktreeChanges returns the slash paths whose worktree files differ from tree,
-// and those tree holds that the worktree lacks.
+// WorktreeChanges returns in changed the slash paths whose worktree files differ from tree,
+// and in removed those tree holds that the worktree lacks as a file or symlink.
 // A file differs when its raw bytes, its kind (file or symlink) or its executable bit differ from the tree's entry.
 // The index flags and the repository's conversions do not matter.
 // The executable bit counts only while core.fileMode is on.
-// changed holds every such path, and every file the index or git's untracked listing names that tree lacks.
-// removed holds every path tree holds that the worktree lacks as a file or symlink.
+// changed also holds every file that tree lacks and that is in the index, or is untracked and not ignored.
+// A regular file whose path holds a line break or opens with a double quote is in changed even when it matches tree.
 // A submodule's changes are left out of both.
 func (r *Repo) WorktreeChanges(tree string) (changed, removed []string, err error) {
 	entries, paths, err := r.treeFiles(tree)

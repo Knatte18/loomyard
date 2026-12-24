@@ -33,6 +33,7 @@ type greenFixture struct {
 	removeEntryErr error
 }
 
+// newGreenFixture returns a greenFixture whose board holds no task.
 func newGreenFixture(t *testing.T) *greenFixture {
 	t.Helper()
 	root := t.TempDir()
@@ -75,8 +76,10 @@ func fixTask(slug string, status *string) boardengine.Task {
 	return boardengine.Task{Slug: slug, Kind: boardengine.KindTask, Front: true, OnLand: fronttask.ActionAdoptCheck, Project: "alpha", Status: status}
 }
 
+// statusOf returns a pointer to text.
 func statusOf(text string) *string { return &text }
 
+// mentions reports whether one of lines contains every string in wants.
 func mentions(lines []string, wants ...string) bool {
 	return slices.ContainsFunc(lines, func(line string) bool {
 		for _, want := range wants {

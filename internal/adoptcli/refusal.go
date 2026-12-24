@@ -11,10 +11,8 @@ import (
 // slugs lists the adopted beams and the runs moved with them.
 // It checks the prime's worktree and the parent worktree of each slug.
 // It also checks each slug's own worktree when this machine holds its pair.
-// The refusal carries the way forward the standing record names, then the re-run.
 // Nothing runs under a moving anchor: no hold is written, no pair added and no run taken over.
-// A read error refuses, naming the entry or worktree whose read failed,
-// and a nil `MoveInProgress` reads as no record standing.
+// A nil `MoveInProgress` reads as no record standing.
 func refuseStandingMove(deps adoptDeps, slugs []string) error {
 	if deps.MoveInProgress == nil {
 		return nil

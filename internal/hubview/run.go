@@ -25,7 +25,9 @@ import (
 // The new process is to keep the previous server's token, so that open pages go on refreshing.
 const ReexecEnv = "LYM_VIEW_REEXEC"
 
-// The watch loop's timer starts at watchBaseInterval and doubles to watchCeilingInterval while no request comes.
+// The watch loop's timer starts at watchBaseInterval and doubles to watchCeilingInterval
+// while no authorized request comes,
+// and returns to watchBaseInterval when one does.
 const (
 	watchBaseInterval    = time.Second
 	watchCeilingInterval = 8 * time.Second
@@ -34,7 +36,7 @@ const (
 // readHeaderTimeout bounds how long a connection may take to send its request header.
 const readHeaderTimeout = 10 * time.Second
 
-// The reasons watchServer ends.
+// The reasons a server exits.
 const (
 	exitReplaced = "replaced"
 	exitIdle     = "idle"
@@ -56,7 +58,8 @@ type Options struct {
 	ShutdownBound time.Duration
 	// KeepIdentity keeps the previous server's token instead of drawing a new one.
 	KeepIdentity bool
-	// DevDir puts the server in dev mode on that directory; empty is no dev mode.
+	// DevDir puts the server in dev mode on that directory;
+	// empty is no dev mode.
 	DevDir string
 	// CheckHub resolves a handed path to its absolute form, or refuses it with the cause.
 	CheckHub func(path string) (string, error)
@@ -65,14 +68,17 @@ type Options struct {
 	// CheckBinary replaces the process when its binary was replaced on disk.
 	// It runs beforeExec right before the replacement, and failed when the replacement fails.
 	CheckBinary func(beforeExec func(), failed func(error))
-	// Replaced reports whether the binary was replaced on disk; nil reads as not replaced.
+	// Replaced reports whether the binary was replaced on disk;
+	// nil reads as not replaced.
 	// CheckBinary runs only once it answered true and no action is in flight.
 	Replaced func() bool
 	// LymBinary names the binary an action's child runs.
 	LymBinary func() (string, error)
-	// ActionWait is how long a request waits on its action's child; zero is the default bound.
+	// ActionWait is how long a request waits on its action's child;
+	// zero is the default bound.
 	ActionWait time.Duration
-	// Setenv sets a variable of the environment the replacement starts with; nil is os.Setenv.
+	// Setenv sets a variable of the environment the replacement starts with;
+	// nil is os.Setenv.
 	Setenv func(key, value string) error
 	// Log receives the server's log lines.
 	Log io.Writer
@@ -171,7 +177,8 @@ func Run(ctx context.Context, opts Options) error {
 		if err := record.write(); err != nil {
 			fmt.Fprintf(opts.Log, "lym view serve: %v\n", err)
 		}
-		// Both close errors are moot: the replacement drops every descriptor, and a failed one ends the server.
+		// Both close errors are moot: the replacement drops every descriptor,
+		// and a failed one ends the server.
 		_ = listener.Close()
 		_ = httpServer.Close()
 		if err := releaseLock(); err != nil {
@@ -189,7 +196,8 @@ func Run(ctx context.Context, opts Options) error {
 	httpServer.SetKeepAlivesEnabled(false)
 	_ = listener.Close()
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), opts.ShutdownBound)
-	// Shutdown also reports the listener this function already closed; what it waits for is the requests in flight.
+	// Shutdown also reports the listener this function already closed;
+	// what it waits for is the requests in flight.
 	shutdownErr := httpServer.Shutdown(shutdownCtx)
 	cancelShutdown()
 	if errors.Is(shutdownErr, context.DeadlineExceeded) {
@@ -204,7 +212,7 @@ func Run(ctx context.Context, opts Options) error {
 	return exitErr
 }
 
-// startingState is the record a starting server writes, its ports aside.
+// startingState returns the record a starting server writes, its ports aside.
 // It keeps the ports dev-mode servers have bound and every handed hub that still passes the check.
 // A server without dev mode drops the hubs a dev-mode server took.
 // The action outcomes are kept only along with the identity.
@@ -289,7 +297,7 @@ func listenLoopback(previous int, excluded []int) (net.Listener, error) {
 }
 
 // stateRecord is a running server's state record.
-// It is safe for concurrent use, since a request and the watch loop both write it.
+// It is safe for concurrent use.
 type stateRecord struct {
 	paths StatePaths
 
@@ -305,7 +313,8 @@ func (r *stateRecord) write() error {
 }
 
 // setHanded persists the record with handed as its handed hubs.
-// A path the record holds keeps its mark, and a dev-mode server marks each new one.
+// A path the record holds keeps its mark,
+// and a dev-mode server marks each new one.
 func (r *stateRecord) setHanded(handed []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -355,14 +364,12 @@ func (r *stateRecord) setActions(notes []string) error {
 	return nil
 }
 
-// replaceAttempts is how many calls of CheckBinary that try no exec end a server whose binary was replaced.
+// replaceAttempts is how many replacement attempts that try no exec end a server whose binary was replaced.
 const replaceAttempts = 2
 
-// watchServer is the one watch loop of a running server and returns the reason the server should exit.
-// Its timer starts at one second.
-// It doubles to eight while no authorized request came since the previous wake, and returns to one second when one did.
-// Each wake checks whether the binary was replaced and whether the idle bound passed.
-// Neither check, nor the end of ctx, ends the server while an action is in flight.
+// watchServer returns the reason a running server should exit:
+// its binary was replaced, the idle bound passed or ctx ended.
+// None of these ends the server while an action is in flight.
 func watchServer(ctx context.Context, opts Options, server *Server) string {
 	interval := watchBaseInterval
 	seen := server.lastRequest()
@@ -405,7 +412,7 @@ func watchServer(ctx context.Context, opts Options, server *Server) string {
 	}
 }
 
-// stopServer waits until no action is in flight, checking once per base interval, and returns the reason of a stop.
+// stopServer waits until no action is in flight and returns the reason of a stop.
 func stopServer(opts Options, server *Server) string {
 	for {
 		if _, exit := server.life.check(false, false, true); exit {

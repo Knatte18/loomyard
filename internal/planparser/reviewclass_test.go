@@ -1,3 +1,5 @@
+// reviewclass_test.go tests which plans ReviewExempt reports as exempt from review.
+
 package planparser_test
 
 import (
@@ -7,10 +9,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// reviewClassCard returns card 1, with slug "a", holding groups.
 func reviewClassCard(groups ...planparser.TargetGroup) planparser.Card {
 	return planparser.Card{Number: 1, Slug: "a", TargetGroups: groups}
 }
 
+// reviewClassGroup returns a target group of type t over refs.
 func reviewClassGroup(t planparser.CardType, refs ...string) planparser.TargetGroup {
 	return planparser.TargetGroup{Type: t, Refs: refs}
 }

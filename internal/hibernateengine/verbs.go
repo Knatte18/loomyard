@@ -36,7 +36,7 @@ func refusePlatform(goos string) error {
 	return nil
 }
 
-// requesterLabel is the caller's strand name, or EXTERNAL.
+// requesterLabel returns the caller's strand name, or EXTERNAL.
 func requesterLabel(deps Deps) string {
 	if deps.Caller == "" {
 		return requesterExternal
@@ -58,7 +58,8 @@ func liftOwned(deps Deps, r Request) (*tenderengine.ResumeReport, error) {
 
 // SubmitRequest holds a hibernate request's options: what it waits for, and whether the wake lifts its pause.
 type SubmitRequest struct {
-	// After is the slug of the batten run to wait for; empty waits for nothing.
+	// After is the slug of the batten run to wait for;
+	// empty waits for nothing.
 	After string
 	// AfterAll waits for every batten run to be out of flight.
 	AfterAll bool
@@ -95,9 +96,6 @@ type SubmitReport struct {
 
 // Submit records the hub's hibernate request, carried by no process yet, and returns at once;
 // the prime's dobby takes it up.
-// The pending-request check and the write share one hold of the request lock, so of two racing submits one is refused.
-// A pending request is refused whether or not a process carries it.
-// A terminal request whose owned pause entry is still live is refused too, so the entry a wake kept is not forgotten.
 // A prime's dobby that does not run, or whose liveness does not read, is reported with the way forward that starts it.
 func Submit(deps Deps, req SubmitRequest) (SubmitReport, error) {
 	if err := refuseCaller(deps.Caller); err != nil {
@@ -189,11 +187,10 @@ type CancelReport struct {
 }
 
 // Cancel ends the pending request and lifts the pause entry it owns.
-// The dobby that carries the request stops its sequence at the next step and lifts what that sequence added since.
+// The sequence that carries the request stops at its next step, and what it added since is lifted then.
 // No request, and a terminal one, succeed with nothing cancelled;
 // a terminal request still has the pause entry it owns lifted, so a pause its sequence left live is not kept.
-// A request a live daemon carries in the hibernating phase is refused;
-// one no live daemon carries is cancelled in any phase.
+// A request no live daemon carries is cancelled in any phase.
 func Cancel(deps Deps) (CancelReport, error) {
 	if err := refuseCaller(deps.Caller); err != nil {
 		return CancelReport{}, err
@@ -234,7 +231,8 @@ type StatusReport struct {
 	DaemonLive bool     `json:"daemon_live"`
 }
 
-// Status reads the request and whether the daemon that carries it runs, changing nothing; it needs no caller and no platform check.
+// Status reads the request and whether the daemon that carries it runs, changing nothing;
+// it needs no caller and no platform check.
 func Status(deps Deps) (StatusReport, error) {
 	cur, found, err := readRequest(deps.RequestPath)
 	if err != nil || !found {

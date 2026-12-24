@@ -17,9 +17,7 @@ type BudgetRuling struct {
 	// The arbiter then still accepts only when every open BLOCKING finding is one the fixer report defers.
 	MayAccept bool
 	// MayContinue reports that the segment's one continue is open.
-	// The continue verb still refuses it at or past the perch's hard cap.
-	// A grant raises that cap past the granted round in the generation that granted it.
-	// In a later generation it raises the cap by one.
+	// It does not take the perch's hard cap into account.
 	MayContinue bool
 	// Closed says why each closed option is closed, in the order accept, continue.
 	Closed []string

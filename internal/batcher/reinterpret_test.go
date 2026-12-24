@@ -11,10 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRetireActive pins the outcomes of the rewrite.
-// An active key is removed whatever it named, and the rest of the file is kept.
-// The removal is reported with the key that chooses a profile, and it is never flagged.
-// A file with no active key is returned unchanged, and a file that does not parse is an error.
 func TestRetireActive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

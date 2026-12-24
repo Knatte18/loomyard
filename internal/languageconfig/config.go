@@ -1,3 +1,6 @@
+// config.go defines the resolved form of language.yaml, its layered-load spec and its loader,
+// and renders a list of its entries as one bullet-list value.
+
 package languageconfig
 
 import (
@@ -9,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// moduleName is the language module's own configreg name, the Name of the spec ConfigSpec returns.
+// moduleName is the language module's own registered name.
 const moduleName = "language"
 
 // skillsKey is the key holding the skills every code role loads.
@@ -24,7 +27,7 @@ const renameToolsKey = "rename_tools"
 // renameChecksKey is the key holding the commands that prove the hub's rename tools run.
 const renameChecksKey = "rename_checks"
 
-// RenameChecksKeyName returns the full name of the language.yaml key holding the rename checks, as a refusal cites it.
+// RenameChecksKeyName returns the full name of the language.yaml key holding the rename checks.
 func RenameChecksKeyName() string {
 	return configengine.KeyName(moduleName, renameChecksKey)
 }
@@ -35,7 +38,7 @@ const wayForward = `; way forward: fix it with "lym config language" from the pr
 // ErrUnusable marks a content failure of language.yaml whose error already carries its own way forward.
 var ErrUnusable = errors.New("language config unusable")
 
-// config holds language.yaml's list keys as raw nodes, so Load can check their YAML shape.
+// config holds language.yaml's list keys as raw nodes, their YAML shape unchecked.
 type config struct {
 	Skills       yaml.Node `yaml:"skills"`
 	RenameTools  yaml.Node `yaml:"rename_tools"`
@@ -54,8 +57,8 @@ type Language struct {
 }
 
 // ConfigSpec returns the language module's layered-load spec.
-// The skill and rename tool lists are classed as configengine.CategoryGuard,
-// and the rename checks, which run commands, as configengine.CategoryExecutable,
+// The skill and rename tool lists are classed as guard keys,
+// and the rename checks, which run commands, as executable,
 // so a local override holding any key is refused.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
@@ -81,7 +84,7 @@ func ConfigSpec() configengine.Spec {
 // an absent hub language.yaml resolves the template's empty lists.
 // A content failure returns an error marked configengine.ErrInvalid that wraps ErrUnusable.
 // The error names the failing key where there is one, and it ends with the way forward.
-// Any other failure, such as an unreadable file, is returned unwrapped.
+// Any other error is returned unwrapped.
 func Load(dirs configengine.Dirs) (Language, error) {
 	if dirs.Board == "" {
 		return Language{Skills: []string{}, RenameTools: []string{}, RenameChecks: []string{}}, nil
@@ -120,7 +123,6 @@ func Load(dirs configengine.Dirs) (Language, error) {
 }
 
 // stringList returns node's entries in order when it is a list of non-empty strings without surrounding whitespace.
-// A violation returns the marked content-failure error naming key.
 func stringList(key string, node yaml.Node) ([]string, error) {
 	if node.Kind != yaml.SequenceNode {
 		return nil, unusable(key, "must be a list of strings")
@@ -141,7 +143,7 @@ func stringList(key string, node yaml.Node) ([]string, error) {
 	return list, nil
 }
 
-// BulletListValue renders entries as the value every rename_tools marker takes:
+// BulletListValue renders entries as one value:
 // each entry verbatim and in order as a "- " bullet line, or "none" for an empty list.
 func BulletListValue(entries []string) string {
 	if len(entries) == 0 {

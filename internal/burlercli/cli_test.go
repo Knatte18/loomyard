@@ -1,7 +1,4 @@
-// cli_test.go covers the burlercli cobra seam through clihelp.Execute and clihelp.ExecuteIn.
-// It checks the PersistentPreRunE group-command guard and run's required --profile flag.
-// It checks decodeProfile's strict YAML decode.
-// It checks resultEnvelope's success-envelope shape, including its forkCount nil guard.
+// cli_test.go tests the `lym burler` command tree, decodeProfile and resultEnvelope.
 // Engine.Run is not exercised here, since it needs a live reed/claude session;
 // the smoke test and the sandbox suite cover it.
 
@@ -23,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand_GroupGuard_OutsideGitRepo asserts that bare "lym burler" exits 0 outside a git repository.
 // Neither the bare listing nor the unknown-subcommand path may require layout or config resolution.
 //
 //testtiming:keep a bare group exiting 0 outside a git repository; coverage of its blocks by other tests does not show an assertion of this
@@ -39,13 +35,8 @@ func TestCommand_GroupGuard_OutsideGitRepo(t *testing.T) {
 	}
 }
 
-// TestDecodeProfile covers decodeProfile's strict YAML decode.
-// It checks that a full valid profile maps every field onto its Profile field.
-// The boolean and zero-value cases are the ones a zero-value-blind mapping bug could drop:
-// tool-use: true and cluster-fan: "standard".
-// It also checks that a minimal valid profile decodes.
-// Unknown keys are rejected because the decoder sets KnownFields(true); the cluster-n key is rejected the same way.
-// Malformed YAML is covered as well.
+// The full valid profile sets tool-use: true and cluster-fan: "standard",
+// since a zero-value-blind mapping bug could drop a boolean or zero-value case.
 //
 //testtiming:keep pins every Profile field mapping and the strict-decode rejections, which the run-verb tests covering its blocks only reach through one failing profile
 func TestDecodeProfile(t *testing.T) {
@@ -251,12 +242,7 @@ fixer-report-path: fixer-report.md
 	}
 }
 
-// TestResultEnvelope_ForkCountNilGuard asserts that resultEnvelope reports forkCount 0 for a nil ForkAudit.
 // A nil ForkAudit is the non-cluster or non-done case, and resultEnvelope must not panic on it.
-// It covers a review that stopped short, a fixed round with a populated ForkAudit and warnings, and a skipped fix.
-// When ForkAudit is set, it checks the real fork count and the raw ClusterWarnings slice.
-// It checks that the outcome comes from the fix half when it ran and from the review otherwise.
-// It checks that mode, stateDir and stencilsDir land under their own keys.
 func TestResultEnvelope_ForkCountNilGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("a review that stopped short", func(t *testing.T) {
@@ -362,8 +348,7 @@ func equalStrings(got, want []string) bool {
 	return true
 }
 
-// TestRunVerb_AbortedPreRunEmitsOneEnvelopeNotTwo asserts that a refused pre-run emits one error envelope.
-// RunE checks clihelp.ShouldAbort before it reads --profile, so a refused pre-run never reports a missing --profile.
+// A refused pre-run never reports a missing --profile.
 func TestRunVerb_AbortedPreRunEmitsOneEnvelopeNotTwo(t *testing.T) {
 	tiergate.Require(t, 0)
 	var out bytes.Buffer
@@ -417,8 +402,8 @@ func TestRunVerb_RelativeProfileResolvesAgainstSeamCwd(t *testing.T) {
 	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 
 	cwd := t.TempDir()
-	// Standalone mode needs no repository root.
-	// A directory outside any repository folds into the same ModeStandalone verdict, so no ".git" marker is seeded here.
+	// A directory outside any repository runs in standalone mode, which needs no repository root,
+	// so no ".git" marker is seeded here.
 	const profileName = "profile.yaml"
 	if err := os.WriteFile(filepath.Join(cwd, profileName), []byte("not: valid: yaml: at: all"), 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
@@ -439,11 +424,6 @@ func TestRunVerb_RelativeProfileResolvesAgainstSeamCwd(t *testing.T) {
 	}
 }
 
-// TestValidateReviewVerb_AgreesWithTheReviewGate runs validate-review and burlerengine.ReviewGate on the same files.
-// It runs them from a temp directory outside any git repository.
-// It asserts the verb's exit code and envelope, that the gate passes exactly when the verb succeeds,
-// and that the gate's findings contain the verb's error text.
-// It is the only test of the verb's ok and error behavior.
 func TestValidateReviewVerb_AgreesWithTheReviewGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

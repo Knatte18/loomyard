@@ -40,7 +40,8 @@ type PanelRequest struct {
 	Query url.Values
 	// Now is the moment the panel shows ages and progress at.
 	Now time.Time
-	// Flights returns the latest action of the page hub's item of a key; nil reports none.
+	// Flights returns the latest action of the page hub's item of a key;
+	// nil reports none.
 	Flights func(key string) (flight, bool)
 	// dev is the server's dev directory, nil outside dev mode.
 	dev *devFiles

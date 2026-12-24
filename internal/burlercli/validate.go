@@ -23,7 +23,6 @@ import (
 
 // validateReviewVerb is the cobra name of the validate-review verb.
 // The verb skips hub, mode and engine wiring.
-// It resolves the worktree itself, from the seam cwd, when it runs the round checks.
 const validateReviewVerb = "validate-review"
 
 // validateReviewCmd builds `lym burler validate-review <review-file>`.
@@ -115,7 +114,7 @@ func checkRoundInRunDirectory(cwd, reviewFile string) (refusal error, builderNot
 	}
 
 	paths := shedadapters.RoundContextSources{DecisionRecordPath: loomengine.DiscussionDecisionRecord(location), AnchorPath: location.AnchorPath()}
-	// The plan segment's review and fix rows share the run_subdir of its Bouncer row, which the loom recipe gives.
+	// The plan segment's review and fix rows share the run_subdir of its Bouncer row.
 	planSubdir, found, err := loomrecipe.BouncerRunSubdir(loomshed.NamePlanBouncer)
 	if err != nil {
 		return nil, fmt.Sprintf("the plan review run directory could not be read from the recipe, so the parse alone decided: %s", err)

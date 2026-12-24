@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBuildKey_DiffersOnEveryInput verifies each input moves the key and equal inputs agree.
 func TestBuildKey_DiffersOnEveryInput(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -45,8 +44,6 @@ func TestBuildKey_DiffersOnEveryInput(t *testing.T) {
 	}
 }
 
-// TestStamp_ReadWrite verifies that an absent stamp is not found without error,
-// and that a written stamp round-trips all three fields.
 func TestStamp_ReadWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -69,11 +66,11 @@ func TestStamp_ReadWrite(t *testing.T) {
 	}
 }
 
-// TestGeometry_Paths verifies the stamp and lock sit side by side under the never-tracked mirror of the config dir.
 func TestGeometry_Paths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The stamp and lock sit under the never-tracked mirror of the config dir.
 	geom := Geometry{BoardDir: filepath.Join("hub", fabriclayout.BoltDirName)}
 	if got, want := geom.StampPath(), filepath.Join("hub", fabriclayout.BoltDirName, ".lym", "config", "build-stamp.json"); got != want {
 		t.Errorf("StampPath = %q, want %q", got, want)
@@ -96,13 +93,8 @@ func holdHubLock(t *testing.T, geom Geometry) {
 	t.Cleanup(func() { _ = held.Release() })
 }
 
-// TestEnsure_HeldLockTimesOutUnlessTheStampIsCurrent drives Ensure with the hub lock held.
-// A stamp naming the running build over every per-worktree module's repo default returns at once, without the lock.
-// An absent stamp, another build's stamp or a repo default deleted after the stamp makes the walk wait for the lock.
-// That walk times out with *LockTimeoutError naming the lock and leaves the stamp as it was.
-// EnsureOrWarn over the same lock logs a warning naming the lock and the way forward.
-// The logger's output is process-global, so this test does not call t.Parallel.
 func TestEnsure_HeldLockTimesOutUnlessTheStampIsCurrent(t *testing.T) {
+	// The logger's output is process-global, so this test does not call t.Parallel.
 	tiergate.Require(t, 0)
 
 	running := runningStamp()

@@ -1,5 +1,6 @@
 // alphabetscan_enforcement_test.go enforces PATTERN-language-table's glyph alphabet rule.
 // No production Go file outside the alphabet registry and the plan kinds names a quarry glyph alphabet other than Go.
+// Such a reference is a language branch the next alphabet cannot reach.
 
 package planglyph_test
 
@@ -88,10 +89,6 @@ func alphabetReferences(file *ast.File) []alphabetReference {
 	return found
 }
 
-// TestGlyphAlphabets_StayInTheAlphabetRegistryAndPlanKinds fails on a production file naming a glyph alphabet but Go.
-// A file the exemptions name may.
-// Such a reference is a language branch the next alphabet cannot reach.
-//
 //lym:guard
 func TestGlyphAlphabets_StayInTheAlphabetRegistryAndPlanKinds(t *testing.T) {
 	tiergate.Require(t, 0)

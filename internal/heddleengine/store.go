@@ -97,7 +97,7 @@ type storeWire struct {
 }
 
 // MarshalJSON encodes the format version, the entries, then the Unknown keys in key order.
-// The version is storeVersion, or the store's own when a newer binary wrote a higher one.
+// The version is the one this binary writes, or the store's own when a newer binary wrote a higher one.
 func (s Store) MarshalJSON() ([]byte, error) {
 	known := storeWire{Version: max(s.Version, storeVersion), Entries: s.Entries}
 	if known.Entries == nil {
@@ -143,7 +143,7 @@ func unknownKeys(data []byte, known map[string]bool) (map[string]json.RawMessage
 	return unknown, nil
 }
 
-// appendUnknown writes the unknown members into the encoded JSON object after its known ones, in key order.
+// appendUnknown returns the encoded JSON object with the unknown members added after its known ones, in key order.
 func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, error) {
 	if len(unknown) == 0 {
 		return object, nil
@@ -171,7 +171,6 @@ func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, e
 }
 
 // Decode decodes the bytes of a heddle.json committed in git, empty or whitespace-only bytes being an empty store.
-// Bytes that do not decode are refused with an error that names the way forward.
 func Decode(data []byte) (Store, error) {
 	store, err := decodeBytes(data)
 	if err != nil {
@@ -264,7 +263,6 @@ type Patch struct {
 
 // Set updates the entry with slug by the fields p gives, or creates it, which needs text, order and targets.
 // The result must be a valid entry, or nothing changes.
-// A new entry under a slug the shipped layer holds is refused.
 func (s *Store) Set(slug string, p Patch) error {
 	index := slices.IndexFunc(s.Entries, func(entry Entry) bool { return entry.Slug == slug })
 	candidate := Entry{Slug: slug}
@@ -327,8 +325,7 @@ func missingFlags(p Patch) string {
 	return strings.Join(flags, ", ")
 }
 
-// Remove deletes the entry with slug, and refuses a slug the store does not hold.
-// A slug the shipped layer holds is refused as read-only when the store holds no entry under it.
+// Remove deletes the entry with slug.
 func (s *Store) Remove(slug string) error {
 	index := slices.IndexFunc(s.Entries, func(entry Entry) bool { return entry.Slug == slug })
 	if index < 0 {
@@ -342,11 +339,7 @@ func (s *Store) Remove(slug string) error {
 }
 
 // ValidateEntry refuses an entry that cannot be rendered.
-// It refuses a slug off the slug rule, an empty text, no target, or a target the table does not hold.
-// It also refuses an entry aimed at a JSON-object target beside a text target, or one whose text is no JSON object,
-// and a condition that names nothing or whose glob is no plain pattern.
 // An entry aimed at the pattern-file target must hold one PATTERN entry under the slug of its ID, and no other target.
-// Each message names the way forward.
 func ValidateEntry(e Entry) error {
 	if !slugRule.MatchString(e.Slug) {
 		return fmt.Errorf("slug %q is not valid; way forward: use lower-case letters, digits and hyphens only, matching [a-z0-9-]+", e.Slug)

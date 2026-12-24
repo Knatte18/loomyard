@@ -22,7 +22,7 @@ type Envelope struct {
 	Raw     map[string]any
 }
 
-// Decode parses out as exactly one JSON document, failing the test on malformed JSON or trailing documents.
+// Decode parses out as exactly one JSON document, failing the test when it cannot.
 func Decode(t testing.TB, out string) Envelope {
 	t.Helper()
 	env, err := Parse(out)
@@ -33,7 +33,7 @@ func Decode(t testing.TB, out string) Envelope {
 }
 
 // Parse parses out as exactly one JSON document;
-// it returns a malformed or multi-document input as an error instead of failing a test.
+// it returns a failure as an error instead of failing a test.
 func Parse(out string) (Envelope, error) {
 	dec := json.NewDecoder(bytes.NewReader([]byte(out)))
 	var all map[string]any

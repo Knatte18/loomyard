@@ -28,7 +28,7 @@ type RowFixer struct {
 	Spec func(reportPath, replyPath string) (Spec, error)
 	// Timeout bounds each fixer's run.
 	Timeout time.Duration
-	// Forked reports whether the row's run evaluates the entries' Forked closures; the row decides this when it is built.
+	// Forked reports whether the row's run evaluates the entries' Forked closures.
 	Forked bool
 	// SkipForked, when non-nil, reports whether a forked failure's findings are for the writer alone, so no fixer runs.
 	SkipForked func(findings string) bool
@@ -50,7 +50,7 @@ type fixerOutcome struct {
 	replaceErr error
 }
 
-// note is the text a failing gate's findings carry for this outcome: the fixer's reply, or why it ended without one.
+// note returns the text a failing gate's findings carry for this outcome: the fixer's reply, or why it ended without one.
 func (o fixerOutcome) note() string {
 	switch {
 	case o.status == StatusDone:
@@ -80,19 +80,19 @@ type rowWrap struct {
 // Its other entries wait for a running fixer before they judge.
 // Every entry keeps its name, attempts, pass-on-cap flag and re-prompt line.
 //
-// The named entry's gate, and its forked gate when set, run the inner closure once;
-// a failure spawns one fixer with the findings as its report, and waits for it;
-// the closure then runs again, and its verdict is returned with the fixer's reply appended to a failure.
+// A failure of the named entry's gate, or of its forked gate when set,
+// spawns one fixer with the findings as its report.
+// The entry is judged again once the fixer ends, and that verdict is returned with the fixer's reply appended to a failure.
 // No fixer is spawned for a passing, pending, terminal, writer-only or erroring result;
 // a writer-only failure is returned as it is.
 // A writer-only verdict of the run after the fixer carries the fixer's reply.
 // It is not spawned for a forked failure SkipForked reports, or once the entry's set holds attempts plus one records.
 // A record of an interrupted fixer does not count toward that bound.
 // A fixer that cannot be started leaves the inner failure standing with a line saying no fixer ran.
-// A live record in the set is waited on instead of spawning, so a restarted driver finds the fixer it left running.
+// A live record in the set is waited on instead of spawning, so a fixer left running over a restart is found.
 // The named entry, its final closure included, may wait on a fixer that ends interrupted.
 // It then spawns a replacement on the same report and reply files, and judges once the replacement ends.
-// The replacement resumes the interrupted session where shuttle can.
+// The replacement resumes the interrupted session where it can be resumed.
 // The set may come to hold more than attempts plus one interrupted records.
 // A further interruption then stands as the fixer's outcome.
 // The record turns terminal when the spawning entry returns a result judged over the fixer's finished tree.
@@ -111,8 +111,6 @@ type rowWrap struct {
 // a terminal or pending result, an error, a spent budget or a fixer that cannot be started.
 // The forked and final closures run no Guards.
 // One call spawns at most attempts plus one guard fixers, interrupted ones included.
-//
-// An entry naming no entry of spec is refused.
 func WrapRowGate(spec shuttleengine.GateSpec, entry string, rf RowFixer) (shuttleengine.GateSpec, error) {
 	at := slices.IndexFunc(spec, func(candidate shuttleengine.GateEntry) bool { return candidate.Name == entry })
 	if at < 0 {
@@ -133,7 +131,7 @@ func WrapRowGate(spec shuttleengine.GateSpec, entry string, rf RowFixer) (shuttl
 	return wrapped, nil
 }
 
-// fixerEntry returns the entry that spawns fixers, built from the original so the inner closures stay the row's own.
+// fixerEntry returns a copy of original as the entry that spawns fixers.
 func (w *rowWrap) fixerEntry(original shuttleengine.GateEntry) shuttleengine.GateEntry {
 	finalInner := original.Gate
 	if w.rf.Forked && original.Forked != nil {
@@ -150,6 +148,7 @@ func (w *rowWrap) fixerEntry(original shuttleengine.GateEntry) shuttleengine.Gat
 	return wrapped
 }
 
+// openStore returns the store of the wrapped entry's records under the row visit directory.
 func (w *rowWrap) openStore() (rowStore, error) {
 	visitDir, err := w.rf.VisitDir()
 	if err != nil {
@@ -206,6 +205,7 @@ func (w *rowWrap) spawning(inner shuttleengine.Gate, forked bool) shuttleengine.
 	}
 }
 
+// liveRecord returns the store of the wrapped entry's records and its live record, nil when it holds none.
 func (w *rowWrap) liveRecord() (rowStore, *Record, error) {
 	store, err := w.openStore()
 	if err != nil {
@@ -305,6 +305,7 @@ func (w *rowWrap) spawnFixer(store rowStore, n int, report string) (rec *Record,
 	return rec, nil, nil
 }
 
+// markKnown adds guid to the strands the wrap knows.
 func (w *rowWrap) markKnown(guid string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -313,7 +314,7 @@ func (w *rowWrap) markKnown(guid string) {
 
 // waitThenRun waits for rec's fixer and runs inner once.
 // The record is marked terminal only after inner has returned a result,
-// so a driver restarted during the run, or after an inner error, still finds the fixer live.
+// so after a restart during the run, or after an inner error, the fixer is still found live.
 // A passing or pending result judges nothing over the finished tree;
 // when markOnPass is false, it leaves the record live.
 // replace says whether an interrupted fixer is replaced before inner runs.
@@ -365,7 +366,7 @@ func verdictOf(result shuttleengine.GateResult) string {
 // waitReplacingInterrupted waits for rec's fixer and returns its outcome and the record the wait ended on.
 // With replace set, a fixer that ends interrupted is marked terminal,
 // and a replacement is spawned on its report and reply files and waited on in turn.
-// The replacement's output file is the interrupted run's own, so shuttle resumes the interrupted session where it can.
+// The replacement's output file is the interrupted run's own, so the interrupted session is resumed where it can be.
 // The interruption stands as the outcome when a replacement cannot be started.
 // It also stands once the set holds more than attempts plus one interrupted records.
 func (w *rowWrap) waitReplacingInterrupted(store rowStore, rec *Record, replace bool) (fixerOutcome, *Record, error) {
@@ -402,10 +403,10 @@ func (w *rowWrap) waitReplacingInterrupted(store rowStore, rec *Record, replace 
 	}
 }
 
-// wait asks the fixer to wait until its answer is terminal.
+// wait waits for rec's fixer and returns its outcome.
 // A wait that fails stops the strand and marks the record dead,
 // so a fixer whose engine or events can no longer be read never blocks the visit;
-// when that stop fails too, the record stays live and the joined error is returned.
+// when that stop fails too, the record stays live.
 func (w *rowWrap) wait(store rowStore, rec *Record) (fixerOutcome, error) {
 	for {
 		result, err := w.rf.Fixer.Await(rec, w.rf.Timeout, awaitSlice)

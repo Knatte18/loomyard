@@ -1,4 +1,4 @@
-// fakecreel_test.go is the recording fake of the Creel seam the watcher tests build their watcher with.
+// fakecreel_test.go is the recording fake of the Creel seam.
 
 package orchengine
 
@@ -30,10 +30,12 @@ type fakeCreel struct {
 	// calls lists every call in order as "<method>:<receiver>" for the receiver-addressed methods and "read-mailbox".
 	calls []string
 
-	// mailbox holds the unread messages ReadMailbox hands to its handler; a handler that returns nil marks them read.
+	// mailbox holds the unread messages ReadMailbox hands to its handler;
+	// a handler that returns nil marks them read.
 	mailbox      []CreelMessage
 	mailboxReads int
-	// outcomes is the outcome InjectOutcome answers by inject id; an id with none answers a queued inject.
+	// outcomes is the outcome InjectOutcome answers by inject id;
+	// an id with none answers a queued inject.
 	outcomes map[int64]CreelOutcome
 	// sent is the list Sent answers for every receiver and time.
 	sent []CreelSent
@@ -41,22 +43,26 @@ type fakeCreel struct {
 	withdrawn []CreelWithdrawn
 	// withdrawnPosts holds the ids of the unread posts a Withdraw removed.
 	withdrawnPosts map[int64]bool
-	// reads is the time MailReadAt answers by mail id; an id with none answers unread.
+	// reads is the time MailReadAt answers by mail id;
+	// an id with none answers unread.
 	// Every post is read at the clock's time of its post unless unreadPosts is set.
 	reads       map[int64]time.Time
 	unreadPosts bool
 
 	// clock stamps the sent entries a journaled-but-failed call leaves, and the time an auto-landed inject was sent.
 	clock func() time.Time
-	// autoLand settles every inject as injected, sent at the clock's time, so a test that does not script outcomes sees every step typed at once.
+	// autoLand settles every inject as injected, sent at the clock's time,
+	// so a test that does not script outcomes sees every step typed at once.
 	autoLand bool
-	// journalFails scripts the next calls to fail after journaling their request: the entry reaches the sent list and the call answers the error.
+	// journalFails scripts the next calls to fail after journaling their request:
+	// the entry reaches the sent list and the call answers the error.
 	journalFails []error
 	// onSend runs on every post and inject the fake accepts, with the post's body or the inject's step.
 	onSend func(mail bool, step CreelStep, body string)
 	// onReadMailbox runs before ReadMailbox hands its messages to the handler.
 	onReadMailbox func()
-	// onHold runs before Hold records its call, so a test can change the cycle request marker between the tick's read and its locked save.
+	// onHold runs before Hold records its call,
+	// so a test can change the cycle request marker between the tick's read and its locked save.
 	onHold func()
 
 	errs   map[string][]error
@@ -83,12 +89,14 @@ func (f *fakeCreel) failNext(method string, err error) {
 	f.errs[method] = append(f.errs[method], err)
 }
 
+// newID returns an id the fake has not handed out before, above zero.
 func (f *fakeCreel) newID() int64 {
 	f.nextID++
 	return f.nextID
 }
 
-// journalFail consumes the next scripted journaled failure and, when there is one, records the request in the sent list and returns its error.
+// journalFail consumes the next scripted journaled failure and,
+// when there is one, records the request in the sent list and returns its error.
 func (f *fakeCreel) journalFail(entry CreelSent) error {
 	if len(f.journalFails) == 0 {
 		return nil
@@ -217,7 +225,7 @@ func (f *fakeCreel) Release(receiver string) error {
 	return f.fail("release")
 }
 
-// Withdraw settles every inject to receiver that reads queued as withdrawn, and leaves one creel is sending, as creel's withdraw leaves an inject a delivery attempt holds.
+// Withdraw settles every inject to receiver that reads queued as withdrawn, and leaves one creel is sending.
 // It removes every unread post to receiver and answers it once.
 func (f *fakeCreel) Withdraw(receiver string) ([]CreelWithdrawn, error) {
 	f.calls = append(f.calls, "withdraw:"+receiver)

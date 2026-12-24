@@ -1,7 +1,6 @@
-// lock.go holds the advisory file locks, exclusive and shared, that lym processes take to coordinate with each other.
+// lock.go holds lym processes' advisory file locks, exclusive and shared, and names an exclusive lock's recorded holder.
 // Every acquire refuses a lock path inside a tracked lym directory or a tracked directory of the Bolt checkout.
 // That keeps every lock file out of the changes a commit stages.
-// It also names the recorded holder of an exclusive lock, for the refusal of a bounded wait that ran out.
 
 package lock
 
@@ -31,7 +30,6 @@ func AcquireWriteLock(lockPath string) (*FileLock, error) {
 }
 
 // AcquireWriteLockContext acquires an exclusive lock, blocking until it is available or ctx ends.
-// A wait that ctx ends returns ctx's error, wrapped, with no lock held.
 func AcquireWriteLockContext(ctx context.Context, lockPath string) (*FileLock, error) {
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, err

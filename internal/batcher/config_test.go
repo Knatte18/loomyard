@@ -58,7 +58,6 @@ func assertLoadError(t *testing.T, call string, err error, wantErrWith []string)
 }
 
 // seedConfig writes content to <baseDir>/_lym/config/<module>.yaml, creating the directories as needed.
-// It writes the file directly, with no git spawn, since the config loader needs no repository.
 func seedConfig(t *testing.T, baseDir, module, content string) {
 	t.Helper()
 
@@ -72,12 +71,6 @@ func seedConfig(t *testing.T, baseDir, module, content string) {
 	}
 }
 
-// TestNamed asserts Named builds the profile it is told from batcher.yaml.
-// Each layer's profiles add to the template's by name, merging key by key.
-// An absent batcher.yaml or _lym/ degrades to the embedded template's profiles.
-// An empty name or identity resolves to the identity batchifier.
-// Every load error names batcher.yaml.
-// A layer that still sets the retired active key is refused whatever profile is asked for.
 func TestNamed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -374,8 +367,6 @@ func TestNamed(t *testing.T) {
 	}
 }
 
-// TestLoadProfiles asserts LoadProfiles builds every profile batcher.yaml holds, keyed by name.
-// It also asserts a refusal of a file holding any profile that does not build, or the retired active key.
 func TestLoadProfiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -436,9 +427,6 @@ func TestLoadProfiles(t *testing.T) {
 	}
 }
 
-// TestProfileCoefficients asserts a valid profile's coefficients reach the batches it forms.
-// It also asserts that an absent or invalid profile fails with an error naming batcher.yaml.
-// The template's wide and cautious profiles carry the same weights.
 func TestProfileCoefficients(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

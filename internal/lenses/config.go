@@ -25,7 +25,6 @@ var configTemplate string
 var lensSetFiles embed.FS
 
 // lensSets returns each shipped language layer's bytes keyed by its file's base name without .yaml.
-// It panics on a read error of the embedded tree, which cannot fail for an embedded path.
 func lensSets() map[string][]byte {
 	entries, err := lensSetFiles.ReadDir("sets")
 	if err != nil {
@@ -43,12 +42,13 @@ func lensSets() map[string][]byte {
 }
 
 // MaxFanLenses caps the number of lenses a single fan may resolve to.
-// It bounds how many parallel fork reviewers one cluster round spawns.
+// It is the bound on the parallel fork reviewers of one cluster round.
 const MaxFanLenses = 16
 
 // Config is the decode shape of lenses.yaml.
 type Config struct {
-	// LensSet names the embedded language layer whose lenses and fans replace or add base entries by name; empty picks none.
+	// LensSet names the embedded language layer whose lenses and fans replace or add base entries by name;
+	// empty picks none.
 	LensSet string `yaml:"lens_set"`
 	// Lenses maps a lens name to its review prose.
 	Lenses map[string]string `yaml:"lenses"`
@@ -68,7 +68,7 @@ type Lens struct {
 }
 
 // ConfigTemplate returns the seed content for lenses.yaml.
-// It is the standard lens library and its fans, embedded from template.yaml.
+// It is the standard lens library and its fans.
 func ConfigTemplate() string {
 	return configTemplate
 }
@@ -80,9 +80,9 @@ func ConfigPerNameMaps() []string {
 }
 
 // ConfigSpec returns lenses's layered-load spec.
-// Both maps are per-name maps and guard keys: a lens's prose and a fan's lens set are what every review fork is given,
+// Both maps are per-name maps and guard keys: a lens's prose and a fan's lens set are what a review is given,
 // so no local override may hold them.
-// lenses.lens_set is a guard key too, since the language layer it picks is the prose every review fork is given.
+// lenses.lens_set is a guard key too, since the language layer it picks is prose a review is given.
 // remove is a guard key as well: it lets a hub take a review lens out of every fan.
 // The module is per-worktree, not hub-wide.
 // The language layers are the template overlay lenses.lens_set picks, read from the base layer only.
@@ -128,7 +128,7 @@ func Load(dirs configengine.Dirs) (Config, error) {
 }
 
 // applyRemove deletes each cfg.Remove name from cfg.Lenses and every occurrence of it from every fan.
-// A fan that had entries and is left empty moves from cfg.Fans into cfg.EmptiedFans, which is allocated only then.
+// A fan that had entries and is left empty moves from cfg.Fans into cfg.EmptiedFans.
 // It returns the Remove entries that named no lens, in list order.
 func applyRemove(cfg *Config) []string {
 	var skipped []string
@@ -176,8 +176,6 @@ func applyRemove(cfg *Config) []string {
 }
 
 // ResolveFan resolves a fan name into its ordered lenses, preserving order and repeats.
-// It refuses a fan the removal emptied, an unknown fan or an empty fan.
-// It also refuses a fan longer than MaxFanLenses or naming an undefined lens.
 // Each error names the fan and carries the "lenses: " prefix.
 // It reads cfg alone and resolves only the names cfg holds.
 func ResolveFan(cfg Config, name string) ([]Lens, error) {

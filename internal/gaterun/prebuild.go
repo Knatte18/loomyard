@@ -1,6 +1,5 @@
 // prebuild.go builds `lym` once for a tagged `lym gate test` run whose tests may use it.
 // Every package of that run shares the one binary.
-// Every package reaches it through gateslot.PrebuiltLymEnv.
 // Inside a hub, the binary is kept in the hub's content-addressed store, which also indexes it by its source.
 
 package gaterun
@@ -72,14 +71,13 @@ type LymBuild struct {
 // and it returns the binary path and a cleanup that removes what the run does not keep.
 // With a store directory, the binary is published into it under a name derived from its content,
 // and that path is returned, so two runs on an unchanged tree export the same path and go test's cache keys stay stable.
-// The build directory is then removed at once, and the store keeps the binary for later runs.
+// The store keeps the binary for later runs.
 // The run holds the stored binary until it calls the cleanup, so no prune removes it while the run uses it.
-// With a store directory and a stamp, the store also indexes the binary by the key of its source.
-// A later call whose source key the store indexes gets the stored binary and runs no `go build`.
-// A build whose source changed while it ran is not indexed.
+// With a store directory and a stamp, a later call on the same source and settings gets the stored binary
+// and runs no `go build`.
+// A build whose source changed while it ran is not reused that way.
 // Without a store directory the returned path is the build directory's, which the cleanup removes.
 // A root without `cmd/lym` builds nothing and returns an empty path and a cleanup that does nothing.
-// A build failure returns an error carrying the build's output.
 // A cancelled ctx kills the build's whole process group.
 func PrebuildLym(ctx context.Context, build LymBuild) (bin string, cleanup func(), err error) {
 	return prebuildLym(ctx, build, "")
@@ -280,8 +278,7 @@ func storedBySource(storeDir, key string, now time.Time) (string, bool) {
 }
 
 // indexSource records in storeDir that the build of the source key is the binary entry named entry.
-// The index entry is written under a staging name unique to this process and renamed into place,
-// so a concurrent reader never reads half of it.
+// A concurrent reader never reads half of the index entry.
 func indexSource(storeDir, key, entry string) error {
 	index := sourceIndexPath(storeDir, key)
 	staging := index + ".partial-" + strconv.Itoa(os.Getpid())
@@ -299,10 +296,10 @@ func indexSource(storeDir, key, entry string) error {
 // storePrebuilt publishes the binary at bin into storeDir under `lym-` plus the first 16 hex digits of its SHA-256.
 // It returns the stored path.
 // A binary already stored under that name is kept and its modification time set to now, which marks its last use.
-// A new binary, or one a concurrent prune removed around that refresh, is copied in.
-// The copy uses a name unique to this process and is renamed into place, so a concurrent run never sees half a binary.
-// It then prunes every other entry of storeDir last modified more than prebuiltRetention before now;
-// a failed removal is logged, never returned.
+// A concurrent run never sees half a binary.
+// It also prunes every other entry of storeDir that no live run holds
+// and that was last modified more than the retention period before now.
+// A failed removal is only logged, and a store that is in use at that moment is not pruned.
 func storePrebuilt(bin, storeDir string, now time.Time) (string, error) {
 	sum, err := FileSHA256(bin)
 	if err != nil {
@@ -328,8 +325,7 @@ func storePrebuilt(bin, storeDir string, now time.Time) (string, error) {
 
 // refreshStored sets the modification time of the entry at stored to now, which marks its last use.
 // It reports whether the entry is there to use.
-// An entry that is missing, or that a concurrent prune removes right after the refresh, reports false with no error,
-// so the caller publishes it again.
+// An entry that is missing, or that a concurrent prune removes right after the refresh, reports false with no error.
 func refreshStored(stored string, now time.Time) (bool, error) {
 	if err := os.Chtimes(stored, now, now); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -346,10 +342,9 @@ func refreshStored(stored string, now time.Time) (bool, error) {
 	return true, nil
 }
 
-// copyIntoPlace copies the executable at src to dst through a sibling staging file named for this process.
-// The staging file's modification time is set to now.
+// copyIntoPlace copies the executable at src to dst and sets its modification time to now.
+// A concurrent run never sees half of dst.
 // On a platform whose rename refuses an existing target, a dst another run published first is kept.
-// The staging file is removed whenever the rename fails.
 func copyIntoPlace(src, dst string, now time.Time) error {
 	staging := dst + ".partial-" + strconv.Itoa(os.Getpid())
 	if err := copyExecutable(src, staging); err != nil {
@@ -402,7 +397,7 @@ func FileSHA256(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// pruneStore removes every entry of storeDir last modified more than prebuiltRetention before now.
+// pruneStore removes every entry of storeDir last modified more than the retention period before now.
 // It never removes keep or keep's hold file.
 // An entry a live run holds stays, however old, and so does a hold file a live run holds:
 // a suspend makes a binary that a run still uses look long unused.

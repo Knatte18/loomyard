@@ -27,7 +27,7 @@ import (
 var renderedFiles = []string{"CLAUDE.local.md", "AGENTS.override.md", heddleengine.ClaudeSettingsFile, heddleengine.BoardPolicySkillFile}
 
 // pushHeddleFile commits a heddle.json holding store to the branch of the hub's Bolt checkout on the records remote.
-// It commits through a clone of its own, as a heddle write on another machine does.
+// The hub's Bolt checkout stays unchanged, as after a heddle write on another machine.
 func pushHeddleFile(t *testing.T, hub *hubforge.Hub, store heddleengine.Store) {
 	t.Helper()
 	branch := gitkit.CurrentBranch(t, hub.BoardDir())
@@ -72,7 +72,7 @@ func stripExcludeLines(t *testing.T, worktree string, paths []string) {
 	}
 }
 
-// requireRenderAtPrime renders every file target into the hub's prime with the event fabricengine builds.
+// requireRenderAtPrime renders every file target into the hub's prime with the hub's own worktree event.
 // It fails unless every file lands at the prime's anchor with no warning.
 // It also fails when a file lands at the worktree's root while the two differ, or git sees an untracked file.
 func requireRenderAtPrime(t *testing.T, hub *hubforge.Hub) {
@@ -105,9 +105,6 @@ func requireRenderAtPrime(t *testing.T, hub *hubforge.Hub) {
 	}
 }
 
-// TestAnchoredHub_RenderAndClone drives one anchored hub through a render by hand and a clone of its remotes.
-// The render writes every file target at the prime's anchor.
-// The clone, with the heddle seam installed, renders the new prime's CLAUDE.local.md with no seam warning.
 func TestAnchoredHub_RenderAndClone(t *testing.T) {
 	tiergate.Require(t, 1)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
@@ -152,9 +149,6 @@ func TestAnchoredHub_RenderAndClone(t *testing.T) {
 	})
 }
 
-// TestSeam_PullTakeIn pulls a commit that changes AGENTS.md into a hub whose Bolt checkout holds a codex-file entry.
-// It expects the render to follow the take-in and a Bolt pull to render nothing.
-// A render by hand then writes every file target at the unanchored prime.
 func TestSeam_PullTakeIn(t *testing.T) {
 	tiergate.Require(t, 1)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})

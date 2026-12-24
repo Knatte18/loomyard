@@ -1,3 +1,5 @@
+// scankit_test.go tests the kit's source walks, allowlists, scan floor and import checks.
+
 package scankit
 
 import (
@@ -14,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeTree writes files, keyed by slash path, under a new temporary directory and returns that directory.
 func writeTree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	base := t.TempDir()
@@ -29,6 +32,8 @@ func writeTree(t *testing.T, files map[string]string) string {
 	return base
 }
 
+// rels returns the Rel of every file a walk with opts visits, in visit order.
+// It fails the test when the walk's count differs from the number of files visited.
 func rels(t *testing.T, opts Options) []string {
 	t.Helper()
 	var got []string
@@ -229,7 +234,7 @@ func TestImportViolations_Errors(t *testing.T) {
 }
 
 // recordingTB records the failures an assertion reports instead of failing the test.
-// Its Fatalf returns to the caller, and any other testing.TB method panics on the nil embedded value.
+// Its Fatalf returns to the caller, and any other testing.TB method panics.
 type recordingTB struct {
 	testing.TB
 	errors []string

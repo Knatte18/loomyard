@@ -1,18 +1,15 @@
 // Package costkit measures what one test binary's run costs and prints it as the cost line `internal/testcost` declares.
 //
-// testmain.Main calls Start before the tests run and Report once they have run,
-// so every package whose TestMain runs through it is measured.
+// A run is measured from Start, called before the tests run, to Report, called once they have run.
 // The kit counts what a run costs in terms that do not depend on the machine or its load:
 //
 //   - every git process started anywhere in the binary's process tree.
-//     Start points git's trace2 event target at a datagram socket in the run directory,
-//     and the kit counts each process's start event.
-//     A git that sets its own event target, or runs with an environment that drops the variable, goes uncounted.
+//     A git that sets its own trace2 event target, or runs with an environment that drops GIT_TRACE2_EVENT,
+//     goes uncounted.
 //   - every process a kit starts itself, through CountProcess, and every tmux server, through CountTmuxServer.
 //     A test's own commands count this way too, built through the execkit kit.
 //     A process the code under test starts outside git, or one a test starts around that kit, goes uncounted.
-//   - the time the binary's goroutines spend in time.Sleep, sampled from their stacks once per sleepSamplePeriod.
-//     The pollkit kit's polls wait in time.Sleep, so they count.
+//   - the time the binary's goroutines spend in time.Sleep, sampled once per sleepSamplePeriod.
 //     A wait on a timer inside a select or a channel receive is no sleep and goes uncounted,
 //     such as a timeout that passes only when a test fails, or a window a test waits out to see nothing happen.
 //
@@ -28,9 +25,7 @@
 // On Linux, Start makes the binary a child subreaper.
 // A daemon a test starts, such as a tmux server, is then reparented to the binary when its starter exits,
 // and its figures join the binary's once it is reaped.
-// The kernel hands such an orphan to the binary's main thread, and the kit keeps the main goroutine on that thread.
-// No test runs on the main goroutine, so until Report the main thread's only children are adopted orphans.
-// On each child's exit until Report the kit reaps the main thread's exited children,
+// Until Report the kit reaps such orphans as they exit,
 // and it never takes a child a test started from that child's Wait.
 // Where the kernel lists no thread's children, the binary is no subreaper,
 // and an orphan's figures go to whichever process adopts it.
@@ -74,14 +69,17 @@ const (
 	trace2EventEnv = "GIT_TRACE2_EVENT"
 	// trace2EnvVarsEnv names git's list of environment variables each trace2 event target records.
 	trace2EnvVarsEnv = "GIT_TRACE2_ENV_VARS"
-	// traceDatagramLimit is the largest trace2 event the kit reads whole; a longer one is cut, its start kept.
+	// traceDatagramLimit is the largest trace2 event the kit reads whole;
+	// a longer one is cut, its start kept.
 	traceDatagramLimit = 64 << 10
-	// traceDrain is how long Report goes on reading the events git sent before it, once no more are expected.
+	// traceDrain is how long the end of a measurement goes on reading the events git sent before it,
+	// once no more are expected.
 	traceDrain = 20 * time.Millisecond //lym:one-shot one read deadline per test binary, at its end
 	// sleepSamplePeriod is how often the kit reads every goroutine's state.
 	// A sleep shorter than it is caught in proportion to its length, so the sum stays true over many sleeps.
 	sleepSamplePeriod = time.Second
-	// stackBufferLimit caps the buffer a sample reads the goroutine stacks into; a sample past it counts what fits.
+	// stackBufferLimit caps the buffer a sample reads the goroutine stacks into;
+	// a sample past it counts what fits.
 	stackBufferLimit = 64 << 20
 )
 
@@ -92,7 +90,8 @@ var gitStartEvent = []byte(`"event":"start"`)
 // the process's argv, its subcommand, its repository and the environment variables it records.
 var censusEvents = [][]byte{gitStartEvent, []byte(`"event":"cmd_name"`), []byte(`"event":"def_repo"`), []byte(`"event":"def_param"`)}
 
-// The flags of a git census run; with gitCensusFile empty the run writes no census.
+// The flags of a git census run;
+// with gitCensusFile empty the run writes no census.
 var (
 	gitCensusFile = flag.String("costkit.git-census", "",
 		"file a git census writes the start, cmd_name, def_repo and def_param trace2 events of every git process to")
@@ -113,12 +112,12 @@ var (
 	buildUserNanos   atomic.Int64
 	buildSystemNanos atomic.Int64
 
-	// runningMu guards running, the measurement Start began and Report ends.
+	// runningMu guards running, the measurement under way.
 	runningMu sync.Mutex
 	running   *measurement
 )
 
-// measurement is the readers one Start began.
+// measurement is the readers of one measured run.
 type measurement struct {
 	// trace is the socket git's trace2 events arrive on; nil where none was opened.
 	trace     *net.UnixConn
@@ -133,9 +132,11 @@ type measurement struct {
 }
 
 // Start begins measuring this test binary's run, with dir its run directory.
-// It points git's trace2 event target at a socket in dir and starts the sleep sampler.
-// An inherited target is left as it is, and no socket is opened.
-// A socket that cannot be opened, as on Windows, leaves git calls uncounted and says so on stderr off Windows.
+// It points git's trace2 event target at a socket in dir.
+// An inherited target is left as it is,
+// and no socket is opened.
+// On Windows git calls go uncounted.
+// Off Windows a failure to count them is only reported on stderr.
 func Start(dir string) {
 	runningMu.Lock()
 	defer runningMu.Unlock()
@@ -156,7 +157,7 @@ func Start(dir string) {
 
 // openCensus opens the git census file a census run's flags name and sets the variables git's events record.
 // It parses the test binary's flags, which the run would otherwise parse once its tests start.
-// A file that cannot be created leaves the run without a census and says so on stderr.
+// A failure is only reported on stderr.
 func (m *measurement) openCensus() {
 	if !flag.Parsed() {
 		flag.Parse()
@@ -176,7 +177,7 @@ func (m *measurement) openCensus() {
 	}
 }
 
-// writeCensus writes event to the git census when it is one of censusEvents.
+// writeCensus writes event to the git census when it is a start, cmd_name, def_repo or def_param event.
 func (m *measurement) writeCensus(event []byte) {
 	for _, kind := range censusEvents {
 		if bytes.Contains(event, kind) {
@@ -187,7 +188,8 @@ func (m *measurement) writeCensus(event []byte) {
 	}
 }
 
-// closeCensus flushes and closes the git census file, and unsets the variables openCensus set.
+// closeCensus flushes and closes the git census file,
+// and unsets git's list of recorded environment variables where a census set it.
 func (m *measurement) closeCensus() {
 	if m.census == nil {
 		return
@@ -203,7 +205,8 @@ func (m *measurement) closeCensus() {
 	}
 }
 
-// listen opens the trace socket at path, points git's event target at it and starts its reader.
+// listen opens the trace socket at path, points git's event target at it
+// and begins counting the git processes that report to it.
 func (m *measurement) listen(path string) {
 	conn, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: path, Net: "unixgram"})
 	if err == nil {
@@ -256,7 +259,7 @@ func Snapshot() testcost.Cost {
 }
 
 // Report ends the measurement Start began and writes the cost line to w.
-// It stops the sampler, reads the trace2 events already sent and unsets the event target Start set.
+// It counts the trace2 events already sent and unsets the event target Start set.
 // It reaps the orphans that have exited, so their figures are in the line, and then stops reaping.
 // A measurement that could not count git calls writes nothing.
 func Report(w io.Writer) {
@@ -277,7 +280,7 @@ func Report(w io.Writer) {
 	fmt.Fprintf(w, "%s%s\n", testcost.Prefix, data)
 }
 
-// end stops the sampler and the trace reader, the reader once it has read what git sent before now.
+// end ends the measurement, with the git events sent before now counted.
 func (m *measurement) end() {
 	close(m.stop)
 	<-m.sampled
@@ -310,7 +313,7 @@ func (m *measurement) readTrace() {
 	}
 }
 
-// sampleSleep adds sleepSamplePeriod for every goroutine asleep at each sample, until stop closes.
+// sampleSleep sums the sampled sleep of every goroutine until the measurement ends.
 func (m *measurement) sampleSleep() {
 	defer close(m.sampled)
 	ticker := time.NewTicker(sleepSamplePeriod)
@@ -328,8 +331,9 @@ func (m *measurement) sampleSleep() {
 	}
 }
 
-// readStacks reads every goroutine's stack into buffer, growing it up to stackBufferLimit until the dump fits.
-// It returns the buffer it read into and the length of the dump.
+// readStacks returns a buffer holding every goroutine's stack, and the length of that dump.
+// The buffer is buffer itself when the dump fits in it, and a larger one otherwise.
+// A dump past the size limit is cut.
 func readStacks(buffer []byte) ([]byte, int) {
 	for {
 		n := runtime.Stack(buffer, true)

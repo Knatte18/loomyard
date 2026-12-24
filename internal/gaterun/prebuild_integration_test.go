@@ -1,7 +1,7 @@
 //go:build !windows
 
 // prebuild_integration_test.go drives PrebuildLym with real go runs over a module of its own.
-// A wrapper logs each go subcommand and passes it on, so the test shows which changes make the store build again.
+// It shows which changes make the store build again.
 
 package gaterun
 

@@ -1,6 +1,6 @@
-// resumecontext.go implements the hidden `resume-context` orch verb.
-// The session-start hook runs the verb after every compaction to deliver the resume pointer.
-// The file also builds the hook command the orch run's spec carries.
+// resumecontext.go implements the hidden `resume-context` orch verb,
+// which delivers the resume pointer after every compaction.
+// The file also builds the session-start hook command that runs the verb.
 
 package orchcli
 
@@ -16,14 +16,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// resumeContextVerb is the hidden verb's name, which the hook command spells.
+// resumeContextVerb is the hidden verb's name.
 const resumeContextVerb = "resume-context"
 
 // resumeContextCommand returns the hook command that delivers the resume pointer.
-// The command changes directory to the acting orch's own anchor, the beam's in a beam, and chains the bare verb,
-// so the verb runs in that worktree whatever directory the session has moved to.
-// It is built through the POSIX dialect whatever the host, because the provider runs its hooks under a POSIX shell.
-// `lym` is named bare and resolves to the binary that spawned the session, through the pane's PATH prelude.
+// orchAnchor is the acting orch's own anchor, the beam's in a beam,
+// and the verb runs in that worktree whatever directory the session has moved to.
+// The command is in POSIX syntax whatever the host, because the provider runs its hooks under a POSIX shell.
+// It names `lym` bare, which resolves to the binary that spawned the session.
 func resumeContextCommand(orchAnchor string) string {
 	sh := shell.Posix()
 	return sh.Chain(sh.ChangeDir(orchAnchor), "lym orch "+resumeContextVerb)

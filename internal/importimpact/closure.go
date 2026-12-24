@@ -14,8 +14,8 @@ import (
 // dir is the tier's directory, slash-separated and relative to the worktree.
 // sources maps each scanned source file, relative to the tier's dir, to its text.
 // seeds are the changed source files relative to the tier's dir, deleted and renamed-away paths included.
-// The closure starts from the seeds and adds every source file that imports a file already in it, until nothing changes.
-// A seed absent from sources still resolves as a file, so a file that imports it joins the closure.
+// The closure holds the seeds and every source file that imports them, directly or through other files.
+// Importing a seed counts even when sources lacks that seed.
 // A test file of sources in the closure is selected.
 // So is every test file of sources in the directory, or below it, of a file in the closure the reader says selects below.
 func closure[S any](dir string, sources map[string][]byte, seeds []string, row langtable.Row, reader Reader[S]) Scope {

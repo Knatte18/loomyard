@@ -1,7 +1,4 @@
 // config_test.go table-drives Load, ResolveFan and CheckLoad, and pins the embedded template.yaml's self-consistency.
-// Every fan entry must name a defined lens, and the seeded fan lengths and orders must hold.
-// Each writer fan must hold its reviewer fan's lenses, except the reviewer-only repo-invariants.
-// The emphasis-never-exclusion posture must hold too: no lens text carries "ignore " phrasing.
 // Untagged unit tier: no process spawns, fixtures written directly via os.WriteFile under t.TempDir.
 
 package lenses
@@ -63,7 +60,8 @@ func emphasisLineGaps(lensTexts map[string]string, exempt map[string]bool) []str
 }
 
 // writerFanGaps returns one message per lens of a reviewer fan in writerOf that its writer fan's order lacks.
-// A lens counts as held when the order names it directly or through absorbedBy; reviewerOnly lenses are exempt.
+// A lens counts as held when the order names it directly or through absorbedBy;
+// reviewerOnly lenses are exempt.
 func writerFanGaps(orders map[string][]string, writerOf map[string]string, absorbedBy map[string]string, reviewerOnly map[string]bool) []string {
 	var gaps []string
 	for _, reviewerFan := range slices.Sorted(maps.Keys(writerOf)) {
@@ -138,10 +136,7 @@ func TestTemplateChecks_FlagBrokenTemplates(t *testing.T) {
 	})
 }
 
-// TestLoad covers Load's layer stack.
-// It checks the per-name fill from the template and per-name layer replacement.
-// It also checks the local layer's refusal, the strict decode, and the expansion of lens prose.
-// Its rows run serially, since logcapture.CaptureVerbose swaps the process-global logger.
+// TestLoad's rows run serially, since logcapture.CaptureVerbose swaps the process-global logger.
 func TestLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("a board default lacking a template lens resolves it with the template's prose", func(t *testing.T) {
@@ -338,17 +333,6 @@ func TestLoad(t *testing.T) {
 	})
 }
 
-// TestConfigTemplate_DecodesAndIsSelfConsistent proves the embedded seed template is valid lenses.yaml content.
-// A load over directories holding no lenses.yaml resolves it, so every template fan resolves.
-// It also checks the internal cross-references and lengths:
-// every fan entry names a defined lens, and no lens carries hard-exclusion phrasing.
-// Lenses that say "ignore everything else" suppress cross-category coverage.
-// The spike (docs/research/burler/session-fork-spike.md, Q2) found this, so every lens is emphasis-only by design.
-//
-// It extends the same checks to every shipped language layer:
-// each loads under its own lenses.lens_set, its lenses and fans replace or extend the base's by name,
-// and a layer fan keeps the base fan's entries first.
-//
 //testtiming:keep pins the seeded lens and fan counts, the defined-lens cross-references and the no-"ignore " phrasing, which the ResolveFan test covering its blocks does not assert, and the per-layer load and superset checks
 func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -415,7 +399,8 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 	}
 
 	procedureLenses["board-scope"] = true
-	// code-tests is a procedure lens no seeded fan names; it stays defined so a fan that names it still loads.
+	// code-tests is a procedure lens no seeded fan names;
+	// it stays defined so a fan that names it still loads.
 	procedureLenses["code-tests"] = true
 
 	// A perch's writer runs every procedure its reviewer judges it by.
@@ -475,6 +460,8 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 		if strings.TrimSpace(text) == "" {
 			t.Errorf("lens %q has empty text", name)
 		}
+		// Every lens is emphasis-only: one that says "ignore everything else" suppresses cross-category coverage
+		// (docs/research/burler/session-fork-spike.md, Q2).
 		if strings.Contains(text, "ignore ") {
 			t.Errorf("lens %q text contains hard-exclusion phrasing (\"ignore \"): %q", name, text)
 		}
@@ -621,7 +608,7 @@ func TestResolveFan(t *testing.T) {
 				t.Errorf("ResolveFan(standard)[%d].Text does not match cfg.Lenses[%q]", i, name)
 			}
 		}
-		// The two "generic" repeats must be independent entries with identical content, not a single deduplicated one.
+		// The two "generic" repeats must be independent entries with identical content.
 		if lenses[0].Name != lenses[1].Name || lenses[0].Text != lenses[1].Text {
 			t.Errorf("ResolveFan(standard) repeated lens entries diverge: %+v vs %+v", lenses[0], lenses[1])
 		}
@@ -685,9 +672,6 @@ func TestResolveFan(t *testing.T) {
 	})
 }
 
-// TestCheckLoad covers CheckLoad's outcomes.
-// The template passes, and every failing fan is joined in name order.
-// A load failure is returned alone, with no fan resolved.
 func TestCheckLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

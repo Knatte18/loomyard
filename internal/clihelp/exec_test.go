@@ -1,5 +1,5 @@
 // exec_test.go tests the exit-state holder, the Execute seam adapter, and WrapRun.
-// Tests use synthetic cobra command trees built in-test — no real lym commands.
+// Tests use synthetic cobra command trees built in-test.
 
 package clihelp
 
@@ -19,14 +19,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// handlerReturning returns a WrapRun-compatible handler function that writes
-// nothing and returns the given exit code.
+// handlerReturning returns a handler function that writes nothing and returns the given exit code.
 func handlerReturning(code int) func(io.Writer, []string) int {
 	return func(_ io.Writer, _ []string) int { return code }
 }
 
-// TestExecute_NilArgsIgnoresProcessArgs verifies that Execute and ExecuteIn given nil args run the command with none.
-// It is not parallel, since it replaces os.Args.
+// TestExecute_NilArgsIgnoresProcessArgs is not parallel, since it replaces os.Args.
 func TestExecute_NilArgsIgnoresProcessArgs(t *testing.T) {
 	tiergate.Require(t, 0)
 
@@ -55,7 +53,6 @@ func TestExecute_NilArgsIgnoresProcessArgs(t *testing.T) {
 	}
 }
 
-// TestExecute_HandlerExitCode verifies that Execute returns the exit code of a WrapRun handler.
 func TestExecute_HandlerExitCode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -99,12 +96,10 @@ func TestExecute_UnknownSubcommandReturnsOneAndWritesUnknownCommand(t *testing.T
 		t.Errorf("Execute(bogus) = %d; want 1", got)
 	}
 
-	// The cobra error message must appear, embedded in the JSON value.
 	if !strings.Contains(buf.String(), "unknown command") {
 		t.Errorf("Execute(bogus) output = %q; want to contain \"unknown command\"", buf.String())
 	}
 
-	// The output must be a well-formed JSON envelope with ok=false.
 	var env map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &env); err != nil {
 		t.Errorf("Execute(bogus) output is not valid JSON: %v; output: %q", err, buf.String())
@@ -113,9 +108,6 @@ func TestExecute_UnknownSubcommandReturnsOneAndWritesUnknownCommand(t *testing.T
 	}
 }
 
-// TestWrap_ShortCircuitsAfterAbort verifies the abort path of WrapRun and WrapRunCtx handlers.
-// When Abort is called on the command's context before the leaf fires, the handler short-circuits without running.
-// Execute then reports the aborted code.
 func TestWrap_ShortCircuitsAfterAbort(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -135,13 +127,11 @@ func TestWrap_ShortCircuitsAfterAbort(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Track whether the leaf RunE body ran.
 			ran := false
 
 			root := &cobra.Command{
 				Use:   "root",
 				Short: "test root",
-				// PersistentPreRunE signals abort before any leaf RunE fires.
 				PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 					Abort(cmd.Context(), 2)
 					return nil
@@ -176,7 +166,6 @@ func TestExecute_ConcurrentInvocationsDoNotCrossExitCodes(t *testing.T) {
 	wg.Add(2 * iterations)
 
 	for i := 0; i < iterations; i++ {
-		// Success invocation: always expects 0.
 		go func() {
 			defer wg.Done()
 			root := &cobra.Command{Use: "root"}
@@ -190,7 +179,6 @@ func TestExecute_ConcurrentInvocationsDoNotCrossExitCodes(t *testing.T) {
 			}
 		}()
 
-		// Failure invocation: always expects 7.
 		go func() {
 			defer wg.Done()
 			root := &cobra.Command{Use: "root"}
@@ -208,8 +196,6 @@ func TestExecute_ConcurrentInvocationsDoNotCrossExitCodes(t *testing.T) {
 	wg.Wait()
 }
 
-// TestExecuteIn_HandlerObservesInjectedCwd verifies that the handler sees the exact directory passed to ExecuteIn.
-// It reads the directory through lymcwd.CwdFrom(cmd.Context()).
 func TestExecuteIn_HandlerObservesInjectedCwd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -239,7 +225,6 @@ func TestExecuteIn_HandlerObservesInjectedCwd(t *testing.T) {
 	}
 }
 
-// TestExecute_HandlerObservesProcessCwd verifies that a handler run through Execute observes the process cwd.
 func TestExecute_HandlerObservesProcessCwd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -272,7 +257,6 @@ func TestExecute_HandlerObservesProcessCwd(t *testing.T) {
 	}
 }
 
-// TestRunRootCtx_PropagatesContextValue verifies that RunRootCtx carries a context value into the command's context.
 func TestRunRootCtx_PropagatesContextValue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -307,8 +291,6 @@ func TestRunRootCtx_PropagatesContextValue(t *testing.T) {
 	}
 }
 
-// TestWrapRunCtx_ReceivesCommandContext verifies that a WrapRunCtx-wrapped handler receives the command's own context.
-// The test seeds a value into that context and observes it in the handler.
 func TestWrapRunCtx_ReceivesCommandContext(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

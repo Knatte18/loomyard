@@ -1,4 +1,5 @@
-// renumber.go implements InsertCard and RemoveCard, the plan's write paths that add or drop one card, renumber the cards after it and rewrite the card ids and bare card references naming them.
+// renumber.go implements InsertCard and RemoveCard, the plan's write paths that add or drop one card,
+// renumber the cards after it and rewrite the card ids and bare card references naming them.
 // It also holds the plan scratch paths and the journal that makes an interrupted call restorable.
 
 package planparser
@@ -22,22 +23,24 @@ import (
 // renumberJournalFileName is the journal's file name under the plan scratch directory.
 const renumberJournalFileName = "renumber-journal.json"
 
-// renumberJournalTempSuffix is appended to the journal path to form the temporary name the journal is written under before it is renamed into place.
+// renumberJournalTempSuffix is appended to the journal path to form the journal's temporary name.
 const renumberJournalTempSuffix = ".tmp"
 
-// PlanScratchDir returns the absolute path to the plan directory's never-tracked mirror, `<anchor>/.lym/plan`, for the worktree anchored at anchorPath.
-// The caller supplies the anchor as for PlanDir.
+// PlanScratchDir returns the absolute path to the plan directory's never-tracked mirror, `<anchor>/.lym/plan`,
+// for the worktree anchored at anchorPath.
+// anchorPath is the absolute directory lym is anchored at, never the worktree root.
 func PlanScratchDir(anchorPath string) string {
 	return filepath.Join(anchorPath, lymdirs.DotLymDirName, PlanDirName)
 }
 
-// RenumberJournalPath returns the absolute path to the renumber journal under the plan scratch directory of the worktree anchored at anchorPath.
+// RenumberJournalPath returns the absolute path to the renumber journal
+// under the plan scratch directory of the worktree anchored at anchorPath.
 func RenumberJournalPath(anchorPath string) string {
 	return filepath.Join(PlanScratchDir(anchorPath), renumberJournalFileName)
 }
 
 // RenumberIO is the raw file seam the renumber performs every file operation through.
-// Each field has the signature of its `os` namesake; OSRenumberIO fills them from `os`, and a test substitutes a field to fail one operation on one file.
+// Each field has the signature of its `os` namesake.
 type RenumberIO struct {
 	ReadFile  func(name string) ([]byte, error)
 	WriteFile func(name string, data []byte, perm os.FileMode) error
@@ -83,7 +86,7 @@ type RewrittenRef struct {
 	To   string
 }
 
-// RenumberResult is what InsertCard and RemoveCard changed.
+// RenumberResult is what a call that inserts or removes one card changed.
 // Created holds the inserted card's file name, and Removed the removed card's.
 // RewrittenRefs holds the references rewritten to a moved card's new number.
 // ProseMentions holds the lines left with a bare reference for a reader to judge,
@@ -103,7 +106,8 @@ type RenumberResult struct {
 var (
 	// ErrRenumberInput marks a position, slug or intent the renumber refuses.
 	ErrRenumberInput = errors.New("planparser: invalid renumber input")
-	// ErrRenumberPosition, ErrRenumberOnlyCard, ErrRenumberSlug and ErrRenumberIntent each name which input was refused, and each is an ErrRenumberInput.
+	// ErrRenumberPosition, ErrRenumberOnlyCard, ErrRenumberSlug and ErrRenumberIntent each name which input was refused,
+	// and each is an ErrRenumberInput.
 	ErrRenumberPosition = fmt.Errorf("%w: position", ErrRenumberInput)
 	ErrRenumberOnlyCard = fmt.Errorf("%w: only card", ErrRenumberInput)
 	ErrRenumberSlug     = fmt.Errorf("%w: slug", ErrRenumberInput)
@@ -112,9 +116,11 @@ var (
 	ErrRenumberPlanInconsistent = errors.New("planparser: plan is inconsistent")
 	// ErrRenumberJournalExists marks a journal left by an earlier renumber that was never completed or restored.
 	ErrRenumberJournalExists = errors.New("planparser: a renumber journal already exists")
-	// ErrRenumberIOFailed marks a file operation that failed; the plan directory is back as it was.
+	// ErrRenumberIOFailed marks a file operation that failed;
+	// the plan directory is back as it was.
 	ErrRenumberIOFailed = errors.New("planparser: renumber file operation failed")
-	// ErrRenumberReversalFailed marks a failed renumber whose undo also failed; the journal is kept on disk.
+	// ErrRenumberReversalFailed marks a failed renumber whose undo also failed;
+	// the journal is kept on disk.
 	ErrRenumberReversalFailed = errors.New("planparser: renumber reversal failed")
 )
 
@@ -235,7 +241,9 @@ func sortedCards(plan *Plan) []Card {
 	return cards
 }
 
-// renumberPrecheck refuses a renumber that must not start: a journal already on disk, a plan that does not parse, or a plan whose Card Index, files and headings disagree.
+// renumberPrecheck refuses a renumber that must not start:
+// a journal already on disk, a plan that does not parse,
+// or a plan whose Card Index, files and headings disagree.
 // It writes nothing.
 func renumberPrecheck(ops RenumberIO, planDir, journalPath string) (*Plan, error) {
 	if _, err := ops.ReadFile(journalPath); err == nil {
@@ -262,10 +270,10 @@ func renumberPrecheck(ops RenumberIO, planDir, journalPath string) (*Plan, error
 	return plan, nil
 }
 
-// applyRenumber computes every new file in memory and journals the pre-call bytes.
-// It then applies the edit and removes the journal.
-// A failure after the journal is written reverses the edit from the journal and returns ErrRenumberIOFailed.
-// It returns ErrRenumberReversalFailed when the reversal itself fails.
+// applyRenumber applies edit to the plan in planDir and returns what it changed.
+// journalPath holds the journal while the edit is applied, and keeps it when the undo of a failed edit fails.
+// A failure after the journal is written is undone and returns ErrRenumberIOFailed,
+// or ErrRenumberReversalFailed when the undo itself fails.
 func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit renumberEdit) (*RenumberResult, error) {
 	overviewPath := filepath.Join(planDir, overviewFileName)
 	read := func(name string) ([]byte, error) {
@@ -509,7 +517,8 @@ func cardIDTokens(line string, slugOf func(number int) (string, bool)) []cardIDT
 		if end < len(line) && isCardIDByte(line[end]) && !(line[end] == '-' && (end+1 == len(line) || !isCardIDByte(line[end+1]))) {
 			continue
 		}
-		// A leading zero keeps its width; a card file name is the zero-padded file form whatever its number.
+		// A leading zero keeps its width;
+		// a card file name is the zero-padded file form whatever its number.
 		width := 0
 		switch {
 		case len(digits) > 1 && digits[0] == '0':
@@ -529,7 +538,7 @@ func isCardIDByte(b byte) bool {
 
 // rewriteCardIDs rewrites each card-id token in text that names a moved card to the card's new number.
 // The new number is zero-padded to the width the token carries.
-// Every token is read against the pre-renumber numbering in one pass, so a reference is never moved twice.
+// Every token is read against the pre-renumber numbering, so a reference is never moved twice.
 // It returns the rewritten text and one RewrittenRef per token, located in file.
 func rewriteCardIDs(text, file string, moves map[int]cardIDMove) (string, []RewrittenRef) {
 	slugOf := func(number int) (string, bool) {
@@ -559,9 +568,8 @@ func rewriteCardIDs(text, file string, moves map[int]cardIDMove) (string, []Rewr
 	return strings.Join(lines, "\n"), refs
 }
 
-// writeRenumberJournal encodes j and puts it at journalPath through a temporary file,
+// writeRenumberJournal puts j at journalPath,
 // so a journal on disk is always complete.
-// A failure removes the temporary file and leaves the plan directory untouched.
 func writeRenumberJournal(ops RenumberIO, journalPath string, j renumberJournal) error {
 	data, err := json.Marshal(j)
 	if err != nil {
@@ -583,10 +591,8 @@ func writeRenumberJournal(ops RenumberIO, journalPath string, j renumberJournal)
 	return nil
 }
 
-// reverseRenumber puts the plan directory back as j found it:
-// it removes every created name, then writes every recorded file back.
-// A created name that does not exist is skipped, since a failure before the last create leaves some unwritten.
-// Every step is attempted, and the errors are joined.
+// reverseRenumber puts the plan directory back as j found it,
+// after a renumber that was applied in whole or in part.
 func reverseRenumber(ops RenumberIO, planDir string, j renumberJournal) error {
 	var errs []error
 	for _, name := range j.Created {
@@ -935,7 +941,7 @@ func (e referenceEdit) mapsFaithfully(ref string, tokens [][]int) bool {
 }
 
 // cardIndexLines returns a skip test that holds for each Card Index line of overview.
-// overview must have a Card Index section; cardIndexLines does not check for one.
+// overview must have a Card Index section.
 func cardIndexLines(overview string) func(i int, line string) bool {
 	heading, end := cardIndexSpan(overview)
 	return func(i int, line string) bool {
@@ -944,7 +950,7 @@ func cardIndexLines(overview string) func(i int, line string) bool {
 }
 
 // cardIndexSpan returns the zero-based line of overview's Card Index heading and the line its section ends before.
-// overview must have a Card Index section; cardIndexSpan does not check for one.
+// overview must have a Card Index section.
 func cardIndexSpan(overview string) (heading, end int) {
 	_, body, _, _ := splitFrontmatter(overview)
 	bodyLines := strings.Split(body, "\n")

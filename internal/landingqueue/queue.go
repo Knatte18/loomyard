@@ -29,7 +29,8 @@ const (
 	gateMarkName = "gate.mark"
 )
 
-// Outcome is what became of a queued run's landing; the empty Outcome means it is still undecided.
+// Outcome is what became of a queued run's landing;
+// the empty Outcome means it is still undecided.
 type Outcome string
 
 // The outcomes a queued run can be given.
@@ -58,7 +59,8 @@ type Entry struct {
 	RecordsHead string `json:"records_head"`
 	// Message is the landing commit's message, its Lym-Landing trailer included.
 	Message string `json:"message"`
-	// TrueMerge keeps the task head as a second parent of the landing commit; otherwise the landing squashes.
+	// TrueMerge keeps the task head as a second parent of the landing commit;
+	// otherwise the landing squashes.
 	TrueMerge bool `json:"true_merge"`
 	// MergeTask marks a run whose work is the merge itself, so only the history holds it.
 	MergeTask bool `json:"merge_task,omitempty"`
@@ -95,9 +97,10 @@ type MarkMember struct {
 }
 
 // GateMark records the gate a batch leader runs under the parent lock.
-// A run that joins the queue meanwhile reads it to tell whether that gate's batch takes it.
+// It tells whether that gate's batch takes a run that joins the queue meanwhile.
 type GateMark struct {
-	// Leader is the slug of the run that gates; PID and StartTime name its process.
+	// Leader is the slug of the run that gates;
+	// PID and StartTime name its process.
 	Leader    string `json:"leader"`
 	PID       int    `json:"pid"`
 	StartTime string `json:"start_time"`
@@ -124,7 +127,8 @@ type Store struct {
 	Dir string
 	// Branch is the parent branch the queue lands on.
 	Branch string
-	// Alive reports whether an owner process lives; nil judges by the pid and start time of a running process.
+	// Alive reports whether an owner process lives;
+	// nil judges by the pid and start time of a running process.
 	Alive func(pid int, startTime string) bool
 }
 
@@ -133,22 +137,27 @@ func Dir(boardDir string) string {
 	return filepath.Join(boardDir, lymdirs.DotLymDirName, lymdirs.LandingQueueDirName)
 }
 
+// branchDir returns the directory holding the queue of the store's branch.
 func (s *Store) branchDir() string {
 	return filepath.Join(s.Dir, hex.EncodeToString([]byte(s.Branch)))
 }
 
+// entryPath returns the path of the entry record of slug.
 func (s *Store) entryPath(slug string) string {
 	return filepath.Join(s.branchDir(), hex.EncodeToString([]byte(slug))+recordSuffix)
 }
 
+// markPath returns the path of the move mark.
 func (s *Store) markPath() string {
 	return filepath.Join(s.branchDir(), markName)
 }
 
+// gateMarkPath returns the path of the gate mark.
 func (s *Store) gateMarkPath() string {
 	return filepath.Join(s.branchDir(), gateMarkName)
 }
 
+// lockPath returns the path of the lock file for the file at path.
 func lockPath(path string) string {
 	return lock.TrackedFileLockPath(path, lockSuffix)
 }
@@ -236,8 +245,8 @@ func (s *Store) alive(pid int, startTime string) bool {
 	return parentlock.ProcessAlive(pid, startTime)
 }
 
-// SetOutcome gives the entry of slug an outcome and its commit; an empty outcome clears both.
-// An absent entry is an error.
+// SetOutcome gives the entry of slug an outcome and its commit;
+// an empty outcome clears both.
 func (s *Store) SetOutcome(slug string, outcome Outcome, commit string) error {
 	if outcome == "" {
 		commit = ""
@@ -246,14 +255,12 @@ func (s *Store) SetOutcome(slug string, outcome Outcome, commit string) error {
 }
 
 // FailUntilRejoin gives the entry of slug the failed outcome at commit, which lasts until the run joins again.
-// An absent entry is an error.
 func (s *Store) FailUntilRejoin(slug, commit string) error {
 	return s.update(slug, func(entry *Entry) { entry.Outcome, entry.Commit, entry.UntilRejoin = OutcomeFailed, commit, true })
 }
 
 // SetLanded gives the entry of slug the landed outcome with the landing commit, only while the entry names taskHead.
 // An entry that joined again with another head holds work the commit does not land, and keeps its outcome.
-// An absent entry is an error.
 func (s *Store) SetLanded(slug, taskHead, commit string) error {
 	return s.update(slug, func(entry *Entry) {
 		if entry.TaskHead == taskHead {
@@ -262,8 +269,7 @@ func (s *Store) SetLanded(slug, taskHead, commit string) error {
 	})
 }
 
-// Hold marks the entry of slug as held, so Prune keeps it after its owner's process ends.
-// An absent entry is an error.
+// Hold marks the entry of slug as held, so it outlasts its owner's process.
 func (s *Store) Hold(slug string) error {
 	return s.update(slug, func(entry *Entry) { entry.Held = true })
 }
@@ -284,7 +290,8 @@ func (s *Store) update(slug string, change func(*Entry)) error {
 	return nil
 }
 
-// Remove deletes the entry of slug; an absent one is no error.
+// Remove deletes the entry of slug;
+// an absent one is no error.
 func (s *Store) Remove(slug string) error {
 	_, err := removeRecord(s.entryPath(slug), func(Entry) bool { return true })
 	if err != nil {
@@ -377,7 +384,8 @@ func (s *Store) ReadMark() (MoveMark, bool, error) {
 	return mark, found, nil
 }
 
-// RemoveMark deletes the standing move mark; an absent one is no error.
+// RemoveMark deletes the standing move mark;
+// an absent one is no error.
 func (s *Store) RemoveMark() error {
 	if _, err := removeRecord(s.markPath(), func(MoveMark) bool { return true }); err != nil {
 		return fmt.Errorf("remove landing move mark: %w", err)
@@ -407,7 +415,8 @@ func (s *Store) ReadGateMark() (GateMark, bool, error) {
 	return mark, true, nil
 }
 
-// RemoveGateMark deletes the standing gate mark; an absent one is no error.
+// RemoveGateMark deletes the standing gate mark;
+// an absent one is no error.
 func (s *Store) RemoveGateMark() error {
 	if _, err := removeRecord(s.gateMarkPath(), func(GateMark) bool { return true }); err != nil {
 		return fmt.Errorf("remove landing gate mark: %w", err)

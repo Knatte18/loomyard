@@ -1,7 +1,7 @@
 //go:build !windows
 
 // owneronly_other.go is the non-Windows half of hardenFile.
-// These platforms honor the permission bits, so 0600 is enough; owneronly_windows.go also installs an ACL.
+// These platforms honor the permission bits, so 0600 is enough.
 
 package hubview
 

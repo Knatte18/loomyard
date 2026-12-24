@@ -31,7 +31,6 @@ func Invocable(cmd *cobra.Command) bool {
 // An invocable command prints in leaf form when its audience annotation matches.
 // A command without an annotation never prints in leaf form.
 // A command's index note prints only in the audience its IndexNoteAudienceAnnotation names.
-// It walks root in memory and reads no file.
 func RenderIndex(root *cobra.Command, audience string) string {
 	var builder strings.Builder
 	for _, line := range indexLines(root, audience, -1) {
@@ -41,7 +40,8 @@ func RenderIndex(root *cobra.Command, audience string) string {
 	return builder.String()
 }
 
-// indexLines returns the index lines for cmd and everything below it; the root, at depth -1, has no line of its own.
+// indexLines returns the index lines for cmd and everything below it;
+// the root, at depth -1, has no line of its own.
 func indexLines(cmd *cobra.Command, audience string, depth int) []string {
 	var childLines []string
 	for _, child := range cmd.Commands() {

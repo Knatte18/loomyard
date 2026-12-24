@@ -1,5 +1,5 @@
-// reexecguard_integration_test.go pins that a test binary started with a lym verb exits at Main without running a test.
-// Every package's TestMain calls Main, so this one binary proves the guard for them all.
+// reexecguard_integration_test.go pins that a test binary started with a lym verb exits without running a test.
+// This one binary proves the guard for every package's test binary.
 
 package testmain
 

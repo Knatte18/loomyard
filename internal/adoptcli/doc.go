@@ -2,8 +2,6 @@
 // Its verbs are `lym adopt <beam>...`, `lym adopt root`, `lym adopt --all` and `lym adopt --here`.
 // It also has `lym adopt --archives <subject>...`, with the flags `--take-hold` and `--no-orch`.
 // It takes over beam projects, or root, and the runs under them from the other machine of the operator.
-// It calls each owning module's function in-process, so no module learns another's state,
-// and it has no engine package of its own.
 //
 // # The verb
 //
@@ -29,11 +27,11 @@
 //
 // The hold is the Bolt record that stops every other machine's adopt and every run's start while this one runs.
 // It stands until a green check clears it; a failing check turns it into an adopt-fix hold that names a fix task.
-// Only `boardengine`'s setters write it.
+// Only its setters write it.
 //
 // `--take-hold` moves another machine's hold over the same subjects to this machine.
 // It skips no check and lets no run go on before a green check.
-// A shell-guard row denies it to agents.
+// It is denied to agents.
 // The refusal a plain adopt returns over another machine's hold never names the flag.
 //
 // # The here call

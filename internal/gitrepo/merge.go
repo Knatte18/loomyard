@@ -1,6 +1,6 @@
-// merge.go holds the single-repo merge primitives: MergeStart and MergeConclude drive a merge.
-// The other methods stage files, probe merge state, and resolve refs.
-// They also read commits and compute a merge tree, and MergeFFOnly advances a repo fast-forward only.
+// merge.go holds the single-repo merge primitives: starting and concluding a merge, staging files,
+// probing merge state, resolving refs, reading and writing commits, computing a merge tree,
+// and advancing a repo fast-forward only.
 
 package gitrepo
 
@@ -32,29 +32,15 @@ const (
 	MergeAlreadyUpToDate                     // nothing to do
 )
 
-// MergeStart merges ref into the repo without committing, and classifies the resulting state.
-// With squash false it runs `git merge --ff --no-commit <ref>`; with squash true it runs `git merge --squash <ref>`.
-// The `--ff` is pinned on the command line, not left to config.
-// Git's default changes when an operator sets `merge.ff` to `only` or `false`.
-// Then every non-fast-forward merge aborts, or every fast-forward makes a merge commit.
-// The classification below would otherwise read a state the caller never asked for.
-// The squash form needs no pin, because `merge.ff` does not apply to `--squash`.
-// A conflicted merge exits non-zero, so the error is a *gitexec.GitError.
-// MergeStart classifies on repo state, never on the exit code alone.
-// On a GitError it probes ConflictedFiles: a non-empty result means MergeConflicted,
-// and an empty one returns the merge error.
-// On success it probes the index with `git diff --cached --quiet` and the live merge via MergeHeadPresent.
-// It also checks whether HEAD moved since before the call.
-// A live MERGE_HEAD means MergeStaged, whatever the index diff says.
-// The arm is not redundant: a real merge whose result tree equals HEAD's stages nothing and moves no HEAD,
-// yet `git commit` would still land a two-parent commit for it.
-// Such a merge happens when the same change reaches both branches independently.
-// Classifying it as MergeAlreadyUpToDate would have the caller drop its merge record while MERGE_HEAD stays live.
-// The squash form writes no MERGE_HEAD, so an empty squash result is MergeAlreadyUpToDate: there is nothing to commit.
-// Otherwise HEAD moved with nothing staged means MergeFastForwarded;
-// nothing staged, no MERGE_HEAD and an unmoved HEAD means MergeAlreadyUpToDate;
-// anything else means MergeStaged.
-// A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
+// MergeStart merges ref into the repo without committing and returns the state the merge leaves the repo in.
+// With squash false it runs `git merge --ff --no-commit <ref>`, and with squash true `git merge --squash <ref>`.
+// The `merge.ff` setting does not change the result.
+// A conflicted merge returns MergeConflicted and no error.
+// A merge left live without conflicts is MergeStaged even when it stages nothing,
+// as when the same change reached both branches independently:
+// `git commit` still makes a two-parent commit for it.
+// A squash writes no MERGE_HEAD, so one that stages nothing is MergeAlreadyUpToDate.
+// It returns ErrInvalidSHA for a ref with a leading '-'.
 func (r *Repo) MergeStart(ref string, squash bool) (MergeOutcome, error) {
 	if squash {
 		return r.mergeWithoutCommit(ref, "--squash")
@@ -64,8 +50,8 @@ func (r *Repo) MergeStart(ref string, squash bool) (MergeOutcome, error) {
 
 // MergeStartNoFastForward merges ref into the repo without committing and never fast-forwards,
 // so a ref that descends from HEAD still stages a merge to conclude with a message of the caller's.
-// It runs `git merge --no-ff --no-commit <ref>` and classifies the resulting state as MergeStart does.
-// A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
+// It returns the state `git merge --no-ff --no-commit <ref>` leaves the repo in.
+// It returns ErrInvalidSHA for a ref with a leading '-'.
 func (r *Repo) MergeStartNoFastForward(ref string) (MergeOutcome, error) {
 	return r.mergeWithoutCommit(ref, "--no-ff", "--no-commit")
 }
@@ -132,9 +118,8 @@ func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, er
 	}
 }
 
-// MergeConclude commits a staged merge or staged squash.
-// With a non-empty msg it runs `git commit -m <msg>`.
-// With an empty one it runs `git commit --no-edit`, which takes the prepared MERGE_MSG or SQUASH_MSG.
+// MergeConclude commits a staged merge or staged squash with msg as its message.
+// An empty msg commits with `git commit --no-edit`, which takes the prepared MERGE_MSG or SQUASH_MSG.
 // The `--no-edit` is mandatory: without it, `git commit` opens the configured editor.
 // A non-interactive caller would then hang forever.
 func (r *Repo) MergeConclude(msg string) error {
@@ -150,15 +135,12 @@ func (r *Repo) MergeConclude(msg string) error {
 	return nil
 }
 
-// ConflictedFiles lists the unmerged paths, relative to the repo root, via `git diff --name-only --diff-filter=U -z`.
-// The `-z` is mandatory: without it git C-quotes any path with bytes outside core.quotepath's default ASCII set.
-// A conflicted `ä.txt` then comes back as the literal `"\303\244.txt"`, quotes included, which is no worktree path.
-// Callers could then never match that form against a real path.
-// `-z` emits raw path bytes, NUL-separated, unconditionally.
+// ConflictedFiles returns the unmerged paths, relative to the repo root, each once, in index order.
 // It returns an empty, never nil, slice when there are none.
-// The paths are the index entries with a non-zero stage, each listed once, in index order, read in process.
-// Git answers when this handle reads through git or the index cannot be decoded in process.
-// It also answers when an unmerged entry is a submodule, since git's diff settings can hide a submodule conflict.
+// A submodule conflict that git's diff settings hide is left out.
+// The `-z` in `git diff --name-only --diff-filter=U -z` is mandatory:
+// without it git C-quotes any path with bytes outside core.quotepath's default ASCII set,
+// so `ä.txt` comes back as the literal `"\303\244.txt"`, quotes included, which is no worktree path.
 func (r *Repo) ConflictedFiles() ([]string, error) {
 	if files, err := r.conflictedFilesInProcess(); err == nil {
 		return files, nil
@@ -178,7 +160,6 @@ func (r *Repo) ConflictedFiles() ([]string, error) {
 }
 
 // conflictedFilesInProcess lists the paths with an unmerged index entry, each once, in index order.
-// It is errAskGit when the index cannot be read in process or an unmerged entry is a submodule.
 func (r *Repo) conflictedFilesInProcess() ([]string, error) {
 	entries, err := r.indexEntriesInProcess()
 	if err != nil {
@@ -200,9 +181,9 @@ func (r *Repo) conflictedFilesInProcess() ([]string, error) {
 }
 
 // StageResolved stages the repo-root-relative paths a caller has resolved on disk mid-merge, including removals.
-// An empty or nil paths slice is a no-op that never runs git.
-// It runs `git add -A -- <paths>`, with `-A` pinned on the command line.
-// The behavior then does not depend on the git version or config in use.
+// An empty or nil paths slice is a no-op.
+// `-A` is pinned on the command line of `git add -A -- <paths>`,
+// so the behavior does not depend on the git version or config in use.
 func (r *Repo) StageResolved(paths []string) error {
 	if len(paths) == 0 {
 		return nil
@@ -217,7 +198,7 @@ func (r *Repo) StageResolved(paths []string) error {
 
 // StageTrackedChanges stages every tracked modification and deletion, and nothing untracked, via `git add -u`.
 // It lets a caller land edits to tracked files mid-merge.
-// `-u` takes no pathspec, so it cannot be aimed at an untracked or ignored path, and it never force-adds.
+// It never force-adds.
 // A tree with nothing tracked to stage is a successful no-op.
 func (r *Repo) StageTrackedChanges() error {
 	if _, err := r.runChecked("add", "-u"); err != nil {
@@ -228,14 +209,12 @@ func (r *Repo) StageTrackedChanges() error {
 
 // MergeHeads returns every commit the live merge merges in, one SHA per MERGE_HEAD entry, in git's recorded order.
 // It returns an empty, never nil, slice when no merge is live.
-// It answers which merge is in progress, where MergeHeadPresent answers only whether one is.
-// A caller concluding a recorded merge must compare these SHAs, since `git commit` commits whatever MERGE_HEAD names.
-// Without that check, an operator's plain-git merge would be committed as the caller's own.
-// It reads the file rather than shelling a rev-parse query, because MERGE_HEAD may hold several entries.
-// Every rev-parse spelling collapses it to the first entry, and for-each-ref and show-ref print nothing for it.
-// A first-entry answer would let an octopus merge pass an equality check against the expected SHA.
-// The file itself is the only complete source.
-// It lives in the per-worktree git directory, which GitDir names.
+// Before concluding a recorded merge, compare these SHAs with the recorded ones, since `git commit`
+// commits whatever MERGE_HEAD names, an operator's plain-git merge included.
+// Never read them with `git rev-parse`, `git for-each-ref` or `git show-ref`:
+// every rev-parse spelling gives only the first of several entries,
+// which would let an octopus merge pass an equality check against the expected SHA,
+// and the other two print nothing for MERGE_HEAD.
 func (r *Repo) MergeHeads() ([]string, error) {
 	gitDir, err := r.GitDir()
 	if err != nil {
@@ -261,7 +240,6 @@ func (r *Repo) MergeHeads() ([]string, error) {
 }
 
 // MergeHeadPresent reports whether a merge is live: the MERGE_HEAD file in the per-worktree git directory holds an entry.
-// It reads the file and never runs git; an unreadable file is an error.
 func (r *Repo) MergeHeadPresent() (bool, error) {
 	heads, err := r.MergeHeads()
 	if err != nil {
@@ -272,9 +250,7 @@ func (r *Repo) MergeHeadPresent() (bool, error) {
 
 // HeadDetached reports whether HEAD points straight at a commit instead of at a branch.
 // A merge concluded on a detached HEAD lands a commit no ref reaches, and the next checkout discards it silently.
-// Callers need it as a precondition, since the other half of a two-sided merge may already have landed.
-// Detachment is reported as a boolean rather than an error, so it is never mistaken for a failed read.
-// This is a go-git read of on-disk state, so it stays off the gitrepo Client Boundary Invariant's pinned CLI list.
+// Check it as a precondition, since the other half of a two-sided merge may already have landed.
 func (r *Repo) HeadDetached() (bool, error) {
 	return readGoGit(r, func(repo *git.Repository) (bool, error) {
 		head, err := repo.Reference(plumbing.HEAD, false)
@@ -286,8 +262,7 @@ func (r *Repo) HeadDetached() (bool, error) {
 }
 
 // MergeFFOnly advances the repo to ref via `git merge --ff-only <ref>`.
-// It fails rather than discarding local commits, as `reset --hard` would, when the advance is not a fast-forward.
-// A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
+// It returns ErrInvalidSHA for a ref with a leading '-'.
 func (r *Repo) MergeFFOnly(ref string) error {
 	if strings.HasPrefix(ref, "-") {
 		return ErrInvalidSHA
@@ -301,10 +276,9 @@ func (r *Repo) MergeFFOnly(ref string) error {
 // CommitParents returns sha's parent SHAs in git's recorded order, first parent first.
 // A merge's parents[0] is the branch it was made on, and parents[1:] are the merged-in tips.
 // A root commit returns an empty, never nil, slice.
-// Callers use exact parentage, not HEAD movement, to tell which merge a commit concludes.
-// While a merge record is live, an operator may land an unrelated commit; parentage tells the two apart.
-// Returns ErrInvalidSHA when sha is not a valid hex object name.
-// This is a go-git read of on-disk state, so it stays off the gitrepo Client Boundary Invariant's pinned CLI list.
+// Use exact parentage, not HEAD movement, to tell which merge a commit concludes:
+// while a merge record is live, an operator may land an unrelated commit.
+// It returns ErrInvalidSHA when sha is not a valid hex object name.
 func (r *Repo) CommitParents(sha string) ([]string, error) {
 	if !validSHA(sha) {
 		return nil, ErrInvalidSHA
@@ -324,10 +298,8 @@ func (r *Repo) CommitParents(sha string) ([]string, error) {
 	return parents, nil
 }
 
-// ResolveSHA resolves a ref to a full SHA via go-git.
+// ResolveSHA resolves a ref to a full SHA.
 // The ref may be a branch, a remote-tracking ref such as `origin/<branch>`, or a SHA.
-// A resolution failure returns a wrapped error that callers can treat as not found.
-// This is a go-git read of on-disk state, so it stays off the gitrepo Client Boundary Invariant's pinned CLI list.
 func (r *Repo) ResolveSHA(ref string) (string, error) {
 	hash, err := readGoGit(r, func(repo *git.Repository) (*plumbing.Hash, error) {
 		return repo.ResolveRevision(plumbing.Revision(ref))
@@ -340,7 +312,6 @@ func (r *Repo) ResolveSHA(ref string) (string, error) {
 
 // CommitTree returns the tree SHA that sha's commit records.
 // It returns ErrInvalidSHA when sha is not a valid hex object name.
-// This is a go-git read of on-disk state, so it stays off the gitrepo Client Boundary Invariant's pinned CLI list.
 func (r *Repo) CommitTree(sha string) (string, error) {
 	if !validSHA(sha) {
 		return "", ErrInvalidSHA
@@ -360,9 +331,7 @@ func (r *Repo) CommitTree(sha string) (string, error) {
 // It returns the resulting tree SHA and clean=true when the merge has no conflicts.
 // A conflicted merge returns clean=false with an empty tree.
 // The conflicted tree would carry markers that no commit should be compared against.
-// ours and theirs are validated before git runs, and an invalid one returns ErrInvalidSHA.
-// It runs the CLI, since go-git has no merge machinery.
-// It is therefore on the gitrepo Client Boundary Invariant's pinned list.
+// It returns ErrInvalidSHA when ours or theirs is not a valid hex object name.
 // The process keeps git's answer for two full commit names of one repository and gives it again without running git.
 // A change to the repository's merge config or attributes made while the process runs is not seen by a kept answer.
 func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err error) {
@@ -448,7 +417,7 @@ func keepMergeTreeAnswer(key mergeTreeKey, answer mergeTreeAnswer) {
 // WriteCommitTree writes a commit holding tree and returns the new commit's SHA.
 // The commit takes parents, in order, as its parents and message as its message.
 // It moves no ref and touches neither the index nor the working tree.
-// tree and every parent are validated before git runs, and an invalid one returns ErrInvalidSHA.
+// It returns ErrInvalidSHA when tree or a parent is not a valid hex object name.
 func (r *Repo) WriteCommitTree(tree string, parents []string, message string) (string, error) {
 	args, err := commitTreeArgs(tree, parents, message)
 	if err != nil {
@@ -464,7 +433,7 @@ func (r *Repo) WriteCommitTree(tree string, parents []string, message string) (s
 // WriteCommitTreeAs writes a commit holding tree, with parents in order, message and author, and returns its SHA.
 // A zero author leaves git's configured author in place.
 // It moves no ref and touches neither the index nor the working tree.
-// tree and every parent are validated before git runs, and an invalid one returns ErrInvalidSHA.
+// It returns ErrInvalidSHA when tree or a parent is not a valid hex object name.
 func (r *Repo) WriteCommitTreeAs(tree string, parents []string, message string, author CommitAuthor) (string, error) {
 	args, err := commitTreeArgs(tree, parents, message)
 	if err != nil {

@@ -34,15 +34,15 @@ var ErrRenameToolUnrunnable = errors.New("the hub's rename tool does not run on 
 type RenameCheckRunner func(command, dir string) (exitCode int, output string, err error)
 
 // RunRenameCheck runs command through the platform shell from dir, with the parent's environment.
-// It stops the command's process group once the command outruns its timeout and returns the timeout as err.
+// It stops the command's process group once the command outruns its timeout.
 func RunRenameCheck(command, dir string) (int, string, error) {
 	return runRenameCheckIn(nil, command, dir)
 }
 
 // RenameCheckRunnerWithEnv returns a runner whose commands get the parent's environment and the entries of vars.
 // Each entry is NAME=value and replaces an inherited one of its name.
-// The .NET build-server switches are set last, so a check that builds leaves no build server behind.
-// vars is called before each command, and its error is returned as err without running the command.
+// The .NET build-server switches override both, so a check that builds leaves no build server behind.
+// vars is called before each command.
 // The command is bounded by the same timeout as one run with the parent's environment alone.
 func RenameCheckRunnerWithEnv(vars func() ([]string, error)) RenameCheckRunner {
 	return func(command, dir string) (int, string, error) {
@@ -58,7 +58,8 @@ func RenameCheckRunnerWithEnv(vars func() ([]string, error)) RenameCheckRunner {
 	}
 }
 
-// runRenameCheckIn runs command from dir under the timeout, with env as verifyrun.Run takes it.
+// runRenameCheckIn runs command from dir under the timeout.
+// A nil env gives the command the parent's environment, and any other env is its whole environment.
 func runRenameCheckIn(env []string, command, dir string) (int, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), renameCheckTimeout)
 	defer cancel()
@@ -70,8 +71,7 @@ func runRenameCheckIn(env []string, command, dir string) (int, string, error) {
 // CheckRenameTools runs each of checks in order through run from dir and stops at the first that fails.
 // A check fails when it exits non-zero or cannot run to an exit.
 // Its error wraps ErrRenameToolUnrunnable and names the command, the directory and the exit code or cause.
-// For a non-zero exit it also quotes the tail of the command's output.
-// It does the same for an exit code of -1 with no error, which it words as a kill by a signal.
+// For a non-zero exit, a kill by a signal included, it also quotes the tail of the command's output.
 // An empty checks runs nothing and returns nil.
 func CheckRenameTools(checks []string, dir string, run RenameCheckRunner) error {
 	key := RenameChecksKeyName()
@@ -90,7 +90,7 @@ func CheckRenameTools(checks []string, dir string, run RenameCheckRunner) error 
 	return nil
 }
 
-// outputTail returns output trimmed of surrounding whitespace and cut to its last renameCheckOutputTail bytes.
+// outputTail returns output trimmed of surrounding whitespace and, when long, cut to its last bytes.
 // A cut output opens with an ellipsis, and an output with nothing left reads "no output".
 func outputTail(output string) string {
 	output = strings.TrimSpace(output)

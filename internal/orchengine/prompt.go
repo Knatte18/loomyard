@@ -1,12 +1,11 @@
 // prompt.go renders the orch role and the orch stencils.
 // The role and its on-demand files are filled from their embedded bytes, since no hub may edit them.
 // Every other stencil is read at call time from the caller's stencils directory, per the Stencil Ownership Invariant.
-// Each text is filled with stencil.Fill, which drops the leading comment of the stencil.
-// The role, its on-demand files and the note template render to files a session reads;
-// the note requests and the refusal of a `defer` render to the mail body creel posts.
-// Every other render is one creel text line or a shuttle launch pointer, so it must render to one line;
-// an operator override that breaks that fails here, naming the stencil to fix.
-// WithPresence appends the line that says whether the operator is away to a pointer.
+// No render keeps its stencil's leading comment.
+// The role, its on-demand files and the note template render to files;
+// the note requests and the refusal of a `defer` render to mail bodies.
+// Every other render is a typed line or a launch pointer, so it must render to one line.
+// It also appends to a pointer the line that says whether the operator is away.
 
 package orchengine
 
@@ -28,8 +27,8 @@ import (
 )
 
 // WithPresence returns pointer with a sentence appended that says whether the operator is away from the orch or present.
-// The state is read from p.AwayPath under p.CreelName, and an orch with no entry there reads as present.
-// The sentence joins the pointer's own line, since a typed pointer is one creel text line.
+// p.AwayPath names the away record and p.CreelName the orch's entry in it, and an orch with no entry reads as present.
+// The sentence joins the pointer's own line, so a one-line pointer stays one line.
 // An empty path and a record that cannot be read leave the pointer as it is; a failed read is logged.
 func WithPresence(p Paths, pointer string) string {
 	if p.AwayPath == "" {
@@ -43,7 +42,7 @@ func WithPresence(p Paths, pointer string) string {
 	return pointer + " The " + away.Line() + "."
 }
 
-// RoleRequest names a request mail lym sends the orch only while a config key turns its feature on.
+// RoleRequest names a request mail the orch is sent only while a config key turns its feature on.
 // Its value is the role's marker that renders the pointer to the on-demand file handling that mail.
 type RoleRequest string
 
@@ -104,7 +103,7 @@ const (
 const exitRelaunchBeamMarker = "beam"
 
 // removedRoleFiles names the on-demand files an earlier release rendered beside the role and no release renders now.
-// RenderRoleFile deletes a copy of each, so a role directory never keeps a file the role no longer points to.
+// A copy of one is deleted from the role directory, so it never keeps a file the role no longer points to.
 var removedRoleFiles = []string{
 	"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md",
 	"role-record-review.md", "role-code-review.md", "role-drift-judge.md",
@@ -119,15 +118,14 @@ const requestUnpointedMarker = "request_unpointed"
 
 // RenderRoleFile renders the orch role to p.RolePath and each of its on-demand files beside it, creating the directory.
 // The texts come from the bytes built into the binary, never from a board copy, so no hub can change them.
-// What the orch's worktree has active is read through p's seams at each render.
-// So a config change reaches the next render.
+// Each render reflects what the orch's worktree has active at that time, so a config change reaches the next render.
 // The role points to a request mail's on-demand file only for a request p.Requests reports as able to reach the orch.
 // While any request has no pointer, the role also says what to read for a mail from a run released after the render.
-// The decision-note title marker is filled with the title form for the placeholder slug "<slug>".
+// The role gives the decision-note title form for the placeholder slug "<slug>".
 // The render is the same at every autonomy level, and every on-demand file renders with no values.
-// A copy of a file in removedRoleFiles that an earlier render left beside the role is deleted.
-// The on-demand files are written first, so a role a session reads never names a file not yet there.
-// Each write is a temporary file and a rename, so a reader never sees a partial file when two renders overlap.
+// A copy an earlier render left beside the role of an on-demand file no release renders now is deleted.
+// The role never names an on-demand file that is not yet there.
+// A reader never sees a partial file when two renders overlap.
 // A file that already holds its text is left untouched, so a file's modification time moves only when its text changes.
 func RenderRoleFile(p Paths) error {
 	dir := filepath.Dir(p.RolePath)
@@ -169,9 +167,9 @@ type SideFile struct {
 }
 
 // HubRole returns the orch role's text as it renders for an orch that every request mail can reach.
-// Its leading comment is dropped, and it serves a reader of the whole hub rather than one orch's session.
-// One orch's own copy points to a request mail's on-demand file only while that mail can reach it.
-// It also returns the on-demand files the role lists, in the role's order.
+// Its leading comment is dropped, and the text is the view of the whole hub rather than of one orch's session:
+// one orch's own copy points to a request mail's on-demand file only while that mail can reach it.
+// HubRole also returns the on-demand files the role lists, in the role's order.
 // Each comes with the event that sends the orch to it.
 func HubRole() (role string, sideFiles []SideFile, err error) {
 	role, err = fill(roleName, orchrole.Role, roleValues(everyRequest()), nil, false)
@@ -236,7 +234,7 @@ func roleFilesChangedSince(path string, since time.Time) (bool, error) {
 }
 
 // DecisionNoteTitle returns the title prefix a decision note for the held task slug starts with: "Decision for <slug>:".
-// It is the one declaration of the form: the orch role render and the no-record way forward of "lym loom decision add" both call it.
+// It is the one declaration of the form.
 // The colon keeps a slug from matching a longer slug that starts with it, and the match is case-sensitive.
 func DecisionNoteTitle(slug string) string {
 	return "Decision for " + slug + ":"
@@ -382,7 +380,7 @@ func writeFilled(name string, template []byte, path string, values map[string]st
 }
 
 // render reads and fills one stencil.
-// singleLine trims surrounding whitespace and errors when a newline remains.
+// With singleLine set, the result is one line with surrounding whitespace trimmed.
 func render(stencilsDir, name string, values map[string]string, singleLine bool) (string, error) {
 	template, err := stencilstore.Read(stencilsDir, name)
 	if err != nil {
@@ -393,7 +391,7 @@ func render(stencilsDir, name string, values map[string]string, singleLine bool)
 
 // fill fills template, named name in errors, with values.
 // A marker named in optional may be blank; every other marker must be filled.
-// singleLine trims surrounding whitespace and errors when a newline remains.
+// With singleLine set, the result is one line with surrounding whitespace trimmed.
 func fill(name string, template []byte, values map[string]string, optional []string, singleLine bool) (string, error) {
 	filled, err := stencil.FillOptional(template, values, optional)
 	if err != nil {

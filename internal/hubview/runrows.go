@@ -74,7 +74,8 @@ type rowLine struct {
 	Round string
 	// Halted marks the current row of a halted run.
 	Halted bool
-	// Bar is the row on the time axis; its zero value draws none.
+	// Bar is the row on the time axis;
+	// its zero value draws none.
 	Bar rowBar
 }
 

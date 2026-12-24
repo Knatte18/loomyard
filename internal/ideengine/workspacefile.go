@@ -1,4 +1,4 @@
-// workspacefile.go builds the bytes of a hub's VS Code workspace files from fabric's description of each.
+// workspacefile.go builds the bytes of a hub's VS Code workspace files from a description of each.
 
 package ideengine
 
@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/vscode"
 )
 
-// Workspace is the workspace builder a process installs so that fabric writes VS Code workspace files.
+// Workspace is the workspace builder a process installs to have VS Code workspace files written.
 var Workspace = fabricengine.WorkspaceBuilder{
 	Check: CheckPrimeSettings,
 	Build: BuildWorkspaceFile,
@@ -35,8 +35,7 @@ func CheckPrimeSettings(primeAnchor string) error {
 
 // BuildWorkspaceFile returns the bytes of the workspace file that file describes.
 // The file splices the .vscode/settings.json of its worktree with the workspace look set.
-// A beam with no settings of its own, an unreadable one or no readable anchor splices the prime's,
-// and an unreadable prime settings file is an error.
+// A beam with no settings of its own, an unreadable one or no readable anchor splices the prime's.
 // A file with an anchor carries one "beam start" task that runs in it, for the beam or for the root subject.
 func BuildWorkspaceFile(file fabriclayout.WorkspaceFile) ([]byte, error) {
 	var settings []byte

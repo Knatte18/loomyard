@@ -1,9 +1,6 @@
-// cache.go implements the cross-platform half of githubclient's machine-global token cache.
-// It resolves the cache directory, defines the on-disk schema, and computes freshness.
-// The cache directory is lym's per-user credential directory.
-// It writes the file by atomic replace.
-// File hardening, which keeps the cache file readable only by its owner, is delegated to the hardenCacheFile hook.
-// The hook is implemented per platform in cache_windows.go and cache_other.go.
+// cache.go implements the cross-platform half of githubclient's machine-global token cache:
+// where the cache file lives, what it holds and how long its token stays fresh.
+// The cache file is readable only by its owner.
 
 package githubclient
 
@@ -16,7 +13,7 @@ import (
 )
 
 // cacheFreshness is how long a cached token is trusted before falling back to `gh auth token`.
-// The age check runs at read time, so changing this value needs no change to the stored file.
+// Changing this value needs no change to the stored file.
 const cacheFreshness = 12 * time.Hour
 
 // credentialFileName is the on-disk name of the cache file within its resolved directory.
@@ -24,14 +21,14 @@ const credentialFileName = "credentials.json"
 
 // cachedCredentials is the on-disk token cache schema, with exactly two fields.
 // ResolvedAt is an RFC 3339 UTC time.
-// A file that deviates from this schema is a cache miss, never a fatal error.
+// A file that deviates from this schema is a cache miss.
 type cachedCredentials struct {
 	Token      string `json:"token"`
 	ResolvedAt string `json:"resolved_at"`
 }
 
 // cacheMu serializes cache reads and writes within this process.
-// An atomic rename on write keeps concurrent processes safe.
+// Concurrent processes are safe too.
 var cacheMu sync.Mutex
 
 // cacheDir resolves the cache directory, lym's per-user credential directory.
@@ -44,7 +41,7 @@ func cacheDir() (string, bool) {
 }
 
 // credentialFilePath resolves the full path to the cache file.
-// It returns ("", false) when cacheDir cannot resolve the directory.
+// It returns ("", false) when the directory does not resolve.
 func credentialFilePath() (string, bool) {
 	dir, ok := cacheDir()
 	if !ok {
@@ -93,9 +90,8 @@ func readCachedToken() (string, bool) {
 	return creds.Token, true
 }
 
-// writeCachedToken atomically writes token to the cache file, via a temp file and a rename.
-// It hardens the temp file before the rename, so the cache file never appears unhardened.
-// A failure at any step is silent and leaves the cache file unchanged.
+// writeCachedToken atomically writes token to the cache file, which never appears unhardened.
+// A failure is silent and leaves the cache file unchanged.
 func writeCachedToken(token string) {
 	dir, ok := cacheDir()
 	if !ok {

@@ -1,5 +1,4 @@
 // fixture_test.go holds the C# tree and expectations the derivation tests of every tier share.
-// It serves every tier's tests, since the package's one test binary holds them all.
 
 package dotnetimpact
 
@@ -8,7 +7,7 @@ import "strings"
 // treeDir is the tier directory the shared tree sits under.
 const treeDir = "cs"
 
-// csTree is a small C# tree.
+// csTree returns a small C# tree.
 // It holds a library, and a test project with one fixture naming the library's type and one naming nothing.
 // It also holds files outside the tier directory.
 func csTree() map[string]string {
@@ -24,7 +23,7 @@ func csTree() map[string]string {
 	}
 }
 
-// circleScope is the Scope of a change to Circle in csTree.
+// circleScope returns the Scope of a change to Circle in the shared tree.
 func circleScope() Scope {
 	return Scope{Projects: []Project{{
 		Path:  "Lib.Tests/Lib.Tests.csproj",
@@ -32,7 +31,7 @@ func circleScope() Scope {
 	}}}
 }
 
-// isMarkdown is the inert predicate of the tests: a Markdown file is inert.
+// isMarkdown reports whether rel is a Markdown file, which the tests treat as inert.
 func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
 }

@@ -28,11 +28,10 @@ const boardDoneStatus = "done"
 
 // scratchSegment removes the direct children of dir that nothing still needs and returns their names.
 // With apply false, it only lists them.
-// A child qualifies when neither it nor anything below it was modified within the last scratchMaxAge,
+// A child qualifies when neither it nor anything below it was modified within the retention age,
 // and no board entry that is not done cites its ".scratch/<name>" path in its title, brief or body.
 // A link is judged on its own modification time and removed as a link, never followed.
 // A missing dir is an empty segment.
-// The board is read first; a read error fails the segment with nothing removed.
 func scratchSegment(dir string, readBoard func() ([]boardengine.Task, error), now time.Time, apply bool) ([]string, error) {
 	tasks, err := readBoard()
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// The three states a node passes through while Check searches the done-edge subgraph for cycles:
+// The states of a node in the search of the done-edge subgraph for cycles:
 // unvisited, visiting (on the current walk's path), or finished (no cycle through it remains to be found).
 const (
 	stateUnvisited = iota
@@ -20,15 +20,13 @@ const (
 )
 
 // Check inspects an assembled OnDone/OnStuck graph and reports every structural defect it finds.
-// Its findings come in a fixed order that its tests pin.
-// It reads only Name, OnDone, and OnStuck from each shedengine.ProducerDef.
-// It never dereferences Producer, so a ProducerDef with a nil Producer is valid input,
-// and it never reads Segment or MaxBounces.
-// Check never panics and never returns an error; a clean graph returns nil, not an empty non-nil slice.
+// Its findings come in a fixed order.
+// It reads only Name, OnDone, and OnStuck from each shedengine.ProducerDef,
+// so a ProducerDef with a nil Producer is valid input.
+// A clean graph returns nil, not an empty non-nil slice.
 func Check(producers []shedengine.ProducerDef, entry string, terminals []string) []Finding {
 	indexByName := buildIndexByName(producers)
 
-	// Endpoint findings short-circuit every check below.
 	// Reachability and terminality are meaningless without the told endpoints,
 	// so an endpoint defect is reported alone, not beside derived noise.
 	var endpointFindings []Finding
@@ -53,12 +51,10 @@ func Check(producers []shedengine.ProducerDef, entry string, terminals []string)
 		return endpointFindings
 	}
 
-	// liveIdx holds the list index of every live row, in list order.
-	// A row is live when its index is the first one indexByName records for its Name;
-	// otherwise it is shadowed.
+	// A row is live when it is the first with its Name; a later row with that Name is shadowed.
+	// A name resolves to its first row, so a run never reaches a shadowed one.
 	// A shadowed row contributes no edges to the graph.
 	// Every check below skips it, except unreachable, which always reports it.
-	// The first-match scan in `shedengine.findProducer` means a run never reaches a shadowed row.
 	liveIdx := make([]int, 0, len(producers))
 	for i, p := range producers {
 		if indexByName[p.Name] == i {
@@ -66,12 +62,11 @@ func Check(producers []shedengine.ProducerDef, entry string, terminals []string)
 		}
 	}
 
-	// A check keyed on a raw field value reads the field as supplied: the unexpected-terminal check reads OnDone == "".
-	// A check keyed on graph structure (reachability, done-cycle, blind-gate) reads the post-drop graph.
-	// In that graph a dangling edge is already removed.
-	// Two consequences follow.
-	// A row with a dangling OnDone is never also reported as an unexpected terminal,
-	// and a row whose stuck edge dangles has no stuck edge at all in the post-drop graph, so it can never be a blind gate.
+	// A check keyed on a raw field value reads the field as supplied.
+	// A check keyed on graph structure (reachability, done-cycle, blind-gate) reads the post-drop graph,
+	// which has every dangling edge removed.
+	// So a row with a dangling OnDone is never also reported as an unexpected terminal,
+	// and a row whose stuck edge dangles can never be a blind gate.
 	onDoneIdx := make(map[int]int, len(liveIdx))
 	onStuckIdx := make(map[int]int, len(liveIdx))
 	var danglingFindings []Finding
@@ -127,7 +122,7 @@ func Check(producers []shedengine.ProducerDef, entry string, terminals []string)
 		p := producers[i]
 		target, ok := onStuckIdx[i]
 		if !ok || target == i {
-			// No stuck edge at all (the escalate-to-human sentinel), or a self-bounce.
+			// No stuck edge is the escalate-to-human sentinel.
 			// A self-bounce is trivially not blind, and it is legal and budgeted.
 			continue
 		}
@@ -149,8 +144,7 @@ func Check(producers []shedengine.ProducerDef, entry string, terminals []string)
 	return result
 }
 
-// buildIndexByName records the first list index at which each Name occurs, in a single forward pass.
-// It matches the first-match scan of `findProducer` in `internal/shedengine/run.go`.
+// buildIndexByName returns the first list index at which each Name occurs.
 // The returned map is for lookups only and must never be range-iterated:
 // Go map iteration order is randomised, and the output order of Check is a pinned contract.
 func buildIndexByName(producers []shedengine.ProducerDef) map[string]int {
@@ -163,8 +157,8 @@ func buildIndexByName(producers []shedengine.ProducerDef) map[string]int {
 	return indexByName
 }
 
-// reachableIndices walks both done and stuck edges (post-drop) from start, over list indices.
-// It returns every index the walk reaches, including start itself.
+// reachableIndices returns every list index reachable from start over done and stuck edges (post-drop),
+// including start itself.
 func reachableIndices(start int, onDoneIdx, onStuckIdx map[int]int) map[int]bool {
 	visited := map[int]bool{start: true}
 	queue := []int{start}
@@ -182,9 +176,6 @@ func reachableIndices(start int, onDoneIdx, onStuckIdx map[int]int) map[int]bool
 }
 
 // findDoneCycles reports one KindDoneCycle finding per cycle member, over live, reachable rows and done edges only.
-// The done-edge subgraph is functional: every row has at most one outgoing done edge.
-// So a single walk with visited marks per node finds every cycle.
-// No general strongly-connected-components algorithm is needed.
 func findDoneCycles(producers []shedengine.ProducerDef, liveIdx []int, reachable map[int]bool, onDoneIdx map[int]int) []Finding {
 	state := make([]int, len(producers))
 	var cycles [][]int
@@ -216,9 +207,9 @@ func findDoneCycles(producers []shedengine.ProducerDef, liveIdx []int, reachable
 	return findings
 }
 
-// walkForCycle follows done edges from start until it closes a cycle onto its own path or runs off the path's end.
-// It mutates state as it goes, so no node is walked twice across calls.
-// It returns the cycle's member indices (unordered), or nil when it finds none.
+// walkForCycle returns the member indices (unordered) of a newly found cycle on the done edges from start,
+// or nil when it finds none.
+// It marks the nodes it visits in state, so no node is walked twice across calls.
 func walkForCycle(start int, onDoneIdx map[int]int, state []int) []int {
 	var path []int
 	cur := start

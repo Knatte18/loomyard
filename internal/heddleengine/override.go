@@ -31,9 +31,6 @@ func SaveOverrides(boltDir string, s Store) error {
 }
 
 // SetOverride stores text as the override of the shipped entry slug.
-// It refuses a slug the shipped layer does not hold and an empty text.
-// It also refuses a text that is no JSON object, for an entry aimed at a JSON-object target.
-// A refusal changes nothing.
 func (s *Store) SetOverride(slug, text string) error {
 	shipped, found := shippedStore.Get(slug)
 	if !found {
@@ -55,7 +52,7 @@ func (s *Store) SetOverride(slug, text string) error {
 	return nil
 }
 
-// RemoveOverride deletes the override of slug, and refuses a slug no override holds.
+// RemoveOverride deletes the override of slug.
 func (s *Store) RemoveOverride(slug string) error {
 	index := slices.IndexFunc(s.Entries, func(entry Entry) bool { return entry.Slug == slug })
 	if index < 0 {

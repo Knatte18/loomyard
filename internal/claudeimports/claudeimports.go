@@ -24,7 +24,6 @@ type Expanded struct {
 // An import stays as written when it sits inside an inline code span or a fenced code block.
 // It also stays as written when its target is not a readable regular file.
 // It also stays as written when it lies past the fifth hop or names a file already on the current import chain.
-// It returns the read error of path itself.
 func Expand(path string) (Expanded, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -39,7 +38,7 @@ func Expand(path string) (Expanded, error) {
 	return Expanded{Text: text, Files: expander.files}, nil
 }
 
-// expander carries the files met so far across one Expand call.
+// expander carries the files met so far across one expansion.
 type expander struct {
 	files []string
 	seen  map[string]bool
@@ -182,6 +181,7 @@ func resolveImport(importPath, importerDir string) (string, bool) {
 	}
 }
 
+// isSpace reports whether b is a space, tab, newline or carriage return.
 func isSpace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }

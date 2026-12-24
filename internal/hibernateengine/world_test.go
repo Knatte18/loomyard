@@ -136,12 +136,15 @@ func newFakeWorld(t *testing.T) *fakeWorld {
 	}
 }
 
+// now returns the wall clock.
 func (w *fakeWorld) now() time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.wall
 }
 
+// sleep records d, advances both clocks by it and runs onSleep.
+// A pending machine sleep also moves the wall clock an hour past the awake clock.
 func (w *fakeWorld) sleep(d time.Duration) {
 	w.mu.Lock()
 	w.sleeps = append(w.sleeps, d)
@@ -158,12 +161,14 @@ func (w *fakeWorld) sleep(d time.Duration) {
 	}
 }
 
+// primeDobbyLive answers dobbyLive and dobbyLiveErr.
 func (w *fakeWorld) primeDobbyLive() (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.dobbyLive, w.dobbyLiveErr
 }
 
+// isAlive reports whether alive holds pid with the start time start.
 func (w *fakeWorld) isAlive(pid int, start string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -171,6 +176,8 @@ func (w *fakeWorld) isAlive(pid int, start string) bool {
 	return ok && got == start
 }
 
+// runStatus answers the slug's next reading, the last repeating.
+// A slug in runsMissing, or with no reading, has no status.
 func (w *fakeWorld) runStatus(slug string) (RunStatus, bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -184,6 +191,7 @@ func (w *fakeWorld) runStatus(slug string) (RunStatus, bool, error) {
 	return readings[0], true, nil
 }
 
+// listRunSlugs answers runSlugs, or the sorted slugs of runs when runSlugs is nil.
 func (w *fakeWorld) listRunSlugs() ([]string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -198,6 +206,8 @@ func (w *fakeWorld) listRunSlugs() ([]string, error) {
 	return slugs, nil
 }
 
+// landLockHeld answers the next land lock reading, the last repeating, with landLockAction.
+// With no reading the lock is not held and no action is named.
 func (w *fakeWorld) landLockHeld() (bool, string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -268,6 +278,7 @@ func (w *fakeWorld) pause(req tenderengine.PauseRequest) (tenderengine.PauseRepo
 	return report, pauseErr
 }
 
+// tenderStatus answers the call's status reading with the record's live entries, running onStatus first.
 func (w *fakeWorld) tenderStatus() (tenderengine.StatusReport, error) {
 	w.mu.Lock()
 	call := w.statusCalls
@@ -295,7 +306,7 @@ func (w *fakeWorld) tenderStatus() (tenderengine.StatusReport, error) {
 	return report, nil
 }
 
-// lift lifts by identity through the real tender engine over the world's record, unless a lift error is set.
+// lift performs a real lift by identity on the world's record, unless a lift error is set.
 func (w *fakeWorld) lift(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error) {
 	w.mu.Lock()
 	liftErr := w.liftErr
@@ -332,6 +343,8 @@ func (w *fakeWorld) exemptNetwork(ref tenderengine.EntryRef) func() {
 	}
 }
 
+// hibernate counts the call and answers hibernateErr.
+// Unless noWake is set, the next sleep after a successful call is a machine sleep.
 func (w *fakeWorld) hibernate() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -343,37 +356,42 @@ func (w *fakeWorld) hibernate() error {
 	return nil
 }
 
+// hibernates returns the number of hibernate calls.
 func (w *fakeWorld) hibernates() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.hibernateCalls
 }
 
+// pauseCount returns the number of pause calls.
 func (w *fakeWorld) pauseCount() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.pauses)
 }
 
+// noticeList returns a copy of the delivered notices.
 func (w *fakeWorld) noticeList() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]string(nil), w.notices...)
 }
 
+// sleepList returns a copy of the durations slept.
 func (w *fakeWorld) sleepList() []time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]time.Duration(nil), w.sleeps...)
 }
 
-// elapsed is how far the wall clock has moved since the world was built.
+// elapsed returns how far the wall clock has moved since the world was built.
 func (w *fakeWorld) elapsed() time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.wall.Sub(w.start)
 }
 
+// notify delivers line unless notifyErrs or notifyErr fails the call, running onNotify first.
 func (w *fakeWorld) notify(line string) error {
 	if hook := w.onNotify; hook != nil {
 		hook()
@@ -393,12 +411,14 @@ func (w *fakeWorld) notify(line string) error {
 	return nil
 }
 
+// awakeClock returns the awake clock.
 func (w *fakeWorld) awakeClock() time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.awake
 }
 
+// deps returns the engine's dependencies, each backed by the world.
 func (w *fakeWorld) deps() Deps {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -435,7 +455,7 @@ func (w *fakeWorld) deps() Deps {
 	}
 }
 
-// ownRequest is a waiting request the world's own process carries.
+// ownRequest returns a waiting request the world's own process carries.
 // It resumes on wake, so the wake rows pin the lift; the rows that keep the pause clear it.
 func (w *fakeWorld) ownRequest(trigger Trigger, slug string) Request {
 	requester := w.requester

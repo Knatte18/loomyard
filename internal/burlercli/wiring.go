@@ -1,7 +1,6 @@
 // wiring.go holds burler's mode decision and the engine-stack construction for whichever mode wins.
-// resolvePersistentPreRun resolves cwd, asks preflight.ResolveMode for the mode, and hands both to wire.
 // The mode decision lives in wire so a test can drive it with a given preflight.Mode.
-// Driving the real pre-run would reach lymcwd.Resolve and its git spawn, which breaks the Test Tier Purity Invariant.
+// Driving the real pre-run would spawn git, which breaks the Test Tier Purity Invariant.
 
 package burlercli
 
@@ -28,12 +27,11 @@ import (
 // burlerProgram is the program name burler signs its notices to the orch with.
 const burlerProgram = "BURLER"
 
-// wireModule holds burler's per-CLI data for internal/cliwire's shared wiring prologue.
-// cliwire names no caller: no production file in that package may name burler.
-// The message-bearing data that varies by caller therefore lives here, with the caller.
+// wireModule holds burler's own data for the wiring prologue the CLIs share.
+// No production file in internal/cliwire may name a caller such as burler,
+// so the message text that differs between callers lives here.
 //
 // Plan is nil because burler parses no plan.
-// A nil Plan makes ResolveStandalone skip plan-dir resolution entirely.
 var wireModule = cliwire.Module{
 	Name:             "burler",
 	StateArtifacts:   "instruction files, shuttle run directories and trace logs",
@@ -81,12 +79,8 @@ func (c *burlerCLI) wire(loc *lymcwd.Location, mode preflight.Mode, cwd, stencil
 	return c.wireStandalone(cwd, stencilsDir, targetDirFlag)
 }
 
-// wireHub builds the engine stack for hub mode.
-// It loads every module config over the anchor path and builds the geometry with hubgeom.
-// It wires the reed and claude engines into a shuttleengine.Runner.
-//
-// stencilsDirOverride arrives already absolute or empty, because wire made it so.
-// This function never sees a raw flag value and must not honour one.
+// wireHub builds the engine stack for hub mode onto c.
+// stencilsDirOverride must be absolute or empty: a raw flag value must not be honoured.
 func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDirFlag string) error {
 	if err := wireModule.RefuseTargetDirInHubMode(targetDirFlag); err != nil {
 		return err
@@ -100,8 +94,7 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 		return err
 	}
 
-	// lenses.Load degrades to the template on an absent lenses.yaml.
-	// Its only errors are a read or decode failure.
+	// An absent lenses.yaml is not an error: the template applies.
 	lensesCfg, err := lenses.Load(fabricengine.ConfigDirs(loc))
 	if err != nil {
 		return err
@@ -120,11 +113,9 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 
 	stencilsDir := fabriclayout.StencilsDir(loc.HubPath)
 	if stencilsDirOverride != "" {
-		// Check the told directory through the same descriptor method standalone's prologue uses,
-		// so the two modes refuse the same inputs.
+		// Hub and standalone mode must refuse the same --stencils-dir inputs.
 		// Unchecked, a mistyped --stencils-dir fails only at the first instruction render.
 		// By then the run lock and substrate boot have already run.
-		// Refused here, it costs nothing.
 		if err := wireModule.RefuseUnreadableStencilsDir(stencilsDirOverride); err != nil {
 			return err
 		}
@@ -172,14 +163,8 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 	return nil
 }
 
-// wireStandalone builds the engine stack for standalone mode.
-// It runs the shared standalone prologue through wireModule.ResolveStandalone.
-// It then wires the reed and claude engines into a runner built by shuttleengine.NewDetachedRunner.
-// The standalone anchor, the derived state directory, lies outside the target worktree root by design.
-// NewDetachedRunner is built for that layout.
-//
-// stencilsDirOverride arrives already absolute or empty, because wire made it so.
-// This function never sees a raw flag value and must not honour one.
+// wireStandalone builds the engine stack for standalone mode onto c.
+// stencilsDirOverride must be absolute or empty: a raw flag value must not be honoured.
 func (c *burlerCLI) wireStandalone(cwd, stencilsDirOverride, targetDirFlag string) error {
 	res, err := wireModule.ResolveStandalone(cliwire.StandaloneRequest{
 		Cwd:             cwd,
@@ -194,7 +179,7 @@ func (c *burlerCLI) wireStandalone(cwd, stencilsDirOverride, targetDirFlag strin
 	if err != nil {
 		return err
 	}
-	// lenses.Load degrades to the template on an absent lenses.yaml.
+	// An absent lenses.yaml is not an error: the template applies.
 	lensesCfg, err := lenses.Load(configengine.Dirs{Anchor: res.StateDir})
 	if err != nil {
 		return err
@@ -207,7 +192,7 @@ func (c *burlerCLI) wireStandalone(cwd, stencilsDirOverride, targetDirFlag strin
 	reedGeom := standalonegeom.ReedGeometry(res.Target, res.StateDir, res.Hash8)
 	reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 	// The standalone anchor is the derived state directory, deliberately outside the worktree root.
-	// NewRunner's containment assertion would refuse that layout, so the detached runner is used.
+	// NewRunner's containment assertion would refuse that layout.
 	engines, err := shuttleengines.New(shuttleCfg, configengine.Dirs{Anchor: res.StateDir})
 	if err != nil {
 		return err
@@ -216,13 +201,9 @@ func (c *burlerCLI) wireStandalone(cwd, stencilsDirOverride, targetDirFlag strin
 	runner.SetPause(standalonegeom.PauseGeometry(res.StateDir))
 
 	// Standalone's reed session lives on its own derived geometry, which no CLI verb reaches: `lym reed up` is hub-only.
-	// The run verb therefore boots it in-process through this seam.
-	// It is assigned here and executed only by run, so wiring itself never boots a tmux server.
-	//
-	// The standalone reed is booted by a long-lived supervising run, which exists for the session's working lifetime.
-	// Hub mode lacks that process, which is why it needs a detached daemon at all;
-	// reusing the run process is the smaller mechanism.
-	// Standalone computes no hub lock path and spawns no daemon.
+	// The supervising run process, which lasts for the session's working lifetime, therefore boots it in-process,
+	// and no detached daemon is needed as in hub mode.
+	// Only assign the boot here, never execute it: wiring must not boot a tmux server.
 	c.reedUp = func() error {
 		_, err := reedEngine.Up()
 		return err

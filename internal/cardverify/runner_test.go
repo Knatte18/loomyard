@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// newPool returns a gate-slot pool in a temporary directory, with its limits given by limits.
 func newPool(t *testing.T, limits func() (gateslot.Limits, error)) *gateslot.Pool {
 	t.Helper()
 	return &gateslot.Pool{Dir: filepath.Join(t.TempDir(), "gate"), Limits: limits, Poll: 10 * time.Millisecond}
@@ -261,7 +262,7 @@ func TestRunner(t *testing.T) {
 	})
 }
 
-// waitForPID polls a file a shell line writes its pid to and returns the pid.
+// waitForPID waits for the pid a shell line writes to the file at path and returns it.
 func waitForPID(t *testing.T, path string) int {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

@@ -14,10 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFlagEveryLevelSettings pins which files FlagRaddleAutoApprove and FlagDiscussionInteractive flag.
-// A hub file or a told worktree's local file that sets the key to true is flagged, naming the key.
-// A local file's flag also names its path.
-// A false, an unset key and an absent hub file are not flagged, and the hub file's bytes come back unchanged.
 func TestFlagEveryLevelSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -97,11 +93,6 @@ func TestFlagEveryLevelSettings(t *testing.T) {
 	}
 }
 
-// TestFlagCodeAutoAccept pins the outcomes of the check.
-// A file that sets loom.code.auto_accept to true is flagged with the way forward and left unchanged.
-// A file that sets none, and an absent file, are flagged too, since they take the template default of true.
-// A file that sets it to false is neither changed nor flagged.
-// A file that is no mapping, or sets a value that is no bool, fails.
 func TestFlagCodeAutoAccept(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -109,7 +100,7 @@ func TestFlagCodeAutoAccept(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
-		// absent passes nil bytes, as the walk does for a hub with no loom.yaml.
+		// absent passes nil bytes, which stand for a hub with no loom.yaml.
 		absent      bool
 		wantFlagged bool
 		wantError   bool

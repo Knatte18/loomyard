@@ -1,4 +1,4 @@
-// live.go declares the reads other modules make of the hub's orchs:
+// live.go declares the reads of the hub's orchs:
 // HubOrchs lists the worktrees an orch may run in, and OrchLive reports whether one worktree's orch is live.
 
 package orchcli
@@ -14,9 +14,7 @@ import (
 // HubOrchs lists the worktrees of the hub that location belongs to in which an orch may run:
 // the prime's location first, then each local pair whose origin record carries the beam mark.
 // A pair whose origin record cannot be read is skipped with a warning.
-// A reader that must keep working under a pause cannot stop on one half-present pair.
 // A pair still being created, in its staging directory or without its _lym junction yet, is skipped silently.
-// Nothing is read through such a pair.
 func HubOrchs(location *lymcwd.Location) ([]*lymcwd.Location, error) {
 	prime, err := resolvePrime(location)
 	if err != nil {
@@ -59,9 +57,9 @@ func HubOrchs(location *lymcwd.Location) ([]*lymcwd.Location, error) {
 }
 
 // OrchLive reports whether the orch of worktree is live:
-// its orch state records a strand that reed tracks and reports live.
-// A worktree whose orch never started, or whose reed session is gone, is not live.
-// Nor is one whose recorded strand reed no longer tracks.
+// its orch state records a strand that is tracked and live.
+// A worktree whose orch never started, or whose session is gone, is not live.
+// Nor is one whose recorded strand is no longer tracked.
 // Every down reading is logged with its cause.
 func OrchLive(worktree *lymcwd.Location) (bool, error) {
 	return orchroute.Live(worktree)

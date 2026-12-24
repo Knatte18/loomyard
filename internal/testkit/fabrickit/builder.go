@@ -8,7 +8,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 )
 
-// Builder collects the facts of one snapshot; every setter records its value and returns the builder.
+// Builder collects the facts of one snapshot;
+// every setter records its value and returns the builder.
 type Builder struct {
 	snapshot fabriccore.Snapshot
 }

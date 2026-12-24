@@ -74,8 +74,6 @@ func batchPeak(t *testing.T, plan *planparser.Plan, cards []planparser.Card, siz
 	return batches[0].Estimate
 }
 
-// TestEstimate asserts the hand-computed peak of one-card segments over a fake size source,
-// and that merging cards counts a shared read-set entry once and never lowers the peak.
 func TestEstimate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -215,10 +213,6 @@ func TestEstimate(t *testing.T) {
 	})
 }
 
-// TestDiskSizes asserts DiskSizes counts the lines of present files and reports absent ones as missing.
-// It also asserts DiskSizes lists only the *_test.go files directly in a directory.
-// An absent directory lists none.
-// Only an existing non-directory reads as a file.
 func TestDiskSizes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -17,7 +17,7 @@ import (
 )
 
 // registeredRecords decodes the record files under owner in dir.
-// It reads the files directly, since runproc's own read prunes a record whose process is gone.
+// Never swap this for the registry's own read, which prunes a record whose process is gone.
 func registeredRecords(t *testing.T, dir, owner string) []runproc.Record {
 	t.Helper()
 	files, err := os.ReadDir(filepath.Join(dir, owner))
@@ -45,7 +45,6 @@ func registeredRecords(t *testing.T, dir, owner string) []runproc.Record {
 	return records
 }
 
-// TestRegistrar pins the registration of a live strand's pane process, the nil seam for an empty owner, and the errors that register nothing.
 func TestRegistrar(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -48,7 +48,7 @@ func boardAccounts(t *testing.T, h *hubforge.Hub) (map[string]string, map[string
 	return accounts, runSettings
 }
 
-// yamlValues returns the top-level values of the YAML document data, failing the test when it does not parse.
+// yamlValues returns the top-level values of the YAML document data.
 func yamlValues(t *testing.T, data string) map[string]any {
 	t.Helper()
 	var values map[string]any
@@ -58,18 +58,6 @@ func yamlValues(t *testing.T, data string) map[string]any {
 	return values
 }
 
-// TestEnsure_RenamesLegacyAccountValuesToListedLetters walks a hub whose committed list holds A alone.
-// The board's entries hold an older build's account number and default, one entry with no run_settings,
-// and the pair's own beam.yaml holds them too.
-// The prime's committed beam.yaml holds a worktree-wide key and an account number.
-// An uncommitted edit of the board's list holds every letter the numbers need.
-// No number is renamed while that edit stands, and the stamp stays absent; default becomes auto all the same.
-// The prime's beam.yaml stays in the prime, unfolded.
-// With the edit discarded, a second walk adds B and C to the list in a board commit.
-// That commit is made before the pair and the prime commit their renames to C.
-// The prime's file still waits, since its fold ran before the list took C; a third walk folds it.
-// The machine file is never touched.
-// The board's slack.yaml holds a value the reinterpretation flags, and a notifier error leaves the walk done.
 func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -88,6 +76,7 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	const slack = "remind_after_min: 0\n"
 	gitkit.CommitFile(t, h.BoardDir(), configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation flags")
 	unmarkReinterpretation(t, h.BoardDir())
+	// A notifier error must leave the walk done.
 	orchMail.answer(h.BoardDir(), mailAnswer{err: errors.New("creel is down")})
 	machineFile := configengine.MachineFile(h.BoardDir(), "claude")
 	const machine = "account_numbers:\n  C: 4\n"
@@ -169,6 +158,7 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 		t.Errorf("prime commits titled with the fold subject after the second walk = %d; want 0", got)
 	}
 
+	// The second walk's fold ran before the list took C, so the prime's file waits for a third walk to fold it.
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("third Ensure: %v", err)
 	}
@@ -182,7 +172,7 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 		t.Errorf("prime commits titled with the fold subject after the third walk = %d; want 1", got)
 	}
 	assertClean(t, h.PrimeRecords())
-	// The board's background pusher commits the entry carry, which is a board write.
+	// The entry carry is a board write, which is committed in the background.
 	// Only the config files the hub-wide commit carries are therefore checked as committed.
 	if status := gitkit.Git(t, h.BoardDir(), "status", "--porcelain", "--", configengine.ConfigDir(h.BoardDir())); status != "" {
 		t.Errorf("board config dir is dirty after Ensure:\n%s", status)

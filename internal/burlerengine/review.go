@@ -40,7 +40,7 @@ type ReviewResult struct {
 	Outcome  shuttleengine.Outcome
 	Verdict  Verdict
 	Findings []Finding
-	// Digest is the hex SHA-256 of the accepted review's bytes, which the fix half is told to check the review against.
+	// Digest is the hex SHA-256 of the accepted review's bytes, to check the review file against.
 	Digest     string
 	ReviewPath string
 	Review     Half
@@ -52,18 +52,18 @@ type ReviewResult struct {
 	// It is set beside an error too, when the review was audited and then not accepted.
 	ClusterWarnings []string
 	// NotStarted is true when the reviewer's provider never came up,
-	// so a producer can tell that from an agent that died mid-run.
+	// which sets that apart from an agent that died mid-run.
 	NotStarted bool
 	// Gate is the report of the review-parse gate entry; nil when the reviewer never ran gated.
 	Gate *shuttleengine.GateOutcome
 	// SessionStates records how the chair ended, set on every ending even when the audit errs, so a failure can say so.
 	SessionStates []shuttleengine.SessionState
 	// Assists holds what became of each assistant seat of an assisted round; nil for a round with no assistant.
-	// No verdict or finding reads it: the verdict and findings are the chair's review alone.
+	// The verdict and findings are the chair's review alone.
 	Assists []AssistOutcome
 }
 
-// ErrReviewChanged reports that the review file no longer holds the bytes the review half accepted, so the fix half refuses to act on it.
+// ErrReviewChanged reports that the review file no longer holds the bytes the review half accepted.
 var ErrReviewChanged = errors.New("burler: the review file changed after it was accepted")
 
 // reviewTable builds the review half's one-seat table for p under opts:
@@ -95,12 +95,10 @@ func (p *Profile) reviewTable(opts RunOpts, values map[string]string, skills []s
 }
 
 // Review runs the review half for p, tuned by opts: one fresh reviewer session that writes the review file.
-// It validates p and resolves the PATTERN directive.
-// It composes the reviewer's instruction files into a fresh directory under the anchor's ephemeral burler directory.
-// It writes p's diff there in per-package pieces that the explore step names.
-// Then it runs the review table.
-// When opts names an assistant, the table also holds the assistant seat.
-// The assistant's own instruction files are composed for its engine into a directory of their own;
+// It writes the reviewer's instruction files, and p's diff in per-package pieces,
+// into a fresh directory under the anchor's ephemeral burler directory.
+// When opts names an assistant, the round also holds the assistant seat.
+// The assistant's own instruction files, for its engine, go into a directory of their own;
 // an assistant whose files cannot be composed does not start, and the round goes on without it.
 // A reviewer that never starts because its provider never came up is OutcomeDied with NotStarted set and a nil error.
 // A reviewer that died or timed out is its outcome with a nil error.
@@ -157,7 +155,7 @@ func (e *Engine) Review(p Profile, opts RunOpts) (ReviewResult, error) {
 	return e.concludeReview(&p, opts, seats, err)
 }
 
-// probeTable returns the review table a probe or resume of p's review builds under opts.
+// probeTable returns the review table for a probe or resume of p's review under opts.
 // The assistant seat is included when opts names one, and the parent coverage entry when opts names a parent-review ask.
 // No prompt is composed.
 func (e *Engine) probeTable(p *Profile, opts RunOpts) seatengine.Table {
@@ -168,7 +166,6 @@ func (e *Engine) probeTable(p *Profile, opts RunOpts) seatengine.Table {
 
 // SeatTables returns the tables a round of p under opts runs: the review table, then the fix table.
 // The review table holds the assistant seat when opts names one, and the parent coverage entry when opts names an ask.
-// The fix table is the one ProbeFix builds.
 // It composes no prompt and reads or writes nothing, and it runs no validation of p.
 func (e *Engine) SeatTables(p *Profile, opts RunOpts) []seatengine.Table {
 	return []seatengine.Table{
@@ -204,19 +201,17 @@ func writeInstructionFiles(files []instructionFile) error {
 }
 
 // probeDirOf returns the directory a probe of a half names its instruction files under.
-// A probe composes no prompt, so the directory is never created.
+// The directory is never created.
 func (e *Engine) probeDirOf() string {
 	return filepath.Join(e.geom.AnchorPath, lymdirs.DotLymDirName, burlerDirName, "round-probe")
 }
 
 // ProbeReview reports the state of the review half p describes under opts, without waiting on it:
-// live when the seats engine finds a live reviewer run, even one whose review file is already on disk;
+// live when a reviewer run is live, even one whose review file is already on disk;
 // done when it has no live run and the review file is present; and gone otherwise.
-// This includes a reviewer repairing its review in the parse gate.
-// The probed table holds the assistant seat opts names,
-// so a live assistant is found by its outputs and stopped with the chair when the chair is not live.
-// A probe error and an invalid p are returned as is;
-// a reviewer that could not be stopped is wrapped in ErrHalfNotStopped.
+// A reviewer repairing its review in the parse gate counts as live.
+// When the chair is not live, a live assistant that opts names is stopped with the chair.
+// A reviewer that could not be stopped is returned wrapped in ErrHalfNotStopped.
 func (e *Engine) ProbeReview(p Profile, opts RunOpts) (LiveHalf, error) {
 	if err := p.validateReview(e.geom.WorktreeRoot, e.cfg); err != nil {
 		return LiveHalf{}, err
@@ -224,10 +219,8 @@ func (e *Engine) ProbeReview(p Profile, opts RunOpts) (LiveHalf, error) {
 	return e.probeHalf(e.probeTable(&p, opts), p.ReviewPath)
 }
 
-// ResumeReview completes the review half whose reviewer is live.
-// It attaches to that reviewer instead of starting one, and then concludes the half as a fresh review does.
-// A LiveHalf that is not live is an error, and so is one with no probed table.
-// Only a LiveHalf not taken from ProbeReview lacks a probed table.
+// ResumeReview completes the review half whose reviewer ProbeReview found live.
+// It attaches to that reviewer and then concludes the half as a fresh review does.
 // Nothing is stopped or started.
 func (e *Engine) ResumeReview(p Profile, opts RunOpts, live LiveHalf) (ReviewResult, error) {
 	if live.State != HalfLive {
@@ -263,8 +256,6 @@ func reviewResultOf(p *Profile, reviewer shuttleengine.Result) ReviewResult {
 }
 
 // concludeReview turns the seats engine's answer into the review half's one result.
-// It reads the reviewer's result and the run error and classifies them.
-// It then acts on what concludeHalf decides, which holds the precedence of the endings.
 func (e *Engine) concludeReview(p *Profile, opts RunOpts, seats seatengine.Result, runErr error) (ReviewResult, error) {
 	reviewer := seats.Chair
 	decided := concludeHalf(factsOfRun(reviewer, runErr))

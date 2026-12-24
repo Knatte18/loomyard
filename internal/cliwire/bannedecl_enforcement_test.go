@@ -1,8 +1,6 @@
 // bannedecl_enforcement_test.go enforces the other half of the Cliwire Sole-Wiring Invariant:
-// internal/burlercli may not declare a helper that cliwire's wiring prologue owns.
-// Declaring one such helper re-implements part of the prologue rather than calling into it.
-// The check catches that partial re-implementation even when the package still calls into cliwire for the rest.
-// The Derive pin in internal/cliwire/callerset_enforcement_test.go alone would miss it.
+// internal/burlercli may not declare a helper that cliwire's wiring prologue owns,
+// even when it still calls into cliwire for the rest.
 
 package cliwire
 
@@ -22,14 +20,13 @@ import (
 var policedCliDirs = []string{"internal/burlercli"}
 
 // bannedWiringDeclarations are the helper names a policed CLI package must never declare for itself.
-// The list holds cliwire's current helper spellings and the older spellings the CLIs used.
+// The list holds cliwire's current helper spellings and older spellings of those helpers.
 // A copy of either is caught.
 // Declaring one of these names in a policed package re-implements part of the prologue.
-// The check covers a top-level function and a method alike.
 //
 // A re-implementation under a fresh name passes this check by construction:
 // a name list cannot ban names it does not know.
-// The Derive caller-set pin in callerset_enforcement_test.go catches a full bottom-up copy whatever its names;
+// A full bottom-up copy is caught whatever its names by the pin on who may derive the standalone state directory;
 // this check covers the partial copy that still calls into cliwire for the rest.
 var bannedWiringDeclarations = map[string]bool{
 	"resolveStandaloneTarget":        true,
@@ -52,11 +49,10 @@ var bannedWiringDeclarations = map[string]bool{
 // TestBannedDeclarations_CliPackagesCallIntoCliwire fails if a policed CLI package declares a banned name.
 // A declaration counts whether it is a top-level function, a method, a package-level var, or a package-level const.
 // It spawns no process, so it carries no build tag.
-// It parses every non-test .go file under each policed directory.
-// It inspects each top-level declaration and flags any whose name is banned.
-// The match is on the AST, never on raw text, so a doc comment naming a function cannot trip it.
+// A doc comment naming a banned function does not trip it.
 // _test.go files are skipped: the invariant is about production wiring, and a test helper is not a second copy of it.
-// A narrowed gate runs it only when a policed package or scankit changes; a whole gate always runs it.
+// A narrowed gate runs it only when a policed package or the source-scanning test kit changes;
+// a whole gate always runs it.
 //
 //lym:guard
 //lym:watch internal/burlercli/*.go internal/burlercli/*/*.go
@@ -81,10 +77,8 @@ func TestBannedDeclarations_CliPackagesCallIntoCliwire(t *testing.T) {
 }
 
 // bannedDeclNamesIn returns the banned names that astFile declares at the top level, in declaration order.
-// It matches function and method declarations (*ast.FuncDecl).
-// It matches package-level var and const specs (*ast.ValueSpec) whatever their right-hand side is.
-// A walk over function declarations alone would miss a helper declared as a var holding a func literal.
-// Such a var is the same re-implementation under the same name, so it is banned too.
+// Functions, methods, and package-level vars and consts count, whatever a var or const holds:
+// a var holding a func literal is the same re-implementation under the same name.
 func bannedDeclNamesIn(astFile *ast.File) []string {
 	var names []string
 	for _, decl := range astFile.Decls {
@@ -113,9 +107,8 @@ func bannedDeclNamesIn(astFile *ast.File) []string {
 	return names
 }
 
-// TestBannedDeclNamesIn tests the declaration walk directly on fixture sources.
-// A banned name declared as a package-level var holding a func literal is a re-implementation,
-// so the walk must catch it as it catches the same name declared with `func`.
+// TestBannedDeclNamesIn pins that a banned name declared as a package-level var holding a func literal
+// is caught as a re-implementation, as the same name declared with `func` is.
 // The match must still discriminate on name, so an unrelated package-level var is not a false positive.
 //
 //testtiming:keep a guard self-check: pins that the declaration walk catches each banned shape and spares an unrelated name, which the real-tree scan never exercises

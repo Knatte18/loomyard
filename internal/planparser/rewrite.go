@@ -21,10 +21,6 @@ var singleRefLineRe = regexp.MustCompile("^`([^`]+)`$")
 // Prose that contains the same text is left alone.
 // A Create declaration bullet whose handle binds to a real glyph collapses to a plain ref bullet.
 // A card file whose bytes do not change is left byte-identical, and an empty or unmatched subs map writes nothing.
-// It edits the card text in place rather than re-rendering the plan from the parsed model.
-// A re-render would normalize away the malformed bullets the validator reports.
-// It would also rewrite the backup-mode paths the operator chose to allow.
-// It returns an error for a missing plan directory, an unreadable card file, or a failed write.
 func RewriteRefs(planDir string, subs map[string]string) error {
 	return rewriteRefsIn(
 		planDir, subs,
@@ -69,12 +65,14 @@ func rewriteCardFile(plan *Plan, c Card, subs map[string]string, read func(name 
 		return nil
 	}
 
+	// Never re-render the card from the parsed model:
+	// that would normalize away the malformed bullets the validator reports,
+	// and rewrite the backup-mode paths the operator chose to allow.
 	lines := strings.Split(string(data), "\n")
 	changed := false
 	for i, line := range lines {
 		// The newLine != line guard keeps a card file byte-identical when a substitution maps a payload to itself.
 		// rewriteBulletLine reports ok for any matched payload, even one whose reconstruction is identical.
-		// Without the guard, the file would be written back with identical bytes.
 		if newLine, ok := rewriteBulletLine(line, lexemeSubs); ok && newLine != line {
 			lines[i] = newLine
 			changed = true
@@ -93,7 +91,8 @@ func rewriteCardFile(plan *Plan, c Card, subs map[string]string, read func(name 
 // cardLexemeSubs resolves each canonical key in subs to the on-disk spellings that cardKey uses for it.
 // A key with no recorded spelling resolves to itself.
 // It emits one substitution per spelling:
-// a card can spell one ref two ways across its own fields, and one substitution alone leaves the other stale.
+// a card can spell one ref two ways across its own fields,
+// and one substitution alone leaves the other stale.
 func cardLexemeSubs(plan *Plan, cardKey string, subs map[string]string) map[string]string {
 	lexemeSubs := make(map[string]string, len(subs))
 	for canonical, replacement := range subs {

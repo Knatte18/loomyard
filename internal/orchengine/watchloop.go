@@ -1,5 +1,5 @@
 // watchloop.go runs the watcher daemon's loop, with one watcher per prime.
-// It polls Tick until the strand is gone, the context is cancelled, or ticks keep failing.
+// The loop ends when the strand is gone, the context is cancelled, or ticks keep failing.
 
 package orchengine
 
@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// maxConsecutiveTickErrors caps consecutive failed ticks, since most ticks spawn tmux through reed.
+	// maxConsecutiveTickErrors caps consecutive failed ticks, since most ticks spawn tmux.
 	// The cap times the poll interval bounds how long a run of failures lasts.
 	maxConsecutiveTickErrors = 30
 
@@ -30,7 +30,7 @@ const (
 var ErrWatcherRunning = errors.New("orch: a watcher is already running")
 
 // WatcherLive reports whether a watcher holds the watch lock.
-// It probes by taking the lock and releasing it at once.
+// Any hold it takes on that lock lasts only an instant.
 func WatcherLive(p Paths) (bool, error) {
 	if err := os.MkdirAll(p.Dir, 0o755); err != nil {
 		return false, fmt.Errorf("orch: create %s: %w", p.Dir, err)
@@ -49,8 +49,7 @@ func WatcherLive(p Paths) (bool, error) {
 }
 
 // WaitWatcherGone reports whether a watcher still holds the watch lock after a bounded wait.
-// It probes again every interval while the state records the watcher stopping and the lock is held.
-// With no stopping record it probes once and returns,
+// It waits in sleeps of interval, and only while the lock is held and the state records the watcher stopping,
 // so a healthy live watcher costs no wait.
 func WaitWatcherGone(p Paths, bound, interval time.Duration, sleep func(time.Duration)) (live bool, err error) {
 	for waited := time.Duration(0); ; waited += interval {
@@ -100,9 +99,9 @@ func (w *Watcher) recordExit(reason string) error {
 	})
 }
 
-// recordStoppingOnCancel persists WatcherStopping as soon as ctx is cancelled,
-// so the record lands before the in-flight tick finishes and before the lock is released.
+// recordStoppingOnCancel persists WatcherStopping as soon as ctx is cancelled, without waiting for an in-flight tick.
 // It returns once ctx is cancelled or runReturned is closed, whichever comes first.
+// The watch lock must stay held until it returns.
 func (w *Watcher) recordStoppingOnCancel(ctx context.Context, runReturned <-chan struct{}) {
 	select {
 	case <-runReturned:
@@ -118,10 +117,10 @@ func (w *Watcher) recordStoppingOnCancel(ctx context.Context, runReturned <-chan
 	}
 }
 
-// readMailboxAtStart reads the watcher's creel mailbox once, through the handler every tick's read uses.
-// This makes creel know the program as a receiver before any reply can arrive.
-// The handler declines until the watcher binds to the recorded strand,
-// so every message stays unread for the first tick to handle once the events cursor is set.
+// readMailboxAtStart reads the watcher's creel mailbox once,
+// so creel knows the program as a receiver before any reply can arrive.
+// Until the watcher binds to the recorded strand, every message stays unread,
+// for the first tick to handle once the events cursor is set.
 // A failed read is logged and changes nothing else.
 func (w *Watcher) readMailboxAtStart() {
 	err := w.creel.ReadMailbox(w.readReplies)
@@ -134,14 +133,15 @@ func (w *Watcher) readMailboxAtStart() {
 }
 
 // WatchBinary tells the watcher the function that re-execs the process onto a replaced binary.
-// Run calls it at a restart-safe tick; a watcher never told one never calls it.
+// The watcher calls check only at a restart-safe tick;
+// a watcher never told one never calls it.
 // check does not return when it execs.
 func (w *Watcher) WatchBinary(check func()) {
 	w.binaryCheck = check
 }
 
 // restartSafe reports whether the process can be replaced now without losing anything in flight.
-// It re-reads the state from disk and is true only when the phase is idle,
+// It is true only when the phase is idle,
 // so no cycle step is in flight and the persisted cycle state carries over.
 // It also needs the told pause record to read with no live hub entry,
 // so no in-memory pause handling is live to be lost.
@@ -162,14 +162,9 @@ func (w *Watcher) restartSafe() bool {
 	return !live
 }
 
-// Run holds the watch lock and calls Tick every PollInterval until Tick reports done;
-// ctx is cancelled, or the cap on consecutive tick errors is reached.
-// It returns ErrWatcherRunning when another watcher holds the lock through every retry.
-// It reads the creel mailbox once before its first tick; a failed read is logged and is not a tick error.
-// A run of failing ticks warns at its first failure and logs the rest at Debug;
-// the next tick that succeeds logs one Info.
-// After a tick that succeeded and returned not done, it calls the binary check before the poll sleep.
-// It does so only when the process can be replaced safely, so the check adds no wake of its own.
+// Run holds the watch lock and calls Tick every poll interval,
+// until Tick reports done, ctx is cancelled, or the cap on consecutive tick errors is reached.
+// It returns ErrWatcherRunning when another watcher holds the lock throughout a bounded wait.
 func (w *Watcher) Run(ctx context.Context, sleep func(time.Duration)) error {
 	if err := os.MkdirAll(w.paths.Dir, 0o755); err != nil {
 		return fmt.Errorf("orch: create %s: %w", w.paths.Dir, err)

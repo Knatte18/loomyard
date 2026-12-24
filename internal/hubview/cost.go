@@ -1,5 +1,5 @@
 // cost.go implements the cost-daily and cost-live panels of the Cost layout.
-// It also holds the cost facts they draw, which the CLI layer reads from the hub's cost report.
+// It also holds the cost facts they draw.
 
 package hubview
 
@@ -25,7 +25,8 @@ const (
 	costDayParam = "cost-day"
 	// costUnknownParam is the page's query parameter that opens the sessions of unknown cost of one engine and model.
 	costUnknownParam = "cost-unknown"
-	// costUnknownSeparator joins the engine and the model in the value of costUnknownParam.
+	// costUnknownSeparator joins the engine and the model in the value of the page's query parameter
+	// that opens the sessions of unknown cost.
 	costUnknownSeparator = "/"
 	// costDefaultDays is the window of a page that picks none, or picks one the panels do not offer.
 	costDefaultDays = 14
@@ -121,7 +122,7 @@ type costLivePanel struct{}
 
 // costWindow returns the number of days the page's cost panels cover and the UTC instant the window opens at.
 // The window ends with today, so it opens at midnight UTC days-1 days back.
-// A page that picks no window, or one the panels do not offer, gets costDefaultDays.
+// A page that picks no window, or one the panels do not offer, gets the default window.
 func costWindow(request PanelRequest) (days int, since time.Time) {
 	days = costDefaultDays
 	if chosen, err := strconv.Atoi(request.Query.Get(costDaysParam)); err == nil && slices.Contains(costWindows, chosen) {
@@ -157,7 +158,7 @@ func readCosts(request PanelRequest) (CostFacts, []HubRun, error) {
 	return facts, runs, nil
 }
 
-// costCause is the line a cost panel shows in place of its chart when the costs do not read.
+// costCause returns the line a cost panel shows in place of its chart when the costs do not read.
 func costCause(err error) string {
 	return fmt.Sprintf("the costs cannot be read: %v; they are read again within seconds, "+
 		"and `lym report cost` from the prime shows the same cause", err)
@@ -269,7 +270,7 @@ func (costDailyPanel) Render(w io.Writer, request PanelRequest) error {
 
 // drawDays draws the chart of days over the window of window days opening at since.
 // A day of the window with no session is an empty place.
-// Each model has a class by its place in the sorted list of the models of days.
+// The colour class of each model of days follows the name order of those models.
 // A bar links to the page with the day selected, or with none selected when it already is.
 func drawDays(request PanelRequest, days []CostDay, window int, since time.Time) dayChart {
 	chart := dayChart{Width: window * dayPitch, Height: dayChartHeight, BarWidth: dayBarWidth}

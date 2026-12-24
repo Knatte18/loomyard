@@ -1,4 +1,4 @@
-// cli_integration_test.go runs "lym beam" verbs through clihelp.ExecuteIn over hubforge hubs.
+// cli_integration_test.go runs "lym beam" verbs over fixture hubs.
 // It reaches each verb's own refusal from the worktree the verb is run in.
 
 package beamcli_test
@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCLI_EachVerbReachesItsOwnRefusal asserts that each verb exits non-zero with its own refusal.
 func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -67,7 +66,6 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 		t.Fatalf("MkdirAll(%s) = %v; want nil", loose, err)
 	}
 
-	// startWroteNothing asserts that no orch state was written and the hub was left unreconciled.
 	startWroteNothing := func(t *testing.T, _ string) {
 		for _, worktree := range []string{h.PrimeWorktree(), h.PairCodeWorktree("b"), h.PairCodeWorktree("task-in-b"), h.PairCodeWorktree("task-in-root")} {
 			orchDir := filepath.Join(worktree, ".lym", "orch")

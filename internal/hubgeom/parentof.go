@@ -1,4 +1,4 @@
-// parentof.go implements ParentOf, the one resolver of the parent every owner reader is handed.
+// parentof.go implements ParentOf, the one resolver of an entry's parent.
 // It also implements DriverOf, the pair whose dobby and orch drive an entry.
 
 package hubgeom
@@ -16,10 +16,8 @@ import (
 )
 
 // ParentOrchName returns the agent name of the orch that parents the entry slug:
-// the orch of the pair DriverOf answers, or the prime's orch when it answers the prime.
-// It serves a run driven from the prime, whose own worktree tells no parent.
+// the orch of the pair whose dobby and orch drive it, or the prime's orch when the prime drives it.
 // A hub with no recorded shortname yields "" and a warning, since no name can be formed.
-// A read error from DriverOf is returned.
 func ParentOrchName(prime *lymcwd.Location, slug string) (string, error) {
 	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(prime.HubPath))
 	if !found {
@@ -34,9 +32,8 @@ func ParentOrchName(prime *lymcwd.Location, slug string) (string, error) {
 }
 
 // DriverOf returns the slug of the pair whose dobby and orch drive the entry slug, "" meaning the prime.
-// It is the parent ParentOf answers, unless the local board marks that parent a root-driven beam:
-// such a beam runs neither, so the answer is the parent above it, walked up the same way.
-// A read error from ParentOf or the board is returned.
+// It is the entry's parent, unless the local board marks that parent a root-driven beam:
+// such a beam runs neither, so the answer is the parent above it, under the same rule.
 func DriverOf(prime *lymcwd.Location, slug string) (string, error) {
 	driver, err := ParentOf(prime, slug)
 	if err != nil || driver == "" {
@@ -67,12 +64,11 @@ func RootDriven(prime *lymcwd.Location, slug string) (bool, error) {
 }
 
 // ParentOf returns the slug of the pair that is the parent of the entry slug, "" meaning the prime.
-// A pair's origin record decides, read over the prime's location, and its recorded parent worktree is the answer.
+// A pair's origin record decides, and its recorded parent worktree is the answer.
 // The answer is the prime when the record names no parent worktree, the prime's worktree or its checked-out branch.
 // The parent is never derived by matching the recorded branch against the pairs present here,
 // so a member whose beam pair is absent on this machine still reads the beam as its parent.
 // Only when the slug has no origin record does the local board decide, through the nearest open beam above the entry.
-// A read error from the record, the worktree listing or the board is returned.
 func ParentOf(prime *lymcwd.Location, slug string) (string, error) {
 	origin, found, err := fabricengine.ReadOriginFor(prime, slug)
 	if err != nil {

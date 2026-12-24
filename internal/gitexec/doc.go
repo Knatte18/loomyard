@@ -4,7 +4,7 @@
 // RunGit is the raw form, for the sites where a non-zero exit is an answer rather than a failure.
 // An exec-level failure, git not being runnable at all, is returned unwrapped.
 // So errors.As on *GitError means "git ran and rejected this".
-// A git below lym's minimum version returns a floor error, the other non-*GitError result.
+// A git below lym's minimum version returns a floor error, which is no *GitError.
 //
 // # Floor
 //
@@ -44,12 +44,12 @@
 //
 // A remote subcommand to a network host waits out the machine's wait on that host before it passes a pause's gate.
 // A call asleep in the wait is therefore not marked in flight.
-// A call that a pause held drops its mark and reads the wait again once the pause lifts, before it is marked again.
+// A call that a pause held goes through the host wait again once the pause lifts.
 // Every wait of one call counts against the one limit.
 // SetHostWaitLimit bounds that wait for a process an agent blocks on:
 // a call whose wait would end past the bound runs no git and returns a *GitError that IsTransportFailure reads as owed.
 // A process that installs no limit waits at most the longest host wait in all.
-// While a HoldHostWaitsUnslept hold stands, as it does under the remote-refs lock, the bound is zero.
+// While a HoldHostWaitsUnslept hold stands, the bound is zero.
 // Before each sleep and before a refusal the call probes the host with one short ls-remote.
 // A host that answers ends the wait for the whole machine,
 // so a call sleeps at most one probe interval after the network returns.
@@ -73,7 +73,7 @@
 //
 // A `git config` call, a config listing git makes for the overrides and the `--version` probe start unconfined.
 // So do the `git var` that names the system config file and a read of a remote's URL by `remote get-url`;
-// none of the five runs a hook or a program the config names.
+// none of these runs a hook or a program the config names.
 // Each of them, like every unwrapped spawn of the package, starts the git RealGit resolves.
 // Every other git child starts with core.hooksPath set to lym's own hooks directory.
 // It also starts with core.fsmonitor off and safe.bareRepository set to explicit.
@@ -110,13 +110,11 @@
 // The config is read in process, as `git config --list` lists it.
 // It is kept per directory until a file it depends on changes.
 // The read follows includes, the gitdir and onbranch conditions of an includeIf, and a worktree's own config.
-// A config file's parse is kept for one read, so a file reached through two includes is parsed once.
 // The system config file's place comes from the environment, or else from one `git var` per process.
 // git lists the config instead wherever its answer could differ from the read:
 // under an environment variable that adds config or changes how git finds a repository;
 // and for a hasconfig condition, a file git refuses or a repository format the read does not know.
 // RepositoryConfig returns the config's entries of every scope in the order git lists them.
-// It fails where the read cannot follow the global options a call names its repository with.
 // RemoteURL reads a remote's URL from the same config, as `git remote get-url` prints it.
 // It runs that command for a name no config entry configures, a remote with no URL, or a URL rewrite git refuses.
 // ConfiguredRemoteURL is the in-process half alone: it starts no git.

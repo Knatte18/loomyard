@@ -15,7 +15,7 @@ import (
 const apiVersionHeader = "X-GitHub-Api-Version"
 
 // Recorder is an http.RoundTripper that passes each request to a real transport and keeps the answer.
-// A 401 answer that the same request follows at once is dropped, since an authenticating client above retried it.
+// A 401 answer that the same request follows at once is dropped as an authentication retry.
 // It is safe for concurrent use.
 type Recorder struct {
 	transport http.RoundTripper
@@ -68,6 +68,8 @@ func (r *Recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// keep adds exchange to the kept exchanges, in place of a last one that is a 401 answer to the same request.
+// An apiVersion that is not empty becomes the recording's API version.
 func (r *Recorder) keep(exchange Exchange, apiVersion string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

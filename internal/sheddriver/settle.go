@@ -1,7 +1,6 @@
 // settle.go declares the appender and readers of the settle-records file.
 // The file holds one JSON line per action a driver takes at a stop.
-// The repair cap, the one verify retry and the one hand-over per build are counted from these records.
-// Whether an agent's attempt was already handed to the run's parent is read from them too.
+// The repair cap, the one verify retry, the one hand-over per build and an attempt's hand-back to the parent are read from them.
 
 package sheddriver
 
@@ -58,7 +57,8 @@ func (d *goDriver) recordSettle(record SettleRecord) error {
 	return nil
 }
 
-// appendSettle records record through recordSettle.
+// appendSettle stamps record, appends it to the run's settle records and passes it to the RecordSettlement seam,
+// when wired.
 // A failed append is logged and never stops the driver.
 func (d *goDriver) appendSettle(record SettleRecord) {
 	if err := d.recordSettle(record); err != nil {
@@ -66,7 +66,7 @@ func (d *goDriver) appendSettle(record SettleRecord) {
 	}
 }
 
-// SettlementText words a settle record as one sentence for a hub event.
+// SettlementText words a settle record as one sentence.
 // The sentence names the action, the row and state of the settled stop, the outcome and any target.
 func SettlementText(r SettleRecord) string {
 	text := fmt.Sprintf("driver %s at %s of %s: %s", r.Action, r.StopKey.State, r.StopKey.CurrentProducer, r.Outcome)
@@ -115,7 +115,6 @@ func handedBackAfter(records []SettleRecord, key StopKey, at time.Time) bool {
 }
 
 // RestepRecorded reports whether a settle record re-stepped the stop that status names.
-// The record matches when its stop key equals the status's and its action is a restep.
 func RestepRecorded(records []shedrun.SettleRecord, status shedengine.Status) bool {
 	key := StopKeyOf(status)
 	for _, record := range records {

@@ -1,11 +1,8 @@
 // Package sheddriver is the shed layer's Go driver and its tackler.
 // It steps a run to each stop and decides the stop by a closed rule table.
 // It asks a cold tackler agent about a stop no rule settles.
-// The tackler's own deadline counts neither the time a pause covered its run nor the time the run waited at usage limits:
-// before every check against it, the deadline moves out by both.
+// The tackler's own deadline counts neither the time a pause covered its run nor the time the run waited at usage limits.
 // It hands back to the run's parent everything it cannot settle.
-// Tapestry, darn and sampler mount it through `lym loom drive`.
-// Batten's `lym batten run` runs it in-process over its own run.
 //
 // # Told geometry
 //
@@ -16,14 +13,11 @@
 // # The loop
 //
 // `Run` steps the run through `Deps.Step` and `Deps.Goto` and decides each stop's envelope.
-// Before it acts on a stop it re-reads the status.
 // A run another process is running, or whose run lock is held, ends the driver.
 // A step that yielded ends the driver with `ExitYield`, nothing decided and the run left as it was.
 // A pause covering the run holds the driver before it spawns or re-steps anything.
-// Only a failed hand-back or a cancelled context is returned as an error.
 // A context that ends while a step runs ends the driver with no stop decided, so a cancel of the run hands nothing back.
-// `DriveVerb` holds the run's driver lock for the driver's life, a panic included, and refuses a second driver at once.
-// That refusal exits with the code the recipe names for it.
+// `DriveVerb` holds the run's driver lock for the driver's life, a panic included, so a run has one driver at a time.
 //
 // # The rule table
 //
@@ -73,7 +67,7 @@
 // The waits start at 15 s, double with each re-step of the stop and stop growing at `Deps.NetworkWaitCeiling`.
 // While the driver waits one out it keeps a `DriveWait` record at `Deps.WaitRecordPath`.
 // The landing-halt hand-back and precondition-unmet rows only hand back; they never resume a run.
-// A landing re-run reads the halt's kind from the status, never its reason, and leaves a `landing-rerun` settle record.
+// A landing re-run leaves a `landing-rerun` settle record.
 // The visit of the row is the run of history entries at it that ends at the halt entry, cut at a goto onto it.
 // A later landing halt in the same visit reads that record and is handed back, across a driver restart too.
 // The halt it re-ran stays in the row's history, so it still counts toward the row's third halt.
@@ -81,11 +75,9 @@
 // An arbiter resume whose outcome carries a board note goes on only once `ArbiterSeam.FileNote` has filed it;
 // a failed filing hands back.
 //
-// The bounded rows read no class from other error text.
-// Their sources are the stop's transient class, its halt entry's Stuck cause and the bounce-budget prefix.
-// Their bound is the one `stopclass.Settle` gives for the class and `CountAtRow`'s counts, at every autonomy level.
+// The bounded rows' bound is the settlement table's for the class and `CountAtRow`'s counts, at every autonomy level.
 // Those counts include the stop itself.
-// The step loop of a Go-driven run re-steps none of the bounded transient classes, so each re-step of one is counted.
+// Each re-step of a bounded transient class is counted.
 // A re-step within the bound sends the parent no notice.
 // Its settle record carries the class, which the next count at the row reads as one of lym's settles.
 // A stop past the bound is handed back with the table's verdict.
@@ -102,16 +94,12 @@
 // The settle records at `shedrun.SettleRecords` hold one line per action taken at a stop.
 // The repair cap, the one hand-over per build and the open tackler and arbiter attempts are counted from them,
 // so a restarted driver keeps every cap.
-// `Deps.RecordSettlement` receives each record once it is appended, which lets a wiring make a hub event of it;
-// the driver imports no event package itself.
+// `Deps.RecordSettlement` receives each record once it is appended.
 //
 // # Stops and halts
 //
 // The driver gives each stop it steps an identity, kept in the stop record at `Deps.StopRecord`.
-// It closes the record's open stop before each step and opens a new identity when the step ends in a stop.
-// A step handed an arbiter attempt keeps the open stop until its envelope is read.
-// The stop then closes unless the envelope refuses the attempt.
-// A refused attempt is handed back at the stop the status shows.
+// A refused arbiter attempt is handed back at the stop the status shows.
 // It keeps the judged stop's identity and class while the status still shows that stop.
 // With the status unreadable or absent it is handed back at the judged stop.
 // A restarted driver that finds the record's stop open at the run's stop key takes that identity over;
@@ -125,8 +113,7 @@
 // A stop handed over to a newer build takes the stale-build class, which counts as no halt.
 //
 // `CountAtRow` computes the halt count at a row and lym's settles of a class there, over the run's whole history.
-// A hand-back reads the verdict from `stopclass.Settle` for the stop's class and those counts.
-// It records the class, the verdict, the count and the halt key on the stop record.
+// A hand-back records the stop's class, the settlement table's verdict, the count and the halt key on the stop record.
 // When the stop left a history entry, it records the same four on that entry through `Deps.RecordHalt`.
 // Its notices carry them as `class:`, `settle:`, `halts_at_row:` and `halt:` stamps.
 // A verdict of lym is handed back as `orch`, since lym did not settle the stop.
@@ -150,19 +137,18 @@
 // A notice that asks a question or says the run stopped names the stop's own reason,
 // so the parent reads what halted the run also when no agent wrote a question for the stop.
 // No notice is queued when no orch strand is recorded.
-// While a batten watches the run, the batten announces a plain stop.
-// The driver still names a blocked stop the tackler or the arbiter was asked to judge.
-// Batten still sends its own notice once the run parks, so the parent hears both at such a stop.
+// While a batten watches the run, the driver leaves the notice of a plain stop to the batten.
+// The driver still names a blocked stop the tackler or the arbiter was asked to judge,
+// so the parent hears both at such a stop.
 // An arbiter call that fails, as when the arbiter does not start, hands back with a question to the parent.
 // The question names why the arbiter did not judge the stop, and goes beside any parent notice relayed.
 // A done run that reported friction `failed` is reported but never parked.
 //
 // # The tackler
 //
-// The tackler is a cold agent, spawned through shuttle for one stop from the shed stencil `shed-template-tackler`.
+// The tackler is a cold agent, spawned for one stop from the shed stencil `shed-template-tackler`.
 // Each spawn is counted against the spawn budget before the agent starts.
-// The call renders the tackler's prompt before it records the attempt,
-// so a render failure records no attempt and spends no spawn.
+// A failure to render the tackler's prompt records no attempt and spends no spawn.
 // Its verdict is `resume`, `hand-back` or `escalate`; a resume is checked against the status and the goto rules.
 // The stop is handed back with the cause when the agent timed out, died, or left no verdict or an unreadable one.
 // Once the call reads a verdict file, it ends the tackler's strand;

@@ -1,4 +1,5 @@
-// runsettings.go holds the one validation step for run settings and run profiles, and their layering.
+// runsettings.go holds the one validation step for run settings and run profiles, their layering,
+// and the moves of old setting keys.
 
 package configreg
 
@@ -18,7 +19,8 @@ import (
 )
 
 // RunSettingsError is a refusal of a task's run settings.
-// Module names the module refused; Cause is the reason, which for a key-level refusal names the key.
+// Module names the module refused;
+// Cause is the reason, which for a key-level refusal names the key.
 type RunSettingsError struct {
 	Module string
 	Cause  error
@@ -35,20 +37,13 @@ func (e *RunSettingsError) Unwrap() error {
 }
 
 // removedModules names the modules a build dropped with no module taking their keys over.
-// A hub that still holds such a module's run settings keeps working: PrepareRunSettings drops them unread.
+// A hub that still holds such a module's run settings keeps working: those settings are dropped unread.
 var removedModules = map[string]bool{"area": true}
 
-// PrepareRunSettings validates a task's run settings.
+// PrepareRunSettings validates a task's run settings and returns each named module's local-layer YAML document.
 // The settings are decoded from JSON as module name to an object of that module's keys.
-// It returns each named module's local-layer YAML document.
 // It drops a module whose object is empty, a retired one included, and every empty area at an old name inside one.
-// A module in removedModules, or a retired one that no module took over, is dropped with all its keys.
-// A module that is not registered is refused, and so is each leaf of a retired module, naming the new full key.
-// A key another module's move table took out of a registered module is refused the same way.
-// A top-level key the module's Spec maps to a RetiredWayForward or HubOnlyWayForward text is refused with that text.
-// A top-level old name of the module's Spec.MovedKeys is refused naming both full names, with no way forward.
-// The beam account is refused naming the entry's account field, which holds it instead.
-// beam.task_account is refused naming the beam.yaml of the prime or a beam that sets it.
+// A removed module, or a retired one that no module took over, is dropped with all its keys.
 // Every refusal is a [*RunSettingsError]; value semantics are left to the module's load.
 // Nil or empty settings return an empty map.
 func PrepareRunSettings(settings map[string]any) (map[string][]byte, error) {
@@ -148,11 +143,11 @@ func refuseRetiredKeys(module Module, keys map[string]any) error {
 	return nil
 }
 
-// refuseMovedKeys refuses the first key, in name order, that is an old name in the module's Spec.MovedKeys.
+// refuseMovedKeys refuses the first key, in name order, that is an old name of a key the module renamed.
 // An old name that is also the area its new path lies under is refused only while its value is not an object.
 // The refusal is marked [configengine.ErrInvalid] and names both full names.
-// It carries no way forward, since each caller prints its own.
-// A key another module's move table took out of the module is refused after them.
+// It carries no way forward.
+// A key another module took out of the module is refused after them.
 // Each leaf under it is refused by its full new name, with the new name as its way forward.
 func refuseMovedKeys(retired map[string]string, module Module, keys map[string]any) error {
 	moved := module.Spec().MovedKeys
@@ -169,10 +164,10 @@ func refuseMovedKeys(retired map[string]string, module Module, keys map[string]a
 	return refuseMovedAcross(retired, module.Name, keys, "")
 }
 
-// refuseMovedAcross refuses the first leaf of keys, in name order, that movedAcrossName answers for module.
+// refuseMovedAcross refuses the first leaf of keys, in name order, that another module took from module.
 // retired is the result of RetiredModules.
 // prefix is the dotted path of keys inside the module.
-// A moved-away area is walked leaf by leaf, so the refusal names the full key of a leaf, not its area.
+// In a moved-away area, the refusal names the full key of a leaf, not its area.
 // An empty area holds no leaf and is never refused.
 // The refusal is marked [configengine.ErrInvalid] and ends with the new full key as its way forward.
 func refuseMovedAcross(retired map[string]string, module string, keys map[string]any, prefix string) error {
@@ -254,11 +249,9 @@ func refuseHubOnlyKeys(module Module, keys map[string]any) error {
 }
 
 // LayerRunSettings returns the local-layer documents of a task's run settings layered over the run profile profileName.
-// Both maps are validated per module before the merge.
+// Both maps are validated per module, and so is each merged document.
 // Each module's task document is laid over its profile document key by key.
-// It is merged with yamlengine.Merge, using the module's open maps.
 // A task key replaces the profile's, and a profile key the task lacks stays.
-// The merged document is checked again.
 // Every refusal is a [*RunSettingsError], one in the profile's settings wrapped with the profile's name.
 func LayerRunSettings(profileName string, profile, settings map[string]any) (map[string][]byte, error) {
 	documents, err := PrepareRunSettings(profile)
@@ -317,7 +310,7 @@ type moduleMoves struct {
 	moves  map[string]string
 }
 
-// NewSettingsMover reads every registered module's move tables.
+// NewSettingsMover returns a mover with every registered module's move tables.
 func NewSettingsMover() *SettingsMover {
 	mover := &SettingsMover{}
 	for _, module := range Modules() {
@@ -333,8 +326,8 @@ func NewSettingsMover() *SettingsMover {
 }
 
 // Move moves the old keys of one module-keyed settings object in document.
-// The keys another module's cross-module table names move first, leaf by leaf, into the module that owns them;
-// then each module's own moved keys move within it, so a flat name the first step carried is nested.
+// Keys another module took over move into the module that owns them, and each module's own moved keys move within it;
+// a flat name carried into another module is nested there too.
 // prefix holds one key per level leading to the object, and an empty prefix names the document root.
 // It returns the moved bytes and one line per change, naming both full names.
 // Comments and every key it does not move are kept, and a document with no old key comes back unchanged.
@@ -372,10 +365,10 @@ func (s *SettingsMover) Move(document []byte, prefix []string) ([]byte, []string
 
 // crossMoveTable returns the leaf table of every registered module's cross-module moves.
 // The table covers the object at prefix of document.
-// Each CrossMoves entry expands its old area, `<entry.Module>[.<entry.Key>]`, to the leaves document holds under it;
-// each leaf maps to the same leaf under the new area, `<module>[.<entry.Path>]`, or to the empty path for a Drop entry.
-// The table's keys are relative to prefix, so it passes to yamlengine.MoveKeys unchanged.
-// When probed is set, object is the mapping at prefix, nil for none, and an area it lacks is passed over unexpanded.
+// Each leaf document holds under a CrossMoves entry's old area, `<entry.Module>[.<entry.Key>]`,
+// maps to the same leaf under the new area, `<module>[.<entry.Path>]`, or to the empty path for a Drop entry.
+// The table's keys are relative to prefix.
+// When probed is set, object is the mapping at prefix, nil for none, and an area it lacks adds nothing.
 func (s *SettingsMover) crossMoveTable(document []byte, prefix []string, object *yaml.Node, probed bool) (map[string]string, error) {
 	table := map[string]string{}
 	for _, owned := range s.crossMoves {
@@ -393,8 +386,8 @@ func (s *SettingsMover) crossMoveTable(document []byte, prefix []string, object 
 }
 
 // objectAt returns the mapping at prefix of document, nil when the document holds no mapping there.
-// probed is false when the document does not parse or its top level is no mapping:
-// the caller then skips no move, so the move reports that failure itself.
+// probed is false when the document does not parse or its top level is no mapping;
+// skip no move then, so that the move reports that failure itself.
 func objectAt(document []byte, prefix []string) (object *yaml.Node, probed bool) {
 	var root yaml.Node
 	if yaml.Unmarshal(document, &root) != nil {
@@ -502,22 +495,23 @@ func checkLocalDocument(module Module, document []byte) error {
 	return nil
 }
 
-// checkProfiles loads the run profiles under dirs.
-// It moves the old names of each recipe block in memory and prepares each moved block as run settings.
+// checkProfiles checks each recipe block of the run profiles under dirs as run settings,
+// with the block's old names moved in memory.
 // It writes nothing, so a profile an older build wrote with an old cross-module name still loads.
 // A refusal names the profile and the recipe.
 func checkProfiles(dirs configengine.Dirs) error {
 	return checkProfileRecipes(dirs, true)
 }
 
-// checkProfilesWrite loads the run profiles under dirs and prepares each recipe block as it stands, moving nothing.
+// checkProfilesWrite checks each recipe block of the run profiles under dirs as run settings,
+// as the block stands, moving nothing.
 // An old cross-module name is refused naming the profile, the recipe and the new full key.
 func checkProfilesWrite(dirs configengine.Dirs) error {
 	return checkProfileRecipes(dirs, false)
 }
 
-// checkProfileRecipes prepares each recipe block of each profile under dirs as run settings.
-// It moves the block's old names first when moveFirst is set.
+// checkProfileRecipes checks each recipe block of the run profiles under dirs as run settings,
+// with the block's old names moved first when moveFirst is set.
 func checkProfileRecipes(dirs configengine.Dirs, moveFirst bool) error {
 	profiles, err := runprofile.Load(dirs)
 	if err != nil {

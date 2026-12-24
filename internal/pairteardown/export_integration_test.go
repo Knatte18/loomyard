@@ -1,7 +1,8 @@
 //go:build !windows
 
-// export_integration_test.go re-exports the seams teardown_integration_test.go drives:
-// internal/pairteardown sits inside internal/fabriccli's dependency set, so its hubforge-using test cannot live in-package without closing a compile cycle through internal/hubforge — the standard Go export_test.go idiom.
+// export_integration_test.go re-exports the package's seams for its external integration test.
+// internal/pairteardown sits inside internal/fabriccli's dependency set,
+// so its hubforge-using test cannot live in-package without closing a compile cycle through internal/hubforge.
 
 package pairteardown
 
@@ -21,7 +22,7 @@ func (t *Teardown) ReedEngineForTest(slug string) (*reedengine.Engine, error) {
 	return t.reedEngine(task)
 }
 
-// SetIntervalForTest sets the quiet-wait poll interval.
+// SetIntervalForTest sets the quiet wait's interval.
 func (t *Teardown) SetIntervalForTest(d time.Duration) {
 	t.interval = d
 }

@@ -1,6 +1,6 @@
 // verifypackage.go holds verify-package-missing, the plan check of a card's Verify command.
 // It refuses a relative package argument that names no directory.
-// It reads `go test`, `go build`, `go vet` and `lym gate test` commands, tracking the directory each runs in.
+// It reads `go test`, `go build`, `go vet` and `lym gate test` commands.
 
 package planparser
 
@@ -30,7 +30,7 @@ type missingPackageArg struct {
 // A card's value is judged against the directories on disk plus those the plan creates through that card.
 // A card's Verify is skipped when that card or an earlier one holds a Move group.
 // A Move's destination lives in Intent prose, which this check does not read.
-// The overview's `## verify:` section is not read, since no gate runs it.
+// The overview's `## verify:` section is not read.
 // It reads static spellings only: an argument behind a variable or inside `bash -c` passes.
 // It returns nothing unless the plan's language is go.
 func checkVerifyPackageMissing(plan *Plan, worktreeRoot string) []ValidationError {
@@ -179,7 +179,7 @@ func missingPackageArgs(chain, worktreeRoot string, created []string) []missingP
 // gateTestDirAndPackages reads the fields after `lym gate test`:
 // the directory the command runs in and its relative package arguments.
 // `-C` and `--dir`, spelled with a space or `=`, set the directory.
-// `--tags` skips its value, and reading stops at `--`.
+// The value after `--tags` is no package argument, and nothing after `--` counts.
 // ok is false when a directory cannot be placed.
 func gateTestDirAndPackages(runDir string, fields []string) (commandDir string, packageArgs []string, ok bool) {
 	commandDir = runDir

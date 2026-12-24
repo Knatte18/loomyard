@@ -25,7 +25,6 @@ func writeConfigFile(t *testing.T, path, content string) {
 }
 
 // withTemplateValue returns template with the line of the key, one segment or area.leaf, rewritten to carry value.
-// It fails the test when the key is absent.
 func withTemplateValue(t *testing.T, template, key, value string) string {
 	t.Helper()
 	area, leaf, nested := strings.Cut(key, ".")
@@ -48,7 +47,6 @@ func withTemplateValue(t *testing.T, template, key, value string) string {
 	return ""
 }
 
-// TestSettingLookup pins SettingLookup's answers and refusals over a hub fixture each row builds for itself.
 func TestSettingLookup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -209,7 +207,7 @@ func TestSettingLookup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dirs := configengine.Dirs{Board: t.TempDir(), Anchor: t.TempDir()}
-			// Both dirs need a config directory so the layer stack treats them as initialised.
+			// Both dirs need a config directory to count as initialised.
 			for _, dir := range []string{dirs.Board, dirs.Anchor} {
 				if err := os.MkdirAll(configengine.ConfigDir(dir), 0o755); err != nil {
 					t.Fatal(err)

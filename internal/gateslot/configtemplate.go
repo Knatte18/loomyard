@@ -1,6 +1,4 @@
-// configtemplate.go embeds the default gate.yaml template from template.yaml at build time.
-//
-// ConfigTemplate exposes that template to the gate config module.
+// configtemplate.go holds the default gate.yaml template.
 
 package gateslot
 
@@ -9,7 +7,7 @@ import _ "embed"
 //go:embed template.yaml
 var configTemplate string
 
-// ConfigTemplate returns the default YAML template for the gate config module.
+// ConfigTemplate returns the default gate.yaml template.
 func ConfigTemplate() string {
 	return configTemplate
 }

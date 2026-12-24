@@ -1,5 +1,5 @@
 // trace.go matches the located failures of a verify log to the live plan's cards and their batches.
-// It also builds the tracer a landing producer is told.
+// It also builds the tracer of a worktree's failed verify.
 
 package failuretrace
 
@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// Input is everything Trace reads.
+// Input is everything a failed verify is traced from.
 type Input struct {
 	// Log is the failed verify's combined output.
 	Log string
@@ -45,7 +45,6 @@ type Input struct {
 // Cards come out in card-number order, each with its matched glyphs and locations, its batch and the batch's commit range.
 // LaterRange runs from the last card commit of the highest-numbered matched batch that has one to in.Head.
 // Untraced lists the locations no card holds, the opaque identities' locations first.
-// It returns an error when a call through Enclose, Resolve or Delta fails, or when the plan or state is nil.
 func Trace(in Input) (verifytree.FailureTrace, error) {
 	if in.Plan == nil {
 		return verifytree.FailureTrace{}, errors.New("failuretrace: no plan to trace against")
@@ -85,7 +84,7 @@ type cardMatch struct {
 	locations []string
 }
 
-// matcher holds one Trace call's lazily built answers.
+// matcher holds one trace's answers.
 type matcher struct {
 	in      Input
 	matched map[int]*cardMatch
@@ -173,7 +172,7 @@ func (m *matcher) memberInFile(card planparser.Card, member, file string) (bool,
 	return slices.Contains(before[member], file), nil
 }
 
-// resolveMembers resolves every member glyph a live card targets against the verified tree in one call.
+// resolveMembers resolves every member glyph a live card targets against the verified tree.
 func (m *matcher) resolveMembers() error {
 	var members []string
 	for _, card := range m.in.Plan.Cards {
@@ -321,12 +320,9 @@ func commitRange(from, to string) verifytree.CommitRange {
 }
 
 // NewTracer returns a function that traces a failed verify log at head over the worktree at worktreeRoot.
-// Each call parses the plan under anchorPath and reads the run state under that anchor.
-// It also reads the hub's language row from gateConfig,
-// and the module path from the worktree's go.mod when that row narrows by Go packages.
-// The worktree is the clean tree the verify ran on at head, so a path exists at head when it exists there.
-// A missing plan or state is an error, and so is a state file that cannot be read.
-// A gate config that does not read is an error too.
+// The plan and the run state are those under anchorPath, and gateConfig supplies the hub's language row.
+// The worktree must be the clean tree the verify ran on at head:
+// a path is taken to exist at head when it exists there.
 func NewTracer(worktreeRoot, anchorPath string, gateConfig func() (gateslot.Config, error)) func(log, head string) (verifytree.FailureTrace, error) {
 	return func(log, head string) (verifytree.FailureTrace, error) {
 		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))

@@ -1,13 +1,5 @@
-// template.go builds hubforge's per-binary hub templates and hands them out.
-// A template is a fully wired hub built once per test binary and per key:
-// a shape of the closed Shapes set, or a Registration a test package declares.
-// CopyHub and CopyRegistered relocate a template into a test's own temp directory.
-// SharedHub returns a shape's template itself for a test that only reads it.
-// The build packs every repository of the template, so a copy copies a few pack files.
-// A copy runs one git process, the amend that folds the relocated binding into the board's HEAD;
-// it then writes that commit into the copy's records bare with file writes in process.
-// SharedHub compares the fingerprint taken at build time to catch a write to a shared template;
-// a copy checks only whether such a write was already seen.
+// template.go builds hub templates, fully wired hubs built once per test binary for each shape or Registration,
+// and hands them out as copies a test owns or shared with a test that only reads.
 
 package hubforge
 
@@ -49,14 +41,14 @@ const oneRepositoryMark = "@one-repository"
 
 // Shape is the hub a template is built as: the anchor ("." or "backend") plus the ordered slugs of the pairs added to it.
 // OneRepository builds the hub over one origin that holds the code, the records and the board.
-// `lym fabric clone --single-repo` seeds that origin from the code repository on its main branch.
+// The code is on that origin's main branch, as after `lym fabric clone --single-repo`.
 type Shape struct {
 	Anchor        string
 	Pairs         []string
 	OneRepository bool
 }
 
-// name is the fixture name failures cite: the anchor, a plus sign and the comma-joined pair slugs.
+// name returns the fixture name failures cite: the anchor, a plus sign and the comma-joined pair slugs.
 // A one-repository shape's name ends in a mark.
 func (s Shape) name() string {
 	name := s.Anchor + "+" + strings.Join(s.Pairs, ",")
@@ -88,13 +80,12 @@ type Registration struct {
 	// Build brings the template's hub to its start state; a nil Build leaves the base hub as it is.
 	// It captures no per-call data: a test derives the paths it needs from its copy's Hub,
 	// and a start state that varies takes a registration of its own.
-	// Its testing.TB fails the build on Cleanup, Setenv, TempDir, Chdir, ArtifactDir or a skip,
+	// Its testing.TB supports no Cleanup, Setenv, TempDir, Chdir, ArtifactDir or skip,
 	// so no template state is tied to the first caller's lifetime or reaches a path outside the template.
 	// It makes no process-wide change the TB cannot see, since every later copy or test in the binary would inherit it:
 	// no os.Setenv, os.MkdirTemp, global git config, package-global seam setter or once-only registration.
 	// It also reaches no code whose result such a registration changes, such as a Bolt replay.
-	// It pushes every commit it makes on the board, and pushes nothing else to the board's upstream:
-	// the build fails when the board's HEAD is not the tip of the board's upstream in the records bare.
+	// It pushes every commit it makes on the board, and pushes nothing else to the board's upstream in the records bare.
 	Build func(tb testing.TB, h *Hub)
 }
 
@@ -108,7 +99,6 @@ var shapeRegistrations = func() map[string]*Registration {
 }()
 
 // shapeRegistration returns shape's registration.
-// A shape outside Shapes fails tb with a message that points at NewHub and Registration.
 func shapeRegistration(tb testing.TB, shape Shape) *Registration {
 	tb.Helper()
 
@@ -160,7 +150,6 @@ var (
 )
 
 // slotFor returns registration's slot, adding it on first use.
-// It fails tb, naming the key, when another registration already holds the key.
 func slotFor(tb testing.TB, registration *Registration) *templateSlot {
 	tb.Helper()
 
@@ -180,8 +169,7 @@ func slotFor(tb testing.TB, registration *Registration) *templateSlot {
 
 // templateFor returns registration's template.
 // It builds the template on first use, in a directory that lives as long as the test binary.
-// The caller whose build fails fails with the build's error, naming the key.
-// Every later caller fails naming the key, and the template is not built again.
+// A failed build is not retried.
 func templateFor(tb testing.TB, registration *Registration) *hubTemplate {
 	tb.Helper()
 
@@ -205,8 +193,7 @@ func templateFor(tb testing.TB, registration *Registration) *hubTemplate {
 	return template
 }
 
-// buildTemplate builds registration's template on a goroutine of its own, under a templateBuildTB over tb.
-// It returns the template, or the failures the build recorded.
+// buildTemplate builds registration's template and returns it, or the failures the build recorded.
 func buildTemplate(tb testing.TB, registration *Registration) (*hubTemplate, []string) {
 	buildTB := &templateBuildTB{TB: tb}
 	var template *hubTemplate
@@ -219,10 +206,8 @@ func buildTemplate(tb testing.TB, registration *Registration) (*hubTemplate, []s
 	return template, buildTB.recordedFailures()
 }
 
-// buildTemplateIn builds registration's template in its own lymtemp root, never from a copy of another template.
-// It copies the bares, clones the hub, adds the base shape's pairs and runs Build.
-// A one-repository base copies the code bare alone, as the one origin, and seeds the hub's records and board into it.
-// It then checks the board against its upstream tip, packs every repository and takes the fingerprint.
+// buildTemplateIn returns registration's template,
+// built in a temporary root of its own and never from a copy of another template.
 func buildTemplateIn(tb testing.TB, registration *Registration) *hubTemplate {
 	tb.Helper()
 
@@ -281,15 +266,13 @@ func buildTemplateIn(tb testing.TB, registration *Registration) *hubTemplate {
 	return &hubTemplate{name: registration.Key, root: root, hub: hub, primeCwd: primeCwd, fingerprint: built, boardRefs: refs}
 }
 
-// requireBoardAtUpstreamTip fails tb unless the board's HEAD is the tip of the board's upstream in the records bare.
-// The tip is read from the bare, never from the board's tracking ref,
-// so a commit pushed into the bare from elsewhere counts.
-// A copy folds its relocated binding into the board's HEAD and overwrites the upstream ref with that commit.
-// That would drop any commit the bare holds beyond that HEAD.
-// It returns the refs that commit is written to.
+// requireBoardAtUpstreamTip fails tb unless the board's HEAD is the tip of the board's upstream in the records bare,
+// and returns the refs that carry that HEAD.
+// The tip is the bare's own, not the board's tracking ref, so a commit pushed into the bare from elsewhere counts.
+// Overwriting the upstream ref with an amended HEAD would drop any commit the bare holds beyond that HEAD.
 // A two-origin board's upstream is its branch under refs/heads/.
 // A one-repository board's upstream is the ref its branch merges from, outside refs/heads/,
-// and the copy never touches origin's code branch.
+// so it is not origin's code branch.
 // The tracking ref is the one the board's @{upstream} names, which origin's fetch refspec maps from the upstream.
 func requireBoardAtUpstreamTip(tb testing.TB, h *Hub, oneRepository bool) boardRefs {
 	tb.Helper()
@@ -310,9 +293,8 @@ func requireBoardAtUpstreamTip(tb testing.TB, h *Hub, oneRepository bool) boardR
 }
 
 // packRepositories packs every repository under root, so it holds no loose object and no loose branch ref.
-// A copy then copies a few pack files in place of the loose objects.
-// No pack and no packed-refs file names a template path, so relocation rewrites neither.
-// Unreachable objects go into a cruft pack: a repack of the reachable ones alone would leave them loose.
+// No pack and no packed-refs file names a template path.
+// Unreachable objects are packed too: a repack of the reachable ones alone would leave them loose.
 func packRepositories(tb testing.TB, root string) {
 	tb.Helper()
 
@@ -360,68 +342,84 @@ type templateBuildTB struct {
 	failures []string
 }
 
+// Helper does nothing.
 func (b *templateBuildTB) Helper() {}
 
+// Error records args as a failure of the build.
 func (b *templateBuildTB) Error(args ...any) {
 	b.record(fmt.Sprint(args...))
 }
 
+// Errorf records the formatted message as a failure of the build.
 func (b *templateBuildTB) Errorf(format string, args ...any) {
 	b.record(fmt.Sprintf(format, args...))
 }
 
+// Fail records that the build marked itself failed.
 func (b *templateBuildTB) Fail() {
 	b.record("the build marked itself failed")
 }
 
+// FailNow records that the build marked itself failed and ends the calling goroutine.
 func (b *templateBuildTB) FailNow() {
 	b.Fail()
 	runtime.Goexit()
 }
 
+// Fatal records args as a failure of the build and ends the calling goroutine.
 func (b *templateBuildTB) Fatal(args ...any) {
 	b.Error(args...)
 	runtime.Goexit()
 }
 
+// Fatalf records the formatted message as a failure of the build and ends the calling goroutine.
 func (b *templateBuildTB) Fatalf(format string, args ...any) {
 	b.Errorf(format, args...)
 	runtime.Goexit()
 }
 
+// Failed reports whether the build has recorded a failure.
 func (b *templateBuildTB) Failed() bool {
 	return len(b.recordedFailures()) > 0
 }
 
+// Skip fails the build and ends the calling goroutine.
 func (b *templateBuildTB) Skip(...any) {
 	b.refuse("Skip")
 }
 
+// Skipf fails the build and ends the calling goroutine.
 func (b *templateBuildTB) Skipf(string, ...any) {
 	b.refuse("Skipf")
 }
 
+// SkipNow fails the build and ends the calling goroutine.
 func (b *templateBuildTB) SkipNow() {
 	b.refuse("SkipNow")
 }
 
+// Cleanup fails the build and ends the calling goroutine.
 func (b *templateBuildTB) Cleanup(func()) {
 	b.refuse("Cleanup")
 }
 
+// Setenv fails the build and ends the calling goroutine.
 func (b *templateBuildTB) Setenv(string, string) {
 	b.refuse("Setenv")
 }
 
+// TempDir fails the build and ends the calling goroutine.
 func (b *templateBuildTB) TempDir() string {
 	b.refuse("TempDir")
 	return ""
 }
 
+// Chdir fails the build and ends the calling goroutine.
 func (b *templateBuildTB) Chdir(string) {
 	b.refuse("Chdir")
 }
 
+// ArtifactDir fails the build and ends the calling goroutine.
 func (b *templateBuildTB) ArtifactDir() string {
 	b.refuse("ArtifactDir")
 	return ""
@@ -473,10 +471,10 @@ func (template *hubTemplate) requireIntact(tb testing.TB) {
 
 // CopyHub returns a hub of shape that the test owns.
 // It is the shape's template relocated into tb's temp directory, with every path inside it rewritten to the copy's.
+// The board's binding is folded into its HEAD.
 // Every checkout of the copy is clean against its HEAD and upstream, as a fresh hub's is.
 // A write to the copy touches nothing shared.
-// It fails tb, naming the fixture, when the template failed to build or is poisoned.
-// It takes no fingerprint, so a write to the shared template is caught only once its SharedHub test ends.
+// A write to the shared template that is not yet caught reaches the copy.
 func CopyHub(tb testing.TB, shape Shape) *Hub {
 	tb.Helper()
 
@@ -489,9 +487,6 @@ func CopyHub(tb testing.TB, shape Shape) *Hub {
 // The board's binding is folded into its HEAD.
 // Every checkout of the copy is clean against its HEAD and upstream.
 // A write to the copy touches nothing shared.
-// It fails tb, naming the key, when the template failed to build, for this caller or an earlier one.
-// It also fails when another registration holds the key.
-// It also fails when the template is poisoned.
 func CopyRegistered(tb testing.TB, registration *Registration) *Hub {
 	tb.Helper()
 
@@ -499,7 +494,6 @@ func CopyRegistered(tb testing.TB, registration *Registration) *Hub {
 }
 
 // copyTemplate relocates template into tb's temp directory and returns the copy's Hub.
-// It fails tb, naming the fixture, when the template is poisoned.
 func copyTemplate(tb testing.TB, template *hubTemplate) *Hub {
 	tb.Helper()
 	InstallRequiredSeams()
@@ -539,7 +533,7 @@ func foldRelocatedBinding(tb testing.TB, boardDir, recordsBare string, refs boar
 // It then points refs.upstream in recordsBare and refs.tracking in the board's common git dir at the board's HEAD commit.
 // The tracking ref's reflog gains the entry a push writes, which a reader of pushed history goes by.
 // The objects land before the refs, so no ref names a commit its store lacks.
-// The HEAD commit is read from the board's loose branch ref file.
+// The board's branch ref must be a loose one.
 func publishAmendedHead(boardDir, recordsBare string, refs boardRefs) error {
 	geometry, err := dotgit.Read(boardDir)
 	if err != nil {
@@ -566,7 +560,6 @@ func publishAmendedHead(boardDir, recordsBare string, refs boardRefs) error {
 
 // appendPushReflogEntry appends to ref's reflog in the git dir commonDir the entry a push moving ref to head writes.
 // The entry's old value is the newest entry's new value, and its identity is the newest entry's.
-// It fails when ref has no reflog entry to take them from.
 func appendPushReflogEntry(commonDir, ref, head string) error {
 	logPath := filepath.Join(commonDir, "logs", filepath.FromSlash(ref))
 	data, err := os.ReadFile(logPath)
@@ -626,8 +619,8 @@ func copyLooseObjects(src, dst string) error {
 	return nil
 }
 
-// writeFileAtomically writes data to path through a temporary file in the same directory and a rename.
-// It creates the directory as needed, and a reader sees the old file or the whole new one.
+// writeFileAtomically writes data to path and creates its directory as needed.
+// A reader sees the old file or the whole new one.
 func writeFileAtomically(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -653,9 +646,8 @@ func writeFileAtomically(path string, data []byte, perm os.FileMode) error {
 // SharedHub returns the template's own hub for a test that only reads it:
 // a file read, a link read or an in-process go-git read.
 // Any other access is a write.
-// The test's cleanup then fails naming the fixture and poisons the template.
-// The error says the blame may land on a parallel sharer.
-// It fails tb, naming the fixture, when the template is poisoned or its tree changed since it was built.
+// A write fails the test and poisons the fixture for the rest of the binary,
+// and the blame may land on a parallel sharer.
 func SharedHub(tb testing.TB, shape Shape) *Hub {
 	tb.Helper()
 
@@ -676,7 +668,7 @@ func SharedHub(tb testing.TB, shape Shape) *Hub {
 	return template.hub
 }
 
-// hubAt builds the Hub for template relocated to root, rebasing every path of the template's own Hub.
+// hubAt returns the Hub for template relocated to root, with every path of it under root.
 // It also registers the junction teardown for the Hub's path.
 func hubAt(tb testing.TB, template *hubTemplate, root string) *Hub {
 	tb.Helper()
@@ -713,10 +705,10 @@ func hubAt(tb testing.TB, template *hubTemplate, root string) *Hub {
 // Regular files are copied without following links.
 // The src path, in both separator spellings, is replaced by dst in every text file.
 // Each link is recreated, after the files so a junction's target exists, with its target rewritten the same way.
-// It fails when any file or link of the copy still names src.
 func relocateHub(src, dst string) error {
 	replacer := pathReplacer(src, dst)
 
+	// link is a link to create in the copy: its path there and its rewritten target.
 	type link struct{ path, target string }
 	var links []link
 
@@ -789,7 +781,7 @@ func relocateHub(src, dst string) error {
 	return nil
 }
 
-// pathReplacer rewrites src to dst in both separator spellings.
+// pathReplacer returns a replacer that rewrites src to dst in both separator spellings.
 func pathReplacer(src, dst string) *strings.Replacer {
 	pairs := []string{src, dst}
 	if filepath.ToSlash(src) != src {

@@ -124,7 +124,7 @@ func TestChangedTest_FilterTermAndLabel(t *testing.T) {
 	}
 }
 
-// toBytes converts a map of file texts to the byte form ChangedTests takes.
+// toBytes converts a map of file texts to byte slices.
 func toBytes(files map[string]string) map[string][]byte {
 	converted := make(map[string][]byte, len(files))
 	for rel, text := range files {

@@ -314,6 +314,7 @@ type claimAnswer struct {
 	err             error
 }
 
+// newStartHarness returns a harness over a temporary hub whose fake strand list holds strands.
 func newStartHarness(t *testing.T, strands ...reedengine.StrandStatus) *startHarness {
 	t.Helper()
 	fake := &fakeStrands{strands: strands}
@@ -425,6 +426,7 @@ func warningText(env map[string]any) string {
 	return strings.Join(texts, "; ")
 }
 
+// state returns the orch state the state file holds.
 func (h *startHarness) state(t *testing.T) orchengine.State {
 	t.Helper()
 	st, err := orchengine.LoadState(h.cli.paths)

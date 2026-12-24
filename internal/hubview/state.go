@@ -35,7 +35,8 @@ type StatePaths struct {
 	Dir string
 	// State is the server's state record.
 	State string
-	// StateLock guards State; it is never the server's own lock.
+	// StateLock guards State;
+	// it is never the server's own lock.
 	StateLock string
 	// Lock is held for as long as a server runs.
 	Lock string
@@ -120,7 +121,7 @@ func writeState(paths StatePaths, st State) error {
 }
 
 // Live reports whether a server holds the server lock, which is a serving or a starting server.
-// The lock is tried without blocking and released at once when it was free.
+// It never waits for the lock and never keeps it.
 // A directory that does not exist reads as no server and is not created.
 func Live(paths StatePaths) (bool, error) {
 	if _, err := os.Stat(paths.Dir); errors.Is(err, os.ErrNotExist) {

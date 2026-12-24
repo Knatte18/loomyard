@@ -1,7 +1,7 @@
 //go:build windows
 
 // cache_windows.go implements the Windows half of the token cache's file hardening hook.
-// It strips inherited ACLs and installs an explicit owner-only DACL on the temp file before the rename.
+// It strips inherited ACLs and installs an explicit owner-only DACL.
 // Windows effectively ignores the permission bits that os.WriteFile and os.Chmod set;
 // the DACL, not the mode, is what restricts who can read the cached token.
 
@@ -14,8 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// hardenCacheFile sets 0600 mode and installs an owner-only DACL on path via
-// SetNamedSecurityInfo, breaking inheritance.
+// hardenCacheFile sets 0600 mode and installs an owner-only DACL on path, breaking inheritance.
 func hardenCacheFile(path string) error {
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fmt.Errorf("chmod %s: %w", path, err)

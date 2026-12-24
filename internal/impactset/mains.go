@@ -1,4 +1,4 @@
-// mains.go lists the `package main` packages of a module, which a scope adds when it must reach the module's programs.
+// mains.go lists the `package main` packages of a module.
 
 package impactset
 
@@ -21,10 +21,8 @@ const mainPackagesFormat = `{{.Dir}}{{"\t"}}{{.Name}}{{"\t"}}{{with .Error}}{{.E
 
 // ModuleMainPackages returns the `package main` packages of the module at moduleDir, sorted.
 // Each is a module-relative `go` package argument, such as `./cmd/tool`, or `.` for the module root.
-// It lists the packages with `go list -e ./...`, so a package that fails to build stays listed under its name.
-// A failed `go list` run is an error naming moduleDir and the enumeration's own error.
-// So are an entry with no directory and a listed directory outside moduleDir.
-// ctx bounds the run, so a stalled `go list` is killed when it ends.
+// A package that fails to build stays listed under its name.
+// ctx bounds the listing of the packages.
 func ModuleMainPackages(ctx context.Context, moduleDir string) ([]string, error) {
 	absolute, err := filepath.Abs(moduleDir)
 	if err != nil {

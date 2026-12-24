@@ -1,6 +1,6 @@
 // roundcheck.go defines the round checks: what a review after the first round must hold against the round before it.
 // A round context says what round N-1 found and what its fixer answered.
-// CheckReviewRound judges a review against that context alone, and RoundCheckGateEntry lets the reviewer repair it.
+// A review is judged against that context alone, and a gate entry lets the reviewer repair it.
 
 package burlerengine
 
@@ -77,7 +77,8 @@ type RoundContext struct {
 	HardenerRound bool
 	// ParentReportPath is the report of the round's parent-review ask, empty when the round holds none.
 	ParentReportPath string
-	// PriorReviewPath, PriorFixerReportPath and ChangesPath name the files the prior-findings block points at.
+	// PriorReviewPath and PriorFixerReportPath name the review and the fixer report of the round before,
+	// and ChangesPath names the round's changes file.
 	// ChangesPath is empty when the round holds no changes file.
 	PriorReviewPath      string
 	PriorFixerReportPath string
@@ -100,21 +101,11 @@ func roundRefusal(problem, rewrite string) error {
 	return fmt.Errorf("burler: review file %s; %s %s", problem, roundCheckWayForward, rewrite)
 }
 
-// CheckReviewRound judges a review against the round context ctx, after the shape checks of ParseReview.
-// With a nil ctx it refuses any `prior` entry and any `carries` key.
-// Otherwise it refuses, with the way forward:
-// a `prior` list that misses, repeats or invents an id of the round before, or holds an unknown status;
-// a withdrawn entry whose finding the fixer did not dispute, or an open one that gives a disputed finding no answer;
-// a held finding not ruled in scope that is neither open nor resolved with a quoted title of an added entry;
-// `carries` links that do not match the open entries one to one;
-// a carried finding that changes class, raises its severity, or moves to a file the round did not change;
-// a carried in-scope finding that keeps the class decision, since its class must change for the fixer to take it;
-// and a new finding in an incremental round that is not BLOCKING, is outside the changed files, or is not covered.
+// CheckReviewRound judges the shape of the review in content and holds it against the round context ctx,
+// and returns nil when the review passes.
+// ctx is nil for a round with no earlier findings to answer.
 // A new `origin: parent` finding is exempt from the BLOCKING and changed-file rules.
 // It is exempt only when its parent_ids are all ids of the round's parent report.
-// A carried or new finding located in a file that an entry of ctx.AmendingTexts names passes the changed-file rule.
-// With ctx.HardenerRound set, a new finding passes at any severity and in any file,
-// and a carried one may move to any file.
 func CheckReviewRound(content []byte, ctx *RoundContext) error {
 	_, findings, err := ParseReview(content)
 	if err != nil {
@@ -164,7 +155,7 @@ type roundCheck struct {
 	ctx *RoundContext
 	// earlier maps each finding id of the round before to that finding.
 	earlier map[string]PriorFinding
-	// entries maps each id of the review's prior list to its entry, set by priorEntries.
+	// entries maps each id of the review's prior list to its entry, and is nil until that list is checked.
 	entries map[string]PriorEntry
 }
 
@@ -331,15 +322,14 @@ func (c *roundCheck) newFindings(findings []Finding) error {
 	return nil
 }
 
-// minAmendmentStemLength is the shortest file stem that namedByAmendment matches.
+// minAmendmentStemLength is the shortest file stem that a decision record entry can name a plan card by.
 // A shorter stem would match some text by accident.
 const minAmendmentStemLength = 4
 
 // namedByAmendment reports whether path is a plan card file named by a decision record entry pending as a plan amendment.
-// Three spellings of the card count:
+// An entry names the card by any of three spellings, as a whole token:
 // its base name without extension, that stem with the leading zeros of its number dropped,
-// and that stem without a leading run of digits and one `-`.
-// Any of them appears in one of the round's AmendingTexts as a whole token, with no identifier character beside it.
+// or that stem without a leading run of digits and one `-`.
 // Plan cards are files like `06-card-slug.md`, which an entry may name by `06-card-slug`, `6-card-slug` or `card-slug`.
 func (c *roundCheck) namedByAmendment(path string) bool {
 	// The plan directory is `_lym/plan`.
@@ -463,7 +453,7 @@ func RoundCheckGateEntry(reviewPath string, ctx *RoundContext) shuttleengine.Gat
 	}
 }
 
-// roundCheckGate returns the closure of the round-check entry; see RoundCheckGateEntry.
+// roundCheckGate returns the gate of the round-check entry, which judges the review at reviewPath against ctx.
 // A missing or refused review is a failed result, never a gate error.
 func roundCheckGate(reviewPath string, ctx *RoundContext) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {

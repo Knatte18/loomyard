@@ -1,10 +1,6 @@
 // status_completeness_test.go guards the status vocabulary against silent widening.
-// A status that quarry adds later would reach the resolved and stillExists booleans.
-// Those booleans derive only from quarry.StatusFound, quarry.StatusMultipart and quarry.StatusNotFound.
-// Such a status would read as not resolved yet still existing.
-// It would then produce an ordinary-looking verdict instead of the glyph-rejected diagnostic.
-// The coverage assertion is the tripwire:
-// it fails when quarry.Statuses and the expectation table diverge in either direction.
+// It fails when quarry.Statuses and the expectation table diverge in either direction,
+// since a status that quarry adds later would get an ordinary-looking verdict instead of the glyph-rejected diagnostic.
 
 package planglyph
 
@@ -17,8 +13,8 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// statusOutcome holds the expected verdict for one status on each of the four check arms, one field per arm.
-// A true field means the arm reports a blocking finding; a false field means it reports none.
+// statusOutcome holds the expected verdict for one status on each of the four check arms.
+// A true field means the arm reports a blocking finding.
 type statusOutcome struct {
 	createNotDone    bool
 	deleteNotDone    bool
@@ -34,10 +30,7 @@ var expectedOutcomeByStatus = map[quarry.Status]statusOutcome{
 	quarry.StatusNotFound:  {createNotDone: true, deleteNotDone: false, renameNotDoneOld: false, renameNotDoneNew: true},
 }
 
-// TestStatusCompleteness_TableCoversQuarryStatuses fails when the keys of the table and quarry.Statuses differ.
-// It tests set membership in both directions.
-// A length comparison would pass a same-size swap of one status for another.
-//
+// Test set membership in both directions: a length comparison would pass a same-size swap of one status for another.
 // Do not add a check that every value in quarry.Statuses avoids glyph-rejected.
 // quarry.Status.Known() admits a status that quarry adds later, so such a check would pass for it.
 // It would then miss the drift this test catches.
@@ -68,8 +61,7 @@ func TestStatusCompleteness_TableCoversQuarryStatuses(t *testing.T) {
 	}
 }
 
-// runDoneCheckVerdict runs the done-check verdicts for one checkID over a single synthetic result.
-// The result carries status, and the function returns the findings produced.
+// runDoneCheckVerdict returns the done-check findings for one checkID over r, a single synthetic result.
 func runDoneCheckVerdict(t *testing.T, checkID string, r quarry.ResolveResult) []Finding {
 	t.Helper()
 
@@ -86,10 +78,6 @@ func runDoneCheckVerdict(t *testing.T, checkID string, r quarry.ResolveResult) [
 	return findings
 }
 
-// TestStatusCompleteness_MatchesDoneCheckVerdicts checks each status against its expectedOutcomeByStatus row.
-// It runs one checkID at a time, because both rename arms emit a finding whose Check is rename-not-done.
-// It tells the two arms apart by the arm that produced the finding, not by Check alone.
-//
 //testtiming:keep pins every quarry status against all four check arms from the guard table, where TestDoneChecks_Verdicts reaches found and not_found only
 func TestStatusCompleteness_MatchesDoneCheckVerdicts(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -128,12 +116,6 @@ func TestStatusCompleteness_MatchesDoneCheckVerdicts(t *testing.T) {
 	}
 }
 
-// TestStatusCompleteness_UnreadableStatusesFailClosed checks the two unreadable status shapes.
-// The first is quarry's pre-resolution rejection, which carries Error and Reason and a zero-value status.
-// The second is a synthetic out-of-vocabulary status string.
-// Each shape yields exactly one blocking glyph-rejected finding on each of the four check arms.
-// No create, delete or rename verdict accompanies it, and each shape renders its own Detail string.
-//
 //testtiming:keep pins the two unreadable-status Detail strings on every check arm, which TestCreateFindings_UnreadableStatusFailsClosed does not assert
 func TestStatusCompleteness_UnreadableStatusesFailClosed(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -1,4 +1,5 @@
-// notifierwiring_test.go pins the route of every runner's hold notice: each module wires its shuttle runner's notifier through NotifyAsker.
+// notifierwiring_test.go pins the route of every runner's hold notice:
+// each module wires its shuttle runner's notifier through NotifyAsker.
 // It also pins that the root pre-run installs the hub's push and reconcile notifiers.
 
 package orchcli_test
@@ -11,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRootPreRun_InstallsTheHubNotifiers proves the root command's pre-run installs the hub's notice routes.
 // The pre-run builds its installs behind a testing guard, so the test reads the wiring source.
 func TestRootPreRun_InstallsTheHubNotifiers(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -33,8 +33,9 @@ func TestRootPreRun_InstallsTheHubNotifiers(t *testing.T) {
 	}
 }
 
-// TestRunnerNotifiers_ResolveWithTheAskerRule proves each module that builds a shuttle runner wires its notifier through NotifyAsker, so a held agent's notice reaches the orch its own question reached.
-// The runner keeps its notifier private and the wiring builds the runner inside the engine stack, so the test reads the wiring source.
+// Wiring a runner's notifier through NotifyAsker makes a held agent's notice reach the orch its own question reached.
+// The runner keeps its notifier private and the wiring builds the runner inside the engine stack,
+// so the test reads the wiring source.
 func TestRunnerNotifiers_ResolveWithTheAskerRule(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -33,6 +33,7 @@ const (
 	helperEchoLogLine = "level=WARN msg=a-log-line\n"
 )
 
+// init registers the sleeper and echo helper roles.
 func init() {
 	helperRoles[helperRoleSleeper] = runSleeper
 	helperRoles[helperRoleEcho] = func() int {
@@ -43,7 +44,7 @@ func init() {
 }
 
 // runSleeper starts a `sleep` child, records its own pid and the child's in the pid file, and sleeps until killed.
-// The pid file appears by rename, so a reader that sees it sees both pids.
+// The pid file appears whole, so a reader that sees it sees both pids.
 func runSleeper() int {
 	child := execkit.Command("sleep", "600")
 	if err := child.Start(); err != nil {
@@ -60,7 +61,7 @@ func runSleeper() int {
 	select {}
 }
 
-// cancelOnceFileExists cancels ctx with ErrTimeout once path exists, or once limit passes, checking every 20 ms.
+// cancelOnceFileExists cancels ctx with ErrTimeout once path exists, or once limit passes.
 // It returns early when ctx ends first.
 func cancelOnceFileExists(ctx context.Context, cancel context.CancelCauseFunc, path string, limit time.Duration) {
 	ctxEnded := false
@@ -82,6 +83,7 @@ func cancelOnceFileExists(ctx context.Context, cancel context.CancelCauseFunc, p
 	cancel(ErrTimeout)
 }
 
+// requireExecutable fails t unless bin is a file with an execute permission bit set.
 func requireExecutable(t *testing.T, bin string) {
 	t.Helper()
 	info, err := os.Stat(bin)
@@ -147,9 +149,6 @@ func TestBuild_ProducesExecutableBinary(t *testing.T) {
 	}
 }
 
-// TestBuildWithLDFlags_ReachTheBuild checks the ldflags through their effect.
-// The `-s -w` flags strip the symbol table and DWARF, so the binary is smaller than the unstripped Build one.
-// The build info cannot show them: a `-trimpath` build, which a gate run's GOFLAGS makes, omits its `-ldflags` setting.
 func TestBuildWithLDFlags_ReachTheBuild(t *testing.T) {
 	tiergate.Require(t, 1)
 	prebuiltPath := Build(t)
@@ -174,6 +173,9 @@ func TestBuildWithLDFlags_ReachTheBuild(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The ldflags are checked through their effect: the `-s -w` flags strip the symbol table and DWARF.
+			// The build info cannot show them:
+			// a `-trimpath` build, which a gate run's GOFLAGS makes, omits its `-ldflags` setting.
 			if stripped.Size() >= unstripped.Size() {
 				t.Errorf("the -s -w build is %d bytes, the unstripped build %d; want the -s -w build smaller", stripped.Size(), unstripped.Size())
 			}
@@ -181,8 +183,6 @@ func TestBuildWithLDFlags_ReachTheBuild(t *testing.T) {
 	}
 }
 
-// TestBuildInto_UnwritableDirReturnsError checks that an output directory that cannot be created fails before the build.
-// A failed build would answer its exit error instead of the directory's *fs.PathError.
 func TestBuildInto_UnwritableDirReturnsError(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(gateslot.PrebuiltLymEnv, "")
@@ -192,15 +192,13 @@ func TestBuildInto_UnwritableDirReturnsError(t *testing.T) {
 	}
 
 	bin, err := BuildInto(filepath.Join(blocker, "out"), "")
+	// A failed build would answer its exit error instead of the directory's *fs.PathError.
 	var pathErr *fs.PathError
 	if !errors.As(err, &pathErr) {
 		t.Fatalf("BuildInto into a path under a regular file = (%q, %v); want the directory's *fs.PathError before any build", bin, err)
 	}
 }
 
-// TestRun_PassesTheEnvironmentAndCapturesOutput checks the environment each runner passes and the output it returns.
-// The combined runners return stderr and stdout in the order written;
-// the split runner returns stdout alone, with stderr apart.
 func TestRun_PassesTheEnvironmentAndCapturesOutput(t *testing.T) {
 	tiergate.Require(t, 1)
 	self, err := os.Executable()

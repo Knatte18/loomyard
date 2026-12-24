@@ -1,3 +1,5 @@
+// watchloop_test.go tests the watcher daemon's loop, its watch lock and the liveness probe on that lock.
+
 package orchengine
 
 import (
@@ -18,10 +20,13 @@ import (
 // flakySession fails StrandPresence per a script, then defers to the embedded fake.
 type flakySession struct {
 	*fakeSession
-	errs  []bool // true means the tick errors; consumed one per StrandPresence call.
+	// true means the tick errors; consumed one per StrandPresence call.
+	errs  []bool
 	calls int
 }
 
+// StrandPresence counts the call, and returns errBoom or a live strand as the next entry of errs says.
+// Once errs is used up, it answers as the embedded fake does.
 func (f *flakySession) StrandPresence(g string) (StrandPresence, error) {
 	f.calls++
 	if len(f.errs) > 0 {
@@ -35,8 +40,10 @@ func (f *flakySession) StrandPresence(g string) (StrandPresence, error) {
 	return f.fakeSession.StrandPresence(g)
 }
 
+// noSleep returns at once, in place of a real sleep.
 func noSleep(time.Duration) {}
 
+// holdWatchLock takes the watch lock of p and returns it, for the test to release.
 func holdWatchLock(t *testing.T, p Paths) *lock.FileLock {
 	t.Helper()
 	if err := os.MkdirAll(p.Dir, 0o755); err != nil {
@@ -105,8 +112,6 @@ func TestWatcherLive(t *testing.T) {
 	}
 }
 
-// TestRun_ReturnsWhenStrandGone asserts Run reads the creel mailbox once before its first tick and returns when the strand is gone.
-// A mailbox read that fails is logged only: Run still ticks and returns, and records no tick error.
 func TestRun_ReturnsWhenStrandGone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -114,8 +119,10 @@ func TestRun_ReturnsWhenStrandGone(t *testing.T) {
 	tests := []struct {
 		name string
 		// mailboxErr, when set, fails the start read.
+		// That failure is logged only: Run still ticks and returns, and records no tick error.
 		mailboxErr error
-		// unread is how many messages wait in the mailbox, which the start read leaves for the first tick since the watcher is not bound yet.
+		// unread is how many messages wait in the mailbox,
+		// which the start read leaves for the first tick since the watcher is not bound yet.
 		unread int
 	}{
 		{name: "a mailbox that reads"},
@@ -266,8 +273,6 @@ func TestRun_StopsAtErrorCap(t *testing.T) {
 	}
 }
 
-// TestRun_SuccessfulTickResetsErrorCount asserts a successful tick resets the consecutive-failure count, so the cap is reached only by one unbroken run of failures.
-// It captures the log at Info and asserts each run of failures warns once, with one Info between the two runs saying a tick succeeded again.
 func TestRun_SuccessfulTickResetsErrorCount(t *testing.T) {
 	tiergate.Require(t, 0)
 	buf := logcapture.CaptureVerbose(t)
@@ -305,8 +310,6 @@ func countOrchLines(log, level, text string) int {
 	return count
 }
 
-// TestRun_ChecksTheBinaryOnlyAtARestartSafeTick drives Run with a check that counts its calls, standing in for the re-exec, since a test binary never execs.
-// The third poll sleep ends the strand, so a row that checks every tick counts three calls.
 func TestRun_ChecksTheBinaryOnlyAtARestartSafeTick(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -382,7 +385,9 @@ func TestRun_ChecksTheBinaryOnlyAtARestartSafeTick(t *testing.T) {
 			e := newWatchEnv(t)
 			tt.arrange(e)
 			checks := 0
+			// The counting check stands in for the re-exec, since a test binary never execs.
 			e.w.WatchBinary(func() { checks++ })
+			// The third poll sleep ends the strand, so a row that checks every tick counts three calls.
 			polls := 0
 			sleep := func(time.Duration) {
 				polls++

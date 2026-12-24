@@ -21,10 +21,10 @@ func dobbyConfine() func(limit int64) (string, error) {
 	return confineDobby
 }
 
-// confineDobby moves this process into the scope dobbyengine.ScopeUnit names for its pid.
+// confineDobby moves this process into the scope of its own that its pid names.
 // The scope caps its memory at limit bytes with no swap, and a limit of 0 sets no cap.
 // It returns the cgroup the process runs in afterwards.
-// A process already in that scope, as after a re-exec, stays there and nothing is spawned.
+// A process already in that scope, as after a re-exec, stays there.
 // A move that fails returns its error beside the cgroup the process stayed in, "" when that does not read.
 func confineDobby(limit int64) (string, error) {
 	pid := os.Getpid()

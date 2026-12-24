@@ -36,7 +36,7 @@ withdraws it and status shows it. Linux only.`,
 }
 
 // runVerb resolves the hub from the command's cwd and runs one verb against it.
-// It prints what run returns under key in the standard envelope, or the refusal through output.Err.
+// It prints what run returns under key in the standard envelope, or the refusal.
 func runVerb(cmd *cobra.Command, key string, run func(*lymcwd.Location, hibernateengine.Deps) (any, error)) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil

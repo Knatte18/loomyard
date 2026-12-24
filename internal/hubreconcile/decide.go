@@ -1,5 +1,4 @@
 // decide.go holds the walk's decisions that do no I/O.
-// They take what the walk read from disk and git and say what it does next.
 // They decide whether a walk leaves the build stamp stale and what a failed worktree commit leaves behind.
 // They also find the letters the hub's account letter list lacks and plan the fold of the prime's config files.
 
@@ -13,7 +12,7 @@ import (
 )
 
 // walkOutcome gathers the steps of one walk that were skipped or held back.
-// Any of them leaves the build stamp stale, so the next verb that loads a reconciled config walks again.
+// Any of them leaves the build stamp stale, so the next load of a reconciled config walks again.
 type walkOutcome struct {
 	// hubWideSkipped reports that the board could not be brought up to date, so nothing hub-wide was written.
 	hubWideSkipped bool
@@ -110,7 +109,7 @@ type primeFoldPlan struct {
 }
 
 // planPrimeFold plans the fold of the prime's config files into the board's.
-// A prime mid-merge folds and commits nothing, and its worktree step leaves the build stamp stale.
+// A prime mid-merge folds and commits nothing, and the build stamp stays stale.
 // A present file with an uncommitted change is held, so the removal commit never takes in an edit of the operator's.
 // An absent file with an uncommitted change is a removal left uncommitted.
 func planPrimeFold(midMerge bool, files []primeConfigFile) primeFoldPlan {

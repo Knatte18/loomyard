@@ -14,7 +14,7 @@ import (
 const releaseAfterSleeping = 5 * time.Second
 
 // sleepReleasing waits d, or returns early when ctx ends.
-// A wait longer than releaseAfterSleeping drops what the process's git reads loaded that far into it.
+// A wait longer than the release delay drops what the process's git reads loaded once that delay has passed.
 func sleepReleasing(ctx context.Context, d time.Duration) {
 	if d > releaseAfterSleeping {
 		select {

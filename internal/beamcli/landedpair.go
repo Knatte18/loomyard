@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reviewtask"
 )
 
-// Reasons a landed run's pair, or a halted review run's, stays, as the dobby logs them.
+// Reasons a landed run's pair, or a halted review run's, stays.
 const (
 	landedPairTipMissing   = "origin lacks a tip of the landed pair, so it stays until a push brings it there"
 	landedPairLandingOwed  = "the landed pair carries or holds a landing still owed, so it stays until that landing settles"

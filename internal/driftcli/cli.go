@@ -243,7 +243,7 @@ func startMainCapture(w *worktree) (any, error) {
 	return map[string]any{"pid": pid, "state": rec.State}, nil
 }
 
-// captureChildCmd returns the hidden `drift capture-child` verb, the detached process `drift capture` spawns.
+// captureChildCmd returns the hidden `drift capture-child` verb, which runs as a detached process.
 func captureChildCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "capture-child",
@@ -330,7 +330,8 @@ func runCaptureChild(cmd *cobra.Command) {
 	}
 }
 
-// checkMainCapture re-reads the status, HEAD and the dirty paths, checks the main capture's precondition and returns the HEAD it checked.
+// checkMainCapture checks the main capture's precondition against the current status, HEAD and dirty paths,
+// and returns the HEAD it checked.
 func checkMainCapture(w *worktree) (string, error) {
 	st, err := w.verbStatus()
 	if err != nil {

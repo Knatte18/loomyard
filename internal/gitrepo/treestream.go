@@ -23,7 +23,8 @@ import (
 
 // WriteWorktreeTar writes the checkout's files to w as a tar stream, each under its repo-relative slash path.
 // It holds every tracked file and every untracked file git does not ignore, with the bytes the worktree holds now.
-// A regular file keeps its executable bit, and a symlink is written as a symlink.
+// A regular file keeps its executable bit,
+// and a symlink is written as a symlink.
 // A tracked file the worktree no longer holds and a submodule's directory are left out.
 // So is a tracked file below a directory the worktree replaced with a symlink.
 func (r *Repo) WriteWorktreeTar(w io.Writer) error {
@@ -39,7 +40,8 @@ func (r *Repo) WriteWorktreeTar(w io.Writer) error {
 
 // WriteFilesTar writes the checkout's files at the repo-relative slash paths given to w as a tar stream.
 // Each file is written under its path, with the bytes the worktree holds now.
-// A regular file keeps its executable bit, and a symlink is written as a symlink.
+// A regular file keeps its executable bit,
+// and a symlink is written as a symlink.
 // It leaves out an empty path, a directory and a path the worktree does not hold.
 // It also leaves out a path below a directory the worktree replaced with a symlink.
 func (r *Repo) WriteFilesTar(w io.Writer, paths []string) error {
@@ -86,7 +88,7 @@ func behindSymlink(root, name string) (bool, error) {
 }
 
 // HasUncommittedChanges reports whether git status lists a change or an untracked file in the checkout.
-// It asks the git CLI, so every ignore file git reads applies, `core.excludesFile` included.
+// Every ignore file git reads applies, `core.excludesFile` included.
 func (r *Repo) HasUncommittedChanges() (bool, error) {
 	out, err := r.runChecked("status", "--porcelain")
 	if err != nil {

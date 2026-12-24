@@ -31,7 +31,8 @@ const darnStencilName = "darn-template-write"
 
 // makeChangeStencil and makeChangeGatedStencil are the fragments that open the writer stencil's Step 4 list.
 // They hold its test items.
-// The first serves a writer that runs the gate itself; the second serves one whose verify gate has a cold fixer.
+// The first serves a writer that runs the gate itself;
+// the second serves one whose verify gate has a cold fixer.
 // Both are followed by the two fragments every writer reads: measurementsStencil, then docsAndCommitsStencil.
 const (
 	makeChangeStencil      = "darn-fragment-make-change"
@@ -51,7 +52,6 @@ const (
 )
 
 // ConditionalPassageStencils returns the names of the stencils the writer's prompt reads only where they apply.
-// A check that every stencil the prompt can read exists reads these too, since a table build reads only those that apply.
 func ConditionalPassageStencils() []string {
 	return []string{sealedExpectationStencil, bugEntryStencil}
 }
@@ -84,7 +84,8 @@ type DarnInputs struct {
 	WorktreeRoot string
 	// AnchorPath is the task worktree's anchor, where the PATTERN overview is read first.
 	AnchorPath string
-	// FrictionDir is the directory the writer's friction note goes in; empty turns the friction directive off.
+	// FrictionDir is the directory the writer's friction note goes in;
+	// empty turns the friction directive off.
 	FrictionDir string
 	// Slug is the board entry's slug the writer reads its task from.
 	Slug string
@@ -123,28 +124,21 @@ type DarnInputs struct {
 }
 
 // DarnTable builds the seatengine.Table of one darn writer spawn: one lead that writes the change description.
-// An empty required field of in is refused by name, and cfg.Writer is resolved against reg.
 // The lead is non-interactive, carries the change description as its one output file,
-// and the table runs for cfg.WriterTimeoutMin minutes.
+// and its model is cfg.Writer, resolved against reg.
+// The table runs for cfg.WriterTimeoutMin minutes.
 // The writer and the run's parent are warned cfg.WriterTimeoutNoticeMin minutes before that runs out.
 // The parent's notice names darn.writer_timeout_min.
-// The table's values are the stencil's markers,
-// and the seat engine renders the parent and edit directives from its geometry.
-// The table carries no gate; the producer entry sets it.
-// With in.GateFixed, the prompt's Step 4 has the writer and its subagents run no gate.
-// The writer still makes two single runs of its own.
-// One is of the test a task's reported failure names, before the writer diagnoses it.
-// The other measures one test class, for a value only a test run shows or a fact about how an external tool behaves.
-// On a hub that declares no test tier, the step says neither run exists.
-// It then has the writer name each value no test run confirmed in the change description.
-// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
-// The writer and its subagents act only on what the verify gate's fixer leaves.
-// Otherwise the step has the writer run the gate after each commit, and its subagents run none.
+// The table carries no gate.
+// Of the two test runs in.GateFixed leaves the writer,
+// the one of the test a task's reported failure names comes before the writer diagnoses it,
+// and the one that measures a test class is for a value only a test run shows
+// or a fact about how an external tool behaves.
+// With in.GateFixed, the writer and its subagents act only on what the verify gate's fixer leaves.
+// Otherwise the prompt's Step 4 has the writer run the gate after each commit, and its subagents run none.
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
-// With cfg.ReportDir set, a passage after the step has the writer commit the task's report under that directory.
+// With cfg.ReportDir set, a passage after Step 4 has the writer commit the task's report under that directory.
 // When the directory's index defines a report preamble, the report opens with it, with an open status.
-// The passage on a sealed drift expectation renders only with in.ExpectationSealed.
-// The red-first passage of a bug entry renders only with in.BugEntry.
 // A friction directive that fails to render is logged and left empty, because the note is optional bookkeeping.
 func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	required := []struct{ field, value string }{
@@ -234,11 +228,11 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 	}, nil
 }
 
-// makeChangeList returns the writer prompt's Step 4 list, worded for engine, the engine the writer launches on.
-// It reads the list's three parts at call time from stencilsDir and joins them in order.
-// It fills subagentModel and measureCall into the result;
-// only the Claude wording names that model, and only the gated head names the call.
-// The list opens with the gated head when gateFixed is set, and the ungated one otherwise.
+// makeChangeList returns the writer prompt's Step 4 list from stencilsDir,
+// worded for engine, the engine the writer launches on.
+// The list names subagentModel only in the Claude wording, and measureCall only when gateFixed is set.
+// It opens with the test items for a writer whose verify gate has a cold fixer when gateFixed is set,
+// and with those for a writer that runs the gate itself otherwise.
 func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, measureCall string) (string, error) {
 	head := makeChangeStencil
 	if gateFixed {
@@ -263,7 +257,8 @@ func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, m
 // The passage leads with a blank line, so it follows the Step 4 list on that list's line,
 // and it names `<reportDir>/<slug>.md` as the report's path when the task names none.
 // When `<reportDir>/README.md` defines a report preamble, it has the report open with it, with an open status.
-// It names the slug of a research task's follow-up note, which the board accepts whatever the task slug's length.
+// It names the slug of a research task's follow-up note,
+// which stays within the maximum slug length whatever the task slug's length.
 // An empty reportDir returns "".
 func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) {
 	if reportDir == "" {
@@ -286,9 +281,9 @@ func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) 
 }
 
 // followupNoteSlug returns the slug of the follow-up note a research task with slug files.
-// It is slug then followupNoteSuffix when that fits the board's slug length.
-// Otherwise slug is cut at a rune boundary, with no trailing hyphen,
-// and a hash of the whole slug goes before the suffix, so two task slugs sharing their cut name two notes.
+// It is slug followed by the note's suffix when that fits the board's slug length.
+// Otherwise it is slug cut at a rune boundary, with no trailing hyphen, then a hash of the whole slug and the suffix,
+// so two task slugs sharing their cut name two notes.
 // Every spawn of the task names the same note.
 func followupNoteSlug(slug string) string {
 	if len(slug)+len(followupNoteSuffix) <= boardengine.MaxSlugLength {

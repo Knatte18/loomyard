@@ -17,7 +17,7 @@ const (
 	testRootPath = "/work/wt"
 )
 
-// testPlacement places locations in a worktree at testRootPath whose only files at head are those named.
+// testPlacement returns a placement for a worktree at testRootPath whose only files at head are those named.
 func testPlacement(existing ...string) Placement {
 	return Placement{
 		WorktreeRoot: testRootPath,

@@ -24,7 +24,8 @@ type fakeFixer struct {
 	mu sync.Mutex
 	// runningFirst is how many waits answer running before the terminal answer.
 	runningFirst int
-	// reply is the reply of a fixer that ends done; a non-empty deadReason makes it end dead instead.
+	// reply is the reply of a fixer that ends done;
+	// a non-empty deadReason makes it end dead instead.
 	reply      string
 	deadReason string
 	// interruptedFirst is how many terminal answers end interrupted before the scripted one.
@@ -46,6 +47,7 @@ type fakeFixer struct {
 	polls  int
 }
 
+// SpawnOrAttach keeps spec, saves a live record for it in store and returns that record as newly spawned.
 func (f *fakeFixer) SpawnOrAttach(store Store, spec Spec) (*Record, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -57,6 +59,7 @@ func (f *fakeFixer) SpawnOrAttach(store Store, spec Spec) (*Record, bool, error)
 	return rec, true, store.Save(rec)
 }
 
+// Await returns the next scripted answer, whatever rec, timeout and wait are.
 func (f *fakeFixer) Await(rec *Record, timeout, wait time.Duration) (*Result, error) {
 	if f.onAwait != nil {
 		f.onAwait()
@@ -82,6 +85,7 @@ func (f *fakeFixer) Await(rec *Record, timeout, wait time.Duration) (*Result, er
 	return &Result{Status: StatusDone, Reply: f.reply, EndedAt: f.endedAt}, nil
 }
 
+// Stop records the strand GUID of rec as stopped.
 func (f *fakeFixer) Stop(rec *Record) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -96,14 +100,17 @@ type scriptedGate struct {
 	calls   int
 }
 
+// Gate returns the next scripted result with the scripted error, and counts the call.
 func (g *scriptedGate) Gate() (shuttleengine.GateResult, error) {
 	result := g.results[min(g.calls, len(g.results)-1)]
 	g.calls++
 	return result, g.err
 }
 
+// passing returns a gate result that passed.
 func passing() shuttleengine.GateResult { return shuttleengine.GateResult{Passed: true} }
 
+// failing returns a gate result that failed with findings.
 func failing(findings string) shuttleengine.GateResult {
 	return shuttleengine.GateResult{Findings: findings}
 }
@@ -119,6 +126,7 @@ type rowHarness struct {
 
 const rowEntry = "verify"
 
+// newRowHarness returns a harness over a new temp visit directory, whose fixer ends done with the reply "fixed it".
 func newRowHarness(t *testing.T) *rowHarness {
 	t.Helper()
 	h := &rowHarness{fixer: &fakeFixer{reply: "fixed it"}, visitDir: t.TempDir()}
@@ -135,6 +143,7 @@ func newRowHarness(t *testing.T) *rowHarness {
 	return h
 }
 
+// store returns the record set of the entry named rowEntry in the visit directory.
 func (h *rowHarness) store() rowStore { return newRowStore(h.visitDir, rowEntry) }
 
 // seed saves records into the entry's set.
@@ -171,11 +180,11 @@ func (h *rowHarness) wrap(t *testing.T, entry shuttleengine.GateEntry) shuttleen
 	return wrapped[0]
 }
 
+// verifyEntry returns a gate entry named rowEntry that runs gate and has attempts as its Attempts.
 func verifyEntry(gate *scriptedGate, attempts int) shuttleengine.GateEntry {
 	return shuttleengine.GateEntry{Name: rowEntry, Gate: gate.Gate, Attempts: attempts}
 }
 
-// TestWrapRowGate pins the fixer hand-off of the entry that carries the fixer, the wait of every other entry and the wrap's refusals.
 func TestWrapRowGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

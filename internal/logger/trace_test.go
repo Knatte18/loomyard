@@ -1,8 +1,6 @@
-// trace_test.go covers trace.go's mint, adopt and export precedence.
-// It covers LYM_TRACE_ID adoption, the minted value's shape, and empty or whitespace-only values, which count as unset.
-// It also covers the lazy TraceID() path and the environment that MintOrAdoptAndExport gives spawned children.
-// No test in this file calls t.Parallel:
-// each resets package-level trace state and sets LYM_TRACE_ID in the process environment.
+// trace_test.go covers trace.go's mint and adopt precedence, the export to children, the minted shape and lazy TraceID().
+// Empty and whitespace-only LYM_TRACE_ID values count as unset.
+// No test here calls t.Parallel: each resets package-level trace state and sets LYM_TRACE_ID in the process environment.
 
 package logger
 
@@ -28,20 +26,12 @@ func resetTraceState(t *testing.T) {
 	})
 }
 
-// TestTraceID_AdoptsOnlyMintedAlphabetValuesElseMints pins the adoption rule:
-// LYM_TRACE_ID is kept only when it is 16 lowercase hex digits, and any other value is replaced by a mint.
-// An adopted value is interpolated into a trace filename that filepath.Join cleans.
-// Separators or ".." in it would write outside the logs directory.
-// A value that stays inside the directory but is not hex is never matched by `traceFilePattern` in retention.go.
-// Sweep can then neither rank nor remove its file, so the logs directory grows without bound.
-//
-// Both entry points are covered per row, because MintOrAdoptAndExport re-exports what it resolved:
-// validating only one would leave the other passing a malformed value on to every spawned child.
-// A valid value is adopted verbatim.
-// An unset, empty or whitespace-only variable mints, and so does a rejected value.
-// TraceID's lazy path mints without a prior MintOrAdoptAndExport call.
 func TestTraceID_AdoptsOnlyMintedAlphabetValuesElseMints(t *testing.T) {
 	tiergate.Require(t, 0)
+	// An adopted value is interpolated into a trace filename that filepath.Join cleans.
+	// Separators or ".." in it would write outside the logs directory.
+	// A value that stays inside the directory but is not hex is never matched by log retention,
+	// which can then neither rank nor remove its file, so the logs directory grows without bound.
 	tests := []struct {
 		name      string
 		value     string
@@ -61,6 +51,8 @@ func TestTraceID_AdoptsOnlyMintedAlphabetValuesElseMints(t *testing.T) {
 		{name: "TooLong", value: "deadbeefcafef00d00"},
 		{name: "ValidAdoption", value: "deadbeefcafef00d", wantAdopt: true},
 	}
+	// Both entry points are covered per row, because MintOrAdoptAndExport re-exports what it resolved:
+	// validating only one would leave the other passing a malformed value on to every spawned child.
 	for _, tt := range tests {
 		t.Run(tt.name+"/TraceID", func(t *testing.T) {
 			resetTraceState(t)
@@ -83,8 +75,7 @@ func TestTraceID_AdoptsOnlyMintedAlphabetValuesElseMints(t *testing.T) {
 			got := MintOrAdoptAndExport()
 
 			assertTraceIDAdoption(t, "MintOrAdoptAndExport", tt.value, got, tt.wantAdopt)
-			// The re-export is the propagation vector R4-09 turns on: a rejected value must
-			// not survive in the environment a spawned child inherits.
+			// A rejected value must not survive in the environment a spawned child inherits.
 			if envVal := os.Getenv("LYM_TRACE_ID"); envVal != got {
 				t.Errorf("os.Getenv(LYM_TRACE_ID) = %q after MintOrAdoptAndExport() = %q; want them equal", envVal, got)
 			}

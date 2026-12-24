@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// porcelainWorktrees parses `git worktree list --porcelain`, run in dir, into the entries ListWorktrees returns.
+// porcelainWorktrees returns the worktrees `git worktree list --porcelain` reports, run in dir.
 func porcelainWorktrees(t *testing.T, dir string) []dotgit.Worktree {
 	t.Helper()
 	var worktrees []dotgit.Worktree
@@ -45,7 +45,7 @@ func porcelainWorktrees(t *testing.T, dir string) []dotgit.Worktree {
 }
 
 // newRepository initialises a repository at root/repo with one commit and returns its path.
-// root is resolved through symlinks first, so the paths git prints and the ones the test spells agree.
+// root is resolved through symlinks, so the paths git prints and the ones the test spells agree.
 func newRepository(t *testing.T) (root, repo string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -58,11 +58,6 @@ func newRepository(t *testing.T) (root, repo string) {
 	return root, repo
 }
 
-// TestListWorktrees_MatchesGitPorcelain lists one repository from its main worktree, a symlink to it,
-// and a subdirectory of a linked worktree, each time equal to git's own list.
-// The repository holds a branch worktree whose ref is only in packed-refs and one with a loose ref.
-// It holds a detached one, a locked one with a reason and its directory gone, and a locked one without.
-// It holds a prunable one, one whose gitdir file is removed and one whose HEAD file is removed.
 func TestListWorktrees_MatchesGitPorcelain(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -113,9 +108,6 @@ func TestListWorktrees_MatchesGitPorcelain(t *testing.T) {
 	}
 }
 
-// TestListWorktrees_RelativeGitdirMatchesGit lists a linked worktree whose gitdir file holds a relative path.
-// Only git 2.48 and later write one.
-// The test expects the path git reports.
 func TestListWorktrees_RelativeGitdirMatchesGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

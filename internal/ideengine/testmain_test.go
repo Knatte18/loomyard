@@ -1,7 +1,5 @@
-// testmain_test.go wires the package's test binary into the hermetic git test environment:
-// gitkit.HermeticGitEnv() runs once before any test,
-// so the package's git-spawning fixtures never inherit the operator's global gitconfig (see PATTERN-test-isolation).
-// The binary also runs under tmux isolation through testmain.Main,
+// testmain_test.go gives the package's test binary a hermetic git environment and tmux isolation.
+// Its git-spawning fixtures never inherit the operator's global gitconfig (see PATTERN-test-isolation),
 // and it never writes the operator's VS Code keybindings.json.
 
 package ideengine
@@ -17,10 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs HermeticGitEnv before spawning git tests.
-// It points KeybindingsPath at a temporary directory for the whole package run.
-// It points LymBinary at a stand-in path in that directory, since the test binary is no lym.
-// It then runs the tests under testmain.Main.
+// TestMain runs the tests with a hermetic git environment and under tmux isolation.
+// For the whole package run, KeybindingsPath names a file in a temporary directory,
+// and LymBinary a stand-in path in that directory, since the test binary is no lym.
 // KeybindingsPath is process-global state, so no test writes the operator's real keybindings.json.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()

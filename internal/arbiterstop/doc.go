@@ -1,34 +1,23 @@
-// Package arbiterstop decides which halted stops the arbiter may settle.
+// Package arbiterstop decides which halted stops the arbiter may settle, by a rule per recipe.
 //
-// Eligibility holds the rule, and Check feeds it from the status file, the stop envelope and the disk.
-// Every verb and hold that judges a stop answers through them, so the answers cannot disagree.
-//
-// The package also reads what batten's eligible-stop hold decides on:
-// HoldReading returns the task worktree's arbiter facts as a battenshed.ChildArbiterStop.
-//
-// It is not in the loom CLI package because batten must call it,
-// and the batten CLI cannot import the loom CLI without linking tree-sitter into its test binary.
-//
-// An awaiting stop is eligible only with a pending review escalation.
-// The cause must be `hard-cap`, `circling`, `decision`, `stalemate` or `budget`.
-// An unknown cause and an unreadable record go to the run's parent.
-// Where ExtraRoundOpen leaves open the segment's one extra round past the hard cap, the arbiter judges its grant.
-// RuleBudget then opens the continue at the round the grant was recorded at.
-// RuleBudget holds the arbiter's rules for a `budget` escalation.
-// It says whether the accept and the segment's one continue are open.
-// Both decide from the facts shedadapters reads off the escalated round, the same at every autonomy level.
-// A blocked stop that is a landing halt or a decision halt is refused too, since only the run's parent lifts it.
+// Eligibility holds both rules, and Check applies them to the status file, the stop envelope and the disk.
 // HandsBack is the one predicate of a blocked stop that goes to the run's parent.
-// A fixer's escalate halt is neither, so it is eligible as a blocked stop.
-// A stop that reaches the arbiter as a tackler's hand-back meets the same rules.
-// Every refusal ends with HandBackWayForward.
+// HoldReading reads, off the task worktree, what an eligible-stop hold decides on.
+// ExtraRoundOpen says whether the segment's one extra round past the hard cap is open for the arbiter to grant.
+// RuleBudget says whether a `budget` escalation leaves the accept and the segment's one continue open;
+// a grant opens the continue at the round it was recorded at.
+// Both decide from the facts of the escalated round, the same at every autonomy level.
 //
-// The rule is per recipe.
-// Readers.Batten, set by NewBattenReaders, selects batten's rule:
+// Under the loom rule, a fixer's escalate halt is neither a landing halt nor a decision halt,
+// so it is eligible as a blocked stop.
+// A stop that reaches the arbiter as a tackler's hand-back meets the same rules.
+// Readers.Batten, set by NewBattenReaders, selects batten's rule instead:
 // a stop the tackler escalated is eligible, error stops of any kind and blocked stops included.
 // A hand-back to the run's parent is the exception:
 // a spent bounce budget, an unmet precondition and a blocked Land stop that honours a pause.
-// Each is refused with a refusal ending in BattenHandBackWayForward.
 // Batten has no landing halt, so no batten stop is refused as one.
-// Every other reader set answers by the loom rule above.
+// A loom refusal ends with HandBackWayForward, and a batten refusal with BattenHandBackWayForward.
+//
+// Do not move this package into the loom CLI package: batten must call it,
+// and the batten CLI cannot import the loom CLI without linking tree-sitter into its test binary.
 package arbiterstop

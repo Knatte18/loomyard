@@ -1,5 +1,5 @@
 // renumber_test.go pins the plan's write paths:
-// InsertCard, RemoveCard, RestoreRenumber, RewriteRefs, SetApproved and AppendAmendment.
+// inserting and removing cards, restoring an interrupted renumber, rewriting refs, approving and appending amendments.
 // Each case checks the plan tree a call leaves, or the refusal it gives.
 
 package planparser_test
@@ -168,9 +168,10 @@ func applyChanges(before map[string]string, changes []fileChange) map[string]str
 	return want
 }
 
+// rewriteCall is the plan write a row runs on its site through ops; it returns the write's report as lines.
 type rewriteCall func(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error)
 
-// rewriteRow is one case of TestPlanRewrites.
+// rewriteRow is one case of the table of plan rewrites.
 type rewriteRow struct {
 	name string
 	// plan returns a fresh plan directory.
@@ -236,6 +237,7 @@ func renumberReport(t *testing.T, planDir string, result *planparser.RenumberRes
 	return report
 }
 
+// insertCard returns a call that inserts a card of slug and intent at position, leaving the frozen files as they are.
 func insertCard(position int, slug, intent string, frozen ...string) rewriteCall {
 	return func(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
 		result, err := planparser.InsertCard(ops, s.plan, s.journal, frozen, position, slug, intent)
@@ -246,10 +248,12 @@ func insertCard(position int, slug, intent string, frozen ...string) rewriteCall
 	}
 }
 
+// insertNew returns a call that inserts the card "new" at position, leaving the frozen files as they are.
 func insertNew(position int, frozen ...string) rewriteCall {
 	return insertCard(position, "new", "a new card", frozen...)
 }
 
+// removeCard returns a call that removes the card at position, leaving the frozen files as they are.
 func removeCard(position int, frozen ...string) rewriteCall {
 	return func(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
 		result, err := planparser.RemoveCard(ops, s.plan, s.journal, frozen, position)
@@ -260,6 +264,7 @@ func removeCard(position int, frozen ...string) rewriteCall {
 	}
 }
 
+// restoreRenumber restores an interrupted renumber and reports each file it removes or restores.
 func restoreRenumber(_ *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]string, error) {
 	result, err := planparser.RestoreRenumber(ops, s.plan, s.journal)
 	if err != nil {
@@ -283,7 +288,7 @@ func restoreTwice(t *testing.T, ops planparser.RenumberIO, s rewriteSite) ([]str
 	return restoreRenumber(t, planparser.OSRenumberIO(), s)
 }
 
-// interrupted leaves a journal behind by failing call and then its reversal.
+// interrupted returns a prepare step that leaves behind the journal of a failed call whose reversal also failed.
 func interrupted(call rewriteCall) func(t *testing.T, s rewriteSite) {
 	return func(t *testing.T, s rewriteSite) {
 		t.Helper()
@@ -294,7 +299,7 @@ func interrupted(call rewriteCall) func(t *testing.T, s rewriteSite) {
 	}
 }
 
-// journalHolding writes content to the file named name beside the journal.
+// journalHolding returns a prepare step that writes content to the file named name beside the journal.
 func journalHolding(name, content string) func(t *testing.T, s rewriteSite) {
 	return func(t *testing.T, s rewriteSite) {
 		t.Helper()
@@ -302,7 +307,7 @@ func journalHolding(name, content string) func(t *testing.T, s rewriteSite) {
 	}
 }
 
-// refsPlan is a plan of cards 1 to 4 whose second card is named betaSlug, with archived generations.
+// refsPlan returns a builder of a plan of cards 1 to 4 whose second card is named betaSlug, with archived generations.
 // Its framing holds card references and a command example that no renumber may change.
 // Its Shared Decisions hold a list and two ranges.
 // Gamma's intent holds card references.
@@ -330,7 +335,7 @@ func refsPlan(betaSlug string) func(t *testing.T) string {
 	}
 }
 
-// cardIDPlan is a plan of cards 8 to 11 whose framing and intents name cards by card id.
+// cardIDPlan returns the directory of a plan of cards 8 to 11 whose framing and intents name cards by card id.
 // Numbering from 8 makes a move cross from one digit to two.
 func cardIDPlan(t *testing.T) string {
 	return writePlanFiles(t, map[string]string{
@@ -344,7 +349,7 @@ func cardIDPlan(t *testing.T) string {
 	})
 }
 
-// fromFivePlan is a plan of cards 5 and 6 that each name card 6.
+// fromFivePlan returns the directory of a plan of cards 5 and 6 that each name card 6.
 func fromFivePlan(t *testing.T) string {
 	return writePlanFiles(t, map[string]string{
 		renumberOverview: "---\nformat: 5\napproved: true\nfirst_card: 5\n---\n\n# Plan: five\n\nCovers card 6.\n\n" +
@@ -354,7 +359,7 @@ func fromFivePlan(t *testing.T) string {
 	})
 }
 
-// listedPlanFiles are the files of a plan of cards 1 to 26 whose overview opens with framing.
+// listedPlanFiles returns the files of a plan of cards 1 to 26 whose overview opens with framing.
 // A removed above zero leaves that card out and numbers the cards after it one lower; each slug keeps the first number.
 func listedPlanFiles(framing string, removed int) map[string]string {
 	files := map[string]string{}
@@ -374,7 +379,7 @@ func listedPlanFiles(framing string, removed int) map[string]string {
 	return files
 }
 
-// listedRow removes card 3 from a plan whose framing names cards in word ranges, mixed lists and table cells.
+// listedRow returns the row that removes card 3 from a plan whose framing names cards in word ranges, mixed lists and table cells.
 // Some of them stand behind a blockquote or list marker.
 func listedRow() rewriteRow {
 	const (
@@ -473,7 +478,8 @@ func listedRow() rewriteRow {
 	}
 }
 
-// renumberRows are the successful inserts and removes, and the card-id rewrite with and without frozen files.
+// renumberRows returns the rows for successful inserts and removes,
+// and for the card-id rewrite with and without frozen files.
 func renumberRows() []rewriteRow {
 	const (
 		framing     = "Order: 9-beta then 10-gamma; card 9 is bare."
@@ -699,7 +705,7 @@ func faultRows() []rewriteRow {
 	return rows
 }
 
-// refusalRows are the renumber calls that are refused before anything is written.
+// refusalRows returns the rows for renumber calls that are refused before anything is written.
 func refusalRows() []rewriteRow {
 	golden := func(t *testing.T) string { return goodPlanVariant(t, nil) }
 	refs := refsPlan("beta")
@@ -731,7 +737,7 @@ func refusalRows() []rewriteRow {
 	}
 }
 
-// restoreRows are RestoreRenumber over an interrupted call, and its refusals.
+// restoreRows returns the rows for restoring an interrupted call, and for refused restores.
 func restoreRows() []rewriteRow {
 	refs := refsPlan("beta")
 	journal := func(content string) func(t *testing.T, s rewriteSite) {
@@ -780,7 +786,7 @@ func restoreRows() []rewriteRow {
 	}
 }
 
-// refRows are RewriteRefs, SetApproved and AppendAmendment.
+// refRows returns the rows for rewriting refs, approving a plan and appending amendments.
 func refRows() []rewriteRow {
 	indexed := func(index string, cards map[string]string) func(t *testing.T) string {
 		return func(t *testing.T) string {

@@ -1,24 +1,6 @@
-// watcher.go is the decision core of the orch cycle:
-// one poll of the persisted cycle, whose mode (State.CycleMode) picks between two machines.
-// Both modes start with the note gate: idle, then handoff-requested.
-// It posts the note request as creel mail and waits for a turn end with the note written.
-// Clear mode then runs clearing and resuming.
-// Compact mode then runs compacting, which injects `/compact` with a focus text.
-// Neither clears nor compacts before the note gate has passed.
-// The cycle's mode is the request's for an operator request, and Config.Mode for an automatic trigger.
-// Both share the idle trigger selection, its gates, and its re-read of the context.
-//
-// Every provider and reed interaction goes through the Session seam,
-// and every delivery into the orch goes through the Creel seam,
-// so the whole state machine runs against fakes in untagged unit tests.
+// watcher.go runs the orch cycle, which has the orch write a handoff note and only then clears or compacts its session.
+// A requested cycle takes the request's mode, and an automatic one takes Config.Mode.
 // The watcher types nothing into the pane itself: each step is a creel post or inject.
-// Creel's own idle check gates its delivery.
-// The watcher saves State before each send, with the step it is about to send as State.Pending,
-// and a restarted watcher resumes from it:
-// a pending step with no id is looked up in what creel journaled before it is sent again;
-// one with an id has its outcome read.
-// While a cycle runs the watcher holds the orch strand in creel;
-// other mail waits until the cycle returns to idle.
 
 package orchengine
 
@@ -36,11 +18,10 @@ import (
 )
 
 const (
-	// stepInjectTTL is how long a cycle step's inject may wait for the orch's next idle before creel expires it.
-	// It is creel's default inject time to live.
+	// stepInjectTTL is how long a cycle step's inject may wait for the orch's next idle before it expires.
 	stepInjectTTL = 10 * time.Minute
-	// cycleHoldDuration is how long one creel hold on the orch strand lasts.
-	// Every tick outside idle renews it, so a hold a dead watcher leaves lapses on its own.
+	// cycleHoldDuration is how long one creel hold on the orch strand lasts,
+	// so a hold a dead watcher leaves lapses on its own.
 	cycleHoldDuration = 10 * time.Minute
 )
 
@@ -65,9 +46,8 @@ var errCompactInFlight = errors.New("orch: the queued compact is in a creel deli
 var errResetPending = errors.New("orch: resetting a phase of another strand is held by a creel failure")
 
 // Session is the seam between the cycle machine and the live orchestrator session.
-// Production satisfies it with an adapter over shuttleengine.Runner and reed.
 type Session interface {
-	// StrandPresence reports what reed shows of the strand guid: live, exited in its pane, or down.
+	// StrandPresence reports whether the strand guid is live, exited in its pane, or down.
 	StrandPresence(guid string) (StrandPresence, error)
 	// ReadEvents returns the events past offset and the offset read through.
 	ReadEvents(guid string, offset int64) ([]shuttleengine.Event, int64, error)
@@ -76,14 +56,10 @@ type Session interface {
 	ContextTokens(guid string, turnEnd shuttleengine.Event) (shuttleengine.ContextReading, error)
 	// SessionIdle probes whether the session shows an empty input box with no turn in progress.
 	// It also reports whether the pane is too short to tell.
-	// Only the hub pause's handling reads it.
 	SessionIdle(guid string) (shuttleengine.IdleProbe, error)
-	// SessionState returns the session's state as read from the run's files;
-	// the watcher logs its session start and records its session id.
+	// SessionState returns the session's state as read from the run's files.
 	SessionState(guid string) (shuttleengine.RunSessionState, error)
-	// StrandName returns the full name of the strand guid, read from reed at each call.
-	// The watcher addresses its creel calls with this name.
-	// It fails when guid names no tracked strand.
+	// StrandName returns the current full name of the strand guid.
 	StrandName(guid string) (string, error)
 	// ClassifySkillLoad classifies the load turn of skills that turnEnd ended in the run identified by guid.
 	ClassifySkillLoad(guid string, turnEnd shuttleengine.Event, skills []string) (shuttleengine.SkillLoadReport, error)
@@ -101,8 +77,7 @@ type Session interface {
 	// It fails with shuttleengine.ErrNoRunningTurn when the pane shows none.
 	// It fails with shuttleengine.ErrRewindPickerOpen when it closed an open rewind picker.
 	Interrupt(guid string) error
-	// InterruptSettle is the wait after an interrupt key before the pane of the run identified by guid is read again.
-	// It fails when guid resolves to no run or to an engine the set does not hold.
+	// InterruptSettle returns the wait after an interrupt key before the pane of the run identified by guid is read again.
 	InterruptSettle(guid string) (time.Duration, error)
 }
 
@@ -162,7 +137,7 @@ type Watcher struct {
 	pauseHandled map[int64]bool
 	// pauseFirstEsc holds, per hub entry key, when the first interrupt key went.
 	// It is memory only: a watcher restarted during the settle has lost the time.
-	// It finds the orch recorded in the entry, settles it through settledWithoutInterrupt, and sends no second key.
+	// It finds the orch recorded in the entry, settles it without an interrupt, and sends no second key.
 	pauseFirstEsc map[int64]time.Time
 	// pauseReadError is the text of the record read error last logged, empty while the record reads.
 	pauseReadError string
@@ -209,9 +184,8 @@ func isTurnEnd(ev shuttleengine.Event) bool {
 	return ev.Kind == shuttleengine.EventStop || ev.Kind == shuttleengine.EventWaiting
 }
 
-// Tick runs one poll.
+// Tick brings the orch cycle up to date with the session.
 // done is true when the watcher should exit, as when the strand is gone.
-// An error leaves the persisted phase as it was for the next tick or watcher.
 // A tick whose state is bound to another strand while it runs saves nothing and returns no error,
 // and the next tick follows the new strand.
 // A failed creel call is no error.
@@ -248,6 +222,8 @@ func (w *Watcher) clearCreelStuck() error {
 	return nil
 }
 
+// tick brings the orch cycle up to date with the session.
+// done is true when the watcher should exit.
 func (w *Watcher) tick() (done bool, err error) {
 	st, err := LoadState(w.paths)
 	if err != nil {
@@ -417,12 +393,11 @@ func (w *Watcher) tick() (done bool, err error) {
 	return false, fmt.Errorf("orch: unknown phase %q", st.Phase)
 }
 
-// recordSessionID stores in st the session id from shuttle's files-only reading of the strand, if it differs.
-// It also logs the reading's session-start time once for each new value.
-// An unreadable reading, such as a bound strand with no shuttle run, leaves the recorded id and never fails the tick.
-// An empty reading id writes nothing.
+// recordSessionID records the strand's session id in st and saves it, when one is read and it differs.
+// It also logs the session-start time once for each new value.
+// An unreadable session, such as a bound strand with no run, leaves the recorded id and is no error.
 // An id that replaces a recorded one names a new session, which drops the exit-relaunch mark.
-// The save is strand-checked, so a strand a concurrent start bound is never written onto.
+// Nothing is written onto a strand that a concurrent start has bound.
 func (w *Watcher) recordSessionID(st *State) error {
 	reading, err := w.session.SessionState(st.Strand)
 	if err != nil {
@@ -445,20 +420,18 @@ func (w *Watcher) recordSessionID(st *State) error {
 	return w.save(*st)
 }
 
-// orchName returns the full name of the orch strand the state records, read from reed at each call.
+// orchName returns the current full name of the orch strand the state records.
 func (w *Watcher) orchName(st State) (string, error) {
 	return w.session.StrandName(st.Strand)
 }
 
-// retryFreshLaunch retries the withdraw and the release made around a fresh launch.
-// It acts on the orch strand's name, for the launch State.FreshLaunchFailure records as failed.
-// It answers true once both succeeded.
-// It clears the field and State.Stuck in one save,
-// and it hands a withdrawn resume line to ClearResumeNoticed.
-// A failure, a failed ClearResumeNoticed included, rewrites State.Stuck with the failure.
-// It leaves State.StuckByCreel unset, so no successful creel call clears it while the field is set.
-// It answers false with no error.
-// A resume line the withdraw removed whose clear failed is kept in State.ResumeLineWithdrawn,
+// retryFreshLaunch retries the withdraw and the release on the orch strand
+// for the fresh launch that State.FreshLaunchFailure records as failed.
+// It reports true once both succeeded and the resume-noticed mark of a withdrawn resume line is cleared;
+// State.FreshLaunchFailure and State.Stuck are then cleared in one save.
+// A failed withdraw, release or mark clearing is no error: it reports false and puts the failure in State.Stuck,
+// which no successful creel call clears while State.FreshLaunchFailure is set.
+// A removed resume line whose mark was not cleared is kept in State.ResumeLineWithdrawn,
 // so a later retry clears the mark although its own withdraw finds nothing.
 func (w *Watcher) retryFreshLaunch(st *State) (bool, error) {
 	var failures []string
@@ -502,9 +475,9 @@ func (w *Watcher) retryFreshLaunch(st *State) (bool, error) {
 	return true, w.save(*st)
 }
 
-// renewHold takes or renews the watcher's creel hold on the orch strand for cycleHoldDuration.
+// renewHold takes or renews the watcher's creel hold on the orch strand for a limited duration.
 // It reports whether the hold stands.
-// A creel refusal or failure is recorded through `creelFailed`, and it reports false with no error.
+// A creel refusal or failure is recorded, and it reports false with no error.
 func (w *Watcher) renewHold(st *State) (bool, error) {
 	name, err := w.orchName(*st)
 	if err != nil {
@@ -517,8 +490,8 @@ func (w *Watcher) renewHold(st *State) (bool, error) {
 }
 
 // releaseHold ends the watcher's creel hold on the orch strand.
-// A failed release is recorded through `creelFailed` and changes nothing else:
-// the hold lapses within `cycleHoldDuration`.
+// A failed release is recorded and changes nothing else:
+// the hold lapses within its duration.
 func (w *Watcher) releaseHold(st *State) error {
 	name, err := w.orchName(*st)
 	if err != nil {
@@ -531,8 +504,8 @@ func (w *Watcher) releaseHold(st *State) error {
 }
 
 // readMailbox reads the watcher's own creel mailbox without waiting.
-// It hands the messages to `readReplies` and returns the state as the handler left it.
-// A handler error is a local failure and fails the tick;
+// It handles the replies and returns the state as that handling left it.
+// A handling error is a local failure and fails the tick;
 // a failed read is a creel failure and holds the cycle.
 func (w *Watcher) readMailbox(st State) (State, error) {
 	w.repliesRead = false
@@ -562,13 +535,11 @@ func (w *Watcher) readMailbox(st State) (State, error) {
 	return LoadState(w.paths)
 }
 
-// sendStep persists the step as `State.Pending` with no id, then posts it as mail or injects it into the orch strand.
-// A mail posts `body`, and an inject sends `step`; the id creel answers is saved either way.
+// sendStep sends the orch strand one cycle step: `body` as mail when mail is true, and `step` as an inject otherwise.
+// The step is saved as `State.Pending` before it is sent, and the id creel answers is saved after.
 // A mail asks for the note: its id becomes `State.RequestID` and nothing stays pending.
-// A step is sent only after a re-read of the state file finds its phase still non-idle on its strand;
-// otherwise nothing is persisted or sent and the tick ends.
-// A failed call is recorded through `creelFailed` and leaves the step pending with no id;
-// a later tick's `adoptPending` looks the step up.
+// When the saved phase is idle or on another strand, nothing is persisted or sent and the tick ends.
+// A failed creel call is recorded and leaves the step pending with no id, for a later tick to look up.
 func (w *Watcher) sendStep(st *State, mail bool, step CreelStep, body string, now time.Time) error {
 	current, err := LoadState(w.paths)
 	if err != nil {
@@ -624,7 +595,7 @@ func (w *Watcher) recoverPending(st *State, now time.Time) error {
 // The step was persisted before its call, and a failed call may still have journaled its request.
 // It adopts only a post or inject whose command and argument, or text (a post's first line), match the step.
 // It reports whether the tick must not send the step:
-// an id was adopted, or the lookup failed and is held through `creelFailed`.
+// an id was adopted, or the lookup failed and holds the cycle.
 func (w *Watcher) adoptPending(st *State) (bool, error) {
 	pending := st.Pending
 	if pending == nil || pending.ID != 0 {
@@ -668,7 +639,7 @@ func pendingMatches(pending PendingStep, sent CreelSent) bool {
 // stepOutcome reads the pending inject's outcome from creel without blocking the tick.
 // It reports whether the inject was typed (injected or unconfirmed), and the outcome says which.
 // An expired inject is sent again with its stall reason recorded in `State.Stuck`;
-// a withdrawn inject is left to the caller, which returns the cycle to idle.
+// a withdrawn inject is left to the caller.
 // A pending step with no id, or a post, has no outcome to read, so the zero outcome is returned.
 func (w *Watcher) stepOutcome(st *State) (CreelOutcome, bool, error) {
 	pending := st.Pending
@@ -854,6 +825,8 @@ func (w *Watcher) sincePhase(st State, now time.Time) time.Duration {
 	return 0
 }
 
+// tickIdle starts the reload a compaction left owed, or else a cycle once a request or the context reading calls for one.
+// It also removes a cycle request that has gone stale.
 func (w *Watcher) tickIdle(st State, now time.Time) error {
 	if !w.compactedAt.IsZero() {
 		return w.startAutoReload(st, now)
@@ -1016,7 +989,7 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 		if settled, err := w.settleDeferRefusal(&st); err != nil || !settled {
 			return err
 		}
-		// The new phase's first tick runs in this call, so entering the phase and its first tick happen in one step.
+		// Entering the new phase and its first tick happen in one step.
 		start := w.startClearing
 		if st.CycleMode == CycleCompact {
 			start = w.startCompacting
@@ -1052,7 +1025,7 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 // requestReadAt returns when the orch read the posted note request.
 // It returns zero while the request is unread, when none was posted, or when creel could not be asked.
 // The first time creel answers a read it is recorded in State.RequestReadAt, so a restarted watcher keeps it.
-// A failed lookup is recorded through creelFailed and answers zero, holding the timeout until creel answers.
+// A failed lookup is recorded and holds the timeout until creel answers.
 func (w *Watcher) requestReadAt(st *State) (time.Time, error) {
 	if !st.RequestReadAt.IsZero() || st.RequestID == 0 {
 		return st.RequestReadAt, nil
@@ -1083,7 +1056,7 @@ func handoffWritten(path string) (bool, error) {
 
 // startClearing renders the role file and the resume prompt, then persists the clearing phase.
 // Rendering first means what the cleared session needs is known good before /clear is injected.
-// The `/clear` itself is sent by the next tickClearing.
+// It does not send the `/clear` itself.
 func (w *Watcher) startClearing(st State, now time.Time) error {
 	if err := w.renderRoleFile(); err != nil {
 		return w.toIdle(st, err.Error())
@@ -1124,13 +1097,11 @@ func (w *Watcher) tickClearing(st State, now time.Time) error {
 	return w.startReload(st, now)
 }
 
-// removeSatisfiedRequest removes a pending cycle request of mode made no later than effectAt.
-// effectAt is the time the running cycle's action took effect.
-// A cycle start clears the request pending at that moment, so a request found during the cycle was made after it started;
-// the cycle's action did what that request asks, so a second cycle for it is pointless.
-// The removal reaches only a request made after the cycle started and before its action took effect.
-// The request must also be of the same mode as the action.
-// The request time is CLI-written and the boundary time is the transcript's, both wall clock on one host.
+// removeSatisfiedRequest removes a pending cycle request of mode made no later than effectAt,
+// the time the running cycle's action took effect.
+// A cycle start clears the request then pending, so a request found during the cycle was made after it started;
+// the action did what that request asks, so a second cycle for it is pointless.
+// The request time and effectAt compare because both are wall clock on one host.
 func (w *Watcher) removeSatisfiedRequest(mode string, effectAt time.Time) error {
 	req, pending, err := CycleRequested(w.paths)
 	if err != nil || !pending || req.Mode != mode || req.RequestedAt.After(effectAt) {

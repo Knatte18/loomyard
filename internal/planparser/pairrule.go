@@ -1,5 +1,6 @@
 // pairrule.go implements the one rule that decides whether two cards' overlapping refs make a dependency edge.
-// Overlap detection stays each caller's; this file only judges a pair already found overlapping.
+// This file detects no overlap;
+// it only judges a pair already found overlapping.
 
 package planparser
 
@@ -19,8 +20,11 @@ const (
 )
 
 // CardRefKind reports what card does with ref, compared by exact string after trimming.
-// A group of any type label but Extends holding ref makes it RefChange, as does card.Targets holding it when no group does, which is how a hand-built card with no groups names its targets.
-// A ref held by Extends groups alone is RefExtends, one held by Uses alone is RefUse, and a ref the card does not name is 0.
+// A group of any type label but Extends holding ref makes it RefChange,
+// as does card.Targets holding it when no group does,
+// which is how a hand-built card with no groups names its targets.
+// A ref held by Extends groups alone is RefExtends, one held by Uses alone is RefUse,
+// and a ref the card does not name is 0.
 func CardRefKind(card Card, ref string) RefKind {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {

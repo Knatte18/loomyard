@@ -55,7 +55,7 @@ func wakeReconcile(location *lymcwd.Location) (hibernateengine.WakeReconcile, er
 // Bolt and the prime's records branch are the shared branches; a busy branch does not stop.
 // A run is each stopped entry, each ended entry with a local pair, and each owned_elsewhere entry.
 // An owned_elsewhere entry always has a local pair.
-// Its way forward is the report's; it is never composed here.
+// A run's way forward is the report's.
 // Mutations are rendered as kind and target, with the detail in parentheses when there is one.
 func wakeReconcileFromReport(report fabriclayout.OriginReport) hibernateengine.WakeReconcile {
 	wake := hibernateengine.WakeReconcile{Unreachable: report.Unreachable}

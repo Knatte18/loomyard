@@ -17,7 +17,7 @@ import (
 // and the re-exec needs two sightings of the replaced binary.
 const reexecDeadline = 3 * time.Minute
 
-// waitUntil polls cond every 50 ms until it holds or the deadline passes, and reports whether it held.
+// waitUntil waits until cond holds or the deadline passes, and reports whether it held.
 func waitUntil(deadline time.Duration, cond func() bool) bool {
 	end := time.Now().Add(deadline)
 	for time.Now().Before(end) {
@@ -41,8 +41,8 @@ func copyExecutable(t *testing.T, src, dst string) {
 	}
 }
 
-// startRetryingBusy starts the command newCmd builds.
-// While the start fails with ETXTBSY, it builds and starts a fresh command, for up to ten seconds.
+// startRetryingBusy starts the command newCmd builds and returns it, retrying for up to ten seconds on ETXTBSY.
+// newCmd must build a fresh command at each call.
 // A process a parallel test forks can hold the just-written binary open for writing until it execs.
 // Until then this exec fails with "text file busy".
 func startRetryingBusy(t *testing.T, newCmd func() *exec.Cmd) *exec.Cmd {

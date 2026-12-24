@@ -32,7 +32,7 @@ const (
 	launcherRemoved = "removed"
 )
 
-// parseAccountNumber returns the account number text spells, refusing any other text with the way forward.
+// parseAccountNumber returns the account number text spells.
 func parseAccountNumber(text string) (int, error) {
 	number, err := strconv.Atoi(text)
 	if err != nil || number < 1 || strconv.Itoa(number) != text {
@@ -213,7 +213,7 @@ func accountArgs(cmd *cobra.Command, args []string) []string {
 // runOperatorSession starts the operator's own Claude session for verb on the account given, or the one chosen.
 // It passes claudeArgs to claude and sets the exit code to the session's.
 // requireLogin refuses an account that holds no login.
-// A refusal is printed through output.Err.
+// A refusal is printed, not returned.
 func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []string, requireLogin bool) error {
 	return withMachineKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
 		number, err := chosenAccount(cmd, verb, given, keeper)
@@ -251,7 +251,6 @@ func accountNumberOf(text string, keeper shuttleengine.AccountKeeper) (int, erro
 // chosenAccount returns the account number given names, or, with none given, the one the operator chooses.
 // The chooser lists the registered accounts on cmd's error output, each with the hub letters that map to it.
 // It reads a letter or a number from its standard input.
-// A standard input that is no terminal is refused, naming the forms that pass an account.
 func chosenAccount(cmd *cobra.Command, verb string, given []string, keeper shuttleengine.AccountKeeper) (int, error) {
 	if len(given) == 1 {
 		return accountNumberOf(given[0], keeper)
@@ -297,7 +296,7 @@ func chosenAccount(cmd *cobra.Command, verb string, given []string, keeper shutt
 	return number, nil
 }
 
-// stdinIsTerminal reports whether in is an *os.File whose descriptor is a terminal; any other reader is not one.
+// stdinIsTerminal reports whether in is an *os.File whose descriptor is a terminal.
 func stdinIsTerminal(in io.Reader) bool {
 	file, ok := in.(*os.File)
 	return ok && term.IsTerminal(int(file.Fd()))
@@ -305,7 +304,7 @@ func stdinIsTerminal(in io.Reader) bool {
 
 // startOperatorSession runs launch in the foreground on in, out and errOut, and waits for it.
 // The session takes this process's environment with launch's variables set, and an empty one removed.
-// It returns the session's exit code; a session that does not start is an error.
+// It returns the session's exit code.
 func startOperatorSession(launch shuttleengine.OperatorLaunch, number int, in io.Reader, out, errOut io.Writer) (int, error) {
 	child := exec.Command(launch.Binary, launch.Args...)
 	child.Stdin, child.Stdout, child.Stderr = in, out, errOut

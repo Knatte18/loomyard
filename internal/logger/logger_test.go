@@ -30,9 +30,6 @@ func withCapturedOutput(t *testing.T) *bytes.Buffer {
 
 var originalOut = out
 
-// TestDefaultOutput_DiscardsUnderGoTest pins that the stderr half defaults to io.Discard inside the test binary.
-// It checks both DefaultOutput and the value out holds at package init.
-// It reads no state it mutates, so it runs in parallel.
 func TestDefaultOutput_DiscardsUnderGoTest(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -44,12 +41,6 @@ func TestDefaultOutput_DiscardsUnderGoTest(t *testing.T) {
 	}
 }
 
-// TestLogging_RoutesRecordsByLevelAndVerbosity pins the dual-handler fan-out by level and verbosity.
-// Warn reaches stderr and the durable sink at every verbosity.
-// Info reaches the durable sink always and stderr from -v.
-// Debug reaches stderr and the durable sink only at -vv.
-// Every record a half receives carries the current trace ID.
-// A Warn with no durable sink armed still reaches stderr.
 func TestLogging_RoutesRecordsByLevelAndVerbosity(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -193,9 +184,6 @@ func TestConfigureFromEnv_UnopenableLogFileFallsBackToStderr(t *testing.T) {
 	}
 }
 
-// TestWriteDurable_ConcurrentWarnCallsProduceOneFileAndOneTruncationMarker verifies concurrent writes.
-// Concurrent writes must produce one file and one truncation marker.
-//
 //testtiming:keep pins one sink file and one truncation marker under concurrent first writers, which the serial size-cap test does not exercise
 func TestWriteDurable_ConcurrentWarnCallsProduceOneFileAndOneTruncationMarker(t *testing.T) {
 	tiergate.Require(t, 0)

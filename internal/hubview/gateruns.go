@@ -31,7 +31,8 @@ const (
 	gateEndedCap = 10
 )
 
-// The states of a tier run in flight, and the status filter of the runs that ended; an ended run shows its outcome.
+// The states of a tier run in flight, and the status filter of the runs that ended;
+// an ended run shows its outcome.
 const (
 	gateWaiting = "waiting"
 	gateRunning = "running"
@@ -164,7 +165,8 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 }
 
 // peerGateRows returns the rows at now of runs, which this machine, localHost, runs for its peers.
-// A row is named by the sending machine and hub, and the rows of one machine and hub stand together, by their start.
+// A row is named by the sending machine and hub,
+// and the rows of one machine and hub stand together, by their start.
 func peerGateRows(runs []farmserve.PeerRun, localHost string, now time.Time) []gateRow {
 	rows := make([]gateRow, 0, len(runs))
 	for _, run := range runs {
@@ -203,7 +205,9 @@ func gateRowMatches(row gateRow, status string) bool {
 
 // readHubGate reads the gate of hub: its pool's held slots and queue tickets,
 // and its listener's queue report and its tier-run records.
-// A read that fails leaves its part empty and joins its error to the one returned, so the other parts still show.
+// The error holds the cause of every part that could not be read;
+// those parts are empty,
+// and the others still show.
 func readHubGate(hub Hub) (hubGate, error) {
 	gate := hubGate{hub: hub}
 	gateDir := gateslot.Dir(fabriclayout.BoltDir(hub.Path))
@@ -216,9 +220,10 @@ func readHubGate(hub Hub) (hubGate, error) {
 	return gate, errors.Join(holdersErr, waitersErr, recordsErr, farmErr)
 }
 
-// readFarmQueue returns the farm's queue as hub's farm listener last mirrored it, nil while the listener does not run.
-// The panel shows the first peer's farm: the record's queue and farms are that peer's.
-// A further peer's lie under its others.
+// readFarmQueue returns the farm's queue as hub's farm listener last mirrored it,
+// nil while the listener does not run or holds no queue report.
+// The queue is that of the first peer's farm,
+// and no further peer's farm is in it.
 func readFarmQueue(hub Hub) (*farmQueue, error) {
 	paths := farmlisten.NewPaths(fabriclayout.HubScratchDir(hub.Path))
 	live, err := farmlisten.Held(paths)
@@ -245,11 +250,11 @@ func readFarmQueue(hub Hub) (*farmQueue, error) {
 }
 
 // gateRows returns the rows of gate at now: the runs in flight by their start, then the runs that ended.
-// The ended runs are at most gateEndedCap of those that ended within gateRunsWindow.
+// The ended runs are only those that ended within the listing window, and at most a fixed number of them.
 // Failed and blocked runs come first, and newest first within each.
 // A local holder or waiter of the same worktree root and tier as one of the farm's shows once, as the farm's.
 // A run moving between the two shows in both until the request it leaves is cancelled.
-// A farm entry whose worktree is not the hub's belongs to another hub, which lists it itself.
+// A farm entry whose worktree is not the hub's belongs to another hub and is left out.
 // localHost is this machine's name, which a local run and a record that names no host ran on.
 func gateRows(gate hubGate, localHost string, now time.Time) []gateRow {
 	var inFlight, ended []gateRow
@@ -347,7 +352,8 @@ func endedRank(row gateRow) int {
 }
 
 // worktreeRoot returns the root of the worktree of hubPath that path lies in, and whether it lies in one.
-// A holder may name the anchored directory inside its worktree, so the root is the first directory below the hub.
+// path may be a directory inside its worktree, such as the anchored one;
+// the root is the first directory below the hub.
 // A path outside the hub is returned as it is.
 func worktreeRoot(hubPath, path string) (string, bool) {
 	rel, err := filepath.Rel(hubPath, path)
@@ -359,7 +365,8 @@ func worktreeRoot(hubPath, path string) (string, bool) {
 }
 
 // runProgress returns the progress of a running tier run elapsed into it, against its expected time.
-// A run past its expected time shows a full bar with its overrun; one with no expected time shows its elapsed time alone.
+// A run past its expected time shows a full bar with its overrun;
+// one with no expected time shows its elapsed time alone.
 // A negative elapsed time reads as none, since the farm's clock stamps a farm run's start and may be ahead of this one.
 func runProgress(elapsed, expected time.Duration) progress {
 	elapsed = max(elapsed, 0)

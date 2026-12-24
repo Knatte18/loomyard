@@ -71,9 +71,8 @@ func Git(tb testing.TB, dir string, args ...string) string {
 }
 
 // AllowHTTPTransport lets every git command in the repository holding dir use the http transport.
-// The hermetic git environment otherwise refuses that transport.
-// A test calls it before it points an origin of that repository at a refused loopback http port.
-// git then reports the refused connection rather than the refused transport.
+// With it, an origin of that repository at a refused loopback http port
+// makes git report the refused connection rather than the refused transport.
 // The key lands in the repository's shared config, so it reaches every worktree of that repository.
 func AllowHTTPTransport(tb testing.TB, dir string) {
 	tb.Helper()
@@ -127,7 +126,7 @@ func GitWithEnv(tb testing.TB, dir string, env []string, args ...string) (stdout
 
 // CommitOnBare commits content at rel on the existing branch of the bare repository bare.
 // It stands for another machine that pushed to the same remote.
-// The commit is written straight into bare, so no hook of bare runs.
+// No hook of bare runs.
 // It returns the branch's new tip and calls tb.Fatalf on failure.
 func CommitOnBare(tb testing.TB, bare, branch, rel, content, message string) string {
 	tb.Helper()
@@ -150,8 +149,7 @@ func CommitOnBare(tb testing.TB, bare, branch, rel, content, message string) str
 	return strings.TrimSpace(string(out))
 }
 
-// SeedConfig seeds real configuration into a git repository.
-// It creates the config directory, writes each module's YAML file, and commits them.
+// SeedConfig writes real configuration into the git repository at repoDir, a YAML file per module, and commits it.
 // configByModule pairs each module name with its YAML content.
 // It does not import configreg, which keeps this package a leaf.
 func SeedConfig(tb testing.TB, repoDir string, configByModule map[string]string) {
@@ -169,15 +167,13 @@ func SeedConfig(tb testing.TB, repoDir string, configByModule map[string]string)
 		}
 	}
 
-	// Stage and commit the config files so they are checked out in the worktree.
+	// Committed so that the config files are checked out in the worktree.
 	MustRun(tb, repoDir, "git", "add", ".")
 	MustRun(tb, repoDir, "git", "commit", "-m", "seed config")
 }
 
-// Template builders: cached, built once per test binary via sync.Once.
-
 // stripHookSamples removes the *.sample files from hooksDir.
-// Errors are ignored, so the removal is best-effort.
+// Errors are ignored.
 func stripHookSamples(hooksDir string) {
 	pattern := filepath.Join(hooksDir, "*.sample")
 	matches, err := filepath.Glob(pattern)
@@ -210,7 +206,7 @@ const fixtureIdentityConfig = "[user]\n" +
 // Those keys keep git from starting background work in it.
 // A non-bare repository also gets user.name and user.email.
 // A commit there therefore needs no identity from another config layer.
-// The keys go in one file write, with no git process.
+// It starts no git process.
 func WriteFixtureGitConfig(gitDir string, bare bool) error {
 	content := fixtureQuietConfig
 	if !bare {
@@ -241,14 +237,16 @@ func initRepo(dir string) {
 	stripHookSamples(filepath.Join(gitDir, "hooks"))
 }
 
-// commitAll stages every change in dir and creates a commit (panics on failure).
+// commitAll stages every change in dir and creates a commit.
+// It panics on failure.
 func commitAll(dir, message string) {
 	mustGit(dir, "add", ".")
 	mustGit(dir, "commit", "-m", message)
 }
 
 // initBareRemote creates a bare git repository at dir and adds it as origin.
-// It disables fsmonitor and auto-maintenance. Panics on failure.
+// It disables fsmonitor and auto-maintenance.
+// It panics on failure.
 func initBareRemote(dir, repoDir string) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		panic(err)
@@ -271,15 +269,16 @@ func mustGit(dir string, args ...string) {
 	}
 }
 
-// The repo template and its bare origin are built once per test binary and cached in these variables.
+// The repo template and its bare origin are built once per test binary.
 var (
 	repoTemplateOnce     sync.Once
 	repoTemplatePath     string
 	repoTemplateBarePath string
 )
 
-// buildRepoTemplate constructs the repo template: a git repo whose initial commit holds a README.
-// It also adds a bare origin remote and runs once per test binary; it panics on failure.
+// buildRepoTemplate returns the paths of the repo template and its bare origin, built once per test binary.
+// The template is a git repo whose initial commit holds a README.
+// It panics on failure.
 func buildRepoTemplate() (hub, bare string) {
 	repoTemplateOnce.Do(func() {
 		tmpDir, err := lymtemp.MkdirTemp("gitkit-repo-*")
@@ -294,7 +293,7 @@ func buildRepoTemplate() (hub, bare string) {
 
 		initRepo(hub)
 
-		// Write and commit README to give the repo a non-empty history.
+		// The README gives the repo a non-empty history.
 		if err := os.WriteFile(filepath.Join(hub, "README"), []byte("test"), 0o644); err != nil {
 			panic(err)
 		}
@@ -311,8 +310,6 @@ func buildRepoTemplate() (hub, bare string) {
 	return repoTemplatePath, repoTemplateBarePath
 }
 
-// Fixture structs for public API.
-
 // RepoFixture is an isolated copy of the repo template: a plain git repo with a bare origin, not a hub.
 // Only internal/lymcwd may use it, and a test enforces that.
 type RepoFixture struct {
@@ -320,8 +317,7 @@ type RepoFixture struct {
 	Bare string
 }
 
-// rewriteOriginURLInConfig rewrites the origin URL in .git/config as a pure text edit, with no subprocess.
-// It asserts that exactly one url line exists under [remote "origin"].
+// rewriteOriginURLInConfig sets the origin URL in the .git/config of repoPath to newURL.
 func rewriteOriginURLInConfig(repoPath string, newURL string) error {
 	configPath := filepath.Join(repoPath, ".git", "config")
 
@@ -332,22 +328,18 @@ func rewriteOriginURLInConfig(repoPath string, newURL string) error {
 
 	lines := strings.Split(string(data), "\n")
 
-	// Track whether we are inside the [remote "origin"] section so we only
-	// replace the url line belonging to origin, not any other remote.
 	inOriginSection := false
 	matchCount := 0
 
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 
-		// Detect section headers; entering a new section ends the origin block.
 		if strings.HasPrefix(trimmed, "[") {
 			inOriginSection = trimmed == `[remote "origin"]`
 			continue
 		}
 
 		if inOriginSection && strings.HasPrefix(trimmed, "url = ") {
-			// Preserve the leading whitespace from the original line.
 			leading := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 			// Git config encodes backslashes as \\; use forward slashes instead,
 			// which git accepts on Windows for local paths.
@@ -371,7 +363,7 @@ func rewriteOriginURLInConfig(repoPath string, newURL string) error {
 	return nil
 }
 
-// copyDirRecursive copies the directory tree src into dest, and returns an error on a symlink.
+// copyDirRecursive copies the directory tree src into dest.
 func copyDirRecursive(src string, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
@@ -395,7 +387,7 @@ func copyDirRecursive(src string, dest string) error {
 
 		destPath := filepath.Join(dest, rel)
 
-		// Refuse symlinks: template trees must be plain files/dirs only.
+		// Template trees must be plain files/dirs only.
 		if d.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("copyDirRecursive: symlink not allowed in template: %s", path)
 		}

@@ -1,4 +1,4 @@
-// query_test.go covers the git version parsing behind SkipBelowGitVersion.
+// query_test.go covers the parsing and comparison of git versions.
 
 package gitkit
 

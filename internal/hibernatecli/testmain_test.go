@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
+// testmain_test.go runs the package's tests under a hermetic git environment,
+// with every temp file in the process run directory.
 // The hermetic environment keeps the hub-backed integration tests off the operator's gitconfig.
-// testmain.Main keeps every temp file in the process run directory.
 
 package hibernatecli
 

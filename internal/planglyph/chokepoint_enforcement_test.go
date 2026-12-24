@@ -1,7 +1,6 @@
-// chokepoint_enforcement_test.go pins planglyph's two batched-boundary chokepoints per the overview's Decision: ast-enforcement-idiom:
-// every (*quarry.Repo).Resolve call site must sit inside resolveTargets (repo.go), which owns the ensureResolveCoverage length guard,
-// and every quarry.Name call site must sit inside nameDeclarations (handle.go), which owns the length guard.
-// A second call site of either kind, anywhere else in this package, is exactly the bypass these pins exist to catch — the guarded chokepoint would simply not run.
+// chokepoint_enforcement_test.go pins this package's (*quarry.Repo).Resolve calls to resolveTargets (repo.go)
+// and its quarry.Name calls to nameDeclarations (handle.go), which own the length guards on these batched calls:
+// a call anywhere else would bypass its guard.
 
 package planglyph
 
@@ -26,16 +25,13 @@ var chokepointGuardedFuncs = map[string]string{
 	"Name":    "nameDeclarations",
 }
 
-// chokepointCallSitesIn returns every "<sel>: <enclosing func>" pair astFile's top-level function
-// and method bodies call, for each ast.CallExpr whose selector matches a key of
-// chokepointGuardedFuncs.
+// chokepointCallSitesIn returns a "<sel>: <enclosing func>" pair for each call in astFile's top-level function
+// and method bodies whose selector matches a key of chokepointGuardedFuncs.
 //
-// The Resolve match is deliberately any-receiver: resolveTargets owns the ensureResolveCoverage
-// length guard for this package's one call to (*quarry.Repo).Resolve, and a second Resolve call
-// site of any kind — through a different variable, a different receiver expression, anything — is
-// exactly the bypass this pin exists to catch, so matching only a specific receiver type would
-// miss it. The Name match is package-qualified (quarry.Name) because Name is a plain package-level
-// function, not a method, so its own selector already names the package unambiguously.
+// Resolve matches on any receiver: a second Resolve call through a different variable or receiver expression
+// would bypass the length guard just the same, so matching only a specific receiver type would miss it.
+// Name matches only as quarry.Name, since Name is a package-level function, not a method,
+// and its selector names the package unambiguously.
 func chokepointCallSitesIn(astFile *ast.File) []string {
 	var hits []string
 	for _, decl := range astFile.Decls {
@@ -69,13 +65,12 @@ func chokepointCallSitesIn(astFile *ast.File) []string {
 	return hits
 }
 
-// TestChokepointCallSites_PinnedToTheirGuardedFunctions verifies that every planglyph production .go file's Resolve call sits inside resolveTargets and every quarry.Name call sits inside nameDeclarations.
-// It spawns no process, so it carries no build tag.
-// _test.go files are skipped: the invariant is about production wiring, not test helpers.
 func TestChokepointCallSites_PinnedToTheirGuardedFunctions(t *testing.T) {
+	// The test spawns no process, so it carries no build tag.
 	tiergate.Require(t, 0)
 	var failures []string
 
+	// _test.go files are skipped: the invariant is about production wiring, not test helpers.
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal/planglyph"}}, func(f *scankit.File) {
 		for _, hit := range chokepointCallSitesIn(f.AST(t, 0)) {
 			parts := strings.SplitN(hit, ": ", 2)
@@ -94,8 +89,6 @@ func TestChokepointCallSites_PinnedToTheirGuardedFunctions(t *testing.T) {
 	}
 }
 
-// TestChokepointCallSitesIn_SeededSelfTest is the matcher's own seeded self-test, per the overview's Decision: ast-enforcement-idiom: a synthetic source string carrying an out-of-place call for each pinned selector must be caught by chokepointCallSitesIn before the real-tree assertion above is trusted at all.
-//
 //testtiming:keep a guard self-check: pins that the matcher catches a seeded out-of-place call for each pinned selector, which no covering test asserts
 func TestChokepointCallSitesIn_SeededSelfTest(t *testing.T) {
 	tiergate.Require(t, 0)

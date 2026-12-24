@@ -1,6 +1,6 @@
 // pr.go holds the "lym beam pr open", "update", "status" and "close" sequences.
 // They are thin verbs over the pull request from a beam's branch into its parent.
-// The beam's orch runs them so it never runs gh by hand.
+// They stand in for running gh by hand.
 
 package beamcli
 
@@ -27,7 +27,7 @@ const (
 
 // beamPullRequestSide holds what a pull request verb needs of the beam's pair.
 // API is nil when Origin lacks a fact a pull request needs, or when the API could not be opened;
-// APIErr holds the cause in that case. A verb that calls API checks the origin first.
+// APIErr holds the cause in that case.
 // Branch is the beam pair's branch and ParentBranch the branch it lands on.
 type beamPullRequestSide struct {
 	API          pullrequest.API
@@ -37,15 +37,12 @@ type beamPullRequestSide struct {
 	ParentBranch string
 }
 
-// prOpen opens the pull request from the beam slug's branch into its parent.
-// When the landing record already names one, it brings that one to an open state.
-// It returns what it did.
-// A recorded pull request GitHub reports open changes nothing but commits the landing directory.
-// A closed one is reopened, and a merged one is left as it is.
-// With none recorded, it pushes the beam branch and finds an open pull request from it.
-// It creates one with the description's text when there is none, and records the pull request with the pushed head.
-// Before it pushes, or reopens a closed one, it refuses a beam whose pull request GitHub could not merge as it stands.
-// The push refuses while the beam holds landings its parent push has not settled.
+// prOpen opens the pull request from the beam slug's branch into its parent and returns what it did.
+// When the landing record already names one, it brings that one to an open state:
+// a closed one is reopened, a merged one is left as it is,
+// and for one GitHub reports open it changes nothing but commits the landing directory.
+// With none recorded, it pushes the beam branch and records the pull request with the pushed head:
+// an open one from that branch when there is one, and otherwise a new one with the description's text.
 func prOpen(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr open"
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
@@ -152,7 +149,6 @@ func openRecorded(ctx context.Context, deps landDeps, side beamPullRequestSide, 
 
 // prUpdate pushes the beam branch and sets the recorded pull request's title and body from the change description.
 // It marks a draft ready for review and records the pushed head.
-// The push refuses while the beam holds landings its parent push has not settled.
 func prUpdate(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr update"
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
@@ -278,9 +274,6 @@ func pushRefusal(verb, slug string, err error) error {
 }
 
 // pullRequestFollowUp names the next steps once the pull request stands.
-// The operator reviews it.
-// After a change, the orch revises the description and records it, which updates the pull request;
-// when the operator says so, it is marked ready.
 func pullRequestFollowUp(slug string) string {
 	return fmt.Sprintf("review the pull request with the operator; after a change revise the description and run `lym beam describe %s`, which updates the pull request, and run `lym beam ready %s` when the operator says so", slug, slug)
 }
@@ -356,14 +349,14 @@ func prStatus(ctx context.Context, deps landDeps, slug string) (map[string]any, 
 	return result, nil
 }
 
-// prClose closes the pull request the beam slug's landing record names, with one comment.
-// It then drops the pull request from the record, so the beam lands without it.
-// An open pull request is closed; one that GitHub reports as closed or merged is only dropped.
-// The landing decision for a beam with no pull request chooses the comment.
-// When it is no, the comment says the operator chose to land without a pull request;
-// otherwise it is the close-only comment.
-// A failed read of beam.pull_request or of the beam's commits still closes and drops, with the close-only comment.
-// The read's error is named in the way forward.
+// prClose closes the pull request the beam slug's landing record names, with one comment,
+// and drops it from the record, so the beam lands without it.
+// A pull request that GitHub reports as closed or merged is only dropped.
+// The comment says the operator chose to land without a pull request
+// when a beam with no pull request recorded would land without opening one,
+// and otherwise that the beam's orch closed it.
+// A failed read of beam.pull_request or of the beam's commits still closes and drops,
+// with the comment that the beam's orch closed it, and the read's error is named in the way forward.
 func prClose(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr close"
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
@@ -430,11 +423,8 @@ func prClose(ctx context.Context, deps landDeps, slug string) (map[string]any, e
 }
 
 // closeFollowUp names what follows a dropped pull request.
-// The caller passes whether the beam's landing decision, with no pull request recorded, still wants one.
-// It also passes beam.pull_request.
-// When that is trail, Finalize opens its own pull request.
-// Any other wanted pull request comes from GitHub's rules,
-// and `lym beam ready` refuses until one is recorded again.
+// mode is the beam's beam.pull_request value,
+// and wantsPullRequest reports whether the beam's landing decision, with no pull request recorded, still wants one.
 func closeFollowUp(slug, mode string, wantsPullRequest bool) string {
 	switch {
 	case !wantsPullRequest:
@@ -447,10 +437,10 @@ func closeFollowUp(slug, mode string, wantsPullRequest bool) string {
 }
 
 // parentRuleRequired reports whether GitHub's rules for parentBranch require a pull request.
-// It reads the rules through the API that open returns for the origin's URL.
-// An origin missing a fact that a pull request needs reads as no rule, with no call made.
-// A cancelled context and a transient failure are returned.
-// An unusable token and any other failure read as no rule, with one warning,
+// open returns the API for the origin's URL.
+// An origin missing a fact that a pull request needs reads as no rule.
+// An unusable token, and any other failure that is neither transient nor from a cancelled context,
+// also reads as no rule, with one warning,
 // so every beam.pull_request value is then decided by beam.yaml alone.
 func parentRuleRequired(ctx context.Context, origin landingshed.Origin, parentBranch string, open func(originURL string) (pullrequest.API, error)) (bool, error) {
 	if landingshed.OriginMissing(origin) != "" {

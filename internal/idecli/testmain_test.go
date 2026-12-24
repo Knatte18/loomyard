@@ -14,9 +14,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain calls `gitkit.HermeticGitEnv` before any test, then runs the tests under `testmain.Main`.
-// It points `KeybindingsPath` at a temporary directory for the whole package run.
-// `KeybindingsPath` is process-global state, so no test writes the operator's real keybindings.json.
+// TestMain runs the package's tests with a hermetic git environment and with `KeybindingsPath` in a temporary directory.
+// `KeybindingsPath` is process-global state, so it is set for the whole package run,
+// and no test writes the operator's real keybindings.json.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	dir, err := lymtemp.MkdirTemp("keybindings-")

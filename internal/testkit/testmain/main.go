@@ -12,38 +12,39 @@
 // so every reed.yaml a test renders from the template resolves `reed.tmux_conf` to empty,
 // and no operator tmux config reaches a server a test starts.
 // RegisterKey records a `-L` key a test may start a server on, and KillServer kills one server by its key.
-// The tmux kit calls both for each server it starts.
 //
-// Main runs in the process run directory of `internal/lymtemp` and points `TMPDIR` at it,
+// Main runs in the process run directory and points `TMPDIR` at it,
 // so every temp file a test creates lands there.
-// It measures the run through costkit and prints the cost line on stdout once the tests have run, before its sweep.
+// It prints the run's cost line on stdout once the tests have run, before its sweep.
 // Every tmux command the kit runs counts as a process.
 // It also sets `GIT_CEILING_DIRECTORIES` to the directory,
 // so no repository discovery from a temp fixture climbs above it.
 // After the run it sweeps the servers, killing every process their panes' sessions still hold.
-// On Linux it scans `/proc` for any process whose cwd, executable or argv references the directory;
-// it kills it and fails the package.
+// On Linux it kills every process whose cwd, executable or argv references the directory,
+// and fails the package.
 // A process that started before the test binary is the exception: it is killed and reported as a machine finding.
-// A descendant that the scan finds through an unbroken chain of found parents is treated the same way.
+// A descendant of such a process is treated the same way,
+// when it and every parent between them reference the directory.
 // Such a process belongs to an earlier binary whose run directory had the same name.
 // That binary was killed before its own sweep, and a later start's sweep removed its directory.
 // On every platform it then removes the directory, Windows included.
-// It first gives every directory in it owner write permission, so a test's read-only directories do not bar the removal.
+// A test's read-only directories do not bar the removal.
 // A removal that fails is reported without changing the exit code,
 // and a binary killed before it removes its directory leaves it for the next start's sweep.
 // Main also checks for a `.git` that appears during its run directly in a shared temp directory:
 // the lym temp root or the system temp directory above it, both shared by every test binary on the machine.
 // Such an entry makes go's VCS stamping and git's repository discovery treat everything below it as one repository.
-// It watches both directories through fswatch, and on Linux it reads /proc the moment such an entry appears.
-// It fails the package only when the package's own binary or one of its descendants was working in that directory then.
+// It fails the package only when the package's own binary or one of its descendants
+// was working in that directory when the entry appeared.
 // Otherwise it reports a machine finding and keeps the exit code;
 // the finding names the other test binaries running then and every process working in the directory.
 // The binaries it names are candidates running at that moment, not the writer.
 // It removes the entry when it is an empty directory and names it for removal by hand otherwise.
 // Bound: the finding never fails the package off Linux.
 // It never does so either when the process table does not hold the binary itself.
-// It never does so when no watch saw the entry appear.
-// A writer that exits before the snapshot, or is no test binary, such as a daemon a finished test left, fails no package.
+// It never does so when it did not see the entry appear.
+// A writer that exits before Main looks for it, or is no test binary, such as a daemon a finished test left,
+// fails no package.
 // A test binary re-executed as a helper inherits that environment,
 // and its own run directory is made beside the inherited one, never inside it,
 // so its socket paths do not grow past the limit.
@@ -53,14 +54,12 @@
 // Before the sweep it also fails the package for a socket it finds.
 // It fails on any socket in a run whose tier selection holds neither tier2 nor tier3;
 // in a run holding either, it fails only on a socket whose key no test registered.
-// The `/proc` probes behind that scan are exported for tests that look for processes themselves.
-// All are read-only: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe`, `ProcPPID`, `ProcState`, `ProcComm` and `IsWatchdog`.
+// The package also exports read-only `/proc` probes, for tests that look for processes themselves.
 // BindStaleSocket leaves a socket file that refuses every stream connection.
 // It is for tests of the code that removes dead sockets.
 // KillPushersOnCleanup kills the detached lym pushers that a test's lym commands leave in a directory the test owns.
 //
-// Every test binary links this package, so it imports few lym packages, and none of them reaches lym's directory names:
-// the temp root, process signals, the file watch, the cost measure and the tier selection.
+// Every test binary links this package, so it imports few lym packages, and none of them reaches lym's directory names.
 // A change to any other lym package then reaches only the test binaries whose code imports it.
 //
 // It is exempt from the Testkit Invariant's `os/exec` ban.
@@ -91,45 +90,50 @@ import (
 )
 
 // lymStateHomeEnv names lym's own state base variable.
-// The state package's tests run through this kit, so the kit cannot import that package's constant.
+// The literal is repeated here:
+// importing the constant would form a cycle with the tests of the package that declares it.
 const lymStateHomeEnv = "LYM_STATE_HOME"
 
 const (
 	// maxSocketPath is the longest usable socket path: sockaddr_un's 108-byte sun_path less its terminating NUL.
 	maxSocketPath = 107
 
-	// maxKeyBytes is the longest `-L` key reed forms (`reedengine.ServerName`).
+	// maxKeyBytes is the longest `-L` key reed forms.
 	maxKeyBytes = 61
 
+	// dirPrefix is the prefix of the temporary directory names the package's tests create.
 	dirPrefix = "lym"
 
-	// deadSocketWait bounds how long removeDeadSocket waits for a killed server to stop accepting connections.
+	// deadSocketWait bounds the wait for a killed server to stop accepting connections.
 	deadSocketWait = 2 * time.Second
 
+	// deadSocketPoll is the interval between two connection attempts on a killed server's socket.
 	deadSocketPoll = 10 * time.Millisecond
 
-	// leftoverGrace bounds how long afterRun waits for a process referencing the package's directory to exit after the sweep.
+	// leftoverGrace bounds the wait after the sweep for a process referencing the package's directory to exit.
 	leftoverGrace = 2 * time.Second
 
+	// leftoverPoll is the interval between two searches for processes referencing the package's directory.
 	leftoverPoll = 50 * time.Millisecond
 )
 
 var (
 	// registryMu guards registeredKeys.
 	registryMu sync.Mutex
-	// registeredKeys holds every `-L` key a test registered with the kit, for the end-of-package check.
+	// registeredKeys holds every `-L` key a test registered with the kit.
 	registeredKeys = map[string]bool{}
 
-	// runStart is the test binary's own start in clock ticks since boot, set by Main before any test runs.
+	// runStart is the test binary's own start in clock ticks since boot, set before any test runs.
 	runStart uint64
 )
 
 // Main runs m inside the process run directory and returns the run's exit code.
 // Off Windows the run directory is also the isolated tmux socket directory.
-// A package calls it as `os.Exit(testmain.Main(m))` after its own setup.
-// On Windows (psmux) the tests run unchanged, apart from the temp variables pointing at the run directory.
+// Call it as `os.Exit(testmain.Main(m))`, after the package's own setup.
+// On Windows the tests run unchanged, apart from the temp variables pointing at the run directory.
 // A binary started with a positional first argument runs no test and returns 2.
-// It first removes the run directory its TestMain's setup made, so a refused process leaves nothing behind.
+// Main then also removes the run directory, one the package's setup made included,
+// so a refused process leaves nothing behind.
 func Main(m *testing.M) int {
 	if refusesReexec(os.Stderr, os.Args[1:]) {
 		if err := lymtemp.Remove(); err != nil {
@@ -191,9 +195,8 @@ func KillServer(tmux, key string) {
 	killServer(tmux, socketPath(key), "-L", key)
 }
 
-// removeRunDirectory removes the process run directory.
-// It first gives every directory in it owner write permission, ignoring failures.
-// A test's read-only directories, such as an extracted Go module's, would otherwise bar the removal of their entries.
+// removeRunDirectory removes the process run directory,
+// including the entries of a test's read-only directories, such as an extracted Go module's.
 func removeRunDirectory() error {
 	if dir, err := lymtemp.Dir(); err == nil {
 		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -214,11 +217,11 @@ func removeRunDirectory() error {
 // A process started before it belongs to an earlier run whose directory had the same path.
 // So does a child of such a process that references dir.
 // Each of these is named on w as a machine finding and fails nothing.
-// The socket check runs before the sweep, because the sweep removes the socket files the check reads.
 // A process of this run that outlives its sweep gets up to grace to exit on its own first.
 // It returns code unless a socket finding or a leftover forces 1, and names each on w.
 // A failed remove is named on w and leaves the code unchanged, since the next start's sweep removes the directory.
 func afterRun(w io.Writer, dir string, code int, runStart uint64, grace time.Duration, sweep func(), remove func() error) int {
+	// The socket check runs before the sweep, because the sweep removes the socket files the check reads.
 	if findings := checkSockets(dir, tmuxAllowed()); len(findings) > 0 {
 		for _, finding := range findings {
 			fmt.Fprintln(w, finding)
@@ -255,8 +258,7 @@ func afterRun(w io.Writer, dir string, code int, runStart uint64, grace time.Dur
 
 // checkSockets returns one finding per tmux server socket under dir's per-user socket directory that outlived the run.
 // With allowed false every socket is a finding; with it true only a socket whose key no test registered is.
-// A finding names the key and the way forward:
-// make the starting test a tier2 test, or register the key through tmuxkit's Socket, KillOnCleanup or PackageServer.
+// A finding names the key and the way forward.
 func checkSockets(dir string, allowed bool) []string {
 	registryMu.Lock()
 	defer registryMu.Unlock()
@@ -319,8 +321,8 @@ func leftovers(dir string, runStart uint64) []leftover {
 	return found
 }
 
-// markDescendantsOfEarlier marks earlier every process of found whose parent is a process of found marked earlier.
-// It repeats until no mark changes.
+// markDescendantsOfEarlier marks earlier every process of found
+// that descends, through processes of found, from one marked earlier.
 // A process of this run descends from the test binary, which found never holds, so it never inherits the mark.
 func markDescendantsOfEarlier(found []leftover) {
 	earlier := make(map[int]bool, len(found))
@@ -374,15 +376,15 @@ func sweep(dir string, uid int) {
 // killServer kills the tmux server that address names, a `-L` or `-S` flag and its value.
 // It then removes its socket file sock once it refuses connections,
 // and it kills every process still in a session one of its panes led.
-// Each pane leads its own session.
-// The hangup that tmux sends on exit misses some processes:
-// a process that ignores SIGHUP, or one the pane forked outside the terminal's foreground,
-// so `kill-server` alone can leave such a process running.
 func killServer(tmux, sock string, address ...string) {
 	panes := panePIDs(tmux, address...)
 	costkit.CountProcess()
 	_ = exec.Command(tmux, append(address, "kill-server")...).Run()
 	removeDeadSocket(sock, deadSocketWait)
+	// Each pane leads its own session.
+	// The hangup that tmux sends on exit misses some processes:
+	// a process that ignores SIGHUP, or one the pane forked outside the terminal's foreground,
+	// so `kill-server` alone can leave such a process running.
 	killSessionMembers(panes)
 }
 
@@ -429,7 +431,6 @@ func socketPath(key string) string {
 }
 
 // removeDeadSocket removes path when it is a socket that refuses connections, and leaves anything else alone.
-// A live server's socket accepts the probe connection and stays.
 // A server that `kill-server` was just sent to keeps listening for a moment, so a refusal is awaited for up to wait.
 func removeDeadSocket(path string, wait time.Duration) {
 	if runtime.GOOS == "windows" {
@@ -458,7 +459,7 @@ func socketDir(dir string, uid int) string {
 }
 
 // checkSocketPath returns an error when a socket under dir would have a path over the socket path limit.
-// The path is sized for a key of maxKeyBytes bytes, the longest key.
+// The path is sized for the longest key.
 // The error asks the operator to set `TMPDIR` to a shorter path.
 func checkSocketPath(dir string, uid int) error {
 	longest := filepath.Join(socketDir(dir, uid), string(make([]byte, maxKeyBytes)))
@@ -476,7 +477,7 @@ func checkSocketPath(dir string, uid int) error {
 // a test that sets the variable itself still wins.
 // It clears lym's own state base variable, which would win over `XDG_STATE_HOME`.
 // `XDG_DESKTOP_DIR` points at dir on every platform.
-// So no dobby a test starts writes a launcher on the operator's desktop.
+// So nothing a test starts writes a launcher on the operator's desktop.
 func setTempEnv(dir string) {
 	os.Setenv("TMPDIR", dir)
 	os.Setenv("GIT_CEILING_DIRECTORIES", dir)

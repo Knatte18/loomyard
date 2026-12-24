@@ -50,7 +50,7 @@ var transportPhrases = []string{
 
 // httpClientStatusPattern matches the HTTP 4xx status git prints in lower-cased stderr.
 // Such an answer is a refusal that running the command again does not lift.
-// The statuses of httpRetryableClientStatuses are the exception.
+// The statuses for a request timeout and a rate limit are the exception.
 // The remote may close the connection after refusing, so a disconnect phrase can follow the refusal in the same stderr.
 var httpClientStatusPattern = regexp.MustCompile(`(?:the requested url returned error: |rpc failed; http )(4\d\d)`)
 
@@ -109,8 +109,7 @@ func namesMissingLocalPath(stderr, dir string) bool {
 // A rejected push, an authentication failure, a missing ref or a local command is not a transport failure.
 // A stderr holding an HTTP 4xx status is a refusal, whatever disconnect phrase follows it.
 // The exceptions are 408 and 429, which name a moment rather than a refusal.
-// An error with no *GitError in its chain is not one either.
-// An unlisted stderr message is not a transport failure.
+// An unrecognized stderr message is not a transport failure.
 func IsTransportFailure(err error) bool {
 	var gitErr *GitError
 	if !errors.As(err, &gitErr) {

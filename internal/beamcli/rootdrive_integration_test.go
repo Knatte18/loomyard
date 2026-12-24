@@ -17,13 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRootDrive_HandsTheBeamsReleasedTaskToTheDobbyAbove takes the self-driven beam b, owned here, to root-driven.
-// b's member t1 is released and not started.
-// The prime's dobby starts a released task whose Tasks view names the prime's worktree as its parent,
-// so the view moving from b to the prime is the start passing from b's dobby to the prime's.
-// The start rule `released` in internal/dobbyengine/starts.go reads exactly those two fields, the parent and the owner,
-// and the test runs no start, since the dobby's start step has no seam that runs without launching a batten run.
-// A second call is refused, since b is root-driven already.
 func TestRootDrive_HandsTheBeamsReleasedTaskToTheDobbyAbove(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -79,6 +72,10 @@ func TestRootDrive_HandsTheBeamsReleasedTaskToTheDobbyAbove(t *testing.T) {
 		t.Fatalf("Tasks() = %v; want t1 among them", tasks)
 		return "", false
 	}
+	// A released task's parent moving from b to the prime, with the task owned here,
+	// is its start passing from b's dobby to the prime's.
+	// The test checks those two fields and runs no start,
+	// since the dobby's start step has no seam that runs without launching a batten run.
 	if parent, _ := t1Placement(); parent != "b" {
 		t.Fatalf("t1's parent before root-drive = %q; want b, whose own dobby starts it", parent)
 	}

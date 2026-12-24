@@ -1,5 +1,5 @@
-// tidy.go holds the module's part of the board tidy: the removal of each note a board-tidy report lists as done.
-// Each removal reads the note again first, and the module mails the orch what it removed and what it skipped.
+// tidy.go holds the module's part of the board tidy: the removal of each note a board-tidy report lists as done,
+// and the mail that tells the orch what was removed and what was skipped.
 
 package autonomyengine
 
@@ -42,7 +42,7 @@ type removal struct {
 
 // tidyMemory is what the module did with one report's removal list, kept until the report's file is gone.
 type tidyMemory struct {
-	// Mailed reports that the orch was mailed the report's line, so a report handed again is mailed no second time.
+	// Mailed reports that the orch was mailed the report's line.
 	Mailed bool `json:"mailed,omitempty"`
 	// Removed maps each removed note to the commit its why named.
 	Removed map[string]string `json:"removed,omitempty"`
@@ -61,12 +61,10 @@ type boardEntry struct {
 }
 
 // handTidy settles the end of a board-tidy agent at reading, the dobby's own.
+// It removes each note the report lists as done, or skips it with why,
+// and mails the orch the report with what was removed and what was skipped.
 // A tidy that gave no report, and a report whose removal list does not read, are mailed with no removal.
-// Otherwise each listed note is read again and removed, or skipped with why, and the memory takes each as it goes.
-// The orch is then mailed the report with what was removed and what was skipped, and the memory is marked mailed.
-// A line handed again before that is mailed from the memory, so no note is taken twice.
-// One handed again after it is answered mailed with no second mail.
-// A verb that gave no output leaves the line not sent, the memory holding what was taken.
+// A line handed again takes no note twice, and one handed again after the mail is answered mailed with no second mail.
 func (m *Module) handTidy(ctx context.Context, line Line, reading stopclass.Reading) Outcome {
 	it := item{kind: tidyKind, line: line.Text, reach: stopclass.OperatorReach(reading)}
 	if line.ReportPath == "" {
@@ -164,10 +162,10 @@ func (m *Module) tidyTaken(path string) (tidyMemory, error) {
 
 // removeDone removes the note listed names, once the re-check reads it as the agent did, and returns why it skipped it.
 // The note must be open with a reading in readings, at which the tidy-remove-note row gives the module the removal.
-// Read again with `lym board get`, it must be a note and no Sketch, and stand unparked.
+// As it reads now, it must be a note and no Sketch, and stand unparked.
 // It must carry no outsider text and no recurrence, and hold the revised time the agent read.
 // The removal's why names the landed commit.
-// A refusal of the get or the remove is a skip with the refusal; a verb that gave no output is an error.
+// A refusal of the note's read or removal is a skip with the refusal.
 func (m *Module) removeDone(ctx context.Context, listed removal, readings map[string]stopclass.Reading) (string, error) {
 	reading, open := readings[listed.Slug]
 	if !open {
@@ -236,7 +234,6 @@ func skipReason(ok bool, refusal string, entry *boardEntry, listed removal, isSk
 // readRemovals reads the removal list of the report at path: the list under its removals heading, up to the next heading.
 // Each item names the slug, the revised time and the commit in three code spans, in that order;
 // one item reading none names no note.
-// A report with no such section, or an item that does not read so, is an error.
 func readRemovals(path string) ([]removal, error) {
 	file, err := os.Open(path)
 	if err != nil {

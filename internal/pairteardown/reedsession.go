@@ -1,6 +1,6 @@
 // reedsession.go holds the teardown's reads and writes of the hub's reed sessions:
-// it builds a present pair's reed engine, lists the other pairs' live sessions,
-// and ends the pair's own session, deleting a gone worktree's launch scripts and strand identity records with it.
+// it builds a present pair's reed engine, lists the other pairs' live sessions, and ends the pair's own session,
+// deleting a gone worktree's launch scripts and strand identity records with it.
 
 package pairteardown
 
@@ -76,8 +76,7 @@ func (t *Teardown) reedEngine(task *lymcwd.Location) (*reedengine.Engine, error)
 	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()), nil
 }
 
-// endReedSession ends the pair's session:
-// Engine.Down while the task worktree is present, EndSessionByName once it is gone.
+// endReedSession ends the pair's session, whether the task worktree is present or gone.
 // Once it is gone, the launch scripts kept for it outside the worktree are deleted too.
 func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) {
 	if !gone {
@@ -115,8 +114,7 @@ func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) 
 
 // removeGoneLaunchScripts deletes the launch scripts and strand identity records of the gone task worktree slug.
 // A failure is logged at Warn: a leftover script or record never fails a teardown.
-// The anchor's subpath is read from the records sibling.
-// With that gone too, the scripts and records of an anchor below the worktree's root stay.
+// With the records sibling gone too, the scripts and records of an anchor below the worktree's root stay.
 func (t *Teardown) removeGoneLaunchScripts(slug string) {
 	// The hub path is resolved first: the scripts and records are filed under the resolved anchor,
 	// and a link on the way to a gone directory is no longer followed.

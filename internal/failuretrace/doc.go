@@ -3,30 +3,21 @@
 // The result is the landing failure record's `cards`, `later_range` and `untraced`,
 // so a reviewer starts a fix from the commits that wrote the failing members.
 //
-// The package reaches quarry through internal/planglyph, so it lives apart from the landing and loom producer packages.
-// Those producers link no tree-sitter grammar.
-// It is told the worktree root and the anchor path, and it reads plan refs only through internal/planparser.
+// It stands apart from the landing and loom producer packages, so that they link no tree-sitter grammar.
 //
-// Locations reads the failure identities of a verify log and extracts their `path:line` locations.
-// It reads Go test and build output only, and places each location relative to the repository root.
+// Only Go test and build output is read, and each location is placed relative to the repository root.
 // A location that is a standard-library or dependency frame is dropped.
 // An opaque identity carries no package, so its bare and `./`-relative locations are untraced as written.
-// Placed locations are capped at twenty.
+// The number of placed locations is capped.
 //
-// Trace asks quarry's EncloseAt about each placed location at the record's head
-// and matches each answer to the live plan's cards:
+// A location inside a member matches every card with a target that holds one of its member glyphs or its file.
+// A location inside no member, such as an unused import,
+// matches every card with a target that holds the file or its self glyph,
+// or a member target that resolves into that file at the head.
+// A member target that resolves nowhere at the head, such as one its card deletes, renames or moves out,
+// matches when it sat in that file at its batch's start.
+// A rejected location is untraced, and so is a location that matches no card.
 //
-//   - A found answer matches every card with a target that holds one of its member glyphs or its file.
-//   - A not_found answer is a location inside no member, such as an unused import.
-//     It matches every card with a target that holds the file or its self glyph,
-//     or a member target that resolves into that file at the head.
-//     A member target that does not resolve there, such as one its card deletes, renames or moves out,
-//     is looked up in the delta from its batch's start to the head.
-//   - A rejected location is untraced.
-//   - A not_found location no card matches is untraced, and so is a found location no card's targets hold.
-//
-// Each matched card carries its batch and that batch's commit range.
-// The later range runs from the last card commit of the highest-numbered matched batch to the head.
 // A card the run state holds no record of reads as batch 0 with an empty range.
 //
 // The trace often names no card:

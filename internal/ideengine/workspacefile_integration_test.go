@@ -55,8 +55,8 @@ func requireWorkspaceFolderNames(t *testing.T, path string, names ...string) {
 	}
 }
 
-// assertFoldersAndNoPortals asserts the workspace file's folder names, that each folder resolves to its directory,
-// and that the verb before it left no `_portals` entry in the hub.
+// assertFoldersAndNoPortals fails the test unless the workspace file at path lists exactly names in order,
+// each folder resolves to its directory, and the hub holds no `_portals` entry.
 // The first name is the prime; Bolt is the board; every other name is a pair slug at the hub's anchor.
 func assertFoldersAndNoPortals(t *testing.T, h *hubforge.Hub, path string, names ...string) {
 	t.Helper()
@@ -134,14 +134,6 @@ func writePrimeSettings(t *testing.T, settingsPath, contents string) {
 	}
 }
 
-// TestFabricVerbsRegenerateTheWorkspaceFiles drives fabric's verbs in order over one hub.
-// It reads the workspace files after each.
-// Each verb that creates, removes, switches or re-anchors a worktree regenerates the hub workspace file.
-// A regeneration records a write only when the bytes change, and removes only a marked beam file of a gone beam.
-// A failed regeneration writes nothing and never changes a verb's result.
-// Each step on that hub builds on what the steps before it left, so a failed one ends the test.
-// The checkout step switches the prime and corrupts its junction, so it runs last on the hub.
-// A first step covers which ignored editor files a --reset clone counts as work, over a one-repository hub of its own.
 func TestFabricVerbsRegenerateTheWorkspaceFiles(t *testing.T) {
 	tiergate.Require(t, 1)
 	// The copy is made before the builder is installed, so it starts with no workspace file.
@@ -155,6 +147,7 @@ func TestFabricVerbsRegenerateTheWorkspaceFiles(t *testing.T) {
 	const beam = "a-task"
 	beamPath := fabricengine.BeamWorkspacePath(l, beam)
 
+	// Each step on this hub builds on what the steps before it left, so a failed one ends the test.
 	if !t.Run("AddWritesTheFilesAndARegenerationRecordsOnlyChangedBytes", func(t *testing.T) {
 		added := hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{Beam: true})
 		addedRecord := added.Mutated()
@@ -325,8 +318,9 @@ func TestFabricVerbsRegenerateTheWorkspaceFiles(t *testing.T) {
 		return
 	}
 
+	// The checkout step switches the prime and corrupts its junction, so it runs last on this hub.
 	if !t.Run("CheckoutRenamesTheFirstFolderAndRegeneratesOnRollback", func(t *testing.T) {
-		// Free the pair's branches by removing its worktrees, so the prime can switch onto them.
+		// Git lets the prime switch onto the pair's branches only when no other worktree has them checked out.
 		const target = "checkout-target"
 		hubforge.AddPair(t, h, target)
 		gitkit.MustRun(t, h.PrimeWorktree(), "git", "worktree", "remove", "--force", h.PairCodeWorktree(target))

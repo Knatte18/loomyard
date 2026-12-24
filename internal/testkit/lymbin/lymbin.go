@@ -72,11 +72,11 @@ func prebuilt() (string, bool, error) {
 	return path, true, nil
 }
 
-// compile builds `./cmd/lym` from the module root into dir and returns the binary path.
-// It creates dir first, so a dir that cannot be created fails before the build starts.
-// scankit.ModuleRoot finds the module root from the test binary's starting directory.
-// An empty ldflags omits the `-ldflags` argument.
-// The build passes `-buildvcs=false`:
+// compile builds `./cmd/lym` from the module root into dir, creating dir when it is missing,
+// and returns the binary path.
+// The module root is the one found from the test binary's starting directory.
+// A non-empty ldflags is passed as `-ldflags`.
+// The build must keep `-buildvcs=false`:
 // by default a build whose module root lies in a checkout with a `.git` directory starts git to stamp VCS information,
 // and a build from any other root starts none, so the build's cost would differ by host.
 func compile(dir, ldflags string) (string, error) {
@@ -126,7 +126,7 @@ func BuildInto(dir, ldflags string) (string, error) {
 // buildOnce returns the binary for ldflags.
 // It builds at most once per test binary and per pair of prebuilt-variable value and ldflags.
 // An empty ldflags returns the prebuilt binary when one is set;
-// every other build goes into a fresh `lymtemp.MkdirTemp("lymbin-")` in the process run directory.
+// every other build goes into a fresh directory in the process run directory.
 // A non-empty ldflags always builds, since a stamped build can never be the prebuilt one.
 func buildOnce(ldflags string) (string, error) {
 	key := os.Getenv(gateslot.PrebuiltLymEnv) + "\x00" + ldflags
@@ -160,9 +160,9 @@ var ErrTimeout = errors.New("lymbin: the command outlived its timeout")
 
 // Run runs bin with args in dir, bounded by timeout, in its own process group.
 // It returns the combined output and exit code.
-// The process environment is inherited, so the hermetic git variables reach the child.
+// The child inherits the process environment, hermetic git variables included.
 // A deadline kills the whole group, so no descendant outlives the command, and answers exit code -1 with ErrTimeout.
-// Any exit of the command answers a nil error; the error is otherwise the start failure.
+// Any exit of the command answers a nil error.
 // It calls no testing.TB method, so a concurrent caller can use it.
 func Run(bin, dir string, timeout time.Duration, args ...string) (output string, exitCode int, err error) {
 	return RunWithEnv(bin, dir, nil, timeout, args...)
@@ -178,12 +178,11 @@ func RunWithEnv(bin, dir string, extraEnv []string, timeout time.Duration, args 
 }
 
 // RunWithEnvSplit runs bin with args in dir, bounded by timeout, in its own process group.
-// It returns the command's stdout and stderr apart, with its exit code.
-// A caller decodes the one JSON envelope a verb prints on stdout.
-// Log lines the verb writes to stderr would otherwise break that decoding.
+// It returns the command's stdout and stderr apart, with its exit code,
+// so the one JSON envelope a verb prints on stdout can be decoded without the log lines it writes to stderr.
 // extraEnv is appended to the inherited environment of the child alone.
-// A deadline kills the whole group and answers exit code -1 with ErrTimeout;
-// any exit of the command answers a nil error, and the error is otherwise the start failure.
+// A deadline kills the whole group and answers exit code -1 with ErrTimeout.
+// Any exit of the command answers a nil error.
 func RunWithEnvSplit(bin, dir string, extraEnv []string, timeout time.Duration, args ...string) (stdout, stderr string, exitCode int, err error) {
 	ctx, cancel := context.WithTimeoutCause(context.Background(), timeout, fmt.Errorf("%w after %s", ErrTimeout, timeout))
 	defer cancel()
@@ -196,8 +195,8 @@ func RunWithEnvSplit(bin, dir string, extraEnv []string, timeout time.Duration, 
 // It returns the combined output and exit code.
 // extraEnv, when non-nil, is appended to the inherited environment.
 // A ctx whose cause wraps ErrTimeout kills the whole group and answers exit code -1 with that cause,
-// so the caller decides when the timeout starts.
-// Any exit of the command answers a nil error; the error is otherwise the start failure.
+// so ctx decides when the timeout starts.
+// Any exit of the command answers a nil error.
 func runUntilDone(ctx context.Context, bin, dir string, extraEnv []string, args ...string) (output string, exitCode int, err error) {
 	var combined bytes.Buffer
 	exitCode, err = runInto(ctx, bin, dir, extraEnv, &combined, &combined, args...)
@@ -274,7 +273,7 @@ func InstallFarm(tb testing.TB, bin string) string {
 }
 
 // CopyExecutable copies the file src to dst, creating dst with mode 0o755 or truncating an existing dst in place.
-// It streams the file, so a parallel test that installs a binary holds no copy of it in memory.
+// A parallel test that installs a binary holds no copy of it in memory.
 // No process forks while dst is open for writing:
 // a child forked then holds the write until it execs, and a start of dst fails with "text file busy".
 func CopyExecutable(tb testing.TB, src, dst string) {

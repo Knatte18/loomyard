@@ -28,7 +28,6 @@ type KeyChange struct {
 // A nil or empty document, or one holding only comments, holds no key,
 // so a file absent at a revision reads every key as absent.
 // A list or a scalar is one value; a key the tip drops differs from a base that held it.
-// A document that does not parse is an error naming which of the three it is.
 func ChangedKeys(base, tip, parent []byte) ([]KeyChange, error) {
 	baseKeys, err := flattenDocument("base", base)
 	if err != nil {
@@ -88,7 +87,8 @@ func flattenDocument(which string, data []byte) (map[string]string, error) {
 	return flat, nil
 }
 
-// flattenInto adds every leaf under node to flat; a mapping contributes its entries under prefix, anything else is one leaf.
+// flattenInto adds every leaf under node to flat;
+// a mapping contributes its entries under prefix, anything else is one leaf.
 func flattenInto(flat map[string]string, prefix string, node map[string]any) {
 	for key, value := range node {
 		path := key

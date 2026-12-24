@@ -1,5 +1,5 @@
 // languagemismatch.go implements languageMismatchFindings, the resolve-backed half of plan-language-mismatch.
-// It refuses a plan whose targets resolve only into another row's files, with the pure half's way forward.
+// It refuses a plan whose targets resolve only into another row's files.
 
 package planglyph
 
@@ -28,7 +28,8 @@ type languageEvidence struct {
 	named []langtable.Row
 }
 
-// note counts file toward its row; named marks a file a path target names rather than one a target resolves into.
+// note counts file toward its row;
+// named marks a file a path target names rather than one a target resolves into.
 func (e *languageEvidence) note(file string, named bool) {
 	row, ok := e.languages.RowOfSourceExtension(path.Ext(file))
 	if !ok || row.Plan.GlyphAlphabet == "" {
@@ -97,7 +98,8 @@ func languageMismatchFindings(plan *planparser.Plan, results []quarry.ResolveRes
 	}
 
 	// Symbols and Listing are set only on a found or multipart answer.
-	// A non-path target with any other answer is that glyph's own finding, and it hides what language the target belongs to, so no mismatch is judged.
+	// A non-path target with any other answer is that glyph's own finding,
+	// and it hides what language the target belongs to, so no mismatch is judged.
 	for _, r := range results {
 		if nonPathGlyphs[r.Target] {
 			if len(r.Symbols) == 0 && r.Listing == nil && r.Listings == nil {

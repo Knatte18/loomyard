@@ -1,5 +1,4 @@
 // hubregistry.go keeps the machine record of hubs in the hub directory.
-// Record writes it, and Lookup, Live and Find read it.
 
 package hubregistry
 
@@ -38,21 +37,24 @@ var ErrSharedShortname = errors.New("creel: several hubs read one shortname")
 // unresolvedError carries a refusal's own text and matches ErrUnresolved.
 type unresolvedError string
 
+// Error implements error.
 func (e unresolvedError) Error() string { return string(e) }
 
+// Is reports whether target is ErrUnresolved.
 func (e unresolvedError) Is(target error) bool { return target == ErrUnresolved }
 
 // sharedShortnameError carries a refusal's own text and matches ErrSharedShortname and ErrUnresolved.
 type sharedShortnameError string
 
+// Error implements error.
 func (e sharedShortnameError) Error() string { return string(e) }
 
+// Is reports whether target is ErrSharedShortname or ErrUnresolved.
 func (e sharedShortnameError) Is(target error) bool {
 	return target == ErrSharedShortname || target == ErrUnresolved
 }
 
 // SharedShortnameWayForward is the way forward of a refusal of a shortname that several hubs on this machine read.
-// No lym verb removes a hub or changes a recorded shortname, so the operator removes every hub but one by hand.
 const SharedShortnameWayForward = "way forward: the operator keeps the hub in use and deletes or moves the directory of each other hub, " +
 	"from a shell outside any lym session; no lym verb removes a hub or changes a recorded shortname, " +
 	"and a hub whose directory is gone no longer counts"
@@ -70,7 +72,8 @@ type Entry struct {
 	HubPath string `json:"hub_path"`
 	// Shortname is the shortname the hub recorded itself under.
 	Shortname string `json:"shortname"`
-	// SocketPath is the path of the hub's creel socket; an older binary's machine-record entry has none.
+	// SocketPath is the path of the hub's creel socket;
+	// an older binary's machine-record entry has none.
 	SocketPath string `json:"socket_path,omitempty"`
 	// Repository is the GitHub repository, owner/repo, the hub works on; empty when it names none.
 	Repository string `json:"repository,omitempty"`
@@ -104,7 +107,7 @@ func Open(stateDir string) (Records, error) {
 // Record upserts entry into the machine record.
 // It drops every other entry whose hub is certainly gone.
 // An entry whose Bolt record is absent, and one whose path cannot be told gone, is kept.
-// The read and the write happen under one lock, so concurrent daemons lose no entry.
+// Concurrent calls, also from separate processes, lose no entry.
 func (r Records) Record(entry Entry) error {
 	path, lockPath := r.recordPaths()
 	err := state.UpdateJSON(path, lockPath, func(cur recordFile, _ bool) (recordFile, error) {
@@ -140,7 +143,6 @@ func (r Records) Find(hubPath string) (Entry, bool, error) {
 
 // Lookup answers the path of the one hub that recorded shortname.
 // A hub counts only while its Bolt record reads shortname.
-// It refuses, wrapping ErrUnresolved, when no hub or several hubs read it, and the refusal names the way forward.
 func (r Records) Lookup(shortname string) (string, error) {
 	live, err := r.Live()
 	if err != nil {
@@ -163,7 +165,7 @@ func (r Records) Lookup(shortname string) (string, error) {
 	}
 }
 
-// Live answers every hub mail across hubs can address, in shortname order.
+// Live answers every hub whose entry counts, in shortname order.
 // A machine-record entry counts only while the hub's Bolt record reads the entry's shortname,
 // and the entries of an older binary's record count for the hubs the machine record lacks.
 func (r Records) Live() ([]Entry, error) {
@@ -223,7 +225,7 @@ func sortEntries(entries []Entry) {
 
 // entryGone reports whether the entry's hub is certainly gone.
 // The hub is gone when its path does not exist, or when its Bolt record reads another shortname.
-// A path a stat cannot settle and an absent Bolt record keep the entry.
+// A path that cannot be told gone and an absent Bolt record keep the entry.
 func entryGone(entry Entry) bool {
 	if _, err := os.Stat(entry.HubPath); errors.Is(err, fs.ErrNotExist) {
 		return true

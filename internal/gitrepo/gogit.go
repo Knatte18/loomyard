@@ -1,13 +1,6 @@
-// gogit.go holds the go-git handle accessor, goGit, and readGoGit, which runs one read against that handle.
-// Every handle on a checkout of one common git directory reads objects through one object store the process shares,
-// so a pack index is decoded once per pack set while the process keeps reading, not once per handle.
-// readGoGit serializes the reads of a store.
-// A read that looks up an object first rebuilds the index when the pack set on disk changed.
-// A store keeps a bounded cache of decoded objects.
-// Once no read looked up an object for a while, it drops the cache and its pack index and returns the memory.
-// ReleaseObjectMemory drops both of every store at once.
-// The handle's storer reads the repository config without go-git's branch validation,
-// and its listing of the loose refs leaves out the lock files git writes beside a ref it updates.
+// gogit.go opens a checkout's go-git handle and runs reads against it.
+// Handles of one common git directory share one object store in the process,
+// whose bounded object cache and pack index are released when idle or on request.
 
 package gitrepo
 
@@ -56,14 +49,13 @@ const refsDir = "refs"
 const lockFileSuffix = ".lock"
 
 // objectCacheSize bounds the content of the decoded objects an object store keeps between reads.
-// go-git's default keeps up to 96 MiB for the life of the process.
 const objectCacheSize = 16 * cache.MiByte
 
 // objectCacheIdle is how long an object store goes without an object lookup before it drops its cache and pack index.
 // It then returns the freed memory to the operating system.
 const objectCacheIdle = 30 * time.Second
 
-// goGit returns this Repo's cached go-git handle, opening it on first use.
+// goGit returns the checkout's cached go-git handle.
 // A failed open is not cached, so a later call may still succeed.
 // goGit takes r.goGitMu itself, so the caller must not hold it.
 func (r *Repo) goGit() (*git.Repository, error) {
@@ -85,13 +77,11 @@ func (r *Repo) goGit() (*git.Repository, error) {
 }
 
 // openGoGitWithUnvalidatedBranchConfig opens the repository whose worktree, or bare directory, is path.
-// It finds the git directory as go-git's PlainOpenWithOptions does with EnableDotGitCommonDir set and DetectDotGit unset:
-// a linked worktree reads the shared common directory, and a path that is not itself a repository fails.
-// Its storer reads the repository config without go-git's branch validation,
-// and it reads objects through the object store the process shares for the common directory.
-// go-git's own read refuses the whole config, and with it the open, when a branch merges a ref outside refs/heads/;
-// a branch tracking a namespaced remote ref does.
-// Its storer lists no lock file git writes beside a ref it updates, so a git process updating a ref fails no ref listing.
+// A linked worktree reads the shared common directory.
+// The handle reads objects through the object store the process shares for the common directory.
+// Its config keeps a branch merge setting that names a ref outside refs/heads/,
+// as a branch tracking a namespaced remote ref has,
+// and its ref listings leave out the lock files git writes beside a ref it updates.
 func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -138,11 +128,9 @@ func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) 
 	return git.Open(checkoutStorage{Storage: storage, ObjectStorage: shared.objects, store: shared}, worktree)
 }
 
-// refsWithoutLockFiles is a git directory's filesystem whose listings of the loose-ref tree leave out git's lock files.
-// git updates a ref by creating `<ref>.lock`, writing the new value into it and renaming it over the ref,
-// so the lock file is empty for a moment and otherwise holds a value not yet in effect.
-// go-git reads every file of the tree as a ref and fails its whole listing on an empty one.
-// git's own listing skips the lock files.
+// refsWithoutLockFiles is a git directory's filesystem whose listings of the loose-ref tree leave out git's lock files,
+// so a ref being updated fails no listing.
+// A lock file is empty or holds a value not yet in effect.
 type refsWithoutLockFiles struct {
 	billy.Filesystem
 }
@@ -215,9 +203,7 @@ func commonGitDir(gitDir billy.Filesystem) (billy.Filesystem, error) {
 }
 
 // objectStore is the go-git object storage of one common git directory, which every handle of the process reads through.
-// Decoding a large repository's pack indexes costs CPU,
-// and a long-lived process that opens a fresh handle for each read would pay it on every one.
-// The store is not safe for concurrent use by itself: readGoGit holds mu across each read.
+// The store is not safe for concurrent use by itself: each read through it must hold mu.
 type objectStore struct {
 	// mu serializes every read through the store and every rebuild of its index.
 	// go-git builds and drops its pack index without synchronization.
@@ -229,8 +215,6 @@ type objectStore struct {
 	cache *cache.ObjectLRU
 	// idleRelease drops cache and the pack index once objectCacheIdle passes with no read that looked up an object.
 	// Such a read sets or resets it, under mu.
-	// The index of a large repository holds tens of bytes per object for as long as it is kept.
-	// That outweighs the CPU the next lookup spends to decode it again.
 	idleRelease *time.Timer
 	// lastArmed is when, under mu, idleRelease was last set or reset.
 	lastArmed time.Time
@@ -252,7 +236,7 @@ var objectStores = struct {
 	byRoot map[string]*objectStore
 }{byRoot: map[string]*objectStore{}}
 
-// sharedObjectStore returns the process's object store of the common git directory root, creating it on first use.
+// sharedObjectStore returns the process's object store of the common git directory root.
 func sharedObjectStore(root billy.Filesystem) *objectStore {
 	objectStores.Lock()
 	defer objectStores.Unlock()
@@ -278,7 +262,6 @@ func (s *objectStore) armIdleRelease() {
 
 // releaseIdle drops the store's cached objects and pack index.
 // It then returns the memory the process no longer uses to the operating system.
-// A waiting process otherwise keeps both, and the collector's headroom over them, until it exits.
 func (s *objectStore) releaseIdle() {
 	s.mu.Lock()
 	// A timer that fired while a read looking up an object held the lock is stale.
@@ -302,7 +285,7 @@ func (s *objectStore) dropHeld() {
 
 // ReleaseObjectMemory drops the cached objects and pack indexes of every object store the process keeps.
 // It then returns the memory the process no longer uses to the operating system.
-// A process calls it before a long wait, so the wait holds nothing its git reads loaded.
+// Call it before a long wait, so the wait holds nothing the process's git reads loaded.
 // The next read of a repository that looks up an object decodes its pack index again.
 func ReleaseObjectMemory() {
 	objectStores.Lock()
@@ -321,9 +304,6 @@ func ReleaseObjectMemory() {
 
 // syncPacks builds the store's index from the packs on disk when it holds none.
 // It rebuilds the index when the pack set changed since it was built, and reports whether it rebuilt it.
-// A repack or a garbage collection deletes packs a built index still points at, and a fetch adds packs it lacks,
-// so a store kept across reads compares the pack set before each read that looks up an object.
-// A failed build leaves the store unindexed, so the next call builds from scratch.
 // The caller holds s.mu.
 func (s *objectStore) syncPacks() (bool, error) {
 	current, err := packFingerprint(s.root)
@@ -409,7 +389,7 @@ func (s checkoutStorage) HashesWithPrefix(prefix []byte) ([]plumbing.Hash, error
 	return s.ObjectStorage.HashesWithPrefix(prefix)
 }
 
-// Config reads the repository config, keeping a branch merge setting go-git's own read refuses.
+// Config reads the repository config, keeping a branch merge setting that names a ref outside refs/heads/.
 // A missing config file reads as an empty config.
 func (s checkoutStorage) Config() (*config.Config, error) {
 	content, err := util.ReadFile(s.Filesystem(), gitConfigFile)
@@ -422,9 +402,9 @@ func (s checkoutStorage) Config() (*config.Config, error) {
 	return decodeConfigWithoutBranchValidation(content)
 }
 
-// decodeConfigWithoutBranchValidation decodes a repository config as go-git's config read does.
-// A branch whose merge setting names a ref outside refs/heads/ keeps it instead of failing the read.
-// Git accepts such a setting: a branch tracking a namespaced remote ref has one.
+// decodeConfigWithoutBranchValidation decodes a repository config without branch validation.
+// A branch whose merge setting names a ref outside refs/heads/ keeps it.
+// Such a setting is valid: a branch tracking a namespaced remote ref has one.
 // The returned config's Raw holds every option as decoded.
 func decodeConfigWithoutBranchValidation(content []byte) (*config.Config, error) {
 	raw := formatconfig.New()
@@ -461,19 +441,15 @@ func decodeConfigWithoutBranchValidation(content []byte) (*config.Config, error)
 }
 
 // readGoGit runs read against this Repo's go-git handle and returns its result.
-// It holds the lock of the handle's object store across the read.
-// The first object lookup of a read brings the store's index level with the packs on disk,
-// so a read of a ref or of the config decodes no pack index.
-// A pack written while the read ran is missing from its index, so readGoGit retries a failed read once.
-// The retry needs read to fail with plumbing.ErrObjectNotFound and a pack set changed since the index was levelled.
-// With the index level, every other error, and a not-found over an unchanged pack set, passes through unchanged.
-// A read whose lookups could not level the index reports that error, even when read itself succeeds,
-// so that a missing index never reads as a missing object.
-// A rebuild that fails before the retry reports its error for the same reason.
+// Reads of checkouts that share a common git directory run one at a time.
+// A read's object lookups see the packs on disk as of its first one,
+// and a read of a ref or of the config decodes no pack index.
+// When read fails with plumbing.ErrObjectNotFound and the pack set changed since that first lookup,
+// readGoGit runs read once more and returns that result.
 // read runs whole on each attempt,
 // so it must resolve everything it needs from the handle it is given and must not call another Repo method.
-// A read that looks up an object restarts the wait before the store drops its cached objects and pack index.
-// A read of a ref or of the config fills no cache, so it leaves a scheduled release in place.
+// A read that looks up an object restarts the wait before the cached objects and pack index are dropped;
+// a read of a ref or of the config fills no cache, so it leaves a scheduled release in place.
 func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, error) {
 	var zero T
 

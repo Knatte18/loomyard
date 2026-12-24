@@ -1,6 +1,6 @@
 //go:build !windows
 
-// capture_integration_test.go drives the built `lym drift` verbs in a hubforge hub pair.
+// capture_integration_test.go drives the built `lym drift` verbs in a hub pair.
 // It covers a detached capture that outlives its caller, and a capture ended by the owned-process end of a teardown.
 // It also covers a capture taken after the parent's upstream tip is merged into the pair.
 
@@ -87,7 +87,7 @@ func captureState(body map[string]any) string {
 	return state
 }
 
-// waitFor polls cond until it holds or the limit runs out.
+// waitFor waits until cond holds or the limit runs out.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(pollLimit)
@@ -108,7 +108,6 @@ func touch(t *testing.T, path string) {
 }
 
 // lastLogEnvelope decodes the last non-empty line of the log at path as an envelope.
-// It reports false when the log is unreadable, empty, or its last line is not an envelope.
 func lastLogEnvelope(path string) (envelope.Envelope, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -144,9 +143,6 @@ func writeRunStatus(t *testing.T, loc *lymcwd.Location, row string, status shede
 	}
 }
 
-// TestCapture_AfterTheParentMerge covers a detached capture at a running Drift-Baseline.
-// The pair has merged the parent's upstream tip.
-// The local parent branch stays behind that tip, and the merge record names it.
 func TestCapture_AfterTheParentMerge(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -190,9 +186,6 @@ func TestCapture_AfterTheParentMerge(t *testing.T) {
 	waitFor(t, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CapturePassed })
 }
 
-// TestCapture_OutlivesCaller covers a capture that fails and one that passes after its caller exits.
-// It also covers a capture ended by the owned-process end of a teardown.
-// The status body must name the compare ignored under the template's lines mode.
 func TestCapture_OutlivesCaller(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

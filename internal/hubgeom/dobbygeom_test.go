@@ -1,4 +1,4 @@
-// dobbygeom_test.go pins the paths DobbyGeometry tells dobby for the prime and a beam, over a temp layout with no git.
+// dobbygeom_test.go pins the paths DobbyGeometry gives for the prime and a beam, over a temp layout with no git.
 
 package hubgeom
 
@@ -62,10 +62,6 @@ func standMove(t *testing.T, prime *lymcwd.Location, worktree string) string {
 	return record
 }
 
-// TestBeamPair pins the owner a beam pair reads as and whether the registry reads it as another machine.
-// An owner recorded under a former name of this machine's registry entry reads here.
-// An unregistered machine reads no registered machine's current name as its own.
-// A beam with no owner of its own reads its parent's.
 func TestBeamPair(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -130,15 +126,6 @@ func TestBeamPair(t *testing.T) {
 	}
 }
 
-// TestDobbyGeometry pins the paths each worktree's dobby uses and the move records that stop a dobby.
-// The lock, state, log, output and tidy paths lie under the named worktree's `.lym/beam/` directory at its own anchor.
-// The slug is empty for the prime, and the batten runs directory lies under the prime.
-// A worktree with no directory is an error naming it.
-// PawlPaths puts the pawl run's files in that same `.lym/beam/` directory at the beam's own anchor.
-// This includes a beam anchored under a sub-directory.
-// The move records that stop a dobby are the prime's alone for the prime.
-// For a beam they are the beam's own record, then the prime's.
-// DobbyStart reads a standing record the same way.
 func TestDobbyGeometry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -146,7 +133,7 @@ func TestDobbyGeometry(t *testing.T) {
 	hub, prime := dobbyHub(t)
 
 	// A worktree on disk with no marker, on a hub whose prime anchors at a subdirectory, gets no paths.
-	// The anchor resolver takes the prime's name from the hub's, so the marker it reads is some-hub's.
+	// The prime's name is taken from the hub's, so the marker read is some-hub's.
 	primeRecords := fabricengine.RecordsWorktreePath(prime, "some-hub")
 	for _, dir := range []string{primeRecords, filepath.Join(hub, "unrecorded")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {

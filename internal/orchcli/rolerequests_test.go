@@ -1,5 +1,6 @@
-// rolerequests_test.go pins which request mails the role points to:
-// every request reads a registered config key, and a released task's run settings turn a mail on.
+// rolerequests_test.go pins which request mails can reach the orch:
+// every request reads a registered config key,
+// and a released task's run settings turn a mail on.
 
 package orchcli
 

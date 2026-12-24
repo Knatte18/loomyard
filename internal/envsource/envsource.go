@@ -1,6 +1,6 @@
 // Package envsource reads environment variables from a .env file and OS environment.
 // It is the single source of truth for how environment variables enter the system,
-// and it keeps env-sourcing policy out of `configengine`.
+// so env-sourcing policy belongs here and not in config loading.
 package envsource
 
 import (
@@ -21,11 +21,10 @@ func DotEnv(baseDir string) string {
 	return filepath.Join(baseDir, dotEnvName)
 }
 
-// Build reads the .env file in baseDir and overlays the OS environment, with OS values taking precedence.
-// The .env file is parsed line-by-line, skipping blank lines and comments;
-// each line is split on the first = only.
+// Build returns the variables of the .env file in baseDir overlaid with the OS environment,
+// with OS values taking precedence.
+// In the .env file, blank lines and comments are skipped, and each line is split on the first = only.
 // An absent .env file yields only the OS environment.
-// It returns the merged map, or an error if the .env file cannot be read.
 func Build(baseDir string) (map[string]string, error) {
 	dotEnvPath := DotEnv(baseDir)
 	dotEnvMap, err := readDotEnv(dotEnvPath)
@@ -36,7 +35,6 @@ func Build(baseDir string) (map[string]string, error) {
 	for _, envPair := range os.Environ() {
 		idx := strings.Index(envPair, "=")
 		if idx == -1 {
-			// Malformed OS env entry; skip it
 			continue
 		}
 		key := envPair[:idx]

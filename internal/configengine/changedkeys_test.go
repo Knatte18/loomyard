@@ -11,10 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// TestChangedKeys pins which keys the comparison reports.
-// Only a key whose tip value differs from the base and the parent is reported.
-// A comment-only edit and a value the parent already holds report none.
-// A document that does not parse returns an error.
 func TestChangedKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

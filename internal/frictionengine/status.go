@@ -1,4 +1,4 @@
-// status.go names the statuses a loom run reports for its friction reflection.
+// status.go names the statuses of a friction reflection.
 
 package frictionengine
 

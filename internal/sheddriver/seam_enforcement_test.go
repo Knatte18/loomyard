@@ -1,5 +1,5 @@
 // seam_enforcement_test.go enforces PATTERN-shed-driver's import seam and this package's Told-Geometry Invariant membership:
-// production code in internal/sheddriver takes every path from its caller and reaches recipe behaviour only through the seams its arming module fills.
+// production code takes every path from its caller and reaches recipe behaviour only through its arming module's seams.
 
 package sheddriver
 
@@ -44,7 +44,7 @@ var sheddriverAllowedImports = []string{
 	"gopkg.in/yaml.v3",
 }
 
-// sheddriverDeniedImport reports whether importPath is one of the four imports the package never makes:
+// sheddriverDeniedImport reports whether importPath is one of the imports the package never makes:
 // the cwd resolver, the loom engine, the loom shed and any internal CLI package.
 func sheddriverDeniedImport(importPath string) bool {
 	switch importPath {
@@ -56,7 +56,6 @@ func sheddriverDeniedImport(importPath string) bool {
 	return strings.HasPrefix(importPath, "github.com/Knatte18/loomyard/internal/") && strings.HasSuffix(path.Base(importPath), "cli")
 }
 
-// TestToldGeometryInvariant_AllowlistOnly verifies the import allowlist, and separately names any production import of a denied package.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/sheddriver", sheddriverAllowedImports...)

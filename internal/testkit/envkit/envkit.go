@@ -1,14 +1,9 @@
-// Package envkit builds the fully filled seam structs the recipe tests share:
+// Package envkit builds the fully filled seam structs of recipe tests:
 // a `shedrecipe.Env`, a `landingshed.Deps` and a `loomshed.PRReworkDeps`.
 //
-// A new required field is added to the kit once, instead of to every package's private copy.
-// Builders return plain values the caller mutates; there are no option structs.
-// A builder fails the test only on its own setup.
-// NilSeams reports and never asserts, so the CLI wiring tests and this kit's own test assert on its answer.
-// The session seams run a real session runner over real reed, whose tmux answers from a recording.
-// The liveness, registration and live-strand seams read that reed's strand table.
-//
-// `shedrecipe` and `landingshed` cannot import the kit without a cycle, so each keeps one local builder.
+// A new required field is added to the kit once.
+// Builders return plain values the caller mutates.
+// The session seams answer from a recorded tmux.
 package envkit
 
 import (
@@ -60,7 +55,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// nilLegal holds the dotted paths NilSeams skips: seams whose nil is a documented default rather than a missing wiring.
+// nilLegal holds the dotted paths of the seams whose nil is a documented default rather than a missing wiring.
 var nilLegal = map[string]bool{
 	"Now":                             true,
 	"VerifyMergeBase":                 true,
@@ -169,8 +164,8 @@ var nilLegal = map[string]bool{
 // sessionRecording names the recorded tmux the kit's sessions replay.
 const sessionRecording = "session-start-stop"
 
-// replayedSessions returns a session runner over real reed whose tmux answers from the kit's recording.
-// It also returns the liveness, pane-registration and live-strand-name seams over that reed's strand table;
+// replayedSessions returns a session runner whose tmux answers from the kit's recording.
+// It also returns the liveness, pane-registration and live-strand-name seams over that session's strand table;
 // a registration writes under dir.
 func replayedSessions(t testing.TB, dir string) (runner *shuttleengine.Runner, live func(guid string) (bool, error), register func(guid string) error, liveNames func() ([]string, error)) {
 	t.Helper()
@@ -184,20 +179,22 @@ func replayedSessions(t testing.TB, dir string) (runner *shuttleengine.Runner, l
 }
 
 // noFindingsIndex is a planindex.Index that answers no findings,
-// so the packages built on the kit do not link the resolve-backed index.
-// Its Delta panics: a test that needs a delta supplies its own index.
+// so it links no resolve-backed index.
+// A test that needs a delta supplies its own index.
 type noFindingsIndex struct{ planindex.Index }
 
+// ValidateFormat answers no findings.
 func (noFindingsIndex) ValidateFormat(*planparser.Plan, string, []planparser.Card) ([]planindex.Finding, error) {
 	return nil, nil
 }
 
+// ValidateRework answers no findings.
 func (noFindingsIndex) ValidateRework(*planparser.Plan, string, int) ([]planindex.Finding, error) {
 	return nil, nil
 }
 
 // nilFabricOpener returns a typed-nil fabric handle with a nil error.
-// The constructors that take it only nil-check the interface the handle is stored behind, and never dereference it.
+// It serves only where the handle is never dereferenced.
 func nilFabricOpener() (*fabricengine.Fabric, error) {
 	return nil, nil
 }
@@ -205,12 +202,13 @@ func nilFabricOpener() (*fabricengine.Fabric, error) {
 // noopFixerSeats is a fixer seat runner that starts nothing and ends at once.
 type noopFixerSeats struct{}
 
+// Run starts nothing and returns an empty result.
 func (noopFixerSeats) Run(seatengine.Table) (seatengine.Result, error) {
 	return seatengine.Result{}, nil
 }
 
 // LandingDeps returns a `landingshed.Deps` with every field the landing constructors require.
-// The fields hold fixed values derived from dir, and the PR-Review session seams run over a replayed reed.
+// The fields hold fixed values derived from dir, and the PR-Review session seams answer from the kit's recording.
 func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 	t.Helper()
 	sessions, sessionLive, registerSession, _ := replayedSessions(t, dir)
@@ -294,7 +292,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 			UpstreamLacks: func(string) (bool, error) { return false, nil },
 			WriteLanding:  func(string, string, string) error { return nil },
 		},
-		// Mode answers off and Origin is empty, so a landing through this deps takes the local path and calls no GitHub.
+		// A landing through this deps takes the local path and calls no GitHub.
 		PullRequest: landingshed.PullRequestDeps{
 			RecordPath:     filepath.Join(dir, "landing-scratch", "pull-request.json"),
 			RecordLockPath: filepath.Join(dir, "landing-scratch", "pull-request.lock"),
@@ -339,8 +337,7 @@ func ReworkDeps(t testing.TB, dir string) loomshed.PRReworkDeps {
 }
 
 // TemplateSetting answers any registered config module's dotted key path from the module's embedded template.
-// It errors naming the module when it is unregistered, and naming the key when the template lacks it.
-// A recipe that names a new setting key needs no kit change.
+// A new setting key needs no kit change.
 func TemplateSetting(module, key string) (any, error) {
 	registered, ok := configreg.Lookup(module)
 	if !ok {
@@ -375,7 +372,6 @@ var fixedGateLists = map[string][]int{
 }
 
 // fixedGateTiers answers a named gate's tier list from the kit's fixed lists.
-// It errors naming a gate the kit holds no list for.
 func fixedGateTiers(gate string) ([]int, error) {
 	list, ok := fixedGateLists[gate]
 	if !ok {
@@ -850,8 +846,7 @@ func hardenCampaign(dir string) *hardenshed.Campaign {
 	}
 }
 
-// darnRowNames returns the darn recipe's row names in file order.
-// It reads the embedded recipe, so the order cannot go stale.
+// darnRowNames returns the embedded darn recipe's row names in file order.
 // The darn recipe holds no block row, so its top-level producers are its rows.
 func darnRowNames() []string {
 	var recipe struct {
@@ -880,9 +875,9 @@ func fullEnvSegment(maxBounces int, configFile string) shedrecipe.SegmentSetting
 	}
 }
 
-// NilSeams returns the dotted path of every nil func, interface, pointer, map and slice-of-func field of env.
-// It recurses into nested structs.
-// It skips the paths that nilLegal lists, whose nil is a documented default.
+// NilSeams returns the dotted path of every nil func, interface, pointer, map and slice-of-func field of env,
+// fields of nested structs included.
+// It leaves out the fields whose nil is a documented default.
 // It reports and never asserts.
 func NilSeams(env shedrecipe.Env) []string {
 	var nils []string
@@ -890,6 +885,10 @@ func NilSeams(env shedrecipe.Env) []string {
 	return nils
 }
 
+// walkNil appends to nils the dotted path of every nil func, interface, pointer, map and slice-of-func field
+// of the struct v, fields of nested structs included.
+// prefix is the dotted path of v itself, empty at the top.
+// It leaves out the fields whose nil is a documented default.
 func walkNil(v reflect.Value, prefix string, nils *[]string) {
 	typ := v.Type()
 	for i := 0; i < v.NumField(); i++ {
@@ -920,6 +919,7 @@ func walkNil(v reflect.Value, prefix string, nils *[]string) {
 	}
 }
 
+// mustMkdir creates the directory path, with any missing parents, and returns path.
 func mustMkdir(t testing.TB, path string) string {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {

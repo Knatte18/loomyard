@@ -38,16 +38,18 @@ type Tier struct {
 	TimeoutMin int
 	// TestTimeoutMin is the per-binary bound the {test_timeout} placeholder renders, in minutes; 0 when there is none.
 	TestTimeoutMin int
-	// Counter names how the command's output is counted: the name of a counter kind `internal/langtable` declares.
+	// Counter names how the command's output is counted: the name of a declared counter kind.
 	Counter string
-	// Results names a results format `internal/langtable` declares, empty for none.
+	// Results names a declared results format, empty for none.
 	// A format makes the gate ask the command for a results file, which then decides the run's counts and failures.
-	// It must be the format the counter kind reads, and a kind whose results are not optional needs it set.
+	// It must be the format the counter kind reads,
+	// and a kind whose results are not optional needs it set.
 	// It needs {args} in the command, where the gate puts the options that write the file.
 	Results string
 	// Covers lists lower tier numbers whose tests this tier's run executes too.
 	Covers []int
-	// Slots is how many gate slots the tier holds; 0 means every slot.
+	// Slots is how many gate slots the tier holds;
+	// 0 means every slot.
 	Slots int
 	// PrebuiltLym makes a run of the tier prebuild lym from the worktree first.
 	// It does so only when a test the run executes may use the binary.
@@ -59,9 +61,11 @@ type Tier struct {
 	Filter string
 	// SharedBuild makes the tier run after the hub's build step, which the first such tier of a call runs once for all.
 	SharedBuild bool
-	// NoCarry keeps a green run from being carried over an unchanged tree; the zero value carries.
+	// NoCarry keeps a green run from being carried over an unchanged tree;
+	// the zero value carries.
 	NoCarry bool
-	// TestCache lets `go test` keep and reuse the tier's test results; the zero value runs every test each time.
+	// TestCache lets `go test` keep and reuse the tier's test results;
+	// the zero value runs every test each time.
 	// A tier that also has NoCarry set runs every test each time.
 	TestCache bool
 	// MemoryMB caps, in megabytes, the memory the tier's command holds with every process it starts.
@@ -106,7 +110,8 @@ func (t Tier) CounterKind() (langtable.CounterKind, bool) {
 }
 
 // ResultsFormat returns the results format the tier sets.
-// A value that names no format reads as none; a tier a gate config loads holds no such value.
+// A value that names no format reads as none;
+// a tier a gate config loads holds no such value.
 func (t Tier) ResultsFormat() langtable.ResultsFormat {
 	format, _ := langtable.ResultsFormatNamed(t.Results)
 	return format
@@ -152,7 +157,8 @@ func HoldsTargets(command string) bool {
 	return strings.Contains(command, "{targets}") || strings.Contains(command, TestTargetsPlaceholder)
 }
 
-// DefaultTestTimeoutMin is the TestTimeoutMin of a tier whose command holds TestTimeoutPlaceholder and that sets no test_timeout_min.
+// DefaultTestTimeoutMin is the TestTimeoutMin of a tier whose command holds TestTimeoutPlaceholder,
+// when the tier sets no test_timeout_min.
 // It leaves room above the wall of the slowest package on a heavily loaded machine.
 const DefaultTestTimeoutMin = 20
 
@@ -166,10 +172,12 @@ type GateKey struct {
 	// Lints are the lint steps the key's call runs after its tiers, in order, each LintComments, LintPattern or LintTiers;
 	// empty runs none.
 	Lints []string `yaml:"lints"`
-	// Fixer is the model-spec of the cold fixer that a red agent call of this key hands its verdict to; empty turns it off.
+	// Fixer is the model-spec of the cold fixer that a red agent call of this key hands its verdict to;
+	// empty turns it off.
 	// Only the card key may hold one.
 	Fixer string `yaml:"fixer"`
-	// Reuse, when false, keeps the key's call from carrying a tier on an earlier green pass; absent reads as true.
+	// Reuse, when false, keeps the key's call from carrying a tier on an earlier green pass;
+	// absent reads as true.
 	// The call still records its own passes.
 	Reuse *bool `yaml:"reuse,omitempty"`
 }
@@ -194,19 +202,19 @@ const BatchGateKey = "batch"
 // WeaveGateKey is the name of the gate.yaml key that runs the verify over the whole built plan.
 const WeaveGateKey = "weave"
 
-// RetiredWeaveGateKey is the name WeaveGateKey had before; the reconcile renames it in a gate.yaml that holds it.
+// RetiredWeaveGateKey is the name WeaveGateKey had before;
+// a gate.yaml that holds it has it renamed.
 const RetiredWeaveGateKey = "webster"
 
 // FinalizeGateKey is the name of the gate.yaml key that runs Finalize's gate after its merge-in,
 // and the landing queue's gate over a batch's chain commit, unless the Finalize row names another key.
 const FinalizeGateKey = "finalize"
 
-// AdoptGateKey is the name of the gate.yaml key of the hub's whole-tree check.
-// An adopt runs it before it holds the hub.
+// AdoptGateKey is the name of the gate.yaml key that runs the hub's whole-tree check before an adopt holds the hub.
 const AdoptGateKey = "adopt"
 
-// ReleaseGateKey is the name of the gate.yaml key a signing production deploy runs before any install.
-// A failed call installs and signs nothing.
+// ReleaseGateKey is the name of the gate.yaml key that runs a signing production deploy's gate before any install.
+// When its call fails, nothing is installed or signed.
 // The template leaves the key out, so a hub that signs releases declares it.
 const ReleaseGateKey = "release"
 
@@ -223,12 +231,12 @@ const (
 	ScopeMarked = "marked"
 )
 
-// UpkeepGateKey is the gate key of the upkeep run: the checks that need not stop a task, run on the main branch.
+// UpkeepGateKey is the name of the gate.yaml key that runs the upkeep checks:
+// those that need not stop a task, run on the main branch.
 // Its template scope is ScopeMarked, so it runs the tests marked `//lym:only` for it and nothing else.
 const UpkeepGateKey = "upkeep"
 
-// retiredScopeCoverage is the gate key scope that once narrowed importing packages to the tests a coverage map selected.
-// The load refuses it, naming scopeDiff.
+// retiredScopeCoverage is a retired gate key scope, refused in favour of scopeDiff.
 const retiredScopeCoverage = "coverage"
 
 // Lint step names a gate key's lints may hold.
@@ -244,7 +252,7 @@ const (
 	LintTiers = "tiers"
 )
 
-// goReadGates are the gate keys the Go verify sites read, in the order TiersValue lists them.
+// goReadGates are the gate keys of the Go verify sites, in the order a prompt lists them.
 var goReadGates = []string{CardGateKey, BatchGateKey, WeaveGateKey, FinalizeGateKey, AdoptGateKey, "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
 
 var (
@@ -383,7 +391,8 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 // checkTierCounter checks the tier's counter, results and test_cache against the counter kind the counter names.
 // The counter must name a declared kind.
 // The results must name the format the kind reads, or none when the kind's results are optional.
-// A results format needs {args} in the command, and test_cache needs a kind that may keep a test cache.
+// A results format needs {args} in the command,
+// and test_cache needs a kind that may keep a test cache.
 // refuse builds the refusal of the tier's field it is handed.
 func checkTierCounter(tier Tier, refuse func(field, want string) error) error {
 	var kindNames, cacheKindNames []string
@@ -449,7 +458,7 @@ func decodeRefuseRaw(entries []string) error {
 }
 
 // applyTierParallel reads the gate.tier_parallel entries and lays them over the declared tiers' parallel.
-// A scalar --set writes the entries as strings.
+// An entry may be a string, the form a scalar --set writes.
 // An entry for a tier the config does not declare is dropped with a warning that names the steps removing it.
 // It returns the entries kept.
 func applyTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, machineLayerApplies bool) (map[string]int, error) {
@@ -474,7 +483,7 @@ func applyTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, mach
 
 // undeclaredTierParallelWayForward returns the steps that remove the entry for the undeclared tier name.
 // The entry sits in the map at key.
-// With a machine layer the stacked document cannot tell which layer holds the entry, so both steps are named.
+// With a machine layer either layer may hold the entry, so both steps are named.
 func undeclaredTierParallelWayForward(key, name string, machineLayerApplies bool) string {
 	if !machineLayerApplies {
 		return fmt.Sprintf("remove %s with \"lym config gate\"", keyName(key+"."+name))
@@ -499,8 +508,7 @@ func useRefusal(format string, args ...any) error {
 
 // WithDefaultDir returns c with dir as the run directory of every tier and of the build step that set none.
 // dir is a path relative to the worktree root.
-// A gate run fills it with the worktree's anchor.
-// A hub whose commands only work in a subdirectory anchor need not set dir per tier.
+// With the worktree's anchor as dir, a hub whose commands only work in a subdirectory anchor need not set dir per tier.
 func (c Config) WithDefaultDir(dir string) Config {
 	tiers := make(map[string]Tier, len(c.Tiers))
 	for key, tier := range c.Tiers {
@@ -516,7 +524,7 @@ func (c Config) WithDefaultDir(dir string) Config {
 	return c
 }
 
-// Tier returns the declared tier with the given number, or refuses naming lym config gate.
+// Tier returns the declared tier with the given number.
 func (c Config) Tier(number int) (Tier, error) {
 	tier, ok := c.Tiers[tierKey(number)]
 	if !ok {
@@ -543,9 +551,6 @@ func Tier0SetCommand() string {
 // Gate returns the named gate key's tiers and scope.
 // A hub that declares no tier at all gets the key with no tiers.
 // A fresh hub with no tests yet then runs its gates with the key's lints and no tier.
-// It refuses a missing key, naming the keys the config holds;
-// an empty list, a hub that declares tiers but no tier0, or an undeclared tier.
-// Each refusal names lym config gate.
 func (c Config) Gate(key string) (GateKey, error) {
 	gate, ok := c.Gates[key]
 	if !ok {
@@ -572,7 +577,7 @@ func (c Config) Gate(key string) (GateKey, error) {
 	return GateKey{Tiers: slices.Clone(gate.Tiers), Scope: gate.Scope, Lints: slices.Clone(gate.Lints)}, nil
 }
 
-// TierList returns the tier numbers the named gate key runs, in order, with the refusals Gate gives.
+// TierList returns the tier numbers the named gate key runs, in order.
 func (c Config) TierList(gate string) ([]int, error) {
 	key, err := c.Gate(gate)
 	if err != nil {
@@ -583,8 +588,7 @@ func (c Config) TierList(gate string) ([]int, error) {
 
 // GateCall renders the call a site runs for the named gate key.
 // It is `lym gate test --wait --gate <key>`, followed by one `--card <id>` per card id given.
-// Its `--wait` form is for a call Go runs, at a verify site or through `internal/cardverify` from a Go verb.
-// It refuses, with the refusals Gate gives, a key the config cannot run.
+// Its `--wait` form is for a call Go runs.
 func (c Config) GateCall(key string, cards ...string) (string, error) {
 	return c.renderGateCall(key, true, cards)
 }
@@ -593,7 +597,6 @@ func (c Config) GateCall(key string, cards ...string) (string, error) {
 // It is `lym gate test --gate <key>`, followed by one `--card <id>` per card id given.
 // It carries no `--wait`, so an agent strand's call takes the capped form.
 // It answers `done: false` with exit 75 when its keep-warm cap passes, instead of blocking one long call.
-// It refuses, with the refusals Gate gives, a key the config cannot run.
 func (c Config) AgentGateCall(key string, cards ...string) (string, error) {
 	return c.renderGateCall(key, false, cards)
 }
@@ -602,11 +605,8 @@ func (c Config) AgentGateCall(key string, cards ...string) (string, error) {
 // It is `lym gate test --gate <key>`.
 // A tier the call runs that takes targets adds `<its package or test project>`.
 // Then comes `-- <args>` for the words by which the tier's runner selects the class.
-// A tier that a higher tier of the key covers is not run by the call, so it counts for neither check below.
-// It refuses, with the refusals Gate gives, a key the config cannot run.
-// It also refuses a key of scope card, which a call runs only with a card or targets it carries,
-// and a key that runs a tier whose command holds no {args}, which refuses the words after `--`.
-// The call it returns is therefore one the hub's gate config can run.
+// A tier that a higher tier of the key covers is not run by the call.
+// The call it returns is one the hub's gate config can run.
 // It returns "" for a hub that declares no tier, where every call runs lints alone and no call runs a test class.
 func (c Config) MeasureCall(key string) (string, error) {
 	gate, err := c.Gate(key)
@@ -681,11 +681,10 @@ func StopOnFailCall(call string) string {
 // FailedTestsCall renders the command that runs failed alone, quoted for the shell of goos.
 // It holds one `lym gate test --wait` call per tier of failed, in ascending tier order, joined by `&&`,
 // so a tier whose tests fail again stops the command before the next tier.
-// Each call carries StopOnFailFlag, `--tier` and the tier's packages as explicit targets.
+// Each call carries `--stop-on-fail`, `--tier` and the tier's packages as explicit targets.
 // After `--` it carries a `-run` pattern that matches exactly the tier's test names.
 // A name failed in one package of a tier also runs in the tier's other listed packages.
 // A FailedTest with no Test runs its whole package: the tier's such packages follow in a call of their own with no `--`.
-// It refuses an empty failed, and a package or pattern the shell of goos cannot quote.
 func FailedTestsCall(goos string, failed []FailedTest) (string, error) {
 	if len(failed) == 0 {
 		return "", fmt.Errorf("gateslot: no failed test to run")

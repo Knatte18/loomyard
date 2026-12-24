@@ -1,5 +1,5 @@
 // runlog_test.go covers the run record and log a tier run leaves behind.
-// It also covers the summary line a site reads back from a log.
+// It also covers the summary line as read back from a log.
 
 package gateslot
 
@@ -178,9 +178,6 @@ func seedRunLog(t *testing.T, dir string, now time.Time, files map[string]time.D
 	}
 }
 
-// TestSweepRunLog pins that a sweep keeps the newest logs within the size cap.
-// A dry run lists what an apply removes and removes nothing.
-// An apply lists no file it failed to remove.
 func TestSweepRunLog(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -246,6 +243,7 @@ func TestSweepRunLog(t *testing.T) {
 	})
 }
 
+// testFailedTier checks which failing tier or build is read from a log of summary lines.
 func testFailedTier(t *testing.T) {
 	t.Helper()
 
@@ -289,8 +287,6 @@ func testFailedTier(t *testing.T) {
 	}
 }
 
-// TestTierDiscovered pins that the discovered counts of a log's tier summary lines are added up.
-// A build summary line counts none.
 func TestTierDiscovered(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -324,7 +320,6 @@ func TestTierDiscovered(t *testing.T) {
 	}
 }
 
-// TestTierSummaryLine pins that a tier's summary line shows its slot wait and its run's wall time apart.
 func TestTierSummaryLine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

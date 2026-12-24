@@ -1,14 +1,6 @@
-// Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
-// Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
-// beam.window_placement, beam.plan_ahead, beam.gate_host, beam.account and beam.task_account are per-task settings too.
-// So are the triage settings beam.triage_cadence, beam.triage_types and beam.triage_quiet_min.
-// So are beam.triage_batch_min and beam.triage_batch_count.
-// It also names the two worktree-wide keys of the dobby's batched report.
-// They are beam.orch_wake_batched and beam.report_batch_min.
-// It names beam.autonomy_cells too, the key that holds the settlement table's cell overrides.
-// Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
-// It also reads the forms an account value is written in.
-// Every validator of beam.account and of a board entry's account field takes those same forms.
+// Package beamsetting names the module, keys and values of beam.yaml's settings, so that each is declared once.
+// The settings include per-task ones, worktree-wide ones and the settlement table's cell overrides.
+// It also reads the forms an account value is written in, for beam.account and for a board entry's account field alike.
 package beamsetting
 
 import (
@@ -73,7 +65,7 @@ const (
 // and no board entry's run_settings does.
 const (
 	// AutonomyCellsKey is the map of per-cell verdict overrides, each entry named <action>@<level>.
-	// It is no per-task setting, so TaskKeys does not list it.
+	// It is no per-task setting.
 	AutonomyCellsKey = "autonomy_cells"
 )
 
@@ -279,7 +271,7 @@ const (
 	// PullRequestMergeIn lands a beam's merge task with no pull request.
 	// That task merges the beam's parent branch into the beam.
 	// It is a true merge that keeps the merged commit as a parent.
-	// No layer and no run_settings may set it: the per-task lookup answers it for a beam's merge task alone.
+	// No layer and no run_settings may set it: it is for a beam's merge task alone.
 	PullRequestMergeIn = "merge-in"
 )
 

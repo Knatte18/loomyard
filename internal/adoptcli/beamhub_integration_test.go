@@ -26,9 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBeamHubFlow builds one hub with the beam b and the task pair p, then runs its steps over it in order.
-// Each step builds on the board entries, owners and holds the steps before it left,
-// so a failed step ends the flow.
 func TestBeamHubFlow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -42,6 +39,9 @@ func TestBeamHubFlow(t *testing.T) {
 		t.Fatalf("machine name: %v", err)
 	}
 
+	// The steps run in order, none in parallel:
+	// each builds on the board entries, owners and holds the steps before it left,
+	// so a failed step ends the flow.
 	if !t.Run("AnAdoptFromABeamRefusesASlugOffTheBoardAndOneFromATaskPairNamesThePrime", func(t *testing.T) {
 		primeName, err := fabricengine.PrimeName(h.Location)
 		if err != nil {

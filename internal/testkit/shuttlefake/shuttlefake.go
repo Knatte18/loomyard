@@ -2,15 +2,14 @@
 // shuttleengine.Engine and shuttleengine.ReedOps.
 //
 // Engine is inert until a field or func override scripts it, and records what Prepare was handed.
-// Reed keeps a mutex-guarded strand table, so a test sees the liveness a real reed would report.
+// Reed keeps a strand table, so a test sees the liveness a real reed would report.
 // Neither fake asserts anything or takes a testing.TB; a test reads the recorded fields and asserts itself.
-// Agents is the kit's one helper that takes a testing.TB.
 // SignalEngine is the kit's opt-in signal-reading engine.
-// Engine implements no session-signal reading, so a consumer keeps the readings of an engine without one.
+// Engine implements no session-signal reading.
 // Nor does it resume a session; ResumeEngine is the kit's opt-in engine that does.
 // The kit also holds a golden of a Claude reading in neutral types, TokencountRunReads.
 //
-// internal/shuttleengine's own tests keep their richer in-package fake, because the import cycle forbids this kit there.
+// The import cycle forbids this kit in internal/shuttleengine's own tests.
 package shuttlefake
 
 import (
@@ -29,8 +28,7 @@ import (
 )
 
 // Engine is a shuttleengine.Engine whose every answer is inert unless scripted.
-// Startup answers StartupReady by default, and a consumer that needs another state sets StartupFn.
-// A smoke engine that launches a real shell embeds Engine and overrides Prepare only.
+// Startup answers StartupReady by default; set StartupFn for another state.
 // Fields are read after the run under test has returned; the fake locks only its own writes.
 type Engine struct {
 	mu sync.Mutex
@@ -127,7 +125,7 @@ func (e *SignalEngine) ParseSessionSignals(data []byte) ([]shuttleengine.Session
 }
 
 // ResumeEngine embeds Engine and adds the shuttleengine.SessionResumer capability,
-// so a consumer's start of a recorded session goes through.
+// so a start of a recorded session goes through.
 type ResumeEngine struct {
 	*Engine
 }
@@ -144,9 +142,7 @@ var tokencountRunReadsJSON []byte
 
 // TokencountRunReads returns the reading of a located tokencount run in neutral types.
 // It holds one SessionRead per session, in located order.
-// It is the golden of the Claude reader over its tokencount-run transcripts,
-// and the reads a tokencount test feeds through a fake reader.
-// It panics when the embedded file does not decode, since the file is the kit's own.
+// It is the golden of the Claude reader over its tokencount-run transcripts.
 func TokencountRunReads() []shuttleengine.SessionRead {
 	var reads []shuttleengine.SessionRead
 	if err := json.Unmarshal(tokencountRunReadsJSON, &reads); err != nil {
@@ -281,7 +277,7 @@ func (e *Engine) DefaultSkillLoadTimeout() time.Duration {
 	return time.Second
 }
 
-// PromptCacheLifetime answers zero and no error, so no test-built gate keeps a session warm.
+// PromptCacheLifetime answers zero and no error, so no session is kept warm.
 func (e *Engine) PromptCacheLifetime(spec shuttleengine.Spec, cfg shuttleengine.Config) (time.Duration, error) {
 	return 0, nil
 }
@@ -301,14 +297,14 @@ func (e *Engine) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 
 // Reed is a shuttleengine.ReedOps over a strand table.
 // AddStrand mints a GUID and marks the strand live, RemoveStrand retires it, and Status reports what is left.
-// Every method is guarded by one mutex, so concurrent AddStrand and Status calls are safe.
+// Its methods are safe for concurrent use.
 // Fields are read after the run under test has returned.
 type Reed struct {
 	mu   sync.Mutex
 	next int
 
 	// Strands is the table Status reports, in add order.
-	// A test seeds it directly to script a strand it did not add.
+	// Seed it directly to script a strand that was not added.
 	Strands []reedengine.StrandStatus
 	// RemovedGUIDs records every GUID RemoveStrand retired, in call order.
 	RemovedGUIDs []string
@@ -321,7 +317,7 @@ type Reed struct {
 	RemoveErr error
 	// AddErr makes AddStrand fail without minting a strand.
 	AddErr error
-	// Shortname, when set, names a minted strand <Shortname>:<role> as a hub's reed does, in place of the bare role.
+	// Shortname, when set, names a minted strand <Shortname>:<role> in place of the bare role.
 	Shortname string
 
 	// EndedGUIDs, ReleasedGUIDs and RelaunchedStrands record the calls that found their strand, in call order.
@@ -433,7 +429,7 @@ func (r *Reed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 }
 
 // RemoveStrand answers RemoveStrandFn, else RemoveErr, else retires the strand and records its GUID.
-// An unknown GUID is recorded and answers an empty Removed, since no strand matches it.
+// An unknown GUID is recorded and answers an empty Removed.
 func (r *Reed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
 	if r.RemoveStrandFn != nil {
 		return r.RemoveStrandFn(guid, recursive)
@@ -495,7 +491,7 @@ func (r *Reed) ReleaseStrandHold(guid string) error {
 }
 
 // RelaunchStrand answers RelaunchErr, else brings the held strand back live under the same GUID and records the call.
-// An unknown GUID wraps reedengine.ErrUnknownStrand, and a strand that is not held is refused.
+// An unknown GUID wraps reedengine.ErrUnknownStrand.
 func (r *Reed) RelaunchStrand(guid string, spec reedengine.RelaunchSpec) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

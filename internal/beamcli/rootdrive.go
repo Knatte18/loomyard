@@ -1,5 +1,4 @@
 // rootdrive.go holds `lym beam root-drive`, which makes a self-driven beam root-driven again.
-// It judges the beam's owners, takes the beam's orch and dobby down, then clears its owner and sets its root-driven mark.
 
 package beamcli
 
@@ -68,9 +67,7 @@ Example:
 	}
 }
 
-// rootDrive makes the beam slug root-driven and returns what it did.
-// The beam's orch and dobby go down before the board write,
-// so the beam's own dobby never drives its runs beside the dobby above it.
+// rootDrive makes the beam slug root-driven, taking its orch and dobby down, and returns what it did.
 // A nil result is a refusal made before anything was stopped.
 func rootDrive(cmd *cobra.Command, slug string) (*rootDriveResult, error) {
 	location, err := actingLocation(cmd, "root-drive")
@@ -102,6 +99,8 @@ func rootDrive(cmd *cobra.Command, slug string) (*rootDriveResult, error) {
 	}
 
 	result := &rootDriveResult{Slug: slug}
+	// The beam's orch and dobby go down before the board write,
+	// so the beam's own dobby never drives its runs beside the dobby above it.
 	result.Stopped, err = orchcli.BeamDown(target.Location)
 	if err != nil {
 		return result, fmt.Errorf("lym beam root-drive: %w; way forward: fix the cause it names, then run `lym beam root-drive %s` again; the beam stays self-driven until then, and `lym beam start %s` brings it back up", err, slug, slug)
@@ -126,10 +125,8 @@ func rootDrive(cmd *cobra.Command, slug string) (*rootDriveResult, error) {
 	return result, nil
 }
 
-// judgeRootDrive refuses the beam slug unless the board holds it as an open self-driven beam this machine owns.
-// It also refuses the beam when another machine owns the worktree above it.
-// It returns the worktree whose dobby and orch drive the beam once it is root-driven, `root` for the prime.
-// Each refusal names its way forward.
+// judgeRootDrive checks that the beam slug may become root-driven,
+// and returns the worktree whose dobby and orch then drive it, `root` for the prime.
 func judgeRootDrive(prime *lymcwd.Location, slug string) (string, error) {
 	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(prime.HubPath))
 	if err != nil {

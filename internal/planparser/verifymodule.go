@@ -1,7 +1,6 @@
 // verifymodule.go holds the plan checks verify-nested-module and verify-module-wide over a card's Verify value.
-// verify-nested-module refuses a go command that names a nested module's package from outside that module.
-// The go tool limits a package pattern to the module it runs in, so such a command cannot pass by construction.
-// verify-module-wide refuses a module-wide go command, which no agent may run.
+// The first refuses a go command naming a nested module's package from outside that module, which cannot pass.
+// The second refuses a module-wide go command, which no agent may run.
 
 package planparser
 
@@ -36,7 +35,7 @@ type crossModuleCommand struct {
 // checkVerifyNestedModule implements verify-nested-module:
 // a `go` command in a card's Verify value must not name a package of a nested module other than the one it runs in.
 // A card's value is judged against the nested modules as the plan stands once that card has run.
-// The overview's `## verify:` section is not read, since no gate runs it.
+// The overview's `## verify:` section is not read.
 // It returns nothing unless the plan's language is go, since a nested module is a Go module boundary.
 func checkVerifyNestedModule(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError
@@ -71,7 +70,6 @@ func checkVerifyNestedModule(plan *Plan, worktreeRoot string) []ValidationError 
 // An agent's settings deny such a command, so no agent can ever run it.
 // The way forward is a `lym gate test` call over the card's scope.
 // The call runs in the foreground under the gate rule in the agent's standing instructions.
-// The wording holds on every engine, since the finding reaches the plan writer on any of them.
 // The overview's verify chain is not read.
 // It matches static shapes only: a command built from a variable or behind `bash -c` passes.
 func checkVerifyModuleWide(plan *Plan) []ValidationError {
@@ -82,6 +80,7 @@ func checkVerifyModuleWide(plan *Plan) []ValidationError {
 			findings = append(findings, ValidationError{
 				Check: "verify-module-wide",
 				Card:  cardID(c),
+				// The wording must hold on every engine, since the finding reaches the plan writer on any of them.
 				Detail: fmt.Sprintf(
 					"card %d Verify: `%s` is module-wide or runs the tier2 or tier3 tier, which no agent may run raw; use `lym gate test --wait --tier <n> --card <id>` over the card's own scope, run in the foreground under the gate rule in your standing instructions",
 					c.Number, cmd,
@@ -113,7 +112,7 @@ func moduleWideCommands(chain string) []string {
 	return found
 }
 
-// isModuleWideGoCommand reads the fields after `go` and reports whether the command is module-wide.
+// isModuleWideGoCommand reports whether the fields after `go` make a module-wide command.
 // Such a command is a build, test or vet over a module-wide pattern, or a test selecting the tier2 or tier3 tier.
 func isModuleWideGoCommand(fields []string) bool {
 	i := 0
@@ -160,11 +159,12 @@ func namesGateOnlyTier(tags string) bool {
 	})
 }
 
-// crossModuleCommands scans one shell chain and returns each go command that names a package of a nested module.
+// crossModuleCommands returns each go command in one shell chain that names a package of a nested module.
 // A package in the module the command itself runs in is not returned.
 // The run directory starts at the worktree root and follows a literal `cd <dir>`;
 // a go command's `-C <dir>` sets its own directory.
-// A `cd` or `-C` to an absolute path, an unresolvable spelling or a directory outside the root ends the scan.
+// No command is returned from a `cd` or `-C` to an absolute path, an unresolvable spelling
+// or a directory outside the root onwards.
 // Only what can be placed is refused.
 func crossModuleCommands(chain string, modules []string) []crossModuleCommand {
 	var found []crossModuleCommand
@@ -315,7 +315,7 @@ type chainSegment struct {
 var chainContinuation = strings.NewReplacer("\\\r\n", " ", "\\\n", " ")
 
 // splitChain splits a shell chain into its commands at `&&`, `||`, `;`, `|` and a newline.
-// Line continuations are joined before the split.
+// A backslash-newline line continuation does not split a command.
 // `||` is one separator, never two pipes, and a separator inside a single- or double-quoted span is text.
 func splitChain(chain string) []chainSegment {
 	runes := []rune(chainContinuation.Replace(chain))

@@ -53,16 +53,15 @@ func BoardSettingKeys() map[string][]string {
 
 // BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
 // It also reads the settings the hub holds once and this machine's name.
-// It reads the account each open task runs on too, through ListedAccounts.
+// It reads the account each open task runs on too.
 // A board that does not read leaves them out.
-// Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
+// Each per-task setting is read as the runs read it.
 // beam.max_runs is read through the worktree's own config stack, and the hub's settings through the prime's.
 // A beam is left out only when its worktree is absent on this machine or, with a warning, cannot be looked up.
 // A setting that does not read is marked unread with a warning, so it costs only its own cell.
 // The one wider cost is beam.max_runs, read by loading the worktree's whole beam.yaml:
 // a value that load refuses marks it unread too.
 // A parent branch or pull request whose record does not read stays empty, with a warning.
-// A prime that does not resolve is an error.
 func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 	prime, err := primeOfBoard(boardDir)
 	if err != nil {
@@ -97,9 +96,6 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 }
 
 // primeOfBoard returns the Location of the prime of the hub whose board directory is boardDir.
-// The Bolt checkout is a worktree of the records repository, whose main worktree is the prime's records sibling,
-// so the prime is the worktree that sibling belongs to.
-// It spawns git only for a records repository whose refs are not files.
 func primeOfBoard(boardDir string) (*lymcwd.Location, error) {
 	worktrees, err := fabricengine.List(boardDir)
 	if err != nil {
@@ -144,7 +140,6 @@ func readTaskSettings(prime *lymcwd.Location, slug string, desktop boardengine.S
 // A read that fails costs only the values it feeds, with a warning.
 // A beam whose worktree is not on this machine is errBeamWorktreeAbsent.
 // The settings such a beam's runs read are not here to read.
-// The one other error is a worktree that cannot be looked up.
 func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.SettingValue) (boardengine.BeamMode, error) {
 	if _, err := os.Stat(fabricengine.WorktreePath(prime, slug)); errors.Is(err, fs.ErrNotExist) {
 		return boardengine.BeamMode{}, errBeamWorktreeAbsent
@@ -176,8 +171,6 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 }
 
 // readBeamSettings reads each beam setting over chain.
-// They are beam.autonomy, beam.triage_cadence, beam.triage_types and beam.pull_request.
-// They are also beam.window_placement, beam.account and beam.task_account.
 // beam.account is the orch's account, and beam.task_account the account of the tasks directly below.
 // Each value carries the place that set it.
 // Autonomy reads as halts or full.
@@ -355,7 +348,7 @@ func farmEnabledSetBy(dirs configengine.Dirs) (string, error) {
 	return "", nil
 }
 
-// ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine, through the prime's dirs:
+// ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine:
 // each of the hub's registered accounts with its letters, number, windows and forecasts,
 // and the account a fresh auto session takes.
 // kept is false when no engine keeps accounts.
@@ -369,7 +362,6 @@ func ReadAccountOverview(prime *lymcwd.Location) (overview shuttleengine.Account
 }
 
 // readAccountLogins reads when the login of each of the hub's accounts on this machine runs out.
-// It reads them through ReadAccountOverview.
 // With no engine keeping accounts it reads none.
 // Accounts that do not read are marked unread, with a warning.
 func readAccountLogins(prime *lymcwd.Location) ([]boardengine.AccountLogin, bool) {

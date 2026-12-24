@@ -1,3 +1,5 @@
+// dotgit_test.go tests parsing a HEAD file, reading a directory's git geometry and finding a repository's root.
+
 package dotgit
 
 import (
@@ -9,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// mkdirs creates a directory at each of paths, along with any missing parents.
 func mkdirs(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
@@ -18,6 +21,7 @@ func mkdirs(t *testing.T, paths ...string) {
 	}
 }
 
+// writeFile writes content to the file at path, creating any missing parent directories.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	mkdirs(t, filepath.Dir(path))

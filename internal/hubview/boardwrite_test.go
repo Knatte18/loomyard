@@ -28,7 +28,7 @@ import (
 const (
 	writeTestToken = "secret"
 	writeTestPort  = 4321
-	// readyBody is the stored body of the entry the field rows edit.
+	// readyBody is the stored body of the entry ready1.
 	readyBody = "Body one.\nSecond line.\n"
 )
 
@@ -39,7 +39,7 @@ type boardFixture struct {
 	boardFile string
 }
 
-// newBoardFixture returns a fixture whose hub holds an area label, a parked project and the entries the rows read.
+// newBoardFixture returns a fixture whose hub holds an area label, a parked project and other entries.
 // wrap may replace the hub the server is handed.
 func newBoardFixture(t *testing.T, wrap func(Hub) Hub) *boardFixture {
 	t.Helper()

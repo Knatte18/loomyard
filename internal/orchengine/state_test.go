@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// testPaths returns Paths whose Dir is a not yet created directory inside a new temporary directory.
 func testPaths(t *testing.T) Paths {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "orch")

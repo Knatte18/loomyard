@@ -41,7 +41,7 @@ func FlagDiscussionInteractive(existing []byte, worktrees []configengine.HubWork
 
 // flagTrueKey returns one flag line per file of module that sets the key at the dotted path to true, saying meaning.
 // It reads the hub file's bytes, nil for an absent file, and each told worktree's own and local files.
-// A worktree file that does not read is flagged and never fails the call; the hub file's bytes come back unchanged.
+// A worktree file that does not read is flagged; the hub file's bytes come back unchanged.
 func flagTrueKey(existing []byte, worktrees []configengine.HubWorktree, module, path, meaning string) (rewritten []byte, rewrote, flagged []string, err error) {
 	set, err := setsTrue(existing, path)
 	if err != nil {

@@ -1,6 +1,4 @@
-// template.go — language.yaml template accessor.
-//
-// The file embeds template.yaml at build time and serves it as the default language.yaml template.
+// template.go serves template.yaml as the default language.yaml template.
 
 package languageconfig
 

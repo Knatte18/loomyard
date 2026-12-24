@@ -20,6 +20,7 @@ type removeRecorder struct {
 	err     error
 }
 
+// install replaces td's removal with one that keeps the request in r, adds "remove" to f's calls and returns r.err.
 func (r *removeRecorder) install(f *fakeSubstrates, td *Teardown) {
 	td.remove = func(req Request) (fabriclayout.RemoveResult, error) {
 		r.request = req

@@ -1,4 +1,4 @@
-// dobbyleftover_integration_test.go drives the teardown of leftover pairs and the owner archive over a hubforge hub.
+// dobbyleftover_integration_test.go drives the teardown of leftover pairs and the owner archive over a test hub.
 // It covers landed, cancelled and halted review pairs, and the tips archived for a worktree's new owner.
 
 package beamcli
@@ -107,7 +107,6 @@ func TestTeardownFlow(t *testing.T) {
 	}
 
 	// A landed pair stays while origin lacks a tip of it, and then while its landing is owed.
-	// Each stay is reported as kept with the reason.
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(landed))
 	if err != nil {
 		t.Fatalf("ResolveWorktree: %v", err)

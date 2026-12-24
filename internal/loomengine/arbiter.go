@@ -55,7 +55,7 @@ func IsArbiterStrand(name string) bool {
 // SettleEventDraft returns the hub event of a stop-settling verb's call on the run slug, with what it did and why.
 // A call from an arbiter strand is a call the arbiter takes on its own:
 // its actor is ArbiterRole and its class hubevents.ClassLymSettle.
-// Any other call's actor is hubevents.ActorFromEnv, and it carries no class.
+// Any other call's actor is the one the environment names, and it carries no class.
 func SettleEventDraft(slug, what, why string) hubevents.Draft {
 	draft := hubevents.Draft{Actor: hubevents.ActorFromEnv(), Entry: hubevents.Entry{Slug: slug}, Kind: hubevents.KindSettle, What: what, Why: why}
 	if IsArbiterStrand(draft.Actor) {
@@ -79,7 +79,7 @@ func SettlementEventDraft(slug string, record sheddriver.SettleRecord) hubevents
 	return draft
 }
 
-// ArbiterAttempt is attempt.json: the record the arbiter verb writes before it spawns;
+// ArbiterAttempt is attempt.json: the record of an attempt, written before its arbiter is spawned;
 // the attempt counts against the spawn budget whatever happens next.
 type ArbiterAttempt struct {
 	Number       int                `json:"number"`
@@ -93,12 +93,12 @@ type ArbiterAttempt struct {
 	ReportPath   string             `json:"report_path"`
 	// CaseBriefPath is the case brief the tackler was given, so a re-run names the same one; empty when there was none.
 	CaseBriefPath string `json:"case_brief_path,omitempty"`
-	// Snapshot is the task's code worktree as the arbiter found it, so the call reads what the arbiter changed;
+	// Snapshot is the task's code worktree as the arbiter found it, for reading what the arbiter changed;
 	// nil when the run's driver lets its arbiter edit nothing.
 	Snapshot *sheddriver.WorktreeSnapshot `json:"snapshot,omitempty"`
 	// Changes maps every uncommitted path of the task's code worktree at spawn to the SHA-256 of its content.
 	// Untracked files are included, paths are relative to the worktree, and a file that is gone maps to "deleted".
-	// The call compares it with the worktree the arbiter left, since the snapshot's dirty map never lists a new file.
+	// It is for comparison with the worktree the arbiter left, since the snapshot's dirty map never lists a new file.
 	Changes map[string]string `json:"changes,omitempty"`
 
 	// Dir is the attempt's directory, filled by the readers and never serialized.
@@ -126,8 +126,7 @@ func ReadArbiterAttempt(dir string) (ArbiterAttempt, error) {
 
 // ListArbiterAttempts reads every subdirectory of arbiterDir as an attempt, sorted by Number.
 // An absent arbiterDir lists none.
-// A subdirectory with no readable attempt.json is an error naming it;
-// the verb writes that file before anything else, and the count of attempts is the spawn budget.
+// The count of attempts is the spawn budget.
 func ListArbiterAttempts(arbiterDir string) ([]ArbiterAttempt, error) {
 	entries, err := os.ReadDir(arbiterDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -161,8 +160,6 @@ type ArbiterRecord struct {
 
 // ParseArbiterAttemptDir parses an attempt directory's files, keyed by file name, as they sit in a git tree.
 // An unknown key in attempt.json or verdict.yaml is ignored, and the verdict is not validated.
-// It errors, naming the file, when attempt.json is absent or does not decode;
-// it also errors, naming the file, when verdict.yaml does not decode.
 func ParseArbiterAttemptDir(files map[string][]byte) (ArbiterRecord, error) {
 	var record ArbiterRecord
 	attemptData, ok := files[arbiterAttemptFileName]
@@ -228,8 +225,6 @@ type ArbiterFollowUp struct {
 }
 
 // ReadArbiterVerdict reads and validates the verdict file at path; an absent file returns found false.
-// It refuses a file that does not parse, has an unknown key, has an unknown verdict word, or has an empty reason;
-// it also refuses a hand-on without a question, a goto or a ruling on a hand-on, and a ruling with no finding or call.
 // A ruling's follow-up needs a title, a body and at least one label, none of them blank.
 // Two rulings may not name one finding.
 func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
@@ -280,8 +275,8 @@ func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 	return v, true, nil
 }
 
-// ArbiterEnvelope is envelope.json, the arbiter verb's validated result for an attempt.
-// Cause is empty for the agent's own verdict and names the failure that made the verb hand on otherwise.
+// ArbiterEnvelope is envelope.json, the validated result of an attempt.
+// Cause is empty for the agent's own verdict and names the failure that caused a hand-on otherwise.
 // Relaunch is the full re-launch line a resume carries.
 // Commits lists the commits the arbiter made on the task branch, newest first, each a short SHA and its subject.
 // Rulings lists the rulings of a resume, each of which is recorded in the run's decision record.

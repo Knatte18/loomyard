@@ -1,5 +1,5 @@
-// stopcount.go holds the two counts the settlement table reads at a stop:
-// the halt count at the stop's row and lym's settles of the stop's class there, both over the run's whole history.
+// stopcount.go counts, for a stop, the halts at its row and lym's settles of its class there,
+// both over the run's whole history.
 
 package sheddriver
 
@@ -10,13 +10,11 @@ import (
 )
 
 // CountAtRow returns the halt count at row over a run's whole history, and lym's settles of class at row.
-// Each stop at the row counts once, through what it left:
-//
-//   - a halt entry, a Stuck at the row with no routed_to, counts one plus its repeats;
-//   - an Awaiting entry at the row counts once when a hand-back of a class a halt counts names it,
-//     a handed-on review escalation among them;
-//   - a stop that left no history entry counts once through its stop identity, when its class is one a halt counts.
-//
+// Each stop at the row counts once, through what it left.
+// A halt entry, a Stuck at the row with no routed_to, counts one plus its repeats.
+// An Awaiting entry at the row counts once when a hand-back of a class a halt counts names it,
+// a handed-on review escalation among them.
+// A stop that left no history entry counts once through its stop identity, when its class is one a halt counts.
 // A settle record adds no stop of its own, so a retry, a resume or a fresh start counts through the stop it settled.
 // A stop of no class, such as a network wait or a re-step of an interrupted step, counts nothing.
 // A pause, a verb's wait for the driver to park, a dead driver and a hand-over to a newer build count nothing either.

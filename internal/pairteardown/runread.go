@@ -1,5 +1,4 @@
 // runread.go reads the tracked records and the machine-local inputs of a run.
-// The run FSM derives a run's state and its act rule from them.
 
 package pairteardown
 
@@ -28,7 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// runReader holds one function per substrate a run's FSM inputs are read from, so a test drives every branch with fakes.
+// runReader holds one function per substrate a run's FSM inputs are read from, each replaceable by a fake.
 type runReader struct {
 	// board reads the status of the slug's board entry.
 	board func(slug string) (status *string, found bool, err error)
@@ -58,8 +57,8 @@ type runReader struct {
 	owedPush func(slug string) ([]fabriclayout.FailedPush, error)
 	// codeTip reads the code tip the slug's last transition on origin names, and whether origin lacks it.
 	codeTip func(slug string) (fabriclayout.CodeTipReading, error)
-	// localHoldsTip reports whether the local code branch of the slug's pair holds the code tip.
-	// Only a read of a pair standing here calls it.
+	// localHoldsTip reports whether the local code branch of the slug's pair holds the code tip,
+	// for a pair standing here only.
 	localHoldsTip func(slug, tip string) (bool, error)
 	// skipPush is true when the environment skips every push, so origin never holds the parent merge.
 	skipPush bool
@@ -75,8 +74,7 @@ type runReader struct {
 // It reads the machine-local inputs of the act rule too.
 // The inputs carry no State, which runfsm.Judge fills from the records.
 // A park mark whose record does not decode is read as none, with a warning,
-// so the run reads unparked to every caller.
-// Every other read error is returned naming the read and the slug.
+// so the run reads unparked.
 func ReadRun(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs, error) {
 	return hubRunReader(prime, fabricengine.NewRepoHandles()).read(slug)
 }
@@ -84,7 +82,6 @@ func ReadRun(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs
 // ReadRunPulled brings the hub's Bolt level with origin, then reads the run of slug as ReadRun does.
 // A hold, an owner or a registry entry another machine pushed is therefore read.
 // An unreachable origin reads the local Bolt and goes on, and so does a hub with no Bolt checkout.
-// Any other failed pull returns an error naming the pull's detail and the way forward, and reads nothing.
 func ReadRunPulled(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs, error) {
 	boltDir := fabriclayout.BoltDir(prime.HubPath)
 	if _, err := os.Stat(boltDir); err == nil {
@@ -97,20 +94,18 @@ func ReadRunPulled(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.
 	return ReadRun(prime, slug)
 }
 
-// RunListing reads runs of one hub as ReadRun does, all against one reading:
-// the board's entries its caller read, one reading of the owners taken at its first read, and one of this machine's name.
-// It opens each repository once for all its runs.
-// A caller that reads many runs at one moment, as a run listing does, reads the board once instead of once per run.
+// RunListing reads many runs of one hub at one moment, as ReadRun does, all against one reading:
+// the board's entries it was given, one reading of the owners taken at its first read, and one of this machine's name.
 // It is safe for concurrent use.
 type RunListing struct {
 	reader runReader
 }
 
 // NewRunListing returns a listing over the hub of prime.
-// entries holds the hub's board entries by slug, as the caller read them once for the whole listing,
-// and the listing never writes to it; a slug it lacks reads as no board entry.
-// parentOf names the slug each pair was forked from, "" for the prime, as hubgeom.ParentOf reads it.
-// A caller passes its own cache of those answers, since a pair's parent never changes.
+// entries holds the hub's board entries by slug, and the listing never writes to it;
+// a slug it lacks reads as no board entry.
+// parentOf names the slug each pair was forked from, "" for the prime.
+// It may answer from a cache, since a pair's parent never changes.
 func NewRunListing(prime *lymcwd.Location, parentOf func(slug string) (string, error), entries map[string]boardengine.Task) *RunListing {
 	reader := hubRunReader(prime, fabricengine.NewRepoHandles())
 	reader.board = func(slug string) (*string, bool, error) {
@@ -312,7 +307,7 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 			parked = r.parkedHere
 		}
 		records.ParkedAt, err = parked(slug)
-		// A cancel is what ends a run whose record is broken, and it reads the run first.
+		// A run whose record is broken must still read, so that a cancel can end it.
 		if errors.Is(err, state.ErrDecode) {
 			logger.Warn("pairteardown: the plan-ahead record does not decode, so the run is read with no park mark", "slug", slug, "error", err)
 			err = nil
@@ -345,7 +340,7 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	}
 	if tip.Missing {
 		// A pair here whose code branch holds the tip owes it to origin.
-		// Its own pusher pushes the code side after the records side.
+		// The code side of a pair is pushed after its records side.
 		heldHere := false
 		if pairHere {
 			if heldHere, err = r.localHoldsTip(slug, tip.Tip); err != nil {

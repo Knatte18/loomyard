@@ -1,3 +1,5 @@
+// gitkit_test.go tests the package's hermetic git environment, repository fixtures and git helpers.
+
 package gitkit
 
 import (
@@ -14,18 +16,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMain wires up the hermetic git environment before any test spawns git, then runs the tests under testmain.Main.
+// TestMain runs the package's tests with the hermetic git environment in place before any test spawns git.
 func TestMain(m *testing.M) {
 	HermeticGitEnv()
 	os.Exit(testmain.Main(m))
 }
 
-// TestHermeticGitEnv_QuietAndPinned verifies Layer B: a bare git init reads fsmonitor and branch
-// from the hermetic env config, not the operator's config.
 func TestHermeticGitEnv_QuietAndPinned(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// Layer B: after a bare git init, the values read below come from the hermetic env config, not the operator's.
 	dir := t.TempDir()
 	MustRun(t, dir, "git", "init")
 
@@ -64,16 +65,11 @@ func TestHermeticGitEnv_QuietAndPinned(t *testing.T) {
 // inheritedOverridesEnv marks the re-executed test binary that inherits transport overrides from its parent.
 const inheritedOverridesEnv = "GITKIT_INHERITED_OVERRIDES_HELPER"
 
-// TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts verifies the test binary's git transports and prompts.
-// The prompt variables hold their hermetic values, and no inherited GIT_ALLOW_PROTOCOL overrides the transport keys.
-// git refuses an https and a plain http origin before it connects.
-// In a repository AllowHTTPTransport widened, git reaches a refused loopback http port.
-// A test binary that inherits transport overrides clears them and keeps the other entries of a GIT_CONFIG_COUNT list.
-// The environment is checked first, so an environment that still allows a prompt fails before git reaches GitHub.
 func TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The environment is checked first, so an environment that still allows a prompt fails before git reaches GitHub.
 	for name, want := range map[string]string{
 		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_ASKPASS":         "",
@@ -146,15 +142,13 @@ func TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts(t *testing.T) {
 	})
 }
 
-// TestCopiedRepoScenario drives one CopyRepo fixture through the fixture and query helpers.
-// The steps run serially in one order and share the fixture's repository state.
-// The query steps start on the fixture's main branch,
-// and the branches-and-ancestry step switches the checkout to the side branch last.
-// The top-level test calls t.Parallel; no step does, because the steps share the fixture.
 func TestCopiedRepoScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The steps share the fixture's repository state, so they run serially in this order and none calls t.Parallel.
+	// The query steps start on the fixture's main branch,
+	// and the branches-and-ancestry step switches the checkout to the side branch last.
 	fixture := CopyRepo(t)
 	repo := fixture.Repo
 
@@ -279,7 +273,6 @@ func TestCopiedRepoScenario(t *testing.T) {
 		return
 	}
 
-	// A second copy never sees a file committed to the first.
 	t.Run("copies are isolated", func(t *testing.T) {
 		other := CopyRepo(t)
 		if _, err := os.Stat(filepath.Join(other.Repo, "dir", "file.txt")); err == nil {
@@ -288,9 +281,6 @@ func TestCopiedRepoScenario(t *testing.T) {
 	})
 }
 
-// TestRevParse_HeadReadFromFilesMatchesGit checks where RevParse answers HEAD from the repository's files.
-// In each worktree the files answer, the answer must equal `git rev-parse HEAD`;
-// an unborn branch and a bare repository leave the answer to git.
 func TestRevParse_HeadReadFromFilesMatchesGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -345,11 +335,9 @@ func TestRevParse_HeadReadFromFilesMatchesGit(t *testing.T) {
 	}
 }
 
-// TestFixtureGitMarker_ReachesHelperChildren verifies that git spawned by Git carries the fixture marker.
-// The marker is read back through git's trace2 env-var events.
-// It sets process environment variables through t.Setenv, so it does not call t.Parallel.
 func TestFixtureGitMarker_ReachesHelperChildren(t *testing.T) {
 	tiergate.Require(t, 1)
+	// Not parallel: t.Setenv sets the trace2 variables, which make git record the marker.
 	traceDir := t.TempDir()
 	t.Setenv("GIT_TRACE2_EVENT", traceDir)
 	t.Setenv("GIT_TRACE2_ENV_VARS", FixtureGitEnv)
@@ -379,14 +367,12 @@ func TestFixtureGitMarker_ReachesHelperChildren(t *testing.T) {
 	}
 }
 
-// TestMustRun_Failure verifies that MustRun calls tb.Fatalf on failure.
-// It re-runs itself as a subprocess to confirm the non-zero exit.
 func TestMustRun_Failure(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// Subprocess mode: called by the parent test; run the failing command and exit.
-	// MustRun calls t.Fatalf which causes runtime.Goexit and a non-zero exit code.
+	// Subprocess mode: MustRun calls t.Fatalf on the failing command,
+	// which causes runtime.Goexit and a non-zero exit code.
 	if os.Getenv("GO_TEST_SUBPROCESS") == "MUSTRUN_FAILURE" {
 		dir := os.Getenv("GO_TEST_SUBPROCESS_DIR")
 		MustRun(t, dir, "git", "rev-parse", "no-such-ref-xyz")
@@ -408,7 +394,6 @@ func TestMustRun_Failure(t *testing.T) {
 	}
 }
 
-// TestCopyDirRecursive_RefusesSymlinks verifies that copyDirRecursive returns an error for a symlink in the source tree.
 func TestCopyDirRecursive_RefusesSymlinks(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -434,7 +419,6 @@ func TestCopyDirRecursive_RefusesSymlinks(t *testing.T) {
 	}
 }
 
-// TestSeedConfig verifies that SeedConfig writes config files and commits them.
 func TestSeedConfig(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

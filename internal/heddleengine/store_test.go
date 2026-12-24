@@ -24,6 +24,7 @@ const storeWithUnknownKeys = `{
   "top_extra": true
 }`
 
+// writeStoreFile writes content as heddle.json in dir.
 func writeStoreFile(t *testing.T, dir, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(content), 0o644); err != nil {
@@ -31,6 +32,7 @@ func writeStoreFile(t *testing.T, dir, content string) {
 	}
 }
 
+// loadStore returns the store that heddle.json in dir holds.
 func loadStore(t *testing.T, dir string) Store {
 	t.Helper()
 	store, err := Load(dir)
@@ -40,6 +42,7 @@ func loadStore(t *testing.T, dir string) Store {
 	return store
 }
 
+// saveStore writes store as heddle.json in dir.
 func saveStore(t *testing.T, dir string, store Store) {
 	t.Helper()
 	if err := Save(dir, store); err != nil {
@@ -47,8 +50,10 @@ func saveStore(t *testing.T, dir string, store Store) {
 	}
 }
 
+// textOf returns a pointer to s.
 func textOf(s string) *string { return &s }
 
+// orderOf returns a pointer to n.
 func orderOf(n int) *int { return &n }
 
 // assertUnknownKeysKept fails when the store lost the top-level key or an entry's unknown key.

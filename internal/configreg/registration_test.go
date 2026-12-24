@@ -21,9 +21,6 @@ const (
 	minScannedFiles  = 100
 )
 
-// TestRegistration_MatchesDeclarers fails on a declared ConfigTemplate that Modules() does not reference.
-// It also fails on a ConfigTemplate that Modules() references and no package declares.
-//
 //lym:guard
 func TestRegistration_MatchesDeclarers(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -50,6 +47,8 @@ func TestRegistration_MatchesDeclarers(t *testing.T) {
 	}
 }
 
+// declaresConfigTemplate reports whether file declares ConfigTemplate at package level:
+// as a function without a receiver, a variable or a constant.
 func declaresConfigTemplate(file *ast.File) bool {
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
@@ -106,7 +105,8 @@ func registeredPackages(t *testing.T) map[string]bool {
 				importPaths[name] = p
 			}
 			for _, decl := range file.Decls {
-				// configreg.go lists templates in Modules(); shuttleengines.go holds them in its registry, a package-level var.
+				// configreg.go lists templates in Modules();
+				// shuttleengines.go holds them in its registry, a package-level var.
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
 					if registrar.file != "configreg.go" || d.Recv != nil || d.Name.Name != "Modules" {
@@ -134,7 +134,7 @@ func registeredPackages(t *testing.T) map[string]bool {
 }
 
 // collectTemplatePackages records into registered the package of every ConfigTemplate selector under root.
-// It resolves import names through importPaths.
+// importPaths maps each import name in root's file to its import path.
 func collectTemplatePackages(t *testing.T, root ast.Node, importPaths map[string]string, registered map[string]bool) {
 	t.Helper()
 	ast.Inspect(root, func(n ast.Node) bool {

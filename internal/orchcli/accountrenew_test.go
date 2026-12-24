@@ -70,7 +70,6 @@ func checkResumedOntoRenewedRun(t *testing.T, h *startHarness, strand any, sessi
 	}
 }
 
-// TestStart_LiveOrchAccountCheck pins what a bring-up does with a live orch strand by the check of its run's account.
 func TestStart_LiveOrchAccountCheck(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -160,8 +159,8 @@ func TestStart_LiveOrchAccountCheck(t *testing.T) {
 	}
 }
 
-// TestMoveAccountVerb pins the move verb's wait and its relaunch, both run with --on-failed-check.
-// A starter that outlives the wait leaves the orch unmoved, since the removal would reap the move with its starter.
+// A starter that outlives the move verb's wait leaves the orch unmoved,
+// since the removal would reap the move with its starter.
 // With no starter to wait for, the verb relaunches the orch and renews only an account that fails the check.
 func TestMoveAccountVerb(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -207,7 +206,6 @@ func TestMoveAccountVerb(t *testing.T) {
 	}
 }
 
-// TestMoveAccount pins the detached move's relaunch of the orch onto the account its setting resolves to now.
 func TestMoveAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

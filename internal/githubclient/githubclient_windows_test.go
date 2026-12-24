@@ -21,8 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWriteCachedToken_CreatesFileWithRestrictivePermissions checks the cache file's DACL.
-// Mode bits cannot show the hardening on Windows, so the check reads the security descriptor directly.
 func TestWriteCachedToken_CreatesFileWithRestrictivePermissions(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
@@ -37,7 +35,7 @@ func TestWriteCachedToken_CreatesFileWithRestrictivePermissions(t *testing.T) {
 	path := filepath.Join(resolvedDir, credentialFileName)
 
 	// On Windows, os.Stat's Mode reflects only the read-only attribute bit.
-	// It does not reflect the 0600 os.Chmod call that hardenCacheFile makes.
+	// It does not reflect a 0600 os.Chmod call.
 	// The DACL assertion below is therefore the real check; this stat only confirms the file exists.
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("Stat(%s): %v", path, err)
@@ -47,7 +45,6 @@ func TestWriteCachedToken_CreatesFileWithRestrictivePermissions(t *testing.T) {
 }
 
 // assertOwnerOnlyDACL fails the test unless path's DACL grants access to exactly one trustee, the file's owner.
-// It reads the security descriptor through golang.org/x/sys/windows, since mode bits cannot show the ACL.
 func assertOwnerOnlyDACL(t *testing.T, path string) {
 	t.Helper()
 

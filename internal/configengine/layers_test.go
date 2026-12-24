@@ -26,11 +26,11 @@ const (
 	layerTemplate = "name: tpl\nport: 80\nnested:\n  deep: 1\nlist: [a, b]\nlabels:\n  bug: a bug\nrun: echo\n"
 	// fullDefault holds every template key, so a load over it fills nothing.
 	fullDefault = "name: d\nport: 1\nnested:\n  deep: 2\nlist: [x, y]\nlabels:\n  a: A\n  b: B\nrun: sh\n"
-	// perNameTail is the per-name map a row with perNameMaps appends to the template.
+	// perNameTail is the per-name map appended to a template.
 	perNameTail = "lenses:\n  a: A\n"
 )
 
-// layerSpec is a per-worktree spec with one open map and a classification of some keys.
+// layerSpec returns a per-worktree spec with one open map and a classification of some keys.
 func layerSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     layerModule,
@@ -45,7 +45,7 @@ func layerSpec() configengine.Spec {
 	}
 }
 
-// overlaySpec is a per-worktree spec with a selector key, pick, over a per-name map, and lenses.
+// overlaySpec returns a per-worktree spec with a selector key, pick, over a per-name map, lenses.
 // Its one overlay document, x, replaces lens a and adds lens b.
 // pick and lenses are guard keys.
 func overlaySpec() configengine.Spec {
@@ -61,7 +61,7 @@ func overlaySpec() configengine.Spec {
 	return spec
 }
 
-// machineSpec is a hub-wide spec classifying port as the machine key, name as free and run as executable.
+// machineSpec returns a hub-wide spec classifying port as the machine key, name as free and run as executable.
 func machineSpec() configengine.Spec {
 	spec := layerSpec()
 	spec.HubWide = true
@@ -73,10 +73,10 @@ func machineSpec() configengine.Spec {
 	return spec
 }
 
-// areaTemplate holds one area, the new home of the keys areaMoves names.
+// areaTemplate holds one area, the new home of the moved keys.
 const areaTemplate = "area:\n  key: 0\n  model: \"\"\n"
 
-// areaMoves is a move table over areaTemplate: a flat key, and a key that became its own area.
+// areaMoves returns a move table over the area template: a flat key, and a key that became its own area.
 func areaMoves() map[string]string {
 	return map[string]string{"old_key": "area.key", "area": "area.model"}
 }
@@ -113,7 +113,8 @@ func writeLayerFile(t *testing.T, path, content string) {
 	}
 }
 
-// newLayerFixture lays out the geometry and writes each layer's file; a layer absent from files gets none.
+// newLayerFixture lays out the geometry and writes each layer's file;
+// a layer absent from files gets none.
 func newLayerFixture(t *testing.T, geo geometry, files map[configengine.Layer]string) layerFixture {
 	t.Helper()
 	fx := layerFixture{anchor: t.TempDir(), board: t.TempDir()}
@@ -144,6 +145,7 @@ func newLayerFixture(t *testing.T, geo geometry, files map[configengine.Layer]st
 	return fx
 }
 
+// mustMkdirAll creates dir and any missing parents.
 func mustMkdirAll(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -165,17 +167,14 @@ func decodeTopLevel(t *testing.T, resolved []byte) map[string]string {
 	return got
 }
 
-// TestLoad_LayerStack pins how the two loaders resolve a module across its layers:
-// template fallback; the highest layer winning key by key; whole replacement of lists, scalars and open maps;
-// each geometry; strict and degrading absent bases; empty upper layers; the staging copy never read as the local layer;
-// one expansion against the anchor's environment; and which fills are logged.
-// It serializes its rows because they swap the process-global logger output.
 func TestLoad_LayerStack(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The rows are not parallel, because they swap the process-global logger output.
 	tests := []struct {
 		name string
 		geo  geometry
-		// hubWide marks the spec hub-wide; machine also gives it a machine key, port.
+		// hubWide marks the spec hub-wide;
+		// machine also gives it a machine key, port.
 		hubWide bool
 		machine bool
 		// seedOnly marks the spec seed-only, so a hub base stays full and logs its fill.
@@ -184,21 +183,26 @@ func TestLoad_LayerStack(t *testing.T) {
 		staging  string
 		// anchorEnv and boardEnv are the .env files of the anchor and the board dir.
 		anchorEnv, boardEnv string
-		// strictErr is the text the strict loader's error holds, when it refuses; the degrading loader still resolves.
+		// strictErr is the text the strict loader's error holds, when it refuses;
+		// the degrading loader still resolves.
 		strictErr string
-		// wantFill is the keys of the one template fill line; empty means no fill line.
+		// wantFill is the keys of the one template fill line;
+		// empty means no fill line.
 		wantFill string
 		// retired is the spec's retired keys.
 		retired map[string]configengine.Category
-		// movedKeys is the spec's move table; a row that sets it loads over the template with areaTemplate appended.
+		// movedKeys is the spec's move table;
+		// a row that sets it loads over the template with the area template appended.
 		movedKeys map[string]string
 		// wantUnknown maps each layer with keys the template lacks to their warning, from both loaders; empty means none.
 		wantUnknown map[configengine.Layer]string
-		// perNameMaps is the spec's per-name maps; a row that sets it loads over the template with perNameTail appended.
+		// perNameMaps is the spec's per-name maps;
+		// a row that sets it loads over the template with the per-name map appended.
 		perNameMaps []string
-		// overlay swaps in overlaySpec, which keeps its own template and per-name maps whatever perNameMaps holds.
+		// overlay swaps in the overlay spec, which keeps its own template and per-name maps whatever perNameMaps holds.
 		overlay bool
-		// refusal lists substrings both loaders must refuse with, marked ErrInvalid; refusalLacks lists those it must not hold.
+		// refusal lists substrings both loaders must refuse with, marked ErrInvalid;
+		// refusalLacks lists those it must not hold.
 		refusal      []string
 		refusalLacks []string
 		want         map[string]string
@@ -513,7 +517,8 @@ func TestLoad_LayerStack(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := logcapture.CaptureVerbose(t)
-			// The OS environment beats .env, so the marker must be unset; Setenv registers the restore.
+			// The OS environment beats .env, so the marker must be unset;
+			// Setenv registers the restore.
 			t.Setenv("LAYER_TEST_MARKER", "")
 			os.Unsetenv("LAYER_TEST_MARKER")
 			fx := newLayerFixture(t, tc.geo, tc.files)
@@ -628,12 +633,6 @@ func TestLoad_LayerStack(t *testing.T) {
 	}
 }
 
-// TestValidateLocal pins the machine-layer rule: the local layer refuses a machine key.
-// It also pins the local-layer rule: a key the template lacks, a shape mismatch, or a category other than none;
-// for a hub-wide module, an unclassified key too; each refusal names the key.
-// An open-map entry, a whole-entry alias, a per-name key some template entry holds under any name;
-// the longest covering entry and an empty document pass.
-// It pins the hub worktree rule too: an executable or sourced-file key is refused, any other key passes.
 func TestValidateLocal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -777,10 +776,6 @@ func TestValidateLocal(t *testing.T) {
 	}
 }
 
-// TestLayers pins the layer reader and the stack merge.
-// Present files load in stack order per geometry; absent files are skipped.
-// A comment-only machine or local file is dropped; a refused machine or local file names itself.
-// A Doc is merged unexpanded, with no template key filled and an Origins entry per top-level key.
 func TestLayers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -968,10 +963,6 @@ func TestLayers(t *testing.T) {
 	}
 }
 
-// TestTopLevelValue pins the one-key reader over the file layers:
-// the highest present layer setting the key decides and its file is named;
-// a key no file sets reads unset though the template holds it;
-// telling the board dir alone reads the default layer alone; an invalid layer file is an error.
 func TestTopLevelValue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1079,6 +1070,7 @@ func TestTopLevelValue(t *testing.T) {
 	}
 }
 
+// mapsEqual reports whether a and b have the same length and b reads a's value under each of a's keys.
 func mapsEqual(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
@@ -1091,8 +1083,6 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
-// TestLayerFile pins which layers apply and where their files live under each geometry, including the base layer,
-// and that the local file is never at the staging path.
 func TestLayerFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1175,9 +1165,6 @@ func annotationsOf(provenance []byte) map[string]string {
 	return notes
 }
 
-// TestProvenance pins that every unit of the resolved configuration is annotated with the highest layer holding it.
-// A unit no layer holds is annotated with the template layer.
-// It also pins that the refusals of the loader apply unchanged.
 func TestProvenance(t *testing.T) {
 	tiergate.Require(t, 0)
 	const base = "name: d\nnested:\n  deep: 2\nlist: [x, y]\nlabels:\n  a: A\nrun: sh\n"

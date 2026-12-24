@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReadAccount pins the letter and the form of each way an account value is written.
 func TestReadAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

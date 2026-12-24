@@ -1,7 +1,5 @@
-// repo.go is planglyph's one call site for quarry.Open and every quarry.Repo query method (TOC, Glyphs, Resolve, EncloseAt, Expand) — the package's entry points into quarry.Repo — and aliases the finding types planindex declares.
-//
-// Beside openRepo and resolveTargets, this file exports five query wrappers — TOC, Glyphs, Resolve, EncloseAt and Expand — each taking worktreeRoot plus that verb's own argument, opening the repository and delegating to the matching quarry.Repo method unchanged.
-// internal/quarrycli calls these rather than importing the facade directly, per the package-ownership-seam Shared Decision.
+// repo.go is planglyph's one call site for quarry.Open and the quarry.Repo query methods.
+// It also aliases the finding types planindex declares.
 
 package planglyph
 
@@ -18,7 +16,9 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// ErrQuarryUnavailable is planindex's error of the same name: quarry failing to answer at all, distinct from any per-target verdict, matched with errors.Is under either name.
+// ErrQuarryUnavailable is planindex's error of the same name:
+// quarry failing to answer at all, distinct from any per-target verdict,
+// matched with errors.Is under either name.
 var ErrQuarryUnavailable = planindex.ErrQuarryUnavailable
 
 // Severity is planindex's closed vocabulary a Finding's own Severity is drawn from.
@@ -34,24 +34,21 @@ const (
 // Finding is planindex's finding type, which every gate of this package reports.
 type Finding = planindex.Finding
 
-// fromValidationError converts v into a Finding stamped SeverityBlocking — the severity every
-// planparser check reports today, per the plan's blocking-policy Shared Decision.
+// fromValidationError returns v as a Finding with SeverityBlocking.
 func fromValidationError(v planparser.ValidationError) Finding {
 	return Finding{Check: v.Check, Card: v.Card, Detail: v.Detail, Severity: SeverityBlocking, Ref: v.Ref}
 }
 
-// openRepo opens a quarry.Repo rooted at worktreeRoot, wrapping any error with ErrQuarryUnavailable
-// so a caller distinguishes an infrastructure failure with errors.Is rather than by string
-// matching.
-// The Repo runs its git through the checked git exec core.
+// openRepo returns a quarry.Repo rooted at worktreeRoot.
+// An error is wrapped in ErrQuarryUnavailable.
 func openRepo(worktreeRoot string) (*quarry.Repo, error) {
 	repo, _, err := openRepoWithGit(worktreeRoot)
 	return repo, err
 }
 
-// openRepoWithGit is openRepo for a query that runs git.
+// openRepoWithGit returns a quarry.Repo rooted at worktreeRoot, for a query that runs git.
 // It also returns the runner of that git, whose failure the caller reads after the query.
-// It is this package's one call to quarry.Open.
+// An error is wrapped in ErrQuarryUnavailable.
 func openRepoWithGit(worktreeRoot string) (*quarry.Repo, *quarryGit, error) {
 	git := &quarryGit{}
 	repo, err := quarry.Open(worktreeRoot, quarry.WithGitRunner(git.run))
@@ -61,8 +58,8 @@ func openRepoWithGit(worktreeRoot string) (*quarry.Repo, *quarryGit, error) {
 	return repo, git, nil
 }
 
-// quarryGit runs one repository's git calls for quarry through the checked git exec core.
-// That git takes lym's own hooks and config overrides.
+// quarryGit is the git runner of one quarry repository.
+// Its git takes lym's own hooks and config overrides.
 type quarryGit struct {
 	// failure is the first error of a call that is not git's own rejection of it.
 	// A git that a signal ended rejected nothing.
@@ -81,11 +78,11 @@ func (g *quarryGit) run(root string, args ...string) ([]byte, error) {
 	return []byte(out), err
 }
 
-// resolveTargets resolves every entry of targets against repo, positionally, wrapping any error
-// with ErrQuarryUnavailable for the same reason openRepo does.
-// It is this package's one call to (*quarry.Repo).Resolve, which is exactly why the coverage guard lives here and nowhere else: every consumer of a batched Resolve answer either iterates the RESULTS slice or looks results up by key with a silent skip on a miss, so an answer covering fewer targets than asked would silently exempt the uncovered targets from the whole resolve-backed pass and the plan would read cleaner than it is.
-// The package already guards its two other batched quarry boundaries against the same positional-contract breach (quarry.Name's length guard in CanonicalizeHandles, the per-key guard in doneCheckVerdicts, R5-6);
-// this closes the last one (crucible round fable-high-r10, F2).
+// resolveTargets resolves every entry of targets against repo, positionally.
+// An error, or an answer without exactly one result per target, is wrapped in ErrQuarryUnavailable.
+// Do not call (*quarry.Repo).Resolve elsewhere in this package:
+// an answer covering fewer targets than asked would silently exempt the rest from the resolve-backed pass,
+// and the plan would read cleaner than it is.
 func resolveTargets(repo *quarry.Repo, targets []string) ([]quarry.ResolveResult, error) {
 	results, err := repo.Resolve(targets)
 	if err != nil {
@@ -97,11 +94,8 @@ func resolveTargets(repo *quarry.Repo, targets []string) ([]quarry.ResolveResult
 	return results, nil
 }
 
-// ensureResolveCoverage reports the ErrQuarryUnavailable-wrapped infrastructure error resolveTargets
-// returns when a batched Resolve answer does not carry exactly one result per target — quarry's own
-// positional contract not holding at a boundary this package cannot see inside. It is split out of
-// resolveTargets so the guard is reachable from a unit test: a real quarry.Repo always satisfies
-// the contract, so no test through one can produce the breach.
+// ensureResolveCoverage returns an error wrapped in ErrQuarryUnavailable
+// when results does not hold exactly one result per entry of targets.
 func ensureResolveCoverage(targets []string, results []quarry.ResolveResult) error {
 	if len(results) != len(targets) {
 		return fmt.Errorf("%w: resolve returned %d result(s) for %d target(s)", ErrQuarryUnavailable, len(results), len(targets))
@@ -109,11 +103,9 @@ func ensureResolveCoverage(targets []string, results []quarry.ResolveResult) err
 	return nil
 }
 
-// TOC opens a quarry.Repo rooted at worktreeRoot and answers a table-of-contents query for target
-// under the zero quarry.TOCOptions — the same default the lym quarry toc verb reports. It returns
-// quarry's own answer and error unchanged, so a caller distinguishes an infrastructure failure
-// from a negative query answer with errors.Is(err, ErrQuarryUnavailable) exactly as openRepo's
-// other callers do.
+// TOC returns the table of contents of target in the repository at worktreeRoot, under the zero quarry.TOCOptions.
+// A failure to open the repository is wrapped in ErrQuarryUnavailable;
+// the query's own answer and error come back unchanged.
 func TOC(worktreeRoot, target string) (quarry.DirAnswer, error) {
 	repo, err := openRepo(worktreeRoot)
 	if err != nil {
@@ -122,9 +114,9 @@ func TOC(worktreeRoot, target string) (quarry.DirAnswer, error) {
 	return repo.TOC(target, quarry.TOCOptions{})
 }
 
-// Glyphs opens a quarry.Repo rooted at worktreeRoot and answers a glyphs query for target under
-// quarry.GlyphsOptions, the frozen preset (*quarry.Repo).Glyphs already queries under. It returns
-// quarry's own answer and error unchanged.
+// Glyphs returns the glyphs of target in the repository at worktreeRoot, under the frozen preset quarry.GlyphsOptions.
+// A failure to open the repository is wrapped in ErrQuarryUnavailable;
+// the query's own answer and error come back unchanged.
 func Glyphs(worktreeRoot, target string) (quarry.GlyphsAnswer, error) {
 	repo, err := openRepo(worktreeRoot)
 	if err != nil {
@@ -189,11 +181,11 @@ func Resolve(worktreeRoot string, targets []string) ([]quarry.ResolveResult, err
 	return resolveTargets(repo, targets)
 }
 
-// EncloseAt opens a quarry.Repo rooted at worktreeRoot and maps each of targets, spelled path:line, to the innermost members enclosing it, positionally.
+// EncloseAt maps each of targets, spelled path:line, to the innermost members enclosing it, positionally,
+// in the repository at worktreeRoot.
 // A non-empty rev answers against the files committed at rev, and an empty rev against the working tree.
-// It returns quarry's own result slice unchanged; a failed call, or an answer that does not carry exactly one result per target, is wrapped in ErrQuarryUnavailable.
+// A failed call, or an answer without exactly one result per target, is wrapped in ErrQuarryUnavailable.
 // A git call that failed other than by git rejecting it returns its error as itself, outside ErrQuarryUnavailable.
-// It is this package's one call to (*quarry.Repo).EncloseAt.
 func EncloseAt(worktreeRoot, rev string, targets []string) ([]quarry.EncloseResult, error) {
 	repo, git, err := openRepoWithGit(worktreeRoot)
 	if err != nil {
@@ -213,8 +205,9 @@ func EncloseAt(worktreeRoot, rev string, targets []string) ([]quarry.EncloseResu
 	return results, nil
 }
 
-// Expand opens a quarry.Repo rooted at worktreeRoot and answers an expand query for target. It
-// returns quarry's own answer and error unchanged.
+// Expand returns the expansion of target in the repository at worktreeRoot.
+// A failure to open the repository is wrapped in ErrQuarryUnavailable;
+// the query's own answer and error come back unchanged.
 func Expand(worktreeRoot, target string) (quarry.ExpandAnswer, error) {
 	repo, err := openRepo(worktreeRoot)
 	if err != nil {

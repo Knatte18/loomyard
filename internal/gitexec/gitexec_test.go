@@ -16,11 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 )
 
-// TestRunGit pins RunGit's contract: a successful command returns its stdout with exit 0;
-// a non-zero exit is reported through the exit code and stderr with a nil error;
-// and an exec-level failure (a cwd that does not exist) returns exit -1 with blanked stdout and stderr.
-// The non-zero row also shows the cwd parameter is respected:
-// run in the package directory instead, `git status` would succeed.
 func TestRunGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -41,6 +36,8 @@ func TestRunGit(t *testing.T) {
 			wantExit:   func(code int) bool { return code == 0 },
 			wantStdout: true,
 		},
+		// This row also shows the cwd parameter is respected:
+		// run in the package directory instead, `git status` would succeed.
 		{
 			name:       "non-zero exit",
 			args:       []string{"status"},
@@ -77,18 +74,9 @@ func TestRunGit(t *testing.T) {
 	}
 }
 
-// TestRun pins Run's contract: a successful command returns its stdout with a nil error;
-// a non-zero exit is recoverable via errors.As as *gitexec.GitError;
-// the error carries the exit code, the args and dir it was given, and non-empty stderr;
-// and an exec-level failure (a cwd that does not exist) returns a non-nil error;
-// errors.As does not match that error as *gitexec.GitError, the distinction every errors.As recovery site depends on.
-// One row sets GIT_DIR and GIT_WORK_TREE to a second repository;
-// the child must still answer the directory it was run in, because git children never inherit those two variables.
-// Another sets GIT_OPTIONAL_LOCKS=1 and asserts the child sees it as 0 alone,
-// so a read-only command never takes the index lock.
-// Those rows touch process-global state, the environment, so the test does not call t.Parallel; its table rows do.
 func TestRun(t *testing.T) {
 	tiergate.Require(t, 1)
+	// This test is serial: some of its subtests set environment variables, which are process-global.
 
 	nonZeroArgs := []string{"log", "--format=stdout-marker", "-1"}
 	nonZeroDir := t.TempDir()
@@ -182,6 +170,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("turns optional locks off", func(t *testing.T) {
+		// With optional locks off, a read-only command never takes the index lock.
 		t.Setenv("GIT_OPTIONAL_LOCKS", "1")
 
 		got, err := gitexec.Run([]string{"-c", "alias.lymenv=!env", "lymenv"}, t.TempDir())
@@ -210,10 +199,6 @@ func TestRun(t *testing.T) {
 	})
 }
 
-// TestRun_StdoutOnError tests that stdout is still returned alongside a *GitError.
-// It runs a command that writes to stdout and then exits non-zero:
-// `git diff --exit-code` prints the diff to stdout and exits 1 when the working tree differs from the last commit.
-//
 //testtiming:keep pins that stdout is returned alongside a *GitError, which the covering tests discard
 func TestRun_StdoutOnError(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -238,6 +223,7 @@ func TestRun_StdoutOnError(t *testing.T) {
 		t.Fatalf("failed to modify a.txt: %v", err)
 	}
 
+	// `git diff --exit-code` prints the diff to stdout and exits 1 when the working tree differs from the last commit.
 	diffArgs := []string{"diff", "--exit-code", "--", "a.txt"}
 	forms := map[string]func() (string, error){
 		"Run":      func() (string, error) { return gitexec.Run(diffArgs, tempDir) },
@@ -262,11 +248,12 @@ func TestRun_StdoutOnError(t *testing.T) {
 	}
 }
 
-// TestCheckFloor pins the once-per-process git floor check through every entry point.
-// It is serial: it replaces the process-global version probe and floor cache, which no parallel test may see.
 func TestCheckFloor(t *testing.T) {
 	tiergate.Require(t, 1)
+	// This test is serial: it replaces the process-global version probe and floor cache,
+	// which no parallel test may see.
 	// countingProbe scripts one answer per call, repeating the last, and counts the calls.
+	// answer is what one call of a scripted version probe returns.
 	type answer struct {
 		line string
 		err  error

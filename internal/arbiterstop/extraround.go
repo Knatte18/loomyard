@@ -10,7 +10,7 @@ import (
 
 // ExtraRoundOpen reports whether the escalated round facts describe may take its segment's extra round past the hard cap.
 // When it may not, closed says why.
-// It may where the round awaits a decision and the Bouncer recorded it at or past the perch's hard cap.
+// It may where the round awaits a decision and was recorded at or past the perch's hard cap.
 // Every input must also have read, a BLOCKING finding must be open, and the segment must hold no grant yet.
 func ExtraRoundOpen(facts shedadapters.EscalationFacts) (open bool, closed string) {
 	switch {

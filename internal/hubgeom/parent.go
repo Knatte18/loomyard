@@ -33,7 +33,6 @@ type Parent struct {
 // A hub with no recorded shortname yields no parent and a warning, since no name can be formed.
 // The name depends only on the recorded parent worktree, the shortname and whether that parent is the prime.
 // It never depends on the parent still existing.
-// Origin read errors, and any other error telling the prime from a pair, are returned.
 func ResolveParent(l *lymcwd.Location) (Parent, error) {
 	origin, originFound, err := fabricengine.ReadOriginFor(l, l.WorktreeName)
 	if err != nil {
@@ -54,7 +53,7 @@ func ResolveParent(l *lymcwd.Location) (Parent, error) {
 	return decideParent(shortname, origin, originFound, parentIsPrime)
 }
 
-// parentNameOrEmpty returns the parent agent name of l for the geometry tellers, or "" when it cannot be resolved.
+// parentNameOrEmpty returns the parent agent name of l, or "" when it cannot be resolved.
 // The unresolved case logs a warning that names consumer, since the parent is an optional escalation channel.
 func parentNameOrEmpty(l *lymcwd.Location, consumer string) string {
 	resolved, err := ResolveParent(l)

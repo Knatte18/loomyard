@@ -27,7 +27,8 @@ type haltLine struct {
 	Row     string
 	Class   string
 	Settler string
-	// Ended says how the halt ended; it is empty for an open halt.
+	// Ended says how the halt ended;
+	// it is empty for an open halt.
 	Ended string
 	Open  bool
 }
@@ -74,7 +75,8 @@ func runHalts(run HubRun) []haltLine {
 			if next.By != "" {
 				by = " by " + next.By
 			}
-			// A call's start is when the run went on; a goto's entry records only when it was made.
+			// A call's start is when the run went on;
+			// a goto's entry records only when it was made.
 			if at := cmp.Or(parseStamp(next.StartedAt), parseStamp(next.At)); !at.IsZero() {
 				when = ", " + at.Local().Format(clockFormat)
 			}

@@ -1,5 +1,4 @@
 // anomaly_test.go holds table tests for DetectCrashResume and ClassifyHalt.
-// The tests use hand-built observations, states and reasons.
 // It is untagged (Tier 1): no spawn, no git, no filesystem I/O, since the classifier is pure.
 
 package loomengine

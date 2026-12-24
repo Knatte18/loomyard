@@ -1,7 +1,6 @@
 // callerset_enforcement_test.go pins the sole-wiring invariant:
 // internal/cliwire is the only production package that calls internal/standalonestate's Derive.
-// Standalone-capable CLIs get the derived state directory from cliwire's ResolveStandalone.
-// Test files are exempt: they call Derive directly to build fixtures or to assert the derivation end-to-end.
+// Test files are exempt, so they may call Derive directly to build fixtures or to assert the derivation end-to-end.
 
 package cliwire
 
@@ -16,8 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedDeriveCallerDir is the only package directory (relative to the repository root) whose
-// production code may call standalonestate.Derive.
+// allowedDeriveCallerDir is the only package directory (relative to the repository root)
+// whose production code may call standalonestate.Derive.
 const allowedDeriveCallerDir = "internal/cliwire"
 
 // minDeriveScanFiles is the vacuous-scan floor for the caller-set walk.
@@ -72,10 +71,9 @@ func TestDeriveCallerSet_CliwireOnly(t *testing.T) {
 	}
 }
 
-// standalonestateImportAlias returns the local identifier astFile uses to refer to the
-// standalonestate package, and whether astFile imports standalonestate at all. It honors an explicit
-// import alias, falling back to the default package name "standalonestate" when the import carries no
-// alias.
+// standalonestateImportAlias returns the local identifier astFile uses to refer to the standalonestate package,
+// and whether astFile imports standalonestate at all.
+// The identifier is the explicit import alias, or the default package name "standalonestate" when there is none.
 func standalonestateImportAlias(astFile *ast.File) (alias string, imported bool) {
 	const standalonestateImportPath = `"github.com/Knatte18/loomyard/internal/standalonestate"`
 	for _, imp := range astFile.Imports {
@@ -90,14 +88,10 @@ func standalonestateImportAlias(astFile *ast.File) (alias string, imported bool)
 	return "", false
 }
 
-// callsDerive reports whether astFile names standalonestate's Derive, either by calling it
-// directly (standalonestate.Derive(...)) or by capturing it as a function value (var deriveFn =
-// standalonestate.Derive, later invoked as deriveFn(...)).
-// It matches on the AST selector expression rather than raw text.
-//
-// It walks every *ast.SelectorExpr in the file, not only those in a CallExpr.Fun position,
-// so the right-hand side of a var or const spec that captures Derive is matched too.
-// A selector naming Derive counts as naming the symbol whether or not it sits inside a call.
+// callsDerive reports whether astFile names standalonestate's Derive through the identifier standalonestateAlias,
+// either by calling it directly (standalonestate.Derive(...))
+// or by capturing it as a function value (var deriveFn = standalonestate.Derive, later invoked as deriveFn(...)).
+// A mention in a comment or string does not count.
 func callsDerive(astFile *ast.File, standalonestateAlias string) bool {
 	found := false
 	ast.Inspect(astFile, func(n ast.Node) bool {
@@ -118,10 +112,8 @@ func callsDerive(astFile *ast.File, standalonestateAlias string) bool {
 	return found
 }
 
-// TestCallsDerive is a direct unit test over callsDerive, so each regression lives beside the function it protects.
-// Capturing Derive as a function value makes a package a production caller, just as a direct call does,
-// so it must be caught the same way.
-// Direct calls must still be caught after the match widens to bare selector expressions.
+// TestCallsDerive pins that a direct call and a captured function value are both caught:
+// capturing Derive as a function value makes a package a production caller, as a direct call does.
 // The match must still discriminate on both the selected name and the receiver alias,
 // so an unrelated method named Derive is not a false positive.
 //

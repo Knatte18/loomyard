@@ -54,7 +54,6 @@ func (c *Condition) UnmarshalJSON(data []byte) error {
 }
 
 // conditionText returns the JSON form of c, and the empty string for no condition.
-// It is the value the Bolt replayer compares and reports for an entry's condition.
 func conditionText(c *Condition) string {
 	if c == nil {
 		return ""
@@ -90,7 +89,7 @@ func validateCondition(slug string, c *Condition) error {
 // TrackQuery reports whether the repository a render serves tracks a file matching glob.
 type TrackQuery func(glob string) (bool, error)
 
-// trackQueryAt returns the query of the repository holding anchor, which asks git once per glob.
+// trackQueryAt returns the query of the repository holding anchor, which keeps the first answer it reads for each glob.
 // An empty anchor names no repository, which tracks nothing.
 func trackQueryAt(anchor string) TrackQuery {
 	asked := map[string]bool{}

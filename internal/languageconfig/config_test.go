@@ -1,5 +1,5 @@
 // config_test.go verifies Load's degrade and content-failure paths for language.yaml.
-// It seeds its fixtures with os.MkdirAll and os.WriteFile under t.TempDir, so the tests spawn no process.
+// It spawns no process.
 
 package languageconfig_test
 
@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// writeFile writes content to the file at path, creating any missing parent directories.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

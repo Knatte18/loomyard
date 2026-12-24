@@ -1,5 +1,4 @@
 // gogit_test.go tests the go-git backed reads of Repo from inside package gitrepo.
-// The gitrepo_test package is separate, so this file cannot reach its types even though both share the directory.
 
 package gitrepo
 
@@ -32,9 +31,6 @@ func newStandaloneRepo(t *testing.T) (dir string, repo *Repo) {
 	return dir, New(dir)
 }
 
-// TestGoGit_StandaloneRepo covers object reads over a pack set that changes on disk.
-// A pack deleted or written since the index was built, also while a read runs, hides no object,
-// and a broken index is an error instead of a missing object.
 func TestGoGit_StandaloneRepo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -129,21 +125,15 @@ func TestGoGit_StandaloneRepo(t *testing.T) {
 const packIndexFixtureBlobs = 100_000
 
 // packIndexMinBytesPerObject is the least a pack index holds per object once a packed object was read:
-// the decoded index and go-git's map from each offset back to its object's name.
+// the decoded index and the map from each offset back to its object's name.
 const packIndexMinBytesPerObject = 64
 
 // releasedHeapSlack is how far above the heap before the read the live heap may stay once the store released its memory.
 const releasedHeapSlack = 1 << 20
 
-// TestObjectStore_ReleaseReturnsPackIndexMemory reads a packed commit of a repository with a large pack.
-// The pack holds packIndexFixtureBlobs blobs and the commit.
-// The read decodes the index of every pack, so a waiting process's reads of a large repository leave the same index live.
-// It checks that the read keeps the pack index live and that each way a store releases its memory drops it:
-// a store left idle on a fake clock, with a ref polled during the idle period and after it, and ReleaseObjectMemory.
-// It logs the live heap the index held and, on the real clock, how long the index took to decode.
-// It measures the whole process's heap, so it calls no t.Parallel and its steps run one after another.
 func TestObjectStore_ReleaseReturnsPackIndexMemory(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The test measures the whole process's heap, so it calls no t.Parallel and its steps run one after another.
 	tests := []struct {
 		name string
 		// fakeClock runs the step in a synctest bubble, where release can wait out the idle period.
@@ -204,7 +194,7 @@ func TestObjectStore_ReleaseReturnsPackIndexMemory(t *testing.T) {
 	}
 }
 
-// writePackedBlobs writes count distinct blobs into one new pack of the repository at dir, through git fast-import.
+// writePackedBlobs writes count distinct blobs into one new pack of the repository at dir.
 // The pack also holds a new commit on main over the tree of the one before.
 func writePackedBlobs(t *testing.T, dir string, count int) {
 	t.Helper()
@@ -219,7 +209,7 @@ func writePackedBlobs(t *testing.T, dir string, count int) {
 	}
 }
 
-// liveHeapBytes collects twice and returns the bytes of the heap objects still reachable.
+// liveHeapBytes returns the bytes of the heap objects still reachable.
 func liveHeapBytes() uint64 {
 	runtime.GC()
 	runtime.GC()

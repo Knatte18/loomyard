@@ -1,5 +1,5 @@
 // hubtemplate_integration_test.go declares the one hub template the package's hub tests copy, and the slugs of its pairs.
-// The template is built once per test binary, so a test that copies it starts with every pair made and pushed.
+// A test that copies the template starts with every pair made and pushed.
 
 package hubgeom_test
 

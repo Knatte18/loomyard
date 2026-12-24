@@ -1,6 +1,4 @@
 // configtemplate.go holds the default loom.yaml template for the config module.
-//
-// The template is embedded from template.yaml at build time.
 
 package loomengine
 

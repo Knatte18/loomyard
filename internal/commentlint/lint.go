@@ -51,6 +51,7 @@ var (
 	auxiliaries        = wordSet("is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "can", "could", "will", "would", "shall", "should", "may", "might", "must")
 )
 
+// wordSet returns a set that holds words.
 func wordSet(words ...string) map[string]bool {
 	set := make(map[string]bool, len(words))
 	for _, word := range words {
@@ -59,12 +60,11 @@ func wordSet(words ...string) map[string]bool {
 	return set
 }
 
-// Lint returns the comment line findings of the source files in worktree's working tree that differ from base:
+// Lint returns the comment line findings of the source files in worktree's working tree that differ from base,
+// uncommitted edits and untracked files included:
 // the new fixed-column-wrapped breaks in their `//` comment blocks,
 // and the new or changed comment lines whose text reaches LineLengthLimit.
 // A source file is one whose extension is in extensions, and its text is scanned as Go source.
-// It reads the working tree, uncommitted edits and untracked files included,
-// so a fix is checked before it is committed.
 // An empty base is HEAD.
 // Findings are ordered by file path, then line.
 func Lint(worktree, base string, extensions []string) ([]Finding, error) {
@@ -77,7 +77,7 @@ func Lint(worktree, base string, extensions []string) ([]Finding, error) {
 // LintCommitRange returns the comment line findings that the commits from base to HEAD create in worktree's source files:
 // the new fixed-column-wrapped breaks and the new or changed comment lines whose text reaches LineLengthLimit.
 // A source file is one whose extension is in extensions, and its text is scanned as Go source.
-// It reads HEAD, never the working tree, so it checks the committed tree a gate verifies.
+// It reads HEAD, never the working tree, so it checks the committed tree.
 func LintCommitRange(worktree, base string, extensions []string) ([]Finding, error) {
 	return lintChanges(worktree, base, false, extensions)
 }
@@ -130,7 +130,7 @@ type commentLine struct {
 	content string
 }
 
-// raw is the text after `//`, before the conventional space is removed.
+// raw returns the text after `//`, before the conventional space is removed.
 func (l commentLine) raw() string { return strings.TrimPrefix(l.literal, "//") }
 
 // commentBlocks returns the runs of consecutive `//` comment lines in src that each start their line.

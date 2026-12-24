@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestConcludeHalf pins the precedence of a half's endings:
-// the result shape, the error, the reads still due and the fork audit's answer for each.
 func TestConcludeHalf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -28,7 +26,8 @@ func TestConcludeHalf(t *testing.T) {
 		facts conclusionFacts
 		// want is the conclusion without its error.
 		want conclusion
-		// wantErr is text the error must contain, empty for no error; wantErrIs lists what it must wrap.
+		// wantErr is text the error must contain, empty for no error;
+		// wantErrIs lists what it must wrap.
 		wantErr   string
 		wantErrIs []error
 	}{

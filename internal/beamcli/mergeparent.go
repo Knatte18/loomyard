@@ -19,19 +19,12 @@ const mergeParentMinRounds = 1
 
 // mergeParent files the merge task of the beam named by slug.
 // It returns the task's slug, the parent branch it merges, whether its Code-Review perch runs, and how the run follows.
-// It refuses an entry that is no open beam with its pair on this machine,
-// and a beam another machine owns, or whose parent another machine owns.
-// It refuses a beam whose pawl run is absent or not at Beam-Await, and a beam whose ready record stands:
-// a member filed after the flag never starts, and its open entry holds the landing.
-// It also refuses a beam whose origin record names no parent branch, and a beam that already holds an open merge task.
-// The task is a released darn task in the beam's project, carrying the beam's labels,
-// so the beam's dobby starts it as any member.
+// The task is a released darn task in the beam's project, carrying the beam's labels.
 // Only a merge that stops on a conflict needs a review of its own, since the beam's pull request reviews the merge again.
 // For one, the task's run settings set the Code-Review budget to the hub's, or to one round when the hub's is lower.
 // A hard cap sits above it.
 // For any other merge, a beam only behind its parent included, they set the budget to 0, which turns the perch off.
-// The per-task lookup reads beam.pull_request as merge-in for a merge task.
-// That lands the task with no pull request, by a true merge, so the beam keeps the parent's commit as an ancestor.
+// The task lands with no pull request, by a true merge, so the beam keeps the parent's commit as an ancestor.
 func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam merge-parent"
 	if err := judgeAwaitingBeam(deps, verb, slug); err != nil {
@@ -105,7 +98,7 @@ func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 	}, nil
 }
 
-// openMergeTask returns the slug of a merge task of beam that is not done, found by its project and its slug's suffix.
+// openMergeTask returns the slug of a merge task of beam that is not done.
 func openMergeTask(tasks []boardengine.Task, beam string) (string, bool) {
 	for _, task := range tasks {
 		if task.Kind == boardengine.KindTask && task.Project == beam && !boardengine.IsDoneStatus(task.Status) && fabriclayout.IsMergeTaskSlug(task.Slug) {
@@ -117,7 +110,7 @@ func openMergeTask(tasks []boardengine.Task, beam string) (string, bool) {
 
 // freeMergeTaskSlug returns the first merge task slug of beam that no board entry and no slug in held holds.
 // held names the slugs of run directories and task branches.
-// A completed run or a leftover task branch refuses a start under its slug after its board entry is gone.
+// The slug of a completed run or a leftover task branch stays taken after its board entry is gone.
 // The candidates are the beam's slug with the merge task suffix, then the same with -2, -3 and so on.
 // The beam's slug is cut so the whole fits the board's slug length.
 func freeMergeTaskSlug(tasks []boardengine.Task, held []string, beam string) string {
@@ -144,7 +137,7 @@ func freeMergeTaskSlug(tasks []boardengine.Task, held []string, beam string) str
 }
 
 // mergeParentBody returns the body of the merge task of beam, which merges parentBranch.
-// The decision record carries it as the task's goal, so it instructs the darn writer,
+// The body is the task's goal, so it instructs the darn writer,
 // and the Code-Review perch when reviewed is true.
 func mergeParentBody(beam, parentBranch string, reviewed bool) string {
 	body := fmt.Sprintf(`Merge in from parent: bring the parent branch %[2]s into the beam %[1]s.

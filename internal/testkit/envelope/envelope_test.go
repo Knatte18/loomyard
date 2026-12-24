@@ -1,3 +1,5 @@
+// envelope_test.go tests the decoding of a JSON envelope, and the checks that require it to be ok or an error.
+
 package envelope
 
 import (
@@ -15,10 +17,13 @@ type recordingTB struct {
 	msg string
 }
 
+// fatalSignal is the panic value that stands for a call to Fatalf.
 type fatalSignal struct{}
 
+// Helper does nothing.
 func (r *recordingTB) Helper() {}
 
+// Fatalf records format, without applying args, and panics with fatalSignal.
 func (r *recordingTB) Fatalf(format string, args ...any) {
 	r.msg = format
 	panic(fatalSignal{})

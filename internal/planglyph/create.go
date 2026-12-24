@@ -1,10 +1,6 @@
-// create.go implements createFindings, the per-group inversion a Create group's own targets
-// require, plus createTargetSet, the exclusion set resolvePass uses to keep statusFindings
-// (resolve.go) from also reporting on the same targets — otherwise the same target would produce
-// both a glyph-not-found finding and a pass, a contradiction in one report.
-//
-// This check also discharges the plan spec's own card-types table obligation for Create — "none —
-// check nothing equivalent exists first" — which had no mechanical implementation before.
+// create.go checks the targets of Create groups, as the plan spec's card-types table asks of Create:
+// "none — check nothing equivalent exists first".
+// The status check must skip these targets, or one report would hold both a glyph-not-found finding and a pass for one.
 
 package planglyph
 
@@ -16,9 +12,7 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// createTargetSet returns the set of every Create group's own Refs across plan, whether
-// handle-shaped or glyph-shaped: resolvePass excludes these from statusFindings, and this file's
-// own createFindings handles them instead.
+// createTargetSet returns the set of every Create group's own Refs across plan, whether handle-shaped or glyph-shaped.
 func createTargetSet(plan *planparser.Plan) map[string]bool {
 	set := make(map[string]bool)
 	for _, c := range plan.Cards {
@@ -36,7 +30,7 @@ func createTargetSet(plan *planparser.Plan) map[string]bool {
 
 // createdHandleGlyphs maps the glyph each Create handle names to the number of the earliest card that creates it.
 // A card of forthcoming creates before every card of current, so it maps to 0.
-// The glyph is the handle's body, which is the member's glyph once canonicalization has rewritten the handle;
+// The glyph is the handle's body, which is the member's glyph when the handle is in canonical form;
 // a handle still in draft form maps under its draft body.
 func createdHandleGlyphs(current, forthcoming *planparser.Plan) map[string]int {
 	created := make(map[string]int)
@@ -65,8 +59,7 @@ func createdHandleGlyphs(current, forthcoming *planparser.Plan) map[string]int {
 	return created
 }
 
-// resultByTarget indexes results by their own Target, for a group-scoped lookup by both
-// createFindings and CanonicalizeHandles (handle.go).
+// resultByTarget indexes results by their own Target.
 func resultByTarget(results []quarry.ResolveResult) map[string]quarry.ResolveResult {
 	index := make(map[string]quarry.ResolveResult, len(results))
 	for _, r := range results {
@@ -75,22 +68,18 @@ func resultByTarget(results []quarry.ResolveResult) map[string]quarry.ResolveRes
 	return index
 }
 
-// createHandleResults resolves the expected glyph standing behind every Create group's plan:
-// handle, in one batched call, and returns the answers keyed by the HANDLE each one is for — the
-// spelling the card itself carries, so createFindings can look a handle up exactly as it looks a
-// glyph up.
+// createHandleResults returns the resolve answer for the glyph each Create group's plan: handle stands for,
+// keyed by the handle as the card spells it; a handle whose body its alphabet rejects gets none.
+// plan must already be canonicalized, since a handle's expected glyph is not known before that.
 //
-// It is a second batched Resolve, and deliberately so: a handle's expected glyph is only knowable
-// after CanonicalizeHandles has computed it, and canonicalization itself consumes the first batched
-// Resolve's answers. The one-batched-call discipline is per pass, not per validation; the
-// alternative is leaving the Create inversion inert for handles, which is exactly the defect this
-// exists to close — and the inversion is the check that keeps a misspelled unit from silently
-// creating a package nobody intended, in the one shape (a handle) the plan format prescribes for
-// creating something genuinely new.
-//
-// It must run against an already-canonicalized plan; resolvePass is its only caller and does.
+// These answers take a second batched resolve, deliberately:
+// canonicalization consumes the first one's answers, and the one-batched-call discipline is per pass,
+// not per validation.
+// Without them the Create check is inert for handles, the one shape the plan format prescribes
+// for creating something new, and a misspelled unit could silently create a package nobody intended.
 func createHandleResults(repo *quarry.Repo, plan *planparser.Plan) (map[string]quarry.ResolveResult, error) {
-	expected := make(map[string]string) // handle -> the glyph it stands for
+	// handle -> the glyph it stands for
+	expected := make(map[string]string)
 	var targets []string
 	for _, c := range plan.Cards {
 		for _, g := range c.TargetGroups {
@@ -104,7 +93,7 @@ func createHandleResults(repo *quarry.Repo, plan *planparser.Plan) (map[string]q
 				if _, seen := expected[ref]; seen {
 					continue
 				}
-				// CanonicalizeHandles already reported a body its alphabet rejects as handle-name-failed; quarry is not asked about it.
+				// CanonicalizeHandles already reported a body its alphabet rejects as handle-name-failed.
 				if _, _, named := createHandleGlyph(plan, c.ID(), ref); !named {
 					continue
 				}
@@ -127,16 +116,12 @@ func createHandleResults(repo *quarry.Repo, plan *planparser.Plan) (map[string]q
 	return matchHandleResults(expected, results)
 }
 
-// matchHandleResults re-keys a batched Resolve answer over expected's glyph keys by the HANDLE each
-// answer is for, erroring with ErrQuarryUnavailable when any expected glyph got no answer. Every key
-// in expected was put into the resolve's own target list by createHandleResults itself, so a missing
-// answer is quarry's positional contract not holding (resolveTargets' length guard leaves only the
-// echo-mismatch case, where a result's Target is not the string asked about). Dropping the handle
-// instead made createFindings read the absence as "not a glyph target" and skip the Create inversion
-// for it entirely — under the inversion, silence means "does not exist yet, carry on". Same
-// disposition as doneCheckVerdicts' per-key guard, R5-6 (crucible round fable-high-r10, F3).
-// It is split out of createHandleResults so the guard is reachable from a unit test: a real
-// quarry.Repo cannot produce the breach.
+// matchHandleResults returns the answers of results keyed by handle,
+// where expected maps each handle onto the glyph it stands for.
+// A handle with no answer must not be dropped: the Create check would read the absence as "not a glyph target"
+// and skip it, and under that check silence means "does not exist yet, carry on".
+// It stands apart from the resolve so that a unit test can reach its guard:
+// a real quarry.Repo cannot leave an expected glyph unanswered.
 func matchHandleResults(expected map[string]string, results []quarry.ResolveResult) (map[string]quarry.ResolveResult, error) {
 	byGlyph := resultByTarget(results)
 	byHandle := make(map[string]quarry.ResolveResult, len(expected))
@@ -150,28 +135,24 @@ func matchHandleResults(expected map[string]string, results []quarry.ResolveResu
 	return byHandle, nil
 }
 
-// createFindings inverts the resolve verdict for every Create group's own targets, glyph-shaped and
-// handle-shaped alike — index is keyed by the ref as the card spells it, so a handle resolves
-// through the answer createHandleResults collected for the glyph it stands for. A found or
-// multipart result is the blocking finding create-already-exists, naming the target and the status
-// that contradicts it. An ambiguous result is the same blocking create-already-exists finding,
-// naming every candidate's file and build constraint, partitioned by build constraints or not:
-// several existing declarations occupy that name, which contradicts a card creating it exactly as
-// one existing declaration does.
-// A not_found result with unit: found passes with no finding: creating a
-// package is creating its first symbol, so demanding unit: found is incoherent for a Create target
-// — the package does not exist apart from its files. A not_found result with unit: not_found
-// produces the informational finding create-new-unit, naming the new unit explicitly, so a
-// misspelled unit cannot silently create a package nobody intended.
+// createFindings returns the findings on the targets of every Create group, glyph-shaped and handle-shaped alike,
+// where a target that already exists is a fault.
+// index holds the resolve answers keyed by the ref as the card spells it; a ref with no answer there is skipped.
 //
-// Every other answer fails CLOSED, as the blocking finding glyph-rejected. A Create target is
-// excluded from statusFindings by resolvePass, and statusFindings owns the only other reader of a
-// result carrying NO Status — quarry's pre-resolution rejection of the target string itself — so
-// without this arm such a result had no reader at all on either side of that split and passed the
-// Create inversion in silence, which under this inversion means "the target does not exist yet,
-// carry on" (crucible round opus-high-r9, R9-6). The same arm covers a status outside quarry's
-// four-value vocabulary, so that vocabulary can only ever widen deliberately — the disposition
-// crucible round opus-medium-r6's R6-27 already settled for an unrecognized plan-finding severity.
+// A found or multipart result is the blocking create-already-exists, naming the target and the status.
+// An ambiguous result is the same blocking finding, whether or not build constraints partition the candidates,
+// since several existing declarations occupying the name contradict creating it exactly as one does;
+// it names every candidate's file and build constraint, or the matching alphabets when there are no candidates.
+// A not_found result with unit: found passes: creating a package is creating its first symbol,
+// and the package does not exist apart from its files, so demanding unit: found of a Create target is incoherent.
+// A not_found result with unit: not_found is the informational create-new-unit, which names the target,
+// so that a misspelled unit cannot silently create a package nobody intended.
+//
+// Every other answer fails closed, as the blocking glyph-rejected:
+// a result with no Status, which rejects the target string itself, or a status outside the four-value vocabulary,
+// so that the vocabulary can only widen deliberately.
+// Create targets are left out of the status check, so passing such an answer would mean in silence
+// that the target does not exist yet.
 func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string]quarry.ResolveResult) []Finding {
 	var findings []Finding
 
@@ -183,7 +164,8 @@ func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string
 			for _, t := range g.Refs {
 				r, ok := index[t]
 				if !ok {
-					continue // a path, a bare symbol, or any ref collectGlyphTargets excluded.
+					// A path, a bare symbol, or any ref collectGlyphTargets excluded.
+					continue
 				}
 
 				switch r.Status {
@@ -214,22 +196,12 @@ func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string
 							Severity: SeverityInformational,
 						})
 					}
-					// unit: found passes with no finding.
 				default:
-					// Only genuinely unreadable answers reach here now: a pre-resolution rejection
-					// (no Status) and any value outside quarry's four-value vocabulary.
-					// StatusAmbiguous used to be routed here too, on the reasoning that an ambiguous
-					// Create target IS the create-already-exists hazard and needed no third
-					// disposition. The disposition was right and is unchanged -- blocking, and for
-					// the same reason -- but the DETAIL was rendered by unreadableStatusDetail, whose
-					// non-rejection branch reads "answered the unrecognized resolve status", and
-					// ambiguous is a status quarry documents and Status.Known() admits. The message
-					// therefore told an operator that quarry had returned something lym could not
-					// read, when lym reads it perfectly and is refusing the plan because a
-					// declaration already occupies that name -- sending them at quarry instead of at
-					// their own card, with no mention of the remedy or the colliding candidates
-					// (crucible round opus5-high-r1, F3). Ambiguous now has its own arm above,
-					// reporting create-already-exists with its candidates named.
+					// Only unreadable answers belong here: a pre-resolution rejection (no Status)
+					// and any value outside quarry's four-value vocabulary.
+					// Never route StatusAmbiguous here: the detail would call a documented status unrecognized,
+					// sending the operator at quarry instead of at their own card,
+					// with no mention of the remedy or the colliding candidates.
 					findings = append(findings, Finding{
 						Check:    "glyph-rejected",
 						Card:     c.ID(),

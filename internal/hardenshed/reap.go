@@ -85,22 +85,19 @@ type ReapDeps struct {
 	CallerPID int
 }
 
-// rootProcess is a process naming the sandbox root, with the start time EndProcess signals it by.
+// rootProcess is a process naming the sandbox root, with the start time it is signalled by.
 type rootProcess struct {
 	entry     StrayEntry
 	startTime string
 }
 
-// Reap ends every process and reed server the sandbox hubs of deps.Root left behind, then empties the root.
-// It lists the stray servers and root-naming processes it finds.
-// It ends each recorded hub's recorded processes and stops each recorded hub's reed server.
-// It ends the unrecorded root-naming processes.
-// It removes every entry under the root but the hub list.
+// Reap ends every process and reed server the sandbox hubs of deps.Root left behind,
+// then empties the root of all but the hub list and its lock.
+// It returns the stray servers and root-naming processes it finds.
 // A hub's list entry is pruned once its server is stopped or none was live.
 // A hub whose directory is gone is therefore still reaped.
 // The caller and its ancestors are never ended.
 // It touches only servers of recorded hubs and processes naming the root.
-// A failed step does not stop the others, and the failures are returned joined.
 func Reap(deps ReapDeps) ([]StrayEntry, error) {
 	hubs, err := ListSandbox(deps.Root)
 	if err != nil {
@@ -211,7 +208,7 @@ func (deps ReapDeps) rootProcesses(recorded map[int]bool) ([]rootProcess, error)
 	return found, nil
 }
 
-// protectedPIDs returns the caller's pid and the pids of its ancestors, read from the process table's parent pids.
+// protectedPIDs returns the caller's pid and the pids of its ancestors.
 func (deps ReapDeps) protectedPIDs() (map[int]bool, error) {
 	protected := map[int]bool{deps.CallerPID: true}
 	if deps.ListStats == nil {
@@ -265,7 +262,7 @@ func pruneHubList(root string, hubs []string) error {
 }
 
 // emptyRoot removes every entry under root but the hub list and its lock, listed hubs and unlisted containers alike.
-// No bare repository is left under the root for a later cleanup of fabric's to refuse.
+// No bare repository is left under the root for a later cleanup to refuse.
 func emptyRoot(root string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {

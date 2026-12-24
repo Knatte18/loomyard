@@ -1,4 +1,4 @@
-// chasewait.go builds `lym beam chase-wait`, by which the orch answers a chase with a wait until a stated time.
+// chasewait.go builds `lym beam chase-wait`, which answers a chase with a wait until a stated time.
 
 package beamcli
 
@@ -59,10 +59,9 @@ Example:
 	return cmd
 }
 
-// recordChaseWait records the orch's wait on the chased stall key of the run slug until the time untilText names, at now.
-// The wait goes into the state record of the first dobby that keeps a chased stall of that key.
-// The dobby of the nearest self-driven worktree above a run drives it.
-// So the dobbies are tried from the run's parent up through its ancestors to the prime's.
+// recordChaseWait records a wait on the chased stall key of the run slug until the time untilText names, at now.
+// The wait goes into the state record of the nearest dobby that keeps a chased stall of that key,
+// from the run's parent up through its ancestors to the prime's.
 func recordChaseWait(prime *lymcwd.Location, slug, key, untilText string, now time.Time) (chaseWaitResult, error) {
 	until, err := parseChaseWaitUntil(untilText, now)
 	if err != nil {
@@ -95,7 +94,6 @@ func recordChaseWait(prime *lymcwd.Location, slug, key, untilText string, now ti
 }
 
 // parseChaseWaitUntil reads untilText as an RFC 3339 time, or as a duration from now.
-// A text that is neither, or a time not after now, is refused naming the way forward.
 func parseChaseWaitUntil(untilText string, now time.Time) (time.Time, error) {
 	until, err := time.Parse(time.RFC3339, untilText)
 	if err != nil {

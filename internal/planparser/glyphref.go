@@ -1,6 +1,6 @@
-// glyphref.go holds the glyph-side helpers classify.go and the rest of the package delegate to, so classify.go itself stays a shape-only file.
-// Per the glyph-conversion-chokepoint Shared Decision, ParseRef is the one alphabet choice for a plan ref and delegates to glyph.Parse with no local grammar of its own:
-// no strings.TrimSuffix(raw, "#"), no reading Glyph.Unit as a disk path, and no regex over a glyph string anywhere in this package.
+// glyphref.go answers what a plan's language means for its refs; `ParseRef` is the one alphabet choice for a plan ref.
+// This package keeps no glyph grammar of its own, so never trim "#" with `strings.TrimSuffix`,
+// read `Glyph.Unit` as a disk path, or run a regex over a glyph string anywhere in it.
 
 package planparser
 
@@ -13,13 +13,12 @@ import (
 	"github.com/Knatte18/quarry/glyph"
 )
 
-// ParseRef parses a `#`-shaped plan ref, or a `plan:` handle's body the caller already stripped, against the alphabet plan's language selects.
-// Under a language with no glyph alphabet, such as none, it returns an error and parses nothing.
+// ParseRef parses a `#`-shaped plan ref, or a `plan:` handle's body without its prefix,
+// against the glyph alphabet plan's language selects.
 // Under go it is the Go alphabet's parse.
 // Under any other alphabet, such as csharp or python, a ref that alphabet accepts is its glyph.
-// A ref only the Go alphabet accepts is returned only when it is a self glyph:
-// quarry spells a path in the Go unit alphabet.
-// Any other ref returns the plan alphabet's parse error.
+// A ref only the Go alphabet accepts is returned only when it is a self glyph,
+// since a path is spelled in the Go unit alphabet.
 func ParseRef(plan *Plan, ref string) (glyph.Glyph, error) {
 	lang, ok := planLanguage(plan)
 	if !ok {
@@ -49,8 +48,7 @@ func UnparsedGlyph(plan *Plan, ref string) bool {
 }
 
 // PathEntryPath returns the worktree-relative path a canonicalized path entry names, and false when ref is not a self glyph.
-// It reads ref in the Go alphabet whatever the plan's language, since quarry spells a path in the Go unit alphabet under every language.
-// It is the one place a ref is read as a path regardless of language, so a caller that compares a ref's file extension never chooses an alphabet itself.
+// It reads ref in the Go alphabet whatever the plan's language, since a path is spelled in the Go unit alphabet under every language.
 func PathEntryPath(ref string) (string, bool) {
 	parsed, err := glyph.Parse(glyph.Go, ref)
 	if err != nil || !parsed.IsSelf() {
@@ -59,9 +57,9 @@ func PathEntryPath(ref string) (string, bool) {
 	return parsed.UnitPath()
 }
 
-// planLanguage returns the glyph alphabet of the row plan's language names, as the glyph package spells it.
+// planLanguage returns the glyph alphabet of the row plan's language names.
 // A row with no glyph alphabet, such as none, reports not-ok.
-// So does a language that names no row, which checkLanguageRecognized reports.
+// So does a language that names no row.
 // No glyph-side check may run against a plan that has opted out of the alphabet, or whose language: value names no row.
 func planLanguage(plan *Plan) (glyph.Language, bool) {
 	row, ok := plan.Row()
@@ -72,7 +70,7 @@ func planLanguage(plan *Plan) (glyph.Language, bool) {
 }
 
 // otherAlphabetsHint returns the way forward for entry, a ref the plan's own alphabet own rejects:
-// the `language:` value of every other row whose glyph alphabet parses entry, read from the plan's table.
+// the `language:` value of every other row of the plan's table whose glyph alphabet parses entry.
 // It returns "" when no other alphabet parses entry.
 func otherAlphabetsHint(plan *Plan, own glyph.Language, entry string) string {
 	var values []string
@@ -118,10 +116,10 @@ func (p *Plan) kind() planKind {
 }
 
 // SymbolRenamePairs returns, in card order and pair order, every pair of every cards entry's Pairs that is a symbol pair: every pair but a file pair.
-// Under a language planLanguage accepts, a file pair is one isFileRenamePair reports;
-// under a language it rejects, such as none, a file pair is one whose two sides both classify as file paths.
+// Under a language with a glyph alphabet, a file pair is one whose two sides are both self glyphs;
+// under a language without one, such as none, a file pair is one whose two sides both classify as file paths.
 // It returns nil when no card holds a symbol pair and never reads the disk.
-// plan supplies only the language, and cards are the cards to check.
+// plan supplies only the language.
 func SymbolRenamePairs(plan *Plan, cards []Card) []MovePair {
 	_, typed := planLanguage(plan)
 	var symbolPairs []MovePair
@@ -148,29 +146,25 @@ func isUntypedFileRenamePair(p MovePair) bool {
 	return disp == dispKeep
 }
 
-// GoToolchain reports whether the plan's row has the go plan kind.
-// Then the checks that read Go source or Go toolchain semantics run.
+// GoToolchain reports whether the plan's row has the go plan kind, under which Go source and toolchain semantics apply.
 // It is true under go or an absent language, and false under csharp, none and an unrecognized language.
 func (p *Plan) GoToolchain() bool {
 	return p.kind().goToolchain
 }
 
 // GoToolchainAlphabet reports whether alphabet names a row of the go plan kind in the shipped language table.
-// alphabet is a glyph alphabet's name, such as a quarry answer carries.
+// alphabet is a glyph alphabet's name, for use where no plan carries one.
 // An empty alphabet names no row.
-// A reader of an answer that no plan carries asks it before it reads a declaration's file as Go source.
 func GoToolchainAlphabet(alphabet string) bool {
 	return alphabet != "" && (&Plan{Language: alphabet}).GoToolchain()
 }
 
 // ResignsMembers reports whether the plan's row has the csharp plan kind, whose re-sign arrows change a member's glyph.
-// Such a plan rebinds a recorded re-sign to its minted glyph.
-// A later card naming the member waits for the batch that re-signs it.
 func (p *Plan) ResignsMembers() bool {
 	return p.kind().resignsMembers
 }
 
-// GlyphLanguage reports whether the plan's language selects a glyph alphabet, so glyph-side checks run.
+// GlyphLanguage reports whether the plan's language selects a glyph alphabet, which glyph-side checks need.
 // It is false under none and under an unrecognized language.
 // The alphabet itself is never returned: a caller parses a ref through ParseRef.
 func (p *Plan) GlyphLanguage() bool {
@@ -179,8 +173,8 @@ func (p *Plan) GlyphLanguage() bool {
 }
 
 // IsDiskCheckedTarget reports whether key, a canonicalized card target with any plan: handle already stripped, is still path-shaped.
-// Canonicalization spells every path it can as a self glyph, so such a key is one no glyph spells, such as a path whose directory holds a space;
-// quarry rejects it before resolution, and a done-check judges it by whether the path exists on disk.
+// Such a key is one no glyph spells, such as a path whose directory holds a space,
+// so it is judged by whether the path exists on disk.
 func IsDiskCheckedTarget(key string) bool {
 	_, disp := lookup(gateDiskCheckedTarget, key)
 	return disp == dispKeep

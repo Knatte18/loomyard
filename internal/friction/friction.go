@@ -82,15 +82,13 @@ func Directive(notePath, stencilsDir string, role Role) (string, error) {
 	return strings.ReplaceAll(stripped, notePathToken, notePath), nil
 }
 
-// WarnIfMarkerAbsent warns when template does not carry the literal "{{.friction_directive}}"
-// marker but a non-empty directive was computed for it.
-// The third parameter is the composed directive text, not a note path.
-// An empty directive means nothing would have been rendered anyway: the feature is off,
-// or the read failed and the composer dropped the error.
-// Neither case should warn about a missing marker.
-// It does nothing when directive is empty.
-// Otherwise, when template lacks the marker literal, it logs a warning naming the stencil and the marker,
+// WarnIfMarkerAbsent logs a warning when directive is non-empty
+// and template does not carry the literal "{{.friction_directive}}" marker.
+// The warning names stencilName and the marker,
 // and it points the operator at "lym stencil diff" and "lym stencil sync".
+// directive is the composed directive text, not a note path.
+// An empty directive means nothing would have been rendered anyway, as when the feature is off
+// or the directive's read failed, so it does not warn.
 func WarnIfMarkerAbsent(template []byte, stencilName, directive string) {
 	if directive == "" {
 		return
@@ -103,20 +101,17 @@ func WarnIfMarkerAbsent(template []byte, stencilName, directive string) {
 
 // NotePath composes a non-clobbering path for a note named by the stem id inside frictionDir.
 // It returns "" when frictionDir is empty.
-// It also returns "" for an id that fails sanitization.
-// An id fails when it is empty, contains a path separator, is "." or "..", or has a ".." path element.
-// An id whose id+".md" is ReportFileName fails too, so a caller cannot name a note over the reflection agent's output.
+// It also returns "" for an id that is empty, contains a path separator, is "." or "..", or has a ".." path element.
+// It does the same for an id whose id+".md" is ReportFileName,
+// so a caller cannot name a note over the reflection agent's output.
 //
 // id is a stem, not a final name.
 // When frictionDir/id.md is not taken, NotePath returns that path.
 // Otherwise it returns the first free path in the sequence id-2.md, id-3.md and so on.
-// It takes the first free number, not the highest plus one: with id.md and id-3.md present, it returns id-2.md.
-// The scan is bounded: past a fixed ceiling it returns the last candidate rather than looping forever.
-// Exhausting the ceiling is not reported as an error.
-// A stat error other than "not exist" counts as taken, so an unreadable entry is never overwritten.
+// Past a fixed ceiling on the suffix, it returns the last candidate.
+// A path that is not known to be absent counts as taken, so an unreadable entry is never overwritten.
 //
-// The scan is best-effort under concurrency.
-// Two spawns racing in one directory can resolve to the same suffix, and one note is lost.
+// Two concurrent calls in one directory can return the same path, and one note is lost.
 // That loss is accepted, since a note is optional bookkeeping.
 // Sequential calls for the same site do not overwrite an earlier note.
 func NotePath(frictionDir, id string) string {
@@ -143,7 +138,7 @@ func NotePath(frictionDir, id string) string {
 
 // validNoteID reports whether id is safe to use as a note file stem.
 // The stem must not be empty, ".", or "..", and must have no path separator or ".." element.
-// Appending ".md" to it must also not give ReportFileName.
+// Appending ".md" to it must also not give the reflection report's file name.
 func validNoteID(id string) bool {
 	if id == "" {
 		return false

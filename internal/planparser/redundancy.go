@@ -1,6 +1,6 @@
-// redundancy.go implements redundant-package-target: a card whose own targets list a package self glyph beside a member, a file or a plan: handle of that same package.
-// The check reads plan text alone, so its verdict is the same before and after a handle is bound,
-// and it runs at every gate that runs ValidateFormat.
+// redundancy.go implements redundant-package-target:
+// a card whose own targets list a package self glyph beside a member, a file or a plan: handle of that same package.
+// The check reads plan text alone, so its verdict is the same before and after a handle is bound.
 
 package planparser
 
@@ -9,7 +9,8 @@ import (
 	"path"
 )
 
-// redundancyOwner is what a card target belongs to for redundant-package-target: the package directory it lies in, and whether the target is that package's own self glyph.
+// redundancyOwner is what a card target belongs to for redundant-package-target:
+// the package directory it lies in, and whether the target is that package's own self glyph.
 type redundancyOwner struct {
 	unit      string
 	container bool
@@ -21,9 +22,11 @@ type redundancyMember struct {
 	unit string
 }
 
-// checkRedundantPackageTarget implements redundant-package-target: a card's own flat Targets (every group, both sides of a Rename pair, never Uses) list a package self glyph and also a member, a file self glyph or a handle belonging to that package.
+// checkRedundantPackageTarget implements redundant-package-target:
+// a card's own flat Targets (every group, both sides of a Rename pair, never Uses) list a package self glyph
+// and also a member, a file self glyph or a handle belonging to that package.
 // One finding per container and contained target, attributed to the card, with Ref the contained target.
-// Skipped entirely when plan.Language does not enable the glyph alphabet.
+// Skipped when plan.Language does not enable the glyph alphabet.
 func checkRedundantPackageTarget(plan *Plan) []ValidationError {
 	var findings []ValidationError
 
@@ -74,8 +77,10 @@ func checkRedundantPackageTarget(plan *Plan) []ValidationError {
 	return findings
 }
 
-// renameToSideUnits maps every handle some Rename pair claims as its to-side to the UnitPath of that pair's old glyph, whose unit CanonicalizeHandles writes into the handle.
-// A pair whose old side does not parse is skipped; glyph-malformed already reports it.
+// renameToSideUnits maps every handle some Rename pair claims as its to-side to the unit path of that pair's old glyph,
+// the unit the handle takes when it is canonicalized.
+// A pair whose old side does not parse is skipped;
+// glyph-malformed already reports it.
 func renameToSideUnits(plan *Plan) map[string]string {
 	units := make(map[string]string)
 	for _, c := range plan.Cards {

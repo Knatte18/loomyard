@@ -42,17 +42,11 @@ import (
 // and returns an exit code.
 type syncFunc func(w io.Writer) int
 
-// printModule reads and writes the on-disk YAML for a single config module to out.
-//
-// It validates the module name against the registry before touching the filesystem,
-// returning an output.Err JSON envelope when the module is unknown or the file cannot be read.
-// On os.IsNotExist it returns a descriptive "not configured" message rather than a raw OS error,
-// so the caller gets actionable output.
-// On success the raw file bytes are written verbatim and exit 0 is returned.
+// printModule writes the on-disk YAML of a single config module to out, byte for byte,
+// and returns the exit code, 0 on success.
 // The file is the selected layer's:
 // without --layer, a hub-wide module's at the board dir and any other at the worktree.
 func printModule(dirs configDirs, out io.Writer, module string) int {
-	// Validate the module name against the registry before touching the filesystem.
 	mod, ok := configreg.Lookup(module)
 	if !ok {
 		return output.Err(out, fmt.Sprintf("unknown config module: %s (known: %v)", module, configreg.Names()))
@@ -70,14 +64,11 @@ func printModule(dirs configDirs, out io.Writer, module string) int {
 		return output.Err(out, fmt.Sprintf("read config file: %v", err))
 	}
 
-	// Write the raw YAML bytes verbatim; on success exit 0.
 	_, _ = out.Write(data)
 	return 0
 }
 
 // printResolved writes module's resolved configuration to out, each unit annotated with the layer it came from.
-// It resolves through the same stack the module's loader does,
-// so an absent base layer or an invalid layer file is an error envelope naming the failure.
 func printResolved(dirs configDirs, out io.Writer, module string) int {
 	mod, ok := configreg.Lookup(module)
 	if !ok {
@@ -106,7 +97,6 @@ func printAll(dirs configDirs, out io.Writer) int {
 	dirs.layer = ""
 	for _, mod := range configreg.Modules() {
 		name := mod.Name
-		// Write a section delimiter so the reader can separate module blocks.
 		fmt.Fprintf(out, "# %s\n", name)
 
 		path, _, err := dirs.layerFile(mod)
@@ -119,11 +109,10 @@ func printAll(dirs configDirs, out io.Writer) int {
 				fmt.Fprintf(out, "# (not configured)\n")
 				continue
 			}
-			// Unexpected I/O failure; abort rather than emit partial output.
 			return output.Err(out, fmt.Sprintf("read config file: %v", err))
 		}
 
-		// Write the file's YAML content; ensure a trailing newline for clean section separation.
+		// A trailing newline gives clean section separation.
 		_, _ = out.Write(data)
 		if len(data) > 0 && data[len(data)-1] != '\n' {
 			fmt.Fprintf(out, "\n")
@@ -171,11 +160,10 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 	}
 	err = configengine.Edit(dirs.engineDirs(), mod.Spec(), configengine.LayerWorktree, edit)
 	if err != nil {
-		// Check if this is an abort (user saved without fixing YAML).
+		// An abort means the user saved without fixing the YAML.
 		if errors.Is(err, configengine.ErrAborted) {
 			return output.Err(out, fmt.Sprintf("aborted: _lym/config/%s.yaml unchanged", module))
 		}
-		// Any other error (I/O, parse loop termination).
 		return output.Err(out, err.Error())
 	}
 	saved, err := os.ReadFile(path)
@@ -204,15 +192,12 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 		})
 	}
 
-	// Sync failed; include its output in the failure message for diagnosis.
 	return output.Err(out, fmt.Sprintf("edited _lym/config/%s.yaml but fabric sync failed: %s", module, buf.String()))
 }
 
-// parseSetFlags parses raw "key=value" strings, as collected from repeated --set flags, into yamlengine.KV pairs.
+// parseSetFlags parses the raw "key=value" strings of repeated --set flags into yamlengine.KV pairs.
 //
-// Each entry is split on the first '=' only, so a value may itself contain '=' characters without being truncated.
-// An entry with no '=' at all is malformed;
-// it returns a descriptive error rather than silently treating the whole string as a key with an empty value.
+// The key ends at the first '=', so a value may itself contain '=' characters without being truncated.
 // A value of two double or two single quotes is the empty string, as a single-quoted 'key=""' keeps its quotes.
 func parseSetFlags(raw []string) ([]yamlengine.KV, error) {
 	pairs := make([]yamlengine.KV, 0, len(raw))
@@ -233,29 +218,27 @@ func parseSetFlags(raw []string) ([]yamlengine.KV, error) {
 // It returns the pre-existing keys the template lacks that the write preserved.
 type layerWrite func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) ([]string, error)
 
-// setPairs returns the write of pairs through configengine.Set.
+// setPairs returns the write that sets pairs.
 func setPairs(pairs []yamlengine.KV) layerWrite {
 	return func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) ([]string, error) {
 		return configengine.Set(dirs, spec, layer, pairs)
 	}
 }
 
-// unsetKeys returns the write that removes keys through configengine.Unset, which preserves no key.
+// unsetKeys returns the write that removes keys; that write preserves no key.
 func unsetKeys(keys []string) layerWrite {
 	return func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) ([]string, error) {
 		return nil, configengine.Unset(dirs, spec, layer, keys)
 	}
 }
 
-// setModule applies write to a single config module's file and optionally syncs on success.
-// It opens no editor: write changes the file non-interactively in one call.
+// setModule applies write to a single config module's file without opening an editor, and returns the exit code.
 // A default-layer file is written at the board dir and committed in the Bolt checkout;
-// a local override is written uncommitted, and a worktree file syncs fabric.
-// A result the module's loader newly refuses leaves the file as it was.
+// a machine or local override is written uncommitted,
+// and a worktree file syncs fabric where the worktree has a board.
 // setKeys are the keys write sets, nil for an unset.
-// A worktree or local set of beam.window_placement is refused where the worktree's own files never decide it.
 func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, setKeys []string, sync syncFunc, commit hubCommitFunc) int {
-	// Look up the module; its declared open maps let --set add or rewrite one entry.
+	// The module's declared open maps let --set add or rewrite one entry.
 	mod, ok := configreg.Lookup(module)
 	if !ok {
 		return output.Err(out, fmt.Sprintf("unknown config module: %s (known: %v)", module, configreg.Names()))
@@ -290,8 +273,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		return setLocal(dirs, out, mod, path, write)
 	}
 
-	// Apply the write directly, with no editor invocation;
-	// a worktree file under a board is sparse and holds only the keys set.
+	// A worktree file under a board is sparse and holds only the keys set.
 	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(module, configengine.LayerWorktree), path, write)
 	if err != nil {
 		return output.Err(out, err.Error())
@@ -307,8 +289,6 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		exitCode = sync(&buf)
 	}
 	if exitCode == 0 {
-		// "preserved" is only included when non-empty,
-		// so a clean write's envelope carries no such field.
 		fields := map[string]any{
 			"module":  module,
 			"message": message,
@@ -319,14 +299,12 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		return output.Ok(out, fields)
 	}
 
-	// Sync failed; include its output in the failure message for diagnosis.
 	return output.Err(out, fmt.Sprintf("edited _lym/config/%s.yaml but fabric sync failed: %s", module, buf.String()))
 }
 
 // refuseUncountedSet refuses a set of beam.window_placement whose written value would have no effect.
 // That is a set in the worktree of a task, note or plain project, whose own files never decide the key.
 // A set of any other module or key, one in the prime or a beam, and one in a worktree of no hub pass.
-// A worktree whose place in the hub does not resolve is an error.
 func refuseUncountedSet(dirs configDirs, module string, setKeys []string) error {
 	if module != beamsetting.Module || !slices.Contains(setKeys, beamsetting.WindowPlacementKey) || dirs.board == "" {
 		return nil
@@ -360,7 +338,6 @@ func refuseUncountedSet(dirs configDirs, module string, setKeys []string) error 
 // refuseLocalWriteBeforeSeedChild refuses a local-layer write in a task worktree whose run has not passed Seed-Child.
 // Until that row is Done it may still replace the whole local file of each module the task's run settings name,
 // so a write made meanwhile could be lost.
-// The run's place is read from the status of the board entry the worktree is named for.
 // A worktree of no hub, one the board holds no entry for, and one whose entry carries no run status pass.
 func refuseLocalWriteBeforeSeedChild(dirs configDirs) error {
 	if dirs.board == "" {
@@ -385,7 +362,6 @@ func refuseLocalWriteBeforeSeedChild(dirs configDirs) error {
 
 // setChecked applies write to the layer's file of module at path and checks the result with the module's own loader.
 // A write that leaves the stack failing to load with a new error is undone, and path is put back as it was.
-// The error names the module and carries the loader's, which names the key.
 // A stack that already failed to load lets a write through that leaves that same failure in place.
 // A write that stands records its changed keys through events.
 func setChecked(dirs configengine.Dirs, module configreg.Module, events layerEvents, path string, write layerWrite) ([]string, error) {
@@ -524,19 +500,17 @@ func editLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string
 	})
 }
 
-// dispatch routes the config command to one of four paths.
-// It takes the --set path when setFlags is non-empty, and the --unset path when unsetFlags is.
-// It takes the print path when printOnly is true, and otherwise editOne when a module is given.
+// dispatch runs the config command over l and returns its exit code.
+// A non-empty setFlags sets keys and a non-empty unsetFlags removes keys, both without calling edit;
+// each is mutually exclusive with --print and with the other.
+// Otherwise printOnly writes the on-disk YAML to out, read-only and without opening an editor,
+// and without printOnly the module named in args is edited.
 //
-// The print path is read-only: it writes the on-disk YAML to out and never opens an editor.
-// The --set and --unset paths write without calling edit; each is mutually exclusive with --print and with the other.
 // layer is the --layer value, empty or one of the four layer names.
-// Any other value is refused before anything is read or written.
-// hubWriteGuard is called with the module before a default-layer write and refuses it with its message;
+// hubWriteGuard is called with the module before a default-layer or machine-layer write
+// and refuses it with its message;
 // a nil guard allows every write.
 // terminal reports whether the command's input is an interactive terminal.
-// Without one, an editor path is refused before the layer is dispatched,
-// so no guard is consulted, no file is scaffolded and no editor runs.
 // why is the --why text recorded with each hub event a write makes, empty when none was given.
 func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, printOnly bool, setFlags, unsetFlags []string, layer string, hubWriteGuard func(module string) (string, error), terminal bool, why string) int {
 	if !validLayer(layer) {
@@ -548,8 +522,7 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 	dirs.hubWriteGuard = hubWriteGuard
 
 	// The --set and --unset paths never open the editor,
-	// so their validation runs before the --print and edit branches can act:
-	// mutual exclusivity with --print and with each other, and a module being required.
+	// so their validation runs before the --print and edit branches can act.
 	writeFlag := ""
 	switch {
 	case len(setFlags) > 0 && len(unsetFlags) > 0:
@@ -587,7 +560,6 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		return setModule(dirs, out, args[0], unsetKeys(unsetFlags), nil, sync, commit)
 	}
 
-	// The --print path is read-only and never opens the editor, so it runs before any edit dispatch.
 	if printOnly {
 		if len(args) >= 1 {
 			return printModule(dirs, out, args[0])
@@ -595,8 +567,7 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		return printAll(dirs, out)
 	}
 
-	// Command lists modules for a bare invocation before dispatch runs,
-	// so a module is always present here.
+	// A module is always present here.
 	if len(args) < 1 {
 		return output.Err(out, `module required; run "lym config" to list modules and verbs`)
 	}
@@ -633,7 +604,6 @@ func baseDirOf(l *lymcwd.Location) string {
 }
 
 // buildConfigLong builds the long help text of the config command.
-// It embeds the hub-wide modules from the registry, so the text stays in sync when modules are added or removed.
 func buildConfigLong() string {
 	var hubWide []string
 	for _, mod := range configreg.Modules() {
@@ -686,9 +656,8 @@ func resolvedRefusal(args []string, printOnly bool, setFlags, unsetFlags []strin
 	return ""
 }
 
-// runResolved is the package-private handler for lym config <module> --resolved.
-// It resolves the location from the working directory in the context.
-// It prints the module's resolved configuration, each unit annotated with its layer.
+// runResolved runs lym config <module> --resolved for the working directory in ctx and returns its exit code.
+// It prints the module's resolved configuration to out, each unit annotated with its layer.
 func runResolved(ctx context.Context, out io.Writer, module string) int {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -762,8 +731,6 @@ func Command() *cobra.Command {
 		return nil
 	}
 
-	// reconcileCmd is registered on configCmd, so cobra routes "lym config reconcile" to it;
-	// "lym config <module>" still runs configCmd's RunE.
 	reconcileCmd := &cobra.Command{
 		Use:         "reconcile",
 		Short:       "reconcile module configs against templates",
@@ -803,8 +770,7 @@ new path is already set.`,
 	})
 	configCmd.AddCommand(reconcileCmd)
 
-	// The menu subcommand reads the choice from the command's input, which clihelp.WrapRunCtx does not carry,
-	// so its RunE is written by hand.
+	// The menu subcommand's RunE is written by hand, so that it reads the choice from the command's input.
 	menuCmd := &cobra.Command{
 		Use:         "menu",
 		Short:       "pick a module to edit interactively",
@@ -825,9 +791,7 @@ new path is already set.`,
 }
 
 // runConfig runs the lym config command for args and returns its exit code.
-// It resolves the layout from the cwd in ctx and builds the real editor, sync, and hub commit.
-// The real sync runs the fabric "sync" verb through clihelp.ExecuteIn in that same cwd.
-// It does not re-derive the cwd from process state.
+// The command and its fabric "sync" run in the cwd in ctx, not one derived from process state.
 // When printOnly is true the command is read-only: it prints on-disk YAML without opening an editor or running sync.
 // setFlags carries the raw "key=value" strings collected from repeated --set flags.
 // unsetFlags carries the keys collected from repeated --unset flags.
@@ -894,17 +858,15 @@ func touchesBoardSetting(module string, keys []string) bool {
 }
 
 // realHubWriteGuard returns the guard over l and the calling session's strand name from the environment.
-// It reads the machine's hubs for whether that session's hub owns l's hub as a sandbox.
+// The guard depends on whether that session's hub owns l's hub as a sandbox.
 func realHubWriteGuard(l *lymcwd.Location) func(module string) (string, error) {
 	return func(module string) (string, error) {
 		return hubWriteRefusal(l, module, os.Getenv(agentname.StrandNameEnv), sandboxhub.RunMayWrite)
 	}
 }
 
-// runMenu runs the lym config menu subcommand, which picks a module to edit interactively.
-//
-// It resolves the layout from the cwd in ctx and builds the real sync and hub commit.
-// It then runs the picker reading from in, with the real editor.
+// runMenu runs the lym config menu subcommand for the working directory in ctx and returns its exit code.
+// It picks a module to edit interactively, reading the choice from in.
 func runMenu(ctx context.Context, in io.Reader, out io.Writer) int {
 	l, realSync, realCommit, err := resolveReal(ctx)
 	if err != nil {
@@ -918,9 +880,9 @@ func runMenu(ctx context.Context, in io.Reader, out io.Writer) int {
 
 // resolveReal resolves the layout from the cwd in ctx and builds the real sync function and hub commit.
 //
-// The sync is the fabric "sync" verb, run through clihelp.ExecuteIn in that resolved cwd.
+// The sync is the fabric "sync" verb, run in that resolved cwd.
 // The nested call must not re-derive the cwd from process state.
-// The hub commit is newHubCommit over the Bolt checkout.
+// The hub commit commits in the Bolt checkout.
 func resolveReal(ctx context.Context) (*lymcwd.Location, syncFunc, hubCommitFunc, error) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {

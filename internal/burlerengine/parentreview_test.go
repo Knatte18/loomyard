@@ -23,7 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// parentAskBase is the clock every parent-review ask test judges deadlines against.
+// parentAskBase is the clock that parent-review ask deadlines are judged against.
 var parentAskBase = time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 
 // recordParentAsks records asks in order into a fresh run's files and returns those files.
@@ -52,7 +52,7 @@ func parentAskStates(t *testing.T, files burlerengine.ParentReviewFiles) []burle
 	return states
 }
 
-// expireAt returns a move that runs ExpireParentAsk at now.
+// expireAt returns a move that expires a run's ask as of now.
 func expireAt(now time.Time) func(burlerengine.ParentReviewFiles) error {
 	return func(files burlerengine.ParentReviewFiles) error {
 		_, _, err := burlerengine.ExpireParentAsk(files, now)
@@ -63,7 +63,7 @@ func expireAt(now time.Time) func(burlerengine.ParentReviewFiles) error {
 // liveParentAsk is an open ask whose deadline lies a minute past parentAskBase.
 var liveParentAsk = burlerengine.ParentAsk{State: burlerengine.ParentAskOpen, Deadline: parentAskBase.Add(time.Minute)}
 
-// twoParentFindings is a parent report's worth of findings, which an answer numbers P1 and P2.
+// twoParentFindings is a parent report's worth of findings, with the report ids P1 and P2 in order.
 var twoParentFindings = []burlerengine.ParentFinding{
 	{Severity: burlerengine.SeverityMedium, Class: burlerengine.ClassDesign, Change: "name the lock in D5"},
 	{Change: "drop the duplicated bound"},
@@ -110,7 +110,7 @@ func TestParentAskAndAssistRecordMoves(t *testing.T) {
 	}
 }
 
-// askStateRows covers recording, posting and expiring asks, which are numbered in order and move only forward.
+// askStateRows covers recording, posting and expiring asks, their numbering in order and their forward-only moves.
 func askStateRows() []recordMoveRow {
 	open := burlerengine.ParentAsk{State: burlerengine.ParentAskPendingPost, Deadline: parentAskBase.Add(time.Minute)}
 	post := func(files burlerengine.ParentReviewFiles) error { return burlerengine.MarkParentAskPosted(files, 1) }
@@ -462,7 +462,7 @@ func checkAnswerRacingDeadline(t *testing.T) {
 	}
 }
 
-// lookupRows covers the record's searches by seed and round, by seat tag and by seed, each answering the latest match.
+// lookupRows covers the record's searches for the latest match by seed and round, by seat tag and by seed.
 func lookupRows() []recordMoveRow {
 	record := burlerengine.ParentAskRecord{Asks: []burlerengine.ParentAsk{
 		{Number: 1, Seed: "a", Tag: "[x]", Round: 1},
@@ -508,7 +508,7 @@ func lookupRows() []recordMoveRow {
 	return rows
 }
 
-// settleRows covers settling an accepted round's ask, which copies a done ask's report beside the review once.
+// settleRows covers settling an accepted round's ask and the single copy of a done ask's report beside the review.
 func settleRows() []recordMoveRow {
 	tests := []struct {
 		name      string
@@ -573,9 +573,9 @@ func settleRows() []recordMoveRow {
 	return rows
 }
 
-// keptCopyRows covers the tracked copies of the ask record and its reports.
-// A deleted live record is seeded from the copy.
-// A blocked report copy fails before the record copy names the ask done.
+// keptCopyRows covers the tracked copies of the ask record and its reports,
+// the seeding of a deleted live record from the copy,
+// and a blocked report copy, which must not leave the record copy naming the ask done.
 func keptCopyRows() []recordMoveRow {
 	return []recordMoveRow{
 		{name: "a deleted live record is seeded from the copy and asks number on", check: func(t *testing.T) {
@@ -652,9 +652,9 @@ func keptCopyRows() []recordMoveRow {
 	}
 }
 
-// assistReportRows covers what is kept of an assistant's run once the chair has ended.
-// Only a seat whose end marker reads done has its report copied beside the review.
-// Only such a seat names the fan lenses that returned no report, in fan order.
+// assistReportRows covers what is kept of an assistant's run once the chair has ended:
+// the report copy beside the review and the fan lenses that returned no report, in fan order,
+// both only for a seat whose end marker reads done.
 func assistReportRows() []recordMoveRow {
 	const reported = "```yaml\nlens: x\noutcome: reported\n```\n\nThe message.\n"
 	const noReport = "```yaml\nlens: x\noutcome: no report\n```\n"
@@ -726,8 +726,6 @@ func assistReportRows() []recordMoveRow {
 	return rows
 }
 
-// TestParentCopyPath verifies the copy of a parent report is named by the review's stem beside it.
-//
 //testtiming:keep pins the .parent.yaml suffix, which TestParentAskAndAssistRecordMoves' settle rows derive from the function
 func TestParentCopyPath(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -749,11 +747,6 @@ func parentReview(entries ...string) string {
 	return "---\nverdict: APPROVED\nfindings:\n" + strings.Join(entries, "") + "---\n"
 }
 
-// TestParentCoverageGateEntry_Gate verifies the gate closes an unanswered ask and holds the review to the report.
-// An open ask is set timeout and passes; a satisfied report passes.
-// A review fails naming each report id that no finding tagged origin parent lists in its parent_ids,
-// and an unparseable or missing review fails with findings, not an error.
-// A done ask whose report file is missing is a gate error.
 func TestParentCoverageGateEntry_Gate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

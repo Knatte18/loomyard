@@ -1,5 +1,6 @@
-// newerbuild.go names the config writer file of a hub, the build that last committed its hub-wide config on this machine.
-// A config refusal on a hub a newer build wrote is told apart from a config at fault through it.
+// newerbuild.go locates a hub's build stamp file and its config writer file,
+// which names the build that last committed the hub-wide config on this machine.
+// A config refusal on a hub a newer build wrote is told apart from a config at fault through the config writer file.
 
 package configengine
 
@@ -16,8 +17,8 @@ import (
 const buildStampName = "build-stamp.json"
 
 // BuildStampPath returns the build stamp file of the hub whose board dir is boardDir.
-// The hub-wide reconcile writes it, naming the lym build that last reconciled the hub's config on this machine.
-// It tells the walk whether the hub is current, and classes no refusal.
+// The file names the lym build that last reconciled the hub's config on this machine.
+// It tells whether the hub is current, and classes no refusal.
 func BuildStampPath(boardDir string) string {
 	return filepath.Join(ScratchDir(boardDir), buildStampName)
 }
@@ -26,7 +27,6 @@ func BuildStampPath(boardDir string) string {
 const configWriterName = "config-writer.json"
 
 // ConfigWriterPath returns the config writer file of the hub whose board dir is boardDir.
-// The hub-wide reconcile writes the running build's identity there once its hub-wide commit lands.
 // The file names the build that last committed the hub's config on this machine.
 // It does so whether or not the walk that followed the commit finished.
 func ConfigWriterPath(boardDir string) string {
@@ -71,7 +71,7 @@ func RefusalOfNewerBuild(dirs Dirs, running buildvcs.Identity, err error) error 
 }
 
 // ConfigWriterIsNewer reports whether the config writer file of the hub at boardDir names a build newer than running.
-// A caller about to replace the file keeps it when this holds, so a build older than the file's never erases it.
+// Do not replace the file when this holds, so that a build older than the file's never erases it.
 func ConfigWriterIsNewer(boardDir string, running buildvcs.Identity) bool {
 	_, newer := newerConfigWriter(boardDir, running)
 	return newer

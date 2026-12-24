@@ -25,17 +25,15 @@ import (
 )
 
 // CodeLauncher launches VS Code on a folder or workspace file, with the files to open beside it.
-// It defaults to `vscode.Launch`; it is exported so that tests in other packages can stub it to record the arguments.
+// A test may replace it to record the arguments.
 var CodeLauncher = vscode.Launch
 
 // KeybindingsPath gives the path of the user's VS Code keybindings.json.
-// It defaults to `vscode.UserKeybindingsPath`.
-// It is exported so that tests in other packages can point it at a temporary file.
+// A test may point it at a temporary file.
 var KeybindingsPath = vscode.UserKeybindingsPath
 
-// LymBinary resolves the absolute lym path that Spawn and Seed stamp into a worktree's .vscode/ config.
-// It defaults to `selfexec.LymBinary`, which refuses a test binary.
-// It is exported so that tests can point it at a stand-in lym path.
+// LymBinary resolves the absolute lym path stamped into a worktree's .vscode/ config.
+// A test may point it at a stand-in lym path.
 var LymBinary = selfexec.LymBinary
 
 // Spawn writes the worktree slug's window title, colours and .vscode/ config, and seeds the user's lym key bindings.
@@ -49,7 +47,6 @@ var LymBinary = selfexec.LymBinary
 // Only files that exist under the worktree's anchored directory are opened.
 // A failure to resolve the prime's name, or to read a pair's origin record, is logged;
 // the spawn then opens the bare folder with the files ide.yaml lists for a task.
-// Any other error is returned, never degraded to the bare folder; this includes an ide.yaml that fails to load.
 // It returns the keybindings seed's outcome beside the error; a skipped keybindings seed never fails the spawn.
 func Spawn(l *lymcwd.Location, slug string) (vscode.KeybindingsResult, error) {
 	result, err := seed(l, slug)
@@ -67,10 +64,9 @@ func Spawn(l *lymcwd.Location, slug string) (vscode.KeybindingsResult, error) {
 // It launches nothing.
 // It keeps .vscode/ out of git through info/exclude and never writes a .gitignore;
 // a tracked .vscode/tasks.json is left alone with a warning.
-// The settings make a markdown file open rendered while ide.render_markdown is on;
-// an ide.yaml that fails to load fails the seed.
+// The settings make a markdown file open rendered while ide.render_markdown is on.
 // When slug names the prime or a beam, Seed then regenerates the hub workspace file and every beam's file.
-// Each file carries the workspace look in its settings, and any error on that path is returned.
+// Each file carries the workspace look in its settings.
 // A task slug leaves the workspace files as they are.
 // It seeds the lym block of key bindings into the user's VS Code keybindings.json.
 // The block holds the Alt-arrow keys the integrated terminal passes to reed.
@@ -80,8 +76,7 @@ func Seed(l *lymcwd.Location, slug string) (vscode.KeybindingsResult, error) {
 	return result.keybindings, err
 }
 
-// seedResult holds what seed decides for a launch:
-// the keybindings outcome, the launch path, the window's directory and the files to open beside the path.
+// seedResult holds what is decided for a launch.
 // The window directory is the launch path itself unless that is a workspace file.
 type seedResult struct {
 	keybindings vscode.KeybindingsResult
@@ -94,7 +89,6 @@ type seedResult struct {
 // for the prime or a beam, it regenerates the workspace files.
 // The launch path is then the hub workspace file for the prime and the beam's own file for a beam.
 // A task's launch path is its bare folder at its own anchor.
-// The config is written before the regeneration, so a beam's file splices the settings already written.
 // The files to open are those of the worktree's place in ide.yaml;
 // they are read over the config stack of slug's own worktree, so its local override applies.
 func seed(l *lymcwd.Location, slug string) (seedResult, error) {
@@ -108,6 +102,8 @@ func seed(l *lymcwd.Location, slug string) (seedResult, error) {
 	}
 	worktreeDir, look, primeName, primeResolved := resolveSpawnTarget(l, own, slug)
 
+	// The config must be written before the workspace files are regenerated,
+	// so that a beam's file splices the settings already written.
 	if err := writeWorktreeConfig(own, worktreeDir, slug, look, ide.RenderMarkdown); err != nil {
 		return seedResult{}, err
 	}
@@ -134,7 +130,7 @@ func seed(l *lymcwd.Location, slug string) (seedResult, error) {
 }
 
 // isBeam reports whether the origin record of slug's pair carries the beam mark.
-// An unreadable record is logged at Warn and reads as a task, so the spawn degrades to the bare folder.
+// An unreadable record is logged at Warn and reads as a task.
 func isBeam(l *lymcwd.Location, slug string) bool {
 	origin, found, err := fabricengine.ReadOriginFor(l, slug)
 	if err != nil {
@@ -148,7 +144,6 @@ func isBeam(l *lymcwd.Location, slug string) bool {
 // It opens the files ide.yaml lists for a task and runs the machine's desktop window command.
 // It writes nothing.
 // The ide.yaml is read over the config stack of slug's own worktree.
-// One that fails to load fails the call before the launch.
 func OpenTask(l *lymcwd.Location, slug string) error {
 	own, err := lymcwd.NamedWorktree(l.HubPath, slug)
 	if err != nil {
@@ -166,8 +161,7 @@ func OpenTask(l *lymcwd.Location, slug string) error {
 	return nil
 }
 
-// filesToOpen returns the absolute paths under anchorPath that entries name, in order;
-// it keeps only those naming an existing regular file.
+// filesToOpen returns the absolute paths under anchorPath that entries name, in order.
 // An entry naming `ideconfig.BeamPlaceholder` has it replaced by what beam returns;
 // beam runs once, and only when an entry names the placeholder.
 // An entry that beam answers "" for, and an entry naming no regular file, is skipped and logged at Info;
@@ -228,7 +222,7 @@ func placeWindow(l *lymcwd.Location, windowDir string) {
 }
 
 // writeWorktreeConfig writes slug's .vscode/ config at own's anchor, stamping in the absolute lym path.
-// The path is the empty string on error, so the config writer's bare-name fallback applies.
+// When the lym path cannot be resolved, the config names lym by its bare name.
 func writeWorktreeConfig(own *lymcwd.Location, worktreeDir, slug string, look vscode.Look, renderMarkdown bool) error {
 	lymPath, _ := LymBinary()
 	return writeVSCodeConfig(own, worktreeDir, slug, look, renderMarkdown, lymPath)
@@ -246,7 +240,7 @@ func seedKeybindings() vscode.KeybindingsResult {
 
 // writeVSCodeConfig keeps .vscode/ out of git and writes the .vscode/ config at the worktree's anchor.
 // When .vscode/tasks.json is already tracked, it logs one warning and writes neither file nor the exclude line.
-// Otherwise it first adds an anchored .vscode line to the shared info/exclude, then writes the config.
+// Otherwise it adds an anchored .vscode line to the shared info/exclude and writes the config.
 func writeVSCodeConfig(l *lymcwd.Location, worktreeDir, slug string, look vscode.Look, renderMarkdown bool, lymPath string) error {
 	tasksRel := path.Join(filepath.ToSlash(l.AnchorRel), ".vscode", "tasks.json")
 	tracked, err := fabricengine.PathTracked(worktreeDir, tasksRel)
@@ -271,9 +265,8 @@ func writeVSCodeConfig(l *lymcwd.Location, worktreeDir, slug string, look vscode
 }
 
 // resolveSpawnTarget resolves slug's worktree path and window look, own being slug's location, and the prime's name.
-// A prime-resolution failure is logged here, once, and degrades rather than failing the spawn:
-// slug reads as a task under the prime, and the returned flag is false.
-// A wrong colour or a missing hub workspace is not worth aborting over.
+// A prime-resolution failure is only logged:
+// slug then reads as a task under the prime, and the returned flag is false.
 func resolveSpawnTarget(l, own *lymcwd.Location, slug string) (worktreeDir string, look vscode.Look, primeName string, primeResolved bool) {
 	worktreeDir = fabricengine.WorktreePath(l, slug)
 	primeName, primeErr := fabricengine.PrimeName(l)
@@ -321,7 +314,6 @@ func lookFor(l, own *lymcwd.Location, slug, primeName string) vscode.Look {
 }
 
 // parentOf returns the slug of the pair slug was forked from, or "" for the prime.
-// The lookup runs from the prime named primeName, in the hub at hubPath.
 func parentOf(hubPath, primeName, slug string) (string, error) {
 	prime, err := lymcwd.NamedWorktree(hubPath, primeName)
 	if err != nil {

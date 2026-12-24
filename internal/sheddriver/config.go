@@ -49,23 +49,30 @@ const arbiterDefaultTimeout = 30 * time.Minute
 type Config struct {
 	// DriverKind is the driver a run is seeded with when nothing typed one: llm or go.
 	DriverKind string `yaml:"driver_kind"`
-	// Tackler is the model-spec of the tackler role; empty takes the default model-spec.
+	// Tackler is the model-spec of the tackler role;
+	// empty takes the default model-spec.
 	Tackler string `yaml:"tackler"`
-	// TacklerTimeoutMin is how many minutes one tackler spawn may run; 0 takes the default timeout.
+	// TacklerTimeoutMin is how many minutes one tackler spawn may run;
+	// 0 takes the default timeout.
 	TacklerTimeoutMin int `yaml:"tackler_timeout_min"`
-	// TacklerMaxSpawns is how many tackler spawns a run may use; 0 turns the tackler off.
+	// TacklerMaxSpawns is how many tackler spawns a run may use;
+	// 0 turns the tackler off.
 	TacklerMaxSpawns int `yaml:"tackler_max_spawns"`
-	// Arbiter is the model-spec of the arbiter role; empty takes the default model-spec.
+	// Arbiter is the model-spec of the arbiter role;
+	// empty takes the default model-spec.
 	Arbiter string `yaml:"arbiter"`
-	// ArbiterTimeoutMin is how many minutes one arbiter spawn may run; 0 takes the default timeout.
+	// ArbiterTimeoutMin is how many minutes one arbiter spawn may run;
+	// 0 takes the default timeout.
 	ArbiterTimeoutMin int `yaml:"arbiter_timeout_min"`
-	// ArbiterMaxSpawns is how many arbiter spawns a run may use; 0 turns the arbiter off.
+	// ArbiterMaxSpawns is how many arbiter spawns a run may use;
+	// 0 turns the arbiter off.
 	ArbiterMaxSpawns int `yaml:"arbiter_max_spawns"`
 }
 
 // Override is a module's override of the shed.yaml keys.
 // An empty DriverKind, Tackler or Arbiter, and a zero TacklerTimeoutMin or ArbiterTimeoutMin, inherit shed.yaml.
-// A nil TacklerMaxSpawns or ArbiterMaxSpawns inherits shed.yaml; a set one wins, 0 included.
+// A nil TacklerMaxSpawns or ArbiterMaxSpawns inherits shed.yaml;
+// a set one wins, 0 included.
 // Setting one to 0 turns that role off.
 type Override struct {
 	DriverKind        string
@@ -96,8 +103,7 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadConfig resolves shed.yaml from the layer stack under dirs.
-// An absent file in every layer resolves the template;
-// a layer file that exists but is invalid, or sets a value outside its bounds, is an error.
+// An absent file in every layer resolves the template.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -130,7 +136,8 @@ func ValidateLocalValues(document []byte) error {
 
 // CheckOverride refuses any key the override sets outside its bounds.
 // A driver_kind must be empty, llm or go.
-// A tackler or arbiter must be a model-spec when set, and the timeout and spawn-budget keys must not be negative.
+// A tackler or arbiter must be a model-spec when set,
+// and the timeout and spawn-budget keys must not be negative.
 // Each refusal names the module, the key, the bound and how to set the key.
 func CheckOverride(module string, o Override) error {
 	if o.DriverKind != "" {
@@ -163,7 +170,8 @@ func CheckOverride(module string, o Override) error {
 	return nil
 }
 
-// inheritClause is the way-forward tail naming how a module's key takes shed.yaml's value; shed.yaml itself has nothing to inherit.
+// inheritClause returns the way-forward tail naming how a module's key takes shed.yaml's value;
+// it is empty for shed.yaml itself, which has nothing to inherit.
 func inheritClause(module string) string {
 	if module == configModule {
 		return ""
@@ -223,7 +231,6 @@ func ResolveDriverKind(cfg Config, o Override) string {
 // ResolveTackler parses and resolves the tackler role's model-spec through reg.
 // The model-spec and timeout come from the override, else shed.yaml, else their defaults.
 // The spawn budget comes from a set override, 0 included, else shed.yaml's.
-// A spec that does not parse or resolve is an error naming the tackler key.
 func ResolveTackler(cfg Config, o Override, reg modelspec.Registry) (TacklerSettings, error) {
 	specText := o.Tackler
 	if specText == "" {
@@ -259,12 +266,12 @@ func ResolveTackler(cfg Config, o Override, reg modelspec.Registry) (TacklerSett
 }
 
 // ArbiterSettings is the arbiter role's resolved model choice, timeout and spawn budget.
-// They are threaded onto the arbiter session's launch spec.
 type ArbiterSettings struct {
 	shuttleengine.ModelChoice
 	// Timeout is how long one arbiter spawn may run.
 	Timeout time.Duration
-	// MaxSpawns is how many arbiter spawns a run may use; zero turns the arbiter off.
+	// MaxSpawns is how many arbiter spawns a run may use;
+	// zero turns the arbiter off.
 	MaxSpawns int
 }
 
@@ -288,7 +295,6 @@ func ArbiterLimits(cfg Config, o Override) (timeout time.Duration, maxSpawns int
 // ResolveArbiter parses and resolves the arbiter role's model-spec through reg.
 // The model-spec and timeout come from the override, else shed.yaml, else their defaults.
 // The spawn budget comes from a set override, 0 included, else shed.yaml's.
-// A spec that does not parse or resolve is an error naming the arbiter key.
 func ResolveArbiter(cfg Config, o Override, reg modelspec.Registry) (ArbiterSettings, error) {
 	specText := o.Arbiter
 	if specText == "" {

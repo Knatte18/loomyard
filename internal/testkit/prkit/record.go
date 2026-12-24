@@ -18,8 +18,8 @@ type RecordSeed struct {
 	ReviewEnded bool
 }
 
-// SeedRecord writes seed as the pull-request record at path, under the lock at lockPath, through the record's own writer.
-// It replaces a record already there, and fails t when the write fails.
+// SeedRecord writes seed as the pull-request record at path, under the lock at lockPath.
+// It replaces a record already there.
 func SeedRecord(t testing.TB, path, lockPath string, seed RecordSeed) {
 	t.Helper()
 	record := pullrequest.Record{Number: seed.Number, URL: seed.URL, ReviewEnded: seed.ReviewEnded}

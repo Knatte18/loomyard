@@ -1,7 +1,6 @@
 // worktree.go holds the read-only scans of the working tree and the index.
-// WorktreeChangedFiles reports every file with an uncommitted change.
-// UntrackedFiles lists the untracked, non-ignored files.
-// TrackedRootEntries lists the top-level names the index tracks.
+// They report the files with uncommitted changes, the untracked, non-ignored files
+// and the top-level names the index tracks.
 
 package gitrepo
 
@@ -19,7 +18,7 @@ import (
 // WorktreeChangedFiles returns the repo-relative paths of every file with an uncommitted change:
 // tracked-and-modified, staged, or untracked.
 // The set is not ordered contractually.
-// It reads .git/info/exclude itself, since go-git's Worktree.Status() skips that file because of path chrooting.
+// It honors .git/info/exclude.
 func (r *Repo) WorktreeChangedFiles() ([]string, error) {
 	status, err := r.worktreeStatus()
 	if err != nil {
@@ -54,7 +53,7 @@ func (r *Repo) UntrackedFiles() ([]string, error) {
 	return files, nil
 }
 
-// worktreeStatus returns go-git's worktree status, with .git/info/exclude honored and read in one readGoGit call.
+// worktreeStatus returns the worktree status, with .git/info/exclude honored.
 func (r *Repo) worktreeStatus() (git.Status, error) {
 	return readGoGit(r, func(repo *git.Repository) (git.Status, error) {
 		wt, err := repo.Worktree()
@@ -62,6 +61,7 @@ func (r *Repo) worktreeStatus() (git.Status, error) {
 			return nil, fmt.Errorf("gitrepo: resolve worktree: %w", err)
 		}
 
+		// go-git's Worktree.Status() skips .git/info/exclude because of path chrooting.
 		excludes, err := readGitDirExcludePatterns(repo)
 		if err != nil {
 			return nil, fmt.Errorf("gitrepo: read git-dir exclude patterns: %w", err)

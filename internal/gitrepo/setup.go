@@ -65,7 +65,6 @@ func (r *Repo) Init(dir string, q InitQuery) error {
 }
 
 // AddRemoteWithoutTags adds the remote name at url with tag auto-following off, so no fetch from it brings a tag unasked.
-// A remote of that name already present is git's refusal.
 func (r *Repo) AddRemoteWithoutTags(name, url string) error {
 	if _, err := r.runChecked("remote", "add", "--no-tags", name, url); err != nil {
 		return fmt.Errorf("gitrepo: add remote %s in %s: %w", name, r.path, err)

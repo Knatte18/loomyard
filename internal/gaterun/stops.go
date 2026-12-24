@@ -49,7 +49,7 @@ func (s Stops) Stopped() bool {
 	return s.ProcessCap != "" || len(s.MemoryLines()) > 0
 }
 
-// TierMemoryCapLine is the line a tier run prints and logs once the kernel killed a process of it at its memory cap.
+// TierMemoryCapLine returns the line for a tier run once the kernel killed a process of it at its memory cap.
 func TierMemoryCapLine(tier string, memoryMB int) string {
 	capKey := tierKeyName(tier, TierMemoryMBLeaf)
 	return fmt.Sprintf("gate test: %s held more than its %s of %d MB, its builds and test binaries together, "+
@@ -58,7 +58,7 @@ func TierMemoryCapLine(tier string, memoryMB int) string {
 		"or raise %s with \"lym config gate\" from the prime%s", tier, capKey, memoryMB, capKey, gateslot.RoleClause)
 }
 
-// CarriedCapKillLine is the line of a shell, named by what, that had a process killed at the session's memory cap.
+// CarriedCapKillLine returns the line of a shell, named by what, that had a process killed at the session's memory cap.
 // ownCapKey is the config key that gives the shell a cap of its own, "" for a shell that has no such key.
 // sessionCapKey is the config key that caps the session's memory.
 func CarriedCapKillLine(what, ownCapKey, sessionCapKey string) string {
@@ -72,7 +72,7 @@ func CarriedCapKillLine(what, ownCapKey, sessionCapKey string) string {
 		what, ownCap, sessionCapKey, gateslot.RoleClause)
 }
 
-// TierMemoryCapRefusal is the refusal of a tier whose command did not run under its memory cap of memoryMB.
+// TierMemoryCapRefusal returns the refusal of a tier whose command did not run under its memory cap of memoryMB.
 // err wraps proc.ErrMemoryCap and says why: a scope that never ran the command, or a cap that could not be set.
 func TierMemoryCapRefusal(tier string, memoryMB int, dir string, err error) string {
 	capKey := tierKeyName(tier, TierMemoryMBLeaf)

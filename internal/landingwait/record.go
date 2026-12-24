@@ -42,7 +42,7 @@ type Record struct {
 }
 
 // Append adds wait at the end of the record at path, creating the record and its directory when they are absent.
-// The rewrite keeps every key of the file it replaces that Record does not declare.
+// The rewrite keeps every key of the file it replaces that the record's type does not declare.
 func Append(path string, wait Wait) error {
 	err := state.UpdateJSON(path, lock.TrackedFileLockPath(path, lockSuffix), func(rec Record, _ bool) (Record, error) {
 		rec.Waits = append(rec.Waits, wait)

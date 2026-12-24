@@ -1,6 +1,6 @@
 // targetviews.go renders the files beside HEDDLE.md at the Bolt checkout's root.
 // Each shows what one kind of target receives.
-// It also lists every file heddle renders there, for the writers that render them together.
+// It also lists every file heddle renders there.
 
 package heddleengine
 
@@ -91,7 +91,7 @@ type BoltFile struct {
 }
 
 // BoltFiles returns every file heddle renders at the Bolt checkout's root: the overview first, then the files it names.
-// Each holds no state of its own, so every heddle write, Bolt replay and hub config reconcile renders them all afresh.
+// Each holds no state of its own.
 func BoltFiles() []BoltFile {
 	files := []BoltFile{{Name: OverviewFileName, Render: RenderOverview}}
 	for _, view := range targetViews {

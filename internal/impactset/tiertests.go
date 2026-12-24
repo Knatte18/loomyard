@@ -1,4 +1,4 @@
-// tiertests.go reads what the test files of a package directory hold, without `go list`:
+// tiertests.go reads what the test files of a package directory hold:
 // which tiers' tests they hold and whether they use the `lym` binary.
 // A test's tier is in its opening `tiergate.Require` call, or `tiercheck.Require` in the network module.
 
@@ -18,8 +18,8 @@ import (
 )
 
 // TestsUseLymBinary reports whether the tests of the package directly in dir may run the `lym` binary.
-// Only `internal/testkit/lymbin` hands a test that binary.
-// So they may when dir is that package's own directory, or when a `_test.go` file directly in dir imports it.
+// They may when dir is the directory of `internal/testkit/lymbin`,
+// or when a `_test.go` file directly in dir imports that package.
 // Build constraints are not read, so a file only another platform compiles still counts.
 // A directory or test file that cannot be read or parsed counts as using it, so a run that needs the binary keeps it.
 func TestsUseLymBinary(dir string) bool {
@@ -85,7 +85,7 @@ func HoldsTierTest(dir string, tiers []int) bool {
 }
 
 // isTestFunctionName reports whether name is that of a function `go test` runs, benchmarks, fuzzes or checks:
-// one of testFunctionPrefixes followed by nothing or by no lowercase letter, with `TestMain` apart.
+// one of `Test`, `Benchmark`, `Fuzz` or `Example` followed by nothing or by no lowercase letter, with `TestMain` apart.
 func isTestFunctionName(name string) bool {
 	if name == "TestMain" {
 		return false

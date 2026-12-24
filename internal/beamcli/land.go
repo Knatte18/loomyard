@@ -1,8 +1,6 @@
-// land.go holds the `lym beam land` and `lym beam ready` sequences, which judge the named beam.
-// land applies the refusals that stop a landing of a beam not flagged ready or with work remaining under it,
-// and it writes the land request the beam's pawl run consumes at Beam-Await.
-// ready writes the ready record, after opening or updating the beam's pull request when the beam lands under review.
-// reviewWait reads whether a flagged beam's landing waits at that pull request for the operator's review.
+// land.go holds `lym beam land`, which writes a land request, and `lym beam ready`, which writes the ready record,
+// each after judging the named beam.
+// It also reads whether a flagged beam's landing waits at its pull request for the operator's review.
 
 package beamcli
 
@@ -25,7 +23,6 @@ import (
 )
 
 // landDeps holds the seam of every land step: one field per read or write a step makes.
-// A test substitutes the fields it needs.
 // Identity reads this machine's identity, and a nil Identity reads the name Machine returns alone.
 // ParentOf names the slug of the pair a slug was forked from, "" for the prime.
 // ChildStatus reads the status of the beam pair's own pawl run, found false when it has none.
@@ -40,25 +37,20 @@ import (
 // HeldSlugs lists the slugs a batten run directory or a task branch holds, local or origin remote-tracking.
 // Only the `merge-parent` verb calls these four.
 // DraftDescription writes a starting point for the beam's change description and returns its path.
-// It refuses when a description already stands.
 // RecordDescription validates the change description and stamps the landing record's DescribedAt with at.
 // With from empty it records the description the orch wrote in place.
 // Otherwise it first writes the draft at from over the description.
-// The description stands as it was when the draft is refused or the commit fails.
 // It commits the landing directory and returns the description's path.
-// Only the `describe` verb and the description rewrite after a member landing call these two.
 // PullRequestSide reads the beam pair's origin facts: its branch and its parent branch.
-// It uses the pull request API when the origin allows one.
+// Its result carries the pull request API when the origin allows one.
 // PushBeam pushes the beam branch and returns the head it pushed.
-// It refuses while the beam holds landings its parent push has not settled.
 // BeamHasCommits reports whether the beam holds a commit its parent branch lacks.
 // Landing reads the beam's landing record, found false when it has none.
 // WriteLanding updates it and commits the landing directory.
 // A commit over an unchanged directory is a no-op.
 // Description reads the title and body of the written change description.
 // BeamHead reads the beam pair's HEAD.
-// PullRequestMode reads beam.pull_request for the beam through the per-task lookup.
-// The lookup starts at the beam's own worktree.
+// PullRequestMode reads beam.pull_request for the beam, looked up from the beam's own worktree.
 // It also reports whether GitHub's rules for the parent branch require a pull request.
 // A hub with no GitHub origin or no usable token reports that no rule requires one.
 // Sleep waits d or until ctx ends.
@@ -110,11 +102,9 @@ type landDeps struct {
 
 // land asks the pawl run of the beam slug to land the beam.
 // It returns the request's path and the command that follows the landing.
-// The request is only a file: Beam-Await consumes it, and the beam's pair is removed at the run's teardown.
-// So the verb runs from any worktree, the beam itself included.
-// strand is the caller's agent name as reed exported it, empty for a shell reed did not spawn.
+// The verb runs from any worktree, the beam itself included.
+// strand is the caller's agent name, empty for a shell outside an agent session.
 // The verb ends a beam's wait for the operator's review.
-// A strand that is neither empty nor an orch is therefore refused before any read.
 func land(deps landDeps, strand, slug string) (map[string]any, error) {
 	if !landAdmitsStrand(strand) {
 		return nil, fmt.Errorf("lym beam land: this call runs in the lym agent session %s, and only the operator or an orch lands a beam on the operator's word; way forward: tell the operator the beam's pull request waits for their review, which they end by approving or merging it on GitHub, or by having the orch run `lym beam land %s`", strand, slug)
@@ -181,8 +171,7 @@ func landAdmitsStrand(strand string) bool {
 // It returns the ready record's path and the command that follows the landing.
 // A beam already flagged is reported as such and its record is not rewritten,
 // but a record left uncommitted by a failed commit is committed.
-// A beam another machine owns, or whose parent another machine owns, is refused, flagged or not.
-// A beam not yet flagged is judged by judgeReadyLanding first, since the flag is final.
+// The flag is final.
 func markReady(deps landDeps, slug string) (map[string]any, error) {
 	if err := judgeBeamHere(deps, "lym beam ready", slug); err != nil {
 		return nil, err
@@ -192,8 +181,7 @@ func markReady(deps landDeps, slug string) (map[string]any, error) {
 		return nil, fmt.Errorf("lym beam ready: read the ready record of %s: %w; way forward: fix the cause it names, then run `lym beam ready %s` again", slug, err, slug)
 	}
 	if !ready {
-		// The one wait here is a read of a merge state GitHub has not computed yet.
-		// pullrequest.MergeRetryWindow bounds it.
+		// The one wait here is a read of a merge state GitHub has not computed yet, and that wait is bounded.
 		if err := judgeReadyLanding(context.Background(), deps, slug); err != nil {
 			return nil, err
 		}
@@ -212,7 +200,7 @@ func markReady(deps landDeps, slug string) (map[string]any, error) {
 	return result, nil
 }
 
-// GitHub's mergeable_state values judgeReadyLanding names an action for.
+// GitHub's mergeable_state values that have their own way forward.
 const (
 	mergeableDirty   = "dirty"
 	mergeableBehind  = "behind"
@@ -220,11 +208,10 @@ const (
 )
 
 // judgeReadyLanding refuses a beam whose landing the orch can still fix, each refusal naming its way forward.
-// The checks run in this order:
-// a run not at Beam-Await; open members and child pairs;
-// a parent holding changes the beam lacks, unless its pull request is merged into the parent with every beam commit;
-// a missing or invalid description; under beam.pull_request review, the opening or update of the pull request;
-// the pull request conditions.
+// It refuses a run not at Beam-Await, open members and child pairs,
+// a parent holding changes the beam lacks, unless its pull request is merged into the parent with every beam commit,
+// and a missing or invalid description.
+// Under beam.pull_request review it also opens or updates the beam's pull request.
 // With no pull request recorded, GitHub's rules refuse the landing, naming `lym beam pr open`;
 // with one recorded, it must be able to merge now or already be merged.
 // Under review, a pull request GitHub reports blocked passes too:
@@ -261,13 +248,12 @@ func judgeReadyLanding(ctx context.Context, deps landDeps, slug string) error {
 
 // openForReview brings the beam's pull request to the beam's head for the operator's review.
 // It returns the landing record as it then stands.
-// With none recorded it opens one through the `pr open` sequence.
-// A beam with no commit beyond its parent gets none, and lands without one, as a task under review does.
+// With none recorded it opens one.
+// A beam with no commit beyond its parent gets none, and lands without one.
 // So does a beam whose origin lacks a fact a pull request needs.
-// A recorded one whose pushed head is not the beam's head is updated through the `pr update` sequence.
-// That pushes the head and gives the pull request the description's text.
+// A recorded one whose pushed head is not the beam's head is updated:
+// the head is pushed, and the pull request gets the description's text.
 // One GitHub reports closed or merged is left as it is, for the landing's own refusal.
-// A refusal of either step names the verb to run again.
 func openForReview(ctx context.Context, deps landDeps, verb, slug string, record pawlengine.LandingRecord) (pawlengine.LandingRecord, error) {
 	if record.PullRequest != nil {
 		head, err := deps.BeamHead(slug)
@@ -312,7 +298,7 @@ func openForReview(ctx context.Context, deps landDeps, verb, slug string, record
 
 // recordedPullRequestUpdatable reports whether an update has anything to change on the recorded pull request number.
 // It is false only for a pull request GitHub reports closed or merged.
-// An origin that allows no pull request, or a side with no API, reports true, so the update gives its own refusal.
+// An origin that allows no pull request, or a side with no API, reports true.
 func recordedPullRequestUpdatable(ctx context.Context, deps landDeps, verb, slug string, number int) (bool, error) {
 	side, err := deps.PullRequestSide(slug)
 	if err != nil {
@@ -481,7 +467,7 @@ func judgeNoPullRequest(deps landDeps, verb, slug, mode string, rulesRequired bo
 // That is a closed pull request, or an open one at a head other than the beam's or in a state that cannot merge;
 // a merged pull request that lacks beam commits is refused too.
 // Under mode review, an open one GitHub reports blocked and not a draft passes:
-// the beam's dobby holds the landing until the operator approves it, and the merge on GitHub judges any check still owed.
+// the landing waits for the operator's approval, and the merge on GitHub judges any check still owed.
 func judgeRecordedPullRequest(ctx context.Context, deps landDeps, verb, slug string, recorded pawlengine.LandingPullRequest, mode string) error {
 	side, err := deps.PullRequestSide(slug)
 	if err != nil {
@@ -541,7 +527,7 @@ func judgeRecordedPullRequest(ctx context.Context, deps landDeps, verb, slug str
 
 // judgeLandEntry refuses the entry slug unless it is a beam project that is not done.
 // Its pair must be on this machine and carry the beam mark.
-// verb prefixes each refusal message.
+// verb opens each refusal.
 func judgeLandEntry(deps landDeps, owners boardengine.Owners, verb, slug string) error {
 	entry, held := owners.Entries[slug]
 	switch {
@@ -571,7 +557,6 @@ func judgeLandEntry(deps landDeps, owners boardengine.Owners, verb, slug string)
 
 // judgeLandRun refuses a beam whose pawl run is absent.
 // It also refuses a beam whose run is not running at Beam-Await, the one row that reads a land request.
-// A beam made before the pawl recipe has no run.
 func judgeLandRun(deps landDeps, slug string) error {
 	status, found, err := deps.ChildStatus(slug)
 	if err != nil {
@@ -587,10 +572,8 @@ func judgeLandRun(deps landDeps, slug string) error {
 }
 
 // judgeAwaitingRun refuses a beam with no pawl run or whose run is not at Beam-Await.
-// That is the row the landing verbs serve.
-// verb prefixes each refusal message.
-// A run at Beam-Await passes in every state, a halted one included;
-// Beam-Await halts by an error stop the status records as failed.
+// verb opens each refusal.
+// A run at Beam-Await passes in every state, one halted and recorded as failed included.
 func judgeAwaitingRun(deps landDeps, verb, slug string) error {
 	status, found, err := deps.ChildStatus(slug)
 	if err != nil {
@@ -605,7 +588,8 @@ func judgeAwaitingRun(deps landDeps, verb, slug string) error {
 	return nil
 }
 
-// judgeNotReady refuses a beam whose ready record names it, since `lym beam ready` is final; verb opens each refusal.
+// judgeNotReady refuses a beam whose ready record names it, since `lym beam ready` is final.
+// verb opens each refusal.
 func judgeNotReady(deps landDeps, verb, slug string) error {
 	ready, err := deps.Ready(slug)
 	if err != nil {
@@ -635,8 +619,7 @@ func judgeBeamHere(deps landDeps, verb, slug string) error {
 	return judgeLandOwners(deps, owners, here, verb, slug)
 }
 
-// judgeAwaitingBeam runs the refusals of a verb that changes a beam's landing before the beam is flagged ready.
-// It refuses, in order: an entry that is no open beam with its marked pair on this machine;
+// judgeAwaitingBeam refuses, in order: an entry that is no open beam with its marked pair on this machine;
 // a beam another machine owns, or whose parent another machine owns;
 // a beam whose pawl run is absent or not at Beam-Await; and a beam whose ready record stands.
 // verb opens each refusal.

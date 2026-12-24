@@ -54,7 +54,8 @@ type fixFixture struct {
 	removeErr  error
 }
 
-// newFixFixture returns a fixture for the beam `alpha` on machine `boxA`, with a try limit of 3 and a vocabulary knowing `gate`.
+// newFixFixture returns a fixture for the beam `alpha` on machine `boxA`,
+// with a try limit of 3 and a vocabulary knowing `gate`.
 func newFixFixture(t *testing.T) *fixFixture {
 	t.Helper()
 	root := t.TempDir()
@@ -138,7 +139,7 @@ func (f *fixFixture) tries() int { return f.deps.Tries }
 // setTries sets the try count the fixture's hold holds.
 func (f *fixFixture) setTries(count int) { f.deps.Tries = count }
 
-// failedLines runs failedEnd and returns its lines alone.
+// failedLines ends the failed check of record and returns its lines alone.
 func failedLines(deps fixDeps, record CheckRecord) []string {
 	_, lines, _ := failedEnd(deps, record)
 	return lines

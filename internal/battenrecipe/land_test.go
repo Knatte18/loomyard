@@ -1,4 +1,4 @@
-// land_test.go tests LandOutcomeOf, which reports the outcome of a land from the shed's status.
+// land_test.go tests PastLand and LandOutcomeOf.
 
 package battenrecipe_test
 

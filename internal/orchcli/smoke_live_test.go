@@ -1,6 +1,6 @@
-// smoke_live_test.go extends the orch smoke suite to what the live-ready task changed: the bypass permission mode with the Agent tool and the idle probe, the soft cycle trigger and the compact cycle.
-// Every test follows TestSmokeOrch_OneFullCycle's shape: it builds cmd/lym and drives it as a subprocess, skips without tmux or `claude`, and stops orch and takes reed down in cleanup.
-// A test's own plain shuttle runs go through an in-process shuttleengine.Runner, since the CLI exposes neither the permission mode nor a run handle.
+// smoke_live_test.go extends the orch smoke suite to the bypass permission mode with the Agent tool and the idle probe,
+// the soft cycle trigger and the compact cycle.
+// Its tests need tmux and `claude`, and skip without them.
 
 package orchcli
 
@@ -31,7 +31,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// liveFixture is one hub with its seeded configs, a built lym binary, and in-process reed and shuttle handles onto the prime.
+// liveFixture is one hub with its seeded configs, a built lym binary,
+// and in-process reed and shuttle handles onto the prime.
 type liveFixture struct {
 	exe        string
 	hub        *hubforge.Hub
@@ -124,7 +125,8 @@ func newLiveFixture(t *testing.T, orchCfg string, extraCfg map[string]string) *l
 	return f
 }
 
-// startOrch brings the prime's orch up through BeamUp, failing unless it succeeds, then waits for the strand to be live and returns its guid and run.
+// startOrch brings the prime's orch up through BeamUp,
+// then waits for the strand to be live and returns its guid and run.
 func (f *liveFixture) startOrch(t *testing.T) (string, shuttleengine.RunState) {
 	t.Helper()
 	smokeBeamUp(t, f.exe, f.hub.Location)
@@ -163,7 +165,7 @@ const permissionDialogMarker = "Do you want to"
 // bypassFooterMarker is the lower-cased text Claude Code's footer shows while the session runs in bypass-permissions mode.
 const bypassFooterMarker = "bypass permissions on"
 
-// waitForFile polls for path to exist, failing the test if the pane of guid ever shows a permission dialog meanwhile.
+// waitForFile waits for path to exist,failing the test if the pane of guid ever shows a permission dialog meanwhile.
 func (f *liveFixture) waitForFile(t *testing.T, guid, path string, attempts int) {
 	t.Helper()
 	waitFor(t, attempts, "the marker file "+filepath.Base(path), func() bool {
@@ -225,14 +227,14 @@ func backgroundShells(path string) int {
 	return n
 }
 
-// TestSmokeOrch_BypassAgentAndIdle proves the orch session runs in bypass mode with the Agent tool allowed, and that the idle probe passes once a turn ends.
 func TestSmokeOrch_BypassAgentAndIdle(t *testing.T) {
 	tiergate.Require(t, 3)
 	f := newLiveFixture(t, smokeOrchConfig("clear", "bypass", 200000000, 100000000, 300), nil)
 	guid, run := f.startOrch(t)
 	waitFor(t, 120, "the start prompt's turn to end", func() bool { return turnEnds(run.EventsPath) > 0 })
 
-	// The footer shows the session's actual permission mode, which a tool the user's own settings already allow could not prove.
+	// The footer shows the session's actual permission mode,
+	// which a tool the user's own settings already allow could not prove.
 	waitFor(t, 30, "the bypass-permissions footer in the orch pane", func() bool {
 		pane, err := f.reed.CapturePane(guid)
 		return err == nil && strings.Contains(strings.ToLower(pane), bypassFooterMarker)
@@ -276,7 +278,6 @@ func TestSmokeOrch_BypassAgentAndIdle(t *testing.T) {
 	f.stopOrch(t)
 }
 
-// TestSmokeOrch_SoftCycle proves the soft trigger starts a cycle at a turn end below an unreachable hard cap.
 func TestSmokeOrch_SoftCycle(t *testing.T) {
 	tiergate.Require(t, 3)
 	// The start prompt's own turn end already qualifies at this soft threshold.
@@ -316,7 +317,8 @@ func TestSmokeOrch_SoftCycle(t *testing.T) {
 	if resumedTranscript == startTranscript {
 		t.Errorf("transcript did not change across /clear (%s)", resumedTranscript)
 	}
-	// A background shell survives /clear (TestSmokeOrch_OneFullCycle's observation), so a resumed session may find it still running instead of starting another.
+	// A background shell survives /clear (TestSmokeOrch_OneFullCycle's observation),
+	// so a resumed session may find it still running instead of starting another.
 	// The count is logged, not asserted.
 	t.Logf("background shells the resumed session started: %d", resumedShells)
 
@@ -324,15 +326,18 @@ func TestSmokeOrch_SoftCycle(t *testing.T) {
 }
 
 const (
-	// compactSoftThreshold sits above a fresh orch session's context and below what the filler turn adds, so only that turn's end fires the soft trigger, and a compacted context falls back under it.
+	// compactSoftThreshold sits above a fresh orch session's context and below what the filler turn adds,
+	// so only that turn's end fires the soft trigger,
+	// and a compacted context falls back under it.
 	compactSoftThreshold = 60000
-	// compactBackgroundSleepS keeps the background task running through the compaction, so its completion arrives on the compacted session.
+	// compactBackgroundSleepS keeps the background task running through the compaction,
+	// so its completion arrives on the compacted session.
 	compactBackgroundSleepS = 150
-	// compactBackgroundAnswer is what the background task echoes, computed by the shell so the command text itself never contains it.
+	// compactBackgroundAnswer is what the background task echoes,
+	// computed by the shell so the command text itself never contains it.
 	compactBackgroundAnswer = "BGCOMPACT-42"
 )
 
-// TestSmokeOrch_CompactCycle proves the compact cycle keeps the session id and the strand, brings the context reading under the soft threshold, counts one cycle, and leaves a background task able to complete into the session.
 func TestSmokeOrch_CompactCycle(t *testing.T) {
 	tiergate.Require(t, 3)
 	// orch.soft_idle_s is long enough for the filler turn below to end before the soft trigger may fire.
@@ -340,7 +345,8 @@ func TestSmokeOrch_CompactCycle(t *testing.T) {
 	guid, run := f.startOrch(t)
 	waitFor(t, 120, "the start prompt's turn to end", func() bool { return turnEnds(run.EventsPath) > 0 })
 
-	// The filler turn grows the context past the soft threshold; the background task is started in the same turn, before any cycle.
+	// The filler turn grows the context past the soft threshold;
+	// the background task is started in the same turn, before any cycle.
 	prompt := "Run the Bash command `head -c 20000 /dev/urandom | base64 -w0` three times, as three separate Bash calls, without reading their output closely. " +
 		fmt.Sprintf("Then start a background shell task with `sleep %d; echo BGCOMPACT-$((6*7))` (run_in_background), and end your turn immediately without waiting for it.", compactBackgroundSleepS)
 	if err := f.reed.SendText(guid, prompt, true); err != nil {

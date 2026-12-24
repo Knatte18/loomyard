@@ -32,7 +32,8 @@ func (c *fakeClock) Sleep(d time.Duration) { c.now = c.now.Add(d) }
 
 // recordingStarter starts through inner and records every spec it was handed;
 // a non-nil err makes Start fail before inner runs.
-// As production's starter is the runner itself, it passes a hold at a usage limit and a read of a run's waits to inner.
+// It also passes a hold at a usage limit and a read of a run's waits to inner,
+// so it has the production starter's capabilities.
 type recordingStarter struct {
 	inner *shuttleengine.Runner
 	err   error
@@ -119,7 +120,7 @@ type fixture struct {
 	starter *recordingStarter
 	stopper *recordingStopper
 	clock   *fakeClock
-	// runnerClock is the shuttle runner's clock when the fixture was built by newLimitFixture, and nil otherwise.
+	// runnerClock is the shuttle runner's clock in a usage-limit fixture, and nil otherwise.
 	runnerClock *fakeClock
 	store       *memoryStore
 	spec        Spec
@@ -135,7 +136,7 @@ func newFixture(t *testing.T) *fixture {
 	return newFixtureOver(t, func(base *shuttlefake.Engine) shuttleengine.Engine { return base })
 }
 
-// pinnedAccount is the account the usage-limit fixture's worktree is pinned to: account 1, whose login TestMain seeds.
+// pinnedAccount is the account the usage-limit fixture's worktree is pinned to: account 1, whose login is seeded for the package's tests.
 const pinnedAccount = "A"
 
 // recordedLimitAt is when the recorded session hit its usage limit, which states its reset as 18:00 in Oslo that day.
@@ -143,9 +144,9 @@ var recordedLimitAt = time.Date(2026, time.December, 2, 13, 13, 11, 0, time.UTC)
 
 // newLimitFixture returns a fixture whose engine reads a session through the real Claude engine:
 // its events, session signals, activity and usage limits.
-// Its account switch is the real one, over an account file whose row pins the fixer's worktree to pinnedAccount,
-// so the switch answers false and the runner waits the limit out.
-// Its launches stay with the shuttlefake engine.
+// Its account switch is the real one, and the fixer's worktree is pinned to pinnedAccount,
+// so no account is switched and the runner waits the limit out.
+// Its launches stay with the fake engine.
 // The runner's clock stands at recordedLimitAt, before the recorded reset.
 // No hold therefore reaches the reset and sends the turn again.
 func newLimitFixture(t *testing.T) *fixture {

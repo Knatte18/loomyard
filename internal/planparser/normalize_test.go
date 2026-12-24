@@ -110,16 +110,6 @@ func TestNormalizeCardPath(t *testing.T) {
 	}
 }
 
-// TestNormalizeCard covers normalizeCard's root join across a whole card.
-// Both endpoints of every Rename Pairs entry and every TargetGroups entry's Refs and Pairs are normalized.
-// Targets and Pairs agree afterwards.
-// The shape classifier runs before an entry is touched.
-// A symbol, a glyph and a `plan:` handle pass through byte-identical;
-// a path is root-joined, and a "//" escape resolves against the worktree root.
-// The nil-versus-empty-non-nil distinction on Targets, Uses and every group's Refs survives.
-// The test compares each card whole.
-// A nil-versus-empty-non-nil slice, an untouched RenameRaw bullet or a stray field fails it.
-//
 //testtiming:keep pins normalizeCard's whole-card root join, nil-versus-empty preservation and classifier gate, which its covering tests do not assert
 func TestNormalizeCard(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -217,15 +207,6 @@ func pipeline(card *Card, root, cardKey string, surface map[string]map[string][]
 	canonicalizeCard(card, cardKey, glyph.Go, surface)
 }
 
-// TestCanonicalizeCard_Target covers how canonicalizeCard spells one Targets entry.
-// An extension-carrying path canonicalizes into its glyph string.
-// So does a slash-free extensionless path, which names a repository-root file:
-// a bare token would wedge every glyph-backed layer downstream.
-// A slashed extensionless path survives untouched, leaving a directory target to classify.
-// A glyph-shaped ref, copied verbatim from a quarry answer, is never root:-joined or touched.
-// That includes a bare-filename surface glyph such as "focus.go#".
-// Under a non-"." root:, that glyph names the repository-root file.
-// A plain path and its own file self glyph land on the identical canonical string.
 func TestCanonicalizeCard_Target(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -239,9 +220,13 @@ func TestCanonicalizeCard_Target(t *testing.T) {
 		{name: "extension-carrying path canonicalizes", root: "internal/boardcli", raw: "list.go", want: "internal/boardcli/list.go#"},
 		{name: "file self glyph agrees with its plain path", root: "internal/boardcli", raw: "internal/boardcli/list.go#", want: "internal/boardcli/list.go#"},
 		{name: "bare extensionless filename under a non-\".\" root root-joins into a slashed path", root: "internal/boardcli", raw: "Makefile", want: "internal/boardcli/Makefile"},
+		// A slash-free extensionless path names a repository-root file,
+		// and left as a bare token it would wedge every glyph-backed layer downstream.
 		{name: "bare extensionless filename under an empty root canonicalizes to its self glyph", root: "", raw: "Makefile", want: "Makefile#"},
 		{name: "worktree-root-escaped extensionless filename canonicalizes", root: "internal/boardcli", raw: "//LICENSE", want: "LICENSE#"},
+		// Left as written, it is still there to be classified as a directory target.
 		{name: "slashed extensionless directory path survives untouched", root: "", raw: "internal/foo", want: "internal/foo"},
+		// A glyph-shaped ref, copied verbatim from a quarry answer, is never touched.
 		{name: "member glyph is never root-joined", root: "internal/boardcli", raw: "internal/boardcli#RowJSON", want: "internal/boardcli#RowJSON"},
 		{name: "unit self glyph is never root-joined", root: "internal/boardcli", raw: "internal/boardcli#", want: "internal/boardcli#"},
 		{name: "bare-filename surface glyph names the repository-root file", root: "internal/boardcli", raw: "focus.go#", want: "focus.go#"},
@@ -260,13 +245,6 @@ func TestCanonicalizeCard_Target(t *testing.T) {
 	}
 }
 
-// TestCanonicalizeCard_SurfaceRefs covers the pre-canonicalization surface lexemes that canonicalizeCard records.
-// They are keyed by the owning card and by the canonical string.
-// That lets RewriteRefs restore the exact byte form a card's file carried.
-// A repository-root filename is recorded under its new canonical string.
-// Two cards that spell one canonical string differently each keep their own entry.
-// One card that spells one canonical ref two ways across two fields keeps one deduplicated lexeme.
-// Recording only the last spelling would make RewriteRefs rewrite one bullet and leave the other stale.
 func TestCanonicalizeCard_SurfaceRefs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

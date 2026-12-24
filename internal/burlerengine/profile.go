@@ -1,6 +1,6 @@
 // profile.go defines Profile, the content contract for one burler round:
 // what to review, what to judge it against, and how the round may write its fixes.
-// The file also holds Profile's fail-loud validation; the shuttle interaction lives in engine.go.
+// The file also holds Profile's fail-loud validation.
 
 package burlerengine
 
@@ -44,7 +44,7 @@ type Profile struct {
 	// It is a per-call advisory filter, not config.
 	ClusterExclude []string
 	// ClusterExcludeHeld names the exclusions carried from earlier rounds of the generation.
-	// The caller fills it with a subset of ClusterExclude.
+	// It must be a subset of ClusterExclude.
 	// It applies in place of ClusterExclude when ClusterExclude would empty the fan.
 	ClusterExcludeHeld []string
 	clusterLenses      []lenses.Lens
@@ -57,11 +57,8 @@ type Profile struct {
 	PriorReviews      []string
 	PriorFixerReports []string
 	// Diff is the unified diff the round reviews, empty for a round whose target is no diff.
-	// The review half writes a non-empty Diff beside its instruction files in pieces of one package each.
-	// Every piece is small enough to read whole, and the explore step names them.
-	// The reviewer so never writes or reads the whole diff at once.
 	Diff string
-	// diffPieces are the written pieces of Diff, set by the review half before it composes the prompts.
+	// diffPieces are the written pieces of Diff.
 	diffPieces []diffPiece
 	// FocusDirective is an optional path to this round's focus directive file.
 	// It is steering input the reviewer reads before forming findings,
@@ -114,12 +111,10 @@ type RunOpts struct {
 	Review shuttleengine.ModelChoice
 	Fix    shuttleengine.ModelChoice
 	// ReviewKey names the config key the reviewer's model came from.
-	// A refusal of an engine that cannot run the reviewer names that key to change.
-	// The zero value stands for a reviewer whose key no caller names.
+	// The zero value stands for a reviewer whose key is not named.
 	ReviewKey shuttleengine.ModelKey
 	// FixKey names the config key the fixer's model came from.
 	// FixFanKey names the key or profile field the fixer fan came from.
-	// A refusal of an engine that cannot fork names both.
 	// Both are read only when the profile names a fixer fan.
 	FixKey    shuttleengine.ModelKey
 	FixFanKey string
@@ -128,16 +123,14 @@ type RunOpts struct {
 	// RowName is the name of the recipe row the round runs for, which both halves' sessions record as their kind.
 	// It is empty for a round no row runs.
 	RowName string
-	// NoteID is the caller-supplied friction-note stem for this round, unique across sites.
-	// friction.NotePath supplies uniqueness across invocations of the same site.
-	// An empty NoteID composes no note path for this round, as an empty friction directory does.
+	// NoteID is the friction-note stem for this round.
+	// It must be unique across sites, but need not be unique across invocations of the same site.
+	// An empty NoteID gives this round no note path.
 	NoteID string
 	// Gate is the per-invocation list of mechanical validators this round's shuttle run is gated by.
 	// An empty list is ungated.
-	// A func value would need exclusions from the validated, path-resolved data that the round renders into prompts.
-	// The gate therefore lives here, per invocation.
 	Gate shuttleengine.GateSpec
-	// DecisionsRouted marks a fix whose caller sends the review's decision-class findings to the run's parent.
+	// DecisionsRouted marks a fix whose review's decision-class findings go to the run's parent.
 	// Those findings are then not fixer work; false keeps every finding as fixer work.
 	// It also lets the fixer hand the parent a design finding that no fix round can build.
 	DecisionsRouted bool
@@ -157,9 +150,8 @@ type RunOpts struct {
 	ParentAsk int
 }
 
-// validateReview normalizes p in place and reports a fail-loud error if the review half is not runnable.
-// A non-nil Round is replaced by a copy rooted at worktreeRoot, so review, probe and resume judge locations alike.
-// Checks run in fixed order; the first failure is returned.
+// validateReview normalizes p in place and returns an error if the review half is not runnable.
+// A non-nil Round is replaced by a copy rooted at worktreeRoot.
 func (p *Profile) validateReview(worktreeRoot string, cfg lenses.Config) error {
 	if p.Round != nil {
 		round := *p.Round
@@ -174,7 +166,6 @@ func (p *Profile) validateReview(worktreeRoot string, cfg lenses.Config) error {
 	p.ReviewPath = resolvePath(worktreeRoot, p.ReviewPath)
 	p.FixerReportPath = resolvePath(worktreeRoot, p.FixerReportPath)
 
-	// Target and Fasit must each carry at least one of Paths/Instructions.
 	if len(p.Target.Paths) == 0 && strings.TrimSpace(p.Target.Instructions) == "" {
 		return fmt.Errorf("burler: profile.Target must set at least one of Paths or Instructions")
 	}
@@ -182,7 +173,6 @@ func (p *Profile) validateReview(worktreeRoot string, cfg lenses.Config) error {
 		return fmt.Errorf("burler: profile.Fasit must set at least one of Paths or Instructions — an empty Fasit degenerates the review to internal-consistency checking, which is not a valid round")
 	}
 
-	// Every resolved path must exist (files or directories).
 	if err := requireExistingPaths("Target.Paths", p.Target.Paths); err != nil {
 		return err
 	}
@@ -217,7 +207,7 @@ func (p *Profile) validateReview(worktreeRoot string, cfg lenses.Config) error {
 		return fmt.Errorf("burler: profile.ClusterExcludeHeld is set but profile.ClusterFan is empty — there is no fan to trim")
 	}
 	if p.ClusterFan != "" {
-		// Resolve fan now so bad names fail upfront.
+		// Bad fan names must fail upfront.
 		resolved, err := resolveRecordedFan(cfg, p.ClusterFan)
 		if err != nil {
 			return err
@@ -231,7 +221,7 @@ func (p *Profile) validateReview(worktreeRoot string, cfg lenses.Config) error {
 	if p.FixerReportPath == "" {
 		return fmt.Errorf("burler: profile.FixerReportPath must not be empty")
 	}
-	// A same-path pair would violate the file contract (OutputFiles must be distinct).
+	// A same-path pair would violate the file contract, under which output files must be distinct.
 	if p.ReviewPath == p.FixerReportPath {
 		return fmt.Errorf("burler: profile.ReviewPath and profile.FixerReportPath must not be the same path (got %q for both)", p.ReviewPath)
 	}
@@ -240,8 +230,6 @@ func (p *Profile) validateReview(worktreeRoot string, cfg lenses.Config) error {
 }
 
 // resolveRecordedFan resolves fan against cfg and adds the way forward for a fan that no longer resolves.
-// A fan reaches a half from a name recorded at spawn time.
-// An edit of lenses.yaml before a later half or a resume can leave that name undefined.
 func resolveRecordedFan(cfg lenses.Config, fan string) ([]lenses.Lens, error) {
 	resolved, err := lenses.ResolveFan(cfg, fan)
 	if err != nil {
@@ -290,7 +278,6 @@ func (p *Profile) validateFix(worktreeRoot string, cfg lenses.Config) error {
 // A nil or empty exclude returns resolved unchanged.
 // A name in exclude that matches no lens is a no-op for that name.
 // It is logged as a warning naming fan and the unmatched name.
-// Exclude is an advisory, per-call directive over a config-owned fan, so a stale name is stale rather than wrong.
 // If excluding would empty the survivors, the exclusions held from earlier rounds are applied instead,
 // and the dropped names of exclude are logged as a warning naming fan.
 // If held would empty the fan too, resolved is returned unchanged and logged as a warning naming fan.
@@ -342,7 +329,7 @@ func dropLenses(resolved []lenses.Lens, names []string) ([]lenses.Lens, map[stri
 
 // resolvePath resolves path against worktreeRoot.
 // An already-absolute path is returned verbatim, and a relative path is joined onto worktreeRoot and cleaned.
-// An empty path resolves to empty, so the caller checks for emptiness on the result.
+// An empty path resolves to empty.
 func resolvePath(worktreeRoot, path string) string {
 	if path == "" {
 		return ""

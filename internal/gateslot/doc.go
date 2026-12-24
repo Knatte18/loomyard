@@ -2,25 +2,24 @@
 // The pool bounds how many gate builds and test runs the hub executes at once.
 //
 // The package is told every directory it works on.
-// Only the Dir, WaitDir and Pool.PrebuiltDir joins derive a directory.
-// They spell the ephemeral directory name only through internal/lymdirs.
+// Only Dir, WaitDir and Pool.PrebuiltDir derive a directory.
 //
 // # Slots
 //
 // A Pool holds one OS file lock per slot at `<Dir>/slot-<n>.lock`, n from 1 to the current Limits.Slots.
 // Acquire takes the first free slot and writes its Holder record as YAML at `<Dir>/slot-<n>.yaml`.
 // A tier run's record also carries the environment marker of the processes the run starts.
-// Limits is a closure read at every attempt.
+// Limits is read at every attempt.
 // A lowered count takes effect on the next acquire, while a running holder of a higher slot finishes.
 // A read that fails falls back to the limits the pool last read or was told through Pool.KeepLimits, with a warning,
 // so a gate config another lym build rewrites during a call never fails that call's slot wait.
 // Acquire imposes no deadline: a caller wanting a bound passes a deadline context.
-// Polling gives no FIFO order among waiters.
+// Waiters have no FIFO order.
 //
 // AcquireSlots takes a tier's slots: a count of 1 is Acquire,
 // and a count of 0 (`slots: all`) or above the current Limits.Slots is clamped to every slot.
-// A multi-slot acquire first takes the drain lock, so new single-slot acquires queue behind it and cannot starve it.
-// It then takes slots in ascending order, so two multi-slot waiters never deadlock.
+// A multi-slot acquire takes the drain lock, so new single-slot acquires queue behind it and cannot starve it.
+// Two multi-slot waiters never deadlock.
 // A cancelled context releases every slot and the drain lock already taken.
 //
 // A Holder's Priority ranks its wait: PriorityLockHolder, then PriorityImplementer, then PriorityOther, the zero value.
@@ -30,8 +29,7 @@
 // its priority, tier, gate key, worktree and slot count.
 // A description an older binary wrote names no worktree.
 // Pool.Waiters lists the waiters whose ticket is held.
-// A probe of a ticket, a slot or the drain lock takes a shared lock, which only a holder's exclusive lock refuses.
-// Concurrent probes therefore never read each other as a waiter or a holder.
+// Concurrent probes of a ticket, a slot or the drain lock never read each other as a waiter or a holder.
 // While a higher ticket's lock is held, a lower acquirer takes no slot and no drain lock, even with a slot free,
 // and a lower multi-slot acquire that holds the drain lock and only part of its slots releases them all and waits again.
 // A rank-0 ticket outranks nobody, since a waiter is outranked only by a ticket of a rank above its own.
@@ -39,12 +37,11 @@
 // Such a file of any rank is removed with its description once it is a minute old.
 // A Holder record carries the gate key of its call, so a holder's expected run time is that of its own tier and key.
 //
-// A `lym gate test --copies` call takes one lease of its copies' slots together through AcquireSlots.
-// It never runs BilledTier, the tier that drives a billed LLM session.
+// A `lym gate test --copies` call never runs BilledTier, the tier that drives a billed LLM session.
 // On a hub whose language row takes Go's extras, every tier run prints a started line built by FormatStartedLine.
 // ParseStartedLines alone reads it back.
 //
-// An OS lock is released by process death, so a crashed holder never leaks a slot.
+// A crashed holder never leaks a slot.
 // Its holder record stays on disk, but Holders trusts a record only while its lock is held.
 //
 // # Inheritance
@@ -54,8 +51,7 @@
 // so a fresh worktree hits the build cache and a host scanner sees known hashes.
 // `-trimpath` also makes `runtime.Caller` report module-relative paths,
 // so no code a gate run builds can locate the repo root from them alone.
-// It does not reach the cgo-generated files the cache keeps, which name the absolute path of the first checkout;
-// no package of the module imports "C", and `go vet` never opens another worktree's files.
+// It does not reach the cgo-generated files the cache keeps, which name the absolute path of the first checkout.
 // GOFLAGS also opens with TestCacheOffFlag, `-count=1`, so `go test` keeps no result cache;
 // the gate's own green record carries a pass over an unchanged tree instead.
 // A tier run's GOFLAGS comes from TierEnv.
@@ -73,7 +69,7 @@
 // A lease of slots on a farm holds no slot of the pool and no priority ticket.
 // The package weighs the farm's queue reports against this machine's pool, as the machine choice below says.
 //
-// FarmFacts builds the farm's language facts from the language table, for the farm code that does not read it.
+// FarmFacts builds the farm's language facts from the language table.
 //
 // # Farm throttle
 //
@@ -82,9 +78,9 @@
 //
 // # Machine choice
 //
-// ChooseMachine, a pure function, picks the machine a tier run waits on.
+// ChooseMachine picks the machine a tier run waits on.
 // That is this machine's pool or a connected peer's farm slots.
-// It weighs every candidate peer in the order of their machine names, and farmcore's pick decides among the finishes.
+// It weighs every candidate peer in the order of their machine names.
 // A run whose language row this machine keeps off weighs the peers alone.
 // Each machine's expected finish is its expected wait plus the run's expected run time there.
 // The run time is the median wall time of the host's latest runs to a verdict of the tier and gate key.
@@ -96,8 +92,8 @@
 // That is the median of how many times their unscaled expected run time its latest weighed runs of the last hour took;
 // an overrun of 1 or less scales nothing.
 // So a loaded machine whose history comes from quieter hours stops winning runs it would finish late.
-// RecentRunHistory and RunHistory.Expected give that run time to any reader, such as a view of the runs in flight.
-// The wait simulates the machine's queue.
+// RecentRunHistory and RunHistory.Expected give that run time to any reader.
+// The wait is that of the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.
 // A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.
 // On the farm it reads the queue report.
@@ -115,10 +111,6 @@
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,
 // so a hub that declares `tier0` bounds them by its parallel and a hub that declares none adds no `-p`.
-// They are a card's `**Verify:**` run, a drift command, the plan lint's Go type load and every mode of `cmd/testtiming`.
-// So is the hub's build step run outside a tier run.
-// A red-first checkout run makes it in a worktree that holds no installed packages,
-// and a loom run makes it to check a removal of unused imports.
 //
 // # Prebuilt store
 //
@@ -142,21 +134,19 @@
 // It alone decides whether the hub's code may leave the machine.
 // True lets the hub send tier runs to every farm that takes this machine's runs.
 // `gate.farm.listen`, `gate.farm.ssh`, `gate.farm.transport` and `gate.farm.peers` are retired, and no loader reads them.
-// The files keep them for a machine on an older build, so no move table entry drops them,
+// The files keep them for a machine on an older build, so no reconcile drops them,
 // and a load warns of each, naming the unset for the layer that holds it.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template.
 // The farm machine installs them in its distribution.
 // The root step is the peer setup script that `lym peer start` writes and prints there.
 // A farm that lacks one serves without it.
-// The hub keeps the farm machine's record alone and writes no script for it.
 // `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:
 // `gate.farm.tier_parallel.<farm machine>.<tier>`, a count of at least 1.
 // So one farm never takes another farm's counts.
 // A layer's entry for a farm replaces that farm's whole tier mapping from the layer below,
 // so a machine file sets every tier count it wants for that farm.
 // It is empty in the template, and a tier with no entry for its farm runs there with the farm machine's thread count.
-// An entry under a farm machine that is no mapping of tiers is refused, naming the per-farm form.
 // `gate.farm.slots` is retired: a farm's pool is set on its own machine, and every peer's runs share it.
 // The spec's move table drops the key from the hub, worktree and local files on every reconcile.
 // No reconcile touches a machine file, so one that still holds it loads.
@@ -171,11 +161,9 @@
 // True removes the unused imports of those files just before the formatting,
 // and the removal is committed once `gate.build` passes without them.
 // `gate.unused_imports.leave_paths` lists the files it leaves alone.
-// LoadConfig reads the file strictly and refuses a retired key naming it.
-// It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.
-// LoadLaunchGuards is the session launch's read: it needs `gate.refuse_raw` and the row `gate.scoper` names alone,
-// so a failure in any other key is logged as a warning and both are read from the merged stack.
+// LoadLaunchGuards needs `gate.refuse_raw` and the row `gate.scoper` names alone,
+// so a failure in any other key is only logged as a warning.
 //
 // `gate.tiers` and `gate.build` are executable keys.
 // A tier or build command runs any shell command in a task worktree.
@@ -186,7 +174,6 @@
 // so a hub file that sets one key keeps the template's value for every other.
 // A GateKey's scope is `card`, `diff`, ScopeOwn, `all` or ScopeMarked, and only the `card` and `batch` keys take `card`.
 // The template gives ScopeOwn to the `darn-write` and `code-burler-fix` keys.
-// Their runs reach Finalize's whole-tree gate, which runs the packages that depend on a change.
 // The template gives the `code-burler-fix` key the comments lint,
 // so a fixer's own call finds the comment lines its row's verify gate would refuse.
 // UpkeepGateKey names the key of the upkeep run, whose template scope is ScopeMarked.
@@ -203,7 +190,6 @@
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
 // A Tier's `gate.tiers.<tier>.counter` names a counter kind `internal/langtable` declares,
 // and its `gate.tiers.<tier>.results` the results format that kind reads, or none where the kind lets it be none.
-// The load reads both rules from the kind's declaration.
 // A Tier's `gate.tiers.<tier>.test_cache: true` lets `go test` keep and reuse its results;
 // only a tier whose counter kind may keep a test cache may set it.
 // A Tier's `memory_mb` caps the memory its command holds with every process it starts.
@@ -215,12 +201,11 @@
 // `gate.package_budget_sec` is the default time budget of one Go test package in one tier run, 0 turning it off,
 // and `gate.package_budget_exempt` lists the packages with a budget of their own, each a package and a `budget_sec`.
 // Both are guard keys, so no run's agent lifts its own package's budget.
-// LoadConfig refuses a negative budget and a package listed twice.
-// It drops an entry whose budget is not above the default, with a warning that it can go.
+// LoadConfig drops an entry whose budget is not above the default, with a warning that it can go.
 // `gate.package_count_margin` is the share by which a package's counts may rise over their cost baseline.
 // `gate.package_cpu_factor` is the factor by which its CPU time may rise over its baseline on one machine.
 // A second of slack is allowed on top, and a factor of 0 turns that check off.
-// Both are guard keys too; LoadConfig refuses a negative margin and a factor between 0 and 1.
+// Both are guard keys too.
 // `gate.risk` ranks a task's change by the paths it touches, with patterns that match as the inert ones do.
 // Config.RiskOf ranks a change high when one path matches `gate.risk.high_paths`.
 // It ranks a change low when every path matches `gate.risk.low_paths`.
@@ -230,13 +215,11 @@
 //
 // Cross-references are checked at use, never at load.
 // The template and a hub whose gate keys name an undeclared tier therefore both load.
-// Config.Gate refuses a key the config does not hold and an empty tier list.
-// It also refuses a hub that declares tiers but no `tier0`, and a listed tier the hub does not declare.
-// Config.RequireTier0 is that `tier0` refusal alone, naming the `lym config gate --set` command that declares the tier,
+// Config.RequireTier0 refuses a hub that declares tiers but no `tier0`,
+// naming the `lym config gate --set` command that declares the tier,
 // so a run can refuse such a hub before any agent's test call meets it.
-// A hub that declares no tier at all gets the key with no tiers and no refusal,
+// A hub that declares no tier at all gets the key from Config.Gate with no tiers and no refusal,
 // so a fresh hub with no tests yet runs the key's lints and no tier.
-// Each refusal names `lym config gate`.
 // The call renderers, such as Config.GateCall and Config.AgentGateCall, render only a form the hub's config can run.
 //
 // A recipe row's `gate_key` setting names the gate key it reads in place of its lower-cased row name.
@@ -250,10 +233,10 @@
 // A call in which such runs failed and no failed run judged the code closes with a second line, apart from the runs' own.
 // Each such line has one renderer.
 // It also has one finder.
-// A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.
+// So a runtime's crash, or a memory limit other load filled, is told from a failing test.
 // BudgetLine renders the budget line, which names the test packages over their time budget, cost baseline or test count.
 // FindBudgetFindings finds it.
-// The line says whether another failure stands beside them, so a site tells a result whose only failures they are.
+// The line says whether another failure stands beside them, so a result whose only failures they are can be told.
 // It also names those of them whose test or fixture files the change under test edits,
 // and those whose cost was judged against a baseline set by a landing the tree under test lacks.
 // BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding.
@@ -271,7 +254,7 @@
 // A baseline so follows its package down and never rises by itself.
 // Counts the fold lowers name the landing commit in `counts_lowered_by`,
 // and each CPU time it lowers names it per machine in `cpu_lowered_by`,
-// so a judge can tell a branch that lacks that landing, and may still run the tests it replaced.
+// so a branch that lacks that landing, and may still run the tests it replaced, can be told.
 // A figure set where there was none, such as after a rise, names no commit there.
 // `counts_source` and `cpu_source` name the machine, landing commit and time of every figure's measurement:
 // the first per judged count, and the second per machine,
@@ -302,8 +285,8 @@
 // It also holds each package's measured cost and the packages that rose past their cost baseline.
 // ReadRunRecords skips a file that does not decode.
 // The record is a domain log that no run reads to proceed.
-// Each write first sweeps the directory, and SweepRunLog runs the same sweep for a cleanup's dry run or apply.
-// A record is kept two weeks, the window reports over it read.
+// Each write also sweeps the directory, and SweepRunLog runs the same sweep.
+// A record is kept two weeks.
 // A run's full output, which dominates the directory's size, is kept three days and within a total size cap,
 // so a log may go before its record.
 //

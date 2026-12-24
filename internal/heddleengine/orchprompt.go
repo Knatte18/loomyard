@@ -43,7 +43,6 @@ var installedOrchRoleReader atomic.Pointer[OrchRoleReader]
 
 // InstallOrchRoleReader stores r as the process's orch role reader.
 // It returns a function that reinstates the previous one.
-// The role ships with the orch module, which renders it, so the reader is installed by the program that links both.
 func InstallOrchRoleReader(r OrchRoleReader) (restore func()) {
 	previous := installedOrchRoleReader.Swap(&r)
 	return func() { installedOrchRoleReader.Store(previous) }

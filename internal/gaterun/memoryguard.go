@@ -1,6 +1,5 @@
 // memoryguard.go samples the memory of the Go test binaries under a process and kills a runaway one whole.
-// It names the killed binary's package directory and the tests it was told to run.
-// An over-limit kill splits the tree's memory between the binary and the processes it started.
+// Its line for a kill gives the package directory, test filter and any over-limit split of binary and subprocess memory.
 // It tells a memory limit other load filled apart from the run's own growth, naming the other holders.
 
 package gaterun
@@ -75,7 +74,6 @@ type memoryGuard struct {
 }
 
 // newMemoryGuard returns the production memory guard over trees past limit bytes, printing each kill's line to out.
-// It samples /proc, reads the cgroup memory limit and its processes, kills with SIGKILL and waits on the real clock.
 func newMemoryGuard(limit int64, out io.Writer) memoryGuard {
 	return memoryGuard{
 		limit:    limit,
@@ -117,13 +115,11 @@ type GuardKill struct {
 	Killed gateslot.GuardKill
 }
 
-// run samples the tree under root once per period until ctx ends, and returns each kill.
-// A test binary whose tree, itself and every process it started, holds more than limit is killed whole.
-// When none does, the memory limit the calling process sits under is checked.
-// With less than a tenth of its Max left, the largest tree holding at least floor is killed whole.
-// That kill is a slice-pressure kill when the calling gate call's processes hold less than half the limit's use.
+// run guards the test binaries under root until ctx ends, and returns each kill.
+// It kills whole a binary's tree, itself and every process it started, that holds more than limit,
+// or the largest one when the memory limit the calling process sits under is nearly spent.
 // Each binary is killed once.
-// A platform that cannot sample ends run after one log line.
+// On a platform that cannot sample a process tree it logs one line and returns.
 func (g memoryGuard) run(ctx context.Context, root int) []GuardKill {
 	logger.Info("gate: memory guard started", "limit_mb", g.limit>>20, "period", g.period)
 	var kills []GuardKill
@@ -180,9 +176,9 @@ func testTrees(tree []proc.ProcessSample) []testTree {
 }
 
 // kills returns the trees of one sample to kill, leaving out a binary in killed.
-// trees are the test binaries of one sample that the guard may kill.
 // Every tree over limit is one, bar a tree that holds another tree over limit: the inner binary is the runaway.
-// With none over limit and the memory limit short, the largest tree holding at least floor is the one.
+// With none over limit and less than a tenth of the memory limit's Max left,
+// the largest tree holding at least floor is the one.
 // That kill is a slice-pressure kill when the calling gate call's processes hold less than half the limit's use.
 // Its reason then names the other holders.
 // A call whose processes cannot be sampled counts as holding the use itself.
@@ -244,7 +240,7 @@ func (g memoryGuard) kills(trees []testTree, killed map[int]bool) []memoryKill {
 }
 
 // treeSplit returns the clause splitting the memory tree holds between its binary and the processes the binary started.
-// It names the largest of those by executable, at most startedHoldersShown, each with its process count.
+// It names only the largest few of those by executable, each with its process count.
 func treeSplit(tree testTree) string {
 	if len(tree.started) == 0 {
 		return fmt.Sprintf("the binary held %d MB itself and started no process", tree.binary.RSS>>20)
@@ -292,7 +288,7 @@ func processCount(count int) string {
 }
 
 // otherHolders returns the clause naming the processes under cgroup, outside call, that hold the most memory resident.
-// It names at most pressureHoldersShown of them, largest first.
+// It names only a few of them, largest first.
 func (g memoryGuard) otherHolders(cgroup string, call []proc.ProcessSample) string {
 	listed, err := g.holders(cgroup)
 	if err != nil {
@@ -374,7 +370,7 @@ func memoryGuardLine(binary string, pid int, dir, filter, reason string, slicePr
 		binary, pid, where, tests, reason, outcome)
 }
 
-// MemoryGuardApplies decides whether the memory guard runs, and returns the reason it logs.
+// MemoryGuardApplies reports whether the memory guard runs, and returns the reason to log.
 // It does not run with a limit of 0.
 // It also does not run when enclosing names a live ancestor `lym gate test`.
 // That ancestor's own guard already sees these test binaries.

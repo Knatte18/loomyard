@@ -67,9 +67,6 @@ func eventIDs(events []hubevents.Event) []string {
 	return ids
 }
 
-// TestRecorderAppends pins the appends of two writers, where one holds the board's write lock.
-// It also pins the pruning past the retention bound and the unknown key a rewrite keeps.
-// It pins an append that waits out a held lock.
 func TestRecorderAppends(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -254,8 +251,6 @@ func TestRecorderAppends(t *testing.T) {
 	})
 }
 
-// TestReplayerMergesByLineID pins the replay of a diverged commit of the record and the web log onto origin's:
-// origin's lines, plus the commit's added lines, less the lines it pruned, in time and then id order.
 func TestReplayerMergesByLineID(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -301,6 +296,8 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadSpan() = %v; want nil", err)
 	}
+	// A diverged commit replays as origin's lines, plus the commit's added lines, less the lines it pruned,
+	// in time and then id order.
 	want := []string{"origin-1", "local-1", "shared", "a-tie", "origin-3", "local-4"}
 	if got := eventIDs(span.Events); !slices.Equal(got, want) {
 		t.Errorf("merged ids = %v; want %v", got, want)
@@ -348,7 +345,6 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	}
 }
 
-// TestImportant pins which events the operator's digest keeps, by kind, class and actor.
 func TestImportant(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -388,7 +384,6 @@ func TestImportant(t *testing.T) {
 	}
 }
 
-// TestReportFlushIDs pins the report flush event's what and the ids read back from it.
 func TestReportFlushIDs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -414,9 +409,6 @@ func TestReportFlushIDs(t *testing.T) {
 	}
 }
 
-// TestEventJSONKeepsUnknownKeys pins the line's JSON form: known keys first, then the unknown ones in key order.
-// It pins the run event's class, beam and delivery keys, and an older line without them reading with them empty.
-// It also pins that a knock-off an earlier build recorded as severe-post reads with the knock-off kind.
 func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,5 +1,5 @@
 // modulepath.go reads what a directory's go.mod declares:
-// its module path, for code that maps Go import paths to directories, and the nested modules it builds with.
+// its module path and the nested modules it builds with.
 
 package impactset
 
@@ -31,7 +31,7 @@ func ModulePath(dir string) string {
 
 // NestedModules returns the directories inside moduleDir that its go.mod replaces a module with and that hold a go.mod.
 // They are sorted slash paths relative to moduleDir.
-// A moduleDir with no go.mod has none; a go.mod that cannot be read or parsed is an error.
+// A moduleDir with no go.mod has none.
 func NestedModules(moduleDir string) ([]string, error) {
 	goModPath := filepath.Join(moduleDir, goModFile)
 	data, err := os.ReadFile(goModPath)
@@ -72,7 +72,7 @@ func NestedModules(moduleDir string) ([]string, error) {
 }
 
 // HubModulePath returns the module path that dir's go.mod declares when row narrows its gate to Go packages.
-// It returns "" for a row of any other scope kind and reads no file then,
+// It returns "" for a row of any other scope kind,
 // so a hub of another language never takes a stray go.mod for its own.
 func HubModulePath(row langtable.Row, dir string) string {
 	if row.Gate.Scope != langtable.ScopeGoPackages {

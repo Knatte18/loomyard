@@ -153,7 +153,8 @@ func TestInboxPanel(t *testing.T) {
 
 		page := renderWith(nil)
 		for want, n := range map[string]int{
-			// Alpha's and charlie's halts are the operator's, and the held ones offer nothing.
+			// Alpha's and charlie's halts are the operator's,
+			// and the held ones offer nothing.
 			`hx-post="/h/aa/a/resume"`:            2,
 			`hx-post="/h/aa/a/cancel"`:            2,
 			`hx-post="/h/aa/a/decision"`:          2,

@@ -91,8 +91,6 @@ func TestDecideParent(t *testing.T) {
 	}
 }
 
-// TestResolveParent_LegacySeedParentIsIgnored asserts that a seed's top-level parent key is ignored:
-// when an origin record names a parent worktree, ResolveParent resolves to the origin's parent.
 func TestResolveParent_LegacySeedParentIsIgnored(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -129,8 +127,8 @@ func hubWithOrigin(t *testing.T, record string) *lymcwd.Location {
 	if err := os.WriteFile(filepath.Join(boardDir, fabriclayout.ShortnameFileName), []byte("tst\n"), 0o644); err != nil {
 		t.Fatalf("write shortname: %v", err)
 	}
-	// The record is written by hand: WriteOrigin seeds git excludes, which spawns git, and this file is untagged.
-	// ReadOriginFor requires the records worktree's lock directory beside the record.
+	// The record is written by hand, since WriteOrigin spawns git and this file is untagged.
+	// An origin record reads only with the records worktree's lock directory beside it.
 	recordPath := fabricengine.OriginRecordPathFor(l, l.WorktreeName)
 	for _, dir := range []string{filepath.Dir(recordPath), fabriclayout.RecordsLockDirPath(fabricengine.RecordsWorktreePath(l, l.WorktreeName))} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {

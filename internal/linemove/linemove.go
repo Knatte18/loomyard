@@ -1,4 +1,4 @@
-// linemove.go implements Between and Within, the two moves of a line span, over texts split into lines.
+// linemove.go implements Between and Within, the two moves of a line span.
 
 package linemove
 
@@ -18,7 +18,6 @@ const Append = 0
 
 // Between moves span's lines out of source into destination and returns both new texts.
 // The block goes before destination's line at, or after its last line when at is Append.
-// It returns an error naming the bad value when span lies outside source or at lies outside destination.
 func Between(source []byte, span Span, destination []byte, at int) (newSource, newDestination []byte, err error) {
 	sourceLines := splitLines(source)
 	if err := checkSpan(span, len(sourceLines)); err != nil {
@@ -36,8 +35,6 @@ func Between(source []byte, span Span, destination []byte, at int) (newSource, n
 
 // Within returns content with span's lines moved before line at, or after content's last line when at is Append.
 // Line at counts in content as given, before the move.
-// It returns an error naming the bad value when span or at lies outside content.
-// It also refuses an at inside span past its first line, which leaves no place to move to.
 func Within(content []byte, span Span, at int) ([]byte, error) {
 	lines := splitLines(content)
 	if err := checkSpan(span, len(lines)); err != nil {
@@ -70,7 +67,8 @@ func checkSpan(span Span, count int) error {
 }
 
 // insertionIndex returns the 0-based index of the line the block goes before in a text of count lines.
-// at is the 1-based insertion line; Append, and the line one past the last, both give count.
+// at is the 1-based insertion line;
+// Append, and the line one past the last, both give count.
 func insertionIndex(at, count int) (int, error) {
 	if at == Append {
 		return count, nil

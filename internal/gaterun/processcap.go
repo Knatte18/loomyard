@@ -33,7 +33,6 @@ type processCap struct {
 }
 
 // newProcessCap returns the production cap over the processes carrying marker.
-// It scans /proc, kills with SIGKILL and waits on the real clock.
 func newProcessCap(marker string, period time.Duration) processCap {
 	return processCap{
 		limit:  runProcessCap,
@@ -45,11 +44,11 @@ func newProcessCap(marker string, period time.Duration) processCap {
 	}
 }
 
-// run lists the run's processes once per period until ctx ends, and returns processCapLine once the cap tripped.
+// run enforces the cap until ctx ends, and returns the cap's line once the cap tripped.
 // It returns "" when the cap never tripped.
-// The first list longer than limit trips the cap and kills every listed process.
-// Each later list is killed whole too, so a loop that spawns faster than one kill is still ended.
-// A platform that cannot list processes ends run after one log line.
+// More than limit processes of the run at once trip the cap, and every one of them is killed.
+// Processes found after that are killed too, so a loop that spawns faster than one kill is still ended.
+// On a platform that cannot list processes, run returns early after one log line.
 func (c processCap) run(ctx context.Context) string {
 	line := ""
 	for ctx.Err() == nil {
@@ -83,7 +82,7 @@ func (c processCap) run(ctx context.Context) string {
 	return line
 }
 
-// processCapLine is the line a tier run that passed the process cap prints and logs.
+// processCapLine returns the line for a tier run that passed the process cap.
 func processCapLine(processes, limit int) string {
 	return fmt.Sprintf("gate test: the run held %d processes at once, over the cap of %d, so every process it started was killed and the run fails; "+
 		"a test likely hands this test binary to tmux or a child as if it were lym, and the binary re-runs its own suite; "+

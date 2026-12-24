@@ -33,13 +33,10 @@ var driveTestEpoch = time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
 // arbiterTestRole is the role name the scripted arbiter outcomes carry.
 const arbiterTestRole = "arbiter"
 
-// wiredExecutable is the lym path the settle tests resolve at wiring time; a hand-over must spawn its successor from it.
+// wiredExecutable is the lym path the settle tests resolve at wiring time;
+// a hand-over must spawn its successor from it.
 const wiredExecutable = "/wired/bin/lym"
 
-// TestGoDriver_Settle is the loop flow.
-// Each row runs Run over fake seams and asserts what the loop does:
-// the seams it calls in order, the settle records it appends, how the run ended and what a hand-back leaves on disk.
-// A row that names an absent seam group leaves it nil and pins that the stop meets the later rows unchanged.
 func TestGoDriver_Settle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -122,7 +119,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		outcome.Commits = []string{arbiterCommit}
 		return outcome
 	}
-	// cappedRestep is one of the two re-steps that put an interrupted stop at the repair cap.
+	// cappedRestep is one of the re-steps that put an interrupted stop at the repair cap.
 	cappedRestep := SettleRecord{StopKey: StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "running"}, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}
 	gotoMoved := shedengine.Status{
 		State:           shedengine.StatePaused,
@@ -148,7 +145,8 @@ func TestGoDriver_Settle(t *testing.T) {
 		statuses []shedengine.Status
 		// statusSeq, when set, is what the nth status read after the first step returns, the last entry repeating.
 		statusSeq []shedengine.Status
-		// initialStatus is what the status read before the first step returns; without it the run has no status file.
+		// initialStatus is what the status read before the first step returns;
+		// without it the run has no status file.
 		initialStatus *shedengine.Status
 		// settleSeed holds the settle records an earlier process left.
 		settleSeed  []SettleRecord
@@ -188,7 +186,8 @@ func TestGoDriver_Settle(t *testing.T) {
 		// spawnErr is what the successor spawn fails with.
 		buildChanged bool
 		spawnErr     error
-		// onDiskErr is what reading the on-disk build fails with; onDiskRunning reads it as the running build.
+		// onDiskErr is what reading the on-disk build fails with;
+		// onDiskRunning reads it as the running build.
 		onDiskErr     error
 		onDiskRunning bool
 		// deployedInPause makes a later build the on-disk one once a pause has held the driver.
@@ -198,6 +197,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		onJudge func(t *testing.T, settlePath string)
 
 		// Each no-group field leaves that optional group nil for the row.
+		// A row named for an absent group pins that the stop meets the later rows unchanged.
 		noArbiter, noHandOver, noTamper, noCommit, noFrictionNote, noRecorder, noRecordHalt bool
 		// takesHandBack sets the arbiter seam's TakesHandBack.
 		takesHandBack bool
@@ -239,7 +239,8 @@ func TestGoDriver_Settle(t *testing.T) {
 		waitErr error
 		// waitMovesTo, when set, is the status the run shows from the first Wait call on, as an orch goto made during the wait.
 		waitMovesTo *shedengine.Status
-		// wantRunErr is the error Run must return; nil wants none.
+		// wantRunErr is the error Run must return;
+		// nil wants none.
 		wantRunErr error
 		// seedWait leaves a wait record an earlier driver wrote.
 		seedWait bool
@@ -1306,8 +1307,6 @@ func TestReadDriveWait(t *testing.T) {
 	}
 }
 
-// TestGoDriver_Wait pins the real-clock branch of the wait before a re-step.
-// Every production driver takes that branch, since none wires Deps.Wait.
 func TestGoDriver_Wait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1334,11 +1333,6 @@ func TestGoDriver_Wait(t *testing.T) {
 	}
 }
 
-// TestDriveVerb pins the driver lock around a driver.
-// A lock held past the grace refuses with the recipe's refusal and its exit code, and touches nothing.
-// A lock released within the grace is taken, and a lock directory that cannot be created ends the recipe's retry clause.
-// A free lock clears the stale files, runs once and prints the run's fields.
-// A run that released the lock early for a hand-over leaves it free with no double release.
 func TestDriveVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1353,7 +1347,8 @@ func TestDriveVerb(t *testing.T) {
 		holdBriefly  bool
 		blockLockDir bool
 		releaseEarly bool
-		// panics makes the run panic; DriveVerb must free the lock and let the panic through.
+		// panics makes the run panic;
+		// DriveVerb must free the lock and let the panic through.
 		panics bool
 		// refusalExit is the recipe's exit code for the refusal, none when zero.
 		refusalExit int

@@ -3,11 +3,9 @@
 // A recording holds what a real Plasma session answered to the checks that decide whether a window is placed:
 // the values of the environment variables those checks read, and the paths of the programs they look up.
 // It names the command, date, machine and Plasma and KWin versions it was recorded with.
-// Session answers those checks from one recording, so kwinplace decides from recorded facts, not the test's own session.
+// Session answers those checks from one recording, so the decision rests on recorded facts, not the test's own session.
 //
 // Recordings live in this package's testdata directory, one file per session.
-// The package's tier0 test runs kwinplace's checks over every recording.
-// Its tier3 test compares a recording with the live desktop session it runs in.
 package kdekit
 
 import (
@@ -83,7 +81,7 @@ func Session(tb testing.TB, name string) kwinplace.Session {
 	return SessionOf(name, rec)
 }
 
-// SessionOf returns the session that answers from rec, so a test can answer from a cut copy of a recording.
+// SessionOf returns the session that answers from rec, which may be a cut copy of a recording.
 // A variable rec does not hold reads as unset.
 // A program it does not hold is not on PATH, with an error naming the recording as name.
 func SessionOf(name string, rec Recording) kwinplace.Session {

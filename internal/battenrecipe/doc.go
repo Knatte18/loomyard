@@ -1,11 +1,10 @@
 // Package battenrecipe owns the batten recipe's construction.
-// It parses contracts/recipes.BattenRecipe.
-// It assembles the result into a *shedengine.Shed against a caller-supplied shedrecipe.Env.
+// It builds contracts/recipes.BattenRecipe into a *shedengine.Shed against a caller-supplied shedrecipe.Env.
 //
 // It also holds the test of where a batten run stands against its Land row:
 // PastLand reports whether the run is past the row.
 // LandOutcomeOf tells a run that landed from one that ended without landing.
-// A reader of a run past Land goes through them.
+// Read a run past Land through them.
 //
 // It takes every absolute path from its caller.
 // It has no direct production import of internal/lymcwd, per PATTERN-cwd-resolution.

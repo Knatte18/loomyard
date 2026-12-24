@@ -5,9 +5,7 @@
 // It then runs desktop.window_command through the platform shell in the window's directory.
 // With desktop.window_command empty, the template default, it waits for nothing and runs nothing.
 // Both keys are machine keys, read from the hub's never-tracked machine override, so each machine names its own command.
-// Under placement, the placement child runs desktop.window_command with no wait.
-// It does so only for a window it did not move.
-// A child ended by SIGTERM runs no command.
+// For a window already known to be up, it runs the command with no wait.
 package desktophook
 
 import (
@@ -25,11 +23,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
-// timing is the waiting and bounding applied after a window opens, held as a value so a test can shorten it.
+// timing is the waiting and bounding applied after a window opens.
 type timing struct {
 	// sleep waits the configured desktop.window_wait_ms before the command runs.
 	sleep func(time.Duration)
-	// commandTimeout bounds one run of the window command, so a hung script cannot hold up the verb that opened the window.
+	// commandTimeout bounds one run of the window command, so a hung script cannot block without end.
 	commandTimeout time.Duration
 	// commandWaitDelay bounds the output read after the command exits or is killed, so a child holding the pipe cannot hang.
 	commandWaitDelay time.Duration
@@ -45,14 +43,12 @@ var productionTiming = timing{sleep: time.Sleep, commandTimeout: 30 * time.Secon
 // It then runs desktop.window_command through the platform shell with dir as its working directory.
 // The run is bounded by a timeout.
 // With desktop.window_command empty or blank it returns nil at once.
-// A config that fails to load returns an error.
-// So does a command that fails to start, exits nonzero or times out; that error carries the command's output.
-// The window is already open by then, so a caller only reports it.
+// The window is already open when an error is returned, so the error only needs reporting.
 func AfterWindow(dirs configengine.Dirs, dir string) error {
 	return afterWindow(dirs, dir, productionTiming)
 }
 
-// afterWindow runs the window command for dir under the given timing, so a test can shorten the waiting.
+// afterWindow runs the window command for dir under the given timing.
 func afterWindow(dirs configengine.Dirs, dir string, t timing) error {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {
@@ -71,7 +67,6 @@ func afterWindow(dirs configengine.Dirs, dir string, t timing) error {
 // The run is bounded by a timeout.
 // With desktop.window_command empty or blank it returns nil at once.
 // A cancel of ctx ends the command and every process it started, and the returned error wraps ctx's error.
-// A config that fails to load returns an error, as does a command that fails to start, exits nonzero or times out.
 func AfterPlacement(ctx context.Context, dirs configengine.Dirs, dir string) error {
 	return afterPlacement(ctx, dirs, dir, productionTiming)
 }

@@ -72,17 +72,20 @@ type ServerConfig struct {
 	CheckHub func(path string) (string, error)
 	// HandedChanged persists the list of handed hub paths.
 	HandedChanged func(handed []string) error
-	// Now is the clock the server stamps authorized requests with; nil is the wall clock.
+	// Now is the clock the server stamps authorized requests with;
+	// nil is the wall clock.
 	Now func() time.Time
 	// LymBinary names the binary an action's child runs.
 	LymBinary func() (string, error)
-	// ActionWait is how long a request waits on its action's child; zero is the default bound.
+	// ActionWait is how long a request waits on its action's child;
+	// zero is the default bound.
 	ActionWait time.Duration
 	// Outcomes are the outcomes of the actions an earlier server ran, which the new one keeps showing.
 	Outcomes []ActionOutcome
 	// OutcomesChanged persists the outcomes of the ended actions.
 	OutcomesChanged func(outcomes []ActionOutcome) error
-	// DevDir puts the server in dev mode on that directory; empty is no dev mode.
+	// DevDir puts the server in dev mode on that directory;
+	// empty is no dev mode.
 	DevDir string
 }
 
@@ -155,7 +158,7 @@ func NewServer(cfg ServerConfig) *Server {
 	return s
 }
 
-// ServeHTTP checks the request, then routes it.
+// ServeHTTP implements http.Handler.
 // It answers only the server's own Host and takes a POST only from the server's own origin.
 // Every route but the one that sets the token cookie needs that cookie.
 // A dev-mode server takes no POST but the one that hands it a hub.
@@ -190,12 +193,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.routes.ServeHTTP(w, r)
 }
 
-// host is the address:port value the server answers in a request's Host field.
+// host returns the address:port value the server answers in a request's Host field.
 func (s *Server) host() string {
 	return loopbackHost + ":" + strconv.Itoa(s.cfg.Port)
 }
 
-// origin is the Origin header value of the server's own pages.
+// origin returns the Origin header value of the server's own pages.
 func (s *Server) origin() string {
 	return Origin(s.cfg.Port)
 }
@@ -232,8 +235,8 @@ func (s *Server) handed() []string {
 	return slices.Clone(s.handedPaths)
 }
 
-// serveAuth sets the token cookie and answers a page that moves on to the hub the query names.
-// The page moves on to the layout the query names, or to the hub when it names none.
+// serveAuth sets the token cookie and answers a page that moves on to the hub the query names,
+// at the layout the query names when it names one.
 // The cookie is set on a 200 page rather than a redirect.
 // A browser sends no Strict cookie on a navigation that a file page started, redirects included.
 func (s *Server) serveAuth(w http.ResponseWriter, r *http.Request) {

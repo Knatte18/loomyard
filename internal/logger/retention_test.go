@@ -1,6 +1,5 @@
-// retention_test.go tests Sweep's retention rules in a t.TempDir().
-// It covers trace grouping, activity ranking, age and count bounds, grammar scoping, and delete-failure tolerance.
-// The tests are pure filesystem logic with no git or exec spawns.
+// retention_test.go tests the retention rules of Sweep.
+// The tests touch only the filesystem and spawn no git or other process.
 
 package logger
 
@@ -21,6 +20,7 @@ import (
 
 const deadTestPID = 999999999
 
+// traceTestFileName returns the trace file name for timestamp ts, trace id and pid.
 func traceTestFileName(ts time.Time, id string, pid int) string {
 	return fmt.Sprintf("trace-%s-%s-%d.log", ts.UTC().Format(traceFileTimestampLayout), id, pid)
 }
@@ -38,6 +38,7 @@ func writeTraceTestFile(t *testing.T, dir string, ts time.Time, id string, pid i
 	return path
 }
 
+// setMtime sets the access and modification times of path to mtime.
 func setMtime(t *testing.T, path string, mtime time.Time) {
 	t.Helper()
 	if err := os.Chtimes(path, mtime, mtime); err != nil {
@@ -45,10 +46,12 @@ func setMtime(t *testing.T, path string, mtime time.Time) {
 	}
 }
 
+// hexID returns n as a trace id of 16 hex digits.
 func hexID(n int) string {
 	return fmt.Sprintf("%016x", n)
 }
 
+// assertExists marks the test failed unless path exists.
 func assertExists(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Stat(path); err != nil {
@@ -56,6 +59,7 @@ func assertExists(t *testing.T, path string) {
 	}
 }
 
+// assertAbsent marks the test failed unless path does not exist.
 func assertAbsent(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -65,7 +69,6 @@ func assertAbsent(t *testing.T, path string) {
 
 var testBounds = RetentionBounds{Count: 3, MaxAge: 14 * 24 * time.Hour}
 
-// TestDefaultRetentionBounds pins the compiled-in defaults.
 func TestDefaultRetentionBounds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -76,7 +79,6 @@ func TestDefaultRetentionBounds(t *testing.T) {
 	}
 }
 
-// TestSweep_AgeBound verifies groups with no recent activity are deleted.
 func TestSweep_AgeBound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -94,8 +96,6 @@ func TestSweep_AgeBound(t *testing.T) {
 	assertExists(t, recentFile)
 }
 
-// TestSweepDir_DryRunListsWhatApplyRemoves verifies a dry run lists the aged group's files.
-// A dry run removes nothing; an apply lists the same paths and removes exactly them.
 func TestSweepDir_DryRunListsWhatApplyRemoves(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -133,8 +133,6 @@ func TestSweepDir_DryRunListsWhatApplyRemoves(t *testing.T) {
 	assertExists(t, freshFile)
 }
 
-// TestSweep_CountBoundKeepsNewestGroupsWhole verifies the newest Count groups by activity survive with every file,
-// and every file of each older group is deleted, a heap report among them.
 func TestSweep_CountBoundKeepsNewestGroupsWhole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -146,7 +144,7 @@ func TestSweep_CountBoundKeepsNewestGroupsWhole(t *testing.T) {
 	for i := 0; i < groups; i++ {
 		ts := base.Add(-time.Duration(i) * time.Hour)
 		files[i] = append(files[i], writeTraceTestFile(t, dir, ts, hexID(i), deadTestPID))
-		// A second file in the group, one pid apart, starting a little later.
+		// Files that share a trace id form one group.
 		files[i] = append(files[i], writeTraceTestFile(t, dir, ts.Add(time.Second), hexID(i), deadTestPID+1))
 	}
 	// A heap report beside a kept trace and one beside a doomed trace.
@@ -174,8 +172,6 @@ func TestSweep_CountBoundKeepsNewestGroupsWhole(t *testing.T) {
 	}
 }
 
-// TestSweep_LiveGroupKeptRegardlessOfAgeAndBudget verifies a live-pid group keeps all its files past the age bound.
-// The group does not consume count budget.
 func TestSweep_LiveGroupKeptRegardlessOfAgeAndBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -202,8 +198,6 @@ func TestSweep_LiveGroupKeptRegardlessOfAgeAndBudget(t *testing.T) {
 	}
 }
 
-// TestSweep_LongRunningStepSurvivesByMtime verifies a count-bound sweep ranks groups by mtime, not filename timestamp.
-// The group's filename timestamp is the oldest, but its mtime is the newest, so it survives.
 func TestSweep_LongRunningStepSurvivesByMtime(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -234,8 +228,6 @@ func TestSweep_LongRunningStepSurvivesByMtime(t *testing.T) {
 	}
 }
 
-// TestSweep_AgeBoundOverridesCountBudgetButNotLiveness verifies a non-live group past MaxAge is deleted.
-// Count would keep it, but the age bound deletes it; a live group past MaxAge is kept.
 func TestSweep_AgeBoundOverridesCountBudgetButNotLiveness(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -254,8 +246,6 @@ func TestSweep_AgeBoundOverridesCountBudgetButNotLiveness(t *testing.T) {
 	assertExists(t, live)
 }
 
-// TestSweep_StatFailureFallsBackToFilenameTimestamp verifies a file whose stat fails ranks by its filename timestamp,
-// and the sweep still returns nil and processes the rest.
 func TestSweep_StatFailureFallsBackToFilenameTimestamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -283,7 +273,6 @@ func TestSweep_StatFailureFallsBackToFilenameTimestamp(t *testing.T) {
 	assertExists(t, recent)
 }
 
-// TestSweep_GrammarScope verifies non-matching files and subdirectories are never deleted.
 func TestSweep_GrammarScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -313,8 +302,6 @@ func TestSweep_GrammarScope(t *testing.T) {
 	assertExists(t, subdir)
 }
 
-// TestSweep_DeleteFailureTolerance verifies delete failures are silently tolerated.
-//
 //testtiming:keep pins that Sweep returns nil and keeps the stale file when its unlink fails.
 func TestSweep_DeleteFailureTolerance(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -335,7 +322,6 @@ func TestSweep_DeleteFailureTolerance(t *testing.T) {
 	assertExists(t, stale)
 }
 
-// TestSweep_EmptyOrAbsentDirectory verifies empty or absent directories return nil.
 func TestSweep_EmptyOrAbsentDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

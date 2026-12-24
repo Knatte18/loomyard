@@ -31,6 +31,7 @@ type holdFixture struct {
 // holdBase is the fixed time the fixture's records are written at, so every expected time derives from it.
 var holdBase = time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 
+// newHoldFixture returns a fixture whose status puts producer in state, with the loom config seeded.
 func newHoldFixture(t *testing.T, producer string, state shedengine.State) *holdFixture {
 	t.Helper()
 	location := locationkit.Location(t.TempDir(), "pair", ".")
@@ -127,6 +128,7 @@ func (f *holdFixture) applied(dir string, at time.Time) {
 	f.chtimes(loomengine.ArbiterAppliedPath(dir), at)
 }
 
+// chtimes sets the access and modification times of the file at path to at.
 func (f *holdFixture) chtimes(path string, at time.Time) {
 	f.t.Helper()
 	if err := os.Chtimes(path, at, at); err != nil {
@@ -153,7 +155,6 @@ func utc(reading battenshed.ChildArbiterStop) battenshed.ChildArbiterStop {
 	return reading
 }
 
-// TestHoldReading pins HoldReading's whole reading for each stop layout.
 func TestHoldReading(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

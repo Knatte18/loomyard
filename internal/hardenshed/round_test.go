@@ -35,6 +35,7 @@ type rowFixture struct {
 	deps           RowDeps
 }
 
+// newRowFixture returns the fixture of one row of kind, over a new temporary run directory and anchor.
 func newRowFixture(t *testing.T, kind RowKind) *rowFixture {
 	t.Helper()
 	fixture := &rowFixture{runDir: t.TempDir(), anchor: t.TempDir()}

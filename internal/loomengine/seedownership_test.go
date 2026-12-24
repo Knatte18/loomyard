@@ -1,6 +1,6 @@
 // seedownership_test.go covers VerifySeedOwnership.
-// A status file recording a different task's slug must be refused loudly.
-// A worktree inherits one when forked from a task worktree, and refusing it stops the driver resuming that run.
+// A status file recording a different task's slug must be refused.
+// A worktree inherits one when forked from a task worktree, and refusing it stops that run being resumed.
 
 package loomengine
 
@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeSeedFixture writes a shedengine.Status with a loom Status product carrying slug.
+// writeSeedFixture writes a status file with a loom product carrying slug.
 // It returns the status and lock paths.
 func writeSeedFixture(t *testing.T, slug string) (string, string) {
 	t.Helper()
@@ -70,10 +70,9 @@ func TestVerifySeedOwnership(t *testing.T) {
 		}
 	})
 
-	// DecodeFailurePasses pins that VerifySeedOwnership passes a malformed status file rather than refusing it.
-	// A corrupted or hand-edited status.json is such a file.
-	// The spawned driver's Shed.Run step-1 read gate reads the same file at the top of its loop.
-	// It fails on a decode error before it looks up any producer, so this check must not stand in for that gate.
+	// A corrupted or hand-edited status.json passes.
+	// The run's own read of the file fails on a decode error before it looks up any producer,
+	// so this check must not stand in for that read.
 	t.Run("DecodeFailurePasses", func(t *testing.T) {
 		dir := t.TempDir()
 		statusPath := filepath.Join(dir, "status.json")

@@ -14,12 +14,10 @@ import (
 // VerifySeedOwnership reports an error when the status file at statusPath records a task slug other than wantSlug.
 // A worktree forked with `lym fabric add` from a task worktree inherits that task's state.
 // The inheritance happens when the pair still carries `_lym/loom/status.json`;
-// without this guard the driver would silently resume the inherited task's run.
+// without this guard the inherited task's run would silently resume.
 //
 // A missing file, an empty recorded slug, and a product that does not decode all pass.
 // Malformed JSON in the outer shed envelope passes too.
-// The caller's missing-file handling and the driver's own read of the status file answer those cases.
-// Any error that is not a decode failure is returned as is, never converted into a verdict.
 func VerifySeedOwnership(statusPath, statusLockPath, wantSlug string) error {
 	shed, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
 	if err != nil {

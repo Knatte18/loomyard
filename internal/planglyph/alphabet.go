@@ -1,7 +1,5 @@
-// alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language.
-// That code names a head's owner for quarry.Name, derives a Rename pair's new head and spots an interface method.
-// It also judges and words a re-sign head and answers a Create handle body the alphabet rejects.
-// It also decides whether a self glyph holds a member through their units alone.
+// alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
+// naming owners, renaming, re-signing, rejected Create handle bodies, interface methods and unit containment.
 
 package planglyph
 
@@ -18,36 +16,34 @@ import (
 type alphabetCode struct {
 	// displayName is the alphabet's name as a finding prints it.
 	displayName string
-	// declarationOwner returns the owner chain quarry.Name gets for head declared as the member g.
+	// declarationOwner returns the owner chain to name head under, declared as the member g.
 	// It is empty when the head states its own owner.
 	declarationOwner func(g glyph.Glyph, head string) string
 	// renameDeclaration derives the declaration of a Rename pair's new side newHandle on card.
 	// sym is the declaration of the pair's old side oldRef.
-	// It reports ok false, with a rename-old-unresolved Finding, when no declaration can be derived.
 	renameDeclaration func(plan *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
 	// interfaceMethod reports whether s is an interface method, whose own spec no head can re-sign.
 	interfaceMethod func(s quarry.Symbol) bool
 	// resignAccepted reports whether res, quarry's name for a re-sign head, names the member target re-signs.
-	// plan is the plan holding the arrow, whose kind parses a minted id.
+	// plan is the plan holding the arrow.
 	resignAccepted func(plan *planparser.Plan, target glyph.Glyph, res quarry.NameResult) bool
 	// resignWay is the way forward for a re-sign head on target that res shows is not accepted.
 	resignWay func(plan *planparser.Plan, target glyph.Glyph, head string, res quarry.NameResult) string
 	// nameFailureWay is the way forward a handle-name-failed finding on handle adds, for a head res failed to name.
 	// Empty adds none.
 	nameFailureWay func(plan *planparser.Plan, handle, head string, res quarry.NameResult) string
-	// namesRejectedBodies reports whether a Create handle body the alphabet rejects still goes to quarry.Name.
-	// quarry.Name then answers the draft.
+	// namesRejectedBodies reports whether a Create handle body the alphabet rejects is still sent for naming,
+	// which then answers the draft.
 	namesRejectedBodies bool
 	// rejectedBodyWay is the way forward for a Create handle body the alphabet rejects, unless namesRejectedBodies is set.
 	rejectedBodyWay string
 	// selfGlyphHolds reports whether the self glyph target holds the member glyph member through their units alone.
-	// It lets a scope check cover a symbol by a target whose unit is no path, so no file scope can cover it.
+	// It serves a unit that is no path, which no file scope can cover.
 	selfGlyphHolds func(target, member glyph.Glyph) bool
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
-// No alphabet stands in for another: an alphabet with no entry panics at its first lookup,
-// and a test over the shipped language table fails first.
+// No alphabet stands in for another.
 var alphabetCodes = map[glyph.Language]alphabetCode{
 	glyph.Go: {
 		displayName:         "Go",
@@ -107,7 +103,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 }
 
 // codeOf returns the code of the glyph alphabet lang.
-// It panics on an alphabet with no code, a registry gap that no plan can cause.
 func codeOf(lang glyph.Language) alphabetCode {
 	code, ok := alphabetCodes[lang]
 	if !ok {
@@ -116,7 +111,7 @@ func codeOf(lang glyph.Language) alphabetCode {
 	return code
 }
 
-// noDeclarationOwner hands quarry.Name no owner, since a Go head states a method's receiver itself.
+// noDeclarationOwner returns no owner, since a Go head states a method's receiver itself.
 func noDeclarationOwner(glyph.Glyph, string) string {
 	return ""
 }
@@ -128,11 +123,11 @@ func dottedOwner(g glyph.Glyph, _ string) string {
 	return strings.Join(g.Owner, ".")
 }
 
-// goInterfaceMethod reports whether s is a Go method whose signature opens with no func keyword and receiver.
-// That is quarry's answer for an interface method.
-// An interface method's own name may open with "func",
-// so the keyword is told apart by the receiver's parenthesis after it.
+// goInterfaceMethod reports whether s is a Go interface method.
 func goInterfaceMethod(s quarry.Symbol) bool {
+	// quarry gives an interface method's signature no func keyword and receiver.
+	// The method's own name may open with "func",
+	// so the keyword is told apart by the receiver's parenthesis after it.
 	return s.Kind == quarry.KindMethod && !strings.HasPrefix(s.Signature, "func (") && !strings.HasPrefix(s.Signature, "func(")
 }
 
@@ -175,8 +170,8 @@ func noUnitHold(glyph.Glyph, glyph.Glyph) bool {
 
 // pythonModuleHolds reports whether the Python self glyph target names member's module,
 // or the package one dotted segment above that module.
-// It compares units alone, with no source root to map them to files.
-// A package therefore holds the symbols of a direct subpackage's own `__init__.py`.
+// The answer rests on the units alone, as no source root maps them to files,
+// so a package also holds the symbols of a direct subpackage's own `__init__.py`.
 // Python imports that subpackage as one of the package's modules.
 // A package does not hold the modules inside its subpackages.
 func pythonModuleHolds(target, member glyph.Glyph) bool {

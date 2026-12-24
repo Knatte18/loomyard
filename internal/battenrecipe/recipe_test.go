@@ -1,10 +1,6 @@
-// recipe_test.go builds the recipe through New and asserts the shape its rows must carry.
-// The rows carry their names and the OnDone chain.
-// The load-bearing empty and self-route OnStuck edges and the empty terminal OnDone edge are checked.
-// Run-Shed's in-call wait configuration is checked, and no row has a Segment.
-// The returned *shedengine.Shed carries ShedPaths' five values verbatim.
-// It also asserts the shape of shedcheckkit.RecipeEngines over the batten recipe.
-// A silently empty return would disable the cross-consumer coverage guard rather than fail it.
+// recipe_test.go tests the batten recipe's rows, the Shed that New assembles from them, and a pause during Land.
+// It also tests the engine names reported for the recipe:
+// a silently empty report would disable the cross-consumer coverage guard rather than fail it.
 
 package battenrecipe
 
@@ -23,14 +19,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestNew_RowNamesMatchTheDurableIdentityConstants asserts the rows New assembles.
-// They are exactly the rows the Name* constants name, in order.
-// It is the durable-identity guard for the row names.
-// It also pins NameRunShed's value.
-// shedengine persists the row name, not the engine name, into the status file.
-// Renaming the row to match its InnerRun engine would break resume for an in-flight run.
 func TestNew_RowNamesMatchTheDurableIdentityConstants(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The status file persists the row name, not the engine name:
+	// renaming the row to match its InnerRun engine would break resume for an in-flight run.
 	if NameRunShed != "Run-Shed" {
 		t.Errorf("NameRunShed = %q; want the durable value %q", NameRunShed, "Run-Shed")
 	}
@@ -52,11 +44,6 @@ func TestNew_RowNamesMatchTheDurableIdentityConstants(t *testing.T) {
 	}
 }
 
-// TestNew_OnDoneChainAndLoadBearingEdges asserts the OnDone chain of the batten rows.
-// The chain runs Worktree-Create, Seed-Child, Open-Window, Seed-IDE, Open-IDE, Run-Shed and Close-Window.
-// Close-Window goes on to Land, and Land to Worktree-Teardown.
-// It also asserts Run-Shed's OnStuck self-route, Land's empty OnStuck, and Worktree-Teardown's empty OnDone.
-// No row declares a Segment, and the Open-Window, Seed-IDE, Open-IDE and Close-Window entry gates follow their setting.
 func TestNew_OnDoneChainAndLoadBearingEdges(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
@@ -143,10 +130,6 @@ func TestNew_OnDoneChainAndLoadBearingEdges(t *testing.T) {
 	}
 }
 
-// TestNew_RunShedWaitsInCallWithoutACountedBudget pins Run-Shed's wait in the recipe:
-// a short check interval and a notice probe in its config, and no max_bounces.
-// Every Stuck the row returns is budget-exempt, so a counted budget would only be a limit nothing spends;
-// a recipe that reintroduced one would read as a time limit on a running child, and the producer enforces none.
 func TestNew_RunShedWaitsInCallWithoutACountedBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	recipe, err := shedbuild.Parse(recipes.BattenRecipe)
@@ -160,6 +143,8 @@ func TestNew_RunShedWaitsInCallWithoutACountedBudget(t *testing.T) {
 		}
 	}
 
+	// Every Stuck the row returns is budget-exempt, so a counted budget would only be a limit nothing spends;
+	// a recipe that reintroduced one would read as a time limit on a running child, and the producer enforces none.
 	if row.MaxBounces != 0 {
 		t.Errorf("Run-Shed max_bounces = %d; want it absent", row.MaxBounces)
 	}
@@ -170,7 +155,6 @@ func TestNew_RunShedWaitsInCallWithoutACountedBudget(t *testing.T) {
 	}
 }
 
-// TestNew_CarriesShedPathsVerbatim asserts the returned *shedengine.Shed carries ShedPaths' five values verbatim.
 func TestNew_CarriesShedPathsVerbatim(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
@@ -193,9 +177,6 @@ func TestNew_CarriesShedPathsVerbatim(t *testing.T) {
 	}
 }
 
-// TestRecipeEngines_ReportsEveryEngineNameSortedOnce asserts the batten recipe's engine set is complete.
-// shedcheckkit.RecipeEngines returns each engine name once, sorted.
-// It is the input the cross-consumer guard trusts, so a silently empty return would disable that guard rather than fail it.
 func TestRecipeEngines_ReportsEveryEngineNameSortedOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	got := shedcheckkit.RecipeEngines(recipes.BattenRecipe)
@@ -216,10 +197,6 @@ func TestRecipeEngines_ReportsEveryEngineNameSortedOnce(t *testing.T) {
 	}
 }
 
-// TestNew_PauseDuringLandReentersTheRowThroughGotoThenRun asserts a pause requested during Land's land-lock wait.
-// It asserts the pause halts batten blocked at Land with the pause flag still set.
-// It asserts a goto onto Land leaves the run paused with the flag cleared,
-// and the next step calls Land again, which returns Done once the lock frees.
 func TestNew_PauseDuringLandReentersTheRowThroughGotoThenRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)

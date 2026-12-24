@@ -1,5 +1,5 @@
-// keys.go declares the dotted loom.yaml, arras.yaml and motif.yaml key paths that readers and messages cite.
-// Each path is built from its area and leaf constants, and a message names it in full.
+// keys.go declares the dotted loom.yaml, arras.yaml and motif.yaml key paths.
+// A message names a key in full.
 
 package loomengine
 
@@ -50,8 +50,6 @@ const ArrasModule = "arras"
 const MotifModule = "motif"
 
 // retiredTapestryModule and retiredJacquardModule are the names the arras module's keys went by before.
-// The module replaced the tapestry module, and it was named jacquard until its recipe took the name arras.
-// Only the arras module's cross-module move table names them.
 const (
 	retiredTapestryModule = "tapestry"
 	retiredJacquardModule = "jacquard"
@@ -171,14 +169,12 @@ const (
 
 	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the arras.yaml paths of the Ahead-Check row's settings.
 	// PlanAheadRealignCapKey is the path of the Dependency-Await row's setting.
-	// The recipe's rows name them, so their setting lookup and this module's load read the same keys.
 	PlanAheadCheckModelKey   = areaPlanAhead + "." + leafCheckModel
 	PlanAheadSnapshotWaitKey = areaPlanAhead + "." + leafSnapshotWaitMin
 	PlanAheadRealignCapKey   = areaPlanAhead + "." + leafRealignCap
 )
 
 // The loom.yaml and motif.yaml paths that turn a parent seat or a row notice on.
-// The seats' wiring, the row notice and the orch's role render all read these same keys.
 const (
 	DiscussionReviewAskParentKey = areaDiscussion + "." + leafReviewAskParent
 	CodeReviewAskParentKey       = areaCode + "." + leafReviewAskParent

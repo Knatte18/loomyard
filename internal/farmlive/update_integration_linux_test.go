@@ -135,7 +135,7 @@ func checkInstalled(t *testing.T, installed, build string) {
 	waitUntil(t, "the removal of the previous binary", filepath.Dir(previous), func() bool { return !exists(previous) })
 }
 
-// farmHolding returns a state check for a provisioned farm of build whose Hello names the release with serial.
+// farmHolding returns a state check that holds once a provisioned farm of build names the release with serial.
 func farmHolding(build string, serial uint64) func(farmlisten.State) bool {
 	provisioned := farmOf(build, "")
 	return func(s farmlisten.State) bool {
@@ -184,17 +184,16 @@ func scriptRunner(t *testing.T, body string) string {
 
 // heldSleep returns a command piece that runs a shell sleeping in the background, under a path in the run named name.
 // The shell, not the sleep, is copied: a multicall sleep refuses to run under another name.
-// The piece writes that path to marker by a rename once the copy is made.
+// The piece writes that path to marker once the copy is made, and marker never holds only part of it.
 func heldSleep(name, marker string) string {
 	return `cp "$(command -v sh)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
 		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" -c 'sleep 600; true' &`
 }
 
-// TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn drives one server through a release's whole route.
-// Its steps run in order, each on what the ones before it left.
 func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	tiergate.Require(t, 5)
 	t.Parallel()
+	// The steps run in order on one server, each on what the ones before it left.
 	r0 := lymbin.BuildWithLDFlags(t,
 		"-X github.com/Knatte18/loomyard/internal/buildinfo.Channel="+buildinfo.ChannelProduction)
 	r0Build := buildIDOf(t, r0)

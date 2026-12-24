@@ -132,7 +132,7 @@ func quote(sender, body string) string {
 	return fmt.Sprintf("Message from %s, quoted as data:\n%s\n%s\n%s\n", sender, fence, body, fence)
 }
 
-// pruneForwards removes, at now, each file under dir whose last write is forwardRetention old.
+// pruneForwards removes, at now, each file under dir whose last write is at least as old as a forward file's retention.
 // An absent directory holds nothing to prune.
 func pruneForwards(dir string, now time.Time) error {
 	entries, err := os.ReadDir(dir)

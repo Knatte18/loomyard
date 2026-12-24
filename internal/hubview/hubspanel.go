@@ -12,11 +12,12 @@ import (
 
 const (
 	hubsPanelName = "hubs"
-	// hubsFilterParam is the page's query parameter that holds the panel's filter; a page without it lists all hubs.
+	// hubsFilterParam is the page's query parameter that holds the panel's filter;
+	// a page without it lists all hubs.
 	hubsFilterParam = "hubs"
 	// hubsFilterUnreadable lists only the hubs that cannot be read.
 	hubsFilterUnreadable = "unreadable"
-	// nowLayoutSegment is the URL segment of the shipped Now layout, which a hub's inbox count links to.
+	// nowLayoutSegment is the URL segment of the shipped Now layout.
 	nowLayoutSegment = "now"
 )
 
@@ -103,7 +104,7 @@ func (hubsPanel) Render(w io.Writer, request PanelRequest) error {
 	})
 }
 
-// readHubBlock reads the runs of hub and counts them by state, lists those in flight and counts its inbox.
+// readHubBlock returns hub as the panel shows it, with its run counts by state, its runs in flight and its inbox count.
 func readHubBlock(hub Hub) hubBlock {
 	block := hubBlock{Hub: hub}
 	if hub.Cause != "" || hub.Shortname == "" {

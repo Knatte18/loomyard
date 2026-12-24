@@ -33,7 +33,7 @@ type scriptedSample struct {
 	err  error
 }
 
-// series is one sample per cumulative CPU value of the process at path.
+// series returns one sample per cumulative CPU value of the process at path.
 func series(path string, cumulative ...time.Duration) []scriptedSample {
 	samples := make([]scriptedSample, 0, len(cumulative))
 	for _, cpu := range cumulative {
@@ -42,6 +42,7 @@ func series(path string, cumulative ...time.Duration) []scriptedSample {
 	return samples
 }
 
+// seconds returns value, a number of seconds that may have a fraction, as a duration.
 func seconds(value float64) time.Duration {
 	return time.Duration(value * float64(time.Second))
 }
@@ -55,7 +56,7 @@ type watchdogRun struct {
 }
 
 // runScripted runs a watchdog with window over script and returns once the script's last sample has been taken.
-// The fake clock moves one period per wait, so each sample is one period after the one before.
+// On the fake clock, each sample is one period after the one before.
 func runScripted(t *testing.T, window time.Duration, script []scriptedSample) watchdogRun {
 	t.Helper()
 	logs := logcapture.CaptureVerbose(t)

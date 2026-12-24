@@ -31,7 +31,8 @@ func TestWatchDobby(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// live is what each read answers, in order; the check ends after the last.
+		// live is what each read answers, in order;
+		// the check ends after the last.
 		live     []bool
 		startErr error
 		// startFindsLive makes each start report a dobby that was live already.

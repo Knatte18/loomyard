@@ -29,7 +29,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// testDeadline bounds every wait for something a test expects to happen; it is reached only when a test fails.
+// testDeadline bounds every wait for something a test expects to happen;
+// it is reached only when a test fails.
 const testDeadline = 10 * time.Second
 
 // fakeTimer is one After call of the server, fired by the test.
@@ -45,16 +46,19 @@ type fakeClock struct {
 	timers chan fakeTimer
 }
 
+// newFakeClock returns a fake clock set to the start of 2030, UTC.
 func newFakeClock() *fakeClock {
 	return &fakeClock{now: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), timers: make(chan fakeTimer, 16)}
 }
 
+// Now returns the time the test has moved the clock to.
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
 }
 
+// After returns a channel that receives only when the test fires the timer of duration d.
 func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	timer := fakeTimer{d: d, fire: make(chan time.Time, 1)}
 	c.timers <- timer
@@ -82,7 +86,7 @@ func (c *fakeClock) wake(timer fakeTimer, d time.Duration) {
 	timer.fire <- now
 }
 
-// runOptions are the options of a server over a temporary state directory that accepts every hub.
+// runOptions returns the options of a server over a temporary state directory that accepts every hub.
 func runOptions(t *testing.T, clock *fakeClock) hubview.Options {
 	t.Helper()
 	return hubview.Options{
@@ -145,7 +149,7 @@ func ask(t *testing.T, st hubview.State, method, route string, form url.Values) 
 	return status
 }
 
-// fetch is ask returning the answer's body too.
+// fetch sends the server st describes one request of its own page and returns the answer's status and body.
 func fetch(t *testing.T, st hubview.State, method, route string, form url.Values) (int, string) {
 	t.Helper()
 	origin := "http://127.0.0.1:" + strconv.Itoa(st.ServingPort())
@@ -474,7 +478,7 @@ func TestRun(t *testing.T) {
 	})
 }
 
-// runOptionsOver are runOptions over the files of an earlier server.
+// runOptionsOver returns the options of a server that accepts every hub over the files of an earlier server.
 func runOptionsOver(t *testing.T, clock *fakeClock, paths hubview.StatePaths) hubview.Options {
 	t.Helper()
 	opts := runOptions(t, clock)

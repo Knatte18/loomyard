@@ -1,7 +1,6 @@
 // pushdestination.go resolves where a push lands.
 // It yields the URL git sends to and the remote-tracking ref that records the branch locally.
-// It also records a finished push in that ref and in the branch's upstream setting, under the remote-refs lock.
-// Both are written in process where they can be written as git writes them.
+// It also records a finished push in that ref and in the branch's upstream setting.
 
 package gitrepo
 
@@ -21,7 +20,7 @@ import (
 const defaultPushRemote = "origin"
 
 // PushReflogSubject is the reflog subject of a remote-tracking ref a recorded push moves.
-// A push's own recording writes it, and a reader of the reflog finds the last push boundary by it.
+// A reader of the reflog finds the last push boundary by it.
 const PushReflogSubject = "update by push"
 
 // pushDestination is where a push of one branch lands and how this repository records it.
@@ -107,7 +106,7 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 // With keepNewer set, a tracking ref already at a descendant of sha stays there.
 // A fetch that ran after the push reads origin past sha, which is why the newer ref is kept.
 // A destination with nothing to record takes no lock.
-// Its callers log a failure and never return it, since the transfer it records has already landed.
+// A failure is only logged, since the transfer it records has already landed.
 func (r *Repo) recordPush(dest pushDestination, sha string, keepNewer bool) error {
 	if dest.trackingRef == "" && !dest.setUpstream {
 		return nil
@@ -127,7 +126,6 @@ func (r *Repo) recordPush(dest pushDestination, sha string, keepNewer bool) erro
 
 // moveTrackingRef moves trackingRef to sha, or deletes it when sha is empty; the caller holds the remote-refs lock.
 // With keepNewer set, a ref already at a descendant of sha stays where it is.
-// A move is written in process where it can be written as git writes it, and a delete always runs git.
 func (r *Repo) moveTrackingRef(trackingRef, sha string, keepNewer bool) error {
 	current, err := r.RefSHA(trackingRef)
 	absent := errors.Is(err, ErrRefNotFound)

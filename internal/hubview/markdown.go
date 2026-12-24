@@ -13,9 +13,8 @@ import (
 )
 
 // markdownRenderer renders GitHub-flavoured markdown.
-// Built without goldmark's unsafe option, it drops raw HTML and the links of a dangerous scheme, such as javascript:.
+// It drops raw HTML and the links of a dangerous scheme, such as javascript:.
 // A table cell's alignment is an attribute, since the view's Content-Security-Policy admits no style attribute.
-// It is built at its first use, so a process that renders no markdown holds none of it.
 var markdownRenderer = sync.OnceValue(func() goldmark.Markdown {
 	return goldmark.New(goldmark.WithExtensions(
 		extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),

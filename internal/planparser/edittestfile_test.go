@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckEditTestFile covers the refs under Edit that the check refuses and the ones it admits.
 func TestCheckEditTestFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

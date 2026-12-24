@@ -1,6 +1,6 @@
 // config_test.go holds the tier0 load and refusal tables of the loom, motif and arras config loaders.
 //
-// Each case seeds bare temp dirs with config files, with no real hub and no git spawn.
+// No case needs a real hub or spawns git.
 
 package loomengine
 
@@ -39,7 +39,7 @@ func seedModuleConfig(t *testing.T, anchor, module, body string) {
 }
 
 // seedLoomConfig creates <baseDir>/_lym/config/loom.yaml with the given contents.
-// It also writes the shipped motif.yaml beside it when none is there yet, since LoadConfig reads both.
+// It also writes the shipped motif.yaml beside it when none is there yet, since a load reads both.
 func seedLoomConfig(t *testing.T, baseDir, contents string) {
 	t.Helper()
 	seedModuleConfig(t, baseDir, "loom", contents)
@@ -70,12 +70,11 @@ func seedConfigsWith(t *testing.T, baseDir string, values map[string]string) {
 	seedModuleConfig(t, baseDir, "motif", templateWith(t, MotifConfigTemplate(), motifValues))
 }
 
-// malformedLensesYAML is a lenses.yaml that fails to parse, for tests that show when LoadConfig reads the file.
+// malformedLensesYAML is a lenses.yaml that fails to parse.
 const malformedLensesYAML = "fans: [unclosed\n"
 
 // writeLoomConfigWithKey seeds the shipped templates with one dotted path's value replaced.
-// It lets a test vary a single knob without restating the whole file.
-// The path must be one the template holds, since configengine.Load is strict about it.
+// The path must be one the template holds.
 func writeLoomConfigWithKey(t *testing.T, baseDir, path, value string) {
 	t.Helper()
 	seedConfigsWith(t, baseDir, map[string]string{path: value})
@@ -88,7 +87,6 @@ func loomTemplateWith(t *testing.T, values map[string]string) string {
 }
 
 // templateWith returns template with the value at each dotted path replaced by the YAML text given for it.
-// A path the template lacks fails the test, since the fixture would silently test nothing.
 func templateWith(t *testing.T, template string, values map[string]string) string {
 	t.Helper()
 	var document yaml.Node
@@ -154,10 +152,12 @@ func requireMovesIntoTemplate(t *testing.T, moves map[string]string, template st
 	}
 }
 
+// intPtr returns a pointer to a copy of v.
 func intPtr(v int) *int { return &v }
 
 // templateDefaults maps a Config field path to the value the shipped template's own line for that key loads to.
-// It pins how the template's values parse; a key added to the template needs no entry here.
+// It pins how the template's values parse;
+// a key added to the template needs no entry here.
 var templateDefaults = map[string]any{
 	"Discussion.Model":                  "opus[medium]",
 	"Discussion.TimeoutMin":             480,
@@ -229,7 +229,8 @@ func loadTemplateTapestry(t *testing.T) TapestryConfig {
 	return tapestry
 }
 
-// configLoader names the loader a load row calls; the zero value is LoadConfig alone.
+// configLoader names the loader a load row calls;
+// the zero value is LoadConfig alone.
 type configLoader int
 
 const (
@@ -239,14 +240,11 @@ const (
 	loadMotif
 )
 
-// TestLoadConfig_Loads verifies each loom.yaml, motif.yaml and arras.yaml shape that must load.
-// Each case names only the fields its files change, and every other field must equal the template's own load,
-// so a key added to the template leaves the table alone.
-// Zero timeouts must load as zero, since shuttleengine.Spec reads zero as "defer to shuttle.run_timeout_min",
-// so the negative guard must not sweep them up.
 func TestLoadConfig_Loads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// Each case names only the fields its files change, and every other field must equal the template's own load,
+	// so a key added to the template leaves the table alone.
 	templateLoad := loadTemplateConfig(t)
 	templateTapestry := loadTemplateTapestry(t)
 
@@ -338,7 +336,6 @@ func TestLoadConfig_Loads(t *testing.T) {
 		} {
 			t.Run(tt.loader, func(t *testing.T) {
 				t.Parallel()
-				// Each new path is in the template and each old name is gone from it.
 				requireMovesIntoTemplate(t, tt.got, tt.template)
 				if !maps.Equal(tt.got, tt.want) {
 					t.Errorf("the move table of %s = %v; want %v", tt.loader, tt.got, tt.want)
@@ -381,7 +378,7 @@ func TestLoadConfig_Loads(t *testing.T) {
 		}
 	})
 
-	// legacyContents is a file seeded before the friction, driver, judge, parent-review and review-budget keys existed.
+	// legacyContents is a file without the friction, driver, judge, parent-review and review-budget keys.
 	const legacyContents = `review:
   reviewer_model: opus[effort=high]
   timeout_min: 240
@@ -676,6 +673,8 @@ func TestLoadConfig_Loads(t *testing.T) {
 				c.Discussion.Model, c.Review.ReviewerModel = "opus[effort=high]", burlerengine.ModelSpecList{"opus[effort=high]"}
 			},
 		},
+		// A zero timeout must load as zero, since zero means "defer to shuttle.run_timeout_min",
+		// so the negative guard must not sweep it up.
 		{
 			name:   "zero discussion timeout",
 			values: map[string]string{"discussion.timeout_min": "0"},
@@ -1271,15 +1270,6 @@ func TestLoadConfig_Refuses(t *testing.T) {
 	}
 }
 
-// TestLoomDriverLogAndBootstrapLock covers LoomDriverLog and LoomBootstrapLock.
-// It runs each at an unanchored and at a subpath-anchored *lymcwd.Location, hand-built rather than spawned.
-//
-// It also checks that LoomBootstrapLock differs from shedrun's StatusLock and RunLock.
-// Each is computed for the same location and shedrun.SelfRunID.
-//
-// LoomScratchDir names the directory the driver log and the bootstrap lock share, so the three never drift apart.
-// That directory is loom's own scratch tree under .lym/loom/.
-// It is distinct from the run directory's .lym/shed/<runID>/ mirror, which shedrun.ScratchDir names.
 func TestLoomDriverLogAndBootstrapLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1310,9 +1300,7 @@ func TestLoomDriverLogAndBootstrapLock(t *testing.T) {
 				t.Errorf("LoomBootstrapLock() = %q; want %q", got, wantBootstrapLock)
 			}
 
-			// Three distinct lock files is a correctness property, not a coincidence:
 			// LoomBootstrapLock must never collide with the per-persist status lock or the whole-run lock.
-			// Both of those live on shedrun's run directory.
 			if got := LoomBootstrapLock(l); got == shedrun.StatusLock(l, shedrun.SelfRunID) {
 				t.Errorf("LoomBootstrapLock() = %q; must differ from shedrun.StatusLock() = %q", got, shedrun.StatusLock(l, shedrun.SelfRunID))
 			}
@@ -1334,8 +1322,6 @@ func TestLoomDriverLogAndBootstrapLock(t *testing.T) {
 	}
 }
 
-// TestLandingAndApprovalAccessors pins the landing directory, its commit-pathspec form and the decision record paths.
-// The location is hand-built.
 func TestLandingAndApprovalAccessors(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1373,10 +1359,6 @@ func TestLandingAndApprovalAccessors(t *testing.T) {
 	}
 }
 
-// TestApplyCodeProfile pins that every Code-Review key a run profile block holds replaces the layered one.
-// That includes a null soft cap.
-// A key the block leaves out keeps its layered value.
-// A value that is no bounce count is refused naming its key.
 func TestApplyCodeProfile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1433,12 +1415,6 @@ func TestApplyCodeProfile(t *testing.T) {
 	}
 }
 
-// TestConfigTemplate_ContainsEveryConfigYAMLTag reflects over Config, TapestryConfig and MotifConfig.
-// Their areas are included.
-// It asserts every yaml tag appears in its module's template, so a field without a template line fails here.
-// A struct field with no matching template key is a silent hole, not a load error.
-// This check guards against that.
-//
 //testtiming:keep pins that every Config, TapestryConfig and MotifConfig yaml tag has a template line, a reflection check no LoadConfig case makes
 //lym:seam internal/loomengine#Config
 //lym:seam internal/loomengine#TapestryConfig
@@ -1453,6 +1429,7 @@ func TestApplyCodeProfile(t *testing.T) {
 func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A struct field with no matching template key is a silent hole, not a load error.
 	var check func(name string, typ reflect.Type, mapping map[string]any)
 	check = func(name string, typ reflect.Type, mapping map[string]any) {
 		for i := 0; i < typ.NumField(); i++ {
@@ -1493,11 +1470,6 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 	}
 }
 
-// TestPathsOutsideRunRecords pins what PathsOutsideRunRecords drops:
-// every path under the run directory, the loom durable directory, the reviews directory or the kept directory.
-// A kept file's temp name is dropped too.
-// It keeps a code path and a path that only shares a records directory's name as a prefix.
-// Every file of a raddle run is kept too, since none of those directories holds it.
 func TestPathsOutsideRunRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1507,6 +1479,7 @@ func TestPathsOutsideRunRecords(t *testing.T) {
 	runDir := shedrun.RunDir(l, runID)
 	codePath := filepath.Join(l.AnchorPath(), "internal", "x.go")
 	prefixOnly := LoomDurableDir(l) + "-extra"
+	// Every file of a raddle run is kept, since no records directory holds it.
 	raddlePaths := []string{
 		RaddleProposal(l), RaddleColdProposal(l), RaddleReturnedProposal(l), RaddleApproval(l),
 		RaddleStatePath(l), RaddleStageDir(l), RaddlePartRecord(l, "part-a"),

@@ -22,8 +22,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// TestDescribeCmd_DraftFlagReachesTheDraftSeam asserts the cobra verb binds --draft.
-// It also asserts the verb passes the flag, with the slug, to describe.
 func TestDescribeCmd_DraftFlagReachesTheDraftSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -251,8 +249,6 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
-// TestRewriteDescription asserts the rewrite records the description from the describer agent's draft.
-// It also asserts a recorded pull request is updated, and a beam describe that refuses leaves nothing recorded.
 func TestRewriteDescription(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

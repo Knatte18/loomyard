@@ -43,8 +43,6 @@ func TestPlaceholdCall_ReplacesBoundPathsAndFormatPIDs(t *testing.T) {
 	}
 }
 
-// A paste's text holds the hub directory as a placeholder, which a replay binds again.
-// It keeps its numbers and every other bound value as the code sent them.
 func TestPlaceholdCall_HoldsAPastesBufferNameAndHubAndKeepsTheRestOfItsText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

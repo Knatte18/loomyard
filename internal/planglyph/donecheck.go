@@ -1,11 +1,5 @@
-// donecheck.go implements DoneChecks, the mechanical verdict a card's completion has never had
-// before: a Create group's own target that still does not resolve, a Delete group's own target
-// that still does resolve, and a Rename pair whose old side still resolves or whose new side still
-// does not, all block.
-//
-// The Delete gate would ideally also want quarry's parked assert-no-callers check, which is not
-// available and is not in this task's scope, so a Delete whose target was in fact renamed rather
-// than genuinely removed is caught by card 36's drift detector instead of by this check.
+// donecheck.go implements DoneChecks, the mechanical verdict on a card's Create, Delete and Rename targets.
+// The Delete verdict does not check callers, so a target renamed rather than removed passes it.
 
 package planglyph
 
@@ -52,33 +46,34 @@ func resolveKeyFor(ref string) string {
 	return ref
 }
 
-// DoneChecks issues one batched resolve over cards' own Create, Delete, and Rename group targets
-// against worktreeRoot's current tree, and applies three rules, all blocking because none is a
-// judgment call: a Create target that still does not resolve found or multipart is check ID
-// create-not-done; a Delete target whose answer is anything but not_found — found, multipart, or
-// ambiguous, whose candidates are still-present declarations of that name — is check ID
-// delete-not-done; and a Rename pair whose old side is still anything but not_found, or whose new
-// side still does not resolve found or multipart, is check ID rename-not-done in either direction.
+// DoneChecks returns the findings on cards' own Create, Delete, and Rename group targets
+// against worktreeRoot's current tree.
+// All are blocking because none is a judgment call:
+// a Create target that still does not resolve found or multipart is check ID create-not-done;
+// a Delete target whose answer is anything but not_found — found, multipart, or
+// ambiguous, whose candidates are still-present declarations of that name — is check ID delete-not-done;
+// and a Rename pair whose old side is still anything but not_found,
+// or whose new side still does not resolve found or multipart, is check ID rename-not-done in either direction.
 // A Create target under the worktree root's .scratch/ is a transient draft and is neither resolved nor judged.
-// A target still path-shaped is a path canonicalization could not spell as a glyph, such as one whose directory holds a space.
-// Quarry rejects it before resolution, so its worktree-relative path is checked on disk instead, existing for the Create direction and absent for the Delete direction.
-// Under a go plan, a Create target or Rename new side quarry answers not_found is done when its member is declared in its directory's other package, `<dir>_test` for `<dir>` and the reverse, since a plan cannot tell which package a new test file declares.
-// A Create target or Rename new side quarry answers not_found also names, in its detail, how many files declare the looked-up unit and the nearest few declarations elsewhere carrying the looked-up name, so a missing declaration reads apart from one written somewhere the card did not say.
-// One whose unit declares its member under the same name with only other parameter lists is the blocking finding signature-mismatch instead, which leads with each declared signature and its file.
-// An answer outside quarry's four-value status vocabulary — a pre-resolution rejection, or a status
-// this policy has not been taught — is the blocking finding glyph-rejected for that entry, failing
-// closed exactly as statusFindings and createFindings do (see doneCheckVerdicts).
+// A target still path-shaped, such as one whose directory holds a space, is a path no glyph spells:
+// its worktree-relative path is checked on disk,
+// existing for the Create direction and absent for the Delete direction.
+// Under a go plan, a Create target or Rename new side answered not_found is done
+// when its member is declared in its directory's other package, `<dir>_test` for `<dir>` and the reverse,
+// since a plan cannot tell which package a new test file declares.
+// A Create target or Rename new side answered not_found also names, in its detail,
+// how many files declare the looked-up unit and the nearest few declarations elsewhere carrying the looked-up name,
+// so a missing declaration reads apart from one written somewhere the card did not say.
+// One whose unit declares its member under the same name with only other parameter lists
+// is the blocking finding signature-mismatch instead, which leads with each declared signature and its file.
+// An answer outside the four-value status vocabulary — a pre-resolution rejection,
+// or a status this policy has not been taught — is the blocking finding glyph-rejected for that entry,
+// failing closed.
 //
-// An infrastructure error from the resolve blocks the done-checks rather than passing them: a
-// Create done-check that could not resolve is indistinguishable from a Create that never happened,
-// and passing it would be a false success. The wrapped ErrQuarryUnavailable error is returned so
-// the caller can tell the two apart.
-//
-// That rule binds a resolve that ANSWERED INCOMPLETELY exactly as it binds one that failed
-// outright. Every key looked up below was put into the target list by this function itself, so a
-// missing answer is quarry's positional contract not holding rather than a target this function
-// never asked about — and it too returns a wrapped ErrQuarryUnavailable rather than skipping the
-// entry, which would silently pass whichever blocking check that target carried.
+// An error wrapping ErrQuarryUnavailable, also returned for a resolve that answers incompletely,
+// means the done-checks were not judged.
+// Never treat it as a pass:
+// a Create done-check that could not resolve is indistinguishable from a Create that never happened.
 func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error) {
 	if !plan.GlyphLanguage() {
 		return nil, nil
@@ -112,14 +107,8 @@ func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot str
 					addEntry(c, "delete-not-done", resolveKeyFor(ref), ref)
 				}
 			case planparser.CardTypeRename:
-				// A Rename's mechanical done verdict is the Create and Delete verdicts composed:
-				// the Old side must have stopped resolving (its Delete half) and the New side —
-				// resolveKeyFor strips a symbol rename's canonical plan: handle to its expected
-				// glyph, and passes a file rename's destination self glyph through — must resolve
-				// now (its Create half). Both report under one check ID, rename-not-done, with the
-				// detail naming which half failed. Without this a batch that skipped its Rename card
-				// entirely recorded clean: DoneChecks saw no Create/Delete group, BindHandles no
-				// declarations, and DetectDrift only inspects what the delta says DID change.
+				// A Rename is judged as a Delete of its Old side and a Create of its New side:
+				// without this a batch that skipped its Rename card entirely would be recorded clean.
 				for _, p := range g.Pairs {
 					addEntry(c, "rename-not-done-old", resolveKeyFor(p.Old), p.Old)
 					addEntry(c, "rename-not-done-new", resolveKeyFor(p.New), p.New)
@@ -158,7 +147,8 @@ func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot str
 	return doneCheckVerdicts(plan, worktreeRoot, entries, index, declarations)
 }
 
-// anyMemberMissing reports whether a Create target or Rename new side among entries was answered not_found in index, the one answer whose finding names the worktree's declarations.
+// anyMemberMissing reports whether a Create target or Rename new side among entries was answered not_found in index,
+// the one answer whose finding names the worktree's declarations.
 func anyMemberMissing(entries []doneCheckEntry, index map[string]quarry.ResolveResult) bool {
 	for _, e := range entries {
 		if e.onDisk || (e.checkID != "create-not-done" && e.checkID != "rename-not-done-new") {
@@ -171,7 +161,8 @@ func anyMemberMissing(entries []doneCheckEntry, index map[string]quarry.ResolveR
 	return false
 }
 
-// declaredInCounterpartPackage reports whether declarations hold key's member in the other Go package of key's directory, `<dir>_test` for `<dir>` and the reverse.
+// declaredInCounterpartPackage reports whether declarations hold key's member in the other Go package of key's directory,
+// `<dir>_test` for `<dir>` and the reverse.
 func declaredInCounterpartPackage(plan *planparser.Plan, key string, declarations []quarry.Symbol) bool {
 	counterpart, ok := planparser.GoPackageCounterpart(plan, key)
 	if !ok {
@@ -183,7 +174,8 @@ func declaredInCounterpartPackage(plan *planparser.Plan, key string, declaration
 // maxListedDeclarations caps how many declarations one finding detail names, so a common name cannot bury the finding.
 const maxListedDeclarations = 3
 
-// signatureMismatches returns the declarations of key's member under key's own unit, owner chain and name whose parameter list differs from key's.
+// signatureMismatches returns the declarations of key's member under key's own unit, owner chain and name
+// whose parameter list differs from key's.
 // It returns none when key does not parse as a member glyph in the plan's alphabet or names no parameter list.
 func signatureMismatches(plan *planparser.Plan, key string, declarations []quarry.Symbol) []quarry.Symbol {
 	wanted, err := planparser.ParseRef(plan, key)
@@ -199,7 +191,8 @@ func signatureMismatches(plan *planparser.Plan, key string, declarations []quarr
 	return mismatched
 }
 
-// signatureMismatchFinding is the blocking signature-mismatch finding for e, a Create target or Rename new side whose unit declares its member only with the parameter lists of mismatched.
+// signatureMismatchFinding returns the blocking signature-mismatch finding for e,
+// a Create target or Rename new side whose unit declares its member only with the parameter lists of mismatched.
 // Its detail leads with each declared signature and its file.
 func signatureMismatchFinding(e doneCheckEntry, mismatched []quarry.Symbol) Finding {
 	subject := "Create target"
@@ -214,8 +207,10 @@ func signatureMismatchFinding(e doneCheckEntry, mismatched []quarry.Symbol) Find
 	}
 }
 
-// searchedDescription names, for a key quarry answered not_found, how many files among declarations declare the key's unit and the nearest declarations elsewhere whose own name is the key's member name.
-// It returns "" when the key does not parse as a member glyph in the plan's alphabet, since then there is no name to look for.
+// searchedDescription renders, for a key answered not_found, how many files among declarations declare the key's unit
+// and the nearest declarations elsewhere whose own name is the key's member name.
+// It returns "" when the key does not parse as a member glyph in the plan's alphabet,
+// since then there is no name to look for.
 func searchedDescription(plan *planparser.Plan, key string, declarations []quarry.Symbol) string {
 	wanted, err := planparser.ParseRef(plan, key)
 	if err != nil || wanted.IsSelf() {
@@ -249,8 +244,10 @@ func searchedDescription(plan *planparser.Plan, key string, declarations []quarr
 	return strings.Join(parts, "; ")
 }
 
-// declarationList renders declarations as "<glyph> in <file>", nearest to unit first, naming at most maxListedDeclarations and counting the rest.
-// Nearness is how many leading unit segments, split at "/" and ".", a declaration's unit shares with unit; glyph order breaks a tie.
+// declarationList renders declarations as "<glyph> in <file>", nearest to unit first,
+// naming a capped number of them and counting the rest.
+// Nearness is how many leading unit segments, split at "/" and ".", a declaration's unit shares with unit;
+// glyph order breaks a tie.
 func declarationList(declarations []quarry.Symbol, unit string) string {
 	sorted := slices.Clone(declarations)
 	slices.SortStableFunc(sorted, func(a, b quarry.Symbol) int {
@@ -283,9 +280,9 @@ func sharedUnitSegments(a, b string) int {
 	return shared
 }
 
-// diskLookup checks key, a worktree-relative path, on disk under worktreeRoot and reports whether anything exists there together with the lookup description a finding detail carries.
+// diskLookup checks key, a worktree-relative path, on disk under worktreeRoot
+// and reports whether anything exists there together with the lookup description a finding detail carries.
 // A path whose parent component is a regular file reads as not existing.
-// An error other than the path not existing is returned, so an unreadable tree never passes a done-check.
 func diskLookup(worktreeRoot, key string) (bool, string, error) {
 	_, err := os.Lstat(filepath.Join(worktreeRoot, filepath.FromSlash(key)))
 	switch {
@@ -298,8 +295,9 @@ func diskLookup(worktreeRoot, key string) (bool, string, error) {
 	}
 }
 
-// lookupDescription renders what a done-check looked up and what quarry answered, for a finding detail.
-// It names the resolve key and quarry's status, for not_found whether the unit exists, and for ambiguous each candidate's file and build constraint.
+// lookupDescription renders what a done-check looked up and the answer it got, for a finding detail.
+// It names the resolve key and the answered status, for not_found whether the unit exists,
+// and for ambiguous each candidate's file and build constraint.
 func lookupDescription(key string, status quarry.Status, unitFound bool, candidates []constrainedCandidate) string {
 	description := fmt.Sprintf("looked up %q, quarry answered %s", key, status)
 	switch status {
@@ -315,16 +313,14 @@ func lookupDescription(key string, status quarry.Status, unitFound bool, candida
 	return description
 }
 
-// doneCheckVerdicts applies the three done rules to entries against index, the batched resolve's
-// answers keyed by target, reading ambiguous candidates' files and onDisk entries' paths under worktreeRoot.
+// doneCheckVerdicts returns the findings of the three done rules for entries,
+// given index, the batched resolve's answers keyed by target.
+// Ambiguous candidates' files and onDisk entries' paths are read under worktreeRoot.
 // Each finding's detail names the lookup: the resolve key, quarry's status, the unit status of a
 // missing member, and each candidate's file and build constraint for an ambiguous answer.
-// A Create or Rename new side answered not_found also names how many files declare its unit and the nearest declarations of its name, read from declarations, the worktree's listed declarations.
+// A Create or Rename new side answered not_found also names how many files declare its unit
+// and the nearest declarations of its name, read from declarations, the worktree's listed declarations.
 // It is a signature-mismatch finding instead when its unit declares its member only with other parameter lists.
-//
-// It is split out from DoneChecks so the coverage guard below is reachable from a unit test: every
-// other path into it runs a real quarry.Repo, and the one condition worth pinning -- an answer set
-// that does not cover a target the caller asked about -- cannot be produced through one.
 func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []doneCheckEntry, index map[string]quarry.ResolveResult, declarations []quarry.Symbol) ([]Finding, error) {
 	var findings []Finding
 	for _, e := range entries {
@@ -341,26 +337,20 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 
 		r, ok := index[e.key]
 		if !ok {
-			// Every key here was put into targets by this function itself and handed to
-			// resolveTargets, so an absent answer means the batched resolve did not cover a target
-			// it was asked about. Skipping the entry would let a blocking done-check PASS, which is
-			// the exact disposition this function's own contract rejects: a done-check that could
-			// not resolve is indistinguishable from work that never happened. Report it as
-			// infrastructure, the way CanonicalizeHandles guards quarry.Name's positional contract
-			// (handle.go), so nobody reads "quarry did not answer for this target" as a verdict on
-			// the plan (crucible round opus-medium-r5, R5-6).
+			// Every key here was handed to the resolve,
+			// so an absent answer means the batched resolve did not cover a target it was asked about.
+			// Never skip the entry, which would let a blocking done-check PASS:
+			// a done-check that could not resolve is indistinguishable from work that never happened.
+			// Report it as infrastructure,
+			// so nobody reads "quarry did not answer for this target" as a verdict on the plan.
 			return findings, fmt.Errorf("%w: resolve returned no answer for done-check target %q (card %s)", ErrQuarryUnavailable, e.key, e.card.ID())
 		}
 
-		// Fail closed on an answer outside quarry's vocabulary — quarry.Status.Known(), the
-		// predicate quarry.Statuses now owns — BEFORE reading it into either boolean below. The
-		// old single boolean ("resolved = found || multipart") folded a pre-resolution rejection
-		// (Status "", Error/Reason set) and any future unrecognized status into "the target is
-		// gone", which fails OPEN for delete-not-done and rename-not-done-old: an unreadable
-		// answer counted as a successful deletion. Same disposition statusFindings and
-		// createFindings adopted in crucible round opus-high-r9's R9-6, and the same glyph-rejected
-		// check ID, so the vocabulary can only ever widen deliberately (crucible round
-		// fable-high-r10, F1).
+		// Fail closed on an answer outside quarry's status vocabulary, BEFORE reading it into either boolean below.
+		// A pre-resolution rejection (Status "", Error/Reason set) or any future unrecognized status,
+		// read as "the target is gone", fails OPEN for delete-not-done and rename-not-done-old:
+		// an unreadable answer counts as a successful deletion.
+		// The vocabulary can only ever widen deliberately.
 		if !r.Status.Known() {
 			findings = append(findings, Finding{
 				Check:    "glyph-rejected",
@@ -376,7 +366,7 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 		// or multipart). stillExists is the Delete direction's bar: anything but not_found means a
 		// declaration with that name is still present — INCLUDING ambiguous, whose candidates are
 		// exactly such declarations, so an ambiguous answer must block a deletion verdict rather
-		// than pass it (the old boolean passed it; crucible round fable-high-r10, F1).
+		// than pass it.
 		//
 		// An ambiguous answer whose candidates sit in files no single build environment selects together is one member declared per constraint set, so it counts as resolved.
 		// The Delete direction still blocks on it, since each of those declarations is still present.
@@ -391,7 +381,8 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 			lookup = fmt.Sprintf("looked up %q, quarry answered ambiguous: %s", e.key, crossDetail)
 		}
 		if r.Status == quarry.StatusNotFound && (e.checkID == "create-not-done" || e.checkID == "rename-not-done-new") {
-			// A Go test written into the external test package, or the reverse, is the card's work done in its directory's other package.
+			// A Go test written into the external test package, or the reverse,
+			// is the card's work done in its directory's other package.
 			if declaredInCounterpartPackage(plan, e.key, declarations) {
 				continue
 			}
@@ -412,7 +403,8 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 	return findings, nil
 }
 
-// doneCheckFinding applies e's done rule: the Create direction fails when the target is not resolved, the Delete direction when it still exists.
+// doneCheckFinding applies e's done rule:
+// the Create direction fails when the target is not resolved, the Delete direction when it still exists.
 // It returns the blocking finding, its detail ending in lookup, and whether the rule failed.
 func doneCheckFinding(e doneCheckEntry, resolved, stillExists bool, lookup string) (Finding, bool) {
 	var check, detail string

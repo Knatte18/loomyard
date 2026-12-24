@@ -1,9 +1,6 @@
-// reinterpret.go applies each registered reinterpretation once to the board's base files.
-// It mails the values each one rewrote or flagged to the hub's orch through the installed notifier.
-// It also carries the board entries' beam settings into this machine's worktrees once per machine.
-// Once per machine too, it renames beam.autonomy's unattended to full in those worktrees' local files.
-// It also runs each registered reinterpretation's carry of the local layers once per machine.
-// On every walk it renames beam.autonomy's retired off, false and true to halts there.
+// reinterpret.go applies each registered reinterpretation once to the board's base files,
+// carries beam settings and local-layer changes into this machine's worktrees,
+// and mails what was rewritten or flagged to the hub's orch.
 
 package hubreconcile
 
@@ -50,7 +47,7 @@ var reinterpretationModules = configreg.Modules
 // It judges the file's values against the hub's code worktrees, the prime first.
 // It writes each marker after the file.
 // An absent base file holds no value to carry across, so only its marker is written.
-// A change that reads beyond that file runs Rewrite with no bytes instead.
+// A change that reads beyond that file is applied without it instead.
 // A change that judges the board's entries does so whether or not the base file is present.
 // It returns the board-relative paths it wrote and one line per value rewritten or flagged.
 // A line about a base file names the module's file.
@@ -108,7 +105,7 @@ type entryCarry = func(settings map[string]any) (map[string]any, []string)
 // That is a board at boardDir holding no registered module's config file.
 // Such a hub holds no earlier value whose meaning changed, so no change is to be applied to what is written there next.
 // It must therefore run before the board's first config write.
-// It returns the board-relative paths of the markers it wrote, and none for a board that holds a module's config file.
+// It returns the board-relative paths of the markers it wrote.
 func MarkReinterpretationsOnFirstWrite(boardDir string) (written []string, err error) {
 	for _, module := range configreg.Modules() {
 		if fileExists(configengine.ConfigFile(boardDir, module.Name)) {
@@ -151,7 +148,8 @@ func notifyReinterpretations(boardDir, label string, lines []string) {
 	mailOrch(boardDir, line)
 }
 
-// hubWorktrees tells a reinterpretation the hub's code worktrees: each one's name in the hub and its anchor directory.
+// hubWorktrees returns what a reinterpretation is told of the hub's code worktrees:
+// each one's name in the hub and its anchor directory.
 func hubWorktrees(worktrees []fabriclayout.CodeWorktree) []configengine.HubWorktree {
 	told := make([]configengine.HubWorktree, 0, len(worktrees))
 	for _, w := range worktrees {
@@ -164,7 +162,7 @@ func hubWorktrees(worktrees []fabriclayout.CodeWorktree) []configengine.HubWorkt
 // The local layers it writes are untracked, so the board's shared reinterpretation marker cannot guard it:
 // another machine's walk would mark the hub done while this machine's worktrees still lack the settings.
 // A marker beside the build stamp guards it instead.
-// A board that cannot be read leaves that marker unwritten, so the next walk tries again.
+// A failure is only logged, and the next walk tries again.
 // What it carried or flagged goes to the hub's orch.
 func carryBeamTaskSettings(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
 	marker := geom.carriedMarker(dobbyengine.PerTaskSettingsReinterpretationID)

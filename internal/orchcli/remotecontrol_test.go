@@ -29,9 +29,6 @@ import (
 // remoteControlTemplate is the template value of orch.remote_control_name.
 const remoteControlTemplate = "{machine}::{name}"
 
-// TestStart_LaunchPassesAndMarksRemoteControl pins the name a relaunch passes on the orch spec.
-// It also pins the pane mark the relaunch asks for:
-// the new strand's guid once the session records its connection past the pre-launch checkpoint, and none otherwise.
 func TestStart_LaunchPassesAndMarksRemoteControl(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -159,9 +156,6 @@ func TestStart_LaunchPassesAndMarksRemoteControl(t *testing.T) {
 	})
 }
 
-// TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt runs the rc-on verb against a fake tmux script.
-// An agent pane gets the command queued and is left unmarked, since only its session's recorded connection lights it,
-// and a client whose active pane cannot be read fails the verb naming the client, with nothing queued or marked.
 func TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -223,6 +217,7 @@ func TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt(t *testing.
 			if err != nil {
 				t.Fatalf("read the fake tmux's call log: %v", err)
 			}
+			// Only the session's recorded connection lights the pane mark, so queuing the command must not set it.
 			if strings.Contains(string(calls), "set-option") {
 				t.Errorf("tmux calls %q; want the pane mark left alone", calls)
 			}
@@ -230,9 +225,6 @@ func TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt(t *testing.
 	}
 }
 
-// TestTurnOnRemoteControl pins the RC click:
-// it queues the command under the name orch.remote_control_name forms for the clicked agent,
-// and every refusal queues nothing.
 func TestTurnOnRemoteControl(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -308,8 +300,6 @@ func TestTurnOnRemoteControl(t *testing.T) {
 	}
 }
 
-// TestPaneStrandAmong pins that a caller is placed in a pane of whichever listed hub runs it,
-// and that an unreadable hub is reported only when no hub's pane holds the caller.
 func TestPaneStrandAmong(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -349,7 +339,7 @@ func TestPaneStrandAmong(t *testing.T) {
 type remoteControlHub struct {
 	// running holds the strands a pane runs, and marked those whose pane carries the RC mark.
 	running, marked map[string]bool
-	// connects marks a strand once its command was taken, as creel does when the session records its connection.
+	// connects marks a strand once its command was taken, as when the session records its connection.
 	connects bool
 	outcome  creelengine.OutcomeKind
 	awaitErr error
@@ -384,10 +374,6 @@ func (h *remoteControlHub) wire(c *orchCLI) {
 	}
 }
 
-// TestRemoteControlOnStrand runs `rc-on --strand` over fake creel and reed seams.
-// It pins who may name which strand and what the command is signed as.
-// It also pins that only a caller naming another strand waits, and what the verb reports.
-// No refusal queues anything.
 func TestRemoteControlOnStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

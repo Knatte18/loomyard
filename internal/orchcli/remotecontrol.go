@@ -1,7 +1,6 @@
-// remotecontrol.go holds remote control for the orch and for every agent reed's RC button serves.
-// It forms the session name a launch of the orch passes,
-// and it marks the launched pane for the button once the session records its remote control connecting.
-// It also holds the verb `rc-on`, which a click on the RC button runs and an agent runs for a strand it names.
+// remotecontrol.go holds remote control for the orch and for every agent the RC button serves.
+// It forms the orch's session name at launch, marks the launched pane once its session records remote control connecting,
+// and holds the verb `rc-on`, which turns remote control on for a clicked or a named agent.
 
 package orchcli
 
@@ -31,7 +30,7 @@ import (
 )
 
 const (
-	// remoteControlOnVerb is the name of the verb a click on reed's RC button runs.
+	// remoteControlOnVerb is the name of the verb behind the RC button.
 	remoteControlOnVerb = reedengine.RemoteControlOnVerb
 	// remoteControlProgram is the program name the remote-control command is signed with when no strand signs it.
 	remoteControlProgram = "REMOTECONTROL"
@@ -40,7 +39,7 @@ const (
 	// remoteControlQueued is the outcome `rc-on --strand` reports for a command not yet typed.
 	remoteControlQueued = "queued"
 	// ancestryPlatform is the GOOS on which a process is placed in a pane by its process ancestry;
-	// elsewhere creel places it by environment.
+	// elsewhere its environment places it.
 	ancestryPlatform = "linux"
 )
 
@@ -80,7 +79,7 @@ func (c *orchCLI) remoteControlSessionName(strandName string) (string, error) {
 // launchRemoteControlName returns the remote session name a launch of the orch strand passes.
 // The name is empty when orch.yaml switches remote control off or the orch's engine has none.
 // The strand is listed when hasStrand holds; otherwise it takes the fixed name of this worktree's orch.
-// A name that cannot be formed is logged at Warn and the session launches without remote control,
+// A name that cannot be formed is logged at Warn and comes back empty,
 // so the switch never stops a bring-up.
 func (c *orchCLI) launchRemoteControlName(listed reedengine.StrandStatus, hasStrand bool) string {
 	facts := remoteStrandFacts{enabled: c.cfg.RemoteControl && c.orchHasRemoteControl(), listed: hasStrand, listedName: listed.Name}
@@ -104,7 +103,7 @@ func (c *orchCLI) launchRemoteControlName(listed reedengine.StrandStatus, hasStr
 
 // launchRemoteControlCheckpoint returns how far the orch session sessionID's record reaches before a launch resumes it.
 // A launch without remote control, or one with no session to resume, starts from zero.
-// read is false when the record cannot be read; the launch then leaves its pane unmarked, logged at Warn.
+// read reports whether the record was read; a failure is only logged at Warn, and the pane then stays unmarked.
 func (c *orchCLI) launchRemoteControlCheckpoint(sessionID, remoteControlName string) (checkpoint int64, read bool) {
 	if remoteControlName == "" || sessionID == "" {
 		return 0, true
@@ -117,11 +116,10 @@ func (c *orchCLI) launchRemoteControlCheckpoint(sessionID, remoteControlName str
 	return checkpoint, true
 }
 
-// markLaunchedRemoteControl marks the pane of the strand started, which a launch asked to start with remote control on.
-// It marks only once the session records its remote control connecting, so reed's RC button shows the orch lit only then.
+// markLaunchedRemoteControl marks the pane of the strand started, which was asked to start with remote control on.
+// It marks only once the session records its remote control connecting, so the RC button shows the orch lit only then.
 // The record counts past checkpoint when started resumed the session resumed, and whole when it started another session.
-// A connection the provider refuses, such as by an organization's policy, leaves the pane unmarked and the button dim.
-// A failed read or mark is logged at Warn and never fails the caller, since the mark is display only.
+// A failure is only logged at Warn, since the mark is display only.
 func (c *orchCLI) markLaunchedRemoteControl(started startedSession, resumed string, checkpoint int64) {
 	if c.markRemoteControl == nil {
 		return
@@ -143,16 +141,14 @@ func (c *orchCLI) markLaunchedRemoteControl(started startedSession, resumed stri
 	}
 }
 
-// alreadyOnError is the refusal of a strand whose pane already carries the RC mark.
+// alreadyOnError returns the refusal of a strand whose pane already carries the RC mark.
 func alreadyOnError(strandName, retry string) error {
 	return fmt.Errorf("orch: remote control is already on for %s, so nothing was sent; way forward: when you turned it off inside Claude Code, type `/remote-control` by hand in the agent's pane, then %s", strandName, retry)
 }
 
-// turnOnRemoteControl queues the remote-control command into the agent pane runs, through creel.
+// turnOnRemoteControl queues the remote-control command into the agent pane runs.
 // The name is the one orch.remote_control_name forms for the agent, whatever orch.remote_control says.
-// It marks nothing: creel marks the pane once the session records its remote control connecting.
-// It refuses a pane that runs no agent, a pane whose mark already reads on and an agent whose command is still pending.
-// Each sends nothing.
+// It marks nothing: the pane is marked once the session records its remote control connecting.
 // An agent whose engine has no remote control gets nothing typed.
 func (c *orchCLI) turnOnRemoteControl(pane reedengine.AgentPane) (map[string]any, error) {
 	if pane.StrandName == "" {
@@ -230,12 +226,11 @@ func (c *orchCLI) turnOnRemoteControlForStrand(strandName string, timeout time.D
 
 // queueRemoteControl queues the remote-control command for strandName in this receiver's hub, signed as signer.
 // An empty signer signs as the program.
-// It refuses a strand no pane runs and a strand whose pane already carries the RC mark; both send nothing.
-// With self, a marked pane is no refusal but reports the strand connected.
+// With self, a marked pane reports the strand connected.
 // A command to the strand that has no outcome yet is reported queued, and no second one is sent.
 // With self it returns once the command is queued.
-// Otherwise it waits up to timeout for the command's outcome.
-// It then reads whether the strand's pane carries the mark, which creel sets once the session records its connection.
+// Otherwise it waits up to timeout for the command's outcome
+// and reports whether the strand's pane carries the mark, which is set once the session records its connection.
 // A strand still busy at the timeout reports the command queued.
 func (c *orchCLI) queueRemoteControl(strandName, signer string, self bool, timeout time.Duration) (map[string]any, error) {
 	running, marked, err := c.strandRemoteControl(strandName)
@@ -294,7 +289,7 @@ func (c *orchCLI) queueRemoteControl(strandName, signer string, self bool, timeo
 	return fields, nil
 }
 
-// remoteControlClient returns a creel client of the hub at location that signs as signer.
+// remoteControlClient returns a client of the hub at location that signs as signer.
 // An empty signer signs as the program.
 func remoteControlClient(location *lymcwd.Location, signer string) (*creelcli.GoClient, error) {
 	if signer != "" {
@@ -303,7 +298,7 @@ func remoteControlClient(location *lymcwd.Location, signer string) (*creelcli.Go
 	return creelcli.NewProgramClient(location, remoteControlProgram)
 }
 
-// injectRemoteControlCommand queues creel's remote-control command with name into the strand receiver.
+// injectRemoteControlCommand queues the remote-control command with name into the strand receiver.
 // It signs the command as signer, or as the program when signer is empty, and returns the inject's id.
 func injectRemoteControlCommand(location *lymcwd.Location, signer, receiver, name string) (int64, error) {
 	client, err := remoteControlClient(location, signer)
@@ -334,7 +329,7 @@ func pendingRemoteControlCommand(location *lymcwd.Location, signer, receiver str
 
 // callerStrand returns the strand whose pane runs this process, empty when none does.
 // It also returns what keeps a process in no known pane from being told from a strand's.
-// On Linux the strand comes from the process ancestry, as creel decides a sender.
+// On Linux the strand comes from the process ancestry.
 // It is sought among the strands of the hub at hubPath and of the hub $LYM_STRAND_NAME names.
 // Elsewhere it is the strand of the hub at hubPath that $LYM_STRAND_NAME names.
 func callerStrand(hubPath string) (strand, unreadable string) {

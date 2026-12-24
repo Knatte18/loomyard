@@ -1,5 +1,6 @@
 // strand_test.go covers StrandLive and TurnEndedAfter, each against its shuttlefake fake.
-// It pins StrandLive's live, not-live and absent results, and TurnEndedAfter's results over an events file.
+// It pins StrandLive's live, not-live and absent results,
+// and TurnEndedAfter's results over an events file for an engine without the SessionSignalParser capability.
 
 package gatefixer
 
@@ -16,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStrandLive pins StrandLive's live, not-live, absent and probe-error results.
 func TestStrandLive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -73,8 +73,6 @@ func TestStrandLive(t *testing.T) {
 	})
 }
 
-// TestTurnEndedAfter pins TurnEndedAfter over an engine without the SessionSignalParser capability:
-// the newest ParseEvents event decides, and the offset skips the load turns.
 func TestTurnEndedAfter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -13,7 +13,8 @@ import (
 // Stop marks the run of the action slug as stopped by caller, and then ends its runner through end.
 // runsDir is the directory of all the hub's runs.
 // end must end the process runner of the run runID and everything below it.
-// A run that already has an outcome keeps it, and a run already stopped keeps its first caller.
+// A run that already has an outcome keeps it,
+// and a run already stopped keeps its first caller.
 func Stop(reading Reading, runsDir, slug, caller string, end func(runID string, runner proc.TreeRecord) error) error {
 	action, err := stoppable(reading, slug)
 	if err != nil {

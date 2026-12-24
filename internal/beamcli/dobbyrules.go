@@ -1,4 +1,4 @@
-// dobbyrules.go holds the dobby's rules over a hub as pure decisions on facts their callers read.
+// dobbyrules.go holds the dobby's rules over a hub as pure decisions on the facts passed to them.
 
 package beamcli
 
@@ -10,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runfsm"
 )
 
-// noteFacts is what the triage reads of a board entry to decide whether it covers it.
+// noteFacts is what is read of a board entry to decide whether the triage covers it.
 type noteFacts struct {
 	kind   string
 	status *string
@@ -23,7 +23,7 @@ func noteTriaged(f noteFacts) bool {
 	return f.kind == boardengine.KindNote && !boardengine.IsDoneStatus(f.status) && f.recur == ""
 }
 
-// filingRunFacts is what the triage reads of a driver run that filed a note.
+// filingRunFacts is what is read of a driver run that filed a note.
 // state is meaningful only when runStatus is true.
 type filingRunFacts struct {
 	// runStatus reports whether the filer's board status is a run status.
@@ -102,7 +102,8 @@ func leftoverRequest(f leftoverFacts) pairteardown.Request {
 	}
 	if f.kind == dobbyengine.LeftoverHaltedReview {
 		// The operator can resume a halted review after the view was read.
-		// Its entry is not ended, so no verdict skips the driver checks, and a busy driver refuses the teardown.
+		// Its entry is not ended, so no verdict skips the driver checks,
+		// and a busy driver refuses the teardown.
 		request.Verdict = ""
 		request.RefuseWhenBusy = true
 		request.DropRunRecord = true
@@ -110,7 +111,7 @@ func leftoverRequest(f leftoverFacts) pairteardown.Request {
 	return request
 }
 
-// taskPairFacts is what the hub stop reads of a pair's origin record.
+// taskPairFacts is what is read of a pair's origin record.
 type taskPairFacts struct {
 	// junctionWired reports whether the pair has a _lym junction to read the record through.
 	junctionWired bool
@@ -124,7 +125,7 @@ func isTaskPair(f taskPairFacts) bool {
 	return !f.junctionWired || !f.recordFound || !f.beamMark
 }
 
-// statusFacts is the prime's worktree name and each local beam the status lists from.
+// statusFacts is the prime's worktree name and each local beam.
 type statusFacts struct {
 	prime string
 	beams []dobbyengine.BeamPair

@@ -55,7 +55,7 @@ func checkFixtureAfter(read int) time.Time {
 	return checkFixtureNow.Add(time.Duration(read) * time.Second)
 }
 
-// newCheckFixture returns a fixture whose gate drives tiers through the observer and returns exit.
+// newCheckFixture returns a fixture whose gate reports tiers and returns exit.
 func newCheckFixture(t *testing.T, tiers []scriptedTier, exit int) *checkFixture {
 	t.Helper()
 	f := &checkFixture{dir: filepath.Join(t.TempDir(), "alpha")}
@@ -88,6 +88,7 @@ var checkFixtureNow = time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 // checkFixtureRerun is the re-run of a two-subject hold, which the check's way forward lines must name.
 const checkFixtureRerun = "lym adopt alpha beta"
 
+// passedTier returns a passed tier record with the given pass and skip counts.
 func passedTier(tier, passed, skipped int) gateslot.RunRecord {
 	return gateslot.RunRecord{Tier: tier, Outcome: "passed", Passed: passed, Skipped: skipped, WallSec: 1.5}
 }
@@ -97,8 +98,11 @@ func failedTier(tier int, failures ...gateslot.TestFailure) gateslot.RunRecord {
 	return gateslot.RunRecord{Tier: tier, Outcome: "failed", ExitCode: 1, Passed: 3, Failed: len(failures), WallSec: 2, Failures: failures}
 }
 
+// recordPath returns the path of the check record in the fixture's directory.
 func (f *checkFixture) recordPath() string { return filepath.Join(f.dir, checkRecordName) }
-func (f *checkFixture) logPath() string    { return filepath.Join(f.dir, suiteLogName) }
+
+// logPath returns the path of the suite log in the fixture's directory.
+func (f *checkFixture) logPath() string { return filepath.Join(f.dir, suiteLogName) }
 
 func TestRunCheck(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -410,16 +414,14 @@ func TestRunCheck(t *testing.T) {
 
 }
 
-// TestRunCheckMarks pins the status bar marks of a check run, in order:
-// its start, each tier in flight and ended, and its end.
-// The clock reads once for the check's start and once as each tier starts.
-// So tier n starts at read n+1, and a mark timed from the check's start instead fails.
 func TestRunCheckMarks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	timed := func(tier int, outcome string, wall float64) scriptedTier {
 		return scriptedTier{tier, gateslot.RunRecord{Tier: tier, Outcome: outcome, WallSec: wall}}
 	}
+	// The clock reads once for the check's start and once as each tier starts.
+	// So tier n starts at read n+1, and a mark timed from the check's start instead fails.
 	starting := checkMark{State: checkRunning, Text: "adopt check of alpha: starting", Start: checkFixtureNow}
 
 	tests := []struct {
@@ -492,13 +494,11 @@ func TestRunCheckMarks(t *testing.T) {
 	}
 }
 
-// TestPrimeMark pins the prime's mark over a temp adopt directory:
-// the check's own mark, joined with the running checks of the other subjects.
-// A green check's own mark is the zero mark, which the join leaves out.
 func TestPrimeMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	own := checkMark{State: checkRunning, Text: "adopt check of alpha: tier0", Start: checkFixtureNow}
+	// A green check's own mark is the zero mark, which the prime's mark leaves out.
 	ownCleared := checkMark{}
 
 	tests := []struct {

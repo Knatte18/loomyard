@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// mustRunMenu runs the command args in dir and fails the test unless it succeeds.
 func mustRunMenu(t *testing.T, dir string, args ...string) {
 	t.Helper()
 
@@ -30,6 +31,9 @@ func mustRunMenu(t *testing.T, dir string, args ...string) {
 	}
 }
 
+// newTestGitRepoWithWorktrees creates a main worktree on branch main, with one commit and a `_lym` directory,
+// in a temporary container directory.
+// It returns the container's path and the main worktree's path.
 func newTestGitRepoWithWorktrees(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -91,13 +95,11 @@ func writeBoard(t *testing.T, container, entriesJSON string) {
 	}
 }
 
-// TestMenuScenario drives `Menu` over one git repo in steps, each building on the worktrees the steps before it left.
-// The first step expects a hard error while no board config exists.
-// Once a board is written, the later steps check worktree discovery and numeric selection.
-// Discovery excludes main and requires a `_lym/` directory, at the root or at the worktree's own anchor.
-// It runs serially: it sets `BOARD_SKIP_GIT` in the process environment and swaps the package-level `CodeLauncher`.
 func TestMenuScenario(t *testing.T) {
 	tiergate.Require(t, 1)
+	// The test runs serially: it sets `BOARD_SKIP_GIT` in the process environment
+	// and swaps the package-level `CodeLauncher`.
+	// Each step builds on the worktrees the steps before it left.
 	t.Setenv("BOARD_SKIP_GIT", "1")
 
 	container, mainWorktreePath := newTestGitRepoWithWorktrees(t)

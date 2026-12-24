@@ -1,5 +1,5 @@
 // keeper_test.go pins how the running action settles from each state its run's record can be in.
-// The records are written as files, so a record of another build is read as this one reads it.
+// A record of another build is read as this one reads it.
 
 package actionengine_test
 

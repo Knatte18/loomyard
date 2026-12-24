@@ -1,4 +1,4 @@
-// recordings_test.go runs kwinplace's placement checks over every recorded session.
+// recordings_test.go runs the placement checks over every recorded session.
 
 package kdekit_test
 

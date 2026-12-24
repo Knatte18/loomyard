@@ -1,6 +1,5 @@
-// historyreads.go holds the go-git history reads: TagRefs, BranchRefs, Log and SubdirsAtRevision.
+// historyreads.go holds the go-git history reads: tags, branches, commit logs and directory listings at a revision.
 // They resolve state already on disk, which is go-git's side of the package's Client Boundary Invariant.
-// No method calls r.run or r.runChecked.
 
 package gitrepo
 
@@ -31,7 +30,8 @@ type TagRef struct {
 }
 
 // TagRefs returns every tag whose short name starts with prefix, sorted by the commit's committer time and then by name.
-// An annotated tag is peeled to its commit, and a tag that names no commit is skipped.
+// An annotated tag is peeled to its commit,
+// and a tag that names no commit is skipped.
 func (r *Repo) TagRefs(prefix string) ([]TagRef, error) {
 	return readGoGit(r, func(repo *git.Repository) ([]TagRef, error) {
 		tags, err := repo.Tags()
@@ -87,7 +87,6 @@ type BranchRef struct {
 }
 
 // BranchRefs returns every local branch resolved to its tip commit, sorted by name.
-// A branch whose tip is no commit is an error naming the branch, since a branch git wrote always names one.
 func (r *Repo) BranchRefs() ([]BranchRef, error) {
 	return readGoGit(r, func(repo *git.Repository) ([]BranchRef, error) {
 		branches, err := repo.Branches()
@@ -116,15 +115,18 @@ func (r *Repo) BranchRefs() ([]BranchRef, error) {
 
 // LogQuery shapes a walk of a commit history.
 type LogQuery struct {
-	// FirstParent follows only each commit's first parent; without it the walk covers every parent in committer-time order.
+	// FirstParent follows only each commit's first parent;
+	// without it the walk covers every parent in committer-time order.
 	FirstParent bool
 
 	// Since, when non-zero, excludes commits committed before it.
-	// A first-parent walk stops at the first such commit, and a full walk skips them.
+	// A first-parent walk stops at the first such commit,
+	// and a full walk skips them.
 	Since time.Time
 
 	// PathPrefix, when non-empty, keeps only the commits that change a slash-separated path equal to or under it.
-	// A commit is compared with its first parent, and every path of a root commit counts as changed.
+	// A commit is compared with its first parent,
+	// and every path of a root commit counts as changed.
 	// Each returned commit then lists those changed paths.
 	PathPrefix string
 
@@ -247,8 +249,10 @@ func logEntry(commit *object.Commit, q LogQuery) (LogCommit, bool, error) {
 }
 
 // SubdirsAtRevision returns the names of the directories directly in dir in rev's tree, sorted.
-// dir is slash-separated and repo-relative; "" or "." names the root.
-// An absent directory is an empty result, not an error; an invalid rev is ErrInvalidSHA.
+// dir is slash-separated and repo-relative;
+// "" or "." names the root.
+// An absent directory is an empty result, not an error;
+// an invalid rev is ErrInvalidSHA.
 func (r *Repo) SubdirsAtRevision(rev, dir string) ([]string, error) {
 	if !validSHA(rev) {
 		return nil, ErrInvalidSHA

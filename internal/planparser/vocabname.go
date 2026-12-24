@@ -12,16 +12,17 @@ import (
 // fabricVocabularyNameCheck is the Check ID of a declared name that breaks the fabric vocabulary.
 const fabricVocabularyNameCheck = "fabric-vocabulary-name"
 
-// networkModuleDir is the network module's directory, whose production code the scan polices as it does `internal/`.
+// networkModuleDir is the network module's directory,
+// whose production code is held to the fabric vocabulary as that of `internal/` is.
 const networkModuleDir = "lymnet"
 
 // CheckFabricVocabularyName reports a finding per declared name the fabric-vocabulary scan would refuse once it lands.
 // A name is the member half of a Create handle or of a Rename pair's New handle.
 // It fails when the name is a bare fabric side token in a file the scan polices.
 // It also fails when it is a retired host-geometry identifier in non-test code under `internal/`, `lymnet/` or `cmd/`.
-// A handle that does not split into a unit and a member is skipped, because the handle checks already report it.
+// A handle that does not split into a unit and a member is skipped.
 // A name that breaks both rules gets one finding, and the way forward is to rename the member.
-// It is not part of plan validation, so a caller runs it as its own check.
+// It is not part of plan validation.
 // It reads plan text only, under any `language:`, and only refuses.
 func CheckFabricVocabularyName(plan *Plan) []ValidationError {
 	var findings []ValidationError
@@ -69,7 +70,7 @@ func brokenFabricVocabularyRule(unit, member, last string, goToolchain bool) str
 	first, _, _ := strings.Cut(unit, "/")
 	dir := unit
 	if goToolchain {
-		// An external test package sits in its package's directory, the directory the owner set is keyed by.
+		// The owner check needs the directory, which an external test package shares with its package.
 		dir = GoPackageDir(unit)
 	}
 	isTestName := hasTestPrefix(last)

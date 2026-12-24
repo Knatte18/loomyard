@@ -1,4 +1,4 @@
-// only_test.go parses fixture test files written under t.TempDir for their `//lym:only` markers.
+// only_test.go parses fixture test files for their `//lym:only` markers.
 
 package impactset
 

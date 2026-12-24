@@ -8,8 +8,8 @@
 // So a worktree's local override cannot set any of them.
 // lym hard-codes no language: the template's lists are empty, and the operator names the hub's skills and rename tools.
 //
-// A `verify_tiers` key is Guard-classified:
-// a load drops it from the stacked document, and reconcile prunes it from the hub file.
+// A `verify_tiers` key is retired and Guard-classified:
+// a load ignores it, and a reconcile removes it from the hub file.
 // The hub's tiers and gate lists live in gate.yaml.
 //
 // Load degrades to every list empty when no board directory is told or when the hub holds no language.yaml.
@@ -23,7 +23,7 @@
 // A content failure returns an error marked configengine.ErrInvalid that wraps ErrUnusable.
 // The error names the key where there is one and ends with the way forward:
 // fix it with "lym config language" from the prime.
-// A file that is present but unreadable returns the plain read error.
+// Any other error is returned unwrapped.
 //
 // Each language.rename_tools entry is one rule.
 // It names the hub's structure-aware rename tool for one language and how to run it.
@@ -50,7 +50,7 @@
 // and the first that fails refuses the batch, naming the command and its output.
 // The empty list runs no check.
 // When language.rename_tools lists a rule, such a batch then goes ahead with a warning that the tool was not checked.
-// In a hub a check runs with the variables of the env module, as the implementer that runs the tool does.
+// In a hub a check runs with the variables of the env module.
 //
 // Load never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
 package languageconfig

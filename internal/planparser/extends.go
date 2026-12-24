@@ -1,4 +1,4 @@
-// extends.go implements the two checks of the Extends type label: extends-overlap and extends-resign.
+// extends.go implements the checks of the Extends type label: extends-overlap and extends-resign.
 // An Extends group only adds to the refs it names, so both refuse a card that also changes one of them.
 
 package planparser
@@ -6,7 +6,8 @@ package planparser
 import "fmt"
 
 // checkExtendsOverlap implements extends-overlap: a ref a card names under an Extends group and also under any other type label of the same card.
-// It emits one finding per ref, naming the first other label the ref sits under; an Extends ref also under Uses is card-field-overlap's, not this check's.
+// It emits one finding per ref, naming the first other label the ref sits under;
+// an Extends ref also under Uses is not this check's.
 // The way forward is to keep the ref under one label, Edit when the card changes what is there.
 func checkExtendsOverlap(plan *Plan) []ValidationError {
 	var findings []ValidationError

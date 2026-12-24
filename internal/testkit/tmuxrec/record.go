@@ -41,11 +41,12 @@ func NewRecorder(socket string, run TmuxRun) *Recorder {
 }
 
 // Outside returns the reedengine.Outside that passes reed's calls through the recorder.
-// newGUID is the guid source the engine mints strand guids from.
+// newGUID is the source of strand guids.
 func (r *Recorder) Outside(newGUID func() (string, error)) reedengine.Outside {
 	return reedengine.Outside{Tmux: r.tmux, PaneAge: r.paneAge, CapMemory: r.capMemory, NewGUID: newGUID}
 }
 
+// tmux runs one tmux subcommand on the real server, keeps the call and returns its output, empty unless capture is set.
 func (r *Recorder) tmux(capture bool, stdin []byte, args ...string) (string, error) {
 	out, err := r.runTmux(stdin, args...)
 	if !capture {
@@ -65,8 +66,8 @@ func (r *Recorder) tmux(capture bool, stdin []byte, args ...string) (string, err
 
 // formatPIDs returns the process ids out holds in the fields of the format args asks for that expand a pid:
 // #{pane_pid} and the server's #{pid}.
-// A format and each line of out are split alike on spaces, tabs and bars,
-// and every pid field of reed's formats comes before any free-text field, so the positions line up.
+// The format separates its fields with spaces, tabs or bars,
+// and puts every pid field before any free-text field, as reed's formats do.
 func formatPIDs(args []string, out string) []int {
 	format := ""
 	for _, arg := range args {
@@ -97,6 +98,7 @@ func formatPIDs(args []string, out string) []int {
 	return pids
 }
 
+// paneAge reads the age of the pane process pid, keeps the call and returns the age and whether it is known.
 func (r *Recorder) paneAge(pid int) (time.Duration, bool) {
 	age, known := reedengine.PaneProcessAge(pid)
 	r.keepPID(pid)
@@ -104,6 +106,7 @@ func (r *Recorder) paneAge(pid int) (time.Duration, bool) {
 	return age, known
 }
 
+// capMemory caps the memory of process pid at limit under unit, keeps the call and returns the cgroup.
 func (r *Recorder) capMemory(pid int, unit string, limit int64) (string, error) {
 	cgroup, err := proc.CapProcessMemory(pid, unit, limit)
 	r.keepPID(pid)
@@ -111,12 +114,14 @@ func (r *Recorder) capMemory(pid int, unit string, limit int64) (string, error) 
 	return cgroup, err
 }
 
+// keep adds call to the recorder's calls.
 func (r *Recorder) keep(call Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, call)
 }
 
+// keepPID adds pid to the recorder's process ids when it is above zero.
 func (r *Recorder) keepPID(pid int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -228,7 +233,6 @@ func pidPlaceholder(pids map[int]bool) func(string) string {
 var numberToken = regexp.MustCompile(`[0-9]+`)
 
 // placeholdCall returns call with every paste buffer name, bound value and process id replaced by its placeholder.
-// The buffer names go first, since a run of digits in one can spell a process id.
 // The text on standard input is what the code under test sends.
 // Its numbers are no ids tmux handed out, so it keeps them.
 // Of the bound values it holds only the hub directory as a placeholder.
@@ -237,6 +241,7 @@ func placeholdCall(call Call, bindings Bindings, placehold func(string) string) 
 	held := call
 	held.Args = make([]string, len(call.Args))
 	for i, arg := range call.Args {
+		// The buffer names go first, since a run of digits in one can spell a process id.
 		held.Args[i] = placehold(bindings.placehold(injectBufferPattern.ReplaceAllString(arg, injectBufferPlaceholder)))
 	}
 	held.Stdin = Bindings{"{hub}": bindings["{hub}"]}.placehold(call.Stdin)

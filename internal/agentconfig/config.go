@@ -58,7 +58,7 @@ var roles = []Role{
 	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWeaver,
 }
 
-// ModuleName is the agents module's configreg name, the Name of the spec ConfigSpec returns.
+// ModuleName is the name the agents module's config is registered under.
 const ModuleName = "agents"
 
 const (
@@ -74,7 +74,6 @@ const (
 
 // SubagentEffortEnv is the variable Claude Code reads as a subagent's effort.
 // It applies only when no Agent call or definition names one.
-// A session's settings set it to an effort of this config.
 const SubagentEffortEnv = "CLAUDE_CODE_SUBAGENT_EFFORT"
 
 // wayForward is the clause every content failure ends with.
@@ -95,7 +94,7 @@ func Efforts() []string {
 // ErrUnusable marks a content failure of agents.yaml whose error already carries its own way forward.
 var ErrUnusable = errors.New("agents config unusable")
 
-// document holds agents.yaml's keys, the skill lists as raw nodes so Load can check their YAML shape.
+// document holds agents.yaml's keys, the skill lists as raw nodes so that their YAML shape can be checked.
 type document struct {
 	Skills  map[string]yaml.Node `yaml:"skills"`
 	Efforts map[string]string    `yaml:"efforts"`
@@ -121,7 +120,7 @@ func ConfigOpenMaps() []string {
 
 // ConfigSpec returns the agents module's layered-load spec.
 // The module is hub-wide, and a local override may not set its skill lists.
-// The implementer's role was once named webster, so the move table renames its skill list and its effort.
+// It marks the skill list and effort keys of `webster`, the implementer's former role name, as moved to weaver's.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     ModuleName,
@@ -141,13 +140,7 @@ func ConfigSpec() configengine.Spec {
 
 // Load resolves the hub's agents.yaml through the layer stack under dirs.
 // An absent file in every layer resolves the template.
-// It refuses a role key outside the roles lym starts.
-// It refuses a role whose value is not a list of non-empty strings without surrounding whitespace.
-// It refuses an efforts map without a default entry, an empty effort and an effort outside Efforts.
-// It refuses a `<role>/<model>` key whose role is outside the roles lym starts.
-// A key naming a role lym does not start ends its error with the way forward of removing it from the layer that holds it.
-// A content failure returns an error marked configengine.ErrInvalid that wraps ErrUnusable and names the key.
-// Any other failure, such as an unreadable file, is returned unwrapped.
+// A content failure returns an error marked configengine.ErrInvalid that wraps ErrUnusable.
 func Load(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -171,7 +164,6 @@ func Load(dirs configengine.Dirs) (Config, error) {
 }
 
 // skillLists returns the skill list of every role.
-// It refuses a role key outside the roles lym starts, and a role without a usable list.
 func skillLists(nodes map[string]yaml.Node) (map[Role][]string, error) {
 	for key := range nodes {
 		if !slices.Contains(roles, Role(key)) {
@@ -194,7 +186,6 @@ func skillLists(nodes map[string]yaml.Node) (map[Role][]string, error) {
 }
 
 // stringList returns node's entries in order when it is a list of non-empty strings without surrounding whitespace.
-// A violation returns the marked content-failure error naming key.
 func stringList(key string, node yaml.Node) ([]string, error) {
 	if node.Kind != yaml.SequenceNode {
 		return nil, unusable(key, "must be a list of strings")
@@ -215,7 +206,8 @@ func stringList(key string, node yaml.Node) ([]string, error) {
 	return list, nil
 }
 
-// checkEfforts refuses an efforts map without a default entry and one holding an empty effort or one outside Efforts.
+// checkEfforts refuses an efforts map without a default entry
+// and one holding an empty effort or one outside the accepted effort values.
 // It also refuses a `<role>/<model>` key naming no role.
 func checkEfforts(efforts map[string]string) error {
 	if efforts[defaultEffortKey] == "" {
@@ -254,8 +246,7 @@ func unusableWithWayForward(key, detail, clause string) error {
 }
 
 // Skills returns role's skill list followed by each entry of extra not already present, in order, as a fresh slice.
-// extra carries skills the spawning code adds, such as the hub's language skills.
-// It refuses a role the config holds no list for, which only a zero Config or a value outside the roles lym starts meets.
+// extra carries added skills, such as the hub's language skills.
 func (c Config) Skills(role Role, extra []string) ([]string, error) {
 	own, ok := c.skills[role]
 	if !ok {
@@ -272,7 +263,8 @@ func (c Config) Skills(role Role, extra []string) ([]string, error) {
 
 // Effort returns the effort a session or subagent of role takes on model:
 // the efforts entry for `<role>/<model>`, else role, else model, else default.
-// An empty role or model skips the entries that name it; the zero Config returns "".
+// An empty role or model skips the entries that name it;
+// the zero Config returns "".
 func (c Config) Effort(role Role, model string) string {
 	keys := make([]string, 0, 4)
 	if role != "" && model != "" {

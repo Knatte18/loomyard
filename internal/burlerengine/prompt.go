@@ -1,13 +1,5 @@
 // prompt.go composes the prompt of one burler half:
 // the instruction files it writes and the marker values of its seat stencil.
-// The compose functions read their stencils at call time and take the instruction paths as plain strings,
-// so they know nothing of the engine's geometry.
-// The calling half computes the directive, the stencils directory and the paths.
-// composeReviewPrompt runs only after validateReview, and composeFixPrompt runs only after validateFix.
-// Every path they read is therefore a cleaned absolute path.
-// They do no filesystem access beyond the directory checks of the target and fasit paths and the stencil reads.
-//
-// composeReviewPrompt warns, without failing, when the explore stencil lacks a focus marker for a computed directive.
 
 package burlerengine
 
@@ -28,8 +20,6 @@ import (
 )
 
 // instructionFile is one rendered instruction asset paired with the absolute path its half will write it to.
-// The compose functions return these so the half can materialize them in a fresh per-round directory.
-// The half then hands its shuttle run only its seat stencil.
 type instructionFile struct {
 	Path    string
 	Content string
@@ -117,12 +107,14 @@ func renderReviewFormat(stencilsDir, engine string) (string, error) {
 
 // composeReviewPrompt builds the review half's prompt for p, rendered for the reviewer's engine:
 // the explore step, the review step and the review-file format.
-// patternDirective is the caller-resolved PATTERN directive for the explore step.
+// patternDirective is the PATTERN directive for the explore step.
 // assistRules is the chair's consolidation part of an assisted round, rendered after the cluster rules.
 // parentRules is the chair's parent consolidation part of a round holding a parent-review ask, rendered after that.
 // Each is empty for any other round, which leaves the rendered prompt unchanged.
 // specsDir holds the deployed lens report spec a fanned round's reviewer saves its fork reports in the format of.
-// The reviewer's files hold no fixer-side text; p is assumed already validated by validateReview.
+// The reviewer's files hold no fixer-side text.
+// p must have passed review validation, so its paths are cleaned and absolute.
+// A computed focus directive that the explore stencil has no marker for is only logged.
 func composeReviewPrompt(stencilsDir, specsDir, engine string, p *Profile, patternDirective, assistRules, parentRules string, paths reviewFilePaths) (halfPrompt, error) {
 	exploreTemplate, exploreBlocks, err := stencilstore.ReadSet(stencilsDir, engine, "burler-step-1-explore")
 	if err != nil {
@@ -187,12 +179,12 @@ func composeReviewPrompt(stencilsDir, specsDir, engine string, p *Profile, patte
 
 // composeFixPrompt builds the fix half's prompt for p, rendered for the fixer's engine:
 // the review-file format and the fix step.
-// frictionDirective is the caller-resolved Tier 2 note directive, empty when Tier 2 is off.
+// frictionDirective is the Tier 2 note directive, empty when Tier 2 is off.
 // work is the fix step's statement of what to fix, followed by the target's instructions when p sets any.
 // specsDir holds the deployed lens report spec a fixer fan's fixer saves its fork reports in the format of.
 // conditions are the facts of the hub and the round the fix step's rules render by.
-// The fixer's files hold no rubric, fasit, PATTERN directive, focus file, prior rounds or explore step;
-// p is assumed already validated by validateFix.
+// The fixer's files hold no rubric, fasit, PATTERN directive, focus file, prior rounds or explore step.
+// p must have passed fix validation, so its paths are cleaned and absolute.
 func composeFixPrompt(stencilsDir, specsDir, engine string, p *Profile, frictionDirective, work string, conditions fixConditions, paths fixFilePaths) (halfPrompt, error) {
 	fixTemplate, fixBlocks, err := stencilstore.ReadSet(stencilsDir, engine, "burler-step-fix")
 	if err != nil {
@@ -305,8 +297,8 @@ func fixRerunStatement(rerun FixRerun) string {
 const routedDecisionsLine = "Those went to your parent, who makes each call: you neither fix, dispute nor defer them, and your fixer-report leaves them out, " +
 	"until your parent's ruling on one reaches you this round, which the parent ruling rule below covers."
 
-// focusDirectiveBlock renders the focus-directive stencil for engine and focusPath.
-// The result is the value injected as the explore step's optional focus_directive marker.
+// focusDirectiveBlock renders the focus-directive stencil for engine and focusPath,
+// as the explore step's optional focus_directive marker.
 // An empty focusPath returns "" without reading anything:
 // the round has no directive, and the marker renders as nothing.
 func focusDirectiveBlock(stencilsDir, engine, focusPath string) (string, error) {
@@ -321,16 +313,14 @@ func focusDirectiveBlock(stencilsDir, engine, focusPath string) (string, error) 
 }
 
 // focusMarkerName is the marker the explore stencil carries for the focus directive block.
-// The value-map key, optional-names entry and literal all derive from this name, so they cannot drift apart.
 const focusMarkerName = "focus_directive"
 
 // warnIfFocusMarkerAbsent logs a Warn when a round computed a focus directive,
 // but the explore stencil carries no marker to render it into.
 // focusBlock is the rendered directive text, not the focus path:
 // an empty block means the round has no directive, so there is nothing to lose and nothing to warn about.
-// Otherwise, when template does not contain the marker literal, it logs the stencil and the marker,
-// and the message points the operator at "lym stencil diff" and "lym stencil sync".
-// It never errors, and the round proceeds without the focus text.
+// The message points the operator at "lym stencil diff" and "lym stencil sync".
+// The round proceeds without the focus text.
 func warnIfFocusMarkerAbsent(template []byte, stencilName, focusBlock string) {
 	if focusBlock == "" {
 		return
@@ -421,7 +411,6 @@ func fixScopeRules(p *Profile, guardsAccepted bool) string {
 	default:
 		// Validation rejects every other value before the prompt is composed, so this branch is unreachable in practice.
 		// It exists so the switch fails loud, not silently renders an empty fix-scope block.
-		// That matters only if that invariant is ever violated.
 		return fmt.Sprintf("burler: internal error: unknown FixScope %q", p.FixScope)
 	}
 }
@@ -637,9 +626,9 @@ func writePriorFinding(b *strings.Builder, prior PriorFinding, rulingsListed boo
 // When p carries no ClusterFan, the value is the solo part's body.
 // Otherwise it is the fanned part, filled with p's lens list and the lens report path beside p's review.
 // The lens report spec path is resolved under specsDir.
-// An assistant's fanned part is its own, whose spawn and in-turn wait come from engine's engine block.
+// An assistant's fanned part is its own.
 // The value carries no trailing newline, since the review step's marker sits on a line of its own.
-// Its clusterLenses are assumed already resolved, and this function never resolves them itself.
+// p's cluster lenses must already be resolved.
 func clusterRulesBlock(stencilsDir, specsDir, engine string, p *Profile) (string, error) {
 	name, values := "burler-cluster-solo", map[string]string(nil)
 	if p.ClusterFan != "" {
@@ -664,9 +653,8 @@ func clusterRulesBlock(stencilsDir, specsDir, engine string, p *Profile) (string
 
 // forkReadingBlock renders the fork-reading stencil for engine, as the explore step's optional fork_reading marker.
 // A round with no ClusterFan returns "" without reading anything.
-// The value leads with the blank line that separates it from the tool-use rules.
-// The stencil loader drops a stencil's leading blank lines, so this function adds the separator itself,
-// and the trailing newline is left to the explore stencil.
+// The value leads with the blank line that separates it from the tool-use rules,
+// and its trailing newline is left to the explore stencil.
 func forkReadingBlock(stencilsDir, engine string, p *Profile) (string, error) {
 	if p.ClusterFan == "" {
 		return "", nil
@@ -697,8 +685,8 @@ func diffPiecesBlock(stencilsDir, engine string, pieces []diffPiece) (string, er
 // A profile with no FixFan returns "" without reading anything.
 // Otherwise it fills the stencil with the deployed fix-check rubric path and p's fixer lenses.
 // The lens report path pattern derives from p's fixer report, and the spec path lies under specsDir.
-// it ends in a blank line, which the fix step relies on to set off the heading that follows its marker.
-// p.fixLenses is assumed already resolved by (*Profile).validateFix.
+// It ends in a blank line, which the fix step relies on to set off the heading that follows its marker.
+// p's fixer lenses must already be resolved.
 func selfCheckBlock(stencilsDir, specsDir, engine string, p *Profile) (string, error) {
 	if p.FixFan == "" {
 		return "", nil

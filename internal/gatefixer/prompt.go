@@ -1,5 +1,4 @@
-// prompt.go renders a fixer's prompt.
-// It joins the shared cold frame ahead of one caller body stencil and fills the result from the told values.
+// prompt.go renders a fixer's prompt from the shared cold frame and one caller body stencil.
 
 package gatefixer
 
@@ -26,7 +25,7 @@ const patternDirectiveMarker = "pattern_directive"
 // timeBudgetMarker is the frame's marker the fixer's time budget fills.
 const timeBudgetMarker = "time_budget"
 
-// PromptInputs is what RenderPrompt fills the frame and one body stencil from.
+// PromptInputs holds what fills the frame and one body stencil.
 type PromptInputs struct {
 	// StencilsDir is the told stencils directory every stencil is read from.
 	StencilsDir string
@@ -52,13 +51,11 @@ type PromptInputs struct {
 	Timeout time.Duration
 }
 
-// RenderPrompt reads FrameStencil and in.BodyStencil from in.StencilsDir, joins them frame first and fills the result.
+// RenderPrompt returns the filled prompt: FrameStencil first, then in.BodyStencil, both read from in.StencilsDir.
 // Both are read for in.Engine, so the engine blocks they include are that engine's copies.
 // The report and reply paths, the time budget in.Timeout states and every body value are filled,
 // and the frame's own values win over a body value of the same key.
 // The PATTERN, parent, edit and friction directives are filled alongside them, the edit directive in.Engine's copy.
-// It refuses an empty ReportPath or ReplyPath.
-// It returns an error for a stencil that cannot be read or a directive that cannot be rendered.
 // A friction directive that cannot be rendered is logged and left out.
 func RenderPrompt(in PromptInputs) ([]byte, error) {
 	if strings.TrimSpace(in.ReportPath) == "" {

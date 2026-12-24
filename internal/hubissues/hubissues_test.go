@@ -53,12 +53,14 @@ type captureLog struct {
 	requests []requestCapture
 }
 
+// add records req.
 func (c *captureLog) add(req requestCapture) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.requests = append(c.requests, req)
 }
 
+// all returns a copy of the recorded requests, in the order they were added.
 func (c *captureLog) all() []requestCapture {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -107,8 +109,6 @@ func TestOpen_RefusesNonGitHubURL(t *testing.T) {
 	}
 }
 
-// TestListOpenIssues_PaginatesAndExcludesPullRequests follows the Link header across two pages.
-// It drops the pull request and asserts the repository's own path and the open filter.
 func TestListOpenIssues_PaginatesAndExcludesPullRequests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -156,8 +156,6 @@ func TestListOpenIssues_PaginatesAndExcludesPullRequests(t *testing.T) {
 	}
 }
 
-// TestListOpenIssues_PausedPageGetsItsOwnDeadline holds the second page under a hub pause.
-// It checks that the held page still completes inside its own deadline.
 // It sets environment variables and installs the process-wide pause gate, so it does not run in parallel.
 func TestListOpenIssues_PausedPageGetsItsOwnDeadline(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -223,9 +221,6 @@ func TestListOpenIssues_PausedPageGetsItsOwnDeadline(t *testing.T) {
 	}
 }
 
-// TestListIssueComments_PaginatesOldestFirst follows the Link header across two pages.
-// It asserts the comments path with the created-ascending sort and carries bodies and creation times over in order.
-// A rejected response surfaces its message.
 func TestListIssueComments_PaginatesOldestFirst(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -292,8 +287,6 @@ func TestListIssueComments_PaginatesOldestFirst(t *testing.T) {
 	})
 }
 
-// TestGetIssue_ReportsPullRequestAndClosedState checks that GetIssue returns a pull request and a closed issue.
-// Neither is filtered out.
 func TestGetIssue_ReportsPullRequestAndClosedState(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -315,8 +308,6 @@ func TestGetIssue_ReportsPullRequestAndClosedState(t *testing.T) {
 	}
 }
 
-// TestCommentAndClose_SendsCommentThenClose drives both state reasons.
-// It checks the order and payloads of the two requests.
 func TestCommentAndClose_SendsCommentThenClose(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -354,7 +345,6 @@ func TestCommentAndClose_SendsCommentThenClose(t *testing.T) {
 	}
 }
 
-// TestCommentAndClose_FailedCommentSkipsClose checks that a rejected comment never reaches the close.
 func TestCommentAndClose_FailedCommentSkipsClose(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -371,7 +361,6 @@ func TestCommentAndClose_FailedCommentSkipsClose(t *testing.T) {
 	}
 }
 
-// TestCommentAndClose_FailedCloseNamesPostedComment checks that a close failing after a posted comment says so.
 func TestCommentAndClose_FailedCloseNamesPostedComment(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -403,12 +392,12 @@ func TestCommentAndClose_FailedCloseNamesPostedComment(t *testing.T) {
 	}
 }
 
-// failingTransport fails every request with err, standing in for githubclient's transport when no token resolves.
+// failingTransport fails every request with err, standing in for a transport that resolves no token.
 type failingTransport struct{ err error }
 
+// RoundTrip implements http.RoundTripper.
 func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
 
-// TestCalls_TokenNotResolvable checks that every call surfaces an unresolvable token as such.
 func TestCalls_TokenNotResolvable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -436,6 +425,7 @@ type trustServer struct {
 	authors map[int][]string
 }
 
+// handle answers r with the login, the issues or the comments its path asks for.
 func (s trustServer) handle(w http.ResponseWriter, r *http.Request) {
 	user := func(login string) map[string]any {
 		if login == "" {
@@ -478,9 +468,6 @@ func (s trustServer) handle(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(comments)
 }
 
-// TestReadIssue_JudgesEveryAuthorAgainstTheTrustedLogins pins the trust verdict of one fresh read.
-// An issue is untrusted when its author or a comment's is neither the token's login nor a trusted one, or is not named;
-// a login that does not read fails the read.
 func TestReadIssue_JudgesEveryAuthorAgainstTheTrustedLogins(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -529,7 +516,6 @@ func TestReadIssue_JudgesEveryAuthorAgainstTheTrustedLogins(t *testing.T) {
 	}
 }
 
-// TestReadOpenIssues_JudgesEachIssueApart pins that a mixed listing carries each issue's own verdict.
 func TestReadOpenIssues_JudgesEachIssueApart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckNamedLetters pins that a list lacking a named letter is refused naming the place.
-// A covering list passes.
 func TestCheckNamedLetters(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

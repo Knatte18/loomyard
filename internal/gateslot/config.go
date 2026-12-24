@@ -45,7 +45,6 @@ type Config struct {
 	// FixerTimeoutMin is the minutes a cold gate fixer may run before its caller stops waiting for it.
 	FixerTimeoutMin int `yaml:"fixer_timeout_min"`
 	// PlanTier0BudgetSec is the seconds a plan's new and changed tier0 tests may add to one tier0 run; 0 sets no budget.
-	// The planner and the plan review read it through TiersValue.
 	PlanTier0BudgetSec int `yaml:"plan_tier0_budget_sec"`
 	// PackageBudgetSec is the seconds one Go test package may run in one tier run; 0 turns the package budget off.
 	PackageBudgetSec int `yaml:"package_budget_sec"`
@@ -72,7 +71,7 @@ type Config struct {
 	// Scoper names the row of the language table that decides every choice of the gate that differs by language.
 	// One such choice is how a computed, base or card scope maps to targets.
 	Scoper string `yaml:"scoper"`
-	// Languages is the language table the load checked Scoper against, which Language reads the hub's row from.
+	// Languages is the language table the load checked Scoper against.
 	Languages langtable.Table `yaml:"-"`
 	// RefuseRaw lists the command prefixes the shell guard refuses.
 	RefuseRaw []string `yaml:"refuse_raw"`
@@ -87,7 +86,7 @@ type Config struct {
 	// Farm is the gate farm's settings.
 	Farm FarmConfig `yaml:"farm"`
 	// RetiredFarmSlots is the count the machine file still sets as the retired gate.farm.slots, 0 when it sets none.
-	// The farm ran on it before the machine's pool sized its runs, so a join with no pool of its own takes it.
+	// A join with no pool of its own takes it.
 	RetiredFarmSlots int `yaml:"-"`
 }
 
@@ -220,7 +219,7 @@ type buildFile struct {
 
 // configFile is gate.yaml as it is spelled, before defaults and validation.
 // A gate.tier_parallel entry is a node because a scalar --set writes it as a string.
-// A gate.gates entry is a node so decodeGates names the key a bad entry sits under.
+// A gate.gates entry is a node so that an error on a bad entry can name the key it sits under.
 type configFile struct {
 	Slots              int                   `yaml:"slots"`
 	BusyQuitSec        int                   `yaml:"busy_quit_sec"`
@@ -250,7 +249,7 @@ type configFile struct {
 var ErrConfigAbsent = errors.New("gate config absent")
 
 // ConfigOpenMaps returns the gate.yaml keys whose entries the operator owns.
-// configengine carries those entries whole through reconcile and the layer stack.
+// Those entries are carried whole through reconcile and the layer stack.
 func ConfigOpenMaps() []string {
 	return []string{"tiers", "tier_parallel", "build", FarmTierParallelKey}
 }
@@ -273,17 +272,14 @@ func ConfigPerNameMaps() []string {
 // `gate.format` and the `gate.unused_imports` keys are cross-pair too, since their commits land with the change.
 // `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
 // The gate lists, the scoper, the refused commands and the inert paths switch off or hollow a guard.
-// `cli_wait_sec`, `go_parallel`, `guard_tier` and `test_map_max_age_days` are retired;
-// a file that still sets one is refused, naming the key.
+// `cli_wait_sec`, `go_parallel`, `guard_tier` and `test_map_max_age_days` are retired.
 // `gate.farm.slots` is retired as a machine key, which a machine file may still hold;
-// the move table drops it from every other file.
+// it is dropped from every other file.
 // `gate.farm.listen`, `gate.farm.ssh`, `gate.farm.transport` and `gate.farm.peers` are retired as machine keys too,
 // and every file keeps them for a machine on an older build.
-// The move table also renames `gate.gates.webster` to `gate.gates.weave`, so a hub keeps the tiers it set there.
-// It drops `gate.gates.webster-fix`.
-// `gate.tiers` and `gate.build` carry the shape their decode gives them.
-// So `--set` reaches one key inside a tier or the build step, such as `tiers.tier0.env.LYM_TEST_TIER`;
-// it refuses a key neither holds.
+// `gate.gates.webster` is renamed to `gate.gates.weave`, so a hub keeps the tiers it set there.
+// `gate.gates.webster-fix` is dropped.
+// `--set` reaches one key inside a tier or the build step, such as `tiers.tier0.env.LYM_TEST_TIER`.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     "gate",
@@ -350,8 +346,7 @@ const SlotsKey = "slots"
 
 // ConfigFiles returns the gate config files a load under dirs stacks:
 // the hub file, followed by the machine file when that layer applies and the file is present.
-// A machine file that cannot be statted is left out;
-// the load then fails reading it with an error naming its path.
+// A machine file that cannot be statted is left out.
 func ConfigFiles(dirs configengine.Dirs) []string {
 	spec := ConfigSpec()
 	hubFile, _ := configengine.LayerFile(dirs, spec, configengine.BaseLayer(dirs, spec))
@@ -411,8 +406,8 @@ var warnedRetiredFarmSlots sync.Map
 
 // retiredFarmSlots returns the count the machine file still sets as gate.farm.slots, 0 when it sets none or no count.
 // files are the hub file and, when present, the machine file.
-// It warns when the file sets the key, naming the unset that removes it, since no reconcile touches a machine file.
-// It warns once a process per file, so a loader in a poll loop warns once.
+// It warns once a process per file when the file sets the key, naming the unset that removes it,
+// since the key stays in a machine file until it is unset.
 func retiredFarmSlots(files []string) int {
 	if len(files) < 2 {
 		return 0
@@ -459,8 +454,8 @@ func classRefusal(dirs configengine.Dirs, err error, files []string, local strin
 }
 
 // holdsUnits reports whether the layer file at path is readable and holds at least one config unit.
-// An empty or comment-only file is one the load drops, so removing it fixes nothing;
-// an unparsable file counts as holding units, since the load fails naming it.
+// An empty or comment-only file holds none, so removing it fixes nothing.
+// An unparsable file counts as holding units.
 func holdsUnits(path string, spec configengine.Spec) bool {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -594,7 +589,6 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 }
 
 // decodeBudgetExemptions reads the gate.package_budget_exempt entries against the default budget defaultSec.
-// It refuses an entry that names no package, a budget that is no integer of at least 0 and a package listed twice.
 // An entry whose budget is not above defaultSec is dropped with a warning that it can go,
 // so a raised default never stops the gate.
 func decodeBudgetExemptions(entries []budgetExemptionFile, defaultSec int) ([]BudgetExemption, error) {
@@ -682,9 +676,7 @@ func decodeBuild(file buildFile) (BuildStep, error) {
 // ResolveCommandDir returns the directory a hub command whose configured dir is dir runs in:
 // the anchored directory anchorDir when dir is empty; dir itself when absolute;
 // otherwise dir joined onto the worktree root worktreeRoot.
-// It is the rule the drift steps and the hub-wide dir checks resolve a dir by.
-// The gate's own run path reaches the same directory by filling an unset dir with the anchor relative to the root.
-// Joining the result onto the root, one value means one directory in every config file.
+// One dir value means one directory in every config file.
 func ResolveCommandDir(worktreeRoot, anchorDir, dir string) string {
 	switch {
 	case dir == "":
@@ -696,9 +688,8 @@ func ResolveCommandDir(worktreeRoot, anchorDir, dir string) string {
 	}
 }
 
-// StatCommandDir returns the directory a hub command whose configured dir is dir runs in.
+// StatCommandDir returns the existing directory a hub command whose configured dir is dir runs in.
 // It resolves dir against worktreeRoot and anchorDir.
-// It refuses one that is no existing directory with an error naming dir and the resolved path.
 func StatCommandDir(worktreeRoot, anchorDir, dir string) (string, error) {
 	resolved := ResolveCommandDir(worktreeRoot, anchorDir, dir)
 	if info, err := os.Stat(resolved); err == nil && info.IsDir() {
@@ -709,8 +700,6 @@ func StatCommandDir(worktreeRoot, anchorDir, dir string) (string, error) {
 
 // CheckDirs loads the gate config under dirs and refuses a tier or build dir that is no existing directory.
 // Relative dirs resolve against worktreeRoot, and an unset dir resolves to anchorDir.
-// A hub-wide gate config write runs it against the prime,
-// so a dir that would fail every gate run is refused when it is written.
 func CheckDirs(dirs configengine.Dirs, worktreeRoot, anchorDir string) error {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {
@@ -786,15 +775,14 @@ func (c Config) AllInert(paths []string) bool {
 	return !slices.ContainsFunc(paths, func(rel string) bool { return !c.Inert(rel) })
 }
 
-// guidedError marks a decode refusal that already carries its own way forward;
-// LoadConfig returns it without the generic clause.
+// guidedError marks a decode refusal that already carries its own way forward, so it takes no generic clause.
 type guidedError struct{ error }
 
+// Unwrap returns the marked refusal, for `errors.Is` and `errors.As`.
 func (e guidedError) Unwrap() error { return e.error }
 
 // refuseRetiredGateLists refuses a hub file whose gates entry is still in the retired list shape.
-// The layered load would refuse it first as a shape mismatch against the template;
-// the refusal names the mapping shape that replaces the list.
+// It goes before the layered load, which would refuse the list as a bare shape mismatch against the template.
 func refuseRetiredGateLists(hubFile string) error {
 	data, err := os.ReadFile(hubFile)
 	if err != nil {

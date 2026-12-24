@@ -95,7 +95,6 @@ func hubCreateDeps(prime *lymcwd.Location) (createDeps, error) {
 
 // resolveBeamAccount resolves afresh the Claude account the orch of the beam slug runs under.
 // It drops any row an earlier worktree of the slug left.
-// It then refuses a setting that resolves to no account this machine can run on.
 // A beam whose pair is not made yet has no files of its own, so its account is the nearest beam.account above it.
 // An engine without the account capability resolves nothing.
 func resolveBeamAccount(prime *lymcwd.Location, slug string) error {
@@ -193,7 +192,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 		}, nil
 	}
 	// beamParentTips opens the beam's pair and returns it with its HEAD and the parent branch's tips.
-	// Origin decides: the upstream tip is read after a fetch under the remote-refs lock if upstream is set and pushes run.
+	// The upstream tip is read after a fetch if upstream is set and pushes run.
 	// The tips are the local tip and that upstream tip, each left out when absent.
 	beamParentTips := func(slug string) (*fabricengine.Fabric, string, []string, error) {
 		beam, parentBranch, err := beamAndParent(slug)
@@ -387,14 +386,14 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			}
 			return path, nil
 		},
-		// The API opens only if the origin allows a pull request; a missing origin fact reaches the verb as a refusal naming it.
+		// The API opens only if the origin allows a pull request.
 		PullRequestSide: func(slug string) (beamPullRequestSide, error) {
 			side, err := beamSideFacts(slug)
 			if err != nil {
 				return beamPullRequestSide{}, err
 			}
 			// A failure to open the API is recorded on the side,
-			// so a verb that needs no API, such as `ready` for a beam with none recorded, is not stopped by an unusable token.
+			// so an unusable token does not stop work that needs no API.
 			if landingshed.OriginMissing(side.Origin) == "" {
 				side.API, side.APIErr = openAPI(side.Origin.URL)
 			}
@@ -428,7 +427,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			}
 			return pair.HeadSHA()
 		},
-		// The read matches Finalize's, so every verb that judges an empty beam judges it alike, records-only commits counted.
+		// The read matches Finalize's, records-only commits counted, so an empty beam is judged alike everywhere.
 		BeamHasCommits: func(slug string) (bool, error) {
 			beam, parentBranch, err := beamAndParent(slug)
 			if err != nil {
@@ -451,8 +450,8 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			}
 			return pair.HeadSHA()
 		},
-		// The lookup runs up the board's project chain from the beam to the prime, as for a run landing the beam.
-		// The beam's own worktree's beam.yaml files apply first.
+		// The beam's own worktree's beam.yaml files apply first,
+		// then the board's project chain from the beam up to the prime.
 		PullRequestMode: func(slug string) (string, bool, error) {
 			chain, err := hubgeom.TaskSettingChain(prime, slug)
 			if err != nil {
@@ -527,7 +526,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			}
 			return descriptionFindings(summaryparser.Path(loomengine.LandingDir(beam)), cfg.ForbiddenTerms())
 		},
-		// A pawl run's Finalize reads merged pull requests through this list, so ready and Finalize agree on what one lacks.
+		// This list is also Finalize's, so `ready` and Finalize agree on what a merged pull request lacks.
 		MergedLacks: func(slug, mergedHead string) ([]string, error) {
 			beam, parentBranch, err := beamAndParent(slug)
 			if err != nil {
@@ -569,10 +568,9 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 
 // beamDraftDeps builds the draft writer's deps over the beam pair at location.
 // slug names the beam's board entry, and parentBranch is the branch the beam lands on.
-// Every closure reads on demand and opens nothing at build time.
+// The deps read on demand, and building them opens nothing.
 // Commits lists the beam's line without the records-only commits,
 // so a draft lists neither the description's own commits nor the run's status commits.
-// An empty parentBranch, a pair with no origin record, is refused when the beam's commits are read.
 func beamDraftDeps(location *lymcwd.Location, slug, parentBranch string) landingshed.BeamDraftDeps {
 	return landingshed.BeamDraftDeps{
 		Slug:            slug,

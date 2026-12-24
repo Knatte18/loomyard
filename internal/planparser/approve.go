@@ -1,6 +1,7 @@
-// approve.go implements SetApproved, this package's first plan-format write path. The write must
-// live here, not in any caller, because the Planparser Sole-Parser Invariant reserves every
-// plan-format write, the same way it reserves every plan-format read, to this one package.
+// approve.go implements SetApproved, a plan-format write path of this package.
+// The write must live here, not in any caller,
+// because the Planparser Sole-Parser Invariant reserves every plan-format write,
+// the same way it reserves every plan-format read, to this one package.
 
 package planparser
 
@@ -11,15 +12,14 @@ import (
 	"strings"
 )
 
-// approvedLinePrefix is the exact frontmatter line prefix SetApproved rewrites or inserts.
+// approvedLinePrefix is the exact prefix of the frontmatter's `approved:` line.
 const approvedLinePrefix = "approved:"
 
-// SetApproved flips the plan overview's `approved:` frontmatter key to true, leaving every other byte of the file untouched: the remaining frontmatter keys, their order, the "---" fences, the framing paragraph, the Card Index, and every plan-level body section.
-// It resolves the overview path as filepath.Join(planDir, overviewFileName), reusing the package's own overviewFileName constant rather than a new literal, and never composes the `_lym` literal itself, per the Lymdirs Single-Declarer Invariant.
-// It reads the file, separates the leading frontmatter block with splitFrontmatter, rewrites only the approved: line's value, and writes the file back -- it never round-trips the frontmatter through the YAML decoder, since that would not preserve the body and would reorder or requote the keys.
-// SetApproved is idempotent: an overview already carrying approved: true is a successful no-op leaving the file byte-identical.
-// When the frontmatter block carries no approved: key at all, SetApproved inserts approved: true into the block rather than failing, so the seam is total over every plan ParsePlan accepts.
-// A missing overview file, an unreadable overview file, and a file with no "---"-fenced frontmatter block are each an error, wrapped with this package's "planparser:" error prefix convention.
+// SetApproved sets the `approved:` frontmatter key of the plan overview in planDir to true.
+// It leaves every other byte of the file untouched: the remaining frontmatter keys, their order, the "---" fences,
+// the framing paragraph, the Card Index, and every plan-level body section.
+// It is idempotent: an overview already carrying `approved: true` is a successful no-op that stays byte-identical.
+// A frontmatter block with no `approved:` key gets `approved: true` inserted.
 func SetApproved(planDir string) error {
 	overviewPath := filepath.Join(planDir, overviewFileName)
 
@@ -52,8 +52,8 @@ func SetApproved(planDir string) error {
 	return nil
 }
 
-// IdentityText returns overview, a 00-overview.md's bytes, without the frontmatter's `approved:` line, the one line SetApproved writes.
-// Two overviews that differ only in that line, including an overview SetApproved inserted it into, return equal bytes, so an approval never changes an overview's identity.
+// IdentityText returns overview, a 00-overview.md's bytes, without the frontmatter's `approved:` line, the one line an approval writes.
+// Two overviews that differ only in that line, including an overview an approval inserted it into, return equal bytes, so an approval never changes an overview's identity.
 // Every other byte stays, so an edit anywhere else changes the text.
 // An overview with no frontmatter block, or an unterminated one, is returned unchanged.
 // It is a pure function of overview.
@@ -75,9 +75,9 @@ func IdentityText(overview []byte) []byte {
 	return []byte(strings.Join(kept, "\n") + body)
 }
 
-// setApprovedLine rewrites block's approved: line to "approved: true", inserting that line at the
-// end of the block when none is present. It reports whether it made any change, so SetApproved can
-// treat an already-approved overview as a no-op that never rewrites the file.
+// setApprovedLine rewrites block's approved: line to "approved: true",
+// inserting that line at the end of the block when none is present.
+// It reports whether it made any change.
 func setApprovedLine(block string) (newBlock string, changed bool) {
 	lines := strings.Split(block, "\n")
 

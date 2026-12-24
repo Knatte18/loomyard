@@ -1,6 +1,5 @@
-// hub.go builds hubforge's real hub fixture, a warp/weft bare pair copied per scenario.
-// The pair comes from a template built once per test binary, and the clone is wired through fabriccli.CloneAndWire.
-// The result is a fully wired fabric hub, with junctions and a repo-wide fabric.yaml.
+// hub.go builds hubforge's real hub fixture: a fully wired fabric hub, with junctions and a repo-wide fabric.yaml,
+// cloned from its own copy of the bare template.
 // The Hub type and its path accessors are what tests use to run a verb against that fixture.
 
 package hubforge
@@ -25,8 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
-// The warp/weft bare pair is built exactly once per test binary.
-// bareTemplateOnce guards that build, and warpBareTemplate and weftBareTemplate hold the paths it sets.
+// The warp/weft bare pair is built once per test binary.
 var (
 	bareTemplateOnce sync.Once
 	warpBareTemplate string
@@ -42,7 +40,8 @@ var (
 
 // markFixtureBuild marks the process environment as building a fixture,
 // so the git a build spawns through production code carries gitkit.FixtureGitEnv.
-// Concurrent builds share the mark: the first starter sets it and the last release unsets it.
+// It returns the release of that mark.
+// Concurrent builds share the mark, which stays until the last of them releases it.
 func markFixtureBuild() func() {
 	fixtureBuildMu.Lock()
 	defer fixtureBuildMu.Unlock()
@@ -81,23 +80,13 @@ func InstallRequiredSeams() {
 // The clone records it in .lym-shortname.
 const TestShortname = "tst"
 
-// buildBareTemplate builds the warp and weft bare remotes that copyBares copies, once per test binary.
-// A scratch work repo builds the warp content, and git init --bare backs each remote.
-// The remotes have fsmonitor, auto-maintenance and gc.auto disabled, and their hook samples stripped.
-// Every git spawn panics on failure rather than swallowing it.
-//
-// The warp bare carries a root README plus backend/, nested/ and wts/some-task/ subdirectories in one commit.
-// One template serves every anchor NewHub's callers request.
-// Anchor resolution in fabricengine.CloneHub hard-errors unless the subpath is a directory in the warp's history.
-// The check runs at clone time, so an anchor this commit does not carry can never be requested.
-// A "."-anchored hub ignores the rest.
-//
-// Two constraints shape the template.
-// First, git init --bare leaves HEAD on master while the pushed branch is main,
-// so the warp bare's HEAD is re-pointed after the push.
-// Second, the weft bare stays empty and is never pushed to.
-// A push would trip CloneHub's bootstrap guard, `probe.WeftLooksLikeWeft`.
-// That guard refuses a weft candidate whose history looks warp-shaped.
+// buildBareTemplate returns the paths of the warp and weft bare remotes, built once per test binary.
+// The warp bare carries a root README plus backend/, nested/ and wts/some-task/ subdirectories in one commit,
+// and its HEAD names main.
+// The weft bare is empty.
+// One template serves every anchor: an anchor this commit does not carry can never be requested,
+// and a "."-anchored hub ignores the subdirectories.
+// Both remotes have fsmonitor, auto-maintenance and gc.auto disabled, and their hook samples stripped.
 func buildBareTemplate() (warpBare, weftBare string) {
 	defer markFixtureBuild()()
 
@@ -144,8 +133,10 @@ func buildBareTemplate() (warpBare, weftBare string) {
 		initBareRepo(warp)
 		mustGit(scratch, "remote", "add", "origin", warp)
 		mustGit(scratch, "push", "origin", "main")
+		// git init --bare leaves HEAD on master, while the pushed branch is main.
 		mustGit(warp, "symbolic-ref", "HEAD", "refs/heads/main")
 
+		// Never push to the weft bare: a clone refuses a weft candidate whose history looks warp-shaped.
 		weft := filepath.Join(tmpDir, "weft-bare")
 		initBareRepo(weft)
 
@@ -156,10 +147,8 @@ func buildBareTemplate() (warpBare, weftBare string) {
 	return warpBareTemplate, weftBareTemplate
 }
 
-// copyBares copies the cached bare-pair template into tb's own tb.TempDir(), so each scenario pushes
-// to its own copy and no two cells race.
-// Copying is cheaper than building fresh bares per scenario.
-// Building them fresh would run an init, a work repo, a commit and a push for every cell.
+// copyBares copies the bare-pair template into tb's own tb.TempDir(),
+// so each scenario pushes to its own copy and no two cells race.
 func copyBares(tb testing.TB) (warpBare, weftBare string) {
 	tb.Helper()
 
@@ -177,10 +166,9 @@ func copyBares(tb testing.TB) (warpBare, weftBare string) {
 	return warpBare, weftBare
 }
 
-// CopyCodeBare copies the cached code bare of buildBareTemplate into tb's own temp dir and returns its path.
+// CopyCodeBare copies the template's code bare into tb's own temp dir and returns its path.
 // A non-empty defaultBranch renames the bare's main branch to it and points the bare's HEAD at it.
 // It hands a test an un-cloned origin that the test can seed, hook or clone itself.
-// It calls tb.Fatalf on any error.
 func CopyCodeBare(tb testing.TB, defaultBranch string) string {
 	tb.Helper()
 
@@ -217,20 +205,14 @@ type Hub struct {
 	// RecordsBare is this hub's own copy of the weft bare remote.
 	// In a one-repository hub it names the one origin, as CodeBare does.
 	RecordsBare string
-	// WeftBase is the anchor-joined weft directory, copied verbatim from CloneResult.WeftBase.
-	// fabricengine's CloneHub computes it as the weft worktree joined with the anchor.
-	// It is the path a module loader reads config from at this hub's anchor.
-	// It is not the same as PrimeRecords, which returns the un-anchored weft root:
-	// the two coincide at the "." anchor and differ at any other anchor.
-	// Config written to the un-anchored root at another anchor is a file no module loader reads,
-	// and no error reports it.
-	// hubforge.SeedConfig therefore writes to this path.
+	// WeftBase is the weft worktree joined with the anchor, where config is read from at this hub's anchor.
+	// Seed the weft's own config here with hubforge.SeedConfig.
+	// It differs from PrimeRecords, the un-anchored weft root, at every anchor but ".":
+	// config written to that root at such an anchor is never read, and no error reports it.
 	WeftBase string
 	// Container is the tb.TempDir() the hub was cloned into.
 	Container string
-	// Mutations is the mutation record fabriccli.CloneAndWire produced while building this hub.
-	// It is copied verbatim from CloneResult.Mutated().
-	// A test asserts the record's shape through it, without rebuilding the bare-template machinery.
+	// Mutations is the mutation record of the clone that built this hub, verbatim.
 	Mutations fabriclayout.Mutations
 }
 
@@ -270,17 +252,12 @@ func (h *Hub) PairPushSpawn(slug string) fabriclayout.PushSpawn {
 }
 
 // NewHub builds a real fabric hub at anchor ("." or "backend").
-// It copies the cached bare template into tb's own temp dir, then drives fabriccli.CloneAndWire against the copies.
-// It calls CloneAndWire rather than replicating the wiring sequence by hand.
-// fabricengine.CloneHub alone yields a partial hub: warp and weft clones, a board, an anchor marker and a warp binding.
-// It has no junctions and no repo-wide fabric.yaml.
-// Without those, these path-ownership kinds are unreachable:
-// `ownedWiredJunction`, `ownedDriftedWiredJunction` and `ownedUnderGeometryRoot`.
-// The hub CloneAndWire returns has a clean weft prime worktree.
+// The hub lives in tb's own temp dir, cloned from its own copy of the bare template,
+// with its junctions wired and a repo-wide fabric.yaml.
+// Its weft prime worktree is clean.
 // Each per-worktree module's repo default is committed on the board,
 // and the prime carries only the per-worktree config files the records repository already held.
 // The clone's build stamp is removed, so a start verb driven in a test walks the hub as on a binary change.
-// It calls tb.Fatalf on any error.
 func NewHub(tb testing.TB, anchor string) *Hub {
 	tb.Helper()
 
@@ -309,10 +286,8 @@ type OneRepoOptions struct {
 }
 
 // NewOneRepoHub builds a real one-repository hub: one origin holding the code, the records and the board.
-// It takes an origin from CopyCodeBare.
-// It seeds the hub with the clone behind `lym fabric clone --single-repo <url>`, run through fabriccli.CloneAndWire.
+// It seeds the hub with the clone behind `lym fabric clone --single-repo <url>`.
 // The returned Hub's CodeBare and RecordsBare both name the origin.
-// It calls tb.Fatalf on any error.
 func NewOneRepoHub(tb testing.TB, opts OneRepoOptions) *Hub {
 	tb.Helper()
 
@@ -337,7 +312,6 @@ func NewOneRepoHub(tb testing.TB, opts OneRepoOptions) *Hub {
 // It stands for a second machine working on the same remote.
 // The second hub shares h's remotes and nothing else, so a push from either reaches the other through them.
 // A one-repository hub has one origin, so its second clone is a plain one-URL clone that joins the origin's board.
-// It calls tb.Fatalf on any error.
 func CloneSecond(tb testing.TB, h *Hub) *Hub {
 	tb.Helper()
 
@@ -349,10 +323,9 @@ func CloneSecond(tb testing.TB, h *Hub) *Hub {
 	return second
 }
 
-// cloneHub drives fabriccli.CloneAndWire at anchor against the given bares, into the existing container directory.
+// cloneHub clones a hub at anchor from the given bares into the existing container directory.
 // A weftBare equal to warpBare is one origin: the clone is a one-URL clone, and a seed with singleRepo.
 // It returns the Hub and the prime cwd its Location was resolved from.
-// It calls tb.Fatalf on any error.
 func cloneHub(tb testing.TB, anchor, warpBare, weftBare, container string, singleRepo bool) (*Hub, string) {
 	tb.Helper()
 	InstallRequiredSeams()
@@ -376,16 +349,15 @@ func cloneHub(tb testing.TB, anchor, warpBare, weftBare, container string, singl
 		tb.Fatalf("NewHub: CloneAndWire: %v", err)
 	}
 
-	// The clone's walk stamped the build.
-	// Removing the stamp makes a start verb driven in a test walk the hub as on a binary change.
+	// Without the clone's build stamp, a start verb driven in a test walks the hub as on a binary change.
 	// The seeded repo defaults stay committed.
 	stamp := hubreconcile.Geometry{BoardDir: res.BoardDir}.StampPath()
 	if err := os.Remove(stamp); err != nil && !os.IsNotExist(err) {
 		tb.Fatalf("NewHub: remove the clone's build stamp %s: %v", stamp, err)
 	}
 
-	// The clone's walk hands the board's push to a detached sync, which a test binary never spawns.
-	// So the hub-wide commit is pushed here, and the board starts clean against its upstream.
+	// A test binary never spawns the detached sync that would push the clone's hub-wide commit,
+	// so the push here is what starts the board clean against its upstream.
 	if _, err := fabricengine.NewBolt(res.BoardDir).Push(fabricengine.SyncOptions{}); err != nil {
 		tb.Fatalf("NewHub: push the clone's board commit: %v", err)
 	}
@@ -410,7 +382,7 @@ func cloneHub(tb testing.TB, anchor, warpBare, weftBare, container string, singl
 	}, res.PrimeCwd
 }
 
-// forgetCloneCorrespondence drops the Warp-SHA trailer that the clone's walk put on the weft prime's reconcile commit.
+// forgetCloneCorrespondence drops the Warp-SHA trailer from the clone's reconcile commit on the weft prime.
 // It also drops the correspondence entry that came with the trailer.
 // A fresh fixture hub starts with no warp-to-weft correspondence, so a scenario sees only what it records itself.
 // The commit is local to the prime's branch, so rewording it leaves no remote diverged.
@@ -433,24 +405,17 @@ func forgetCloneCorrespondence(tb testing.TB, weftBase string, loc *lymcwd.Locat
 	}
 }
 
-// RegisterTeardown installs a tb.Cleanup that removes every junction under hubPath.
-// The cleanup runs before Go's own tb.TempDir() cleanup removes the container directory the hub lives in.
-// It walks the hub root with filepath.WalkDir, calling fslink.IsLink on every entry.
-// fslink.Remove removes each link found.
-//
-// Discovery is slug-free by design: the walk never consults a slug list.
-// A broad engine test's pairs are created by the verb under test, and some are destroyed by it.
-// Enumerating worktrees through fabric would need fabric to still work on a hub those tests corrupt.
-//
-// A missing hub directory, such as a worktree removed by hand mid-test, yields no entries from WalkDir.
-// fslink.Remove is documented idempotent, so neither case needs a special branch.
-//
-// Errors from WalkDir, IsLink and Remove are reported with tb.Logf and never with tb.Fatalf or tb.Errorf:
-// teardown must not fail a test that already passed.
+// RegisterTeardown installs a tb.Cleanup that removes every junction under hubPath, also on a hub a test has corrupted.
+// Call it after the tb.TempDir() call that made the hub's container directory,
+// so that the junctions are gone before Go's cleanup removes that directory.
+// A worktree removed by hand mid-test is not an error.
+// A failure is only logged: teardown must not fail a test that already passed.
 func RegisterTeardown(tb testing.TB, hubPath string) {
 	tb.Helper()
 
 	tb.Cleanup(func() {
+		// Never find the junctions through a list of worktrees from fabric:
+		// that needs fabric to still work on a hub a test may have corrupted.
 		walkErr := filepath.WalkDir(hubPath, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				tb.Logf("hubforge: teardown walk %s: %v", path, err)
@@ -481,19 +446,16 @@ func RegisterTeardown(tb testing.TB, hubPath string) {
 	})
 }
 
-// AddPair drives h.Topology.Add for slug against h with zero AddOptions, fataling on error.
-// Several verb tests need a pair to exist before the verb under test runs.
+// AddPair adds a pair for slug to h with zero AddOptions.
 func AddPair(tb testing.TB, h *Hub, slug string) fabriclayout.AddResult {
 	tb.Helper()
 
 	return AddPairWith(tb, h, slug, fabricengine.AddOptions{})
 }
 
-// AddPairWith drives h.Topology.Add for slug against h with opts, fataling on error.
-// It then pushes the new pair in the foreground unless opts skip pushing.
-// Add pushes nothing itself.
-// The foreground push stands in for the detached push a production caller spawns.
-// Fixtures therefore see both branches on the remotes.
+// AddPairWith adds a pair for slug to h with opts.
+// Unless opts skip pushing, it then pushes the new pair in the foreground,
+// in place of the detached push of production, so fixtures see both branches on the remotes.
 func AddPairWith(tb testing.TB, h *Hub, slug string, opts fabricengine.AddOptions) fabriclayout.AddResult {
 	tb.Helper()
 
@@ -509,7 +471,7 @@ func AddPairWith(tb testing.TB, h *Hub, slug string, opts fabricengine.AddOption
 	return res
 }
 
-// OpenFabric opens the fabric handle on h's prime worktree, fataling on error.
+// OpenFabric opens the fabric handle on h's prime worktree.
 func OpenFabric(tb testing.TB, h *Hub) *fabricengine.Fabric {
 	tb.Helper()
 
@@ -525,7 +487,7 @@ func OpenFabric(tb testing.TB, h *Hub) *fabricengine.Fabric {
 }
 
 // initScratchRepo initializes a git repository at dir on branch main, with a commit identity.
-// It disables fsmonitor and auto-maintenance, and panics on failure.
+// It disables fsmonitor and auto-maintenance.
 func initScratchRepo(dir string) {
 	mustGit(dir, "init", "-b", "main")
 	gitDir := filepath.Join(dir, ".git")
@@ -536,7 +498,6 @@ func initScratchRepo(dir string) {
 }
 
 // initBareRepo initializes a bare git repository at dir with fsmonitor and auto-maintenance disabled.
-// It panics if dir already exists.
 func initBareRepo(dir string) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		panic(err)
@@ -548,7 +509,7 @@ func initBareRepo(dir string) {
 	stripHookSamples(filepath.Join(dir, "hooks"))
 }
 
-// commitAll stages every change in dir and creates a commit, panicking on failure.
+// commitAll stages every change in dir and creates a commit.
 func commitAll(dir, message string) {
 	mustGit(dir, "add", ".")
 	mustGit(dir, "commit", "-m", message)
@@ -567,7 +528,7 @@ func mustGit(dir string, args ...string) {
 	}
 }
 
-// stripHookSamples removes every *.sample file from hooksDir on a best-effort basis and ignores errors.
+// stripHookSamples removes every *.sample file from hooksDir on a best-effort basis.
 func stripHookSamples(hooksDir string) {
 	matches, err := filepath.Glob(filepath.Join(hooksDir, "*.sample"))
 	if err != nil {
@@ -578,8 +539,8 @@ func stripHookSamples(hooksDir string) {
 	}
 }
 
-// copyDirRecursive recursively copies the directory tree at src to dest and fails on any symlink in it.
-// A template must stay plain files and directories, so a symlink is an error.
+// copyDirRecursive copies the directory tree at src to dest.
+// A template must stay plain files and directories.
 func copyDirRecursive(src, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err

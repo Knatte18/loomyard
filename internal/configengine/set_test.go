@@ -1,6 +1,4 @@
-// set_test.go — unit tests for the non-interactive Set entry point (set.go).
-//
-// The cases cover scaffolding a missing file, rolling back on a refused key, and keeping untouched keys.
+// set_test.go — unit tests for the non-interactive Set entry point.
 
 package configengine_test
 
@@ -16,12 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestSet pins what Set writes: a missing file is scaffolded from the template and the pairs applied in one call.
-// Other keys keep their values. An orphaned top-level key survives and is reported.
-// A refused pair removes a file Set scaffolded, or leaves a pre-existing one byte for byte unchanged;
-// a machine write is included.
-// A moved key is refused by a set and removed by an unset.
-// A successful write replaces a pre-existing file whole rather than rewriting it in place.
 func TestSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -60,7 +52,8 @@ func TestSet(t *testing.T) {
 		wantExact string
 		// seedOnly marks the spec seed-only, so a hub's default layer keeps its full scaffold.
 		seedOnly bool
-		// overlay swaps in overlaySpec renamed testmod, keeping the row's layer, board and state.
+		// overlay replaces the row's spec with the overlay spec, named testmod;
+		// the row's layer, board and state still apply.
 		overlay bool
 		// errLacks are substrings the refusal must not hold.
 		errLacks []string

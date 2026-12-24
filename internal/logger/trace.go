@@ -1,6 +1,5 @@
 // trace.go holds the process-wide trace identity, a 16-hex-character ID that every log line carries.
-// TraceID() is the lazy accessor for code that logs before cmd/lym's root hook has run.
-// MintOrAdoptAndExport() is the root hook's explicit call; it also exports the ID so spawned children inherit it.
+// It resolves that identity, mints new ones, and exports it to the environment for spawned children.
 
 package logger
 
@@ -13,8 +12,7 @@ import (
 	"sync"
 )
 
-// TraceIDEnv names the environment variable that carries the trace identity between processes.
-// A process adopts the identity from it and exports its own identity to it, so spawned children inherit it.
+// TraceIDEnv names the environment variable that carries the trace identity from a process to the children it spawns.
 const TraceIDEnv = "LYM_TRACE_ID"
 
 var traceOnce sync.Once
@@ -23,13 +21,10 @@ var traceID string
 // traceIDPattern matches a trace identity: exactly 16 lowercase hex characters.
 // Every adopted value must match it before it becomes this process's trace identity.
 //
-// The trace identity is not merely a log field: the sink builds the trace filename from it.
-// filepath.Join cleans the composed name, so a value with a path separator or ".." writes outside the logs directory.
-// Validation happens here, not at the filename, because the resolved value is exported to the environment:
-// one unvalidated value would reach every spawned child.
-//
-// Log retention ranks and removes only trace files whose ID is 16 lowercase hex characters.
-// Any other ID leaves a trace file that is never ranked or removed, so the logs directory grows without bound.
+// Do not loosen it: the identity becomes part of a trace filename and is exported to every spawned child.
+// A path separator or ".." would write outside the logs directory,
+// and log retention never ranks or removes a file with any other kind of ID,
+// so the directory would grow without bound.
 var traceIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // mintTraceID generates a fresh trace-identity as 16 lowercase hex characters.
@@ -50,9 +45,7 @@ func NewTraceID() string {
 // adoptOrMintTraceID returns the trimmed LYM_TRACE_ID value when it is 16 lowercase hex characters.
 // Otherwise it returns a freshly minted trace identity.
 //
-// A rejected value is replaced silently rather than reported, because there is no one to report to:
-// this runs before any sink exists,
-// and the caller's contract is "this process has a trace identity", which a fresh mint satisfies.
+// A rejected value is replaced silently, because no log sink exists yet to report it to.
 // Losing the parent's correlation is better than spending an attacker-shaped or malformed value as a filename component.
 func adoptOrMintTraceID() string {
 	if adopted := strings.TrimSpace(os.Getenv(TraceIDEnv)); traceIDPattern.MatchString(adopted) {
@@ -79,7 +72,7 @@ func TraceID() string {
 
 // MintOrAdoptAndExport resolves the trace identity and exports it to the environment as LYM_TRACE_ID.
 //
-// The adopted value is validated before export, because every child process this one spawns inherits it.
+// The exported identity is 16 lowercase hex characters, so a malformed inherited value never reaches a spawned child.
 func MintOrAdoptAndExport() string {
 	traceOnce.Do(func() {
 		traceID = adoptOrMintTraceID()

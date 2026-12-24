@@ -9,7 +9,6 @@ import (
 
 // UnrunTestsPrefix opens the stderr line on which a gate call names tests of one tier and package.
 // They are tests the change adds or edits that the call does not run.
-// A reader of the call's output finds those lines by it.
 const UnrunTestsPrefix = "gate test: the change adds or edits "
 
 // The fixed words of such a line, in the order they follow UnrunTestsPrefix and the tier:

@@ -1,5 +1,5 @@
 // arras.go holds the arras config module: the arras.yaml template, spec, loader and local-value check.
-// arras.yaml holds the plan perch's keys, which only the arras recipe reads.
+// arras.yaml holds the plan perch's keys, for the arras recipe alone.
 // loom.yaml keeps the keys every loom recipe shares.
 
 package loomengine
@@ -31,14 +31,13 @@ type TapestryConfig struct {
 	Plan      PlanConfig      `yaml:"plan"`
 	Parts     PartsConfig     `yaml:"parts"`
 	PlanAhead PlanAheadConfig `yaml:"plan_ahead"`
-	// GateFixer is the model-spec of the cold fixer of Weave's guard pass; empty turns the pass off.
-	// The Weave row reads it through its setting lookup; the load only refuses a bad value early.
+	// GateFixer is the model-spec of the cold fixer of Weave's guard pass;
+	// empty turns the pass off.
 	GateFixer string `yaml:"gate_fixer"`
 }
 
 // PlanAheadConfig is the plan_ahead area of arras.yaml:
 // the Ahead-Check row's check session and snapshot wait, and the Dependency-Await row's re-align cap.
-// The rows read each key through their setting lookup at call time; the load only refuses a bad value early.
 type PlanAheadConfig struct {
 	// CheckModel is the model-spec of the check session; empty takes arras.plan.reviewer_model's first entry.
 	CheckModel string `yaml:"check_model"`
@@ -112,7 +111,7 @@ func (c Config) WithTapestry(t TapestryConfig) Config {
 }
 
 // PlanTimeout returns the run's effective plan timeout: arras.plan.timeout_min minutes, or runTimeout when it is 0.
-// runTimeout is shuttle.run_timeout_min as a duration, which arras.yaml's load cannot read.
+// runTimeout is shuttle.run_timeout_min as a duration.
 func (c Config) PlanTimeout(runTimeout time.Duration) time.Duration {
 	if c.Plan.TimeoutMin == 0 {
 		return runTimeout
@@ -121,8 +120,7 @@ func (c Config) PlanTimeout(runTimeout time.Duration) time.Duration {
 }
 
 // PartsChairTimeout returns the Parts-Plan-Write chair's timeout.
-// It is arras.parts.chair_timeout_min minutes when set, or twice PlanTimeout(runTimeout) when null.
-// A set value not above PlanTimeout(runTimeout) is an error naming the key.
+// It is arras.parts.chair_timeout_min minutes when set, or twice the effective plan timeout when null.
 // The chair spans every part writer, which is why the set value must sit above the plan timeout.
 func (c Config) PartsChairTimeout(runTimeout time.Duration) (time.Duration, error) {
 	planTimeout := c.PlanTimeout(runTimeout)
@@ -142,7 +140,7 @@ func TapestryConfigTemplate() string {
 }
 
 // TapestryConfigOpenMaps returns the arras.yaml paths whose value is a per-round list.
-// configengine carries these values whole through reconcile and --set.
+// Each such value is carried whole through reconcile and --set.
 func TapestryConfigOpenMaps() []string {
 	return []string{"plan.reviewer_model", "plan.fixer_model", "plan.reviewer_fan", "plan.fixer_fan", "plan.assist_reviewer_model", "plan.assist_reviewer_fan"}
 }
@@ -154,7 +152,7 @@ func TapestryConfigOpenMaps() []string {
 // arras.plan.lenses is open to the local layer,
 // so a run profile can turn the plan writer's lens forks off or name another fan.
 // Its value names only a fan the guarded lenses.yaml defines, or "" for no forks.
-// The plan perch's budget keys come from reviewbudget, without the three run-wide keys, which loom.yaml owns.
+// The spec holds the plan perch's budget keys, without the run-wide ones, which loom.yaml owns.
 // arras.implementer is retired: a file that still sets it loads, and every reconcile drops it.
 func TapestryConfigSpec() configengine.Spec {
 	none := configengine.CategoryNone
@@ -203,8 +201,8 @@ func TapestryConfigSpec() configengine.Spec {
 	return spec
 }
 
-// ValidateTapestryLocalValues checks the plan perch's budget and hard-cap keys a local-layer document sets.
-// It goes through reviewbudget, and every other key is left to LoadTapestryConfig.
+// ValidateTapestryLocalValues checks the plan perch's budget and hard-cap keys a local-layer document sets,
+// and no other key.
 // A refusal is marked configengine.ErrInvalid and names the key.
 func ValidateTapestryLocalValues(document []byte) error {
 	var budgets map[string]any
@@ -216,14 +214,9 @@ func ValidateTapestryLocalValues(document []byte) error {
 
 // LoadTapestryConfig loads the arras module's configuration strictly through the layer stack under dirs.
 // It validates model-spec grammar at load time and reads lenses.yaml through the same dirs.
-// It refuses a negative arras.plan.timeout_min and a plan perch budget or hard cap below its bound.
-// It also refuses an unparseable parts model and an arras.parts.depth other than light or medium.
-// It refuses an arras.parts.max below 1.
-// It refuses an arras.parts.chair_timeout_min not above a non-zero arras.plan.timeout_min.
 // It reads the run-wide loom.review.max_bounces, loom.review.hard_max_bounces and loom.review.amend_max_bounces.
 // They come from loom.yaml and load through the same dirs,
 // so an arras.plan.max_bounces of null and an arras.plan.hard_max_bounces of 0 resolve against them.
-// Each refusal names the module that owns the key it reports.
 func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, error) {
 	spec := TapestryConfigSpec()
 	spec.Name = module
@@ -343,7 +336,8 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	if cfg.PlanAhead.RealignCap < 1 {
 		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(PlanAheadRealignCapKey), cfg.PlanAhead.RealignCap)
 	}
-	// With arras.plan.timeout_min 0 the effective plan timeout is shuttle.run_timeout_min, which the table builder checks.
+	// With arras.plan.timeout_min 0 the effective plan timeout is shuttle.run_timeout_min,
+	// so that bound is checked later.
 	if cfg.Parts.ChairTimeoutMin != nil && cfg.Plan.TimeoutMin > 0 && *cfg.Parts.ChairTimeoutMin <= cfg.Plan.TimeoutMin {
 		return TapestryConfig{}, fmt.Errorf("config key %q: %d is not above %s %d; set it above that key or to null for twice it", FullKeyName(partsChairTimeoutMinKey), *cfg.Parts.ChairTimeoutMin, FullKeyName(planTimeoutMinKey), cfg.Plan.TimeoutMin)
 	}
@@ -387,7 +381,6 @@ func checkPerchBudget(dirs configengine.Dirs, spec configengine.Spec, perch stri
 }
 
 // loadResolved loads spec's layer stack strictly under dirs and returns the resolved document.
-// A hub whose config directory is absent is refused with the way forward to reconcile it.
 func loadResolved(dirs configengine.Dirs, spec configengine.Spec) ([]byte, error) {
 	resolved, err := configengine.Load(dirs, spec)
 	if err != nil {

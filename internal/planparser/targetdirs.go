@@ -23,13 +23,13 @@ type TargetDir struct {
 	DeleteOnly bool
 
 	// NamesGo reports whether some non-Delete target in Dir is a .go path, a glyph or a handle naming Go source.
-	// It is false under a plan whose row has no go plan kind.
+	// It is false under a plan that is not go.
 	NamesGo bool
 }
 
 // CardTargetDirs returns one entry per directory that the card's targets live in, in first-seen order.
 // A path target maps to its own directory, or to itself when it names a directory.
-// A glyph or `plan:` handle maps through Glyph.UnitPath, to the unit's directory when the unit is a file.
+// A glyph or `plan:` handle maps to its unit's path, or to that path's directory when the unit is a file.
 // An external test package's unit maps to its package directory.
 // A Rename group contributes its pairs' New side alone.
 // Uses is excluded, since it is read rather than written.
@@ -138,13 +138,10 @@ type ModulePackages struct {
 // A directory drops out when every target in it is a Delete.
 // It also drops out when every target the cards place in it is a removal, a Delete, a Move or a Rename's old side,
 // and it directly holds no .go file in worktree.
-// The cards then removed that package.
 // It also drops out when it neither names Go source nor directly holds a .go file in worktree,
 // so a stencil or doc folder never reaches `go test`.
-// It also drops out, whatever the cards write to it, when it is missing in worktree.
-// That holds only when a card numbered after the one targeting it removes it.
-// A target an earlier card writes and a later card deletes or moves away is then gone,
-// and it stays listed while it is still on disk, before that later card has run.
+// It also drops out, whatever the cards write to it, when it is missing in worktree
+// and a card numbered after the one targeting it removes it.
 // A target that is a file on disk with no extension counts for the directory above it, and does not name Go source.
 // A directory belongs to a nested module as the plan stands once the last card in cards has run.
 func CardPackages(plan *Plan, cards []Card, worktree string) []ModulePackages {
@@ -313,8 +310,8 @@ func RefFile(plan *Plan, ref string) (string, bool) {
 // RefScope returns the worktree scope a card ref covers, and false when the ref names no unit.
 // A unit or path with a file extension is that cleaned file, and isFile is true.
 // Any other unit is its directory, with isFile false.
-// Under a Go plan, a unit taken from a glyph or `plan:` handle first goes through GoPackageDir,
-// so an external test package's pseudo-unit names its package directory.
+// Under a Go plan, an external test package's pseudo-unit, taken from a glyph or `plan:` handle,
+// names its package directory.
 // A nil plan reads as the default language.
 func RefScope(plan *Plan, ref string) (scope string, isFile bool, ok bool) {
 	if plan == nil {
@@ -430,7 +427,7 @@ func RefMember(plan *Plan, ref string) (string, bool) {
 }
 
 // TargetHolds reports whether a card target holds a code location.
-// member is the glyph quarry found at the location, empty for a location inside no member.
+// member is the glyph found at the location, empty for a location inside no member.
 // file is the location's repository-relative path.
 // It holds when the target is member itself or a type member belongs to.
 // It also holds when the target is the self glyph of member's unit (an external test unit read as its directory).
@@ -480,7 +477,7 @@ func holdsFile(body, file string) bool {
 }
 
 // targetDir maps one target ref to its directory and whether the ref names Go source.
-// Only a plan whose row has the go plan kind names Go source.
+// Only a go plan's ref names Go source.
 // There a file names it when its extension is .go, and a glyph's package unit names it too.
 // ok is false for a ref that cannot be mapped to a directory.
 func targetDir(plan *Plan, raw string) (dir string, namesGo, ok bool) {
@@ -501,8 +498,8 @@ func targetDir(plan *Plan, raw string) (dir string, namesGo, ok bool) {
 }
 
 // GoPackageDir maps a Go unit string to the directory its package lives in.
-// The string may come from a glyph's `UnitPath` result or from a handle's package half.
-// quarry names an external test package's unit `<dir>_test`, which has no directory of its own,
+// The string may be a glyph's unit path or a handle's package half.
+// An external test package's unit is `<dir>_test`, which has no directory of its own,
 // so a last path segment ending in `_test` with no file extension loses that suffix.
 // Any other unit is returned unchanged.
 // It reads no disk, so a real package directory whose own name ends in `_test` maps to its sibling.
@@ -515,7 +512,6 @@ func GoPackageDir(unit string) string {
 
 // GoPackageCounterpart returns ref's member glyph in the other Go package of the same directory:
 // `<dir>_test` for a member of `<dir>`, and `<dir>` for a member of `<dir>_test`.
-// It lets a caller find a member written into the package its plan did not name.
 // It reports false under a plan that is not go, and for a ref that is not a member glyph or whose unit is a file.
 // It reads no disk, so a real package directory whose own name ends in `_test` maps to its sibling.
 func GoPackageCounterpart(plan *Plan, ref string) (string, bool) {

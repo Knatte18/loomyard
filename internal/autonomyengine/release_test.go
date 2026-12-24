@@ -1,5 +1,5 @@
 // release_test.go pins the module's offer of releasable draft tasks to the orch over a real board.
-// The test runs the board's verbs in process, where the module runs them as children.
+// The test runs the board's verbs in process, not as children.
 
 package autonomyengine_test
 
@@ -39,7 +39,7 @@ func statusOf(t *testing.T, board *boardengine.Board, slug string) (string, []st
 	return *task.Status, task.DependsOn
 }
 
-// boardVerbs answers the module's `lym board release-offers` and `lym board get` over board, as the verbs print them.
+// boardVerbs answers `lym board release-offers` and `lym board get` over board, as the verbs print them.
 // onPlan runs after each plan is read, nil for none, and plans counts the plans read.
 type boardVerbs struct {
 	t      *testing.T
@@ -50,6 +50,8 @@ type boardVerbs struct {
 	plans  int
 }
 
+// run decodes into envelope what the board verb args names prints.
+// args must name `lym board release-offers`, or `lym board get` with one slug.
 func (v *boardVerbs) run(_ context.Context, envelope any, args ...string) error {
 	v.t.Helper()
 	var printed map[string]any
@@ -110,7 +112,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		`{"id":15,"slug":"piece","title":"Piece","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"pieces"}`,
 		// A draft feature is the operator's to release, so it is not offered at full.
 		`{"id":16,"slug":"novel","title":"Novel","kind":"task","labels":["feature"],"depends_on":[],"status":"draft"}`,
-		// The relay's takeover hands over standing as offered by an older build, so it is never offered again.
+		// standing is taken over as already offered, so it is never offered again.
 		`{"id":17,"slug":"standing","title":"Standing","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
 	)
 	storeDir := boardengine.RaddleStoreDir(boardDir, "sketch")

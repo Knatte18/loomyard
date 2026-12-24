@@ -1,5 +1,5 @@
 // csharpseed.go holds the csharp plan kind's seeder: the files and type names a C# card target seeds.
-// A type-closure test scoper starts from them.
+// The seeds are the starting points of a type-closure test scope.
 // It lives here so every ref-shape and glyph decision stays inside this package, per the Planparser Sole-Parser invariant.
 
 package planparser

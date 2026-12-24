@@ -1,6 +1,6 @@
 //go:build linux
 
-// ptykit_linux.go opens a pseudo-terminal through Linux's /dev/ptmx ioctls.
+// ptykit_linux.go opens a pseudo-terminal on Linux.
 
 package ptykit
 
@@ -14,7 +14,6 @@ import (
 
 // Open returns both ends of a fresh pseudo-terminal: the master and the terminal end a program reads and writes.
 // Both ends close when the test ends, and a caller may close either one earlier.
-// It fails the test when no pseudo-terminal opens.
 func Open(t *testing.T) (master, terminal *os.File) {
 	t.Helper()
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)

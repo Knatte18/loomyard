@@ -1,8 +1,8 @@
 // Package plankit is the one test-side writer of valid plans.
-// It renders a plan directory using the format constant and the Card Index and card-file grammar of `planparser`.
-// A format bump therefore fails at one site, not in every fixture.
-// Render returns the bytes of each file, so a rejection test can corrupt one file of a valid plan.
-// That spares the test from spelling the format itself.
+// It renders a plan directory at the recognized format number, in the Card Index and card-file grammar,
+// so a format bump fails at one site, not in every fixture.
+// Render returns the bytes of each file,
+// so a rejection test can corrupt one file of a valid plan without spelling the format itself.
 // WriteTree and Repo write the file-tree fixture glyph resolution needs.
 // Its only assertions are `t.Fatalf` on its own setup.
 package plankit
@@ -111,6 +111,7 @@ func Repo(t *testing.T, files map[string]string) string {
 	return root
 }
 
+// renderOverview returns the text of p's overview file.
 func renderOverview(p Plan) string {
 	var b strings.Builder
 	b.WriteString("---\n")
@@ -139,6 +140,7 @@ func renderOverview(p Plan) string {
 	return b.String()
 }
 
+// renderCard returns the text of c's card file.
 func renderCard(c Card) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Card %d — %s\n", c.Number, c.Slug)
@@ -181,6 +183,7 @@ func renderCard(c Card) string {
 	return b.String()
 }
 
+// summary returns c's Summary, or its Slug when Summary is empty.
 func summary(c Card) string {
 	if c.Summary != "" {
 		return c.Summary

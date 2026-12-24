@@ -1,7 +1,6 @@
-// check.go implements the hidden `lym adopt check <subject>` verb and the one-subject check it and the adopt run.
-// runCheck runs the hub's adopt gate in-process in the subject's worktree.
-// It keeps the progress in the subject's check.json and posts each tier's notice to its nearest live orch;
-// the check's end is left to runHoldCheck.
+// check.go implements the hidden `lym adopt check <subject>` verb and the adopt check of one subject:
+// the hub's adopt gate run in the subject's worktree, with its progress kept in the subject's check.json
+// and each tier's notice posted to its nearest live orch.
 
 package adoptcli
 
@@ -94,7 +93,7 @@ type CheckTier struct {
 	Failed      int     `json:"failed"`
 	Skipped     int     `json:"skipped"`
 	WallSeconds float64 `json:"wall_seconds"`
-	// Failures lists the tier's failed tests as the gate's counter reported them.
+	// Failures lists the tier's failed tests.
 	Failures []gateslot.TestFailure `json:"failures,omitempty"`
 }
 
@@ -365,14 +364,13 @@ func tierNotice(subject string, tier CheckTier, logPath string) string {
 	return strings.Join(lines, "\n")
 }
 
-// writeCheck writes record to the check record at recordPath under its state lock.
+// writeCheck writes record to the check record at recordPath.
 func writeCheck(recordPath string, record CheckRecord) error {
 	return state.WriteJSON(recordPath, recordPath+".lock", record)
 }
 
 // resolveSubjectWorktree returns the location of the worktree the adopt check of subject runs in:
 // the prime for `root`, else the beam's pair.
-// A worktree that does not resolve is an error naming `lym beam start`; its caller adds the re-run.
 func resolveSubjectWorktree(prime *lymcwd.Location, subject string) (*lymcwd.Location, error) {
 	if subject == boardengine.RootSubject {
 		return prime, nil
@@ -412,13 +410,10 @@ func subjectOwnedElsewhere(prime *lymcwd.Location, subject string) func() (strin
 }
 
 // hubCheckDeps fills checkDeps for the check of subject over the prime and the subject's worktree.
-// The reconcile is the hub's: an absent board-level lym directory is an error, since an adopt runs only in a hub;
-// the gate runs the hub's adopt key in the subject's anchor.
+// The reconcile is the hub's, and the gate runs the hub's adopt key in the subject's anchor.
 // The notice goes to the subject's nearest live orch, and the mark goes on the prime's reed session.
 // A non-nil terminal also receives the gate's output, beside the suite log.
-// It leaves Rerun unset, which its caller sets.
-// It returns an error when the subject's worktree does not resolve.
-// A reed config or geometry that does not read is each mark's error.
+// It leaves Rerun unset.
 func hubCheckDeps(prime *lymcwd.Location, subject string, terminal io.Writer) (checkDeps, error) {
 	worktree, err := resolveSubjectWorktree(prime, subject)
 	if err != nil {
@@ -465,7 +460,7 @@ func hubCheckDeps(prime *lymcwd.Location, subject string, terminal io.Writer) (c
 	}, nil
 }
 
-// runOfSubject answers the run slug a check's notice carries for subject, empty for the board's root subject.
+// runOfSubject returns the run slug a check's notice carries for subject, empty for the board's root subject.
 func runOfSubject(subject string) string {
 	if subject == boardengine.RootSubject {
 		return ""
@@ -486,8 +481,7 @@ func primeReed(prime *lymcwd.Location) (*reedengine.Engine, error) {
 	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()), nil
 }
 
-// checkCmd is the hidden `check <subject>` verb that a fix task's landing starts detached.
-// It resolves the prime from the working directory, so it runs from anywhere in the hub.
+// checkCmd returns the hidden `check <subject>` verb, which runs from anywhere in the hub.
 // It runs the hold check over the subject and prints the check's state, the fix task filed or standing, and its lines.
 // A check that did not run because another holds the lock also prints already_running.
 // It exits 0 once the check returned a result, a failed check that filed its next task and one with no hold included.

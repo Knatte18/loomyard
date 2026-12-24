@@ -21,11 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAfterPlacement covers these behaviors of the call.
-// An unset command runs nothing.
-// A config that fails to load is an error.
-// A set command runs with no wait.
-// A cancel ends the command with its whole process group.
 func TestAfterPlacement(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -120,11 +115,6 @@ func TestAfterPlacement(t *testing.T) {
 	})
 }
 
-// TestAfterWindow covers four behaviors.
-// A command that is unset or blank runs nothing and waits for nothing.
-// A set command runs in the window's directory only after the configured wait.
-// A failing command's error carries its output.
-// A hanging command is cut off at the timeout.
 func TestAfterWindow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -21,7 +21,7 @@ func (t FarmThrottle) On(now time.Time) bool {
 	return now.Before(t.Until)
 }
 
-// FarmThrottlePath returns the throttle record of the farm machine whose directory is dir.
+// FarmThrottlePath returns the path of the throttle record of the farm machine whose directory is dir.
 func FarmThrottlePath(dir string) string {
 	return filepath.Join(dir, lymdirs.FarmThrottleRecordName)
 }

@@ -1,5 +1,4 @@
 // derive_test.go covers the shared derivation through a toy language's reader, over fixture trees on disk.
-// Python's reader covers the closure over a real language in internal/pythonimpact.
 
 package importimpact_test
 
@@ -91,7 +90,7 @@ func toyTree(t *testing.T) string {
 	return worktree
 }
 
-// isMarkdown is the inert predicate of the tests: a Markdown file is inert.
+// isMarkdown reports whether rel names a Markdown file, which the tests treat as inert.
 func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
 }

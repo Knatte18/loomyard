@@ -1,3 +1,4 @@
+// editdirective_test.go tests the edit directive read for an engine, with and without a copy for that engine.
 // Every test here is in tier 0: it reads a seeded temporary stencils directory and spawns nothing.
 
 package editdirective_test
@@ -12,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDirective_ReadsTheEnginesCopyWithoutBanner covers each shipped engine copy:
-// its own tool wording is present, with no marker, leading comment or trailing newline.
 func TestDirective_ReadsTheEnginesCopyWithoutBanner(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -49,9 +48,6 @@ func TestDirective_ReadsTheEnginesCopyWithoutBanner(t *testing.T) {
 	}
 }
 
-// TestDirective_EngineWithoutACopyNamesTheStencil covers an engine that ships no copy.
-// It also covers a copy removed from the directory.
-// The error names the engine's stencil.
 func TestDirective_EngineWithoutACopyNamesTheStencil(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

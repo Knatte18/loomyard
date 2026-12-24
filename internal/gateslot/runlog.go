@@ -1,5 +1,5 @@
 // runlog.go writes the diagnostic record and log of each tier run under the gate directory.
-// It also renders and finds the timeout, runner crash, memory pressure and tier summary lines of a log.
+// It also sweeps old records and logs, renders and finds a log's outcome lines, and reads its failure report.
 
 package gateslot
 
@@ -44,7 +44,7 @@ const (
 
 // ConfigRefusalLine renders the line a gate call closes with when it ran no test because its gate config did not load.
 // cause is the load's error, written on the line with every run of whitespace as one space.
-// A site reads the line as a call that judged no code, since a call that cannot read its config runs no test.
+// The line marks a call that judged no code.
 func ConfigRefusalLine(cause string) string {
 	return configRefusalPrefix + strings.Join(strings.Fields(cause), " ")
 }
@@ -132,7 +132,7 @@ type RunRecord struct {
 	// Every record of one call carries the same id; a record written before the field has none.
 	CallID string `json:"call_id,omitempty"`
 	// Abandoned is set on a record written after its call was cancelled.
-	// Cancellation comes from a terminating signal or a passed lease, and reports count such a record apart.
+	// Cancellation comes from a terminating signal or a passed lease.
 	Abandoned bool `json:"abandoned,omitempty"`
 	// RunnerCrash names the signal, such as SIGABRT, that ended a tier run with no failing test, or the shared build.
 	// Such a run judged no code; the field is empty for any other run.
@@ -256,8 +256,8 @@ func RunLogDir(gateDir string) string {
 // WriteRunRecord writes record in dir and returns the path of the record file.
 // The file is named `<stamp>-tier<N>-<pid>.json`, or `<stamp>-build-<pid>.json` for a build record.
 // The run's full output goes beside it as the same stem with `.log`.
-// Both files are written atomically, the log first, so a record has its log when written.
-// It first applies the run log's retention at now, as SweepRunLog does with apply set,
+// Both files are written atomically, and a record has its log when written.
+// It first applies the run log's retention to dir at now,
 // so a log may go before its record.
 // A failed removal is logged and never returned.
 func WriteRunRecord(dir string, record RunRecord, output []byte, now time.Time) (string, error) {
@@ -316,6 +316,8 @@ func ReadRunRecords(dir string) ([]RunRecord, error) {
 	return records, nil
 }
 
+// pruneRunLog removes the run records and logs in dir that fall outside the run log's retention at now.
+// A failure is only logged.
 func pruneRunLog(dir string, now time.Time) {
 	if _, err := SweepRunLog(dir, now, true); err != nil {
 		logger.Warn("prune gate run log", "dir", dir, "error", err.Error())
@@ -340,6 +342,8 @@ func SweepRunLog(dir string, now time.Time, apply bool) ([]string, error) {
 	return sweepRunLog(dir, runLogBounds{recordMaxAge: runRecordMaxAge, outputMaxAge: runOutputMaxAge, outputMaxBytes: runOutputMaxBytes}, now, apply)
 }
 
+// sweepRunLog returns, sorted, the run records and logs in dir that fall outside bounds at now.
+// With apply true it removes them and returns the paths that are gone.
 func sweepRunLog(dir string, bounds runLogBounds, now time.Time, apply bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -348,6 +352,7 @@ func sweepRunLog(dir string, bounds runLogBounds, now time.Time, apply bool) ([]
 	if err != nil {
 		return nil, fmt.Errorf("list gate run log: %w", err)
 	}
+	// output is a `.log` file that its age does not remove.
 	type output struct {
 		path    string
 		modTime time.Time
@@ -480,7 +485,6 @@ func findClosingRuns(log, prefix string) (runs string, ok bool) {
 }
 
 // FailedRunsPrefix opens the stderr line that a gate call with a failed run closes with, naming each failed run.
-// A reader of the call's output finds the failed runs by it.
 const FailedRunsPrefix = "gate test: failed runs: "
 
 // ScopeRefusedKey is the key of a `lym gate test` error envelope that marks a scope refusal with the value true.
@@ -587,13 +591,15 @@ func FailedTests(log string) (failed []FailedTest, ok bool) {
 // Those are the report's failed tests, and each package whose only failure outside any test is a process left running.
 // Such a package comes as a FailedTest with no Test, to be run whole.
 // ok is false unless every failure of the report is one of those under a tier or guard run.
-// Every other report reads as it does for FailedTests.
+// A cut report and a log with no report give false, and a budget finding line is passed over.
 func RerunTargets(log string) (targets []FailedTest, ok bool) {
 	return failedTargets(log, true)
 }
 
-// failedTargets reads the first failure report in log for FailedTests and RerunTargets.
-// With leakedPackages set, a package failed outside any test by a process left running counts as a target of its own.
+// failedTargets returns the failed tests the first failure report in log names, each once, in report order.
+// ok is false unless every failure of the report is a named test of a tier or guard run.
+// With leakedPackages set, a package failed outside any test by a process left running counts as such a test,
+// with no Test name.
 func failedTargets(log string, leakedPackages bool) (failed []FailedTest, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
 	start := slices.Index(lines, FailureReportHeader)
@@ -642,7 +648,7 @@ func failedTargets(log string, leakedPackages bool) (failed []FailedTest, ok boo
 }
 
 // NamedFailedTests returns the failed tests the first failure report in log names, each once, in report order.
-// It reads every `  <package> <test>:` line up to the report's end or its cut line, and passes over every other line.
+// Only a `  <package> <test>:` line above the report's end or its cut line names one.
 // So a report that also holds a cause line or unparsed output still yields its named tests.
 // So does one that names a package failed outside any test.
 // A test under a run that is no tier or guard run has Tier -1.
@@ -916,7 +922,7 @@ func reportFailureLine(line string) (string, bool) {
 // Any other tier names its host after its scope form, then `farm-throttled` when placed under a farm machine's throttle:
 // `host local` for a record that names no host, and `host farm:<machine>` for one that names the farm machine.
 // The line shows the wait for the tier's gate slots and the run's own wall time as separate values,
-// so a caller reads the run's time without the contention for slots.
+// so the run's time reads without the contention for slots.
 func TierSummaryLine(record RunRecord, logPath string) string {
 	scope := record.ScopeForm
 	switch {
@@ -933,7 +939,7 @@ func TierSummaryLine(record RunRecord, logPath string) string {
 
 // BuildSummaryLine renders the one stderr line the gate prints after the build step.
 // The line names the opted-in tier the build ran before.
-// No tier summary reader matches it, so a build line never reads as a tier line.
+// A build line never reads as a tier summary line.
 func BuildSummaryLine(record RunRecord, logPath string) string {
 	return fmt.Sprintf("gate test: build before tier%d wall %.1fs exit %d log %s", record.Tier, record.WallSec, record.ExitCode, logPath)
 }

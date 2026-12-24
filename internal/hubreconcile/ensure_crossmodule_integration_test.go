@@ -1,5 +1,5 @@
 // ensure_crossmodule_integration_test.go covers the walk's move of keys between config modules.
-// It runs against a real hubforge hub.
+// It runs against a real hub.
 
 package hubreconcile_test
 
@@ -41,14 +41,6 @@ func yamlValueAt(t *testing.T, document []byte, path string) (any, bool) {
 	return value, true
 }
 
-// TestEnsure_MovesKeysAcrossModules walks a hub holding every old place of a key that moved between modules.
-// The walk moves each value to its new module.
-// It does so in the hub base files, the pair's tracked and local files, the board entry's run_settings and the profiles.
-// It commits every file it created, rewrote or removed.
-// The board's slack.yaml holds a value the reinterpretation leaves alone,
-// so the walk marks it done and mails nothing of it.
-// The board's heddle store does not load, so the overview stays as it was and the walk still commits.
-// A second walk lands no board or pair commit.
 func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

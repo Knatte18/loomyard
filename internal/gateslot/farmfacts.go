@@ -38,7 +38,6 @@ func (c Config) OfferPackages() []string {
 }
 
 // FarmFacts returns the facts of each language of table that owns a farm block, in table order.
-// It is how the farm code learns of a language without reading the language table itself.
 func FarmFacts(table langtable.Table) farmlang.Table {
 	var facts farmlang.Table
 	for _, name := range table.FarmLanguages() {

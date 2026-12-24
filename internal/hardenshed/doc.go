@@ -1,22 +1,20 @@
 // Package hardenshed holds the Hardener campaign's engine.
 // The campaign is the autonomous behaviour review that drives a live-substrate module on the substrate its config names.
 // The package takes absolute paths and told seams.
-// It imports neither `internal/fabriccli`, `internal/configreg` nor `internal/lymcwd`,
-// so `configreg` can register its config unit without a cycle; the CLI layer tells it what needs either.
+// It must import neither `internal/fabriccli`, `internal/configreg` nor `internal/lymcwd`,
+// so that `configreg` can register its config unit without a cycle.
 //
 // # Config
 //
-// The hub-wide `hardener` config module is `hardener.yaml`, whose keys Config mirrors with the defaults of template.yaml.
-// ConfigSpec classifies some keys as guard keys.
-// They are `hardener.auto_accept`, `hardener.reviewer_fan`, `hardener.fixer_fan` and `hardener.tree_scope`.
-// Only the hub file sets a guard key, and a task's `run_settings` setting one is refused at seed with that way forward.
+// The hub-wide `hardener` config module is `hardener.yaml`, with its defaults in template.yaml.
+// LoadConfig loads it strictly and checks its values.
+// The guard keys are `hardener.auto_accept`, `hardener.reviewer_fan`, `hardener.fixer_fan` and `hardener.tree_scope`.
+// Only the hub file sets a guard key.
 // Every other key is open to a task's `run_settings`.
-// The template runs every review and fix round on `sonnet[high]`, with no rotation;
+// By default every review and fix round runs on one model, with no rotation;
 // a rotation over several models is the operator's choice per run, set as lists in `run_settings` under `hardener`.
-// `hardener.tree_scope` is an open map, which ConfigOpenMaps names.
-// LoadConfig loads the unit strictly through `configengine`, then runs CheckValues over the resolved document.
-// It normalizes `hardener.tree_scope` through the one tree-key rule `darn.tree_scope` takes.
-// A refusal of LoadConfig names the write for the layer the value comes from, then `lym loom resume`.
+// A per-round model list repeats cyclically over the rounds.
+// `hardener.tree_scope` is an open map, and its keys follow the same tree-key rule as `darn.tree_scope`.
 //
 // # Substrate
 //
@@ -24,78 +22,57 @@
 // `lym-hub` drives the modules on throwaway lym hubs, the substrate of lym's own modules, and is the template's value;
 // `live-tier` drives them through the repository's own live tests;
 // and `harness` drives them through the command `hardener.harness` names.
-// The seed's brief states the substrate's setups, deploy step and rules,
-// and the seed writes them into the charter's `## Substrate` section, which every round and judge reads.
-// Only the `lym-hub` brief names lym's sandbox verbs, so the shared seed and rubric stencils name none,
-// and a campaign hardens a repository that is not lym on that repository's own harness or tests.
+// The charter's `## Substrate` section gives every round and judge the substrate's setups, deploy step and rules.
+// Keep lym's sandbox verbs out of the shared seed and rubric stencils:
+// a campaign hardens a repository that is not lym on that repository's own harness or tests.
 // The sandbox hubs and the tier-test check serve the `lym-hub` substrate;
 // on another, the sandbox root stays empty and each reap finds nothing.
 //
 // # Campaign check
 //
-// CheckCampaign is Preflight's check of a campaign, and returns the first refusal in a fixed order.
-// Each refusal names its way forward and ends with `lym loom resume`.
-// A `harness` substrate whose `hardener.harness` is empty is refused first.
-// The check that each package holds a test of the live gate's tiers reads lym's own tier markers,
-// so it runs on the `lym-hub` substrate alone.
+// CheckCampaign checks a campaign before it starts.
 // A campaign needs no config of the hub's: a config naming no package passes, and so does the template's live gate key.
-// Copies run when the live tests drive no LLM session, the concurrency is above 1 and the config names packages.
-// They run through the `harden-live` key, so a hub that points the key at its live tier runs the copies there too,
-// and the key then names one tier.
-// Rotate expands a per-round model list cyclically, so a round past the list's length never clamps to its last entry.
 //
 // # Charter
 //
-// The Harden-Bouncer's seed pass writes the campaign's charter into round 1's focus file.
-// Campaign.SeedBrief tells it which modules to read and the substrate to drive them on.
-// The modules are the config's packages,
-// or the board entry's title and labels to find them from when the config names none.
-// Each judge carries the charter forward into the next round's focus file.
-// Campaign.RoundFacts names the round's focus file and the decision record.
-// The judge so reads the charter and the operator's focus.
+// The campaign's charter starts in round 1's focus file, and each judge carries it forward into the next round's.
+// Each judge so reads the charter and the operator's focus.
+// The modules to read are the config's packages,
+// or are found from the board entry's title and labels when the config names none.
 //
 // # Live gate
 //
-// NewLiveGate is Go's independent check of each fix round, run through `lym gate test` calls that take their own slots.
-// Each call runs the `harden-live` key once, then again with the concurrent copies when copies run.
-// The gate names keys only, never a tier, and the config's packages as targets; with none, the key's own scope applies.
-// It writes the round's live report, `harden-live-<round>.json` in the run directory.
-// ReadLiveReport is the report's sole reader.
-// The report's mark is red when the `harden-live` run failed, or started no test binary for a config naming packages.
-// It is green otherwise.
-// A copies run never changes the mark: a red copies run, one that started none and a refused one are recorded beside it.
-// A refused `harden-live` call, or a call that could not run, is returned as an error and writes no report.
+// NewLiveGate is Go's independent check of each fix round.
+// It runs the `harden-live` key over the config's packages, or over the key's own scope when the config names none.
+// The gate names keys only, never a tier.
+// Copies run when the live tests drive no LLM session, the concurrency is above 1 and the config names packages.
+// They run through the `harden-live` key, so a hub that points the key at its live tier runs the copies there too,
+// and the key then names one tier.
+// Each round's live report is `harden-live-<round>.json` in the run directory; read it with ReadLiveReport.
 //
 // # Sandbox hubs
 //
 // NewSandbox makes a throwaway hub for a `lym-hub` campaign, writing only under the run's sandbox root.
-// SandboxRoot derives that root from the worktree's anchor, so every process of a run names the same directory.
+// SandboxRoot returns that root, the same directory for every process of a run.
 // The package names a hub's bares by role, never by side name:
 // the code bare, and the records bare a two-repository hub has beside it.
 // A one-repository hub's code bare is its one origin.
-// The root's hub list, `hubs.json`, records every hub made, and ListSandbox reads it alone.
-// A failure after the container is made removes the container before the error returns.
+// The root's hub list, `hubs.json`, records every hub made, and ListSandbox returns the hubs it records.
 //
 // # Sandbox reaper
 //
 // Reap ends what the sandbox hubs left running, then empties the sandbox root, at each ReapPoint a campaign names.
-// It ends each recorded hub's registered processes through the run-process owner's end sequence, sparing the caller.
-// It stops each recorded hub's reed server whether or not the hub's directory is still there.
-// It prunes the hub's list entry once the server is stopped or none was live.
-// Only a process that names the root and that no record names is ended as an orphan, never the caller or its ancestors.
-// A process names the root through its working directory, executable or command line,
-// and the root counts both as written and with its links resolved, the form the kernel reports a working directory in.
+// It leaves no bare repository under the root for a cleanup to refuse.
 // Off Linux the process scan is skipped and only the servers are stopped.
-// Every entry under the root but the hub list is removed, so no bare repository is left for a cleanup to refuse.
 //
 // # Round rows
 //
 // WrapRow decorates a Harden round row, a RowReview or a RowFix, with a reap at its start and at its end.
-// It fixes the row's round once, at the start of the call, so a resumed row keeps the round it began.
-// A fix row records the head it first started at in the round's head file.
-// A call resumed after a crash reuses that head, so the commits file lists every commit the round's calls made.
-// A fix row whose call returned no error writes the commits file and then archives the round through ArchiveRound.
-// ArchiveRound replaces the round's archive directory, so a second archive of one round is harmless.
+// A resumed row keeps the round it began.
+// A fix row records the head it first started at in the round's head file,
+// so its commits file lists every commit the round's calls made, also after a resume from a crash.
+// A fix row that succeeds writes the commits file and then archives the round.
+// Archiving a round again replaces its archive directory.
 //
 // # Method
 //
@@ -110,7 +87,7 @@
 // A fresh reviewer forms its own findings, then a fixer works them, and neither grades its own work.
 // A fixer that has just fixed something is motivated to declare it fixed.
 // So a round's own "merge-ready" verdict never gates the campaign.
-// Go gates each round instead, by re-running the live gate on the committed tree and believing only what it observes.
+// Go gates each round instead, with the live gate on the committed tree.
 // What a round finds rests on its seeded focus more than on its model, so a campaign runs one model by default.
 // The operator may set a rotation of models per round for a run.
 // Agreement across models is stronger evidence than repeated passes by one.

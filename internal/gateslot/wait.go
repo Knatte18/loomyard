@@ -1,4 +1,4 @@
-// wait.go — the per-worktree wait records of gate runs that have no verifytree marker to show their wait.
+// wait.go — the per-worktree wait records of gate runs that have no other marker to show their wait.
 
 package gateslot
 
@@ -18,7 +18,7 @@ import (
 
 const waitGlobPattern = "wait-*.yaml"
 
-// Wait is one waiter's record: the site that waits for a slot, its process and when the wait began.
+// Wait is one waiter's record of its wait for a slot.
 type Wait struct {
 	// Site is the `lym gate test` command or the Go-side site label.
 	Site string `yaml:"site"`

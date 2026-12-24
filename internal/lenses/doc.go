@@ -1,5 +1,5 @@
 // Package lenses is the `lenses` config module:
-// the lens and fan library, its file lenses.yaml, and the fan key grammar loom and darn share.
+// the lens and fan library, its file lenses.yaml, and the fan key grammar.
 //
 // A lens maps a name to review prose, and a fan maps a name to an ordered list of lens names.
 //
@@ -33,16 +33,13 @@
 //
 // # Load
 //
-// Load reads the layer stack through `configengine.LoadOrTemplate` and decodes the resolved document strictly.
+// Load reads the layer stack and decodes the resolved document strictly.
 // A lens or fan the stack lacks resolves to its effective template value.
-// A lens prose holding `${env:NAME}` expands at load, and the load fails when `NAME` is unset and has no default.
+// A lens prose holding `${env:NAME}` expands at load.
 //
 // # Fan resolution
 //
 // ResolveFan returns a fan's lenses in order, repeats kept.
-// It refuses a fan the removal emptied and an unknown or empty fan.
-// It also refuses one longer than MaxFanLenses and one naming an undefined lens.
-// CheckLoad joins every failure in fan-name order, so one `--set` or `--edit` can take every fix.
 //
 // # Fan key grammar
 //

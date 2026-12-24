@@ -1,4 +1,4 @@
-// mergeparent_test.go drives the merge-parent sequence over the fake hub of landWorld.
+// mergeparent_test.go drives the merge-parent sequence over a fake hub.
 // It covers the entries that are not a beam and a beam with no parent branch or an open merge task.
 // It covers a beam another machine owns, a beam flagged ready and a beam whose run is away from Beam-Await.
 // It also covers the darn task, filed under the first slug no board entry, run or branch holds.
@@ -160,7 +160,7 @@ func TestMergeParent(t *testing.T) {
 				t.Fatalf("want slug %q is longer than the board's slug length", tt.wantTask)
 			}
 			wantSettings := map[string]any{"loom": map[string]any{"code": tt.wantCode}}
-			// Seed-Child runs this step over the filed settings, so they must load as a loom document.
+			// The filed run settings must load as a loom document.
 			documents, err := configreg.PrepareRunSettings(fields["run_settings"].(map[string]any))
 			if err != nil {
 				t.Fatalf("PrepareRunSettings(%v) = _, %v; want the filed run settings admitted", fields["run_settings"], err)

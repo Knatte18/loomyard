@@ -1,52 +1,41 @@
-// Package hibernatecli builds the `lym hibernate` group over internal/hibernateengine.
+// Package hibernatecli builds the `lym hibernate` group and wires the hibernate engine to the hub.
 // The verbs are `lym hibernate request`, `lym hibernate cancel` and `lym hibernate status`.
 // `request` takes `[--after <slug>] [--after-all] [--resume-on-wake]`.
-// The package also wires the Carrier the prime's dobby carries the request with.
-// The engine documents its sequence, the request file and the callers it refuses;
-// this package wires the engine to the hub.
+// The package also builds the Carrier that carries the request out in the prime's dobby.
 //
-// Every verb runs from any worktree of the hub and resolves it with lymcwd.Resolve.
-// The module is hub-only and not standalone-capable, so internal/cliwire does not serve it.
+// Every verb runs from any worktree of the hub.
+// The module is hub-only and not standalone-capable.
 // `request`, `cancel` and `status` carry the operator audience, so the operator command index lists them.
 // The envelope carries the engine's result under `request`, `cancel` or `status`.
-// A refusal goes through output.Err with the engine's message, which names its way forward.
 // `request`'s result is the written request with whether the prime's dobby runs, `dobby_live`.
 // When it does not run, the result also gives the way forward that starts it.
 //
 // # Wiring
 //
-// The request file lives in the hub's board-level `.lym` directory under `lymdirs.HibernateDirName`.
-// The prime is resolved the way a creel notice to the orch resolves it.
-// The pause, tender status and lift seams each build tendercli.HubDeps at the call,
-// so every reading sees the hub's current pairs.
-// `status` builds no tender wiring, since those seams run only when called.
+// The request file lives in the `hibernate` directory under the hub's board-level `.lym` directory.
+// Each pause, tender status reading and lift sees the hub's current pairs.
 // The request's notice is creel mail to the orch signed as `HIBERNATE`, never keys typed into the orch's pane.
-// `request` hands the engine whether the wake lifts the pause.
-// The value of `--resume-on-wake` answers it when the flag is given, true or false.
-// Otherwise the answer is read from the hub's hibernate.yaml through internal/hibernateconfig.
-// It is off when the hub holds no such file.
+// `--resume-on-wake`, true or false, decides whether the wake lifts the pause that `request` added.
+// Without the flag, the hub's hibernate.yaml decides, and it is off when the hub holds no such file.
 //
 // # The carrier
 //
-// `NewDobbyCarrier` builds the engine's Carrier over the same Deps for the prime.
+// `NewDobbyCarrier` returns the Carrier for the prime's dobby.
 // The running process's pid and start time are the carrier's identity.
-// `NewDobbyCarrier` also creates the hibernate directory.
-// It does so because the dobby's file watch opens only a directory that exists.
-// internal/beamcli runs the Carrier in the prime's dobby; the sequence's log lines go to that dobby's own output.
+// `NewDobbyCarrier` also creates the hibernate directory, since a file watch opens only a directory that exists.
+// The sequence's log lines go to the dobby's own output.
 //
 // # The hub stop's pause
 //
-// `PauseHub` runs the engine's `PauseAndConfirm` over the same Deps, with no request file.
-// `lym beam stop --all` calls it, so the hub stop pauses and confirms through the hibernate sequence's own function.
-// Its entry carries the caller label the stop names.
+// `PauseHub` pauses the hub and confirms the pause the same way the hibernate sequence does, with no request file.
+// Its pause entry carries the caller label it is given.
 //
 // # Spawns
 //
-// The machine's hibernate is `systemctl hibernate`, which returns once the job is queued;
-// a non-zero exit returns the exit and the last line of its output.
+// The machine's hibernate is `systemctl hibernate`, which returns once the job is queued.
 //
 // # Bounds
 //
-// The land lock probe takes the lock once and releases it at once,
-// so a taker that tries it in that instant polls again a second later, as a contended lock already makes it.
+// Checking whether the land lock is free holds it for an instant,
+// so another taker of the lock can find it contended then.
 package hibernatecli

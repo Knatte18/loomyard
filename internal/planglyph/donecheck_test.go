@@ -1,5 +1,8 @@
-// donecheck_test.go covers doneCheckVerdicts, the pure half of DoneChecks: the three done rules applied to a hand-built answer index, plus the coverage guard that refuses an answer set which does not cover a target the caller asked about.
-// It reads no repository at all, only the candidate files an ambiguous row writes under a temp root — DoneChecks' own resolve-backed half is covered by donecheck_resolve_test.go instead.
+// donecheck_test.go covers doneCheckVerdicts, the pure half of DoneChecks:
+// the three done rules applied to a hand-built answer index,
+// plus the coverage guard that refuses an answer set which does not cover a target the caller asked about.
+// It reads no repository, only the candidate files an ambiguous row writes under a temp root;
+// DoneChecks' own resolve-backed half is covered by donecheck_resolve_test.go instead.
 
 package planglyph
 
@@ -15,11 +18,6 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 )
 
-// TestDoneCheckVerdicts_UncoveredTargetIsInfrastructureNotAPass is the sabotage-proof for R5-6: an
-// answer index missing a target the entries name must NOT let that entry's blocking check pass
-// silently. Every key reaching doneCheckVerdicts was put into the resolve's own target list by
-// DoneChecks, so a missing answer is quarry's positional contract not holding — infrastructure,
-// never a verdict on the plan.
 func TestDoneCheckVerdicts_UncoveredTargetIsInfrastructureNotAPass(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,6 +29,8 @@ func TestDoneCheckVerdicts_UncoveredTargetIsInfrastructureNotAPass(t *testing.T)
 		display: "internal/greet#Farewell",
 	}}
 
+	// A target with no answer means quarry's positional contract did not hold:
+	// an infrastructure fault, never a verdict on the plan.
 	findings, err := doneCheckVerdicts(&planparser.Plan{}, "", entries, map[string]quarry.ResolveResult{}, nil)
 
 	if err == nil {
@@ -47,10 +47,6 @@ func TestDoneCheckVerdicts_UncoveredTargetIsInfrastructureNotAPass(t *testing.T)
 	}
 }
 
-// TestDoneCheckVerdicts_Rules pins the three done rules against a fully covering answer index, so the guard above cannot be satisfied by a version that simply always errors.
-// A blocking row also pins the detail's lookup: the key, quarry's status, the unit status of a missing member, each ambiguous candidate's file and build constraint, and for a Create or Rename new side answered not_found the unit's files and the name's declarations elsewhere.
-// An ambiguous row writes its candidate files under a temp root, where a pair partitioned by build constraints counts as resolved and so lands a Create and a Rename new side but still blocks a Delete and a Rename old side.
-//
 //testtiming:keep pins the ambiguous rows and the per-arm rule table, which the resolve-backed DoneChecks tests reach only for found and not_found
 func TestDoneCheckVerdicts_Rules(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -59,6 +55,8 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 	const key = "internal/greet#Thing"
 	card := planparser.Card{Number: 1, Slug: "card"}
 	const declaration = "\n\npackage greet\n\nfunc Thing() {}\n"
+	// A pair partitioned by build constraints counts as resolved:
+	// it lands a Create and a Rename new side, but still blocks a Delete and a Rename old side.
 	partitionedFiles := map[string]string{
 		"internal/greet/a.go": "//go:build linux" + declaration,
 		"internal/greet/b.go": "//go:build !linux" + declaration,
@@ -68,7 +66,8 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 		"internal/greet/b.go": "//go:build amd64" + declaration,
 	}
 	candidateFiles := []string{"internal/greet/a.go", "internal/greet/b.go"}
-	// declarations is the worktree listing every row is handed: one member of the key's unit, and the key's name declared in another unit.
+	// declarations is the worktree listing every row is handed:
+	// one member of the key's unit, and the key's name declared in another unit.
 	declarations := []quarry.Symbol{
 		{Glyph: glyph.Glyph{Lang: glyph.Go, Unit: "internal/greet", Name: "Other"}, ID: "internal/greet#Other", File: "internal/greet/greet.go"},
 		{Glyph: glyph.Glyph{Lang: glyph.Go, Unit: "internal/other", Name: "Thing"}, ID: "internal/other#Thing", File: "internal/other/thing.go"},
@@ -82,7 +81,8 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 		status  quarry.Status
 		// unit is the answer's unit status, read for not_found only.
 		unit quarry.Status
-		// files are written under the row's temp root, and candidates name the ambiguous answer's candidate files.
+		// files are written under the row's temp root,
+		// and candidates name the ambiguous answer's candidate files.
 		files      map[string]string
 		candidates []string
 		wantCheck  string
@@ -104,9 +104,7 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 		{"rename new missing", "rename-not-done-new", quarry.StatusNotFound, quarry.StatusFound, nil, nil, "rename-not-done",
 			[]string{key, "quarry answered not_found", "the unit exists and the member is missing", searched}},
 		{"multipart counts as resolved", "create-not-done", quarry.StatusMultipart, "", nil, nil, "", nil},
-		// Ambiguous means declarations with that name still exist, so the Delete direction blocks
-		// on it — the old single "resolved" boolean read ambiguous as "gone" and passed both of
-		// these (crucible round fable-high-r10, F1).
+		// Ambiguous means declarations with that name still exist, so the Delete direction blocks on it.
 		{"delete still ambiguous", "delete-not-done", quarry.StatusAmbiguous, "", nil, nil, "delete-not-done",
 			[]string{key, "quarry answered ambiguous"}},
 		{"rename old still ambiguous", "rename-not-done-old", quarry.StatusAmbiguous, "", nil, nil, "rename-not-done", nil},
@@ -162,13 +160,6 @@ func TestDoneCheckVerdicts_Rules(t *testing.T) {
 	}
 }
 
-// TestDoneCheckVerdicts_NotFoundDetail pins the finding for a Create target quarry answered not_found, read against the worktree's declarations.
-// A member its unit declares only with another parameter list is a signature-mismatch finding that leads with the declared signature and its file, for a Create target and a Rename new side alike.
-// A target with no parameter list stays create-not-done.
-// A target whose same-named member sits under another owner or unit stays create-not-done.
-// A Go target stays create-not-done.
-// A name declared in many other units names the nearest few and counts the rest,
-// and the unit's files are counted, never listed.
 func TestDoneCheckVerdicts_NotFoundDetail(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -189,7 +180,8 @@ func TestDoneCheckVerdicts_NotFoundDetail(t *testing.T) {
 	tests := []struct {
 		name     string
 		language string
-		// checkID is the done-check arm of the entry; empty means create-not-done.
+		// checkID is the done-check arm of the entry;
+		// empty means create-not-done.
 		checkID      string
 		key          string
 		declarations []quarry.Symbol

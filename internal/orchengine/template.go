@@ -1,6 +1,4 @@
 // template.go provides the default orch.yaml template.
-//
-// The template is embedded from template.yaml at build time.
 
 package orchengine
 

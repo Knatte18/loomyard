@@ -18,7 +18,8 @@ import (
 )
 
 // AncestorBase resolves base to its commit hash and reports whether that commit is an ancestor of HEAD.
-// When it is not, the hash is empty; a git refusal, such as an unknown commit, also counts as not an ancestor.
+// When it is not, the hash is empty;
+// a git refusal, such as an unknown commit, also counts as not an ancestor.
 func AncestorBase(worktree, base string) (string, bool) {
 	resolved, err := gitexec.Run([]string{"rev-parse", "--verify", base + "^{commit}"}, worktree)
 	if err != nil {
@@ -78,10 +79,10 @@ func parseRenames(output string) map[string]string {
 	return renames
 }
 
-// listPackages runs `go list` under every tag over one module of the worktree and returns its packages.
+// listPackages returns the packages of one module of the worktree under every tag.
 // Every directory it returns is relative to the worktree.
 // module is the module's slash-separated directory relative to the worktree, `.` for the root.
-// ctx bounds the spawn: a cancelled ctx kills a stalled `go list`.
+// A cancelled ctx kills a stalled `go list`.
 func listPackages(ctx context.Context, worktree, module string) ([]pkg, error) {
 	absolute, err := filepath.Abs(worktree)
 	if err != nil {

@@ -1,10 +1,10 @@
 // exec.go holds the clihelp package's exit state and its in-process Execute seam.
 // It also holds the RunE wrappers and root-execution helpers.
 
-// Package clihelp provides the shared cobra infrastructure used by cmd/lym and every CLI module.
+// Package clihelp provides the shared cobra infrastructure of lym and its CLI modules.
 // It holds the per-invocation exit state.
 // Its Execute and ExecuteIn seams run a module's command tree in process over an io.Writer.
-// It also holds the RunE wrapper for legacy handlers and the helpers that wrap Cobra errors in the JSON envelope.
+// It also holds the RunE wrapper for legacy handlers, and it wraps Cobra errors in the JSON envelope.
 //
 // It owns the global --json flag (InstallJSONHelp).
 // Under it, every command, leaf or group, prints its help as structured JSON and exits 0, and no command runs.
@@ -41,7 +41,7 @@ func init() {
 	cobra.MousetrapHelpText = ""
 }
 
-// ctxKey is an unexported type for context keys in this package,
+// ctxKey is the type for context keys in this package,
 // preventing collisions with keys defined in other packages.
 type ctxKey struct{}
 
@@ -49,7 +49,7 @@ type ctxKey struct{}
 var exitKey = ctxKey{}
 
 // exitState records the exit code, the abort flag, and the steps to run once execution ends for one CLI invocation.
-// It is allocated fresh per invocation by NewExitContext and is never shared across invocations.
+// Each invocation gets a fresh one, which is never shared across invocations.
 // That makes it safe for concurrent use across parallel tests.
 type exitState struct {
 	code   int
@@ -69,12 +69,11 @@ func onFinish(ctx context.Context, step func()) {
 }
 
 // Code returns the recorded exit code, which is 0 unless a non-zero code was recorded.
-// It exists so code outside clihelp can read the exit code, since the field itself is unexported.
 func (es *exitState) Code() int {
 	return es.code
 }
 
-// NewExitContext allocates a fresh *exitState, stores it in a child context derived from parent, and returns both.
+// NewExitContext returns a child context of parent and the fresh *exitState that context carries.
 // Call it once per CLI invocation.
 // Never store the returned *exitState in a package-level variable, since that would break parallel-test isolation.
 func NewExitContext(parent context.Context) (context.Context, *exitState) {
@@ -102,10 +101,10 @@ func SetExit(ctx context.Context, code int) {
 	es.code = code
 }
 
-// Abort records code as the exit code of the invocation carried by ctx and sets the abort flag.
-// Subsequent RunE bodies then short-circuit without executing.
-// A PersistentPreRunE calls it on a fatal setup error.
-// That keeps leaf commands from running against an uninitialised environment.
+// Abort records code as the exit code of the invocation carried by ctx and marks that invocation aborted.
+// Call it on a fatal setup error:
+// subsequent RunE bodies that check ShouldAbort then short-circuit without executing,
+// so no leaf command runs against an uninitialised environment.
 // It is a no-op when code is zero or when ctx carries no exit state.
 func Abort(ctx context.Context, code int) {
 	if code == 0 {
@@ -120,8 +119,8 @@ func Abort(ctx context.Context, code int) {
 }
 
 // ShouldAbort reports whether Abort was called on the exit state carried by ctx.
-// A RunE body should return nil at its start when this reports true.
-// A PersistentPreRunE that aborted has already written the error response and recorded the exit code.
+// A RunE body should return nil at its start when this reports true:
+// the code that aborted has already written the error response and recorded the exit code.
 func ShouldAbort(ctx context.Context) bool {
 	es := exitStateFromCtx(ctx)
 	if es == nil {
@@ -131,13 +130,12 @@ func ShouldAbort(ctx context.Context) bool {
 }
 
 // WrapRun adapts a legacy handler function with signature func(io.Writer, []string) int into a cobra RunE.
-// The returned RunE skips fn and returns nil when Abort was called on the command's context,
-// so a failing PersistentPreRunE keeps every leaf command body from running.
-// Otherwise it passes fn's exit code to SetExit.
+// The returned RunE skips fn and returns nil when Abort was called on the command's context.
+// Otherwise it records fn's exit code for the invocation.
 // It always returns nil, so cobra does not double-print over JSON output the handler already wrote.
 func WrapRun(fn func(out io.Writer, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		// The PersistentPreRunE that aborted has already written the error response and recorded the exit code.
+		// The code that aborted has already written the error response and recorded the exit code.
 		if ShouldAbort(cmd.Context()) {
 			return nil
 		}
@@ -149,11 +147,11 @@ func WrapRun(fn func(out io.Writer, args []string) int) func(*cobra.Command, []s
 // WrapRunCtx adapts a handler with signature func(context.Context, io.Writer, []string) int into a cobra RunE.
 // The handler receives cmd.Context() as its first argument, so it can read an injected cwd through lymcwd.CwdFrom.
 // The returned RunE skips fn and returns nil when Abort was called on the command's context.
-// Otherwise it passes fn's exit code to SetExit.
+// Otherwise it records fn's exit code for the invocation.
 // It always returns nil, so cobra does not double-print over JSON output the handler already wrote.
 func WrapRunCtx(fn func(ctx context.Context, out io.Writer, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		// The PersistentPreRunE that aborted has already written the error response and recorded the exit code.
+		// The code that aborted has already written the error response and recorded the exit code.
 		if ShouldAbort(cmd.Context()) {
 			return nil
 		}
@@ -166,14 +164,13 @@ func WrapRunCtx(fn func(ctx context.Context, out io.Writer, args []string) int) 
 // It silences cobra's error and usage output.
 // On a cobra error it writes the JSON error envelope to out and returns 1.
 // Otherwise it returns the exit code recorded by SetExit.
-// Callers configure cmd's output writers and args before the call;
-// this function supplies only the context, the silence flags, and the error wrapping.
+// Callers configure cmd's output writers and args before the call.
 func RunRootCtx(ctx context.Context, cmd *cobra.Command, out io.Writer) int {
-	// Silence cobra's own error printing: the JSON envelope replaces it, so callers get a parseable error shape.
+	// The JSON envelope replaces cobra's own error printing, so callers get a parseable error shape.
 	cmd.SilenceErrors = true
 
-	// Suppress the usage block on error paths: the command path already names the problem,
-	// and a usage dump bloats test snapshots.
+	// On error paths the command path already names the problem,
+	// and a usage block dump bloats test snapshots.
 	cmd.SilenceUsage = true
 
 	execCtx, es := NewExitContext(ctx)
@@ -182,9 +179,8 @@ func RunRootCtx(ctx context.Context, cmd *cobra.Command, out io.Writer) int {
 		step()
 	}
 	if err != nil {
-		// Wrap the cobra error in the standard JSON envelope.
-		// Unknown commands, bad flags and argument errors then share the shape of domain errors.
-		// TrimSpace strips the newline cobra appends to its error strings.
+		// In the standard JSON envelope, unknown commands, bad flags and argument errors share the shape of domain errors.
+		// cobra appends a newline to its error strings.
 		return output.Err(out, strings.TrimSpace(err.Error()))
 	}
 	return es.code
@@ -194,17 +190,16 @@ func RunRootCtx(ctx context.Context, cmd *cobra.Command, out io.Writer) int {
 // It silences cobra's error and usage output.
 // On a cobra error it writes the JSON error envelope to out and returns 1.
 // Callers configure cmd's output writers and args first.
-// cmd/lym and Execute both go through RunRoot, so the error wrapping has one implementation.
 func RunRoot(cmd *cobra.Command, out io.Writer) int {
 	return RunRootCtx(context.Background(), cmd, out)
 }
 
-// Execute runs a module's command tree in process, as tests drive a module without the lym root.
-// It writes stdout and stderr both into out, so in-process tests capture all output from one buffer.
-// It sets args and delegates to RunRoot for the context, the silence flags, and the JSON error wrapping.
+// Execute runs a module's command tree in process, without the lym root, and returns the exit code.
+// It writes stdout and stderr both into out, so one buffer captures all output.
+// A cobra error comes out there as the JSON error envelope.
 // A nil args runs the command with no arguments, never with the host process's own.
 func Execute(cmd *cobra.Command, out io.Writer, args []string) int {
-	// Merge stdout and stderr into one writer so in-process tests capture cobra's error text with the handler output.
+	// With one writer for stdout and stderr, an in-process test reads cobra's error text beside the handler output.
 	cmd.SetOut(out)
 	cmd.SetErr(out)
 
@@ -222,14 +217,13 @@ func inProcessArgs(args []string) []string {
 	return args
 }
 
-// ExecuteIn runs cmd with cwd seeded into its execution context.
+// ExecuteIn runs cmd with cwd seeded into its execution context, and returns the exit code.
 // Command bodies that call lymcwd.CwdFrom(cmd.Context()) see cwd instead of the process working directory.
-// It sets cmd's output and arguments first, then delegates to RunRootCtx.
-// cwd must be an absolute, non-empty path: lymcwd.WithCwd panics on an empty or relative cwd.
+// It writes stdout and stderr both into out, and a cobra error comes out there as the JSON error envelope.
+// cwd must be an absolute, non-empty path.
 // A nil args runs the command with no arguments, never with the host process's own.
 func ExecuteIn(cmd *cobra.Command, cwd string, out io.Writer, args []string) int {
-	// Stdout and stderr share one writer.
-	// An in-process test then reads cobra's error text beside the handler output.
+	// With one writer for stdout and stderr, an in-process test reads cobra's error text beside the handler output.
 	cmd.SetOut(out)
 	cmd.SetErr(out)
 
@@ -241,8 +235,8 @@ func ExecuteIn(cmd *cobra.Command, cwd string, out io.Writer, args []string) int
 // GroupRunE is the RunE for a parent command whose children are subcommands.
 // With arguments it returns an error naming the unknown subcommand.
 // Without arguments it prints the command's help.
-// Wire it as cmd.RunE = clihelp.GroupRunE on each group command: a bare invocation then prints help,
-// and an unknown subcommand emits a JSON error envelope through RunRoot.
+// Wire it as cmd.RunE = clihelp.GroupRunE on each group command:
+// an unknown subcommand then emits a JSON error envelope.
 func GroupRunE(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unknown subcommand %q for %q", args[0], cmd.CommandPath())

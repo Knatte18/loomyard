@@ -1,6 +1,6 @@
-// typesload.go gives the reference computation caller-uncovered and delete-before-reference share its type information: the loader seam, its real go list implementation, and the walk that turns loaded packages into resolved reference lines.
-// A load that fails or times out is logged and answered by the import-path scan, never by an error.
-// A load whose gate slot is not held within its bound, or that returns no type information, is answered the same way.
+// typesload.go gives the reference computation caller-uncovered and delete-before-reference share
+// its type information:
+// the loader seam, its real go list implementation, and the resolved reference lines of the loaded packages.
 
 package planglyph
 
@@ -33,15 +33,14 @@ type typesLoader interface {
 // typesLoadTimeout bounds one go list load, counted from the moment its slot is held.
 const typesLoadTimeout = 3 * time.Minute
 
-// typesSlotWait bounds the wait for a gate slot of an index whose caller names no bound of its own.
+// typesSlotWait bounds the wait for a gate slot of an index that has no bound of its own.
 const typesSlotWait = time.Minute
 
 // typesLoadSite names the load in its slot holder record and its wait record.
 const typesLoadSite = "plan gate caller-uncovered"
 
-// goListLoader is the typesLoader that runs go list through go/packages, offline and bounded by timeout.
+// goListLoader is the typesLoader that runs go list, offline and bounded by timeout.
 // With a slot pool it waits up to what slotWait returns for a slot before the load and notes the wait in waitDir.
-// It then runs the load under the flags of gateslot.HolderEnv.
 // Without a pool it loads at once.
 // It names each stage, the slot wait and the go list subprocess included, to progress.
 type goListLoader struct {
@@ -86,9 +85,8 @@ func scanStage(err error) string {
 	return "caller-uncovered and delete-before-reference checks by import-path scan, the type load having failed: " + err.Error()
 }
 
-// load runs packages.Load over dirs from root, test variants and the tier0 through tier3 build tags included.
-// Imports come from compiler export data, so only the packages of dirs are type-checked from source.
-// It returns an error when no slot is acquired, or when the load fails or outlives the loader's timeout, which starts once the slot is held.
+// load returns the packages of dirs under root, test variants and the tier0 through tier3 build tags included.
+// Only the packages of dirs are type-checked from source.
 func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, error) {
 	patterns := make([]string, len(dirs))
 	for i, dir := range dirs {
@@ -152,7 +150,7 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 }
 
 // loadEnv returns the environment of one go list load: the process environment with the proxy off and `-mod=readonly` in GOFLAGS.
-// With a slot pool it applies the flags gateslot.HolderEnv sets for a non-tier holder:
+// With a slot pool it applies the flags of a non-tier slot holder:
 // `-count=1` ahead of `-mod=readonly`, then `-p` from the pool's tier0 parallel and `-trimpath` after it.
 // It also names lease as the slot the load inherits.
 func (l goListLoader) loadEnv(lease *gateslot.Lease) ([]string, error) {
@@ -169,8 +167,7 @@ func (l goListLoader) loadEnv(lease *gateslot.Lease) ([]string, error) {
 
 // acquireSlot waits up to bound for a slot for a load over root.
 // It keeps a wait record in the loader's waitDir until the acquire returns, held or failed.
-// A wait past the bound is an error naming it.
-// A wait record that cannot be written is logged and skipped, since it only feeds the status display.
+// A failure to write the wait record is only logged, since the record only feeds the status display.
 func (l goListLoader) acquireSlot(root string, bound time.Duration) (*gateslot.Lease, error) {
 	if l.waitDir != "" {
 		waitPath, err := gateslot.WriteWait(l.waitDir, gateslot.Wait{Site: typesLoadSite, PID: os.Getpid(), Started: time.Now()})
@@ -192,10 +189,13 @@ func (l goListLoader) acquireSlot(root string, bound time.Duration) (*gateslot.L
 	return lease, nil
 }
 
-// loadTypedReferences loads the packages that can hold a subject's references and returns, from them, the checked files and the typed and unresolved references per subject.
-// The load covers the directories of candidates plus each subject's declaring directory, less every directory inside a nested module, since it runs from the root module.
-// It is skipped, with no loader called, when loader is nil, root holds no go.mod or no directory is left.
-// A failed load is logged by the loader and leaves everything empty; loadErr is its error, nil for a skipped load.
+// loadTypedReferences loads the packages that can hold a subject's references and returns, from them,
+// the checked files and the typed and unresolved references per subject.
+// The load covers the directories of candidates plus each subject's declaring directory,
+// less every directory inside a nested module.
+// It is skipped when loader is nil, root holds no go.mod or no directory is left.
+// A failed load leaves everything empty;
+// loadErr is its error, nil for a skipped load.
 // A load that yields no file with type information has failed too.
 func loadTypedReferences(plan *planparser.Plan, root string, subjects []coverageSubject, candidates []string, loader typesLoader) (checked map[string]bool, typed, unresolved []map[string][]int, loadErr error) {
 	checked, typed, unresolved = typedReferences(nil, root, subjects)
@@ -312,7 +312,9 @@ func hasParseError(pkg *packages.Package, filename string) bool {
 
 // isSubjectObject reports whether obj is the member subject names.
 // A package-level subject is an object of the subject's package scope with its name.
-// A method subject is a method of that name on the subject's receiver type in the subject's package, reached through a pointer, a generic instantiation, a promotion or a method value alike; a method of an interface or of another type is not.
+// A method subject is a method of that name on the subject's receiver type in the subject's package,
+// reached through a pointer, a generic instantiation, a promotion or a method value alike;
+// a method of an interface or of another type is not.
 func isSubjectObject(subject coverageSubject, obj types.Object) bool {
 	if obj.Name() != subject.name || obj.Pkg() == nil || obj.Pkg().Path() != subject.importPath {
 		return false

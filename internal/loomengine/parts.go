@@ -1,9 +1,6 @@
 // parts.go implements PartsTable, the Parts-Write row's seat-table builder.
-// The Parts producer is a prompt fed to the seat engine: one lead seat produces one artifact.
-// Its inputs are the decision record and the relevant list;
-// its output is the parts file, `_lym/parts/parts.md`, which splits the task into parts with a contract each.
-// PartsTable is a pure builder: it reads the stencils it composes from;
-// it does not stat the decision record, create `_lym/parts/`, or spawn anything.
+// Its one lead seat reads the decision record and the relevant list,
+// and writes `_lym/parts/parts.md`, which splits the task into parts with a contract each.
 
 package loomengine
 
@@ -41,12 +38,12 @@ var partsDepthFragments = map[string]string{
 
 // PartsTable builds the seatengine.Table of one Parts-Write run.
 // The lead seat reads the decision record and the relevant list, and it writes the parts file.
-// The opening stencil and the depth fragment that cfg.Parts.Depth names are read at call time from stencilsDir;
-// the seat engine renders the parent and edit directives from its geometry.
+// stencilsDir holds the opening stencil and the depth fragment that cfg.Parts.Depth names.
 // specsDir is told, never derived: this package is bound by the Told-Geometry Invariant.
-// The table carries no gate; the producer entry sets it.
-// A PATTERN directive that cannot be rendered fails the table;
-// a friction directive that cannot be rendered is left empty, and the failure is logged.
+// The table carries no gate; the caller sets it.
+// A friction directive that cannot be rendered is left empty, and the failure is logged.
+// The decision record need not exist.
+// It creates no `_lym/parts/` directory and spawns nothing.
 func PartsTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	choice, err := resolveModelChoice(cfg.Parts.Model, reg)
 	if err != nil {

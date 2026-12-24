@@ -3,10 +3,9 @@
 //
 // The default `GOTOOLCHAIN=auto` lets a go.mod's `go` or `toolchain` line choose the release that runs.
 // A line naming a release above the running one makes go download that release and run it in its own place.
-// LocalReadOnly sets `GOTOOLCHAIN=local`, which keeps the go command that was started.
-// It also appends `-mod=readonly` to GOFLAGS,
+// LocalReadOnly returns an environment with `GOTOOLCHAIN=local`, which keeps the go command that was started,
+// and with `-mod=readonly` appended to GOFLAGS,
 // so a go command that would change go.mod or go.sum fails instead of writing either.
-// It takes a whole environment, nil standing for the process's own, as exec.Cmd's Env does.
 //
 // It imports the standard library only.
 package gocmdenv

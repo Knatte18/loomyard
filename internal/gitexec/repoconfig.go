@@ -1,5 +1,4 @@
 // repoconfig.go reads the config a git child in a directory sees, and keeps it with its overrides per directory.
-// The read runs in process and asks git only where it cannot answer as git would.
 // A kept answer stands until a file the config was read from, or one it could be read from, changes.
 
 package gitexec
@@ -45,7 +44,7 @@ const (
 )
 
 // unfollowedConfigEnv are the environment variables that add config or change which repository git finds.
-// The in-process read does not follow them; while one is set, git lists the config itself.
+// The in-process read does not follow them.
 var unfollowedConfigEnv = []string{
 	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
 	"GIT_COMMON_DIR", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY",
@@ -55,7 +54,7 @@ var unfollowedConfigEnv = []string{
 const ceilingEnv = "GIT_CEILING_DIRECTORIES"
 
 // fileStamp is what a file looked like when it was stamped; a nil info means it was absent.
-// A stale stamp never matches, so the answer it guards is read again.
+// A stale stamp never matches.
 type fileStamp struct {
 	path  string
 	info  os.FileInfo
@@ -112,7 +111,6 @@ type configStore struct {
 var repoConfigs = configStore{kept: map[string]keptConfig{}}
 
 // overridesFor returns the -c arguments that override the program-running keys the repository's config sets for cwd.
-// It fails when the config cannot be read, or for a key no -c can name.
 func (s *configStore) overridesFor(cwd string) ([]string, error) {
 	kept, err := s.configFor("", cwd, true)
 	if err != nil {
@@ -123,11 +121,8 @@ func (s *configStore) overridesFor(cwd string) ([]string, error) {
 
 // configFor returns the config a git child in cwd sees.
 // gitDir names the repository's git directory, and empty leaves the repository to be found from cwd.
-// It reads the config again unless every file of the last read still looks as it did.
-// A file is stamped before the read that depends on it;
-// one the read first names is stamped stale, so the next call reads again with it stamped.
-// With gitAllowed unset a read starts no git: it fails where only git could list the config or name the system file.
-// It fails when the config cannot be read.
+// It returns the answer of the last read while every file of that read still looks as it did.
+// With gitAllowed unset it starts no git.
 func (s *configStore) configFor(gitDir, cwd string, gitAllowed bool) (keptConfig, error) {
 	storeKey := configStoreKey(gitDir, cwd)
 	s.mu.Lock()
@@ -137,6 +132,7 @@ func (s *configStore) configFor(gitDir, cwd string, gitAllowed bool) (keptConfig
 		return kept, nil
 	}
 
+	// A file is stamped before the read that depends on it, so a change during the read is not missed.
 	var watched []string
 	if _, geometry, err := dotgit.FindRoot(cwd); err == nil {
 		watched = candidateConfigFiles(geometry)
@@ -170,6 +166,7 @@ func (s *configStore) configFor(gitDir, cwd string, gitAllowed bool) (keptConfig
 		seen[path] = true
 		stamp, stamped := before[path]
 		if !stamped {
+			// A file the read first names is stamped stale, so the next call reads again with it stamped.
 			stamp = fileStamp{path: path, stale: true}
 		}
 		kept.stamps = append(kept.stamps, stamp)
@@ -198,10 +195,8 @@ func configStoreKey(gitDir, cwd string) string {
 // They come in the order `git config --list` lists them.
 // gitDirArgs are the global options a call names the repository's git directory with, as `--git-dir=<path>`;
 // with none, the repository is found from cwd.
-// It reads the config in process and keeps the answer until a file it depends on changes.
-// It lists the config with git only where the in-process read cannot answer as git would.
-// It fails for global options other than one `--git-dir=<path>`, and when git cannot list the config;
-// a caller then asks git itself.
+// The answer is kept until a file it depends on changes.
+// It may start git.
 // The returned slice is the caller's own.
 func RepositoryConfig(gitDirArgs []string, cwd string) ([]dotgit.ConfigEntry, error) {
 	gitDir, named := gitDirOf(gitDirArgs)
@@ -227,8 +222,6 @@ func candidateConfigFiles(geometry dotgit.Geometry) []string {
 
 // readConfig returns the config a git child in cwd sees, and the files it depends on, present or not.
 // gitDir names the repository's git directory, and empty leaves the repository to be found from cwd.
-// It reads the config in process and lists it with git only where that read cannot answer as git would.
-// It fails when git cannot list the config.
 func readConfig(gitDir, cwd string) (entries []dotgit.ConfigEntry, files []string, err error) {
 	entries, files, err = readConfigInProcess(gitDir, cwd, true)
 	if err == nil {
@@ -246,8 +239,8 @@ func readConfig(gitDir, cwd string) (entries []dotgit.ConfigEntry, files []strin
 	return entries, configFiles(top, entries), nil
 }
 
-// readConfigInProcess returns the config a git child in cwd sees, and the files it depends on, as readConfig does.
-// It fails wherever the in-process read cannot answer as git would, with no git listing in its place.
+// readConfigInProcess returns the config a git child in cwd sees, and the files it depends on, present or not.
+// gitDir names the repository's git directory, and empty leaves the repository to be found from cwd.
 // gitAllowed lets the read ask `git var` for the system config file's place.
 func readConfigInProcess(gitDir, cwd string, gitAllowed bool) ([]dotgit.ConfigEntry, []string, error) {
 	sources, err := configSources(gitAllowed)
@@ -262,10 +255,7 @@ func readConfigInProcess(gitDir, cwd string, gitAllowed bool) ([]dotgit.ConfigEn
 }
 
 // configSources returns the config files git reads outside a repository, as the environment and git's build place them.
-// The system file's place comes from the environment, or else from `git var` once per process.
 // With gitAllowed unset it asks no git.
-// It then fails while the system file's place is neither in the environment nor named by an earlier `git var`.
-// It fails for an environment the in-process read does not follow, and when git cannot name its system file.
 func configSources(gitAllowed bool) (dotgit.ConfigSources, error) {
 	for _, name := range unfollowedConfigEnv {
 		if _, set := os.LookupEnv(name); set {
@@ -315,7 +305,7 @@ func configSources(gitAllowed bool) (dotgit.ConfigSources, error) {
 	return sources, nil
 }
 
-// systemConfigPlace holds the system config file of the git RealGit resolves, once `git var` has named it.
+// systemConfigPlace holds the system config file of the real git, once `git var` has named it.
 // It is safe for concurrent use.
 type systemConfigPlace struct {
 	mu       sync.Mutex
@@ -327,8 +317,9 @@ type systemConfigPlace struct {
 // systemConfigFile is the process's one answer of `git var` for the system config file.
 var systemConfigFile systemConfigPlace
 
-// ask returns the system config file, asking `git var` the first time and keeping its answer, a failure included.
-// git runs in the temporary directory, so no repository's config can fail the call.
+// ask returns the system config file as `git var` names it.
+// The first answer, a failure included, stands for every later call.
+// No repository's config can fail the call.
 func (p *systemConfigPlace) ask() (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -342,8 +333,7 @@ func (p *systemConfigPlace) ask() (string, error) {
 	return p.path, p.err
 }
 
-// known returns the system config file an earlier ask named, and starts no git.
-// It fails when no ask has answered yet.
+// known returns the system config file `git var` has already named, and starts no git.
 func (p *systemConfigPlace) known() (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -391,8 +381,6 @@ func includeTarget(origin, value string) string {
 }
 
 // listConfig runs `git config --list` in cwd, naming gitDir with --git-dir when it is set, and returns its entries.
-// A git that exits non-zero, as on a malformed config file, returns a *GitError;
-// a git that could not run returns the exec error.
 func listConfig(gitDir, cwd string) ([]dotgit.ConfigEntry, error) {
 	args := configListArgs
 	if gitDir != "" {
@@ -406,8 +394,7 @@ func listConfig(gitDir, cwd string) ([]dotgit.ConfigEntry, error) {
 }
 
 // runUnconfined runs git with args in cwd, without lym's hooks or overrides, and returns its stdout.
-// It serves the reads that run no hook and no program a repository's config names.
-// A git that exits non-zero returns a *GitError; a git that could not run returns the exec error.
+// args must name a read that runs no hook and no program a repository's config names.
 func runUnconfined(args []string, cwd string) (string, error) {
 	logger.Debug("gitexec: spawn", "subcommand", subcommand(args), "dir", cwd)
 	git, err := RealGit()

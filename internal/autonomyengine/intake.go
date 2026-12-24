@@ -56,14 +56,14 @@ type leftOutIssue struct {
 // runIntake runs the intake timer at now, and reports whether a listing that started no agent owes triage its line.
 // It runs once interval has passed since the last listing, where the intake row gives the module the step at reading.
 // A zero interval runs nothing.
-// The listing's time is kept whatever the verb gives, so a failure is tried again at the next interval.
-// The verb leaves out each failed issue, and each issue already named as waiting while it reads untrusted.
-// The memory drops a failed issue once the verb's left-out list lacks it,
+// A failure is tried again at the next interval.
+// The listing leaves out each failed issue, and each issue already named as waiting while it reads untrusted.
+// The memory drops a failed issue once the listing's left-out list lacks it,
 // and a named issue once that list no longer shows it untrusted.
-// With no agent started, the orch is mailed the waiting issues the verb printed, each named once.
+// With no agent started, the orch is mailed the listing's waiting issues, each named once.
 // A start that failed after the listing mails the waiting issues the same.
 // They are then named while the start keeps failing.
-// A listing that prints a flood of waiting issues mails the orch one line naming their count and first numbers,
+// A listing with a flood of waiting issues mails the orch one line naming their count and first numbers,
 // and no later one does until a listing finds no flood.
 func (m *Module) runIntake(ctx context.Context, now time.Time, interval time.Duration, reading stopclass.Reading) (bool, error) {
 	if interval <= 0 || stopclass.Decide(stopclass.ActionIntake, reading) != stopclass.VerdictModule {
@@ -157,7 +157,7 @@ func (s intakeStart) leftOut(number int, untrusted bool) bool {
 
 // handIntakeConclusion mails the orch an intake agent's conclusion, the operator's channel named at reading.
 // Once mailed, the memory takes the issues it reports failed and those it names as waiting for vetting.
-// A memory that is not written leaves the line mailed; the next listing then takes those issues in again.
+// A failure to remember those issues is only logged, and the next listing then takes them in again.
 func (m *Module) handIntakeConclusion(line Line, reading stopclass.Reading) Outcome {
 	outcome := m.mailOutcome(item{kind: intakeKind, line: line.Text, reach: stopclass.OperatorReach(reading)}, stopclass.VerdictOrch)
 	if outcome.Kind != OutcomeMailed {
@@ -173,12 +173,13 @@ func (m *Module) handIntakeConclusion(line Line, reading stopclass.Reading) Outc
 	return outcome
 }
 
-// waitingLine names the issues summary describes as waiting for the operator's vetting.
+// waitingLine returns the line that names the issues summary describes as waiting for the operator's vetting.
 func waitingLine(summary string) string {
 	return "the intake timer started no agent; waiting for the operator's vetting, left open on GitHub and off the board: " + summary
 }
 
-// floodLine names the flood of issues summary describes, which keeps the intake timer from starting any agent.
+// floodLine returns the line that names the flood of issues summary describes,
+// which keeps the intake timer from starting any agent.
 func floodLine(summary string) string {
 	return "the intake timer starts no agent, trusted issues included, while a flood of issues waits for the operator's vetting, " +
 		"left open on GitHub and off the board: " + summary +

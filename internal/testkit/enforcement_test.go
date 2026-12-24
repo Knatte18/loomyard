@@ -1,3 +1,6 @@
+// enforcement_test.go enforces the import rules of the test support:
+// which files may import it, and which packages it may import.
+
 package testkit
 
 import (
@@ -51,7 +54,7 @@ var kitDeniedImports = []string{
 
 // kitMayImport reports whether the kit named kit may carry the denied import ip.
 // lymbin, testmain, tmuxkit, llmkit and execkit may import `os/exec`, each within the bound its package doc states.
-// tmuxkit alone may import testmain, whose key registry and server kill it builds on.
+// tmuxkit alone may import testmain, which it builds on.
 func kitMayImport(kit, ip string) bool {
 	switch ip {
 	case "os/exec":
@@ -84,10 +87,13 @@ var testmainClosure = map[string][]string{
 	"internal/testkit/tiergate": nil,
 }
 
+// isTestkitPath reports whether p is the import path of testkit or of a package under it.
 func isTestkitPath(p string) bool {
 	return p == testkitImport || strings.HasPrefix(p, testkitImport+"/")
 }
 
+// isCLIImport reports whether p is the import path of a package directly under the module's internal/
+// whose name ends in "cli".
 func isCLIImport(p string) bool {
 	rest, ok := strings.CutPrefix(p, modulePath+"internal/")
 	return ok && !strings.Contains(rest, "/") && strings.HasSuffix(rest, "cli")
@@ -154,7 +160,6 @@ func testkitFindings(rel string, imports []string) (importer, cli, spawning []st
 	return importer, cli, spawning
 }
 
-// TestTestkitFindings proves which imports of test support, and by it, are findings.
 func TestTestkitFindings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -195,7 +200,6 @@ func TestTestkitFindings(t *testing.T) {
 }
 
 // TestEnforcement_ScankitStdlibOnly fails when a non-test scankit file imports a package outside the standard library.
-// A narrowed gate runs it only when a scankit file changes; a whole gate always runs it.
 //
 //lym:guard
 //lym:watch internal/testkit/scankit/*.go
@@ -205,7 +209,6 @@ func TestEnforcement_ScankitStdlibOnly(t *testing.T) {
 }
 
 // TestEnforcement_PermkitStdlibOnly fails when a non-test permkit file imports a package outside the standard library.
-// A narrowed gate runs it only when a permkit file changes; a whole gate always runs it.
 //
 //lym:guard
 //lym:watch internal/testkit/permkit/*.go
@@ -214,10 +217,10 @@ func TestEnforcement_PermkitStdlibOnly(t *testing.T) {
 	scankit.AssertImportAllowlist(t, "internal/testkit/permkit")
 }
 
-// TestEnforcement_TestmainClosureReachesNoDirectoryNames holds every package testmain links to a closed import set.
+// TestEnforcement_TestmainClosureReachesNoDirectoryNames holds every package testmain links to a closed import set,
+// and every import the set lists must be in use.
 // Every test binary links that closure, so a package added to it reaches every test binary;
 // the set keeps lym's directory names and logger out of it.
-// It also fails when a listed import is no longer imported.
 //
 //lym:guard
 //lym:watch internal/testkit/testmain/*.go internal/lock/oslock/*.go internal/proc/*.go internal/testkit/costkit/*.go internal/testcost/*.go internal/testkit/tiergate/*.go
@@ -233,9 +236,7 @@ func TestEnforcement_TestmainClosureReachesNoDirectoryNames(t *testing.T) {
 }
 
 // TestEnforcement_FabrickitLeafOnly holds the imports of non-test fabrickit files to a closed set.
-// The set is the standard library, fabric's layout and fabric's core.
-// It also fails when the layout or the core is no longer imported.
-// A narrowed gate runs it only when a fabrickit or scankit file changes; a whole gate always runs it.
+// The set is the standard library, fabric's layout and fabric's core, and the last two must both be imported.
 //
 //lym:guard
 //lym:watch internal/testkit/fabrickit/*.go internal/testkit/scankit/*.go

@@ -1,6 +1,5 @@
 // status.go defines Status, the loom-owned product payload that shedengine.Status carries verbatim.
-// It holds the handoff pointers that a spawn-time lym command writes;
-// shedengine round-trips them without inspecting them.
+// It holds the handoff pointers written at spawn time.
 
 // Package loomengine holds loom's own engine pieces.
 // They are the status product payload and the guard that refuses a status file inherited from another task.
@@ -8,10 +7,9 @@
 // It also holds the discussion, raddle, plan and review tables a loom run reads.
 package loomengine
 
-// Status is loom's product payload, carried verbatim inside shedengine.Status.Product per
+// Status is loom's product payload, carried verbatim inside the status file's shell per
 // contracts/specs/loom-status-spec.md.
-// The rest of the shell that carries it belongs to shedengine.Status and is documented in the shedengine package doc;
-// this type is only loom's half.
+// It is only loom's half of that file.
 // StartSha is optional, so it is a pointer that is nil for JSON null or absent; Slug and Parent are required values.
 // The zero Status value is invalid.
 type Status struct {

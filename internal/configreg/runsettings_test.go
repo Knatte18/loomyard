@@ -17,8 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPrepareRunSettings pins PrepareRunSettings over the real registry:
-// the documents it returns and the refusals that name the module and key.
 func TestPrepareRunSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -438,7 +436,6 @@ func TestPrepareRunSettings(t *testing.T) {
 	}
 }
 
-// TestMoveSettings pins how the old keys of a module-keyed settings object move, below a prefix and from the root.
 func TestMoveSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -546,8 +543,6 @@ func TestMoveSettings(t *testing.T) {
 	})
 }
 
-// TestLayerRunSettings pins how a task's run settings lie over its run profile's:
-// per key, per module, and with each side's refusal naming its source.
 func TestLayerRunSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -623,8 +618,6 @@ func TestLayerRunSettings(t *testing.T) {
 	}
 }
 
-// TestProfilesCheckLoad pins the profiles module's load check: the template's starting profiles pass,
-// and a hub file profile with a key no module takes is refused naming the profile.
 func TestProfilesCheckLoad(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

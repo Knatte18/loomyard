@@ -1,4 +1,4 @@
-// recordjson.go declares the indented-JSON writer and reader the tackler's attempt, envelope and marker records share.
+// recordjson.go declares the writer and reader of indented-JSON record files.
 
 package sheddriver
 
@@ -13,7 +13,6 @@ import (
 )
 
 // writeRecordJSON creates path's directory and writes v there as indented JSON, replacing any earlier file atomically.
-// A failed or killed write leaves the earlier file, or none, never a partial one.
 func writeRecordJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

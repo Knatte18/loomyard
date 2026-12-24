@@ -46,7 +46,7 @@ func removeRunRecord(t *testing.T, rec *Record) {
 	}
 }
 
-// markRunInterrupted rewrites rec's shuttle run record as lym's reconcile leaves a run a machine stop ended:
+// markRunInterrupted rewrites rec's shuttle run record to that of a run a machine stop ended:
 // stopped and interrupted.
 func markRunInterrupted(t *testing.T, rec *Record) {
 	t.Helper()
@@ -69,8 +69,6 @@ func markRunInterrupted(t *testing.T, rec *Record) {
 	}
 }
 
-// TestAwait pins the order done, asking, a gone strand and timeout are decided in.
-// It also pins that every terminal result stops the strand once.
 func TestAwait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

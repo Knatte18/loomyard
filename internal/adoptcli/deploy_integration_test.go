@@ -1,4 +1,4 @@
-// deploy_integration_test.go reads the deploy step's state over a hubforge hub.
+// deploy_integration_test.go reads the deploy step's state over a fixture hub.
 // The hub's landing config and prime history decide that state.
 
 package adoptcli_test
@@ -34,8 +34,6 @@ func seedLandingConfig(t *testing.T, h *hubforge.Hub, yaml string) {
 	}
 }
 
-// TestReadDeployState reads the deploy state over one hub whose prime gains one commit on top of its copied commit.
-// Its rows run in order, each committing its landing config when it differs from the row before's.
 func TestReadDeployState(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

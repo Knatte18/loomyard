@@ -57,7 +57,8 @@ type boardField struct {
 	Name, Label string
 	// Kind is hidden, text, area, select or labels.
 	Kind string
-	// Value is the field's canonical text; a labels field's is its checked labels, comma-separated.
+	// Value is the field's canonical text;
+	// a labels field's is its checked labels, comma-separated.
 	Value string
 	// Shown is a text field's value as the operator reads it.
 	Shown string
@@ -81,12 +82,14 @@ type boardForm struct {
 	Name   string
 	Title  string
 	Action string
-	// Slug and Revision are posted hidden; a create has neither.
+	// Slug and Revision are posted hidden;
+	// a create has neither.
 	Slug, Revision string
 	Fields         []boardField
 	// Submit labels the send button, empty for a form that offers no save.
 	Submit string
-	// Cancel closes the form, and CancelText names the link.
+	// Cancel closes the form,
+	// and CancelText names the link.
 	Cancel     panelLink
 	CancelText string
 	// Refusal is the line over the form of a write that did not land.
@@ -107,7 +110,8 @@ func (f boardForm) HasDetails() bool {
 // boardAction is one write or form a row offers.
 type boardAction struct {
 	Label string
-	// Open links to the form the action opens; an action with none writes at once.
+	// Open links to the form the action opens;
+	// an action with none writes at once.
 	Open     *panelLink
 	URL      string
 	Fields   []boardPair

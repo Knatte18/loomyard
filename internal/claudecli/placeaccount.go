@@ -1,5 +1,5 @@
 // placeaccount.go implements `lym claude account set` run in the prime or a beam:
-// the write of beam.account through the config verb, and the detached relaunch of the worktree's orch on the new account.
+// the write of beam.account, and the detached relaunch of the worktree's orch on the new account.
 
 package claudecli
 
@@ -24,11 +24,9 @@ import (
 var orchAccountKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AccountKey)
 
 // setPlaceAccount sets the account the orch of the prime or beam at location runs under to value; kind says which it is.
-// It refuses a value of no form, a letter the hub's list lacks and a letter whose number this machine does not register.
-// It also refuses a worktree whose local override file holds a key it would write.
-// When the worktree's own files set no beam.task_account, the tasks keep the account they resolve to before the change.
-// It does that by writing the account there.
-// It writes both keys through the config verb, which commits and syncs them:
+// When the worktree's own files set no beam.task_account,
+// it also sets that key to the account the tasks resolve to before the change, so they keep it.
+// Its writes are committed and synced,
 // in a beam's own beam.yaml, and in the prime in the Bolt checkout's beam.yaml, the prime's tracked config.
 // It then starts the orch's relaunch detached and returns once it started; the relaunch waits for this process to exit.
 // It returns the task account it wrote, empty when it wrote none.

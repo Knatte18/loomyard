@@ -16,9 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// reminderRewrite is a reinterpretation of slack.yaml's remind_after_min.
+// reminderRewrite reinterprets slack.yaml's remind_after_min.
 // It rewrites 10 to 600, flags 0 and writes 600 into an absent file.
-// It fails on a file holding "broken" and leaves any other value as it is.
+// It leaves any other value as it is.
 func reminderRewrite(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	switch {
 	case existing == nil:

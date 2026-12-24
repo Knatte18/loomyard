@@ -53,17 +53,18 @@ type Runner struct {
 	Tied func(proc.TreeRecord)
 }
 
-// RunLine runs one `**Verify:**` line through verifyrun in the worktree, writing its output to out.
+// RunLine runs one `**Verify:**` line in the worktree, writing its output to out.
 // It returns how the line failed, or the empty string when it passed.
 // Cancelling ctx during the slot wait fails the line; during the run it ends the line's process group.
-// A failure reads `exited <code>`, `failed to start: <err>`, or `timed out after <timeout>`.
-// A failed slot wait reads `could not acquire a gate slot: <err>`.
-// A `lym gate test` call that holds `--wait` runs unslotted and outside the timeout.
-// The gate's own pre-tier ceiling and tier timeouts bound it.
-// Any other line takes one slot of the pool and waits for it without a cap.
-// Its timeout counts from the moment the slot is held.
-// It runs with the environment that gateslot.HolderEnv returns.
-// Neither sees gateslot.PrebuiltLymEnv: a line's own go test builds lym once per test binary.
+// A `lym gate test` call that holds `--wait` takes its own slots and runs unslotted and outside the timeout,
+// since the gate's own pre-tier ceiling and tier timeouts bound it.
+// Any other line, a gate call without `--wait` included, runs under the timeout.
+// With a pool, such a line takes one slot of it and waits for it without a cap,
+// its timeout counts from the moment the slot is held,
+// and a gate call inside it inherits the slot instead of taking a second.
+// No line sees the prebuilt-lym variable, because a line's own go test builds lym once per test binary.
+// No line sees the strand-name variable,
+// so a gate call inside a line runs in-process and never takes the capped form of a strand.
 func (r Runner) RunLine(ctx context.Context, line string, out io.Writer) string {
 	line = strings.TrimSpace(line)
 	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
@@ -94,14 +95,16 @@ func (r Runner) RunLine(ctx context.Context, line string, out io.Writer) string 
 	return r.execute(ctx, line, env, out, r.timeout())
 }
 
+// phase tells Phase, when set, whether the line's slot wait or its run comes next.
 func (r Runner) phase(slotWait bool) {
 	if r.Phase != nil {
 		r.Phase(slotWait)
 	}
 }
 
-// IsGateCall reports whether line is exactly one `lym gate test` call that holds `--wait` before any `--` and no shell control operator.
-// Such a line blocks for its slots itself, so a runner leaves it unslotted and unbounded.
+// IsGateCall reports whether line is exactly one `lym gate test` call
+// that holds `--wait` before any `--` and no shell control operator.
+// Such a line blocks for its slots itself, so it needs no slot or timeout from its caller.
 func IsGateCall(line string) bool {
 	for _, operator := range controlOperators {
 		if strings.Contains(line, operator) {
@@ -128,6 +131,7 @@ func IsGateCall(line string) bool {
 	return false
 }
 
+// timeout returns Timeout, or DefaultTimeout when Timeout is zero or negative.
 func (r Runner) timeout() time.Duration {
 	if r.Timeout <= 0 {
 		return DefaultTimeout
@@ -161,7 +165,7 @@ func (r Runner) execute(ctx context.Context, line string, env []string, out io.W
 }
 
 // acquire takes one slot, keeping a wait record in the wait directory until the acquire returns.
-// A wait record that cannot be written is logged and skipped, since it only feeds the status display.
+// A failure to write the record is only logged, since the record is for display only.
 func (r Runner) acquire(ctx context.Context) (*gateslot.Lease, error) {
 	if r.WaitDir != "" {
 		waitPath, err := gateslot.WriteWait(r.WaitDir, gateslot.Wait{Site: slotSite, PID: os.Getpid(), Started: time.Now()})

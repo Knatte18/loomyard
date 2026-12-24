@@ -10,9 +10,6 @@ import (
 )
 
 // RecipeEngines returns the distinct engine names of the rows of the recipe source, sorted.
-// It derives the engines from the recipe rather than a hand-maintained list.
-// A parse failure panics, naming shedcheckkit.
-// A recipe that does not parse is a build-time defect, not a runtime condition.
 func RecipeEngines(source []byte) []string {
 	recipe, err := shedbuild.Parse(source)
 	if err != nil {

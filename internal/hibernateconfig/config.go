@@ -32,7 +32,7 @@ type Config struct {
 }
 
 // ConfigSpec returns the hibernate module's layered-load spec.
-// The module is hub-wide, and its one key decides whether every pair's run goes on after a wake,
+// The module is hub-wide, and its resume_on_wake key decides whether every pair's run goes on after a wake,
 // so the local layer refuses it.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
@@ -45,9 +45,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the hibernate module's configuration through the hub-wide layer stack under dirs.
-// A hub whose base file is absent resolves the template,
-// so a hibernate request never fails on a hub not yet reconciled.
+// LoadConfig loads the hibernate module's hub-wide configuration under dirs.
+// A hub whose base file is absent, such as one not yet reconciled, resolves the template.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

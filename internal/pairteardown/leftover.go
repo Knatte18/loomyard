@@ -1,7 +1,6 @@
-// leftover.go removes three kinds of pair that no run's own pair removal takes.
-// One is the local pair of a run this machine handed over.
-// One is an orphan pair that no board entry or batten record names.
-// One is the bench pairs a run's darn writer made, which the run's teardown removes.
+// leftover.go removes the pairs no run's own pair removal takes:
+// the local pair of a run this machine handed over, an orphan pair that no board entry or batten record names,
+// and the bench pairs a run's darn writer made.
 
 package pairteardown
 
@@ -25,10 +24,10 @@ import (
 )
 
 // RemoveHandedOverPair removes the local pair of slug, a run this machine handed over to the machine that owns it now.
-// It ends this machine's processes for the run first, then the pair's session.
-// That session stays live when the hand-over ran inside the pair.
+// It ends this machine's processes for the run and the pair's session,
+// which stays live when the hand-over ran inside the pair.
 // The removal is local: it takes no origin step and writes no board or batten record, so a hold does not stop it.
-// The hand-over archived the pair's tips, so the removal answers dirtiness with force.
+// It removes a dirty pair too, since the hand-over archived the pair's tips.
 func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 	if err := EndSubjectProcesses(prime, slug, false); err != nil {
 		return Result{}, fmt.Errorf("pairteardown: remove the handed-over pair %q: end its processes: %w", slug, err)
@@ -52,9 +51,6 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 // It commits the pair's uncommitted files onto the archived tip.
 // It then ends the pair's session and removes the pair, leaving its branches on origin and settling no board claim.
 // A failed archive removes nothing.
-// It first reads again that the pair is still an orphan.
-// It returns an error naming the reason, with nothing touched, when a board entry names the slug.
-// It does the same when a batten run directory names the slug or a process registered under it lives.
 // A review pair is archived nowhere on origin:
 // its uncommitted paths are kept under a local snapshot tag and its records under a local set-aside tag.
 func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) (Result, error) {
@@ -87,7 +83,7 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 
 // RemoveBenchPairs tears down every bench pair of the task taskSlug in the hub and returns their slugs.
 // A darn writer makes such pairs for its own bench, forked from its task worktree, and none may outlive its run.
-// Each pair's live processes are ended first, so a driver still running in it does not get the removal refused.
+// Each pair's live processes are ended first.
 // Its tips that origin lacks are then archived under owner archive tags pushed to origin.
 // Its uncommitted files are committed onto the archived tip.
 // The pair is then torn down with force.

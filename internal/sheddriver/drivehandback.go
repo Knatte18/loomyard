@@ -1,5 +1,5 @@
 // drivehandback.go holds what every shed-driver hand-back leaves behind:
-// a Go-authored stop report, the park the recipe's Park seam performs, and the parent notices the notify rules send.
+// a Go-authored stop report, the run's park and the parent notices.
 
 package sheddriver
 
@@ -19,7 +19,7 @@ const driveNoticeTail = "Answer briefly, then continue your task."
 
 // driveAttemptNote is one tackler or arbiter attempt as the stop report and the hand-back record it.
 type driveAttemptNote struct {
-	// Role is the agent that judged the stop: TacklerRole or the arbiter seam's Role.
+	// Role is the agent that judged the stop: TacklerRole or the arbiter's role.
 	Role        string
 	Number      int
 	Verdict     string
@@ -50,12 +50,10 @@ type driveHandBack struct {
 }
 
 // driveNotices returns the messages a hand-back sends its parent, each ending in driveNoticeTail.
-// Watched, a batten announces the run and retries a matching verify halt itself.
-// Only the parent notice, a question and a friction-failed done are sent.
-// So is the line naming the run-id and the stop report at a blocked stop the tackler or the arbiter was asked to judge.
-// Batten still sends its own state-changed notice once the run parks, so the parent hears both at such a stop.
-// Unwatched, the same are sent, plus that run-id line at every other hand-back;
-// a done stop sends nothing else.
+// watched says a batten watches the run.
+// The parent notice, a question and a friction-failed done are sent, watched or not.
+// When none of those applies, a line naming the run-id and the stop report is sent for a stop that is not done,
+// if the run is unwatched or the stop is a blocked one the tackler or the arbiter was asked to judge.
 // A question and a run-id line also carry reason, the stop's own, on one line.
 // Every notice ends with h.Stamp.
 func driveNotices(h driveHandBack, reason string, watched bool) []string {
@@ -98,7 +96,8 @@ type driveReport struct {
 	Sends         []string
 }
 
-// render writes the report as markdown, one fact per line; an empty friction directory reads none.
+// render returns the report as markdown, one fact per line;
+// an empty friction directory reads none.
 func (r driveReport) render() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Drive report for run `%s`\n\n", r.RunID)
@@ -134,13 +133,15 @@ func (r driveReport) render() string {
 
 // HandBackDeps is every seam and fixed value a hand-back reads.
 type HandBackDeps struct {
-	// ReportPath is where the stop report is written; the driver replaces it with a fresh path for each hand-back.
+	// ReportPath is where the stop report is written;
+	// a value set here is replaced with a fresh path for each hand-back.
 	ReportPath string
-	// Notify queues one line for the parent at stop; sent is false, with a nil error, when the recipe sends none here.
+	// Notify queues one line for the parent at stop;
+	// sent is false, with a nil error, when the recipe sends none here.
 	Notify func(stop Stop, line string) (sent bool, err error)
 	// OrchRecorded reports whether an orch strand is recorded to receive a notice.
 	OrchRecorded func() (bool, error)
-	// Park records the stop report at reportPath as the run's park; an error means the park could not be recorded.
+	// Park records the stop report at reportPath as the run's park.
 	Park func(reportPath string) error
 	// Now is the clock.
 	Now func() time.Time
@@ -150,9 +151,9 @@ type HandBackDeps struct {
 // Each notice goes to the recipe's notify seam when an orch strand is recorded;
 // otherwise the line is logged and posted nowhere, and the report alone carries it.
 // Every send, declined send, failed send and unqueued line is one line of the report.
-// The report is written at ReportPath, creating its directory, and a write failure is returned.
-// A hand-back describing a friction-failed done stops there, so a finished run is never parked.
-// Otherwise Park is called after the report is written, and its error is returned.
+// The report is written at ReportPath, creating its directory.
+// A hand-back describing a friction-failed done leaves the run unparked, so a finished run is never parked.
+// Otherwise the run is parked after the report is written.
 // Releasing the driver lock and exiting are the caller's.
 func handBackRun(d HandBackDeps, h driveHandBack, report driveReport, watched bool) error {
 	report.At = d.Now()

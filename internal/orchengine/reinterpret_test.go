@@ -10,10 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFlagRemoteControlDefault pins the outcomes of the check.
-// A file that sets no orch.remote_control is flagged with the step that turns it on and left unchanged.
-// A file that sets it, on or off, is neither changed nor flagged.
-// A file that is no mapping fails to parse.
 func TestFlagRemoteControlDefault(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

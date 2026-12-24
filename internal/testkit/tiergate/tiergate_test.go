@@ -23,7 +23,7 @@ var requireChecks = []struct {
 	{"tiercheck", tiercheck.Require},
 }
 
-// recordingTB stands in for a *testing.T to observe whether Require skips or fails it.
+// recordingTB stands in for a *testing.T and records whether it was skipped or failed.
 // Fatal and Skipf end the calling goroutine, as the real ones do.
 type recordingTB struct {
 	testing.TB
@@ -32,14 +32,17 @@ type recordingTB struct {
 	message string
 }
 
+// Helper does nothing.
 func (r *recordingTB) Helper() {}
 
+// Fatal records the failure and its message.
 func (r *recordingTB) Fatal(args ...any) {
 	r.failed = true
 	r.message = fmt.Sprint(args...)
 	runtime.Goexit()
 }
 
+// Skipf records the skip.
 func (r *recordingTB) Skipf(format string, args ...any) {
 	r.skipped = true
 	runtime.Goexit()

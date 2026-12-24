@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// A run's stops are slice pressure alone only when every one is a slice-pressure kill of the memory guard.
 func TestStops(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -38,7 +37,6 @@ func TestStops(t *testing.T) {
 	}
 }
 
-// The kill line names the tier's memory cap in full, as the key to raise.
 func TestMemoryCapLines(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

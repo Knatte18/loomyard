@@ -1,4 +1,4 @@
-// creelgeom.go builds the geometry creel's daemon and clients are told for one hub.
+// creelgeom.go builds creel's geometry for one hub and creates the directories above its socket.
 
 package hubgeom
 
@@ -14,9 +14,7 @@ import (
 )
 
 // CreelGeometry builds the creelengine.Geometry of the hub at hubPath, with the socket under the creel root of tempRoot.
-// It takes the hub path, since the daemon runs from the hub directory, which is no worktree.
-// It takes the temp root path without opening it, so its caller owns the lymtemp root.
-// A hub with no recorded shortname is an error naming the shortname record and the hub.
+// It does not open tempRoot: the caller owns the lymtemp root.
 func CreelGeometry(hubPath, tempRoot string) (creelengine.Geometry, error) {
 	boltDir := fabriclayout.BoltDir(hubPath)
 	shortname, found := fabricengine.ReadShortname(boltDir)
@@ -43,8 +41,7 @@ func CreelSocketPath(tempRoot, shortname, hubPath string) string {
 }
 
 // MakeCreelSocketDir creates the creel root and the hub's directory above socketPath, each 0700.
-// It refuses either one unless it is a real directory of the current user.
-// The daemon binds nothing until both exist.
+// Both must exist before anything is bound at socketPath.
 func MakeCreelSocketDir(socketPath string) error {
 	hubDir := filepath.Dir(socketPath)
 	for _, dir := range []string{filepath.Dir(hubDir), hubDir} {

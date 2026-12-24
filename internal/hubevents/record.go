@@ -40,7 +40,7 @@ const idBytes = 8
 type Recorder struct {
 	// BoltDir is the absolute path of the hub's Bolt checkout.
 	BoltDir string
-	// SkipGit writes the lines and commits nothing, as BOARD_SKIP_GIT does for the board.
+	// SkipGit writes the lines and commits nothing.
 	SkipGit bool
 	// StartPusher starts the Bolt's background pusher after a commit; nil starts none.
 	StartPusher func()
@@ -55,7 +55,7 @@ type Recorder struct {
 }
 
 // Draft is an event before an append stamps its time, id and machine.
-// Class, Beam and Delivery are set on a run event alone, and Session on a web log line alone, as an Event's are.
+// Class, Beam and Delivery are set on a run event alone, and Session on a web log line alone.
 type Draft struct {
 	Actor    string
 	Entry    Entry
@@ -85,15 +85,17 @@ var (
 // Append appends one line per draft to the event record and renders digest.md from it.
 // It waits at most the recorder's LockWait for the board's write lock,
 // and commits both files alone and starts the Bolt's pusher, unless SkipGit is set.
-// It logs and returns an error when the lines were not recorded;
-// a failed commit does not fail the call, since the lines stand.
+// A failure is logged.
+// A failed commit does not fail the call, since the lines stand.
 func (r Recorder) Append(drafts ...Draft) error {
 	return r.appendLogged(eventRecordFile, drafts)
 }
 
 // AppendWeb appends one line per draft to the web log, the record of the web searches and page fetches agents asked for.
-// It takes the board's write lock as Append does, and commits the web log alone, rendering no digest.
-// Its failures are logged and returned as Append's are.
+// It waits at most the recorder's LockWait for the board's write lock, renders no digest,
+// and commits the web log alone and starts the Bolt's pusher, unless SkipGit is set.
+// A failure is logged.
+// A failed commit does not fail the call, since the lines stand.
 func (r Recorder) AppendWeb(drafts ...Draft) error {
 	return r.appendLogged(webLogFile, drafts)
 }
@@ -110,10 +112,10 @@ func (r Recorder) appendLogged(file recordFile, drafts []Draft) error {
 	return err
 }
 
-// AppendHeld appends one line per draft, renders digest.md and commits the two files alone.
-// It serves a caller that holds the board's write lock.
-// It then starts the Bolt's pusher.
-// It never fails its caller: a failed write is logged.
+// AppendHeld appends one line per draft to the event record and renders digest.md from it.
+// The caller must hold the board's write lock.
+// It commits both files alone and starts the Bolt's pusher, unless SkipGit is set.
+// A failure is only logged.
 func (r Recorder) AppendHeld(drafts ...Draft) {
 	if len(drafts) == 0 {
 		return
@@ -148,10 +150,12 @@ func (r Recorder) appendLocking(file recordFile, drafts []Draft) error {
 	return r.write(file, drafts)
 }
 
-// write stamps drafts and appends them to file, which the caller's lock guards.
-// For the event record it then renders digest.md from the record; it commits the files it wrote.
-// Each draft is stamped a nanosecond after the one before it, so a batch keeps its order in a record sorted by time.
-// When a line stands a day past the retention bound, the file is rewritten without every line past the bound.
+// write stamps drafts and appends them to file.
+// The caller must hold the board's write lock.
+// For the event record it also renders digest.md from the record;
+// it commits the files it wrote, unless SkipGit is set.
+// The drafts of one call keep their order in a record sorted by time.
+// Once a line stands a day past the retention bound, every line past the bound is dropped.
 func (r Recorder) write(file recordFile, drafts []Draft) error {
 	now := time.Now
 	if r.Now != nil {
@@ -260,8 +264,8 @@ func appendToFile(path string, data []byte, added []line) error {
 	return file.Close()
 }
 
-// commit commits the Bolt-root-relative paths alone and starts the Bolt's pusher.
-// A failed commit is logged and leaves the line for the pusher's sync, which commits the Bolt's whole tree.
+// commit commits the Bolt-root-relative paths alone and starts the Bolt's pusher, unless SkipGit is set.
+// A failed commit is logged and leaves the lines for the pusher to commit.
 func (r Recorder) commit(paths []string) {
 	if r.SkipGit {
 		return

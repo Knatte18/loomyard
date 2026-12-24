@@ -52,7 +52,7 @@ type AgentRun interface {
 
 // AgentShuttle is the part of shuttle a judge call drives.
 type AgentShuttle interface {
-	// EngineName names the engine a launch with choice resolves to, which the prompt is rendered for.
+	// EngineName names the engine a launch with choice resolves to.
 	shuttleengine.EngineNamer
 	// Start launches spec gated by gate and returns its handle; an empty gate runs ungated.
 	Start(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (AgentRun, error)
@@ -64,7 +64,7 @@ type AgentShuttle interface {
 	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
 }
 
-// RunnerShuttle implements the shuttle seam by delegating each operation to a shuttle runner.
+// RunnerShuttle implements the shuttle seam over a shuttle runner.
 type RunnerShuttle struct {
 	Runner *shuttleengine.Runner
 }
@@ -92,12 +92,12 @@ func (s RunnerShuttle) AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.
 	return s.Runner.AttachIfLiveGated(spec, gate)
 }
 
-// StopStrand ends the strand guid names through shuttle's stop verb.
+// StopStrand ends the strand guid names.
 func (s RunnerShuttle) StopStrand(guid string) error {
 	return s.Runner.StopStrand(guid)
 }
 
-// UsageLimitWaitWithin reads the usage-limit waits the run of strand guid recorded inside the window from to.
+// UsageLimitWaitWithin reports how long the run of strand guid waited at usage limits inside the window from to.
 func (s RunnerShuttle) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error) {
 	return s.Runner.UsageLimitWaitWithin(guid, from, to)
 }

@@ -7,7 +7,7 @@ import _ "embed"
 //go:embed template.yaml
 var configTemplate string
 
-// ConfigTemplate returns the default batcher.yaml template, embedded from template.yaml at build time.
+// ConfigTemplate returns the default batcher.yaml template.
 func ConfigTemplate() string {
 	return configTemplate
 }

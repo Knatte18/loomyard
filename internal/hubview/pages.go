@@ -27,12 +27,12 @@ var pageFiles embed.FS
 var pageTemplates = parsedOnce(pageFiles, "templates/*.html")
 
 // parsedOnce returns the parse of the patterns of files as a set the first call makes and every later call returns.
-// A process that renders no page so never parses a template, and holds none of them.
 func parsedOnce(files fs.FS, patterns ...string) func() *template.Template {
 	return sync.OnceValue(func() *template.Template { return template.Must(template.ParseFS(files, patterns...)) })
 }
 
-// The parameters of a panel's route that describe its tile; every other one is the page's own.
+// The parameters of a panel's route that describe its tile;
+// every other one is the page's own.
 const (
 	panelLayoutParam = "l"
 	panelWidthParam  = "w"
@@ -164,8 +164,7 @@ func (s *Server) serveRoot(w http.ResponseWriter, r *http.Request) {
 }
 
 // lookupHub returns the hub the request's URL names, along with every hub of the machine.
-// It reports false after answering the request itself:
-// no hub reads the shortname, several do, or the one that does cannot be read.
+// It reports false after answering the request itself.
 func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, bool) {
 	shortname := r.PathValue("shortname")
 	hubs := s.cfg.ListHubs(s.handed())
@@ -204,7 +203,7 @@ func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, 
 
 // loadLayouts returns the layouts of hub, one of hubs, read as they stand now.
 // In dev mode they are those of dev's directory, whatever the hub.
-// It reports false after answering the request itself, when they do not read or there is none.
+// It reports false after answering the request itself.
 func loadLayouts(w http.ResponseWriter, dev *devFiles, hubs []Hub, hub Hub) (viewconfig.Config, bool) {
 	var cfg viewconfig.Config
 	var err error
@@ -274,7 +273,7 @@ func (s *Server) serveHub(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// serveLayout answers the frame of one layout, or the refusal of a layout that does not validate.
+// serveLayout answers the frame of one layout.
 func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 	hub, hubs, ok := s.lookupHub(w, r)
 	if !ok {
@@ -387,7 +386,8 @@ func (s *Server) serveStylesheet(w http.ResponseWriter, r *http.Request) {
 }
 
 // panelRequest returns the request a panel of hub renders from, over the query of a panel's route.
-// The tile's own parameters become the layout and size, and every other one stays in the request's query.
+// The tile's own parameters become the layout and size,
+// and every other one stays in the request's query.
 func (s *Server) panelRequest(hub Hub, hubs []Hub, query url.Values) PanelRequest {
 	query = maps.Clone(query)
 	// A size that is no number reads as 0, which is below every smallest size.

@@ -50,7 +50,6 @@ func IsLink(path string) (bool, error) {
 }
 
 // PointsTo returns the resolved absolute target of a symlink.
-// Returns an error if link is not a symlink or if the target does not exist.
 func PointsTo(link string) (string, error) {
 	isLink, err := IsLink(link)
 	if err != nil {
@@ -70,9 +69,9 @@ func PointsTo(link string) (string, error) {
 
 // RawTarget returns the literal target recorded in link's own symlink data, one hop only.
 // That is the path os.Symlink wrote, returned without resolving it further and without requiring it to exist.
-// Ownership checks need this one hop: a fully resolved path differs from it whenever the target is a link,
-// and it fails outright when a later segment is missing.
-// Returns an error if link is not a symlink.
+// Check ownership against this one hop, never a fully resolved path:
+// that path differs from it whenever the target is a link,
+// and resolving it fails outright when a later segment is missing.
 func RawTarget(link string) (string, error) {
 	isLink, err := IsLink(link)
 	if err != nil {

@@ -16,8 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
-// hermeticGitEnvOnce guards HermeticGitEnv so repeated calls are no-ops.
-// The neutral config file is created and the environment mutated exactly once per test binary run.
+// hermeticGitEnvOnce guards HermeticGitEnv, so its calls after the first in a test binary run are no-ops.
 var hermeticGitEnvOnce sync.Once
 
 // HermeticGitEnv makes every git process spawned by this test binary ignore the operator's global and system git config.
@@ -25,10 +24,9 @@ var hermeticGitEnvOnce sync.Once
 // It also lets git use only the file transport and refuses every credential prompt git or an askpass helper makes,
 // so a git that reaches for a network origin fails at once instead of connecting or hanging on a dialog.
 // Call it as the first line of TestMain, before m.Run().
-// The neutral config file lives in the process run directory of internal/lymtemp.
-// testmain.Main removes that directory after the run.
+// The neutral config file lives in the process run directory.
 //
-// The bare function name HermeticGitEnv is the presence token that cmd/lym's hermetic guard scans test files for;
+// The bare function name HermeticGitEnv is the presence token that the hermetic guard scans test files for;
 // do not rename it without updating the guard.
 func HermeticGitEnv() {
 	hermeticGitEnvOnce.Do(func() {
@@ -52,7 +50,7 @@ func HermeticGitEnv() {
 			"[protocol \"file\"]\n" +
 			"\tallow = always\n"
 
-		// Errors here are unrecoverable setup failures: panic rather than thread an error return through every TestMain.
+		// A setup failure here is unrecoverable, hence the panics.
 		f, err := lymtemp.CreateTemp("gitkit-gitconfig-*")
 		if err != nil {
 			panic(err)
@@ -75,13 +73,11 @@ func HermeticGitEnv() {
 		}
 
 		// A test runs unattended, so git must reach no network origin and ask nobody for credentials.
-		// The neutral config's protocol keys let git use the file transport alone, refusing every other before it connects.
-		// A test widens them for its own git only.
+		// A test widens the allowed transports for its own git only.
 		// It sets protocol.<name>.allow in one repository's config, or passes it through `git -c` on one command.
-		// GIT_ALLOW_PROTOCOL is unset, since a value inherited from the operator overrides every protocol.<name>.allow key.
+		// A GIT_ALLOW_PROTOCOL value inherited from the operator overrides every protocol.<name>.allow key.
 		// An inherited GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT list is command-scope config and outranks those keys.
-		// So the former is unset, and the latter loses its protocol and url entries and keeps the rest.
-		// A url entry can rewrite a remote onto a loopback proxy that injects a credential, so it goes too.
+		// A url entry there can rewrite a remote onto a loopback proxy that injects a credential.
 		// GIT_TERMINAL_PROMPT=0 stops git prompting on the terminal.
 		// An empty GIT_ASKPASS stops git running any askpass helper, the one SSH_ASKPASS names included;
 		// an empty SSH_ASKPASS stops an ssh that an ext transport starts from opening a desktop dialog.

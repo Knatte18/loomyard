@@ -1,4 +1,4 @@
-// accountletters_integration_test.go drives the hub-wide account letter list check over a hubforge hub:
+// accountletters_integration_test.go drives the hub-wide account letter list check over a test hub:
 // the board's entries and the hub's claude.yaml default layer.
 
 package hubgeom_test
@@ -16,9 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckAccountLetterList_NamesTheEntriesWhoseLetterTheListLacks pins the refusal of a list that lacks a letter.
-// The letter is one a board entry names.
-// The refusal names the entry holding the letter, and never one holding a legacy number.
 func TestCheckAccountLetterList_NamesTheEntriesWhoseLetterTheListLacks(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

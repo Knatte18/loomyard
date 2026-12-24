@@ -109,9 +109,9 @@ func (v targetVerdict) wayForward(pushed bool) string {
 }
 
 // judgeForks returns the audit's warnings, and the first violation of audit with its way forward when it holds one.
-// It checks for a nested spawn call first, then for a write or edit call and for a changed target.
-// A push from a repository that is no throwaway one and a named spawn come last.
-// The error carries no burler prefix, so each caller adds its own.
+// Of several violations, the first in this order is returned: a nested spawn call, a write or edit call,
+// a changed target, a push from a repository that is no throwaway one, and a named spawn.
+// The error carries no burler prefix.
 func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings []string, violation error) {
 	read := make([]forkCommands, len(audit.Forks))
 	for i, fork := range audit.Forks {

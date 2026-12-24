@@ -1,6 +1,6 @@
 //go:build !windows
 
-// dobbyreexec_unix_integration_test.go holds the dobby re-exec test, since selfexec never execs on Windows.
+// dobbyreexec_unix_integration_test.go holds the dobby re-exec test, since the dobby never re-execs on Windows.
 
 package beamcli_test
 
@@ -50,7 +50,7 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 	built := lymbin.Build(t)
 	copyExecutable(t, built, binary)
 
-	// An older spawner left the dobby's standard output and error on dobby.log.
+	// The dobby must keep its JSON envelope out of dobby.log even when its standard output and error point there.
 	oldOut, err := os.OpenFile(geom.LogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatalf("OpenFile(dobby.log) = %v; want nil", err)

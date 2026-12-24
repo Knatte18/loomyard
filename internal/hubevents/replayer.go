@@ -33,8 +33,7 @@ func (Replayer) Claims(path string) bool {
 // A line that does not decode stays as origin holds it.
 // When the event record changed, digest.md is rendered from the merged record.
 // The commit's own digest.md is never applied.
-// A digest write that fails is only logged, and Apply does not fail for it.
-// The next append or replay renders it again.
+// A failure to render digest.md is only logged; the next append or replay renders it again.
 // Apply writes nothing for a file origin already holds, and reports empty when neither file changed.
 // Apply loses and refuses nothing.
 // Apply takes no lock; the caller must hold the Bolt's write and push locks.

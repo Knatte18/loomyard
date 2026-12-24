@@ -25,9 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestConfigSpec_SetNestedKeys pins that a hub --set reaches one key inside a declared tier or the build step.
-// A number decodes as a number and an env value as a string, so the hub file still loads.
-// A key no tier holds is refused naming it, leaving the hub file byte for byte.
 func TestConfigSpec_SetNestedKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,6 +34,7 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 		}
 	}
 	dirs := configengine.Dirs{Board: seedGateConfig(t, baseKeys+tier0Flow)}
+	// A number decodes as a number and an env value as a string, so the hub file still loads.
 	pairs := []yamlengine.KV{
 		{Key: "tiers.tier0.env.LYM_TEST_TIER", Value: "0"},
 		{Key: "tiers.tier0.timeout_min", Value: "30"},
@@ -108,7 +106,7 @@ func hubWith(mutate func(*Config)) Config {
 	return cfg
 }
 
-// unparsableFixerRefusal is the refusal of a card key whose fixer value is text modelspec.Parse rejects.
+// unparsableFixerRefusal returns the refusal of a card key whose fixer value spec is no model-spec.
 func unparsableFixerRefusal(spec string) string {
 	_, err := modelspec.Parse(spec)
 	return fmt.Sprintf(`config key "gate.gates.card.fixer": %q is no model-spec: %v; set a model-spec such as sonnet[medium], or "" to turn the fixer off, with "lym config gate" from the prime%s`, spec, err, roleClause)
@@ -134,6 +132,8 @@ const tier0Flow = `tiers:
   tier0: {command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 60, counter: go-json}
 `
 
+// seedGateConfig returns a new temporary directory with contents as its _lym/config/gate.yaml.
+// Empty contents leaves the file absent.
 func seedGateConfig(t *testing.T, contents string) string {
 	t.Helper()
 	baseDir := t.TempDir()
@@ -149,12 +149,6 @@ func seedGateConfig(t *testing.T, contents string) string {
 	return baseDir
 }
 
-// TestConfig_LanguageRowReads pins the gate's reads of the hub's row:
-// the red-first kind, the Go extras and the comment lint extensions.
-// Go runs its changed tests by overlay, takes Go's extras and lints its source files' comments;
-// Python runs its changed tests in a checkout of the base.
-// A row without Go's extras lints no file, and a config naming no row of its table gets the zero row.
-// The extras registry covers every gate extras kind the table declares.
 func TestConfig_LanguageRowReads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -191,8 +185,6 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 	}
 }
 
-// TestConfig_NarrowingTrusted pins which changes a narrowed gate is trusted over:
-// under the go scoper, Go files outside testdata and files under docs/ alone; under any other scoper, none.
 func TestConfig_NarrowingTrusted(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -222,8 +214,6 @@ func TestConfig_NarrowingTrusted(t *testing.T) {
 	}
 }
 
-// TestResolveCommandDir pins the one base every hub command's dir resolves against:
-// the anchor for no dir, the worktree root for a relative dir, and an absolute dir as written.
 func TestResolveCommandDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -250,8 +240,6 @@ func TestResolveCommandDir(t *testing.T) {
 	}
 }
 
-// TestCheckDirs pins that a tier or build dir resolving to no existing directory is refused.
-// The refusal names its key and the resolved path; existing and unset dirs pass.
 func TestCheckDirs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -315,10 +303,6 @@ func TestCheckDirs(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_TierCounterRulesComeFromTheDeclarations drives a tier through every counter kind langtable declares.
-// Each kind's tier loads with the results format the declaration names, and with none where the declaration lets it.
-// It is refused with any other format.
-// test_cache loads only on a kind whose declaration lets it keep a test cache.
 func TestLoadConfig_TierCounterRulesComeFromTheDeclarations(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -632,7 +616,7 @@ inert_paths: ["*.md", "docs/*"]
 		// hub is the hub file's contents; "" leaves it absent.
 		hub     string
 		machine string
-		// boardOnly loads with no anchor, as a hub-file check does.
+		// boardOnly loads with no anchor.
 		boardOnly bool
 		want      Config
 		// wantErr is the exact message, built from the hub and machine file paths.
@@ -804,7 +788,7 @@ inert_paths: ["*.md", "docs/*"]
 	}
 }
 
-// twoFileWayForward is the way forward of a failure with a machine file in the stack.
+// twoFileWayForward returns the way forward of a failure with a machine file in the stack.
 func twoFileWayForward(hub, machine string) string {
 	return "; the hub file " + hub + ", the machine file " + machine + " or the file the error names holds the value: " +
 		`fix the hub file with "lym config gate" from the prime, and the machine file with "lym config gate --layer machine" from the prime, ` +
@@ -856,7 +840,6 @@ func TestTemplateConfigAndLimits(t *testing.T) {
 	}
 }
 
-// TestLoadConfig_StandaloneAbsentNamesTheWorktreeWrite pins the way forward of a standalone load with no gate.yaml.
 func TestLoadConfig_StandaloneAbsentNamesTheWorktreeWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

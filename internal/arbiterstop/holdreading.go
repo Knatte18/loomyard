@@ -1,4 +1,4 @@
-// holdreading.go reads, off the task worktree, the facts batten's eligible-stop hold decides on.
+// holdreading.go reads, off the task worktree, the facts an eligible-stop hold decides on.
 
 package arbiterstop
 
@@ -21,12 +21,11 @@ import (
 // HoldReading reads the task worktree at location for the stop status describes.
 // The reading is eligible when the arbiter may settle the stop with no envelope kind.
 // So an error stop is never eligible here.
-// An awaiting stop that is not eligible becomes eligible when its escalation reader reports nothing pending.
-// The stop also needs the newest attempt at its key to carry no applied mark.
+// An awaiting stop the arbiter may not settle is still eligible when its escalation reads as not pending
+// and the newest attempt at its key carries no applied mark,
+// so a circling decision recorded ahead of a resume leaves the stop eligible while the attempt stands.
 // An applied attempt already handed to the run's parent counts as no attempt.
-// The arbiter records a circling decision before a resume.
-// That makes the escalation non-pending while the attempt still stands.
-// A stop that is not eligible returns the zero reading at once; any read error is returned.
+// A stop that is not eligible gives the zero reading.
 func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshed.ChildArbiterStop, error) {
 	readers := NewReaders(location)
 	key := sheddriver.StopKeyOf(status)

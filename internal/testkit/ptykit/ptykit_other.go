@@ -10,7 +10,7 @@ import (
 )
 
 // Open fails the test, since a pseudo-terminal opens only on Linux.
-// A caller reaches it only behind a check that the platform is Linux.
+// Call it only behind a check that the platform is Linux.
 func Open(t *testing.T) (master, terminal *os.File) {
 	t.Helper()
 	t.Fatal("a pseudo-terminal opens only on Linux")

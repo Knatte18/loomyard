@@ -6,7 +6,6 @@ package gitrepo
 import "fmt"
 
 // CreateAnnotatedTag puts the annotated tag name, carrying message, on target.
-// git refuses a tag name that already exists.
 func (r *Repo) CreateAnnotatedTag(name, target, message string) error {
 	if !validRev(name) || !validRev(target) {
 		return ErrInvalidSHA

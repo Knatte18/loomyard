@@ -23,9 +23,11 @@ import (
 
 // RunPush carries what a run's synchronous push takes beyond the run it names.
 type RunPush struct {
-	// LockWait bounds the wait for the push lock, and fabriclayout.LockWaitUnbounded blocks.
+	// LockWait bounds the wait for the push lock,
+	// and fabriclayout.LockWaitUnbounded blocks.
 	LockWait time.Duration
-	// TeardownWait bounds the wait for the pair's teardown lock; a wait that runs out owes the push.
+	// TeardownWait bounds the wait for the pair's teardown lock;
+	// a wait that runs out owes the push.
 	TeardownWait time.Duration
 	// OwedUnrecorded returns an owed push's error with no failed-push record, for a caller that retries the push itself.
 	OwedUnrecorded bool
@@ -38,25 +40,27 @@ type RunPush struct {
 	// Parent is the parent pair a Finalize merged the run into, nil otherwise.
 	Parent *lymcwd.Location
 	// PrimeRecords says the run's unpushed transitions sit in the prime's records.
-	// A hand-over then archives the prime's local records tip under an owner archive tag, before its hand-over mark.
+	// A hand-over then archives the prime's local records tip under an owner archive tag.
 	PrimeRecords bool
 	// CodeCeiling is the newest code commit the push may send.
 	// Empty derives it: a pair whose branch carries unpushed landings, recorded or not, stops below the oldest one's commit.
 	CodeCeiling string
-	// BackoffSleep sleeps one delay of the push's backoff; nil sleeps for real.
+	// BackoffSleep sleeps one delay of the push's backoff;
+	// nil sleeps for real.
 	BackoffSleep func(time.Duration)
-	// Notifier posts a failed push's notice and a hand-over's notice; nil posts through the process's installed one.
+	// Notifier posts a failed push's notice and a hand-over's notice;
+	// nil posts through the process's installed one.
 	Notifier fabricengine.PushNotifier
-	// Context carries a network gate that goes ahead of the process's installed one; nil carries none.
+	// Context carries a network gate that goes ahead of the process's installed one;
+	// nil carries none.
 	// The push's pause admission and a hand-over's remote calls go through it.
 	// The end of the context also ends a remote git call that runs under it.
 	Context context.Context
 }
 
 // ThisMachine returns the names that read as this machine in the hub at hubPath.
-// It serves the takeover read of a rejected records push.
-// It reads this machine's identity and the registry of the hub's local Bolt,
-// so a name recorded under any of the names of the machine's registry entry reads as this machine.
+// A name recorded under any of the names of this machine's entry in the registry of the hub's local Bolt
+// reads as this machine.
 func ThisMachine(hubPath string) (fabriclayout.MachineNames, error) {
 	here, err := machinename.ReadIdentity()
 	if err != nil {
@@ -90,19 +94,16 @@ func machineNamesOf(here machinename.Identity, registry boardengine.Registry) fa
 }
 
 // PushRun pushes the pair at l synchronously for the run slug, in the hub of prime.
-// It serves every synchronous push of a run's records: the background pusher's, a teardown's and a catch-up's.
 // A rejected records push of a pair that meets another machine's takeover entry for the run hands the run over.
 // It then returns that hand-over's error.
 // A rejected push of the prime's records can meet the takeover entries of many batten runs.
 // Each such run is handed over, with its unpushed prime commits archived and its local pair removed,
-// and the push runs again.
+// and the rest is still pushed.
 // The run's commits are then left out of every later push.
-// The push stops once it returns anything but such an entry.
 // A push that names a run among the handed-over ones returns an error wrapping fabricengine.ErrHandedOver.
-// A failed hand-over pushes nothing.
-// It returns an error wrapping fabricengine.ErrTakeoverPassOwed that names the run and the step.
-// An error wrapping fabricengine.ErrHandedOver from the push itself passes through unchanged:
-// this machine's hand-over mark already names the entry's machine, so nothing more is pushed.
+// A failed hand-over there pushes nothing, and the error wraps fabricengine.ErrTakeoverPassOwed.
+// When this machine's hand-over mark already names the takeover entry's machine,
+// nothing more is pushed and the error wraps fabricengine.ErrHandedOver.
 // It never sends a records commit held back for the pair's run.
 // With push.CodeCeiling empty, it also stops short of the oldest unpushed landing's commit on the pair's branch.
 // That covers a landing the push ledger records and one only the branch's own history names.
@@ -163,7 +164,8 @@ func PushRun(prime, l *lymcwd.Location, slug string, push RunPush) (fabriclayout
 
 // landingCodeCeiling returns the newest code commit an ordinary push of the pair at l may send.
 // That is the first parent of the oldest unpushed landing on the pair's branch.
-// A landing counts when the push ledger records it, or when a landing commit of a run not yet done names it.
+// A landing counts when the push ledger records it,
+// or when a landing commit of a run not yet done names it.
 // It returns "" for a pair carrying no landing, and for the prime, whose code branch no run push sends.
 func landingCodeCeiling(hubPath string, l *lymcwd.Location) (string, error) {
 	candidates, err := pushledger.OwedTips(hubPath, pushledger.RecordsKey(fabricengine.RecordsWorktree(l)))
@@ -205,9 +207,8 @@ func landingCodeCeiling(hubPath string, l *lymcwd.Location) (string, error) {
 	return parents[0], nil
 }
 
-// RefreshOwners runs the run-scope origin reconcile of the run slug from prime, so its owner records are origin's.
-// An unreachable origin is an error.
-// The reconcile's network calls go through the gate ctx carries, ahead of the process's installed gate, and end with ctx.
+// RefreshOwners reconciles the run slug with origin from prime, so its owner records are origin's.
+// Its network calls go through the gate ctx carries, ahead of the process's installed gate, and end with ctx.
 func RefreshOwners(ctx context.Context, prime *lymcwd.Location, slug string) error {
 	teardown, err := New(prime)
 	if err != nil {
@@ -224,16 +225,13 @@ func RefreshOwners(ctx context.Context, prime *lymcwd.Location, slug string) err
 }
 
 // HandOver hands the run slug over to the machine of entry.
-// It ends the processes this machine runs for the run.
-// It then hands the run's git state over through fabricengine.HandOverTips.
-// That pushes the owed code tip and archives the local tips.
+// It ends the processes this machine runs for the run, pushes the owed code tip and archives the local tips.
 // The pause and cancel intents origin lacks are named in the notice.
 // Unless push.InsidePair, it then removes the local pair, whose uncommitted files the archive holds by then;
 // inside the pair the removal is left to the parent's dobby.
 // While the run's landing is still owed the pair also stays, until that landing is dropped.
 // It returns an error wrapping fabricengine.ErrHandedOver naming the new owner, so its caller stops.
-// A failed step returns that step's error instead, naming the run and the step.
-// The next rejected push then hands over again.
+// After a failed step, the next rejected push hands over again.
 func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEntry, push RunPush) error {
 	if err := EndSubjectProcesses(prime, slug, false); err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: end its processes: %w", slug, err)
@@ -302,13 +300,12 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 // With no takeover entry on the run's batten record on origin, it first pushes the run's owed commits.
 // Those are the prime's records and then the run's pair when it stands here,
 // so this machine's transitions reach origin before it lets go.
-// A push that meets a takeover entry hands the run over inside PushRun, which ends the call with nil.
-// It then ends this machine's processes for the run, archives the local tips and removes the local pair through HandOver.
+// When that push meets a takeover entry, the run is handed over and the call returns nil.
+// It then ends this machine's processes for the run, archives the local tips and removes the local pair.
 // A run past its parent-side merge is handed over the same way, so its owner finishes the Finalize.
 // It pushes only commits origin lacks, never force-pushes and writes no board.
-// A failed push or hand-over step returns an error naming the run and the step.
 // Nothing is archived before a failed push.
-// A push refused over a secret file is no such failure: the hand-over goes on and leaves that tip on this machine.
+// A push refused over a secret file does not stop the hand-over, which leaves that tip on this machine.
 // Of push it reads only BackoffSleep, Notifier and Context.
 // BackoffSleep serves the pushes of the owed commits.
 // Context serves those pushes, the read of the record on origin and the hand-over's remote calls.
@@ -335,9 +332,10 @@ func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push Run
 	return nil
 }
 
-// readOriginBattenStatus reads and decodes the batten run record of slug on origin.
+// readOriginBattenStatus returns the batten run record of slug on origin.
 // A record origin does not hold reads as the zero status.
-// The fetch goes through the network gate ctx carries, and a nil ctx carries none.
+// Its network calls go through the gate ctx carries,
+// and a nil ctx carries none.
 // The end of ctx also ends a remote git call that runs under it.
 func readOriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug string) (shedengine.Status, error) {
 	data, at, found, err := fabricengine.OriginBattenStatus(ctx, prime, slug)
@@ -351,8 +349,8 @@ func readOriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug st
 	return status, nil
 }
 
-// pushOwedRunCommits pushes the prime's records and then the pair of slug when it stands here, records side first.
-// Each push takes push with its lock wait set to the status push's.
+// pushOwedRunCommits pushes the prime's records and then the pair of slug when it stands here.
+// It ignores push.LockWait and waits for the push lock as long as a status push does.
 func pushOwedRunCommits(prime *lymcwd.Location, slug string, push RunPush) error {
 	push.LockWait = fabriclayout.StatusPushLockWait
 	if _, err := PushRun(prime, prime, slug, push); err != nil {

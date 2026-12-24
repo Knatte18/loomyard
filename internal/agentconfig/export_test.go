@@ -1,4 +1,4 @@
-// export_test.go exposes the role list to the external tests, which check the template against it.
+// export_test.go exposes the role list to the external tests.
 
 package agentconfig
 

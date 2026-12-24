@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main,
-// so their temp files live in the process run directory and go with it.
+// testmain_test.go sets up the run of the package's tests.
+// Their temp files live in the process run directory and go with it.
 
 package beamsetting_test
 

@@ -1,9 +1,6 @@
 // pushround.go gathers the pushes of one repository into push rounds.
-// A round carries plain pushes, tag pushes, remote-branch deletes and leased updates.
-// A push queues its refspec in the repository's common git dir and takes the round lock;
-// the holder pushes every refspec queued for one URL, and it answers each queued push its own outcome.
-// One git push carries at most maxRefsPerPush refs.
-// One caller may queue several pushes before it takes the lock.
+// A round carries plain pushes, tag pushes, remote-branch deletes and leased updates,
+// and it answers each queued push its own outcome.
 
 package gitrepo
 
@@ -33,7 +30,7 @@ const (
 	roundRequestSuffix = ".push"
 	// roundOutcomeSuffix ends the name of the file a round answers a queued push with.
 	roundOutcomeSuffix = ".outcome"
-	// roundTempSuffix ends the name of a round file while it is written, before its rename.
+	// roundTempSuffix ends the name of a round file while it is written.
 	roundTempSuffix = ".tmp"
 	// staleRoundFileAge is the age past which a round drops an outcome or a temp file whose process never came back for it.
 	staleRoundFileAge = time.Hour
@@ -56,8 +53,8 @@ var roundSequence atomic.Uint64
 
 // SetPushRoundWindow sets how long this process, once it holds a repository's round lock, waits before it pushes.
 // Pushes other processes queue in that time go out in the same git push.
-// A process that pushes on a schedule other processes share sets it, so their pushes on that schedule join one round.
-// At the zero value, which every other process keeps, a round pushes at once, carrying the pushes already queued.
+// It is for processes that push on a shared schedule, so their pushes on that schedule join one round.
+// At the zero value, the default, a round pushes at once, carrying the pushes already queued.
 func SetPushRoundWindow(window time.Duration) {
 	pushRoundWindow.Store(int64(window))
 }
@@ -101,13 +98,9 @@ func (r *Repo) pushInRound(url, refspec, lease string) error {
 }
 
 // pushManyInRound pushes every request in this repository's push round and returns each request's own outcome, in order.
-// It passes the pause gate once, queues every request and then takes the round lock.
-// It waits while another process holds the lock.
+// It passes the pause gate once and waits while another process holds the round lock.
 // An outcome a round wrote while it waited is that request's answer.
-// Otherwise it runs rounds itself, the first after this process's round window, until every request is answered.
-// A request a round dropped without answering fails with that fact.
-// A failure of the round itself fails every request not yet answered.
-// So does the end of the handle's context, which ends the wait for the lock, the round window and a push that runs.
+// The end of the handle's context ends the wait for the lock, the round window and a push that runs.
 // The requests of other processes then stay queued for the rounds those processes run.
 // A relative url naming a local path is queued as an absolute path, since another checkout may make the push.
 func (r *Repo) pushManyInRound(requests []roundRequest) []error {
@@ -227,14 +220,12 @@ func absoluteLocalURL(dir, url string) string {
 }
 
 // runPushRound makes one round over the pushes queued in dir: one git push per URL, and each push answered its outcome.
-// A URL with more than maxRefsPerPush queued refs gets several git pushes of at most that many refs each.
+// A URL with more queued refs than one git push may carry gets several git pushes.
 // A push to a remote ref another push of the round already sends waits for a later round.
 // Git takes one update per ref in a push.
 // A queued push whose file cannot be read is dropped and logged, since no round could make it.
-// A queued push whose source no longer resolves is answered that failure and left out of the batch.
-// It holds back no other ref.
-// It also drops the outcomes and temp files older than staleRoundFileAge.
-// A failed outcome write returns its error, and the pushes left queued go out in a later round.
+// A queued push whose source no longer resolves is answered that failure and holds back no other ref.
+// It also drops the outcomes and temp files that are past their age limit.
 // A push the end of the handle's context ended stays queued unanswered, and its error ends the round.
 func (r *Repo) runPushRound(dir string) error {
 	entries, err := os.ReadDir(dir)
@@ -445,7 +436,7 @@ func takeRoundOutcome(path string) (pushErr error, answered bool, err error) {
 	return nil, true, nil
 }
 
-// writeRoundFile writes value as JSON to path through a temp file and a rename, so a round never reads it half written.
+// writeRoundFile writes value as JSON to path atomically, so a round never reads it half written.
 func writeRoundFile(path string, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {

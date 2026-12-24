@@ -1,4 +1,4 @@
-// derive.go declares the two entry points of the derivation, DeriveDiff and DeriveCards, and the tree scan they share.
+// derive.go declares the entry points of the derivation, DeriveDiff and DeriveCards, and the tree scan they share.
 
 package dotnetimpact
 
@@ -23,9 +23,9 @@ var skippedDirs = []string{"bin", "obj", ".scratch", ".git", "_lym", ".lym"}
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree.
 // dir is the tier's directory, relative to worktree.
 // inert reports whether a worktree-relative path is inert;
-// an inert path is dropped before anything else is read.
+// an inert path is dropped.
 // A fallback is the Whole Scope with its reason and is no error;
-// the one error is a cancelled context, checked before each git read.
+// the one error is a cancelled context.
 func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel string) bool) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
 	if base == "" {
@@ -84,7 +84,7 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel 
 // dir is the tier's directory, relative to worktree.
 // inert reports whether a worktree-relative path is inert;
 // a seed whose file is inert is dropped.
-// It reads no git;
+// worktree need not be a repository;
 // a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
 // A fallback is the Whole Scope with its reason and is no error;
 // the one error is a cancelled context.
@@ -125,7 +125,8 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 	return scanAndNarrow(worktree, dir, s), nil
 }
 
-// scanAndNarrow scans the tier's tree and narrows the seed over it, or returns the Whole Scope naming the scan's failure.
+// scanAndNarrow returns the Scope that s selects in the tier's tree at dir, relative to worktree.
+// A tree that cannot be read gives the Whole Scope naming the failure.
 func scanAndNarrow(worktree, dir string, s seed) Scope {
 	sources, projects, err := scanTree(filepath.Join(worktree, filepath.FromSlash(dir)))
 	if err != nil {
@@ -152,7 +153,7 @@ func relativeToDir(dir, rel string) (string, bool) {
 }
 
 // declaredTypes returns the names of the types the C# file declares in its base version and in the working tree,
-// so a renamed or deleted type still seeds.
+// so the names include a renamed or deleted type.
 // A missing version declares none.
 // reason is non-empty, and err is nil, when neither version declares a type.
 func declaredTypes(ctx context.Context, worktree, base, file string) (names []string, reason string, err error) {
@@ -195,10 +196,9 @@ func typeNames(rel string, data []byte) []string {
 	return names
 }
 
-// scanTree reads every `.cs` file under dir into a sourceFile whose path is relative to dir and slash-separated.
+// scanTree returns a sourceFile for every `.cs` file under dir, whose path is relative to dir and slash-separated.
 // It lists every `.csproj` in path order.
-// It skips the directories named in skippedDirs;
-// an unreadable file or directory is returned as the error.
+// It skips build output, git, scratch and record directories below dir.
 func scanTree(dir string) (sources []sourceFile, projects []string, err error) {
 	err = filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

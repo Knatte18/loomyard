@@ -1,4 +1,4 @@
-// locate_test.go covers the choice of desktop directory and launcher form per platform, through a hand-made probe.
+// locate_test.go covers the choice of desktop directory and launcher form per platform.
 
 package desktoplauncher
 

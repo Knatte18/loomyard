@@ -1,4 +1,4 @@
-// teardown_helper_test.go holds the lock helper that tests of more than one tier share.
+// teardown_helper_test.go holds the lock helper for tests of more than one tier.
 
 package pairteardown
 
@@ -8,7 +8,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// mustHoldLock takes the exclusive lock at lockPath and fails the test when it cannot.
+// mustHoldLock takes the exclusive lock at lockPath.
 func mustHoldLock(t *testing.T, lockPath string) *lock.FileLock {
 	t.Helper()
 	held, ok, err := lock.TryAcquireWriteLock(lockPath)

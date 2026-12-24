@@ -1,6 +1,5 @@
-// smoke_round_test.go is burlerengine's opt-in live-integration smoke test for one full burler round.
-// TestSmokeBurlerRoundToyFixture runs an A-review then a B-fix against a real claude in a real tmux pane.
-// It uses a toy color-mismatch fixture and wires the real substrate from an external test package.
+// smoke_round_test.go is burlerengine's opt-in live-integration smoke test for one full burler round,
+// an A-review then a B-fix, against a real claude in a real tmux pane.
 // Its assertions check the round machinery, not review quality.
 
 package burlerengine_test
@@ -38,15 +37,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// smokePwshPath is the PowerShell 7 binary that the smoke helpers run for the orphaned-conhost teardown probe.
+// smokePwshPath is the PowerShell 7 binary for the orphaned-conhost teardown probe.
 // It is an absolute path, never a bare "pwsh": the WindowsApps execution alias is a 0-byte ConPTY stub.
 const smokePwshPath = `C:\Code\tools\powershell7\pwsh.exe`
 
 // seedHubStencils populates the stencils directory of hub with every shipped stencil.
-// It runs the same stencilstore.Reconcile pass as cmd/lym's root pre-run.
-// hubforge.NewHub builds a fabric, not a seeded board.
-// Burler reads its prompts from disk at call time via stencilstore.Read,
-// so an unseeded fixture hub fails every round before it reaches a pane.
+// A fixture hub starts with no stencils, and burler reads its prompts from disk at call time,
+// so every round on an unseeded hub fails before it reaches a pane.
 func seedHubStencils(t *testing.T, hub string) {
 	t.Helper()
 	baseDir := fabriclayout.StencilsDir(hub)
@@ -62,9 +59,7 @@ type hubHolder struct {
 }
 
 // hubHolders returns every process whose current working directory is inside dir.
-// It reads each process's PEB, RTL_USER_PROCESS_PARAMETERS.CurrentDirectory, via NtQueryInformationProcess.
-// This is the only way to find the conhost.exe holders, because Win32_Process exposes no cwd column.
-// It returns nil when nothing holds dir or the probe fails, and callers then degrade to waiting.
+// It returns nil when nothing holds dir or the probe fails.
 func hubHolders(t *testing.T, pwshPath, dir string) []hubHolder {
 	t.Helper()
 	script := fmt.Sprintf(`
@@ -140,9 +135,8 @@ Get-Process | ForEach-Object {
 func deferHubRelease(t *testing.T, hub string) {
 	t.Helper()
 	t.Cleanup(func() {
-		// A process cannot rename its own cwd; make sure ours is not in hub
-		// while probing, then restore it so a later test's cwd-relative work
-		// is not corrupted.
+		// A process cannot rename its own cwd, so ours must be outside hub while probing.
+		// It is restored afterwards, so a later test's cwd-relative work is not corrupted.
 		prev, _ := os.Getwd()
 		_ = os.Chdir(os.TempDir())
 
@@ -167,13 +161,12 @@ func deferHubRelease(t *testing.T, hub string) {
 			}
 		}
 
-		// Grace phase: the healthy path, where the ConPTY host exits on its
-		// own moments after its pane died.
+		// Grace phase: the healthy path,
+		// where the ConPTY host exits on its own moments after its pane died.
 		if !waitReleased(10 * time.Second) {
-			// Escalation phase: identify the actual holders. Orphaned
-			// conhosts are killed (re-scanned each round — one can appear
-			// late while the OS teardown is starved); anything else holding
-			// the hub is a real leak the kill must not paper over.
+			// Escalation phase: only an orphaned conhost is safe to kill;
+			// anything else holding the hub is a real leak that the kill must not paper over.
+			// The holders are re-scanned each round, because a conhost can appear late while the OS teardown is starved.
 			deadline := time.Now().Add(90 * time.Second)
 			for {
 				for _, h := range hubHolders(t, smokePwshPath, hub) {
@@ -189,30 +182,30 @@ func deferHubRelease(t *testing.T, hub string) {
 					break
 				}
 				if time.Now().After(deadline) {
-					break // let RemoveAll surface the residual error
+					// Let RemoveAll surface the residual error.
+					break
 				}
 			}
 		}
 
-		// Restore the original cwd only when it is outside hub (the normal
-		// case, since t.Chdir's own restore has already run by now); never
-		// chdir back into a hub that is about to be removed.
+		// Never chdir back into a hub that is about to be removed.
+		// The original cwd is normally outside it, because t.Chdir's own restore has already run by now.
 		if prev != "" && !strings.HasPrefix(strings.ToLower(prev), strings.ToLower(hub)) {
 			_ = os.Chdir(prev)
 		}
 	})
 }
 
-// knownColors is the fixed vocabulary the toy fixture's chair/table colors
-// are drawn from — enough to detect whether the fixed target still mentions
-// two distinct colors, without parsing the fixer's exact wording.
+// knownColors is the fixed vocabulary the toy fixture's chair/table colors are drawn from.
+// It is enough to detect whether the fixed target still mentions two distinct colors,
+// without parsing the fixer's exact wording.
 var knownColors = []string{
 	"red", "blue", "green", "yellow", "orange", "purple",
 	"black", "white", "brown", "pink", "gray", "grey",
 }
 
-// distinctColorsMentioned returns the set of knownColors that appear
-// (case-insensitively) anywhere in text, in knownColors order.
+// distinctColorsMentioned returns the set of knownColors that appear (case-insensitively) anywhere in text,
+// in knownColors order.
 func distinctColorsMentioned(text string) []string {
 	lower := strings.ToLower(text)
 	var found []string
@@ -224,12 +217,7 @@ func distinctColorsMentioned(text string) []string {
 	return found
 }
 
-// TestSmokeBurlerRoundToyFixture drives one full burler round against a real claude in a real tmux
-// pane, over a toy fixture whose chair and table colors mismatch.
-// The target is unambiguous, so this test proves the A->B machinery, the file contract and the verdict parse
-// against a real engine, never review quality.
-// It constructs the real stack directly: reedengine, claudeengine, shuttleengine.Runner and burlerengine.Engine.
-// This test is the caller the Shuttle Provider-Seam Invariant reserves that wiring for.
+// This test is the caller the Shuttle Provider-Seam Invariant reserves the wiring of the real stack for.
 func TestSmokeBurlerRoundToyFixture(t *testing.T) {
 	tiergate.Require(t, 3)
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
@@ -244,16 +232,14 @@ func TestSmokeBurlerRoundToyFixture(t *testing.T) {
 		clihelp.Execute(reedcli.Command(), &buf, []string{"down"})
 	})
 
-	// up: boots the substrate. A strand must exist in an up'd session before
-	// shuttle's AddStrand can bind it to a pane — each burlerengine half drives
-	// exactly one shuttle run under the hood.
+	// The session must be up before a strand can bind to a pane.
 	var reedOut bytes.Buffer
 	if code := clihelp.Execute(reedcli.Command(), &reedOut, []string{"up"}); code != 0 {
 		t.Fatalf("reed up = %d; want 0, output: %s", code, reedOut.String())
 	}
 
-	// Write the toy target: an unambiguous chair/table color mismatch, the
-	// only thing a BLOCKING finding can legitimately be about here.
+	// The chair/table color mismatch is unambiguous,
+	// and it is the only thing a BLOCKING finding can legitimately be about here.
 	targetPath := filepath.Join(h.PrimeWorktree(), "chair-table.txt")
 	original := "In this small room there is a chair and a table. The chair is painted a " +
 		"bright red color. The table is painted a deep blue color. Nothing else in " +
@@ -283,8 +269,7 @@ func TestSmokeBurlerRoundToyFixture(t *testing.T) {
 		FixerReportPath: fixerReportPath,
 	}
 
-	// Wire the real stack directly: burlerengine never imports claudeengine
-	// itself, but this test is the caller and may.
+	// burlerengine never imports claudeengine itself, but this test is the caller and may.
 	reedCfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
 	if err != nil {
 		t.Fatalf("load reed config: %v", err)
@@ -350,8 +335,8 @@ func TestSmokeBurlerRoundToyFixture(t *testing.T) {
 	}
 }
 
-// registerReedServer registers the hub's reed socket key with tmuxkit before the test's first reed boot,
-// so the boot finds the kit's hermetic server.
+// registerReedServer starts a hermetic server on the hub's reed socket key and kills it at the test's cleanup.
+// Call it before the test's first reed boot, so the boot finds that server.
 func registerReedServer(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 	reedCfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")

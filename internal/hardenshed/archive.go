@@ -63,7 +63,6 @@ func ArchiveRound(deps ArchiveDeps, round int) error {
 }
 
 // ArchiveFinalLedger copies the run directory's latest Bouncer ledger into `_lym/harden/` and commits it.
-// It fails when the run directory holds no ledger.
 func ArchiveFinalLedger(deps ArchiveDeps) error {
 	ledger, found, err := latestLedger(deps.RunDir)
 	if err != nil {

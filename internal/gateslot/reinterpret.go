@@ -1,11 +1,5 @@
-// reinterpret.go carries a hub's gate.yaml across the retirement of the harden-live-copies gate key.
-// It also carries the file across the move of the darn-write and code-burler-fix keys to scope own.
-// It also carries the file across the widening of the risk profile keys from the bounce budget to every loom.code key.
-// It also flags a farm tier_parallel entry left in the shape that keyed counts by tier alone.
-// It also flags the risk paths and gate.tiers.<tier>.diff_only tiers whose narrowing of a gate key of scope all grew.
-// It also flags the tiers of a hub under the rust scoper, which began to narrow to the crates a change reaches.
-// It also carries the file across the code-burler-fix key's gain of the comments lint.
-// It also flags a farm.enabled that is or may resolve to true, since true sends the hub's code to every serving farm.
+// reinterpret.go carries a hub's gate.yaml across changes in what its keys mean,
+// by rewriting the file or flagging the values concerned.
 
 package gateslot
 
@@ -27,8 +21,7 @@ const RetiredCopiesReinterpretationID = "gate-harden-live-copies-retired"
 // RetireHardenLiveCopies carries a hub gate.yaml across the retirement of its gates.harden-live-copies entry.
 // The hardener's concurrent copies now run under gates.harden-live, which must name one tier below BilledTier.
 // An entry that equals that one tier is removed, since harden-live already says the same.
-// An entry that stops the whole gate config loading is removed whatever its tiers.
-// It does so when the gate config's own entry check refuses it, a scope-less entry included;
+// An entry that stops the whole gate config loading, a scope-less entry included, is removed whatever its tiers;
 // when its tiers differ from harden-live's one tier, the removal is also flagged with the way forward for harden-live.
 // Any other entry that differs is left in place, as harden-live keeps its own value, and is flagged with the way forward.
 // A file with no such entry is returned unchanged.
@@ -142,8 +135,6 @@ const burlerFixGateKey = "code-burler-fix"
 const gateLintsLeaf = "lints"
 
 // AddCommentsLintToBurlerFix adds the comments lint to a hub gate.yaml's code-burler-fix entry.
-// The row that key gates lints the change's comment lines once the fixer hands off,
-// so a fixer whose own call skipped that lint met each comment finding only after another gate run.
 // A hub that set the entry's lints holds the whole list, so the template's comments lint never reaches it.
 // An entry whose lints list lacks comments, a null value included, gets it appended, keeping every other value.
 // Such a list written through a YAML anchor or alias could be shared with another key.
@@ -351,8 +342,8 @@ func FlagFarmEnabledEveryFarm(existing []byte, _ []configengine.HubWorktree) (re
 		FarmEnabledKeyName(), found, keyName(retiredFarmPeersKey), configModule, FarmEnabledKey)}, nil
 }
 
-// DiffOnlyNarrowingReinterpretationID names a change to what moves a gate.tiers.<tier>.diff_only tier.
-// That change let gate.risk and every scoper move one.
+// DiffOnlyNarrowingReinterpretationID names the change
+// that let gate.risk and every scoper move a gate.tiers.<tier>.diff_only tier.
 const DiffOnlyNarrowingReinterpretationID = "gate-diff-only-narrows-by-risk-and-scoper"
 
 // FlagDiffOnlyNarrowing flags the values of a hub gate.yaml whose meaning grew with the narrowing to the diff.
@@ -361,7 +352,7 @@ const DiffOnlyNarrowingReinterpretationID = "gate-diff-only-narrows-by-risk-and-
 // a change inside it now also runs every tier of the finalize key over the diff from the merge base.
 // A non-empty gate.risk.high_paths now also runs a gate.tiers.<tier>.diff_only tier whole for a change it ranks high.
 // It also keeps the landing from narrowing its gate call for such a change.
-// Neither risk key is flagged under a scoper that derives no share of a diff, where no landing moves.
+// Neither risk key is flagged under a scoper that derives no share of a diff.
 // A gate.tiers.<tier>.diff_only tier used to narrow only under the go scoper.
 // It now narrows under every scoper that derives the tests a diff reaches.
 // The file is never rewritten, since each value is a valid choice under the new meaning.
@@ -427,7 +418,7 @@ func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewri
 const RustCratesNarrowingReinterpretationID = "gate-rust-scoper-narrows-to-crates"
 
 // FlagRustCratesNarrowing flags the values of a hub gate.yaml whose meaning changed when its scoper began to narrow.
-// It acts under a scoper whose row names the rust-crates scope kind, which used to run every tier whole.
+// It acts under the rust scoper, which used to run every tier whole.
 // That scoper now narrows a computed, --base or --card call to the crates the change reaches;
 // a tier whose command takes no targets still runs whole.
 // It flags each tier with a command: a tier that takes targets as now narrowed, any other as still whole.
@@ -435,6 +426,7 @@ const RustCratesNarrowingReinterpretationID = "gate-rust-scoper-narrows-to-crate
 // Their narrowing of a gate key of scope all now reaches the scoper's tiers too.
 // The file is never rewritten, since each value is a valid choice under the new meaning.
 // A file under any other scoper is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
 func FlagRustCratesNarrowing(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {

@@ -1,3 +1,6 @@
+// shedfake_test.go tests the shuttle, seat runner, merge shuttle and burler half runner fakes
+// and the producer Call helpers.
+
 package shedfake
 
 import (
@@ -15,6 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// gateOf returns a gate spec of one entry with one attempt,
+// whose gate answers result and err and adds one to *calls on each evaluation.
 func gateOf(result shuttleengine.GateResult, err error, calls *int) shuttleengine.GateSpec {
 	return shuttleengine.GateSpec{{
 		Name:     "entry",
@@ -286,6 +291,7 @@ func TestMergeShuttle_RunFnReplacesScriptedAnswer(t *testing.T) {
 	}
 }
 
+// stubProducer is a producer whose Call answers outcome and ptr with a nil error.
 type stubProducer struct {
 	outcome shedengine.Outcome
 	ptr     shedengine.OutputPointer

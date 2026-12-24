@@ -34,7 +34,7 @@ const varsKey = "vars"
 const ReservedPrefix = "LYM_"
 
 // reservedPath is the search path variable, which the module may not set.
-// A strand pane's prelude prepends the spawning lym directory to it, and a module value would replace that entry.
+// A module value would replace the spawning lym directory that is prepended to it in a strand pane.
 const reservedPath = "PATH"
 
 // namePattern is the grammar of an environment variable name a shell can export.
@@ -67,10 +67,9 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// LoadConfig loads and unmarshals the env module's configuration through the hub-wide layer stack under dirs.
+// LoadConfig returns the env module's configuration from the hub-wide layer stack under dirs.
 // A hub whose base file is absent resolves the template, which sets no variable.
-// A name that is no environment variable name, or that is PATH or starts with LYM_ in any letter case, is an error.
-// The error is marked configengine.ErrInvalid and names the key.
+// An error for a variable name lym may not export is marked configengine.ErrInvalid.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

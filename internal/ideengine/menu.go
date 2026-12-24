@@ -1,5 +1,5 @@
 // menu.go implements the interactive `ide menu` picker over active worktrees.
-// It shows each worktree's task title from the board and returns an error when the board fails its health check.
+// It shows each worktree's task title from the board.
 
 package ideengine
 
@@ -24,7 +24,6 @@ import (
 // Menu lists the active worktrees and reads the user's choice from in.
 // A worktree is active when it is not the main worktree and its anchor holds a `_lym` directory.
 // Each entry shows its task title from the board when the board has one.
-// Menu returns an error when the board config cannot be loaded or the board fails its health check.
 // An input of q returns nil without starting a worktree; otherwise Menu starts the chosen one.
 func Menu(l *lymcwd.Location, in io.Reader, out io.Writer) error {
 	boardDir := fabriclayout.BoardDir(l.HubPath)

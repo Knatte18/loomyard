@@ -1,6 +1,4 @@
 // await.go implements the bounded wait on a fixer strand.
-// The wait ends done once the reply file exists.
-// It ends dead when the turn ends without one, when the strand is gone, or when the timeout passes.
 
 package gatefixer
 
@@ -14,10 +12,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// pollTick is how often Await re-reads the fixer's state.
+// pollTick is the time between two reads of the fixer's state.
 const pollTick = time.Second
 
-// pollFailureLimit is how many polls in a row may fail to read the fixer's state before Await returns the failure.
+// pollFailureLimit is how many reads of the fixer's state in a row must fail for the wait to return the failure.
 // A read that fails for a moment then never ends a healthy fixer.
 const pollFailureLimit = 5
 
@@ -37,26 +35,24 @@ type Result struct {
 	Warnings []string
 }
 
-// Await blocks for about wait for rec's fixer to reach a terminal classification, polling once a second on deps.Clock.
+// Await blocks for about wait, timed on deps.Clock, for rec's fixer to reach a terminal classification.
 // The fixer is done once rec.ReplyPath exists.
 // A fixer whose newest turn the usage limit ended is held while a Starter with the UsageLimitHolder capability holds it.
 // It is dead in three cases, checked in this order.
 // Its newest turn ended without a reply (DeadReasonAsking).
 // Its strand is gone.
-// The reason is then DeadReasonInterrupted when lym recorded its shuttle run as interrupted.
+// The reason is then DeadReasonInterrupted when its run is recorded as interrupted.
 // A machine stop leaves a run recorded that way.
 // Any other gone strand is DeadReasonDied.
 // The timeout has passed since the spawn (DeadReasonTimeout).
 // The time the fixer's run waited at usage limits counts toward none of it.
 // Neither does the time it waited on gate calls of its own, as a Starter with the WaitReader capability tells it.
-// The strand is read before the timeout.
-// A fixer a stop ended is therefore never reported as slow, however long the stop lasted.
+// A fixer a stop ended is never reported as slow, however long the stop lasted.
 // A wait that elapses first returns StatusRunning.
-// A poll that fails to read the fixer's state is read again on the next tick, past the wait if need be.
-// Await returns the failure once pollFailureLimit polls in a row failed.
+// A passing failure to read the fixer's state does not end the wait, and may hold Await past wait.
 // Every terminal result stops the strand; only done also reads the reply and removes the run directory.
 // A failed stop, reply read or removal is a warning.
-// Await never marks rec terminal: the caller does, through its store.
+// Await never marks rec terminal: the caller does.
 func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error) {
 	spawnedAt, err := time.Parse(time.RFC3339, rec.SpawnedAt)
 	if err != nil {
@@ -153,7 +149,7 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 // holdAtUsageLimit reports whether the starter holds rec's fixer at the usage limit that ended its newest turn.
 // A starter without the UsageLimitHolder capability holds nothing.
 // Neither does a fixer with no turn end newer than its last turn start.
-// A hold that fails holds nothing and is logged, so the turn end is judged as it stands.
+// A failed hold is only logged and reports false.
 func holdAtUsageLimit(deps Deps, rec *Record, engine shuttleengine.Engine) (bool, error) {
 	holder, ok := deps.Starter.(UsageLimitHolder)
 	if !ok {
@@ -185,7 +181,7 @@ func runWaited(deps Deps, guid string, from, to time.Time) time.Duration {
 	return run.UsageLimitWaitWithin(from, to)
 }
 
-// goneStrandReason is the dead reason of the fixer whose strand guid is gone.
+// goneStrandReason returns the dead reason of the fixer whose strand guid is gone.
 // It is DeadReasonInterrupted when the fixer's shuttle run record marks the run interrupted.
 // It is DeadReasonDied otherwise.
 // A run record that cannot be found or read also leaves the fixer died.

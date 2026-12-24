@@ -1,5 +1,5 @@
-// tacklerconsume.go consumes a tackler's resume verdict when the Go driver re-launches a run on it:
-// it checks the run against the attempt under the status lock, marks the attempt applied and performs the verdict's goto.
+// tacklerconsume.go consumes a tackler's resume verdict to re-launch a run:
+// it marks the attempt applied and performs the verdict's goto.
 
 package sheddriver
 
@@ -10,19 +10,10 @@ import (
 )
 
 // ConsumeTacklerAttempt applies the tackler attempt held in attemptDir to the run base addresses.
-// It reads the attempt record and the call's validated envelope.json, never the agent's verdict.yaml.
-// Before taking any lock it refuses an attempt that is unusable or already applied.
-// An attempt is unusable when its record or envelope is missing or unparseable.
-// It is also unusable when its verdict is not a resume or carries a cause.
-// It then calls shedengine.Relaunch with the envelope's goto target.
-// Under the status lock, its Admit refuses unless the run is in the state the tackler left.
-// That state has the attempt's stop key and pause conditions equal to those recorded at spawn.
-// A run that already stands at the verdict's goto target is admitted as in effect, with no second goto performed.
-// Admit writes the applied mark before the goto is performed.
-// The mark and the move therefore land under one hold of the status lock.
-// A resume with no goto relaunches with an empty target, which leaves the status unchanged.
-// Every refusal names the attempt directory and the way forward.
-// The driver acts on the refused stop as a new stop, or reports it in the stop report for the run's parent to decide.
+// The verdict it applies is the call's validated one in envelope.json, never the agent's verdict.yaml.
+// It marks the attempt applied before it performs the verdict's goto, both under one hold of the status lock.
+// A resume with no goto leaves the status unchanged.
+// When the run already stands at the verdict's goto target, no second goto is performed.
 func ConsumeTacklerAttempt(attemptDir string, base shedengine.RelaunchRequest) error {
 	refuse := func(format string, args ...any) error {
 		return fmt.Errorf("sheddriver: tackler attempt %s: "+format+"; way forward: act on the refused stop as a new stop, or report it in the stop report and the run's parent decides", append([]any{attemptDir}, args...)...)

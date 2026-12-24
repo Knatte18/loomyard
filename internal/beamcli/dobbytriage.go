@@ -60,9 +60,9 @@ func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *l
 // triageNotes reads every open note on the board at boardDir, whatever its labels.
 // It leaves out a recurring note, whose work is the tasks it files.
 // Each note carries the beam it belongs to and its labels, its module labels being those vocabulary reports as no type.
-// It carries its touches and the open tasks that overlap it by boardengine.ExpectedOverlap.
-// Those tasks run or stand released and do not wait on it.
-// A started run is judged by its own paths, as the board judges it.
+// It carries its touches and the open tasks that overlap it.
+// Those tasks run or stand released and do not wait on it or its project.
+// A started run is judged by its own paths.
 // It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
 // It carries the autonomy reading of the project bundledFixes names, the empty slug naming none.
 // It carries its issues, whether a driver run's agent filed it, and whether that run is still in flight too.
@@ -111,7 +111,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			if !overlap.Found() {
 				continue
 			}
-			// The board refuses a cycle, and a promoted note keeps its slug and joins its project's members.
+			// A dependency cycle is refused, and a promoted note keeps its slug and joins its project's members.
 			if boardengine.Reaches(waitsOn, other.Slug, task.Slug) || boardengine.Reaches(waitsOn, other.Slug, task.Project) {
 				continue
 			}

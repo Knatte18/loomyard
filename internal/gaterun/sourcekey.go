@@ -58,12 +58,10 @@ func BuildStamp(revision string, modified bool) string {
 }
 
 // lymSourceKey returns the hex SHA-256 that names the build of `<root>/cmd/lym` that build describes.
-// It hashes the build's stamp and flags, the `go env` the build sees but for unstableGoEnv,
+// The key covers the build's stamp and flags, the `go env` the build sees but for `GOGCCFLAGS`,
 // and each package the build compiles outside the standard library:
-// its import path, its module's path and version, and the name and content of each file it compiles or embeds.
-// Each module's go.mod joins once.
+// its import path, its module's path, version and go.mod, and the name and content of each file it compiles or embeds.
 // The `go env` output names the toolchain's version and target, so another toolchain gives another key.
-// It returns the error of a `go` run that fails and of a listed file that cannot be read.
 func lymSourceKey(ctx context.Context, build LymBuild) (string, error) {
 	sum := sha256.New()
 	field := func(value string) {
@@ -143,7 +141,6 @@ func hashFile(sum hash.Hash, path string) error {
 
 // goOutput runs build's go command with args in build's root and environment, at low CPU priority.
 // It returns the command's stdout.
-// A run that fails returns an error carrying its stderr.
 // The log lines name the subcommand alone, never a path.
 func goOutput(ctx context.Context, build LymBuild, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, build.GoBinary, args...)

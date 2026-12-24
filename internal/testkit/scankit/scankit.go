@@ -1,13 +1,13 @@
 // Package scankit is the shared harness for source-scan invariant tests.
 // It locates the module root and walks source files under the shared skip set.
 // A walk over the module root reads each directory and file once for the life of the test binary,
-// and every such walk yields the same File values, so a parse in one mode serves every guard that asks for it;
-// guards that pass SharedMode share one parse of each file, and the walks can run in parallel tests.
+// and every such walk yields the same File values, so a parse in one mode serves every caller that asks for it;
+// callers that pass SharedMode share one parse of each file, and the walks can run in parallel tests.
 // It matches findings against allowlists that report their own stale entries.
 // It guards a scan against running vacuously and checks a package's imports.
-// ImportGraph and TestFileImports read the module's own import edges, and Closure follows them.
-// RequireFixtureBuilderCap caps a package's test-file call sites into the repository fixture builders.
-// RequireNoGoStatements refuses go statements in a package's production files.
+// It reads the module's own import edges, those of production and test files, and follows them.
+// It caps a package's test-file call sites into the repository fixture builders.
+// It refuses go statements in a package's production files.
 // It imports the standard library only.
 package scankit
 
@@ -28,7 +28,7 @@ import (
 	"testing"
 )
 
-// The nested network module, as scans of the repository name it.
+// The nested network module.
 const (
 	// NetworkModuleDir is the module's directory, relative to the module root.
 	NetworkModuleDir = "lymnet"
@@ -38,12 +38,12 @@ const (
 
 // SourceRoots returns the directories that hold the repository's Go source, then more.
 // The paths are relative to the module root.
-// A guard that walks them binds the network module's files as well as the root module's.
+// They cover the network module's files as well as the root module's.
 func SourceRoots(more ...string) []string {
 	return append([]string{"internal", "cmd", NetworkModuleDir}, more...)
 }
 
-// SharedMode is the parse mode the module's guards share, so one parse of each file serves all of them.
+// SharedMode is the parse mode to share, so one parse of each file serves every caller that passes it.
 // It keeps comments and skips object resolution.
 const SharedMode = parser.ParseComments | parser.SkipObjectResolution
 
@@ -70,6 +70,8 @@ var skipDirNames = map[string]bool{
 	"_raddle":  true,
 }
 
+// skipDir reports whether no walk enters a directory of this name:
+// one the shared skip set names, or one whose name contains "testdata".
 func skipDir(name string) bool {
 	return skipDirNames[name] || strings.Contains(name, "testdata")
 }
@@ -112,12 +114,12 @@ type parsedFile struct {
 	err  error
 }
 
+// newFile returns an unparsed File with the given paths and contents; rel is slash-separated.
 func newFile(rel, abs string, data []byte) *File {
 	return &File{Rel: rel, Abs: abs, Data: data, fset: token.NewFileSet(), parses: map[parser.Mode]*parsedFile{}}
 }
 
-// AST parses the file in mode on the first call with that mode and returns that same tree on every later call.
-// A parse error fails the test through t.
+// AST returns the file's syntax tree for mode, the same tree on every call with that mode.
 func (f *File) AST(t testing.TB, mode parser.Mode) *ast.File {
 	t.Helper()
 	f.mu.Lock()
@@ -144,10 +146,11 @@ func (f *File) FileSet() *token.FileSet { return f.fset }
 // The kit cannot use `runtime.Caller` for its source location:
 // under `-trimpath`, which gate runs set, it reports a module-relative path.
 // The kit imports the standard library only,
-// so it reads the directory with os.Getwd rather than through internal/lymcwd.
+// so it reads the directory with os.Getwd, never through a repository package.
 var startDir, startDirErr = os.Getwd()
 
-// Root returns the module root, and fails the test when no go.mod is found above the test binary's starting directory.
+// Root returns the module root:
+// the nearest directory holding go.mod at or above the test binary's starting directory.
 func Root(t testing.TB) string {
 	t.Helper()
 	root, err := ModuleRoot()
@@ -166,6 +169,7 @@ func ModuleRoot() (string, error) {
 	return findModuleRoot(startDir)
 }
 
+// findModuleRoot returns the nearest directory holding go.mod at or above start.
 func findModuleRoot(start string) (string, error) {
 	dir := start
 	for {
@@ -214,6 +218,7 @@ func (diskSource) readDir(dir string) ([]fs.DirEntry, error) { return os.ReadDir
 
 func (diskSource) file(base, abs string) (*File, error) { return readFile(base, abs) }
 
+// readFile returns a new File for the file at abs, with its Rel relative to base.
 func readFile(base, abs string) (*File, error) {
 	data, err := os.ReadFile(abs)
 	if err != nil {
@@ -227,20 +232,21 @@ func readFile(base, abs string) (*File, error) {
 }
 
 // moduleTree holds the module root's directory listings and files, each read once for the life of the test binary.
-// Every walk over the module root reads through it, so the guards share one read and one parse per mode of each file.
-// The tree is held until the binary exits.
+// Each file is parsed once per mode.
 type moduleTree struct {
 	mu    sync.Mutex
 	dirs  map[string]*cachedListing
 	files map[string]*cachedFile
 }
 
+// cachedListing is the outcome of listing a directory, computed once.
 type cachedListing struct {
 	once    sync.Once
 	entries []fs.DirEntry
 	err     error
 }
 
+// cachedFile is the outcome of reading a file, computed once.
 type cachedFile struct {
 	once sync.Once
 	file *File
@@ -335,6 +341,7 @@ func collectDir(opts Options, exts []string, base, dir string, source fileSource
 	return files, nil
 }
 
+// matches reports whether the file name ends in one of exts and passes filter.
 func matches(name string, exts []string, filter FileFilter) bool {
 	ok := false
 	for _, e := range exts {
@@ -406,6 +413,7 @@ func (a *Allowlist) RequireNoStale(t testing.TB) {
 	}
 }
 
+// floorError returns an error naming the scan what when scanned is below min, and nil otherwise.
 func floorError(scanned, min int, what string) error {
 	if scanned < min {
 		return fmt.Errorf("%s: scanned %d file(s), want at least %d; the scan is vacuous", what, scanned, min)
@@ -513,7 +521,6 @@ type importReport struct {
 // A banned entry is an exact import path, or a path ending in "/...".
 // The latter bans every import under that path but not the path itself.
 // It returns one `file: import` violation per banned import, in directory order, and the count of files it parsed.
-// A missing directory and an unparsable file return the error.
 func bannedImports(dir string, banned []string) (violations []string, parsed int, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -610,6 +617,7 @@ func importViolations(dir string, allowed []string) (importReport, error) {
 	return r, nil
 }
 
+// isStdlib reports whether the import path's first element has no dot, which marks a standard-library path.
 func isStdlib(path string) bool {
 	first, _, _ := strings.Cut(path, "/")
 	return !strings.Contains(first, ".")
@@ -630,6 +638,11 @@ func AssertImportAllowlistNoStale(t testing.TB, pkgDir string, allowed ...string
 	assertImports(t, pkgDir, allowed, true)
 }
 
+// assertImports fails the test when a production file in pkgDir imports
+// anything that is neither standard library nor one of the allowed import paths.
+// With noStale it also fails for every allowed path that no production file in pkgDir imports.
+// It also fails when pkgDir holds no production file.
+// pkgDir is a slash path relative to the module root, or absolute.
 func assertImports(t testing.TB, pkgDir string, allowed []string, noStale bool) {
 	t.Helper()
 	dir := pkgDir

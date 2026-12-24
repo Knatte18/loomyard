@@ -1,4 +1,4 @@
-// config.go defines action.yaml: the Config and Script types, the template and spec accessors, and LoadConfig.
+// config.go defines action.yaml: the config and script types, the default template, the load spec and the loading.
 
 package actionconfig
 
@@ -50,7 +50,7 @@ type Script struct {
 	// OperatorRelease leaves the release of every action that names the script to the operator.
 	OperatorRelease bool
 	// ReplacesLym marks a script that installs a new lym binary.
-	// Its success counts only once the prime's dobby runs that binary.
+	// Its success counts only once the process that settles the action runs that binary.
 	ReplacesLym bool
 	// HoldsLandings lets an action that names the script hold back the landing of named tasks until it is done.
 	HoldsLandings bool
@@ -107,7 +107,7 @@ type scriptEntry struct {
 	Unknown map[string]any `yaml:",inline"`
 }
 
-// LoadConfig loads the action module's configuration through the hub-wide layer stack under dirs.
+// LoadConfig loads the action module's hub-wide configuration under dirs.
 // A hub whose base file is absent resolves the template, which names no script.
 // An invalid entry gives an error marked configengine.ErrInvalid that names the full key.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {

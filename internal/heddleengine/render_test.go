@@ -30,6 +30,8 @@ type renderFixture struct {
 	excluded []string
 }
 
+// newRenderFixture returns a fixture over new temporary directories, with store saved in the Bolt checkout.
+// Its exclude list is the one a seeded worktree holds.
 func newRenderFixture(t *testing.T, store Store) renderFixture {
 	t.Helper()
 	fixture := renderFixture{
@@ -42,10 +44,13 @@ func newRenderFixture(t *testing.T, store Store) renderFixture {
 	return fixture
 }
 
+// request returns a render request over the fixture, limited to the targets in only when any are given.
 func (f renderFixture) request(only ...string) RenderRequest {
 	return RenderRequest{Anchor: f.anchor, ScratchDir: f.scratch, BoltDir: f.bolt, Excluded: f.excluded, Only: only}
 }
 
+// writeAnchor writes content to the file at the slash-separated path rel under the anchor,
+// and creates the directories the path needs.
 func (f renderFixture) writeAnchor(t *testing.T, rel, content string) {
 	t.Helper()
 	path := filepath.Join(f.anchor, filepath.FromSlash(rel))
@@ -57,6 +62,7 @@ func (f renderFixture) writeAnchor(t *testing.T, rel, content string) {
 	}
 }
 
+// readAnchor returns the content of the file at the slash-separated path rel under the anchor.
 func (f renderFixture) readAnchor(t *testing.T, rel string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(f.anchor, filepath.FromSlash(rel)))
@@ -66,6 +72,7 @@ func (f renderFixture) readAnchor(t *testing.T, rel string) string {
 	return string(data)
 }
 
+// anchorHas reports whether anything exists at the slash-separated path rel under the anchor.
 func (f renderFixture) anchorHas(rel string) bool {
 	_, err := os.Lstat(filepath.Join(f.anchor, filepath.FromSlash(rel)))
 	return err == nil
@@ -87,6 +94,7 @@ func codexFileWant(opening string, texts ...string) string {
 
 // fileTargetWant returns the file a render writes for target at an anchor that lies in no repository.
 // opening follows the marker when it is non-empty.
+// The file ends with the repository's texts under their heading when any are given.
 // The shipped section holds every shipped entry aimed at target or at agents-file that carries no condition.
 // Such an anchor tracks no file a condition asks for.
 func fileTargetWant(target, opening string, texts ...string) string {
@@ -142,7 +150,7 @@ func renderInBackground(r Renderer, req RenderRequest) <-chan renderOutcome {
 	return done
 }
 
-// requireStillBlocked fails when the render finishes within `observeWindow`.
+// requireStillBlocked fails when the render finishes within a short observation window.
 func requireStillBlocked(t *testing.T, done <-chan renderOutcome) {
 	t.Helper()
 	select {
@@ -167,6 +175,7 @@ func requireFinished(t *testing.T, done <-chan renderOutcome) Report {
 	}
 }
 
+// mustRender renders over f, limited to the targets in only when any are given, and fails on an error.
 func mustRender(t *testing.T, f renderFixture, only ...string) Report {
 	t.Helper()
 	report, err := Renderer{}.Render(f.request(only...))

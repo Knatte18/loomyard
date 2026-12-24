@@ -1,4 +1,4 @@
-// overview_test.go drives the renders of the Bolt checkout's files over temporary directories standing in for it.
+// overview_test.go covers the renders of the Bolt checkout's files.
 
 package heddleengine
 
@@ -14,8 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// renderBoltFiles renders every file BoltFiles lists into bolt and returns the text of each file the renders left there.
-// It fails the test on a render error, and on a render that reports no change unless wantChanged is false.
+// renderBoltFiles renders every Bolt file into bolt and returns, by file name, the text of each one left there.
+// wantChanged is the change report expected of the render of each of those files.
 func renderBoltFiles(t *testing.T, bolt string, wantChanged bool) map[string]string {
 	t.Helper()
 	texts := map[string]string{}
@@ -39,21 +39,6 @@ func renderBoltFiles(t *testing.T, bolt string, wantChanged bool) map[string]str
 	return texts
 }
 
-// TestRenderBoltFiles pins the overview's index and the files beside it.
-// Each file shows the places its targets' entries land in.
-// The store holds text entries aimed at claude-file, at the shared agents-file and at orch-prompt.
-// It also holds a claude-settings entry and one whose text is no object, and a board-policy-skill entry.
-// It also holds an agents-prompt entry, which reaches the prompts of two engines,
-// and an entry aimed at claude-file and claude-prompt, which reaches the targets of two files.
-// It pins every target but a shared one shown by exactly one file, and the index naming the files in order.
-// It pins an index row per entry and file, by order, source and slug.
-// It pins the repository's texts in full and lym's own folded under a summary.
-// It pins a shared entry shown once, in one section naming every file or prompt it reaches.
-// That section comes just after the first file's own.
-// It pins the widened fence of a backtick run and an escaped table pipe.
-// It pins the settings object with its setters marked, a note for the entry that holds no object,
-// and the board-policy skill fenced as a worktree receives it.
-// It pins a place no entry reaches left out, no ORCH.md with no orch role reader, and a second render changing nothing.
 func TestRenderBoltFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -177,10 +162,6 @@ func TestRenderBoltFiles(t *testing.T) {
 	renderBoltFiles(t, bolt, false)
 }
 
-// TestRenderOverviewSaysWhenTheEffortDefaultsAreLeftOut pins the files of a hub whose agents.yaml fails to load.
-// The renders succeed, and the overview and the settings file say the effort defaults are left out.
-// Neither shows the derived entry.
-// The agent files file carries no such note.
 func TestRenderOverviewSaysWhenTheEffortDefaultsAreLeftOut(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -202,8 +183,6 @@ func TestRenderOverviewSaysWhenTheEffortDefaultsAreLeftOut(t *testing.T) {
 	}
 }
 
-// TestRenderOverviewNamesAnOverriddenShippedEntry pins the files of a shipped entry the hub overrides.
-// Its index row says so in bold, and its file shows the override's text in full under its own group.
 func TestRenderOverviewNamesAnOverriddenShippedEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

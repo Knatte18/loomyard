@@ -1,5 +1,4 @@
 // session.go declares runnerSession, the production adapter for orchengine.Session.
-// It is built over a shuttle Runner and a reed strand seam.
 
 package orchcli
 
@@ -21,7 +20,7 @@ type runnerSession struct {
 
 var _ orchengine.Session = runnerSession{}
 
-// StrandPresence reports what reed shows of the strand guid.
+// StrandPresence reports whether the strand guid is live, exited or down.
 func (s runnerSession) StrandPresence(guid string) (orchengine.StrandPresence, error) {
 	logger.Debug("orch: strand liveness probe", "strandGUID", guid)
 	strands, err := s.strands.Strands()
@@ -60,7 +59,7 @@ func (s runnerSession) ContextTokens(guid string, turnEnd shuttleengine.Event) (
 	return s.runner.ContextTokens(guid, turnEnd)
 }
 
-// SessionIdle probes the strand guid's session for idleness by capturing its pane through tmux.
+// SessionIdle reports the idle probe of the strand guid's session, read from its pane.
 func (s runnerSession) SessionIdle(guid string) (shuttleengine.IdleProbe, error) {
 	logger.Debug("orch: session idle probe", "strandGUID", guid)
 	return s.runner.SessionIdle(guid)
@@ -71,7 +70,7 @@ func (s runnerSession) SessionState(guid string) (shuttleengine.RunSessionState,
 	return s.runner.SessionState(guid)
 }
 
-// StrandName returns the name that reed gives the tracked strand guid, the name callers address the strand by.
+// StrandName returns the name by which the tracked strand guid is addressed.
 func (s runnerSession) StrandName(guid string) (string, error) {
 	strands, err := s.strands.Strands()
 	if err != nil {
@@ -84,7 +83,7 @@ func (s runnerSession) StrandName(guid string) (string, error) {
 	return strand.Name, nil
 }
 
-// Interrupt interrupts the strand guid's pane, and refuses a pane that is not a ready agent pane.
+// Interrupt interrupts the strand guid's pane.
 // It sends the provider's interrupt key only into a pane showing a running turn, and closes an open rewind picker once.
 func (s runnerSession) Interrupt(guid string) error {
 	logger.Debug("orch: interrupt session", "strandGUID", guid)

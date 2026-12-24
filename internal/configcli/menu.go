@@ -1,6 +1,4 @@
-// menu.go — interactive config module picker.
-//
-// Implements the numbered picker behind `lym config menu`.
+// menu.go — the numbered, interactive config module picker behind `lym config menu`.
 
 package configcli
 
@@ -35,14 +33,12 @@ func (d configDirs) layersHolding(module configreg.Module) string {
 	return strings.Join(held, ", ")
 }
 
-// menu presents an interactive picker of available config modules.
-// It prints a numbered list from configreg.Modules().
+// menu presents an interactive picker of available config modules and edits the one chosen.
+// It prints the modules as a numbered list on out.
 // Each module is marked with the layers that hold a file, as "(default, local)", or "(template)" when none does.
-// It reads one line from in and quits with 0 on 'q'.
-// Otherwise it parses the line as a 1-indexed number and routes a valid choice to editOne,
-// returning 1 on invalid input.
+// It reads the choice as one line from in: a module's number, counted from 1, or 'q', which quits with 0.
 // A saved edit then calls dirs.afterWrite, when it is set, with the module's name.
-// Without a terminal it refuses first, before printing the list or reading a choice.
+// It returns the exit code.
 func menu(dirs configDirs, in io.Reader, out io.Writer, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, terminal bool) int {
 	if !terminal {
 		return output.Err(out, noTerminalRefusal("", ""))

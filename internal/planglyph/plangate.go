@@ -1,7 +1,6 @@
 // plangate.go holds planGatePass, the resolve-backed checks that run at the plan gates only.
-// The plan gates call it, and ValidateDispatch never does.
-// A check whose verdict depends on state the run itself changes belongs here, because dispatch re-validates a plan against a tree the run has already changed.
-// Its caller-uncovered and delete-before-reference checks share one reference computation, so one pass runs one type load.
+// A check whose verdict depends on state the run itself changes belongs here,
+// because dispatch re-validates a plan against a tree the run has already changed.
 
 package planglyph
 
@@ -19,11 +18,16 @@ import (
 // planGatePass reports redundant-file-target: a card listing a file self glyph and a member glyph that resolves into that file.
 // One finding per file and member, attributed to the card, with Ref the member.
 // It also reports resign-interface-method: a re-sign arrow whose member resolves to an interface method.
-// Under go it also reports caller-uncovered: a deleted or re-signed member that Go code still references, with no admissible card's target covering that code; a plan with a part scope reports none, since that verdict rests on cards outside the part.
-// Under go it also reports delete-before-reference: a deleted member whose reference a later card's Edit code holds, from the same computation, and a deleted package whose import a later card's Go Edit code holds.
-// A member that resolves not_found, ambiguous without being partitioned by build constraints, or unreadably is skipped, since the status policy already reports it.
-// Under a non-glyph language it returns nothing and opens no repository.
-// An infrastructure error is wrapped in ErrQuarryUnavailable; a failed type load is not one, since caller-uncovered then answers from its scan.
+// Under go it also reports caller-uncovered: a deleted or re-signed member that Go code still references,
+// with no admissible card's target covering that code;
+// a plan with a part scope reports none, since that verdict rests on cards outside the part.
+// Under go it also reports delete-before-reference: a deleted member whose reference a later card's Edit code holds,
+// and a deleted package whose import a later card's Go Edit code holds.
+// A member that resolves not_found, ambiguous without being partitioned by build constraints, or unreadably is skipped,
+// since it has a finding of its own.
+// Under a non-glyph language it returns nothing and needs no repository at worktreeRoot.
+// An infrastructure error is wrapped in ErrQuarryUnavailable;
+// a failed type load is not one, since caller-uncovered then answers from its scan.
 // loader supplies the type information caller-uncovered resolves references with.
 func planGatePass(plan *planparser.Plan, worktreeRoot string, loader typesLoader) ([]Finding, error) {
 	if !plan.GlyphLanguage() {
@@ -111,7 +115,8 @@ func planGatePass(plan *planparser.Plan, worktreeRoot string, loader typesLoader
 
 	coverage, err := callerCoverageFindings(plan, worktreeRoot, answers, partitioned, loader)
 	if plan.Part != nil {
-		// A part's caller-uncovered verdict rests on cards outside the part; the joined plan's plan gate checks it.
+		// A part's caller-uncovered verdict rests on cards outside the part;
+		// the joined plan's plan gate checks it.
 		coverage = slices.DeleteFunc(coverage, func(f Finding) bool { return f.Check == "caller-uncovered" })
 	}
 	findings = append(findings, coverage...)
@@ -123,7 +128,7 @@ func planGatePass(plan *planparser.Plan, worktreeRoot string, loader typesLoader
 	return append(findings, imports...), err
 }
 
-// isInterfaceMethod reports whether s is an interface method, as the code of the alphabet s is written in tells.
+// isInterfaceMethod reports whether s is an interface method.
 func isInterfaceMethod(s quarry.Symbol) bool {
 	return codeOf(s.Glyph.Lang).interfaceMethod(s)
 }

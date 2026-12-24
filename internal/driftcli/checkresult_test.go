@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckResult covers the verdict, the skip and the faults the check prints for a report.
-// `would_pass` names the verdict the drift gate would reach on the same report.
 func TestCheckResult(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -143,6 +143,7 @@ func TestDeriveDiff(t *testing.T) {
 // noBase marks a row that diffs from the empty base.
 const noBase = "<none>"
 
+// writeFile writes content to the file at rel, a path relative to worktree.
 func writeFile(t *testing.T, worktree, rel, content string) {
 	t.Helper()
 	plankit.WriteTree(t, worktree, map[string]string{rel: content})

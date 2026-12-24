@@ -1,5 +1,5 @@
 // agent_test.go pins the intake agent's start, record, deadline and conclusion.
-// It runs over a real shuttle runner, whose engine and reed are the shuttlefake kit's, and a temp record.
+// It runs over a real shuttle runner with a fake engine and reed, and a temp record.
 
 package intakeagent_test
 
@@ -31,6 +31,7 @@ type shuttleKit struct {
 	reed    *shuttlefake.Reed
 }
 
+// newShuttleKit returns a shuttleKit with a fake engine and reed of its own.
 func newShuttleKit(t *testing.T) shuttleKit {
 	t.Helper()
 	dir := t.TempDir()
@@ -50,6 +51,7 @@ type startHarness struct {
 	now        time.Time
 }
 
+// newStartHarness returns a startHarness with seeded stencils, temp record and report paths, and a fixed start time.
 func newStartHarness(t *testing.T) startHarness {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
@@ -63,6 +65,8 @@ func newStartHarness(t *testing.T) startHarness {
 	}
 }
 
+// request returns a StartRequest for issues on the harness's paths and time,
+// with `operator` as the starter and `ly:orch` as the parent.
 func (h startHarness) request(issues ...intakeagent.ListedIssue) intakeagent.StartRequest {
 	return intakeagent.StartRequest{
 		RecordPath: h.recordPath, ReportDir: h.reportDir, StencilsDir: h.stencils, Parent: "ly:orch",
@@ -70,8 +74,6 @@ func (h startHarness) request(issues ...intakeagent.ListedIssue) intakeagent.Sta
 	}
 }
 
-// TestStart_LaunchesTheAgentAndRecordsIt pins the launch spec and the prompt's filled markers.
-// It pins the record written too.
 func TestStart_LaunchesTheAgentAndRecordsIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -112,7 +114,6 @@ func TestStart_LaunchesTheAgentAndRecordsIt(t *testing.T) {
 	}
 }
 
-// TestStart_RefusesWhileTheRecordNamesALiveStrand pins the one-agent rule: a live strand refuses, a gone one is replaced.
 func TestStart_RefusesWhileTheRecordNamesALiveStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -152,8 +153,6 @@ func TestStart_RefusesWhileTheRecordNamesALiveStrand(t *testing.T) {
 	}
 }
 
-// TestRecordVerdicts_SetsAndKeepsUntrusted pins that a verdict write sets a listed issue untrusted and never clears it.
-// It also pins that the write ignores an unlisted issue and is refused for a strand the record does not name.
 func TestRecordVerdicts_SetsAndKeepsUntrusted(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -182,8 +181,6 @@ func TestRecordVerdicts_SetsAndKeepsUntrusted(t *testing.T) {
 	}
 }
 
-// TestConclude_StopsReadsAndClears pins the conclusion: the strand stops, the report is read and the record is gone.
-// The deadline is the time limit after the start, since the run recorded no wait at a usage limit.
 func TestConclude_StopsReadsAndClears(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -210,6 +207,7 @@ func TestConclude_StopsReadsAndClears(t *testing.T) {
 					t.Fatalf("write report: %v", err)
 				}
 			}
+			// The deadline is the time limit after the start, since the run recorded no wait at a usage limit.
 			deadline, err := intakeagent.Deadline(kit.shuttle, record, h.now.Add(time.Hour))
 			if want := h.now.Add(30 * time.Minute); err != nil || !deadline.Equal(want) {
 				t.Errorf("Deadline() = %s, %v; want %s", deadline, err, want)

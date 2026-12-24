@@ -1,6 +1,5 @@
 // boardwrite.go implements the route that writes the board from the Board panel, in the server's own process.
-// Each write is one call of the board, run on a board that expects the entry revision the form was opened on,
-// so the board's own checks all run: the run lock, labels, parks and task creation.
+// A write is held to the entry revision its form was opened on, and to the board's own checks.
 
 package hubview
 
@@ -20,7 +19,7 @@ import (
 )
 
 const (
-	// boardFormParam names the form the panel shows open: newFormName, or <kind>:<slug>.
+	// boardFormParam names the form the panel shows open: new, or <kind>:<slug>.
 	boardFormParam = "board-form"
 	// maxBoardFormBytes caps the body of a write, which the frame has no 413 to show for.
 	maxBoardFormBytes = 1 << 20
@@ -76,7 +75,7 @@ type boardAnswer struct {
 	noView bool
 }
 
-// unknownOp refuses a route whose op is none of boardOps.
+// unknownOp refuses a route whose op is not one of the board writes.
 type unknownOp struct{ op string }
 
 // Error returns the refusal's message.
@@ -95,7 +94,7 @@ func (e *unreadBoard) Error() string {
 // Unwrap returns the cause.
 func (e *unreadBoard) Unwrap() error { return e.cause }
 
-// staleView is a stale refusal the server derives from its own view of the board, for the ops whose rule reads the entry.
+// staleView is the server's own stale refusal, for the ops whose rule reads the entry.
 // It answers like the board's own *boardengine.StaleEntryError.
 type staleView struct {
 	message string
@@ -134,7 +133,6 @@ func joinWarnings(warnings ...string) string {
 }
 
 // readBoardWrite returns the write of op over the posted form.
-// It refuses an op that is none of boardOps with an *unknownOp, a missing revision and a revision on a create.
 func readBoardWrite(op string, form url.Values) (boardWrite, error) {
 	if !slices.Contains(boardOps, op) {
 		return boardWrite{}, &unknownOp{op: op}
@@ -221,11 +219,10 @@ func applyBoardWrite(board *boardengine.Board, write boardWrite) (warning string
 var editNames = []string{"title", "brief", "body", "project", "depends_on", "labels", "type"}
 
 // upsertFields returns the fields the board's upsert takes for a create, edit, park, unpark or priority write.
-// An edit sends only the fields the operator changed since the form opened.
-// Those are the ones whose posted text no longer digests to the opening digest the form posted beside it.
+// An edit sends only the fields the operator changed since the form opened,
+// judged by the opening digest the form posts beside each.
 // The view's current value is never the baseline, since after a stale refusal it holds another session's change.
 // A field absent from the form is not sent, and a field present and empty clears it.
-// It refuses an edit that changes no field.
 func upsertFields(view boardengine.BoardView, write boardWrite) (map[string]any, error) {
 	fields := map[string]any{"slug": write.slug}
 	switch write.op {
@@ -315,7 +312,7 @@ func editFields(view boardengine.BoardView, write boardWrite, fields map[string]
 	return nil
 }
 
-// anyList returns values as the list the board's upsert reads.
+// anyList returns values as a list of any.
 func anyList(values []string) []any {
 	list := make([]any, len(values))
 	for i, value := range values {
@@ -325,8 +322,6 @@ func anyList(values []string) []any {
 }
 
 // promoteNote makes the note write.slug a task and returns the warnings the promote reported, joined by newlines.
-// A task is refused before the write; the write section decides a stale revision and refuses a project.
-// board reads the decision record, and expecting runs the write.
 func promoteNote(board, expecting *boardengine.Board, view boardengine.BoardView, write boardWrite) (string, error) {
 	entry, found := entryOf(view, write.slug)
 	if found && entry.Kind == boardengine.KindTask {
@@ -352,7 +347,6 @@ func promoteNote(board, expecting *boardengine.Board, view boardengine.BoardView
 }
 
 // currentEntry returns the entry of view that write names, as the page that sent the write read it.
-// An entry removed or changed since then is a *staleView.
 func currentEntry(view boardengine.BoardView, write boardWrite) (boardengine.ViewEntry, error) {
 	entry, found := entryOf(view, write.slug)
 	if !found {
@@ -367,7 +361,7 @@ func currentEntry(view boardengine.BoardView, write boardWrite) (boardengine.Vie
 	return entry, nil
 }
 
-// removeAction removes the action write.slug, and refuses an entry of another kind.
+// removeAction removes the action write.slug.
 // It returns the warning of a render that failed after the save, empty when the render wrote the files.
 func removeAction(expecting *boardengine.Board, view boardengine.BoardView, write boardWrite) (string, error) {
 	entry, err := currentEntry(view, write)
@@ -381,8 +375,6 @@ func removeAction(expecting *boardengine.Board, view boardengine.BoardView, writ
 }
 
 // setEntryStatus runs release or draft of the task or action write.slug.
-// Their rule reads the entry's kind and status, so it reads them from view,
-// and the write section re-checks the revision of the entry the rule judged.
 // It returns the warning of a render that failed after the save, empty when the render wrote the files.
 func setEntryStatus(expecting *boardengine.Board, view boardengine.BoardView, write boardWrite) (string, error) {
 	entry, err := currentEntry(view, write)
@@ -450,7 +442,7 @@ func (s *Server) boardWriteKey() string {
 	return "board/" + strconv.FormatUint(s.boardWrites.Add(1), 10)
 }
 
-// runBoardWrite runs write on the hub's board between the lifecycle's begin and its end.
+// runBoardWrite runs write on the hub's board.
 // No restart, idle exit or stop cuts it.
 func (s *Server) runBoardWrite(hub Hub, write boardWrite) (string, error) {
 	end, err := s.life.begin(s.boardWriteKey(), func() string {
@@ -469,7 +461,6 @@ func (s *Server) runBoardWrite(hub Hub, write boardWrite) (string, error) {
 
 // serveBoardWrite writes the board and answers the Board panel drawn anew.
 // The query is the panel's own, so the answer is the panel as the page shows it.
-// The board is opened once for the write and anew for the answer.
 func (s *Server) serveBoardWrite(w http.ResponseWriter, r *http.Request) {
 	hub, hubs, ok := s.lookupHub(w, r)
 	if !ok {

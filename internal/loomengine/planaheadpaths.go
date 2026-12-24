@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
-// The names of the plan-ahead files within LoomDurableDir.
+// The names of the plan-ahead files within loom's durable directory.
 const (
 	planAheadRecordFileName = "plan-ahead.json"
 	planAheadLockSuffix     = ".lock"
@@ -74,7 +74,7 @@ func AheadSnapshotRecord(snapshotDir string) string {
 }
 
 // AheadSnapshotPlanDir returns the path of the dependency's plan directory within its snapshot directory.
-// It carries the plan directory's own name, so planparser parses it as it parses a run's plan.
+// It carries the plan directory's own name, so it parses as a run's plan does.
 func AheadSnapshotPlanDir(snapshotDir string) string {
 	return filepath.Join(snapshotDir, filepath.Base(planparser.PlanDirRel()))
 }

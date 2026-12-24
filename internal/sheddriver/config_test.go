@@ -32,7 +32,6 @@ func intPointer(value int) *int {
 	return &value
 }
 
-// TestLoadConfig verifies LoadConfig reads the template defaults and a base value, and refuses an invalid one by key.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -77,7 +76,6 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// TestCheckOverride verifies the override checks admit valid values and refuse each invalid one naming its key.
 func TestCheckOverride(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -85,7 +83,8 @@ func TestCheckOverride(t *testing.T) {
 		name     string
 		module   string
 		override Override
-		// wantKey is the config key the refusal names; empty rows expect no refusal.
+		// wantKey is the config key the refusal names;
+		// empty rows expect no refusal.
 		wantKey string
 	}{
 		{name: "all inherit", module: "loom"},
@@ -124,7 +123,6 @@ func TestCheckOverride(t *testing.T) {
 	}
 }
 
-// TestResolveTackler verifies ResolveDriverKind and ResolveTackler take each key from the override, else shed.yaml, else the default, and that an unresolvable spec is refused naming the tackler key.
 func TestResolveTackler(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -222,7 +220,6 @@ func TestResolveTackler(t *testing.T) {
 	}
 }
 
-// TestResolveArbiter verifies ResolveArbiter takes each key from the override, else shed.yaml, else the default, lets a set 0 spawn budget turn the arbiter off, and refuses an unresolvable spec naming the arbiter key.
 func TestResolveArbiter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

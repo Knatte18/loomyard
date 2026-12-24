@@ -10,32 +10,29 @@ import (
 
 // Module carries the variance of one standalone-capable CLI.
 // Its name and the noun phrases distinguish its refusal messages from those of the other CLIs.
-// Each CLI declares its own Module value in its own package, so this package declares none.
+// This package declares no Module value: each one belongs in its CLI's own package.
 type Module struct {
 	// Name is the CLI's own name, used as the "<name>: " prefix on every error this package returns.
 	Name string
 
-	// StateArtifacts is the nested-geometry refusal's noun phrase for what standalone keeps outside the target.
-	// It fills the clause that names what the state directory holds.
+	// StateArtifacts is the nested-geometry refusal's noun phrase for what standalone keeps in the state directory,
+	// outside the target.
 	StateArtifacts string
 
-	// TargetRole is the nested-geometry refusal's noun phrase for the target.
-	// It fills the clause that names what the target is to this CLI.
+	// TargetRole is the nested-geometry refusal's noun phrase for what the target is to this CLI.
 	TargetRole string
 
-	// TargetRecourse opens the recourse clause of the reverse-nesting refusal.
-	// It fills the sentence that tells the operator how to move the target clear of the state directory.
+	// TargetRecourse opens the reverse-nesting refusal's clause
+	// that tells the operator how to move the target clear of the state directory.
 	TargetRecourse string
 
-	// HubTargetSubject is the subject clause of the hub --target-dir refusal.
-	// It fills the sentence that explains what is already the target in hub mode.
+	// HubTargetSubject is the hub --target-dir refusal's subject clause for what is already the target in hub mode.
 	HubTargetSubject string
 }
 
-// RefuseTargetDirInHubMode returns nil when flag is empty.
-// Otherwise it returns the hub refusal built from m.Name and m.HubTargetSubject.
+// RefuseTargetDirInHubMode returns nil when flag is empty, and otherwise the hub-mode refusal of --target-dir.
 //
-// The refusal fires on the flag alone, before any config is loaded.
+// It refuses on the flag alone, so it can run before any config is loaded.
 // Hub mode's target is fixed by the worktree itself, so the flag cannot choose one.
 func (m Module) RefuseTargetDirInHubMode(flag string) error {
 	if flag == "" {
@@ -44,18 +41,9 @@ func (m Module) RefuseTargetDirInHubMode(flag string) error {
 	return fmt.Errorf("%s: --target-dir is not honoured in hub mode: %s, and honouring any other value would strand its artifacts outside fabric's positive-only commit pathspec", m.Name, m.HubTargetSubject)
 }
 
-// RefuseUnreadableStencilsDir returns nil for an empty stencilsDir, which means no override was told.
-// Each mode derives or seeds its own default in that case.
-// Otherwise it requires the already-resolved override to exist as a directory.
-// It refuses with a message built from m.Name.
-//
-// Without this check, a mistyped stencils directory surfaces only at the first stencil read:
-// after the run lock is taken and a substrate is booted.
-// A refusal is free only before a substrate is booted, so the check runs at the wiring boundary.
-//
-// Every mode's wiring and ResolveStandalone call this method,
-// so the modes cannot disagree on what a told stencils directory must be.
-// The derived standalone default is exempt by the empty-string contract: it is seeded where it is derived.
+// RefuseUnreadableStencilsDir returns nil when stencilsDir is empty, which means no override was told,
+// or when the already-resolved override exists as a directory, and otherwise the refusal of it.
+// A refusal is free only before a substrate is booted.
 func (m Module) RefuseUnreadableStencilsDir(stencilsDir string) error {
 	if stencilsDir == "" {
 		return nil
@@ -70,16 +58,11 @@ func (m Module) RefuseUnreadableStencilsDir(stencilsDir string) error {
 	return nil
 }
 
-// refuseNestedStandaloneGeometry refuses a standalone target and derived state directory that are
-// not disjoint, naming m.Name in every message so an operator reading a live error knows which CLI refused.
-//
-// Standalone mode keeps its m.StateArtifacts in a state directory outside the repository being driven.
-// A state home nested under the target is an environment fact the operator can fix:
-// a dotfiles repository rooted at the home directory, or an XDG_STATE_HOME set inside the checkout.
-// The refusal fires before any substrate is booted, the only point where it costs nothing to recover from.
-//
-// The reverse nesting, a target inside the state directory, is refused by the same guard,
-// and its lever is m.TargetRecourse rather than the state home.
+// refuseNestedStandaloneGeometry returns nil when the standalone target and the derived state directory are disjoint,
+// and otherwise the refusal of them, which names m.Name so an operator reading a live error knows which CLI refused.
+// Nesting is refused in both directions,
+// since standalone mode keeps its m.StateArtifacts in a state directory outside the repository being driven.
+// A refusal is free only before a substrate is booted.
 func (m Module) refuseNestedStandaloneGeometry(target, stateDir string) error {
 	target, stateDir = NormalizeForContainment(target), NormalizeForContainment(stateDir)
 	if pathContains(target, stateDir) {

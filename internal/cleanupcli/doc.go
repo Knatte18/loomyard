@@ -1,17 +1,15 @@
 // Package cleanupcli implements `lym cleanup [--apply]`, the routine removal of the hub prime's leftover state.
-// It only calls each owning module's cleanup function in-process, so no module learns another's state.
+// No module learns another's state through it.
 // It has no engine package of its own.
 //
 // # The verb
 //
 // Without `--apply` it is a dry run that lists, per segment, what `--apply` would remove, with `"applied": false`.
-// Every segment computes its candidates with the same function in both modes.
 // It runs from the hub's prime worktree and from any beam, acting on the prime's location in both.
-// After resolving the cwd it applies the batten prime-or-beam guard, before any segment runs.
 //
 // # The origin reconcile
 //
-// After the prime check and before any segment, the verb runs `fabricengine.ReconcileOrigin` over the hub scope.
+// After the prime check and before any segment, the verb reconciles the hub scope with origin.
 // It prints the report as `reconcile`, beside the `mutations` and `partial` pair of a mutating verb.
 // `mutations` carries the reconcile's record only, empty in the dry run;
 // the segments keep reporting their own removals under their own keys.
@@ -31,11 +29,10 @@
 // An entry owned by another machine is only reported, through the summary, and its pair is not torn down.
 // The reconcile's teardown covers ended entries alone.
 // A stop on a pair is only reported, and an unreachable origin is a `warning` with the segments run.
-// Under an operator's live hub pause the reconcile's network calls wait at the network gate until the lift.
+// Under an operator's live hub pause the reconcile's network calls wait until the lift.
 //
-// The teardown seam of an ended run extends the hub's seams with the hibernate wake hold.
-// Once the pair's uncommitted paths are snapshotted, tender lifts a live pause entry of the slug by identity;
-// the entry's caller must be the hibernate request's wake.
+// The teardown of an ended run also lifts a live pause entry of the slug whose caller is the hibernate request's wake,
+// once the pair's uncommitted paths are snapshotted.
 //
 // # The segments
 //
@@ -43,18 +40,17 @@
 // A failing segment never stops the later ones: its error goes into its own result,
 // and the verb exits non-zero naming the failed segments.
 //
-//   - batten: `battencli.Cleanup`, the done runs' records and scratch and aged orphan scratch.
+//   - batten: the done runs' records and scratch and aged orphan scratch.
 //   - board: `lym board prune`'s behavior over the hub board.
-//   - orch: `orchengine.CleanupHandoffs` over the prime's orch and each beam's.
+//   - orch: handoff cleanup over the prime's orch and each beam's.
 //     It removes nothing outside the idle phase.
 //   - scratch: this package's own segment, below.
-//   - logs: `logger.SweepDir` over the prime's anchor and the Bolt checkout, with the bounds the exit sweep picks,
-//     then `gateslot.SweepRunLog` over the Bolt checkout's gate run log, with the bounds each gate run's write applies.
-//   - buildcache: `buildcache.Trim` for the language row the hub's gate config names.
+//   - logs: the traces of the prime's anchor and the Bolt checkout, with the same bounds as the exit sweep,
+//     then the Bolt checkout's gate run log, with the same bounds as each gate run's write.
+//   - buildcache: a trim of the build cache for the language row the hub's gate config names.
 //     It lists counts and bytes, never paths, since a build cache holds hundreds of thousands of entries.
-//   - temp: `lymtemp`'s sweep of the dead owners' run directories,
-//     and of the session directories whose owner path is gone,
-//     failing when the root fails its checks or the sweep reports a failure.
+//   - temp: a sweep of the dead owners' run directories under the temp root,
+//     and of the session directories whose owner path is gone.
 //     On Linux a directory the user is denied removing is removed by `rm -rf` run by `unshare --map-auto --map-root-user`,
 //     as the root of a user namespace that maps the user's subordinate ids,
 //     so a tree a killed process left owned by a subordinate id is removed too.
@@ -62,21 +58,19 @@
 // # The scratch segment
 //
 // The `.scratch/` directory at the prime's anchor belongs to no other module, so this package owns its cleanup.
-// Fabric wires `<anchor>/.scratch` as a link into the prime pair's records `.lym`.
+// `<anchor>/.scratch` is a link into the prime pair's records `.lym`.
 // The segment reads and removes the direct children of what the link points at, and it never removes the link itself.
 // A direct child of it is removed when two conditions hold:
-// nothing under it has changed for the retention age, which matches the default age of the logger's trace sweep;
+// nothing under it has changed for the retention age;
 // and no board entry that is not done cites its `.scratch/<name>` path in its title, brief or body.
 // A link directly under `.scratch/` is judged on its own modification time and removed as a link, never followed.
 // Only direct children of the prime's `.scratch/` are touched, and only after the board has been read.
 //
 // # The bound
 //
-// The verb removes nothing a segment's own verb would refuse to remove:
-// every refusal and skip lives in the module function both call.
+// The verb removes nothing a segment's own verb would refuse to remove.
 // This package adds only flag parsing, the prime check and output.
 // It adds no `--force`.
-// It touches no remote except the records push batten cleanup spawns and the board push board prune already makes.
-// No landing or batten row calls it.
+// It touches no remote except for batten cleanup's records push and board prune's board push.
 // It does not call `lym fabric prune` or `lym fabric cleanup`.
 package cleanupcli

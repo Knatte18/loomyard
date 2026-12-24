@@ -1,8 +1,5 @@
-// drive.go holds the shed driver's settle loop, which steps the run through the shared --until-stop loop body.
-// It decides each stop by the closed rule table and carries the decision out.
+// drive.go holds the shed driver's settle loop, which steps the run and settles each stop.
 // Each move leaves a settle record, and each hand-back leaves a stop report.
-// The loop works over injected seams, so every branch is testable without a process;
-// the seams a recipe has no use for are optional groups.
 
 package sheddriver
 
@@ -38,7 +35,7 @@ const (
 	ExitHandOver Exit = "hand-over"
 	// ExitBusy is a step that reported another holder of the run.
 	ExitBusy Exit = "busy"
-	// ExitRunningElsewhere is a recheck that found the run running or its run lock held.
+	// ExitRunningElsewhere is a run found running or with its run lock held.
 	ExitRunningElsewhere Exit = "running-elsewhere"
 	// ExitYield is a pass that ended on a step that yielded, with nothing decided and the run left as it was.
 	ExitYield Exit = "yield"
@@ -112,7 +109,8 @@ type Deps struct {
 	// nil marks none, and no landing halt is re-run.
 	TransientLandingHalt func(kind string) bool
 	// CompletedWake reads the stamp of the row's last completed wake, and whether one is recorded; nil reads none.
-	// A stamp at least wakeRestartGap after a key's last re-step restarts its repair count, so a long wait gets re-stepped.
+	// A stamp at least the restart gap after a key's last re-step restarts its repair count,
+	// so a long wait gets re-stepped.
 	CompletedWake func(row string) (at time.Time, found bool, err error)
 	// StopRecord is where the driver keeps the stop record that gives each stop its identity.
 	// An empty Path keeps the record in memory.
@@ -155,31 +153,32 @@ type TamperSeam struct {
 }
 
 // goDriver settles one run's stops over its seams.
-// rules and attempts are what the stop report quotes for the stop in hand.
-// pendingAttempt is the arbiter attempt the next step consumes;
-// pendingSettled is the arbiter's settle of an awaiting stop, logged once that step consumes it.
-// judged is whether the tackler or the arbiter was asked to judge a stop.
-// judgedKey is the key of the stop it was asked about.
-// A stop other than that one is not a judged stop, whatever judged says.
-// waitSince is when the standing wait record's first wait started, zero while the driver keeps none.
-// stops is the stop record, read once when stopsRead turns true, and stopsUnreadable is set when that read failed.
-// tracked is whether this driver classified the stop at trackedKey since its last step.
-// exit is how the run ended.
 type goDriver struct {
-	deps            Deps
-	rules           []string
-	attempts        []driveAttemptNote
-	pendingAttempt  string
-	pendingSettled  *arbiterSettled
-	judged          bool
-	judgedKey       StopKey
-	waitSince       time.Time
-	stops           shedrun.StopRecord
-	stopsRead       bool
+	deps Deps
+	// rules and attempts are what the stop report quotes for the stop in hand.
+	rules    []string
+	attempts []driveAttemptNote
+	// pendingAttempt is the arbiter attempt the next step consumes.
+	pendingAttempt string
+	// pendingSettled is the arbiter's settle of an awaiting stop, logged once the next step consumes the attempt.
+	pendingSettled *arbiterSettled
+	// judged is whether the tackler or the arbiter was asked to judge a stop.
+	judged bool
+	// judgedKey is the key of the stop it was asked about.
+	// A stop other than that one is not a judged stop, whatever judged says.
+	judgedKey StopKey
+	// waitSince is when the standing wait record's first wait started, zero while the driver keeps none.
+	waitSince time.Time
+	// stops is the stop record, read once when stopsRead turns true.
+	stops     shedrun.StopRecord
+	stopsRead bool
+	// stopsUnreadable is set when the read of the stop record failed.
 	stopsUnreadable bool
-	tracked         bool
-	trackedKey      StopKey
-	exit            Exit
+	// tracked is whether this driver classified the stop at trackedKey since its last step.
+	tracked    bool
+	trackedKey StopKey
+	// exit is how the run ended.
+	exit Exit
 }
 
 // Run steps the run and settles each stop until the run is done or another holder has it.
@@ -403,12 +402,11 @@ func handedOver(records []SettleRecord, key StopKey, build string) bool {
 }
 
 // handOver hands the run to a fresh driver of the on-disk build at a binary-eligible stop.
-// It holds any pause first and runs only when the last step ran another build.
-// It hands over whatever the tree holds.
-// A step of the old build can fail midway, as on a board stencil installed after it started.
-// Such a step leaves its producer's output uncommitted, and only the on-disk build can re-step it.
+// It holds any pause first; the last step must have run another build.
+// It hands over whatever the tree holds, uncommitted output included:
+// only the on-disk build can re-step a step of the old build that failed midway.
 // An on-disk build that cannot be read hands the run back.
-// The seam must be set: the rule table reaches a hand-over only over facts that seam reads.
+// The hand-over seam must be set.
 func (d *goDriver) handOver(ctx context.Context, stop Stop) error {
 	if err := d.holdPause(ctx); err != nil {
 		return err
@@ -428,16 +426,11 @@ func (d *goDriver) handOver(ctx context.Context, stop Stop) error {
 // The tackler's or the arbiter's call returned it at stop.
 // The running build refuses to render a stencil a newer build wrote, and the on-disk build may render it.
 // agent names the agent whose call failed, for the rule the stop report quotes.
-// On such a refusal, with the hand-over seam wired, it holds any pause before it reads the on-disk build.
-// A build deployed during the pause is therefore the one read.
-// Before the hand-over it retracks the stop under the stale-build class.
-// The hand-over therefore counts as no halt.
-// settled is false, and nothing is handed over, for any other error.
-// It is also false when the hand-over seam is unwired.
-// The same holds for an on-disk build that cannot be read or is the running build.
-// It is also false when the settle records cannot be read.
-// It holds too when the settle records already have a hand-over at the stop's key under the on-disk build.
-// The caller hands the run back whenever settled is false.
+// It holds any pause before it reads the on-disk build, so a build deployed during the pause is the one read.
+// The stop is classed as stale-build before the hand-over, which therefore counts as no halt.
+// settled is false, with nothing handed over and the run still to be handed back, for any other error,
+// an unwired hand-over seam, an on-disk build that cannot be read or is the running build,
+// or settle records that cannot be read or already have a hand-over at the stop's key under the on-disk build.
 // While settled is true, err is the hold's or the hand-over's own error.
 func (d *goDriver) handOverOnNewerBoardCopy(ctx context.Context, stop Stop, agent string, judgeErr error) (settled bool, err error) {
 	var newer *stencilstore.NewerBoardCopyError
@@ -482,8 +475,7 @@ func (d *goDriver) handOverOnNewerBoardCopy(ctx context.Context, stop Stop, agen
 // It then releases the driver lock and spawns the successor.
 // A hand-over that cannot be recorded hands back.
 // Before that hand-back it retracks the stop under untracked, the class the stop holds when not handed over.
-// A failed spawn leaves the run parked with its report for the parent;
-// a watching batten re-steps it only over a tree with no uncommitted paths outside the run's records.
+// A failed spawn leaves the run parked with its report for the parent.
 func (d *goDriver) handOverTo(stop Stop, onDisk buildvcs.Identity, untracked stopclass.Class) error {
 	seam := d.deps.HandOver
 	build := onDisk.Label()
@@ -673,14 +665,13 @@ func (d *goDriver) checkBlockedStart(status shedengine.Status, statusFound bool)
 	return true, d.handBackAs(stopFromStatus(status, d.deps.HandsBack), driveHandBack{Rules: []string{refusal}}, "the start check refused the blocked stop")
 }
 
-// resumeOpenAttempt finds, once before the first step, the stop a halted run left with an agent attempt still open,
+// resumeOpenAttempt finds the stop a halted run left with an agent attempt still open,
 // so a restarted driver reuses the attempt instead of spawning a second agent.
 // It decides on status, the first status read of the driver.
 // An attempt is open when the settle records hold no hand-back for its stop key later than its spawn:
-// a stop the parent took and then resumed finds its attempt closed, and the driver steps.
+// a stop the parent took and then resumed finds its attempt closed.
 // An arbiter attempt is ignored when no arbiter is wired.
-// It returns the stop rebuilt from the envelope the attempt recorded;
-// the rule table then sends it to the tackler or the arbiter, whose own call reuses the attempt.
+// It returns the stop rebuilt from the envelope the attempt recorded.
 func (d *goDriver) resumeOpenAttempt(ctx context.Context, status shedengine.Status, statusFound bool) (stop Stop, found bool, err error) {
 	if !statusFound || status.State == shedengine.StateRunning || status.State == shedengine.StateDone {
 		return Stop{}, false, nil
@@ -733,7 +724,7 @@ func (d *goDriver) resumeOpenAttempt(ctx context.Context, status shedengine.Stat
 	return stop, true, nil
 }
 
-// facts reads the disk facts decideDrive needs for stop; a group the recipe leaves unwired reads as its zero fact.
+// facts reads the disk facts that decide stop; a group the recipe leaves unwired reads as its zero fact.
 func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 	var facts driveFacts
 	key := stop.Key()
@@ -872,7 +863,7 @@ func (d *goDriver) recheck(stop Stop) (next Stop, exit bool, err error) {
 	return moved, false, nil
 }
 
-// holdPause returns once no pause covers the run's slug, waiting in PauseHold while one does.
+// holdPause returns once no pause covers the run's slug.
 // An unreadable pause record holds nothing, with one Warn.
 func (d *goDriver) holdPause(ctx context.Context) error {
 	for {
@@ -896,9 +887,8 @@ func (d *goDriver) settle(stop Stop, settler, action, outcome, target string) {
 }
 
 // finishDone commits the run's records when CommitRecords is wired.
-// A run that finished with friction: failed is handed to the parent without being parked.
-// The friction hand-back writes its report after the first commit,
-// so the records are committed again once it is written.
+// A run that finished with friction: failed is handed to the parent without being parked,
+// and the records committed include that hand-back's report.
 func (d *goDriver) finishDone(stop Stop) error {
 	d.exit = ExitDone
 	if err := d.commitRecords(); err != nil {

@@ -1,4 +1,4 @@
-// machinenames_test.go pins the names machineNamesOf says read as this machine under a board's registry.
+// machinenames_test.go pins which names read as this machine under a board's registry.
 
 package pairteardown
 

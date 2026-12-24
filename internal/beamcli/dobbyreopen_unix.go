@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// reopenStdio opens the file at path for append and duplicates it onto this process's standard output and error.
+// reopenStdio moves this process's standard output and error onto the file at path, for append.
 // A rotation renames the output file while the descriptors still point at it;
 // this moves them onto the fresh file, so the renamed file keeps only its own lines.
 func reopenStdio(path string) error {

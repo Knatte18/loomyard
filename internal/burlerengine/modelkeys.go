@@ -21,11 +21,12 @@ type ModelSpecList []string
 const modelSpecListWayForward = "set the key to a model-spec, or to a non-empty list of model-specs"
 
 // ModelSpecShapeError reports a model key whose value is neither a scalar nor a sequence of scalars.
-// Line is the value's line in the file, which a loader maps onto the key it belongs to.
+// Line is the value's line in the file.
 type ModelSpecShapeError struct {
 	Line int
 }
 
+// Error implements error.
 func (e *ModelSpecShapeError) Error() string {
 	return fmt.Sprintf("value at line %d is neither a model-spec nor a list of model-specs; %s", e.Line, modelSpecListWayForward)
 }
@@ -52,7 +53,7 @@ func (l *ModelSpecList) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // Unset reports whether the list is empty or a single empty string.
-// A segment's own key reads that value as "take the shared fallback".
+// In a segment's own key, that value means "take the shared fallback".
 func (l ModelSpecList) Unset() bool {
 	return len(l) == 0 || (len(l) == 1 && l[0] == "")
 }

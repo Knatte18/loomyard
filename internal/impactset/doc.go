@@ -1,8 +1,7 @@
 // Package impactset derives the packages a `lym gate test` run has to cover.
-// It reads the diff between a base commit and the working tree, for a computed, `--base` or round scope.
+// It reads the diff between a base commit and the working tree.
 //
-// DeriveTargets is the `go` scoper of `lym gate test`.
-// It takes a context, the worktree and the base, and resolves no cwd.
+// DeriveTargets resolves no cwd.
 // It diffs the base to the working tree, not to HEAD:
 // tracked changes, staged or not, a rename counted at both paths, and the untracked files git does not ignore.
 // Each ModuleTargets names a module directory, `.` for the root,
@@ -30,13 +29,11 @@
 // So the set also gets every package whose tests import `internal/testkit/lymbin`, which builds the binary;
 // any other change reaches those packages through the import graph only.
 // Targets.BinaryTests lists those packages, inside the set or not.
-// TestsUseLymBinary answers the same question for one package directory from its test files' imports alone.
-// It runs no `go list`, so a caller can decide before any build whether a run needs the binary.
+// TestsUseLymBinary answers the same question for one package directory, before any build.
 // A diff touching only Markdown files yields no module and no package.
-// The context is checked before each git read, and cancelling it kills a stalled `go list`;
+// Cancelling the context stops the derivation before its next git read and kills a stalled `go list`;
 // a local git read already in flight runs to its end.
-// Every `go list` sets `GOTOOLCHAIN=local` and appends `-mod=readonly` to GOFLAGS,
-// so the module's go.mod picks no other Go release and no listing rewrites go.mod or go.sum.
+// No package listing lets a module's go.mod pick another Go release, and none rewrites go.mod or go.sum.
 //
 // DeriveChangedTargets derives the same Targets with the set kept to the packages the diff changes.
 // No package that reaches one of them joins, and a `cmd/lym` change adds no package that builds the binary.
@@ -46,7 +43,7 @@
 // A test file names it through its import of the embedding package, by alias or by the import path's last element.
 // The guard tests of the packages it leaves out land in Guards.
 //
-// DependentPackages widens a named set of a module's packages, such as a plan card's, over the same graph and rules.
+// DependentPackages widens a named set of a module's packages over the same graph and rules.
 // It adds every package whose build or tests reach one of them, and keeps a named package the module does not hold yet.
 // It stays inside that one module.
 // DependentsAcrossModules widens per-module packages over one graph of the worktree's modules,
@@ -54,21 +51,13 @@
 //
 // Every top-level test marked `//lym:guard` runs by name in its own package, even outside the set.
 // A repository-scanning test can fail on a change far from its package.
-// The markers are looked for in the root module alone, since the guard step runs there.
+// The markers are looked for in the root module alone, where guard tests run.
 // So a guard over a nested module's files lives in the root module, and that module's own scans run with their package.
 // Guards holds, per directory, the `//lym:guard` tests of the packages outside the set, sorted by name.
 // InsideGuards holds those of the packages inside it, which a run of another tier than theirs leaves out.
-// Each GuardTest carries the tier of its file.
-// FileTier reads it from the `tiergate.Require` call opening the file's test functions.
-// A test of the network module names its tier through `tiercheck.Require`.
-// For a file making no such call, the tier is the N of the `tierN` tag in its `//go:build` line.
-// The tier is 0 when the line names none.
+// Each GuardTest carries the tier of its file, as FileTier returns it.
 //
-// A static parse of every `_test.go` file under every tag finds the markers.
-// A marker in a file of a tier above `tier1` is an error naming the file and line.
-// So is a marker not directly above a top-level `func Test…` line.
-// That error is a *GuardScanError.
-// Its Kind is GuardMisplaced, GuardWrongTier, GuardParse, SeamMalformed or WatchMalformed.
+// The markers are found in the `_test.go` files under every tag.
 // Another `//lym:` line or a `//testtiming:keep` line between the marker and the func line does not displace the marker.
 // A test carrying several markers stacks them as contiguous directive lines.
 // DeriveTargets returns a guard or watch scan failure as the *GuardScanError.
@@ -79,18 +68,12 @@
 // Targets.Unwatched names, per package inside the set, the watched tests the diff leaves alone.
 // Guards leaves those tests out.
 // A whole run still runs them.
-// A watch line outside the comment block of a top-level `func Test…` is a GuardMisplaced error.
-// A watch line naming no pattern, or a pattern `path.Match` rejects, is a WatchMalformed error.
 //
 // A top-level test marked `//lym:only <key>...` runs only at the gate keys the marker names.
 // FindOnlyTests and ModuleOnlyTests find such tests with their tier and keys; the caller decides what a key runs.
-// An only line outside the comment block of a top-level `func Test…` is a GuardMisplaced error.
-// An only line naming no key is an OnlyMalformed error.
 //
-// FindSeamTests is the same static parse for `//lym:seam <unit>#<Type>`.
+// FindSeamTests finds the tests marked `//lym:seam <unit>#<Type>`.
 // That marker belongs to a test that reflects over a struct's fields.
-// A seam line outside the comment block of a top-level `func Test…` is a GuardMisplaced error.
-// A seam line whose argument is not a single `<unit>#<Type>` token is a SeamMalformed error.
 // Whether a glyph names a struct is for the caller to judge.
 //
 // ModulePath reads the module path a directory's go.mod declares.

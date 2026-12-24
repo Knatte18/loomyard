@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/vscode"
 )
 
-// builtWorkspace is the part of a built workspace file the builder's tests read.
+// builtWorkspace is the decoded part of a built workspace file.
 type builtWorkspace struct {
 	Folders  []vscode.WorkspaceFolder `json:"folders"`
 	Settings map[string]any           `json:"settings"`
@@ -71,7 +71,6 @@ func buildWorkspace(t *testing.T, file fabriclayout.WorkspaceFile) builtWorkspac
 }
 
 // TestBuildWorkspaceFile is not parallel at its top level: its task rows swap the package's LymBinary seam.
-// The rows that swap nothing run as one parallel group after them.
 func TestBuildWorkspaceFile(t *testing.T) {
 	tiergate.Require(t, 0)
 

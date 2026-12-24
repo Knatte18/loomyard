@@ -1,4 +1,4 @@
-// tackler_test.go — tier 0 tests for the tackler's record readers and writers, over temp directories.
+// tacklerrecords_test.go —tier 0 tests for the tackler's record readers and writers, over temp directories.
 
 package sheddriver
 
@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTacklerRecords pins the worktree snapshot comparison and the listing of attempt records from disk.
 func TestTacklerRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

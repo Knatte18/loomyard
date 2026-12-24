@@ -22,7 +22,7 @@ import (
 type Verdict string
 
 // The two legal Verdict values.
-// ParseReview rejects any other spelling, including a different case, because the review file is machine-read.
+// Their spelling is case-sensitive, because the review file is machine-read.
 const (
 	VerdictApproved Verdict = "APPROVED"
 	VerdictBlocking Verdict = "BLOCKING"
@@ -62,7 +62,7 @@ const (
 const GatingClass = ClassDesign
 
 // Finding is one review-file finding.
-// Its ID is unique within the file, so cross-round hydration and audit can cite it unambiguously.
+// Its ID is unique within the file, so it can be cited unambiguously across rounds.
 // Location names the site the fix changes.
 // When Fix opens with site not found, Location names where the defect shows instead.
 // Summary states the problem in prose.
@@ -73,20 +73,17 @@ type Finding struct {
 	Location string   `yaml:"location"`
 	Summary  string   `yaml:"summary"`
 	// Origin is optional free-text provenance, such as `lens:<name>` or `handler`.
-	// A cluster round writes it onto each consolidated finding.
 	// It is never validated.
-	// The parser accepts review files with and without it,
-	// so a review file written without it parses the same way.
 	Origin string `yaml:"origin"`
 	// Fix is the exact change to make and where, so a fixer can act on the review alone.
 	// The parser does not require it, so a review file without it still parses;
 	// the strict parse of the current round rejects a finding whose fix is empty.
 	Fix string `yaml:"fix"`
 	// ParentIDs names the ids of the parent's report that a finding kept from that report covers, such as P1.
-	// It is optional and never validated; the parent coverage gate entry reads it.
+	// It is optional and never validated.
 	ParentIDs []string `yaml:"parent_ids"`
 	// Carries names the id of the earlier round's finding this finding carries forward, empty for a new finding.
-	// The round checks read it; the shape checks never do.
+	// Parsing does not check it.
 	Carries string `yaml:"carries"`
 }
 
@@ -100,16 +97,12 @@ type reviewHeader struct {
 }
 
 // ParseReview parses the raw bytes of a review file into a Verdict and Findings.
-// It enforces every rule below fail-loud, with a burler-prefixed error for each failure.
-// A self-contradictory or malformed file must never silently pass:
-//   - the frontmatter must be present, closed, and valid YAML;
-//   - verdict must be exactly "APPROVED" or "BLOCKING" (case-sensitive);
-//   - every finding must have a non-empty id, severity, location, summary;
-//   - severity must be one of the four legal values;
-//   - every finding must have a non-empty class, one of the four legal classes;
-//   - finding ids must be unique within the file;
-//   - a BLOCKING verdict must carry at least one BLOCKING-severity finding;
-//   - an APPROVED verdict must carry zero BLOCKING-severity findings.
+// A valid file opens with YAML frontmatter that is present, closed and valid.
+// Its verdict is exactly "APPROVED" or "BLOCKING" (case-sensitive).
+// Every finding has a non-empty id, severity, class, location and summary,
+// its severity and class are each one of the four legal values, and its id is unique within the file.
+// A BLOCKING verdict carries at least one BLOCKING-severity finding, and an APPROVED verdict carries none.
+// A self-contradictory or malformed file must never silently pass.
 func ParseReview(content []byte) (Verdict, []Finding, error) {
 	header, _, err := splitFrontmatter(content)
 	if err != nil {
@@ -130,11 +123,8 @@ func ParseReview(content []byte) (Verdict, []Finding, error) {
 		return "", nil, err
 	}
 
-	// The two verdict/findings consistency rules are symmetric: a
-	// self-contradictory file (BLOCKING with nothing blocking it, or
-	// APPROVED despite a blocking finding) must never look approved, so
-	// both directions are hard errors rather than a silent demotion or
-	// promotion.
+	// A self-contradictory file (BLOCKING with nothing blocking it, or APPROVED despite a blocking finding)
+	// must never look approved, so both directions are hard errors.
 	blockingCount := 0
 	for _, f := range parsed.Findings {
 		if f.Severity == SeverityBlocking {
@@ -155,13 +145,11 @@ func ParseReview(content []byte) (Verdict, []Finding, error) {
 // The heading is `### [SEVERITY] <title>`, with SEVERITY one of the four legal severities.
 var proseFindingHeading = regexp.MustCompile(`(?m)^### \[(BLOCKING|MEDIUM|LOW|NIT)\]`)
 
-// ParseCurrentReview is the strict parse of the current round's review file.
-// It first runs the base parse, then refuses:
-//   - a finding whose fix is empty or whitespace;
-//   - a top-level frontmatter key other than verdict, findings and prior;
-//   - prose finding blocks whose count per severity differs from the frontmatter's.
-//
-// Each refusal is a burler-prefixed error that ends with what to rewrite.
+// ParseCurrentReview parses the raw bytes of the current round's review file into a Verdict and Findings,
+// as the strict parse.
+// On top of what every review file holds, a valid current one gives every finding a fix
+// that is neither empty nor whitespace, has no top-level frontmatter key other than verdict, findings and prior,
+// and has as many `### [SEVERITY]` prose blocks of each severity as its frontmatter lists findings of it.
 // A zero-findings result means the reviewer wrote no finding.
 func ParseCurrentReview(content []byte) (Verdict, []Finding, error) {
 	verdict, findings, err := ParseReview(content)
@@ -230,7 +218,6 @@ const reviewGateAttempts = 3
 
 // CheckReviewFile reads the review file at path.
 // It returns the strict parse's error for the file, or nil when the file parses.
-// A read failure is returned wrapped with the path.
 func CheckReviewFile(path string) error {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -256,18 +243,16 @@ func ReviewGate(reviewPath string) shuttleengine.Gate {
 }
 
 // ReviewGateEntry returns a gate entry that re-prompts the reviewer to repair an unparseable review file at reviewPath.
-// It lets the run through once its re-prompt budget is spent,
-// so the strict parse after the gate still fails the round.
+// It lets the run through once its re-prompt budget is spent, even if the file still does not parse.
 func ReviewGateEntry(reviewPath string) shuttleengine.GateEntry {
 	return shuttleengine.GateEntry{Name: "review", Gate: ReviewGate(reviewPath), Attempts: reviewGateAttempts, PassOnCap: true}
 }
 
-// malformedQuotedSummary matches a `summary:` line whose value opens with a double-quoted fragment.
-// The value then carries more, unquoted content on the same line: `summary: "capital" is misspelled as "captial"`.
+// malformedQuotedSummary matches a `summary:` line whose value opens with a double-quoted fragment
+// and then carries more, unquoted content on the same line: `summary: "capital" is misspelled as "captial"`.
 // That is invalid YAML, since a quoted scalar must end the value.
-// The match stays on one line, so a fully quoted summary never matches, and the fragment skips backslash-escaped quotes.
-// A `#` after the closing quote opens a YAML comment,
-// so a fully quoted summary with a trailing comment never matches either.
+// A fully quoted summary never matches, also when it holds backslash-escaped quotes
+// or is followed by a `#` YAML comment.
 var malformedQuotedSummary = regexp.MustCompile(`(?m)^[ \t]*summary:[ \t]*"(?:[^"\\]|\\.)*"[ \t]*[^\s#]`)
 
 // unquotedColonError is the text the YAML parser's error carries when a plain value holds a colon followed by a space.
@@ -275,7 +260,7 @@ const unquotedColonError = "mapping values are not allowed"
 
 // quotingHint returns a diagnostic suffix for a header that parseErr refused, or "" when no hint fits.
 // It covers a quoted summary fragment followed by trailing prose, and a plain value holding a colon followed by a space.
-// The suffix points the reviewer or the operator at the fix instead of a bare YAML parser error.
+// The suffix points at the fix.
 func quotingHint(header string, parseErr error) string {
 	if malformedQuotedSummary.MatchString(header) {
 		return " (a summary containing a \" character must be ONE double-quoted string covering the whole value, not a quoted fragment followed by trailing prose)"
@@ -288,7 +273,7 @@ func quotingHint(header string, parseErr error) string {
 
 // splitFrontmatter extracts the YAML header text between the file's opening and closing "---" delimiter lines.
 // It returns the body below the closing delimiter.
-// Each line is compared with its trailing "\r" trimmed so CRLF content parses identically to LF content.
+// CRLF content parses identically to LF content.
 func splitFrontmatter(content []byte) (header, body string, err error) {
 	lines := strings.Split(string(content), "\n")
 	if len(lines) == 0 || strings.TrimRight(lines[0], "\r") != "---" {
@@ -314,7 +299,7 @@ func splitFrontmatter(content []byte) (header, body string, err error) {
 }
 
 // parseVerdict validates raw against the two legal verdict values, case-sensitively.
-// The review file is machine-read, so a lowercase or misspelled verdict must fail loud rather than default silently.
+// The review file is machine-read, so a lowercase or misspelled verdict must never default silently.
 func parseVerdict(raw string) (Verdict, error) {
 	switch Verdict(raw) {
 	case VerdictApproved, VerdictBlocking:

@@ -1,5 +1,4 @@
-// buildenv_test.go covers classifyAmbiguity and the constraint text it describes each candidate
-// with, table-driven over Go files written to a temp root.
+// buildenv_test.go covers classifyAmbiguity and the constraint text it describes each candidate with.
 
 package planglyph
 
@@ -12,18 +11,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClassifyAmbiguity asserts an ambiguous answer is partitioned only when no build environment
-// selects two candidate files, and that every candidate is described whatever the verdict.
 func TestClassifyAmbiguity(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const body = "\n\npackage p\n"
 	tests := []struct {
-		name           string
-		files          map[string]string
-		candidateFiles []string
-		// notGoSource classifies the candidates as no Go source, as under a plan of no go plan kind.
+		name            string
+		files           map[string]string
+		candidateFiles  []string
 		notGoSource     bool
 		wantPartitioned bool
 		wantConstraints []string

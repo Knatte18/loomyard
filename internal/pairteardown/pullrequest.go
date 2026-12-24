@@ -73,9 +73,8 @@ func (t *Teardown) closePairPullRequest(slug string) {
 // closeOpenPullRequest closes the pull request rec records when GitHub reports it open.
 // It leaves one comment saying the pair was torn down before it landed.
 // A merged or closed pull request is left as it is, so a landed run keeps its merged pull request.
-// A gone task worktree has no record to read, so it logs a warning naming slug and taskBranch and calls nothing.
-// Any failure of the client, the status read or the close is logged as a warning naming the pull request's URL.
-// The function returns and the teardown continues.
+// With gone set, the task worktree has no record to read, so it only logs a warning naming slug and taskBranch.
+// A failure is only logged, as a warning naming the pull request's URL.
 func closeOpenPullRequest(ctx context.Context, slug, taskBranch string, gone bool, rec pullrequest.Record, originURL string) {
 	if gone {
 		logger.Warn("pairteardown: the task worktree is gone, so a pull request from its task branch, if the run opened one, may stay open", "slug", slug, "branch", taskBranch)

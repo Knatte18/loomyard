@@ -1,9 +1,6 @@
-// testmain_test.go wires the package's test binary into the hermetic git test environment.
-// gitkit.HermeticGitEnv() runs once before any test.
-// It keeps burlerengine's git-spawning fixtures from inheriting the operator's global gitconfig.
-// The binary also runs under tmux isolation through testmain.Main.
-// Started with ExpireParentAskAnchorEnv set, it is a second writer process of the parent-review ask record.
-// That process runs no test.
+// testmain_test.go runs the package's test binary under tmux isolation and in a hermetic git environment,
+// which keeps git-spawning fixtures from inheriting the operator's global gitconfig.
+// Started with ExpireParentAskAnchorEnv set, it runs no test and is a second writer of the parent-review ask record.
 
 package burlerengine
 
@@ -38,8 +35,7 @@ func expireLatestParentAsk(anchorPath string) int {
 	return 0
 }
 
-// TestMain runs gitkit.HermeticGitEnv() before any test in the package spawns git.
-// It then runs the tests under testmain.Main.
+// TestMain runs the package's tests in a hermetic git environment and under tmux isolation.
 // With ExpireParentAskAnchorEnv set it only expires that run's latest parent-review ask.
 func TestMain(m *testing.M) {
 	if anchorPath := os.Getenv(ExpireParentAskAnchorEnv); anchorPath != "" {

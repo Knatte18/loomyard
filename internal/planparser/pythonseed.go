@@ -1,4 +1,4 @@
-// pythonseed.go holds the python plan kind's seeder: the files and modules a Python card target seeds for a test scoper.
+// pythonseed.go holds the python plan kind's seeder: the files and modules a Python card target seeds for test scoping.
 
 package planparser
 

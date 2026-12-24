@@ -19,10 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOrchIntegration_WireCLILaunchFollowsDenyPythonAtTheDefaultLayer sets shuttle.deny_python at a hub's default layer.
-// It wires the orch CLI over that hub, and prepares a launch on the wired engine set with the wired shuttle config.
-// The launch's system-prompt notice holds the python sentence for true and not for false.
-// The launch's settings carry the python hook's live check for both.
 func TestOrchIntegration_WireCLILaunchFollowsDenyPythonAtTheDefaultLayer(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

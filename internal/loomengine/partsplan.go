@@ -36,26 +36,21 @@ const partWriterStencil = "loom-template-part-writer"
 const partsChairStencil = "loom-template-parts-chair"
 
 // partsPlanLiveStrandsNote is the remedy both parts-file refusals add.
-// The table fails before the resume probe can stop a live strand,
-// so the remedy is to remove the task's `parts-plan` strands first.
+// The table fails before the resume probe can stop a live strand.
 const partsPlanLiveStrandsNote = "a resumed row whose chair or writers are still live keeps their strands, since the table fails before the probe can stop them, so first remove each `parts-plan` strand of the task with `lym reed remove --name <strand>`"
 
 // PartsPlanTable builds the seatengine.Table of one Parts-Plan-Write run from the parts file under layout:
 // a chair as the lead, then one writer seat per part in file order.
-// The chair writes the join record `partsparser.JoinRecord`.
+// The chair writes the join record.
 // It reads the decision record, the parts file and every part's overview.
 // Each writer writes its part's overview and reads the decision record, the relevant list and the parts file.
-// runTimeout is shuttle.run_timeout_min as a duration, told by the caller.
-// The caller tells it so that an arras.plan.timeout_min of 0 resolves to the effective plan timeout.
-// It bounds every writer.
-// The chair's seat timeout is cfg.PartsChairTimeout(runTimeout), and an error from it fails the table.
+// runTimeout is shuttle.run_timeout_min as a duration,
+// and an arras.plan.timeout_min of 0 resolves against it to the effective plan timeout.
+// The plan timeout bounds every writer.
+// The chair's seat timeout is the parts chair timeout of cfg, resolved against runTimeout.
 // gates, accept and findingsPath build each writer's gate, Accept and failed-gate findings path from its part's name.
-// An error from gates fails the table.
-// An absent parts file fails the table with the way forward of running the Parts-Write row again.
-// A malformed one fails it with the way forward of `lym loom validate-parts`.
-// specsDir and gateTiers are told by the caller and never derived here.
-// The table carries no chair gate; the producer entry sets it.
-// A PATTERN directive that cannot be rendered fails the table.
+// specsDir and gateTiers are told, never derived.
+// The table carries no chair gate, which is left to be set on the returned table.
 // A friction directive that cannot be rendered is left empty, and the failure is logged.
 func PartsPlanTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry, gateTiers string, runTimeout time.Duration, gates func(part string) (shuttleengine.GateSpec, error), accept func(part string) func(shuttleengine.Result) error, findingsPath func(part string) string) (seatengine.Table, error) {
 	anchor := layout.AnchorPath()
@@ -178,7 +173,6 @@ func PartsPlanTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg C
 }
 
 // readPartsFile reads and parses the parts file of the worktree anchored at anchor.
-// An absent file and a malformed one each return an error ending in a way forward.
 func readPartsFile(anchor string) (*partsparser.Parts, error) {
 	path := partsparser.File(anchor)
 	data, err := os.ReadFile(path)

@@ -1,4 +1,4 @@
-// only.go finds the top-level tests marked `//lym:only <key>...` by a static parse of `_test.go` files.
+// only.go finds the top-level tests marked `//lym:only <key>...` in `_test.go` files.
 
 package impactset
 
@@ -36,9 +36,7 @@ type OnlyTest struct {
 // FindOnlyTests returns, per package directory, the tests with a `//lym:only <key>...` line in their doc comment.
 // Each directory's tests are sorted by name, and each test carries the tier of its file.
 // The caller passes the package directories, worktree-relative and slash-separated.
-// A marker not in the comment block directly above a top-level `func Test…` line is a GuardMisplaced error.
-// A marker naming no key is an OnlyMalformed error.
-// Each error names the file and line.
+// A rejected marker is a *GuardScanError.
 func FindOnlyTests(worktree string, dirs []string) (map[string][]OnlyTest, error) {
 	only := map[string][]OnlyTest{}
 	for _, dir := range dirs {
@@ -69,9 +67,8 @@ func FindOnlyTests(worktree string, dirs []string) (map[string][]OnlyTest, error
 
 // ModuleOnlyTests returns, per package directory of the module at moduleDir, the tests marked `//lym:only`.
 // The map is keyed by the module-relative, slash-separated directory.
-// It lists the packages as ModuleGuardTests does and fails the same ways;
-// a marker the scan rejects is a *GuardScanError.
-// ctx bounds the listing, so a stalled `go list` is killed when it ends.
+// A rejected marker is a *GuardScanError.
+// ctx bounds the listing of the packages.
 func ModuleOnlyTests(ctx context.Context, moduleDir string) (map[string][]OnlyTest, error) {
 	absolute, dirs, err := modulePackageDirs(ctx, moduleDir)
 	if err != nil {
@@ -80,7 +77,8 @@ func ModuleOnlyTests(ctx context.Context, moduleDir string) (map[string][]OnlyTe
 	return FindOnlyTests(absolute, dirs)
 }
 
-// onlyTestsInFile returns the tests marked in one file, each with the file's tier; rel names the file in an error.
+// onlyTestsInFile returns the tests marked in one file, each with the file's tier;
+// rel names the file in an error.
 func onlyTestsInFile(filePath, rel string) ([]OnlyTest, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filePath, nil, parser.ParseComments)

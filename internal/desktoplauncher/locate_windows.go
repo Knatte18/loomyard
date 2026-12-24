@@ -1,7 +1,6 @@
 //go:build windows
 
-// locate_windows.go reads the Windows desktop directory from the shell's known folder.
-// That folder follows a redirected desktop.
+// locate_windows.go reads the Windows desktop directory on native Windows, following a redirected desktop.
 
 package desktoplauncher
 

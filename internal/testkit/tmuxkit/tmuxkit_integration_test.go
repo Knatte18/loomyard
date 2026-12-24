@@ -1,5 +1,8 @@
 //go:build !windows
 
+// tmuxkit_integration_test.go pins, against a real tmux,
+// where the kit's servers stand, how they are set up and what their cleanup removes.
+
 package tmuxkit
 
 import (
@@ -23,6 +26,7 @@ func socketFile(base, key string) string {
 	return filepath.Join(base, "tmux-"+strconv.Itoa(os.Getuid()), key)
 }
 
+// requireTmux returns the path of the tmux binary on PATH, and skips t when there is none.
 func requireTmux(t *testing.T) string {
 	t.Helper()
 	tmux, err := exec.LookPath("tmux")
@@ -32,6 +36,7 @@ func requireTmux(t *testing.T) string {
 	return tmux
 }
 
+// hasServer reports whether a server with a session runs on the `-L` key key.
 func hasServer(tmux, key string) bool {
 	return execkit.Command(tmux, "-L", key, "has-session").Run() == nil
 }
@@ -93,17 +98,13 @@ func TestSocket_LandsUnderMainDirectory(t *testing.T) {
 	if _, err := os.Stat(socketFile(tmpdir, key)); err != nil {
 		t.Errorf("socket not under Main's directory: %v", err)
 	}
-	// Main points TMPDIR at its own directory, so this checks the literal default socket directory under /tmp.
+	// The default socket directory is under the literal /tmp, since TMPDIR names the run's own directory here.
 	if _, err := os.Stat(socketFile("/tmp", key)); err == nil {
 		t.Errorf("socket %q also landed in the default directory", key)
 	}
 }
 
-// TestSocket_StartsHermeticNonLoginServer pins the pre-started server.
-// It ignores the operator's ~/.tmux.conf and starts non-login panes.
-// The server outlives its last session and carries the kit's marker.
-// It inherits none of the variables a pane may not.
-// It sets HOME and the variables through t.Setenv, which are process-global state, so it does not call t.Parallel.
+// HOME and the variables set through t.Setenv are process-global state, so the test does not call t.Parallel.
 func TestSocket_StartsHermeticNonLoginServer(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmux := requireTmux(t)

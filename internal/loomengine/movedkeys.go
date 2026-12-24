@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 )
 
-// loomMovedAway returns the loom.yaml keys that the motif module's move tables took, each mapped to its full new name.
+// loomMovedAway returns the loom.yaml keys that the motif module took, each mapped to its full new name.
 // They are the discussion area and every flat discussion_* name.
 func loomMovedAway() map[string]string {
 	away := map[string]string{areaDiscussion: configengine.KeyName(MotifModule, areaDiscussion)}

@@ -34,7 +34,7 @@ func TestCompact_CompletesOnBoundaryAfterEntryAndIdle(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		turnEndsAfter int
-		// unconfirmed scripts the /compact inject as typed but not seen to be taken, which keeps the search going.
+		// unconfirmed scripts the /compact inject as typed but not seen to be taken.
 		unconfirmed bool
 		// timedTurnEnd reads a turn end stamped after the compact's sending on the tick that finds the boundary.
 		timedTurnEnd bool
@@ -93,13 +93,13 @@ func TestCompact_CompletesOnBoundaryAfterEntryAndIdle(t *testing.T) {
 	}
 }
 
-// TestCompact_BoundaryWithdrawsAStillQueuedCompact pins that a boundary found while the /compact inject has no outcome withdraws it, and that a typed one is left alone.
 func TestCompact_BoundaryWithdrawsAStillQueuedCompact(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	withdrawCall := "withdraw:" + fakeOrchStrandName
-	// compactingEnv reaches compacting with the fake creel leaving every inject queued, and returns the time a boundary after the phase entry takes.
+	// compactingEnv reaches compacting with the fake creel leaving every inject queued,
+	// and returns the time a boundary after the phase entry takes.
 	compactingEnv := func(t *testing.T) (*watchEnv, time.Time) {
 		e := newWatchEnv(t).withCompaction()
 		e.c.autoLand = false
@@ -207,7 +207,8 @@ func TestCompact_BoundaryWithdrawsAStillQueuedCompact(t *testing.T) {
 		e, boundaryAt := compactingEnv(t)
 		e.noticedResumedEntry()
 		e.c.withdrawn = []CreelWithdrawn{{ID: 5, Subject: pauserecord.ResumeLine}}
-		// The first read, before the withdraw, succeeds; the second, after it, fails.
+		// The first read, before the withdraw, succeeds;
+		// the second, after it, fails.
 		e.c.failNext("injectoutcome", nil)
 		e.c.failNext("injectoutcome", errBoom)
 		e.landBoundary(boundaryAt, 150)
@@ -375,10 +376,6 @@ func TestCompact_CompletionRemovesOnlyASatisfiedCompactRequest(t *testing.T) {
 	}
 }
 
-// TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped pins which session-start hook marks count as delivery.
-// A pointer the hook delivered during a compact cycle is not typed.
-// That holds although the hook stamped its mark before the provider wrote the compaction boundary.
-// A mark older than the compaction baseline from before the cycle does not count, in a compact or a clear cycle.
 func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -390,6 +387,8 @@ func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T)
 		markAt    func(baseline, boundary time.Time) time.Time
 		wantTyped bool
 	}{
+		// A pointer the session-start hook delivered during a compact cycle is not typed,
+		// although the hook stamped its mark before the provider wrote the compaction boundary.
 		{"a mark stamped just before the boundary skips the pointer", false, func(_, boundary time.Time) time.Time {
 			return boundary.Add(-30 * time.Millisecond)
 		}, false},
@@ -427,8 +426,10 @@ func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T)
 			if !tt.clear {
 				e.landBoundary(boundary, 150)
 			}
-			e.tick() // the boundary or the typed clear read: the plugins queued
-			e.tick() // the plugins typed: the skills load queued
+			// the boundary or the typed clear read: the plugins queued
+			e.tick()
+			// the plugins typed: the skills load queued
+			e.tick()
 			e.endTurn("skills loaded")
 			if tt.wantTyped {
 				e.endTurn("resumed")
@@ -534,10 +535,6 @@ func TestCompact_TimeoutReturnsToIdleAndHoldsAutomaticTriggers(t *testing.T) {
 	}
 }
 
-// TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext pins that a compact that never completes leaves compacting.
-// It leaves at a turn end read after the typed compact with no boundary, as after an interrupted compact.
-// It also leaves past the handoff timeout.
-// A clear request queued behind the phase then starts with no fresh turn end, although the hard cap still stands.
 func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -563,7 +560,8 @@ func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
 			t.Parallel()
 			e := newWatchEnv(t).withCompaction()
 			e.reachCompacting()
-			e.tick() // the compact typed
+			// the compact typed
+			e.tick()
 			e.clock.advance(60 * time.Second)
 			if err := RequestCycle(e.paths, CycleClear, e.clock.Now()); err != nil {
 				t.Fatal(err)
@@ -572,6 +570,7 @@ func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
 			if st := e.state(); st.Phase != PhaseIdle || st.LastAbortReason != tt.wantReason || st.CycleCount != 0 {
 				t.Fatalf("state = %+v, want idle with %q and no cycle counted", st, tt.wantReason)
 			}
+			// A clear request queued behind the phase starts with no fresh turn end, although the hard cap still stands.
 			e.tick()
 			if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerRequested || st.CycleMode != CycleClear {
 				t.Fatalf("state = %+v, want the queued clear request started", st)
@@ -588,7 +587,6 @@ func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
 	}
 }
 
-// A turn end that says DEFER is no reply, so it defers nothing.
 func TestCompact_DeferTurnEndChangesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -601,6 +599,7 @@ func TestCompact_DeferTurnEndChangesNothing(t *testing.T) {
 				e.reachCompacting()
 			}
 			calls := len(e.s.calls)
+			// A turn end that says DEFER is no reply, so it defers nothing.
 			e.s.usage["DEFER"] = 10
 			e.s.events = append(e.s.events, stop("DEFER"))
 			e.clock.advance(time.Second)
@@ -740,9 +739,6 @@ func TestCycleRequest_StaleMarkerRemovedAtFirstTick(t *testing.T) {
 	}
 }
 
-// TestCycleRequest_MarkerChangedDuringStart pins the cycle start's compare-and-remove of the marker inside the save of its first phase.
-// A requested start whose marker changed during the creel hold stays idle with the hold released and nothing posted.
-// A hard start enters its phase and leaves a newer marker pending, and a start bound to another strand saves nothing and leaves the marker pending.
 func TestCycleRequest_MarkerChangedDuringStart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -753,7 +749,8 @@ func TestCycleRequest_MarkerChangedDuringStart(t *testing.T) {
 		usage int
 		// marked writes a clear request before the first tick.
 		marked bool
-		// duringHold runs once, inside the creel hold the start takes, with a request time later than the clock's, so a request it writes differs from the one written before the first tick.
+		// duringHold runs once, inside the creel hold the start takes, with a request time later than the clock's,
+		// so a request it writes differs from the one written before the first tick.
 		duringHold func(e *watchEnv, at time.Time)
 		check      func(t *testing.T, e *watchEnv, at time.Time)
 	}{

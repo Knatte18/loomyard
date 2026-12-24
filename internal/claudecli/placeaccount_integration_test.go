@@ -19,15 +19,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount pins that set in the prime or a beam moves its orch alone.
-// The tasks below keep the account they resolved to before, through the task account the first set writes.
-// A later set finds that task account and writes none.
-// A letter whose number the machine does not register is refused.
-// A beam keeps for its tasks the account its own files give them, and leaves the prime's accounts alone.
-// It changes the home and state directories and the push switch, which are process-global,
-// so it does not run in parallel.
 func TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount(t *testing.T) {
 	tiergate.Require(t, 1)
+	// Not parallel: it changes the home and state directories and the push switch, which are process-global.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The config write's commit starts a detached push, which a test binary refuses to fork.

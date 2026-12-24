@@ -1,4 +1,4 @@
-// keynames.go renders the full name of the heddle.yaml key the package's help cites.
+// keynames.go renders the full name of the heddle.yaml key that lets a hub override a shipped entry's text.
 
 package heddlecli
 

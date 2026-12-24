@@ -15,8 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSnapshotProcesses_NamesAChildWorkingInTheDirectoryAndLeavesOutThisBinary reads the live process table.
-// A child started in the directory is named by pid and argv, and this test binary is never one of the others.
 func TestSnapshotProcesses_NamesAChildWorkingInTheDirectoryAndLeavesOutThisBinary(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

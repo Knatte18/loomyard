@@ -1,7 +1,6 @@
-// deps.go fills adoptDeps over a real hub.
-// It covers the Bolt pull, the adopt write, the pair add and the takeover of a run.
-// It also covers the catch-up, the deploy, the workspace, the adopt check and the beam steps.
-// The last seams read whether an orch is live and whether a landing holds a beam.
+// deps.go fills adoptDeps over a real hub: the Bolt pull, the adopt write, the pair add, the takeover of a run,
+// the catch-up, the deploy, the workspace, the adopt check, the beam steps,
+// and the reads of whether an orch is live and whether a landing holds a beam.
 
 package adoptcli
 
@@ -29,7 +28,7 @@ import (
 )
 
 // hubDepsAs fills adoptDeps over the hub the prime belongs to, with the machine's name read through machine,
-// so a test can stand two clones of one host for two machines.
+// so two clones of one host can stand for two machines.
 // The identity carries the machine file's id only while machine names the machine's own name.
 // Its HoldCheck runs the adopt check with the gate's output on the terminal and brings no subject up,
 // and its BeamUp refuses under a test binary, which must start no session or process.
@@ -91,7 +90,7 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 			if err != nil {
 				return boardengine.AdoptWrite{}, err
 			}
-			// A test stands another name for the machine through the machine seam, and only the machine's own name registers it.
+			// Only the machine's own name registers the machine, never another name a test stands for it.
 			if req.Machine == own.Name {
 				req.Identity = own
 			}
@@ -151,7 +150,7 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 			return orchcli.OrchLive(location)
 		},
 		LandingHeld: func(slug string) (bool, error) {
-			// ReadOwners carries no run status, so the entry is read whole and judged by RunHolds.
+			// The owners carry no run status, which this answer needs.
 			tasks, err := boardengine.ReadTasks(boardDir)
 			if err != nil {
 				return false, err
@@ -170,7 +169,6 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 }
 
 // takeOverRun moves the run slug, with subject the adopt subject that moves it, to the machine named by machine.
-// It resolves the run's pair and its parent's pair, `nil` for the prime, and calls fabric's takeover.
 func takeOverRun(prime *lymcwd.Location, machine func() (string, error), slug, subject string) (fabriclayout.TakeOverResult, error) {
 	name, err := machine()
 	if err != nil {
@@ -196,7 +194,7 @@ func takeOverRun(prime *lymcwd.Location, machine func() (string, error), slug, s
 }
 
 // hubArchiveDeps fills archiveDeps over the hub the prime belongs to.
-// The archives are read through fabric, with `root` naming the prime's pair.
+// In the archives it reads, `root` names the prime's pair.
 func hubArchiveDeps(prime *lymcwd.Location) (archiveDeps, error) {
 	config, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(prime))
 	if err != nil {

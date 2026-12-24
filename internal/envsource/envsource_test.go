@@ -12,8 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDotEnv verifies that DotEnv joins baseDir with the ".env" filename.
-//
 //testtiming:keep pins the ".env" filename token itself, which the covering Build rows only read back through DotEnv
 func TestDotEnv(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -111,10 +109,7 @@ VAR2=  leading  space`,
 	}
 }
 
-// TestBuild pins the merged environment.
-// .env entries and OS variables both appear; the OS value wins a shared key.
-// An absent or empty .env leaves only the OS variables.
-// It serializes its rows because they set process environment variables.
+// TestBuild runs its rows serially because they set process environment variables.
 func TestBuild(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

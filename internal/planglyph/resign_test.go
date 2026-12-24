@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRebindResigns runs RebindResigns over a fixture copy and a plan:
-// card 1 re-signs a member, and card 2 names the member by its old glyph.
 func TestRebindResigns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

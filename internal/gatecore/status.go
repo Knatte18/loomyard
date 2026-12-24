@@ -1,10 +1,10 @@
-// status.go shapes the JSON objects `lym gate status` prints from the slot holders and wait records it read.
+// status.go shapes the JSON objects of `lym gate status` from slot holders and wait records.
 
 package gatecore
 
 import "time"
 
-// StatusHolder is one held gate slot as the pool records it.
+// StatusHolder is one held gate slot.
 type StatusHolder struct {
 	Slot     int
 	Worktree string
@@ -69,7 +69,7 @@ func StatusOutsideHub() map[string]any {
 }
 
 // StatusInHub returns the envelope of a call from inside a hub.
-// farm is the farm listener's object, which the caller reads.
+// farm is the farm listener's object.
 func StatusInHub(slots int, draining bool, held, waits []map[string]any, farm any) map[string]any {
 	return map[string]any{"in_hub": true, "slots": slots, "draining": draining, "held": held, "waits": waits, "farm": farm}
 }

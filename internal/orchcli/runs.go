@@ -1,6 +1,5 @@
 // runs.go ensures the `runs` strand, the session's first overview window in the prime or a beam.
 // It runs `lym batten overview` and is named `beam: prime` or `<handle>: beam: <slug>`.
-// `start` brings it up before the orchestrator strand.
 
 package orchcli
 
@@ -22,7 +21,7 @@ import (
 // RunsStrandName is the role the runs strand is added and addressed by in the reed session of the prime or a beam.
 const RunsStrandName = "runs"
 
-// RunsStrandOrder is the runs strand's overview order key, zero, so the beam overview is the session's first window.
+// RunsStrandOrder is the runs strand's overview order key, which makes the beam overview the session's first window.
 const RunsStrandOrder = 0
 
 // runsSidecarFile is the filename of the sidecar, under the orch directory.
@@ -70,8 +69,8 @@ func runsStrandAddSpec(cmd, title string) reedengine.AddSpec {
 // It keeps a live one that the sidecar records as launched by this build, and replaces any other.
 // It then records the strand and the build in the sidecar.
 // It touches no other strand.
-// It returns the warning naming a failure, empty when there is none, and never fails `start`:
-// the overview is the operator's view, not the orchestrator's bookkeeping.
+// It returns the warning naming a failure, empty when there is none.
+// A failure is only a warning: the overview is the operator's view, not the orchestrator's bookkeeping.
 func (c *orchCLI) ensureRunsStrand() string {
 	build, err := c.currentBuild()
 	if err != nil {
@@ -123,7 +122,7 @@ func runsStrandWarning(what string, cause error) string {
 	return fmt.Sprintf("%s (%v); way forward: fix the cause it names, then run `lym beam start`", what, cause)
 }
 
-// runsStrandCmd composes the runs strand's pane command line through the shell seam:
+// runsStrandCmd composes the runs strand's pane command line for sh:
 // exe invoked with the two-word overview verb.
 func runsStrandCmd(sh shell.Shell, exe string) string {
 	return sh.Invoke(exe) + " " + sh.Quote("batten") + " " + sh.Quote("overview")

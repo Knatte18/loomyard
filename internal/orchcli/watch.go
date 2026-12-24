@@ -1,6 +1,5 @@
 // watch.go implements the hidden `watch` orch verb:
-// the detached daemon that `start` launches.
-// It polls the orchestrator session and runs the handoff cycle until the strand is gone.
+// the detached daemon that runs the orchestrator session's handoff cycle until the strand is gone.
 
 package orchcli
 
@@ -38,7 +37,7 @@ func (realClock) Now() time.Time { return time.Now() }
 
 // orchAgentName returns the agent name of the orch this receiver's worktree hosts:
 // `<shortname>:orch` in the prime and `<shortname>:<slug>:orch` in a beam.
-// A hub with no recorded shortname yields the empty name, which the watcher reads as the prime's orch.
+// A hub with no recorded shortname yields the empty name, which stands for the prime's orch.
 func (c *orchCLI) orchAgentName() (string, error) {
 	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(c.location.HubPath))
 	if !found {
@@ -64,7 +63,7 @@ func (c *orchCLI) beamSlug() (string, error) {
 }
 
 // beamOwnerElsewhere reads the owner of the worktree location on the hub's local board:
-// the prime's owner for the prime, and for a beam its effective owner, resolved through `hubgeom.ParentOf`.
+// the prime's owner for the prime, and for a beam its effective owner.
 // elsewhere is true when that owner names a machine other than this one;
 // a worktree with no owner recorded is owned by no other machine.
 func beamOwnerElsewhere(location *lymcwd.Location) (owner string, elsewhere bool, err error) {
@@ -95,13 +94,12 @@ func beamOwnerElsewhere(location *lymcwd.Location) (owner string, elsewhere bool
 	return owner, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
 }
 
-// UnderOwnHold returns the accessor of the hub of prime.
-// The accessor reports whether a Bolt hold of this machine covers a worktree.
-// For the worktree named slug, empty for the prime, it reads the hub's local Bolt and this machine's identity.
-// The worktree's subject is `root` for the prime, else the beam subject `Owners.AdoptSubject` names.
-// It moves up to the subject above while the beam records no owner of its own and the hold does not list it.
-// It reports true only when a hold whose machine reads as this machine lists that subject.
-// A beam that keeps its own owner outside the hold's subjects is not covered.
+// UnderOwnHold returns an accessor that reports whether a Bolt hold of this machine covers a worktree in the hub of prime.
+// The accessor takes the worktree's slug, empty for the prime,
+// and judges by the hub's local Bolt and this machine's identity.
+// The prime's subject is `root`, and a beam's is the one that moves its ownership.
+// A worktree is covered only when a hold whose machine reads as this machine lists its subject
+// or, for a beam, a subject above it, as far up as the first one that records an owner of its own.
 // A Bolt or identity that does not read counts as no hold, logged once per episode.
 // The accessor is not safe for concurrent use.
 func UnderOwnHold(prime *lymcwd.Location) func(slug string) bool {
@@ -192,7 +190,7 @@ func reapInheritedChildren() {
 	}
 }
 
-// relaunchAfterExit relaunches, for the watcher, the orch whose session asked records ended in its pane.
+// relaunchAfterExit relaunches the orch whose session asked records ended in its pane.
 // slug names the beam the orch serves, empty for the prime's orch.
 // The relaunch resumes the recorded session, so the orch keeps its conversation,
 // and it launches fresh from the last handoff only where this machine holds no transcript of that session.
@@ -206,7 +204,7 @@ func (c *orchCLI) relaunchAfterExit(asked orchengine.State, slug string) (orchen
 	return c.restartForWatcher(asked, false, launchNote{text: note, onResume: true, exitRelaunch: true})
 }
 
-// restartWatchedOrch runs the watcher's restart of the orch session asked records:
+// restartWatchedOrch restarts the orch session asked records:
 // fresh when fresh is set, else a resume.
 // A session not recorded as an exit relaunch restarts with no note.
 // One that is records the new session as an exit relaunch too,
@@ -229,9 +227,9 @@ func (c *orchCLI) restartWatchedOrch(asked orchengine.State, fresh bool, readSlu
 	return c.restartForWatcher(asked, fresh, launchNote{text: text, exitRelaunch: true})
 }
 
-// restartForWatcher runs the watcher's restart of the orch session asked records, under start.lock.
+// restartForWatcher restarts the orch session asked records, under start.lock.
 // note joins the launch's prompt as its onResume says.
-// It returns the state the watcher goes on with.
+// It returns the state to go on with.
 // Whoever held the lock first may have replaced or removed the strand of asked;
 // then nothing is relaunched, and the persisted state is returned.
 func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note launchNote) (orchengine.State, error) {
@@ -259,7 +257,7 @@ func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note lau
 	return orchengine.LoadState(c.paths)
 }
 
-// watchCmd builds the `watch` subcommand, hidden because start launches it and an operator never needs to.
+// watchCmd builds the `watch` subcommand, hidden because an operator never needs to launch it.
 func (c *orchCLI) watchCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "watch",

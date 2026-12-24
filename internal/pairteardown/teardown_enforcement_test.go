@@ -1,3 +1,6 @@
+// teardown_enforcement_test.go guards the Pair Teardown Invariant over the repository's Go files.
+// It also checks that the guard's scan for Remove calls is not vacuous.
+
 package pairteardown
 
 import (
@@ -19,9 +22,6 @@ const (
 )
 
 // TestEnforcement_PairTeardownChokepoint is the Pair Teardown Invariant's tripwire, not a completeness proof.
-// It fails on a five-argument Remove call in a production file importing internal/fabricengine;
-// the two owning packages are exempt.
-// It also fails on any remaining reference to the retired RemovePairBranch helper.
 //
 //lym:guard
 func TestEnforcement_PairTeardownChokepoint(t *testing.T) {
@@ -34,6 +34,7 @@ func TestEnforcement_PairTeardownChokepoint(t *testing.T) {
 	scankit.RequireFloor(t, scanned, minScannedFiles, "Go files")
 }
 
+// scanSource returns the Pair Teardown Invariant findings for f, each naming f's path.
 func scanSource(t *testing.T, f *scankit.File) []string {
 	t.Helper()
 	var findings []string
@@ -69,10 +70,13 @@ func removeCalls(file *ast.File) []*ast.CallExpr {
 	return calls
 }
 
+// ownsRemove reports whether rel, a slash-separated path from the repository root,
+// lies in a package that may call the five-argument Remove.
 func ownsRemove(rel string) bool {
 	return strings.HasPrefix(rel, fabricEnginePath+"/") || strings.HasPrefix(rel, "internal/pairteardown/")
 }
 
+// importsFabricEngine reports whether file imports the fabric engine package.
 func importsFabricEngine(file *ast.File) bool {
 	for _, imp := range file.Imports {
 		if strings.HasSuffix(strings.Trim(imp.Path.Value, `"`), "/"+fabricEnginePath) {
@@ -82,8 +86,6 @@ func importsFabricEngine(file *ast.File) bool {
 	return false
 }
 
-// TestEnforcement_PairTeardownScanIsNotVacuous feeds the scan one offending and one clean snippet.
-//
 //testtiming:keep guard self-check: pins that the chokepoint scan fires on an offending five-argument Remove call, which no other test of the package exercises
 func TestEnforcement_PairTeardownScanIsNotVacuous(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -103,6 +105,8 @@ func f(top *fabricengine.Topology) { _ = top.RemoveRefusal(nil, "s", false, fals
 	}
 }
 
+// snippetRemoveCalls returns the number of five-argument Remove calls in src,
+// which must be the source of a Go file that imports the fabric engine package.
 func snippetRemoveCalls(t *testing.T, src string) int {
 	t.Helper()
 	file, err := parser.ParseFile(token.NewFileSet(), "x.go", src, parser.SkipObjectResolution)

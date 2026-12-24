@@ -1,10 +1,6 @@
-// buildenv.go classifies an ambiguous resolve answer as a constraint-partitioned member or a
-// genuine ambiguity.
-// A member declared once per mutually exclusive build-constraint set (a `//go:build linux` file
-// beside a `//go:build !linux` one) is one member to the compiler, because no build environment
-// compiles two of its declarations.
-// Cost bound: one read per candidate file, then in-memory matcher calls, at most the pinned pairs
-// times two cgo values times sixteen tag assignments per candidate.
+// buildenv.go classifies an ambiguous resolve answer as a constraint-partitioned member or a genuine ambiguity.
+// A member declared once per mutually exclusive build-constraint set, as in `//go:build linux` and `//go:build !linux` files,
+// is one member to the compiler, because no build environment compiles two of its declarations.
 
 package planglyph
 
@@ -49,8 +45,8 @@ var pinnedBuildPairs = []buildPair{
 	{"windows", "386"}, {"windows", "amd64"}, {"windows", "arm64"},
 }
 
-// maxFreeTags caps the free tags one candidate set may name; the classifier evaluates every
-// assignment of them, so a larger set is reported as not partitioned.
+// maxFreeTags caps the free tags one candidate set may name;
+// a larger set is reported as not partitioned.
 const maxFreeTags = 4
 
 // noConstraint is the description of a candidate file carrying no build constraint.
@@ -70,13 +66,13 @@ type ambiguity struct {
 	Candidates  []constrainedCandidate
 }
 
-// classifyAmbiguity reads each candidate's file once, under worktreeRoot, and reports the answer
-// partitioned when no single build environment selects two candidate files.
+// classifyAmbiguity describes the build constraint of each candidate's file under worktreeRoot,
+// and reports the answer partitioned when no single build environment selects two candidate files.
 // goSource reports whether the candidates are Go source, as under the go plan kind.
 // Without it no file is read, and every candidate is described as carrying no constraint.
-// Fewer than two candidates, two candidates in one file, a candidate set holding a file that is not a .go file, a candidate set naming more than
-// maxFreeTags free tags, a file that cannot be read and a constraint line that cannot be parsed
-// all yield not partitioned, with every candidate still described.
+// Fewer than two candidates, two candidates in one file, a candidate set holding a file that is not a .go file,
+// a candidate set naming more free tags than the cap allows, a file that cannot be read
+// and a constraint line that cannot be parsed all yield not partitioned, with every candidate still described.
 // A file that is not a .go file is described as carrying no constraint, so a name such as Foo_windows.cs is never read as one.
 func classifyAmbiguity(goSource bool, worktreeRoot string, candidates []quarry.Symbol) ambiguity {
 	result := ambiguity{Candidates: make([]constrainedCandidate, len(candidates))}
@@ -118,9 +114,9 @@ func classifyAmbiguity(goSource bool, worktreeRoot string, candidates []quarry.S
 	return result
 }
 
-// candidateConstraint describes one candidate file's build constraint for a finding detail: the
-// file's `//go:build` line verbatim, else its `// +build` lines, else the GOOS or GOARCH filename
-// suffix, else "no constraint".
+// candidateConstraint describes one candidate file's build constraint:
+// the file's `//go:build` line verbatim, else its `// +build` lines,
+// else the GOOS or GOARCH filename suffix, else "no constraint".
 func candidateConstraint(name string, source []byte) string {
 	if !strings.HasSuffix(name, ".go") {
 		return noConstraint
@@ -190,8 +186,9 @@ func pinnedBuildNames() (operatingSystems, architectures map[string]bool) {
 	return operatingSystems, architectures
 }
 
-// freeTagsMentioned returns the sorted free tags the sources' constraint lines mention, each by
-// the name the matcher looks up; ok is false when a constraint line cannot be parsed.
+// freeTagsMentioned returns the sorted free tags the sources' constraint lines mention,
+// each under the name a build environment knows it by;
+// ok is false when a constraint line cannot be parsed.
 // A free tag is a mentioned tag that is no pinned GOOS or GOARCH name, `unix` or `cgo`.
 func freeTagsMentioned(sources map[string][]byte) (freeTags []string, ok bool) {
 	operatingSystems, architectures := pinnedBuildNames()
@@ -240,9 +237,10 @@ func tagsOf(expression constraint.Expr) []string {
 	return nil
 }
 
-// someEnvironmentSelectsTwo reports whether any build environment — every pinned pair, cgo on and
-// off, and every assignment of freeTags — selects two of the source files.
-// A file that the matcher cannot evaluate counts as selected, so it never partitions an answer.
+// someEnvironmentSelectsTwo reports whether any build environment
+// — every pinned pair, cgo on and off, and every assignment of freeTags —
+// selects two of the source files.
+// A file that cannot be evaluated counts as selected, so it never partitions an answer.
 func someEnvironmentSelectsTwo(sources map[string][]byte, freeTags []string) bool {
 	paths := make([]string, 0, len(sources))
 	for path := range sources {

@@ -9,12 +9,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDropTransportKeysFromConfigEnvList_KeepsOnlyNonTransportEntries checks an inherited GIT_CONFIG_COUNT list.
-// The list loses its protocol.* and url.* entries, in any case, and keeps the rest renumbered from zero.
-// It is not parallel: it sets the process's GIT_CONFIG_* variables, which t.Setenv restores after it.
 func TestDropTransportKeysFromConfigEnvList_KeepsOnlyNonTransportEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 
+	// Not parallel: the test sets the process's GIT_CONFIG_* variables, which t.Setenv restores after it.
+	// The mixed-case keys check that protocol.* and url.* entries are dropped in any case.
 	inherited := map[string]string{
 		"GIT_CONFIG_COUNT":   "4",
 		"GIT_CONFIG_KEY_0":   "url.http://127.0.0.1:8080/github/.insteadOf",

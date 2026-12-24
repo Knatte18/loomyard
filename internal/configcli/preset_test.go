@@ -18,12 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestApplyPreset pins the preset verb.
-// A shipped preset writes each of its modules into the hub file and commits each,
-// so the gate runs under the preset's row with its build and tier, the lenses take the language's set,
-// and the code roles load the language's skills.
-// A language with no preset, a worktree of no hub and a guard refusal write nothing.
-// A write left uncommitted stops the preset at that module.
 func TestApplyPreset(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -36,7 +30,8 @@ func TestApplyPreset(t *testing.T) {
 		commitErr   error
 		wantCode    int
 		wantCommits int
-		// wantWritten is the envelope's written list; nil skips the check.
+		// wantWritten is the envelope's written list;
+		// nil skips the check.
 		wantWritten []string
 		// wantErr is a substring of the error envelope's error field; empty for a success.
 		wantErr string

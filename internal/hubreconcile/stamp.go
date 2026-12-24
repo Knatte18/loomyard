@@ -24,7 +24,7 @@ type stamp struct {
 }
 
 // BuildKey returns the hex SHA-256 of the VCS revision, the modified flag and the registry fingerprint.
-// Each field is written with its length first.
+// Moving characters from one field to the next changes the key.
 func BuildKey(id buildvcs.Identity, fingerprint string) string {
 	hash := sha256.New()
 	for _, field := range []string{id.Revision, fmt.Sprint(id.Modified), fingerprint} {
@@ -39,7 +39,8 @@ func runningStamp() stamp {
 	return stamp{BuildKey: BuildKey(id, configreg.Fingerprint()), Identity: id}
 }
 
-// readStamp reads the stamp at path; an absent file reports not found with no error.
+// readStamp reads the stamp at path;
+// an absent file reports not found with no error.
 func readStamp(path string) (stamp, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

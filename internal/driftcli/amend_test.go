@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCheckParentCaller covers each caller the check admits and each refusal, with the chain and parent readable or not.
 func TestCheckParentCaller(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

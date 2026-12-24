@@ -13,10 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRefKindEnumMatchesAllRefKinds asserts that the `refKind` enum and `allRefKinds` hold the same set of names.
-// The enum side is read from classify.go's const block, paired with its values by iota position.
-// Per-name counts also catch a list that repeats one kind and drops another, even at the same length.
-// A constant with no `allRefKinds` counterpart fails the test.
 func TestRefKindEnumMatchesAllRefKinds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,14 +52,11 @@ func TestRefKindEnumMatchesAllRefKinds(t *testing.T) {
 	}
 }
 
-// refGateValuesDeclared returns the value of every constant in shape.go's `refGate` const block.
-//
-// It reads values rather than identifier names, because the `ledger` is keyed by `refGate` value.
-// Comparing values catches a mistyped constant value, which a comparison of identifier names would miss.
-//
-// Only the block whose first `ValueSpec` carries the explicit `refGate` type is read.
-// A spec whose value is not a plain string literal is skipped;
-// the registry declares none, and a computed gate value has no stable identity.
+// refGateValuesDeclared returns the value of every string-literal constant in shape.go's `refGate` const block,
+// the block whose first constant is explicitly typed `refGate`.
+// It returns values rather than identifier names, because the `ledger` is keyed by `refGate` value:
+// comparing values catches a mistyped constant value, which a comparison of identifier names would miss.
+// A constant with a computed value is left out, since it has no stable identity; the registry declares none.
 func refGateValuesDeclared(t *testing.T) []refGate {
 	t.Helper()
 
@@ -105,17 +98,6 @@ func refGateValuesDeclared(t *testing.T) []refGate {
 	return gates
 }
 
-// TestRefGateConstantsMatchLedger checks set equality between shape.go's `refGate` constants and the `ledger` keys.
-// Each constant needs a `ledger` entry, each `ledger` key needs a constant, and no two constants share a value.
-//
-// The forward direction catches the panicking case.
-// A gate declared and dispatched through lookup but never given a ledger entry yields a nil policy map.
-// So lookupIn reads the disposition zero value and panics on the first ref that reaches the gate.
-// It is a raw Go panic, not a finding or an error envelope.
-// A check that ranges over ledger's own keys cannot see that case, since an absent key contributes no iteration.
-//
-// The reverse direction catches a ledger key that matches no declared constant.
-// Such a key is a typo or stale entry, which leaves the real gate's policy undeclared and causes the same panic.
 func TestRefGateConstantsMatchLedger(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -133,6 +115,8 @@ func TestRefGateConstantsMatchLedger(t *testing.T) {
 		declaredSet[gate] = true
 	}
 
+	// A gate with no ledger entry makes lookup raise a raw Go panic, not a finding or an error envelope,
+	// and a range over ledger's own keys cannot see it.
 	for gate := range declaredSet {
 		if _, ok := ledger[gate]; !ok {
 			t.Errorf("shape.go declares refGate %q but ledger registers no policy for it; lookup would panic on the first ref reaching that gate (see PATTERN-sole-parsers)", gate)
@@ -145,12 +129,6 @@ func TestRefGateConstantsMatchLedger(t *testing.T) {
 	}
 }
 
-// TestLedgerCompleteness asserts that each policy in ledger is keyed by exactly the members of allRefKinds.
-// A missing kind or an extra key fails that gate's policy.
-// Adding a kind therefore fails every gate until each is re-acknowledged.
-//
-// It does not cover a gate missing from ledger entirely, since a map range cannot visit an absent key.
-// `TestRefGateConstantsMatchLedger` covers that half.
 func TestLedgerCompleteness(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -160,6 +138,7 @@ func TestLedgerCompleteness(t *testing.T) {
 		want[k] = true
 	}
 
+	// A gate missing from ledger entirely is invisible here; TestRefGateConstantsMatchLedger covers it.
 	for gate, policy := range ledger {
 		got := make(map[refKind]bool, len(policy))
 		for k := range policy {
@@ -179,9 +158,6 @@ func TestLedgerCompleteness(t *testing.T) {
 	}
 }
 
-// TestLookupFailsClosedOnUndeclaredKind proves that lookupIn and lookup panic on an undeclared kind.
-// They panic rather than silently skip the ref.
-// The happy path returns the classified kind and its declared disposition unchanged.
 func TestLookupFailsClosedOnUndeclaredKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -189,8 +165,7 @@ func TestLookupFailsClosedOnUndeclaredKind(t *testing.T) {
 	t.Run("PanicsOnMissingKindInPolicy", func(t *testing.T) {
 		t.Parallel()
 
-		// An incomplete policy declares every kind except refKindPath.
-		// A path-shaped ref therefore classifies to a kind with no map entry and gets the disposition zero value.
+		// refKindPath is left out so that a path-shaped ref gets the disposition zero value.
 		incomplete := map[refKind]disposition{
 			refKindSymbol: dispSkip,
 			refKindGlyph:  dispSkip,

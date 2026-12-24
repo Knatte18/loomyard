@@ -36,21 +36,24 @@ type Standing struct {
 	Blocked string
 }
 
-// Runner runs one action's script in the prime; every field must be set.
+// Runner runs one action's script in the prime;
+// every field must be set.
 type Runner struct {
 	Run Run
 	// Waits holds the reads and the wording of the waits for a lock, a clean prime and a pushed tip.
 	Waits battenshed.PrimeWaits
 	// HoldJob ties every process of the run to this one until it exits, where the system needs a job for that.
 	HoldJob func() error
-	// LandLock keeps every landing out, and PrimeLock keeps the hub's worktree changes out during the pull.
+	// LandLock keeps every landing out,
+	// and PrimeLock keeps the hub's worktree changes out during the pull.
 	LandLock, PrimeLock battenshed.PrimeLock
 	// ParentLocks holds the parent lock of the prime's branch, which the run takes as ParentOwner.
 	ParentLocks *parentlock.Store
 	ParentOwner parentlock.Owner
 	// Branch and Head read the prime's branch and HEAD.
 	Branch, Head func() (string, error)
-	// Pull brings the prime level with origin; a recordsStop says why the records side alone did not follow.
+	// Pull brings the prime level with origin;
+	// a recordsStop says why the records side alone did not follow.
 	// It must give up when ctx ends, and start no network call while a pause stands.
 	// The error of a call a pause kept it from matches ErrPullPaused.
 	Pull func(ctx context.Context) (recordsStop string, err error)
@@ -63,7 +66,8 @@ type Runner struct {
 	Env      []string
 }
 
-// ending is how a step ended the run; the zero ending lets the run go on.
+// ending is how a step ended the run;
+// the zero ending lets the run go on.
 type ending struct {
 	result Result
 	reason string
@@ -102,7 +106,7 @@ type attempt struct {
 }
 
 // Execute claims the run, runs the script under the locks and records the outcome.
-// Its error is only a run that could not be claimed or an outcome that could not be recorded.
+// The recorded outcome, not the error, says how the run ended.
 func (r Runner) Execute(ctx context.Context) error {
 	if err := r.Run.claim(); err != nil {
 		return err
@@ -125,7 +129,7 @@ func (r Runner) Execute(ctx context.Context) error {
 	return err
 }
 
-// steps takes the run's steps in order and returns the ending of the first that ends it.
+// steps takes the run's steps and returns how the run ended.
 func (a *attempt) steps(ctx context.Context) ending {
 	for _, step := range []func(context.Context) ending{
 		a.holdJob, a.heedStop, a.takeLandLock, a.takeParentLock, a.levelPrime, a.confirmStart, a.heedStop, a.runScript,
@@ -159,6 +163,7 @@ func (a *attempt) heedStop(context.Context) ending {
 	return ending{}
 }
 
+// holdJob ties every process of the run to this one until it exits, where the system needs a job for that.
 func (a *attempt) holdJob(context.Context) ending {
 	if err := a.HoldJob(); err != nil {
 		return failed("the run's job object was refused: %s", err.Error())
@@ -166,6 +171,7 @@ func (a *attempt) holdJob(context.Context) ending {
 	return ending{}
 }
 
+// takeLandLock takes the land lock, which keeps every landing out.
 func (a *attempt) takeLandLock(ctx context.Context) ending {
 	release, reason, paused, err := a.Waits.Lock(ctx, a.LandLock, "land lock", 0)
 	if release != nil {

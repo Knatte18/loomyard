@@ -1,4 +1,4 @@
-// autonomy_integration_test.go drives Autonomy over one real hub from hubforge:
+// autonomy_integration_test.go drives Autonomy over one real hub:
 // what the reader adds to the per-task lookup, its start at the named worktree and its warn-once failure.
 
 package hubgeom_test
@@ -59,12 +59,6 @@ func writeCells(t *testing.T, anchor, cells string) {
 	}
 }
 
-// TestAutonomy pins what the reader adds to the per-task lookup:
-// it starts at the worktree it is named.
-// It reads the prime's name as the prime's chain.
-// It reads halts with one warning for a failed read.
-// It carries the cell overrides of the Bolt file and of a beam's file in the reading.
-// The rows rewrite the one hub's beam files and capture the process-wide logger, so they run serially.
 func TestAutonomy(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -116,6 +110,7 @@ func TestAutonomy(t *testing.T) {
 			wantCell: stopclass.Cell{Action: "cancel", Level: stopclass.LevelFull}, fromBeam: true,
 		},
 	}
+	// The subtests rewrite the one hub's beam files and capture the process-wide logger, so they run serially.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			writeAutonomy(t, taskAnchor, tt.taskValue)

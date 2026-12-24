@@ -18,7 +18,7 @@ func kernelCounts() *testcost.KernelCounts {
 // discountBuildKernel takes nothing off, since this platform's kit reads no kernel counts.
 func discountBuildKernel(*os.ProcessState) {}
 
-// startReaping leaves the binary no subreaper, which this platform has no such role for.
+// startReaping leaves the binary no subreaper, since this platform has no such role.
 func startReaping() {}
 
 // stopReaping does nothing, since the binary adopts no orphan here.

@@ -2,5 +2,5 @@
 
 package hubgeom
 
-// CheckAccountLetterList exposes checkAccountLetterList to the external tests.
+// CheckAccountLetterList is the hub-wide account letter list check, exposed to the external tests.
 var CheckAccountLetterList = checkAccountLetterList

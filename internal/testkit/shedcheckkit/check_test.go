@@ -1,6 +1,5 @@
 // check_test.go table-drives Check across every finding kind and its deterministic output order.
 // It also covers the tolerated-malformed-input behaviours.
-// Every case builds bare []shedengine.ProducerDef literals with Producer left nil, and uses no fakes.
 
 package shedcheckkit
 
@@ -11,7 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// wantFinding is the Message-free projection every case's want table compares against.
+// wantFinding is the Message-free projection of a Finding.
 // Kind, Producer, and Target are the pinned contract.
 // Message is asserted non-empty separately, rather than compared for wording.
 type wantFinding struct {
@@ -20,6 +19,9 @@ type wantFinding struct {
 	Target   string
 }
 
+// assertFindings fails the test unless got matches want, in order, by Kind, Producer and Target,
+// and every Message is non-empty.
+// An empty want requires got to be nil.
 func assertFindings(t *testing.T, got []Finding, want []wantFinding) {
 	t.Helper()
 	if len(want) == 0 {

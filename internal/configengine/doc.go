@@ -1,28 +1,28 @@
 // Package configengine loads, resolves and writes a module's YAML configuration under a base directory's `_lym/config/`.
 // [KeyName] renders a key's full name, `<module>.<dotted path>`.
 //
-// [Load] is strict: an absent base layer is an error naming the verb that writes it.
-// With no board dir, a reason the caller tells in [Dirs] for its absence names the way forward instead.
+// [Load] is strict: an absent base layer is an error.
+// With no board dir, the caller may tell in [Dirs] why it is absent.
 // [LoadOrTemplate] degrades to the caller's embedded template on proven absence of the base layer's `_lym/` or file.
 // `PATTERN-config-layers` decides which of the two a caller adopts.
 //
 // Both resolve a layer stack and fill the template keys the merged stack lacks, in memory; neither writes a file.
-// A key missing inside a list element is the one gap fill cannot close, and is an error.
+// A key missing inside a list element is the one gap the fill cannot close.
 // A default- or worktree-layer file holding keys the template lacks still loads, with one Warn naming the file and keys.
-// A module's loader reports list entries that match nothing through [WarnSkippedEntries].
+// [WarnSkippedEntries] reports list entries that match nothing.
 //
 // A present file that fails to parse or resolve, or lacks a key inside a list element, yields an [ErrInvalid] error.
 // An absent base file or `_lym/`, an unreadable file and a base directory failure stay unmarked.
 // A caller marks its own unmarshal and validation failures with [MarkInvalid].
 //
-// [Set] writes dotted key=value pairs into a module's file with no editor and no validation loop.
+// [Set] writes dotted key=value pairs into a module's file with no editor.
 // It scaffolds an absent standalone or seed-only base from the template and writes a hub's base sparse.
 // [Unset] removes dotted keys from a module's file the same way, so their values resolve from the layers below.
 // A file whose last key it removes keeps one comment line, so no write leaves a zero-length layer file.
 // [Edit] is the interactive counterpart.
 // An editor that leaves the file empty or whitespace-only aborts the edit with [ErrAborted],
 // so a layer cannot be emptied through the editor.
-// Every file the package writes, the scaffold and a restore included, replaces the old file whole through a rename,
+// Every file the package writes, the scaffold and a restore included, replaces the old file whole,
 // so a reader loading the layer never sees it part-written and never fills a truncated file from the template.
 //
 // # Layers
@@ -72,7 +72,7 @@
 // every unit path must exist in the template, its shape must match,
 // and the longest `Categories` entry covering it must have the layer's category.
 // A hub-wide module also refuses a path no entry covers.
-// A failing file is an [ErrInvalid] error naming the file, the key and a way forward.
+// A failing file is an [ErrInvalid] error.
 // [Set] and [Edit] apply the same check to a write, and a refused key writes nothing.
 // A [Spec]'s `RetiredKeys` map keys the module no longer reads to the category they held;
 // such a unit is judged by that category alone, with its value shape unchecked.
@@ -88,11 +88,7 @@
 // A standalone worktree's file is its base and takes no such check.
 //
 // A [Spec]'s move table, `MovedKeys`, maps each old dotted key the module moved to its new dotted path,
-// and every layer refuses an old name, naming both full names.
-// A local file's refusal, from [ValidateLocal], names `lym config reconcile --apply`.
-// A loaded worktree file's names the same command and the commit of the moved file,
-// and a loaded default file's names `lym config reconcile --layer default --apply`.
-// [Set] names the write of the new path.
+// and every layer refuses an old name.
 // An old name that is also the area its new path lies under is refused only while it holds no mapping.
 // [Unset] removes an old name as any other key.
 //
@@ -100,12 +96,12 @@
 // A Drop entry in it names a key no loader reads any more, of the module or another, which every reconcile removes.
 // Its `MovedAway` maps each old key that such a table took out of the module to its full new name.
 // [MovedAwayName] answers that name.
-// [ValidateLocal] and [Set] refuse such a key, naming the new full name and the set that writes it there.
+// [ValidateLocal] and [Set] refuse such a key.
 //
 // # Open maps
 //
 // A [Spec] carries `OpenMaps`: the dotted paths of mappings whose keys the user owns.
-// They are passed unchanged to yamlengine, which defines what a declared path changes.
+// Package yamlengine defines what a declared path changes.
 // `OpenMapShapes` maps an open-map path to the shape the module decodes there.
 // [Set] therefore writes a key inside a shaped open map alone and refuses a path the shape does not reach.
 // A key naming an open map that holds a mapping replaces it whole from a YAML flow mapping.
@@ -117,7 +113,7 @@
 // A spec's [Overlay] names a top-level template `Selector` and maps each selector value to an overlay document.
 // The selector's scalar value in the base layer's file picks one document, merged over the template.
 // An absent or empty selector picks none.
-// [EffectiveTemplate] and [TemplateUnder] compose the result, and every judging path uses it.
+// [EffectiveTemplate] and [TemplateUnder] compose the template that files are judged against.
 // A value no document names, or a non-scalar value, is an [ErrInvalid] error.
 // Only the base layer picks:
 // in a hub, a worktree file holding a selector value other than the default file's is refused when read or written.
@@ -127,16 +123,15 @@
 // # Per-name maps
 //
 // A [Spec]'s `PerNameMaps` are the dotted paths of mappings of names the operator owns.
-// The unknown-keys warning and [Set] pass them unchanged to yamlengine, which defines what a declared path changes.
+// Package yamlengine defines what a declared path changes for the unknown-keys warning and [Set].
 // The layer merge and the template fill need no declaration.
 // The local and machine layers judge a path under a per-name map against the template entry holding the rest of it.
 // This holds whatever the name.
 //
 // # Build skew
 //
-// [ConfigWriterPath] names the file the hub-wide reconcile writes once its hub-wide commit lands.
-// The file names the lym build that last committed the hub-wide config.
+// [ConfigWriterPath] names the file that records the lym build that last committed the hub-wide config.
 // [RefusalOfNewerBuild] turns a module's config refusal into a [NewerBuildError].
 // It does so only when that build is newer than the running one, since a newer build may write a value only it reads.
-// The way forward is the current binary, and a caller classes the stop as a build skew, never as a config at fault.
+// The way forward is the current binary, and the stop is a build skew, never a config at fault.
 package configengine

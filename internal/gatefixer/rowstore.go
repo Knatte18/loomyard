@@ -20,7 +20,7 @@ const (
 	RecordsFileName = "records.json"
 	// rowLockSuffix is appended to the records path to name the lock that guards it.
 	rowLockSuffix = ".lock"
-	// visitCounters is how many dash-separated counters VisitDirName puts after the row.
+	// visitCounters is how many dash-separated counters follow the row in a visit directory's name.
 	visitCounters = 2
 )
 
@@ -30,7 +30,8 @@ func VisitDirName(row string, history, repeats int) string {
 	return fmt.Sprintf("%s-%d-%d", row, history, repeats)
 }
 
-// VisitRow returns the row a visit directory's name names, and false for a name VisitDirName does not make.
+// VisitRow returns the row a visit directory's name names,
+// and false for a name that is not `<row>-<history>-<repeats>` with a row and two numbers.
 func VisitRow(name string) (string, bool) {
 	parts := strings.Split(name, "-")
 	if len(parts) <= visitCounters {
@@ -45,7 +46,7 @@ func VisitRow(name string) (string, bool) {
 	return row, row != ""
 }
 
-// ParseRecords decodes a row entry's records file from its bytes, the form a git tree read hands over.
+// ParseRecords decodes a row entry's records file from its bytes.
 // A key the records do not declare is accepted.
 func ParseRecords(data []byte) ([]Record, error) {
 	var records []Record
@@ -56,8 +57,8 @@ func ParseRecords(data []byte) ([]Record, error) {
 }
 
 // rowStore is a Store over `<visit dir>/<entry name>/records.json`.
-// The file holds a list of Record in the order the fixers were spawned.
-// Reads and rewrites go through the state package, which keeps the keys a newer binary wrote.
+// The file holds a list of records in the order the fixers were spawned.
+// A rewrite keeps the keys a newer binary wrote.
 // The lock sits outside a tracked `_lym` tree, so a kept records file commits without it.
 type rowStore struct {
 	dir string
@@ -68,14 +69,17 @@ func newRowStore(visitDir, entry string) rowStore {
 	return rowStore{dir: filepath.Join(visitDir, entry)}
 }
 
+// recordsPath returns the path of the store's records file.
 func (s rowStore) recordsPath() string {
 	return filepath.Join(s.dir, RecordsFileName)
 }
 
+// lockPath returns the path of the lock that guards the records file.
 func (s rowStore) lockPath() string {
 	return lock.TrackedFileLockPath(s.recordsPath(), rowLockSuffix)
 }
 
+// load returns the store's records in the order the fixers were spawned.
 func (s rowStore) load() ([]Record, error) {
 	records, _, err := state.ReadJSON[[]Record](s.recordsPath(), s.lockPath())
 	if err != nil {
@@ -133,7 +137,7 @@ func (s rowStore) budget() (spent, interrupted int, err error) {
 
 // markTerminal gives the record of guid outcome's status, dead reason and end time, and verdict.
 // Every other record stays unchanged.
-// A record keeps an end time it already holds, so a later wait over a gone strand does not overstate the fixer's time.
+// A record keeps an end time it already holds, so a later mark of a gone strand does not overstate the fixer's time.
 func (s rowStore) markTerminal(guid string, outcome fixerOutcome, verdict string) error {
 	return s.update(func(records []Record) ([]Record, error) {
 		for i := range records {
@@ -167,6 +171,7 @@ func (s rowStore) markEnded(guid string, endedAt time.Time) error {
 	})
 }
 
+// update replaces the store's records with what mutate returns for the current ones.
 func (s rowStore) update(mutate func([]Record) ([]Record, error)) error {
 	err := state.UpdateJSON(s.recordsPath(), s.lockPath(), func(cur []Record, _ bool) ([]Record, error) {
 		return mutate(cur)
@@ -177,12 +182,12 @@ func (s rowStore) update(mutate func([]Record) ([]Record, error)) error {
 	return nil
 }
 
-// reportPath is the report file of the fixer at position n in the set, counted from 1.
+// reportPath returns the path of the report file of the fixer at position n in the set, counted from 1.
 func (s rowStore) reportPath(n int) string {
 	return filepath.Join(s.dir, fmt.Sprintf("report-%d.md", n))
 }
 
-// replyPath is the reply file of the fixer at position n in the set, counted from 1.
+// replyPath returns the path of the reply file of the fixer at position n in the set, counted from 1.
 func (s rowStore) replyPath(n int) string {
 	return filepath.Join(s.dir, fmt.Sprintf("reply-%d.md", n))
 }

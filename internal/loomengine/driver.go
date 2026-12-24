@@ -1,6 +1,5 @@
 // driver.go resolves the driver role's model-spec into the model choice of the loom driver session.
-// The resolved choice carries no timeout: shuttleengine.Spec.Timeout feeds Run.deadline, which only Wait reads,
-// and the driver path never calls Wait, so a timeout key would configure nothing.
+// The choice carries no timeout: nothing waits on the driver session, so a timeout key would configure nothing.
 // It also pins the role names of the strands a loom bootstrap adds: the driver's and the status strand's.
 
 package loomengine
@@ -14,16 +13,15 @@ import (
 )
 
 // LoomDriverStrandName is the stable role the hub addresses as "<slug>:driver" for the loom driver session's strand.
-// It is pinned because reed's add has no upsert semantics,
-// and it refuses an add whose explicit role another strand already holds.
+// It is pinned because an add has no upsert semantics,
+// and an add whose explicit role another strand already holds is refused.
 // Every add and every lookup must use this exact constant,
 // or a re-entrant bootstrap misses the driver already running and its add is refused.
-// It is defined in this package so that batten can look the driver up without importing a CLI package.
 const LoomDriverStrandName = agentname.RoleDriver
 
 // LoomStatusStrandName is the role of the strand `lym loom start` adds to draw a run's gate checklist.
-// It is pinned because reed's add refuses an add whose explicit role another strand already holds,
-// so every add and lookup must use it.
+// Every add and lookup must use this constant,
+// because an add is refused when another strand already holds its explicit role.
 const LoomStatusStrandName = "loom-status"
 
 // IsDriverStrand reports whether a strand recorded under name is the run's driver, by the driver role.
@@ -31,10 +29,9 @@ func IsDriverStrand(name string) bool {
 	return agentname.Matches(name, LoomDriverStrandName)
 }
 
-// ResolveDriver parses and resolves the driver role's model-spec from cfg.
-// It returns the ModelChoice the caller threads onto the driver session's launch spec.
-// An empty cfg.Driver resolves to the zero ModelChoice (default engine, provider defaults) with a nil error.
-// An empty value means "defer to the engine default", not a mistake to reject.
+// ResolveDriver returns the ModelChoice of the driver role's model-spec in cfg, resolved through reg.
+// An empty cfg.Driver gives the zero ModelChoice (default engine, provider defaults) with a nil error:
+// it means "defer to the engine default".
 func ResolveDriver(cfg Config, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
 	if cfg.Driver == "" {
 		return shuttleengine.ModelChoice{}, nil

@@ -9,7 +9,7 @@ import "sync"
 const failedTicksKey = "failed_ticks"
 
 // Episode tracks one failure that can repeat on every tick.
-// The zero value is ready to use; it is not safe for concurrent use, so one owner calls it without a lock.
+// The zero value is ready to use; it is not safe for concurrent use.
 // Its only added field is failed_ticks: the caller's message and fields are logged as given.
 type Episode struct {
 	failedTicks int

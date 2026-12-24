@@ -392,7 +392,6 @@ func TestRefreshAndDistill_RequestTheirOwnMode(t *testing.T) {
 	}
 }
 
-// TestWithdraw pins the withdraw verb: a pending request of either mode is removed, and none pending answers the persisted phase and, while a cycle runs, its trigger.
 func TestWithdraw(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -568,7 +567,6 @@ func TestStop(t *testing.T) {
 	})
 }
 
-// TestStatus_RestartsADeadWatcher pins that status spawns a watcher for a live strand whose watcher is dead, and only then.
 // It is not parallel: logcapture.CaptureVerbose swaps the process-global logger to read the Info line.
 func TestStatus_RestartsADeadWatcher(t *testing.T) {
 	tiergate.Require(t, 0)

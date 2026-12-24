@@ -1,6 +1,5 @@
 // discussionpath_test.go tests the discussion, project record and reviews directory path accessors.
-// They resolve from the anchor path of a hand-built lymcwd.Location.
-// The test is pure path arithmetic, so it spawns nothing and runs untagged at Tier 1.
+// It spawns nothing and runs untagged at Tier 1.
 
 package loomengine
 
@@ -13,13 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDiscussionPaths pins the discussion directory, decision record, support log and advisor notes at the anchor.
-// It also pins that DiscussionDirRel is the relative form DiscussionDir composes from.
-// It pins the project record's directory, record and support log the same way, one directory per beam slug.
-// It pins the reviews directory and its relative form.
-// The anchored row's AnchorRel differs from "."; the accessors must follow that subpath, not the bare worktree root.
-// The unanchored row's anchor path equals the worktree path.
-//
 //testtiming:keep pins the exact discussion and reviews paths at an anchored and an unanchored location, which the covering tests only pass through unasserted
 func TestDiscussionPaths(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -28,6 +20,7 @@ func TestDiscussionPaths(t *testing.T) {
 		name      string
 		anchorRel string
 	}{
+		// AnchorRel differs from "." here: the accessors must follow that subpath, not the bare worktree root.
 		{"anchored", filepath.Join("sub", "dir")},
 		{"unanchored", "."},
 	}

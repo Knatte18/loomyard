@@ -1,38 +1,6 @@
-// plan.go implements PlanTable, the Plan-Write row's seat-table builder.
-// The Plan producer, like the Discussion producer in discussion.go, is not a Go module.
-// It is a prompt and profile fed to the seat engine: one lead seat produces one artifact.
-// The decision record, `_lym/discussion/decision-record.md` (see layout.DiscussionDecisionRecord), is its design input;
-// `_lym/discussion/relevant.md` is its head start on the code when present, never scope.
-// It reads nothing else from `_lym/discussion/`, never the support log, and never reads the board.
-// While the run plans ahead of unlanded dependencies, their snapshot directories join as design context, never scope.
-// Its output is a plan-format flat-card plan written into `_lym/plan/`:
-// one `NN-<card-slug>.md` per card plus `00-overview.md`, written last as the run's done-sentinel.
-// The format is in contracts/specs/loom-plan-spec.md.
-// The producer always writes `approved: false` in the frontmatter of `00-overview.md`.
-// It has no review logic of its own beyond the twill lens review below;
-// the plan review is the Bouncer+Burler segment's separate job.
-// The approved settle of `Plan-Bouncer` flips `approved` to `true`, immediately before its commit seam fires.
-//
-// With arras.plan.lenses set, the lead carries the twill directive.
-// The directive is rendered into the plan template between Step 2 and Step 3.
-// Fork subagents are authorized.
-// The directive's lenses come from the lenses.yaml fan arras.plan.lenses names.
-// The lead explores, spawns one fork, fork0, to write the plan, reads the finished plan in full and self-checks it;
-// then it spawns the lens forks and judges their findings as a critical fixer.
-// The forks hold the exploration and the plan but not fork0's reasoning;
-// the lead records the lens review in the plan directory's lens-review.md.
-// The writer runs `lym loom validate-plan --lens-review` as its final self-check,
-// and the row's gate requires a recorded lens-review.md for a run whose lead was authorized to fork.
-// The lead sets ForkSubagents, so the writer may spawn subagents of type fork.
-// Forks run on the writer's model, read-only and without the Agent tool by the stencil's boilerplate.
-// The plan gates and the Plan-Review segment still bound what lands in the plan.
-// With arras.plan.lenses empty, the prompt keeps its bytes and ForkSubagents stays false.
-//
-// PlanTable is a pure builder: it does not stat the decision record,
+// plan.go builds the seat table of the Plan-Write row, whose one lead seat writes the plan.
+// It is a pure builder: it does not stat the decision record,
 // does not stat or create `_lym/plan/`, and does not spawn anything.
-// Rotating a stale `_lym/plan/` before a re-run is owned by `loomshed.NewPlanDirRotator`;
-// it runs as the Plan-Write producer's fresh-spawn preparation.
-// Verifying the input exists stays outside PlanTable.
 
 package loomengine
 
@@ -65,7 +33,8 @@ const planRole = "plan"
 const planStencil = "loom-template-plan"
 
 // planSelfCheckStencil and planSelfCheckGatedStencil are the fragments that fill the plan template's self-check step.
-// The first serves a writer that runs the validator itself; the second serves one whose gate has a cold fixer.
+// The first serves a writer that runs the validator itself;
+// the second serves one whose gate has a cold fixer.
 const (
 	planSelfCheckStencil      = "loom-fragment-self-check-plan"
 	planSelfCheckGatedStencil = "loom-fragment-self-check-plan-gated"
@@ -76,19 +45,24 @@ const planAheadStencil = "loom-fragment-plan-ahead"
 
 // PlanTable builds the seatengine.Table of one Plan-Write run.
 // The lead writes the plan directory's cards and, last, its overview.
+// The plan is one `NN-<card-slug>.md` per card plus `00-overview.md`, which is the run's done-sentinel
+// and has `approved: false` in its frontmatter;
+// the format is in contracts/specs/loom-plan-spec.md.
+// The decision record is the plan's design input,
+// and the relevant list, when present, is a head start on the code, never scope.
+// The lead reads nothing else from `_lym/discussion/`, never the support log, and never the board.
 // When cfg.Plan.Lenses is set, only the lead is authorized to spawn fork subagents,
 // and the lead carries the twill lens review directive, whose fan is resolved through lenses.yaml under dirs;
 // otherwise the prompt keeps its bytes.
+// With cfg.Plan.Lenses set, the lead records the lens review in the plan directory's lens-review.md.
 // specsDir is told, never derived: this package is bound by the Told-Geometry Invariant.
-// The seat's opening stencil is read at call time from stencilsDir,
-// and the seat engine renders the parent and edit directives from its geometry.
+// stencilsDir holds the seat's opening stencil.
 // gateTiers is the hub's rendered tier and gate-list lines;
 // it is "none" when the hub declares neither a tier nor a language.
-// it fills the prompt's gate_tiers marker verbatim.
+// It fills the prompt's gate_tiers marker verbatim.
 // cfg.SubagentModel names the model of the fresh subagents the lead's prompt tells it to hand lookups to.
-// The table carries no gate; the producer entry sets it.
-// A pattern directive that cannot be rendered fails the table;
-// a friction directive that cannot be rendered is left empty, and the failure is logged.
+// The table carries no gate, which is left to be set on the returned table.
+// A friction directive that cannot be rendered is left empty, and the failure is logged.
 // fixerOn reports that a cold fixer clears the row's plan gate,
 // so the prompt tells the writer to run no validator and the twill directive asks for none;
 // false keeps the writer's own validator run.
@@ -148,7 +122,8 @@ func PlanTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDir, spe
 		ForkSubagents: forks,
 	}
 	if forks {
-		// The lens directive tells the lead to fork and to end its turn while forks are outstanding, which a provider must wake it from.
+		// The lens directive tells the lead to fork and to end its turn while forks are outstanding,
+		// which a provider must wake it from.
 		lead.Requires = []shuttleengine.Requirement{shuttleengine.RequirementBackgroundWake}
 	}
 

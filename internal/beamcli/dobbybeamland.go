@@ -117,7 +117,6 @@ func hubLandSeams(prime *lymcwd.Location, geom dobbyengine.Geometry) (func(slug 
 
 // askLanding writes the land request of the beam slug.
 // A beam not flagged ready is flagged first when its pull request is merged into its parent with every beam commit.
-// Any other beam not flagged ready is refused.
 func askLanding(ctx context.Context, deps landDeps, slug string) error {
 	ready, err := deps.Ready(slug)
 	if err != nil {
@@ -203,7 +202,8 @@ func beamLandReading(prime *lymcwd.Location, slug string, watch *mergeWatch) (do
 }
 
 // drivenBeams lists, sorted, the open root-driven beams whose tasks the dobby of geom drives and whose pair stands here.
-// The beams are read from the local board at geom.BoardDir, and a beam with no pair here has no land request to write.
+// The beams are read from the local board at geom.BoardDir,
+// and a beam with no pair here has no land request to write.
 func drivenBeams(prime *lymcwd.Location, geom dobbyengine.Geometry) ([]string, error) {
 	tasks, err := boardengine.ReadTasks(geom.BoardDir)
 	if err != nil {

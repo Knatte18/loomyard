@@ -1,5 +1,5 @@
 // Package gopanic starts goroutines whose panic goes to a catcher the goroutine's context carries.
-// A process that runs several pieces of work, as a dobby runs its batten passes, puts a catcher on each piece's context.
+// A process that runs several pieces of work puts a catcher on each piece's context.
 // A panic of any goroutine of that piece then ends that piece alone and leaves the process running.
 // A goroutine whose context carries no catcher panics again with the recovered value,
 // so a process that runs one piece of work crashes as it does on any unrecovered panic.

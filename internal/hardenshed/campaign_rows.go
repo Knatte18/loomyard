@@ -51,9 +51,8 @@ type Campaign struct {
 // SeedBrief renders the brief of the Harden-Bouncer's seed:
 // which modules the campaign hardens, then the substrate it drives them on.
 // A config naming packages lists them as module directories under the worktree root.
-// A config naming none gives the board entry's title and labels instead, for the seed to find the modules from.
+// A config naming none gives the board entry's title and labels instead, to find the modules from.
 // The substrate's paragraph names lym's sandbox verbs only for the lym-hub substrate.
-// An error reading the board entry is returned.
 func (c *Campaign) SeedBrief() (string, error) {
 	modules, err := c.moduleBrief()
 	if err != nil {
@@ -136,8 +135,7 @@ func (c *Campaign) archiveDeps(runDir string) ArchiveDeps {
 }
 
 // LiveRed reports whether the live gate of round is red.
-// A round with no live report is red once its fix row ran, which the round's commits file shows:
-// a fix row whose earlier gate ran out returns before its live gate writes a report.
+// A round with no live report is red once its fix row ran, which the round's commits file shows.
 func (c *Campaign) LiveRed(runDir string, round int) (bool, error) {
 	report, found, err := ReadLiveReport(runDir, round)
 	if err != nil {
@@ -178,7 +176,6 @@ func (c *Campaign) ArchiveFinal(runDir string) error {
 // RoundFacts renders the Hardener section of round's facts, one bullet per fact.
 // It opens with the path of the round's focus file, which holds the charter.
 // It then names the decision record, which holds the operator's ask.
-// The judge so carries the charter forward and keeps to the operator's focus.
 // A file the round lacks is named as absent.
 // A live report that is absent is also named red when LiveRed reads it red.
 func (c *Campaign) RoundFacts(runDir string, round int) (string, error) {

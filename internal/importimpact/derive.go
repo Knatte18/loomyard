@@ -25,8 +25,7 @@ var skippedDirs = []string{".git", lymdirs.LymDirName, lymdirs.DotLymDirName, ".
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
 // dir is the tier's directory, relative to worktree, and row the hub's language row.
 // inert reports whether a worktree-relative path is inert.
-// A fallback is the Whole Scope with its reason and is no error;
-// the one error is a cancelled context, checked before each git read.
+// A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff[S any](ctx context.Context, worktree, dir, base string, row langtable.Row, reader Reader[S], inert func(rel string) bool) (Scope, error) {
 	if base == "" {
 		return wholeScope("no base commit to diff from"), nil
@@ -51,9 +50,9 @@ func DeriveDiff[S any](ctx context.Context, worktree, dir, base string, row lang
 // DeriveChanges derives the Scope of the changed worktree-relative paths over the files of worktree.
 // dir is the tier's directory, relative to worktree, and row the hub's language row.
 // A path that holds a deleted or renamed-away file is a change like any other.
-// It drops the paths the language's tools write, then the inert paths.
-// A change left empty is the empty scope, read before the scan.
-// It returns the Whole Scope, naming the reason, when a path left is not a source file of the row.
+// The paths the language's tools write and the inert paths do not count.
+// A change with no path that counts is the empty scope, even when the scan would fail.
+// It returns the Whole Scope, naming the reason, when a path that counts is not a source file of the row.
 // It does so too when the reader says such a file forces a whole run, when it lies outside dir, or when the scan fails.
 func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.Row, reader Reader[S], inert func(rel string) bool) Scope {
 	dir = path.Clean(filepath.ToSlash(dir))
@@ -84,14 +83,13 @@ func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.
 // inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
 // resolveName returns the files, relative to dir, that a seed's name names among the scanned files,
 // or the reason the name resolves to none.
-// The closure then starts from the seeds' files as it does from a diff's changed files.
+// The seeds' files select test files as a diff's changed files do.
 // It reads no git;
 // a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
 // It returns the Whole Scope, naming the reason, when a seed names neither a file nor a name;
 // that reason calls a seed's name a module.
 // It does so too when a seed's file is not a source file of the row, forces a whole run or lies outside dir.
 // It does so too when a seed's name resolves to no file, or when the scan of dir fails.
-// The one error is a cancelled context.
 func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, reader Reader[S],
 	inert func(rel string) bool, resolveName func(name string, scanned []string) ([]string, string)) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
@@ -187,8 +185,8 @@ func wholeScope(reason string) Scope {
 }
 
 // scanTree reads every source file of the row under dir, keyed by its slash-separated path relative to dir.
-// It skips the directories named in skippedDirs or the row's tool paths, and every directory below dir the reader drops;
-// an unreadable file or directory is returned as the error.
+// It skips each directory below dir that every scan skips, such as `.git`, that the row's tool paths name,
+// or that the reader drops.
 func scanTree[S any](dir string, row langtable.Row, reader Reader[S]) (map[string][]byte, error) {
 	sources := map[string][]byte{}
 	err := filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {

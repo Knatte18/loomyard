@@ -11,9 +11,8 @@
 // and a recording serves a reed of any worktree.
 // The text a call hands tmux on standard input is what the code under test sent,
 // so a recording holds only the hub directory in it as a placeholder.
-// Replay answers only what was recorded; a call with no recorded answer fails, naming the call.
 // A call matches by its arguments and by the text it hands tmux on standard input, as a paste does.
-// A paste names a fresh buffer each time, so a recording holds a placeholder for the buffer name,
+// A paste names a fresh buffer each time,
 // and a replayed paste matches whatever buffer name it draws, as long as the call names only that one.
 //
 // Recordings live in this package's testdata directory, one file per scenario.
@@ -79,7 +78,7 @@ func holdInjectBuffers(args []string) ([]string, bool) {
 const replayPIDBase = 1 << 30
 
 // readVerbs are the tmux subcommands that change nothing on the server.
-// A replay answers a read again from the latest recorded answer, since the server stood still between them.
+// A replay may answer a read again, since the server stood still between them.
 var readVerbs = []string{
 	"-V", "capture-pane", "display-message", "has-session", "list-buffers", "list-clients", "list-commands",
 	"list-keys", "list-panes", "list-sessions", "list-windows", "show-buffer", "show-environment", "show-hooks",
@@ -200,8 +199,6 @@ func Load(path string) (Recording, error) {
 }
 
 // Save writes rec to path.
-// A failed write names the host it ran on.
-// A recording run placed on another machine fails on a directory that exists only on the caller's.
 func Save(path string, rec Recording) error {
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -297,7 +294,7 @@ func bindCall(call Call, bindings Bindings) Call {
 }
 
 // Outside returns the reedengine.Outside that answers from the replay.
-// newGUID is the guid source the engine mints strand guids from.
+// newGUID is the source of new strand guids.
 func (r *Replay) Outside(newGUID func() (string, error)) reedengine.Outside {
 	return reedengine.Outside{
 		Tmux:        r.tmux,
@@ -322,7 +319,7 @@ func (r *Replay) answeredCount() int {
 	return r.answered
 }
 
-// Remaining returns each recorded change at or after the replay's place, in order: the changes no call has asked for.
+// Remaining returns each recorded change no call has asked for, in order.
 func (r *Replay) Remaining() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -335,6 +332,7 @@ func (r *Replay) Remaining() []string {
 	return remaining
 }
 
+// tmux returns the recorded answer to a tmux call: its standard output and the error it failed with.
 func (r *Replay) tmux(capture bool, stdin []byte, args ...string) (string, error) {
 	want := Call{Kind: KindTmux, Args: args, Capture: capture, Stdin: string(stdin)}
 	held, oneBuffer := holdInjectBuffers(args)
@@ -351,6 +349,7 @@ func (r *Replay) tmux(capture bool, stdin []byte, args ...string) (string, error
 	return answer.Out, answerErr(answer)
 }
 
+// paneAge returns the recorded answer to a pane-age read of pid: the process's age and whether it could be read.
 func (r *Replay) paneAge(pid int) (time.Duration, bool) {
 	answer, err := r.answer(Call{Kind: KindPaneAge, PID: strconv.Itoa(pid)})
 	if err != nil {
@@ -359,6 +358,8 @@ func (r *Replay) paneAge(pid int) (time.Duration, bool) {
 	return time.Duration(answer.AgeMS) * time.Millisecond, answer.Known
 }
 
+// capMemory returns the recorded answer to a move of pid into the memory scope unit, capped at limit bytes:
+// its cgroup and the error it failed with.
 func (r *Replay) capMemory(pid int, unit string, limit int64) (string, error) {
 	answer, err := r.answer(Call{Kind: KindCapMemory, PID: strconv.Itoa(pid), Unit: unit, Limit: limit})
 	if err != nil {
@@ -385,17 +386,16 @@ type exitError struct {
 	code int
 }
 
+// Error implements error.
 func (e *exitError) Error() string { return e.text }
 
 // ExitCode returns the exit code the call exited with.
 func (e *exitError) ExitCode() int { return e.code }
 
 // answer returns the recorded answer to want.
-// A call that changes something takes the first recorded match from the replay's place on, passing only reads.
-// It then moves the place past that match.
-// A read takes the first match before the next change.
-// With none there, it takes the latest match since the last change the replay passed.
-// Nothing changed since that answer.
+// A change is answered in recorded order, passing over only reads, and the replay moves past it.
+// A read takes the first match before the next change,
+// or else the latest one since the last change the replay passed, as nothing changed since.
 func (r *Replay) answer(want Call) (Call, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

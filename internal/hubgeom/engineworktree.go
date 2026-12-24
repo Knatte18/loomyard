@@ -1,4 +1,4 @@
-// engineworktree.go tells a launching engine the worktree its sessions run in, as a shuttleengine.Worktree.
+// engineworktree.go describes the worktree that sessions run in, with its kind and account.
 
 package hubgeom
 
@@ -35,8 +35,6 @@ func EngineWorktree(l *lymcwd.Location) shuttleengine.Worktree {
 // The prime's and a beam's is its orch's: its own beam.account, else the nearest place above's.
 // A task's own worktree files never set the value; its board entry's account does.
 // A beam's own worktree files do set it, also for a beam the board lacks.
-// A prime that does not place, a chain that does not read and a value the key does not take are errors naming the key.
-// So is a chain that reaches a beam whose worktree is not on this machine.
 func worktreeAccount(l *lymcwd.Location, kind shuttleengine.WorktreeKind, pin string) (shuttleengine.WorktreeAccount, error) {
 	key := configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.AccountKey)
 	prime, err := PrimeWithoutGit(l)
@@ -65,7 +63,7 @@ func worktreeAccount(l *lymcwd.Location, kind shuttleengine.WorktreeKind, pin st
 	return shuttleengine.WorktreeAccount{Value: value, Place: place}, nil
 }
 
-// engineWorktreeKind reads l's kind for EngineWorktree.
+// engineWorktreeKind reads l's kind.
 func engineWorktreeKind(l *lymcwd.Location) shuttleengine.WorktreeKind {
 	prime, err := IsPrime(l)
 	if err != nil {

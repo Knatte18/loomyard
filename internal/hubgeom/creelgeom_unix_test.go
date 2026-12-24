@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMakeCreelSocketDir covers that both directories above the socket come out 0700,
-// and that a creel root that is not private is refused, naming it.
 func TestMakeCreelSocketDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

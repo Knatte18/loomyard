@@ -3,8 +3,8 @@
 //
 // # Roles
 //
-// A fixer strand runs under one of two reed roles:
-// RoleGateFixer serves the callers of this package.
+// A fixer strand runs under one of two roles:
+// RoleGateFixer serves a failed gate.
 // RoleVerifyFixer serves the cold fixer of an implementer's plan-level verify.
 //
 // # Record and store
@@ -15,32 +15,21 @@
 // Once a gate judged over the fixer's finished tree, it also keeps that verdict.
 // The verdict is passed, pending, handed back or terminal.
 // The caller owns where records live and reaches them through a Store.
-// ParseRecords decodes a row entry's records file as a git tree read hands it over.
+// ParseRecords decodes the content of a row entry's records file.
 // VisitRow reads back the row of a visit directory VisitDirName names.
 //
 // # Spawn, wait and stop
 //
 // SpawnOrAttach attaches to the live record a Store holds.
 // Otherwise it spawns a strand whose only output file is the reply file.
-// A spawn that cannot be recorded or registered stops the strand again, so no fixer outlives its call unrecorded.
-// Await polls the strand until it is done or dead.
-// The strand is done on its reply file.
-// It is dead when its newest turn ended without one, its strand is gone or its timeout passed.
-// A Starter with the UsageLimitHolder capability holds a fixer whose newest turn the usage limit ended, past no turn end,
-// and the time the fixer's run waited at usage limits counts toward no timeout.
-// A Starter with the WaitReader capability also leaves out the time the fixer waited on gate calls of its own.
-// A gone strand whose shuttle run lym recorded as interrupted is dead as interrupted, never as timed out.
-// A machine stop leaves a run recorded that way.
-// A poll that fails to read the fixer's state is read again on the next tick.
-// Only a bounded run of failed polls in a row ends Await with an error.
-// Every terminal result stops the strand.
-// Await never marks a record terminal; the caller does.
-// Registrar builds the Deps.Register seam that registers a fixer's pane process with runproc,
-// so runproc's end verbs stop it with the rest of its run.
+// No fixer outlives its call unrecorded.
+// Await waits, for a bounded time, for the strand to be done or dead.
+// Registrar builds the Deps.Register seam that registers a fixer's pane process,
+// so that ending its run also stops the fixer.
 //
 // # Row gates
 //
-// A Fixer is the spawn-and-wait seam callers drive, and NewStrandFixer is its production form over real strands.
+// A Fixer is the spawn-and-wait seam, and NewStrandFixer is its production form over real strands.
 // WrapRowGate wraps a shuttle gate spec.
 // A failure of one named entry at the writer's idle boundary then goes to a fixer,
 // and the entry is judged again over the fixer's finished tree.

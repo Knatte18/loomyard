@@ -1,13 +1,6 @@
-// validate_test.go covers the format-5 checks of Validate and ValidateFormat.
+// validate_test.go covers the format-5 checks of Validate and ValidateFormat,
+// with the golden plan under testdata/goodplan and variants of it.
 // The check IDs are the distinct ValidationError.Check values in contracts/specs/loom-plan-checks-spec.md.
-// The golden happy-path test reuses the golden fixture under testdata/goodplan.
-// It materializes exactly the paths its checked entries name, under a hermetic t.TempDir() worktree root.
-// Three paths stay absent on purpose, which proves their exemptions positively rather than by omission.
-// The Custom card's path-shaped target is internal/output/emit.go.
-// The post-rename side of the Rename pair is internal/boardengine/rowsjson.go.
-// Card 2's Create-group target is internal/boardcli/list_json_test.go.
-// With those absent, the whole Validate run returns zero findings.
-// The findings table runs plans that vary from the golden one, each row asserting one check's findings.
 
 package planparser_test
 
@@ -24,12 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// validCard returns a fully well-formed format-4 Card at position number with slug.
-// It has Type Edit, exactly one recognized type label, and a single path-shaped Targets entry.
-// Its single TargetGroups entry mirrors that Edit label and carries its own Refs.
-// It has a present-but-empty Uses:, a non-empty Intent:, and a non-empty one-line ImpactSummary:.
-// It has no retired labels and no malformed Rename bullets, and its Commit: has a correct prefix.
-// A test starts from this baseline and mutates only the field its check cares about.
+// validCard returns a well-formed format-4 Edit Card at position number with slug and a single path-shaped target.
 func validCard(number int, slug string) planparser.Card {
 	targets := []string{fmt.Sprintf("pkg/card%d.go", number)}
 	return planparser.Card{
@@ -61,7 +49,7 @@ func cardOfType(number int, slug string, typ planparser.CardType, refs []string)
 }
 
 // countFor returns how many of findings carry the given Check name.
-// Tests assert on this count rather than on exact Detail text: Detail is for humans, Check is the stable contract.
+// Check is the stable contract, and Detail is for humans.
 func countFor(findings []planparser.ValidationError, check string) int {
 	n := 0
 	for _, f := range findings {
@@ -194,17 +182,17 @@ func arrow(from, to string) string {
 	return from + "` -> `" + to
 }
 
-// editCard is a well-formed Edit card body over refs.
+// editCard returns a well-formed Edit card body over refs.
 func editCard(refs ...string) string {
 	return group("Edit", refs...) + intentLine + summaryLine
 }
 
-// renameBody is a well-formed Rename card body over one pair.
+// renameBody returns a well-formed Rename card body over one pair.
 func renameBody(from, to string) string {
 	return group("Rename", arrow(from, to)) + intentLine
 }
 
-// verifying is a well-formed Create card body carrying the Verify value command.
+// verifying returns a well-formed Create card body carrying the Verify value command.
 func verifying(command string) string {
 	return group("Create", "internal/boardcli#RowJSON") + intentLine + "**Verify:** " + command + "\n"
 }
@@ -225,7 +213,7 @@ func indexedPlan(frontmatter string, numbers []int, bodies ...string) []planFile
 	return append(files, planFile{name: "00-overview.md", text: overview})
 }
 
-// underLanguage is the overview replacement that gives the golden plan another language.
+// underLanguage returns the overview replacement that gives the golden plan another language.
 func underLanguage(language string) []string {
 	return []string{"language: go", "language: " + language}
 }
@@ -658,7 +646,7 @@ func verifyRows() []findingRow {
 		}
 		return row
 	}
-	// spelled sets a Verify value that one card line cannot hold.
+	// spelled returns a row whose Verify value one card line cannot hold.
 	spelled := func(name, command string) findingRow {
 		row := nested(name, "true", true)
 		row.adjust = func(plan *planparser.Plan) { plan.Cards[0].Verify = command }
@@ -805,9 +793,6 @@ func partRows() []findingRow {
 	}
 }
 
-// TestValidate_Findings runs each finding row over its variant of the golden plan.
-// Its subtests also cover a two-card plan of repository-root filenames and the part scope a reparse keeps.
-//
 //testtiming:keep pins each check's findings and their order, which the zero-findings flow reaches only on the silent side
 func TestValidate_Findings(t *testing.T) {
 	tiergate.Require(t, 0)

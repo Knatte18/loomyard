@@ -1,6 +1,6 @@
 // spawn_clean_integration_test.go holds the .vscode/ config checks of Spawn for task pairs and the prime:
 // a clean tree through info/exclude, the overwrite of an untracked tasks.json and the tracked-tasks.json skip.
-// Each check is a step of a scenario in `spawn_scenario_integration_test.go`, which names why they run serially.
+// The checks run serially; `spawn_scenario_integration_test.go` says why.
 
 package ideengine
 
@@ -46,7 +46,7 @@ func readTasks(t *testing.T, anchorDir string) []map[string]any {
 	return tasks.Tasks
 }
 
-// commitFile writes content to rel under dir and commits it, force-adding because the path may be ignored.
+// commitFile writes content to rel under dir and commits it, even when the path is ignored.
 func commitFile(t *testing.T, dir, rel, content string) {
 	t.Helper()
 	full := filepath.Join(dir, rel)
@@ -150,10 +150,10 @@ func checkOverwritesTasksKeepsSettings(t *testing.T, h *hubforge.Hub, slug strin
 
 // checkSkipsTrackedVSCode asserts a committed tasks.json is left alone.
 // No settings.json or exclude line is written, and the launch still happens, on a pair and on the prime.
-// Off the prime the pair is a marked beam whose origin record an earlier step removed.
+// Off the prime, slug must name a marked beam pair whose origin record has been removed;
 // Spawn therefore reads it as a task and launches its bare anchor folder.
-// There the check first removes the pair's .vscode directory and commits a .gitignore that leaves .vscode/ unignored.
-// The skip, and no ignore rule, then keeps the settings.json and the exclude line out.
+// There the check first removes the pair's .vscode directory and commits a .gitignore that leaves .vscode/ unignored,
+// so that the skip, and no ignore rule, keeps the settings.json and the exclude line out.
 // The check commits to the worktree it runs on, so no later step may rely on a clean one.
 func checkSkipsTrackedVSCode(t *testing.T, h *hubforge.Hub, slug string, onPrime bool) {
 	l := h.Location

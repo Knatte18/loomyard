@@ -34,7 +34,8 @@ type Hub struct {
 	Prime string
 	// WorktreeOf returns the anchor path of a run's task worktree when it stands on this machine.
 	WorktreeOf func(slug string) (string, bool)
-	// ReadHeader reads what the header shows of the hub's prime; a hub that reads has one.
+	// ReadHeader reads what the header shows of the hub's prime.
+	// A hub that reads has one.
 	ReadHeader func() (HeaderFacts, error)
 	// SetAutonomy writes the autonomy level of the hub's prime through a child process with env as its environment.
 	// It calls started with the child's process id once it runs, and returns once the child ended.
@@ -48,7 +49,6 @@ type Hub struct {
 	ReadPeerRuns func() ([]farmserve.PeerRun, error)
 	// ReadRecords reads the tracked records of the hub's run of a slug.
 	// They are the records the run wrote and those its recipe has yet to write.
-	// It refuses a run whose task worktree does not stand on this machine.
 	// It is nil for a hub whose runs are not read.
 	ReadRecords func(slug string) ([]RunRecord, error)
 	// OpenBoard opens the hub's board with no strand name, so every write is the operator's.
@@ -60,7 +60,6 @@ type Hub struct {
 }
 
 // board opens the hub's board and reads its view.
-// It refuses a hub whose board is not read, and returns the cause when the board does not open or read.
 func (h Hub) board() (*boardengine.Board, boardengine.BoardView, error) {
 	if h.OpenBoard == nil {
 		return nil, boardengine.BoardView{}, errors.New("this hub's board is not read here")

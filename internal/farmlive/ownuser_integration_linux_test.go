@@ -1,6 +1,8 @@
 // ownuser_integration_linux_test.go installs releases through an own-user server.
-// One release is carried from the server's machine to a machine it serves, and a caller pushes others to it.
-// The server runs in the test's process over temporary directories, and the listener is a real one.
+// One release is carried from the server's machine to a machine it serves,
+// and a caller pushes others to it.
+// The server runs in the test's process over temporary directories,
+// and the listener is a real one.
 
 package farmlive_test
 
@@ -87,8 +89,6 @@ func awaitRestart(t *testing.T, ended <-chan error) {
 	}
 }
 
-// TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes deploys on the serving machine while its server runs.
-// The release then travels from the server to the sender, the way that no push of the sender's covers.
 func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 	tiergate.Require(t, 5)
 	t.Parallel()
@@ -109,6 +109,8 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 
 	first := startServer(t, ownUserOptions(t, opts, serving))
 	farmkit.WaitState(t, listener.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+	// The release is deployed on the serving machine while its server runs.
+	// It then travels from the server to the sender, the way that no push of the sender's covers.
 	ref, pluginTar := netkit.Plugin(t, "the plugin of the release")
 	release := netkit.Release(t, signer, 10, netkit.ProbedCommit(t, bin), deployed, ref, pluginTar)
 	mustDo(t, os.Rename(deployed, serving.Lym))

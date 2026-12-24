@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunAutonomyLevels_PostsARefusalOncePerEpisode feeds one run's reads through the refusal episode in order.
 func TestRunAutonomyLevels_PostsARefusalOncePerEpisode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

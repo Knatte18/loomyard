@@ -1,6 +1,6 @@
 //go:build linux
 
-// beneath_linux.go resolves paths under a root through openat2 with RESOLVE_NO_SYMLINKS and RESOLVE_BENEATH.
+// beneath_linux.go opens files and dials unix sockets under a root on Linux, following no symbolic link.
 
 package beneath
 
@@ -15,8 +15,6 @@ import (
 )
 
 // Open opens rel under root with flags and mode, and follows no symbolic link on the way.
-// It opens a descriptor on root itself, then resolves rel from it with RESOLVE_NO_SYMLINKS and RESOLVE_BENEATH.
-// A link anywhere on the path, or a rel that leaves root, fails with the kernel's error, which names root and rel.
 func Open(root, rel string, flags int, mode uint32) (*os.File, error) {
 	rootFD, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -36,8 +34,6 @@ func Open(root, rel string, flags int, mode uint32) (*os.File, error) {
 }
 
 // Dial connects to the unix socket at rel under root, and follows no symbolic link on the way.
-// It opens the socket's path with Open and O_PATH, and connects through the descriptor,
-// so a link planted at the socket's path or above it reaches nothing.
 func Dial(root, rel string) (*net.UnixConn, error) {
 	socket, err := Open(root, rel, unix.O_PATH, 0)
 	if err != nil {

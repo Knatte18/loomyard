@@ -1,3 +1,4 @@
+// linemove_test.go pins the texts that Between and Within give, and the inputs they refuse.
 // Every test here is in tier 0: the moves run over in-memory texts and touch no file.
 
 package linemove_test
@@ -9,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBetween pins both texts' bytes after a move between them, and the refusal of a span or line outside its text.
 func TestBetween(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -151,7 +151,6 @@ func TestBetween(t *testing.T) {
 	}
 }
 
-// TestWithin pins the text's bytes after a move inside it, and the refusal of a line inside the span or outside the text.
 func TestWithin(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

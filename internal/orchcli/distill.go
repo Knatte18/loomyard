@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// distillCmd returns the cobra command for the `distill` verb.
 func (c *orchCLI) distillCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "distill",

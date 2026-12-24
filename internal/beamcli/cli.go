@@ -52,8 +52,7 @@ location.`,
 	return beam
 }
 
-// triageRulesCmd returns `beam triage-rules`, which prints the one triage instruction.
-// Every reader of a triage line, the triage agent and the orch alike, follows it.
+// triageRulesCmd returns the `beam triage-rules` verb, which prints the one triage instruction.
 func triageRulesCmd() *cobra.Command {
 	return specverb.Command("triage-rules",
 		"print the one triage instruction the triage agent and the orch follow to make tasks of a triage line's notes",
@@ -86,6 +85,7 @@ flagged the beam.`,
 	return pr
 }
 
+// prOpenCmd returns the `beam pr open` verb.
 func prOpenCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "open <slug>",
@@ -128,6 +128,7 @@ Example:
 	}
 }
 
+// prUpdateCmd returns the `beam pr update` verb.
 func prUpdateCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "update <slug>",
@@ -157,6 +158,7 @@ Example:
 	}
 }
 
+// prStatusCmd returns the `beam pr status` verb.
 func prStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "status <slug>",
@@ -190,6 +192,7 @@ Example:
 	}
 }
 
+// prCloseCmd returns the `beam pr close` verb.
 func prCloseCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "close <slug>",
@@ -224,6 +227,7 @@ Example:
 	}
 }
 
+// describeCmd returns the `beam describe` verb.
 func describeCmd() *cobra.Command {
 	return describeCmdOver(func(cmd *cobra.Command, slug string, draft bool) (*map[string]any, error) {
 		return onHubLandDeps(cmd, "lym beam describe", func(deps landDeps) (map[string]any, error) {
@@ -414,7 +418,7 @@ Example:
 }
 
 // start runs `beam start` for slug, or for every owned beam with all.
-// It resolves its targets before the reconcile, so a refusal of the target touches no state.
+// A refusal of the target touches no state.
 // A nil result is a refusal made before any beam was tried.
 // With noPrimeClaim the bring-up claims no prime that has no recorded owner.
 func start(cmd *cobra.Command, slug string, all, noPrimeClaim bool) (*startResult, error) {
@@ -577,7 +581,7 @@ func finishVerb[T any](cmd *cobra.Command, result *T, err error) error {
 	return nil
 }
 
-// dobbyCmd returns the hidden `beam dobby` verb, which `lym beam start` launches as a detached process.
+// dobbyCmd returns the hidden `beam dobby` verb, which runs as a detached process.
 func dobbyCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "dobby <worktree-root>",
@@ -603,17 +607,14 @@ machine owns the beam. It is launched by "lym beam start", never by hand.`,
 // It is nil until installed, and each pusher start then spawns a process of its own.
 var pusherHost func(ctx context.Context) (uninstall func())
 
-// InstallPusherHost sets the host a dobby runs its pushers in.
-// The process's root command installs it, so this package links no pusher.
+// InstallPusherHost sets the host a dobby runs its pushers in, so that this package links no pusher.
 func InstallPusherHost(host func(ctx context.Context) (uninstall func())) {
 	pusherHost = host
 }
 
 // runDobby places the worktree at root, registers this process as its dobby, and runs it until ctx ends.
-// It prints the outcome.
-// A worktree that cannot be placed is refused before anything is registered or locked.
-// The registration waits for the lock,
-// so a dobby that finds another one holding it ends the call with nothing registered.
+// It prints the outcome and returns the exit code.
+// When another dobby already runs the worktree, it registers and runs nothing.
 // With a pusher host installed, every pusher the dobby starts runs inside this process until ctx ends.
 func runDobby(ctx context.Context, out io.Writer, root string) int {
 	if pusherHost != nil {
@@ -623,8 +624,7 @@ func runDobby(ctx context.Context, out io.Writer, root string) int {
 }
 
 // wireDobby builds the dependencies of the dobby whose geometry is geom over the hub of prime.
-// The hub's config is reconciled before the dependencies are built,
-// so a dobby re-executed on a new binary reconciles before it reads a setting.
+// It reconciles the hub's config before a setting is read, in a dobby re-executed on a new binary too.
 func wireDobby(prime *lymcwd.Location, geom dobbyengine.Geometry) (dobbyengine.Deps, error) {
 	hubgeom.ReconcileBeforeLoad(prime)
 	return hubDobbyDeps(prime, geom)
@@ -693,8 +693,7 @@ func runDobbyWith(
 }
 
 // placeDobby resolves the worktree at root into its own location, the prime's location and the dobby's geometry.
-// Only the prime and a local pair whose origin record carries the beam mark are placed, as `lym beam start` reads them.
-// Any other directory is refused with an error that names that verb.
+// Only the prime and a local pair whose origin record carries the beam mark are placed.
 // A refusal made once the worktree resolved still returns its location, which is nil for a refusal before that.
 func placeDobby(root string) (*lymcwd.Location, *lymcwd.Location, dobbyengine.Geometry, error) {
 	refuse := func(format string, args ...any) error {
@@ -888,7 +887,7 @@ Example:
 }
 
 // onHubLandDeps runs verb over the land deps of the hub that holds the command's cwd.
-// It resolves the hub's prime from the cwd's own worktree, so a task pair reaches the verb's own refusals.
+// A task pair reaches the verb's own refusals.
 // A nil result is a refusal made before the request was written.
 func onHubLandDeps(cmd *cobra.Command, verb string, run func(deps landDeps) (map[string]any, error)) (*map[string]any, error) {
 	location, err := lymcwd.CwdFrom(cmd.Context())

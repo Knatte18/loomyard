@@ -16,8 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRun_KillsTheGroupOnTimeout ends the run only once the sleeper has recorded its pids,
-// so the time a scanner holds the freshly built helper before it runs never counts against the timeout.
 func TestRun_KillsTheGroupOnTimeout(t *testing.T) {
 	tiergate.Require(t, 1)
 	self, err := os.Executable()
@@ -29,6 +27,8 @@ func TestRun_KillsTheGroupOnTimeout(t *testing.T) {
 	t.Setenv(helperPidFileEnv, pidFile)
 	ctx, cancel := context.WithCancelCause(context.Background())
 	t.Cleanup(func() { cancel(nil) })
+	// The run ends only once the sleeper has recorded its pids,
+	// so the time a scanner holds the freshly built helper before it runs never counts against the timeout.
 	go cancelOnceFileExists(ctx, cancel, pidFile, 2*time.Minute)
 
 	out, code, err := runUntilDone(ctx, self, t.TempDir(), nil)

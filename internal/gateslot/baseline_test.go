@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPackageBaselines drives one record through a sequence of measurements and rises, each step reading it back.
 func TestPackageBaselines(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

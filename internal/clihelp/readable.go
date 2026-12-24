@@ -30,13 +30,12 @@ func WriterIsTerminal(w io.Writer) bool {
 	return ok && term.IsTerminal(int(file.Fd()))
 }
 
-// UseReadableOutput points cmd's output at an output.SummaryWriter when cmd prints the readable summary.
-// It flushes that writer when the invocation ends.
-// cmd prints the summary only when it carries the operator audience and its output is a terminal per isTerminal.
+// UseReadableOutput changes cmd's output to print each envelope line as its readable summary.
+// It does so only when cmd carries the operator audience and its output is a terminal per isTerminal,
+// so an agent or script, whose output is not a terminal, reads the envelope.
 // It also requires that no envelope flag is set on cmd.
 // Likewise a command that declares its own json flag is skipped, since it renders its own view for a terminal.
-// A person at a terminal reads each envelope line as its summary.
-// An agent or script, whose output is not a terminal, reads the envelope.
+// The last of the summary is written when the invocation ends.
 func UseReadableOutput(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 	if cmd.Annotations[AudienceAnnotation] != AudienceOperator {
 		return

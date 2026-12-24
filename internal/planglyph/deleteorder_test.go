@@ -1,4 +1,5 @@
-// deleteorder_test.go covers LaterDeleteReferences against a fixture repository: which delete/edit pairs it refuses and which reference shapes it matches.
+// deleteorder_test.go covers LaterDeleteReferences against a fixture repository:
+// which delete/edit pairs it refuses and which reference shapes it matches.
 
 package planglyph
 
@@ -14,7 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// deleteOrderFixture declares Foo and Thing.Run in package sub, and uses them from sub, from another package through the import and from a same-named local.
+// deleteOrderFixture declares Foo and Thing.Run in package sub,
+// and uses them from sub, from another package through the import and from a same-named local.
 // Line numbers matter: the table names the reference lines.
 var deleteOrderFixture = map[string]string{
 	"sub/a.go":   "package sub\n\nfunc Foo() {}\n\ntype Thing struct{}\n\nfunc (t Thing) Run() {}\n",
@@ -49,7 +51,8 @@ func TestLaterDeleteReferences(t *testing.T) {
 		siblings []planparser.Card
 		// extraFiles are written beside deleteOrderFixture.
 		extraFiles map[string]string
-		// wantRefs lists "<severity> <location>" for each expected finding, all attributed to the deleting card: "<file>:<line>" for a blocking one and "<file> at line <n>" for an informational one.
+		// wantRefs lists "<severity> <location>" for each expected finding, all attributed to the deleting card:
+		// "<file>:<line>" for a blocking one and "<file> at line <n>" for an informational one.
 		wantRefs []string
 	}{
 		{

@@ -1,4 +1,4 @@
-// trailers.go holds the commit-trailer keys a test outside fabric's owner set plants or reads on a records commit.
+// trailers.go holds the commit-trailer keys a test plants or reads on a records commit.
 
 package hubforge
 

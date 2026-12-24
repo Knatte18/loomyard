@@ -68,8 +68,8 @@ func runsInOrch(strand string) bool {
 
 // runAdopt runs a `lym adopt` call.
 // No pause holds its network calls, since an adopt is the operator's own takeover.
-// With --here it first resolves the subject of the call's worktree, and may end without an adopt.
-// It then runs the adopt in this process and prints the end envelope on out:
+// With --here it resolves the subject of the call's worktree, and may end without an adopt.
+// It runs the adopt in the foreground and prints the end envelope on out:
 // ok for an adopt whose check went green, an error envelope with what the adopt did for any other end.
 // It returns the exit code.
 func runAdopt(deps callerDeps, req request, flags callFlags, out io.Writer) int {

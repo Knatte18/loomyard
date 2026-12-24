@@ -1,10 +1,10 @@
 // Package actionengine runs the script of a board action in the prime and settles the action by how that run ended.
 //
-// A run has two sides, and they share only the run's directory in the hub's scratch tree.
+// A run has two sides.
 //
 // The Runner is the side of the detached process that lives as long as the run.
-// It claims the run and takes the land lock and then the parent lock of the prime's branch.
-// It brings the prime level with origin, runs the script and records the outcome.
+// It runs the script in a prime level with origin, under the land lock and the parent lock of the prime's branch,
+// and records the outcome.
 // It holds both locks until the outcome is recorded, so no landing moves the prime while the script runs.
 // The run record is the only state it writes: it writes no board and sends no mail.
 //
@@ -25,7 +25,7 @@
 // Nothing here starts a failed run again.
 // An action goes back among the released ones only when its script never started.
 //
-// Stop marks the run of an action as stopped in its record and ends the runner with its script.
-// The runner records nothing but the stop once that mark stands.
+// Stop ends the runner of an action's run with its script.
+// The runner records nothing but the stop once the run is stopped.
 // Reports gathers what the orch and the operator are told: the actions that ended and the drafts nobody has released.
 package actionengine

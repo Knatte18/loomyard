@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestOldNamesRefusedOnWrite pins that each write path refuses an old cross-module name naming the new full key,
-// and that the profiles check still reads the old name.
 func TestOldNamesRefusedOnWrite(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

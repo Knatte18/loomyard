@@ -30,7 +30,8 @@ type OpenFacts struct {
 	InHub bool
 	// GateKeySet is set when the call names a gate key.
 	GateKeySet bool
-	// KeyReuses is whether the named gate key lets its runs reuse earlier passes; it matters only with a key set.
+	// KeyReuses is whether the named gate key lets its runs reuse earlier passes;
+	// it matters only with a key set.
 	KeyReuses bool
 	// FinalizeKey is set when the call's gate key is the one that lands a change.
 	FinalizeKey bool
@@ -38,7 +39,8 @@ type OpenFacts struct {
 
 // GreenOpening is how a call uses the green record.
 type GreenOpening struct {
-	// Open is set when the call reads and writes the record; it is not for a dirty worktree.
+	// Open is set when the call reads and writes the record;
+	// it is not for a dirty worktree.
 	Open bool
 	// ReadsHub is set when the record also holds the hub record's entries for the call's tree.
 	ReadsHub bool

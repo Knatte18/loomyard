@@ -1,7 +1,5 @@
-// hubstop_test.go pins the order of the hub stop's sequence.
-// It pins that the stop lifts only a pause entry it added.
-// It pins that the stop goes past an unconfirmed pause and each failed step.
-// It pins the command the caller starts detached.
+// hubstop_test.go pins the order of the hub stop's sequence, that the stop lifts only a pause entry it added,
+// that it goes past an unconfirmed pause and each failed step, and the command the caller starts detached.
 
 package beamcli
 

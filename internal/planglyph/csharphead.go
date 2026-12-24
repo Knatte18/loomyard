@@ -1,4 +1,6 @@
-// csharphead.go reads a C# declaration head: where its declared name sits, and which components of a handle's owner chain its explicit-interface qualifier spells.
+// csharphead.go reads a C# declaration head: where its declared name sits,
+// and which components of a handle's owner chain its explicit-interface qualifier spells.
+// It also derives a renamed symbol's head, and the way forward for a qualifier in non-canonical spelling.
 
 package planglyph
 
@@ -71,7 +73,8 @@ func tokenizeHead(head string) []headToken {
 	return tokens
 }
 
-// endOfAttributeList returns the index just past the bracket that closes the one opening at head[open], or len(head) when none does.
+// endOfAttributeList returns the index just past the bracket that closes the one opening at head[open],
+// or len(head) when none does.
 func endOfAttributeList(head string, open int) int {
 	depth := 0
 	for i := open; i < len(head); i++ {
@@ -117,9 +120,15 @@ func holdsDepthZeroWord(tokens []headToken, word string) bool {
 }
 
 // declaredNameIndex returns the byte index of the declared name token in head.
-// With a non-empty name it is the first occurrence of name, without its generic arity suffix, as a whole identifier outside attribute lists, followed by `(`, `<`, `{`, `=`, `;`, `:`, the word `where` or the end of the head.
-// With an empty name, or when that name is not found, it is the declarator position: the last identifier outside every bracket pair and attribute list, before the first `{`, `=`, `=>`, `;`, `:`, `,`, the word `where`, the end of the head, or a `(` opening a parameter list.
-// It reports false when no identifier qualifies, when the identifier follows `~` or a bare `static`, and when the head holds `operator` or `this` outside every bracket pair.
+// With a non-empty name it is the first occurrence of name, without its generic arity suffix,
+// as a whole identifier outside attribute lists,
+// followed by `(`, `<`, `{`, `=`, `;`, `:`, the word `where` or the end of the head.
+// With an empty name, or when that name is not found, it is the declarator position:
+// the last identifier outside every bracket pair and attribute list,
+// before the first `{`, `=`, `=>`, `;`, `:`, `,`, the word `where`, the end of the head,
+// or a `(` opening a parameter list.
+// It reports false when no identifier qualifies, when the identifier follows `~` or a bare `static`,
+// and when the head holds `operator` or `this` outside every bracket pair.
 func declaredNameIndex(head, name string) (int, bool) {
 	tokens := tokenizeHead(head)
 	if holdsDepthZeroWord(tokens, "operator") || holdsDepthZeroWord(tokens, "this") {
@@ -191,7 +200,8 @@ func declaratorTokenIndex(tokens []headToken) int {
 	return last
 }
 
-// opensParameterList reports whether tokens[i] is the `(` of a parameter list: one that follows an identifier or a closing angle bracket, never one that opens a tuple type after a keyword.
+// opensParameterList reports whether tokens[i] is the `(` of a parameter list:
+// one that follows an identifier or a closing angle bracket, never one that opens a tuple type after a keyword.
 func opensParameterList(tokens []headToken, i int) bool {
 	if tokens[i].text != "(" || i == 0 {
 		return false
@@ -217,15 +227,18 @@ func indexerThisIndex(head string) (int, bool) {
 }
 
 // csharpOwner returns the glyph's owner chain joined with `.`, less the member's explicit-interface qualifier.
-// The qualifier is the longest trailing run of owner components the head writes, dotted and followed by a dot, immediately before the declared name.
+// The qualifier is the longest trailing run of owner components the head writes,
+// dotted and followed by a dot, immediately before the declared name.
 // A head that writes no such qualifier, or has no declared-name position, leaves the chain whole.
 func csharpOwner(g glyph.Glyph, head string) string {
 	run, _ := explicitQualifier(g, head)
 	return strings.Join(g.Owner[:len(g.Owner)-run], ".")
 }
 
-// explicitQualifier returns how many trailing owner components of g head's explicit-interface qualifier spells, and that qualifier as the head writes it, without its trailing dot.
-// Components are compared with the head's text in the canonical C# spelling, so `IPair<string, int>` matches the component `IPair<string,int>`.
+// explicitQualifier returns how many trailing owner components of g head's explicit-interface qualifier spells,
+// and that qualifier as the head writes it, without its trailing dot.
+// Components are compared with the head's text in the canonical C# spelling,
+// so `IPair<string, int>` matches the component `IPair<string,int>`.
 // It returns zero when the head writes none.
 func explicitQualifier(g glyph.Glyph, head string) (int, string) {
 	nameStart, ok := declaredNameIndex(head, g.Name)
@@ -251,7 +264,8 @@ func explicitQualifier(g glyph.Glyph, head string) (int, string) {
 	return 0, ""
 }
 
-// qualifierMayStartAt reports whether a qualifier can begin at text[start]: on a non-space byte that does not continue an identifier or a dotted name.
+// qualifierMayStartAt reports whether a qualifier can begin at text[start]:
+// on a non-space byte that does not continue an identifier or a dotted name.
 func qualifierMayStartAt(text string, start int) bool {
 	if unicode.IsSpace(rune(text[start])) {
 		return false
@@ -263,11 +277,16 @@ func qualifierMayStartAt(text string, start int) bool {
 	return previous != '.' && !isHeadWordRune(previous)
 }
 
-// renameCSharpDecl derives the declaration head of a C# symbol renamed to identifier, and reports false when the symbol's declared name cannot be told from its signature.
-// A field, const or event gets a one-declarator head, since a signature quarry gives every declarator of one declaration would declare several symbols once its name is replaced.
-// The head is then the signature cut before the first declarator's name, followed by identifier, with ` = default` appended for a const.
-// Every other kind has the declared name token replaced in place.
-// That token is kept only when it is the symbol's own name without its generic arity suffix, so an operator, an indexer, a finalizer and a constructor, which no identifier names, report false.
+// renameCSharpDecl derives the declaration head of a C# symbol renamed to identifier,
+// and reports false when the symbol's declared name cannot be told from its signature.
+// A field, const or event gets a one-declarator head,
+// since the signature that every declarator of one declaration shares would declare several symbols
+// once its name is replaced.
+// The head is then the signature cut before the first declarator's name, followed by identifier,
+// with ` = default` appended for a const.
+// For every other kind the head is the signature with identifier in place of the declared name.
+// That name must be the symbol's own name without its generic arity suffix,
+// so an operator, an indexer, a finalizer and a constructor, which no identifier names, report false.
 func renameCSharpDecl(sym quarry.Symbol, identifier string) (string, bool) {
 	switch sym.Kind {
 	case quarry.KindField, quarry.KindConst, quarry.KindEvent:
@@ -316,8 +335,10 @@ func isCSharpConstructor(g glyph.Glyph) bool {
 	return ownerBare == nameBare
 }
 
-// canonicalQualifierWay returns the way forward for a C# Create handle quarry refused as an invalid container because its head spells the explicit-interface qualifier in a non-canonical spelling, or "" when the head does not.
-// It reads the handle's own owner chain and the head, and quotes the qualifier in canonical spelling.
+// canonicalQualifierWay returns the way forward for a C# Create handle refused as an invalid container
+// because its head spells the explicit-interface qualifier in a non-canonical spelling,
+// or "" when the head does not.
+// It quotes the qualifier in canonical spelling.
 func canonicalQualifierWay(plan *planparser.Plan, handle, head string) string {
 	body, _ := planparser.HandleBody(handle)
 	g, err := planparser.ParseRef(plan, body)
@@ -327,7 +348,9 @@ func canonicalQualifierWay(plan *planparser.Plan, handle, head string) string {
 	return canonicalQualifierWayOf(g, head)
 }
 
-// canonicalQualifierWayOf returns the way forward for a C# head under the glyph g whose explicit-interface qualifier is written in a non-canonical spelling, or "" when it is not.
+// canonicalQualifierWayOf returns the way forward for a C# head under the glyph g
+// whose explicit-interface qualifier is written in a non-canonical spelling,
+// or "" when it is not.
 // It quotes the qualifier in canonical spelling.
 func canonicalQualifierWayOf(g glyph.Glyph, head string) string {
 	run, written := explicitQualifier(g, head)

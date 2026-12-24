@@ -55,6 +55,7 @@ type fakeHubCommit struct {
 	err   error
 }
 
+// commitFunc returns the commit function of this fake.
 func (f *fakeHubCommit) commitFunc() hubCommitFunc {
 	return func(module string, write func() error) error {
 		f.calls++
@@ -91,10 +92,6 @@ func newHubFixture(t *testing.T) hubFixture {
 	return fx
 }
 
-// TestEditOne pins the single-module edit.
-// A valid edit is synced and reported as a JSON success.
-// An unknown module is refused with the known list before anything runs.
-// An editor failure aborts before the sync, and a failing sync is reported with its own output.
 func TestEditOne(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -107,11 +104,13 @@ func TestEditOne(t *testing.T) {
 		wantCode   int
 		wantSynced bool
 		wantOut    []string
-		// wantOKModule is the module the JSON success envelope names; empty skips the check.
+		// wantOKModule is the module the JSON success envelope names;
+		// empty skips the check.
 		wantOKModule string
 		// wantErr are substrings the JSON error envelope's error field must hold.
 		wantErr []string
-		// wantFile is the whole worktree file after the edit; empty skips the check.
+		// wantFile is the whole worktree file after the edit;
+		// empty skips the check.
 		wantFile string
 	}{
 		{
@@ -201,11 +200,6 @@ func TestEditOne(t *testing.T) {
 	}
 }
 
-// TestCommand_FromNonGitDirectory pins the verbs that answer before any layout resolves.
-// A bare `lym config` prints help naming reconcile, menu and every module.
-// A bad argument exits 1 with a JSON error envelope, and so does a verb that needs a repository;
-// the envelope names the way forward.
-// The bare row passes an empty argument list, since a nil one would make cobra read the test binary's own flags.
 func TestCommand_FromNonGitDirectory(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -215,12 +209,14 @@ func TestCommand_FromNonGitDirectory(t *testing.T) {
 		wantCode int
 		// wantHelp expects help text naming the verbs and every module instead of an envelope.
 		wantHelp bool
-		// wantErr are substrings of the envelope's error field; wantErrExact is its whole text.
+		// wantErr are substrings of the envelope's error field;
+		// wantErrExact is its whole text.
 		wantErr      []string
 		wantErrExact string
-		// viaProcessCwd runs the row through clihelp.Execute, which reads the process cwd, instead of clihelp.ExecuteIn.
+		// viaProcessCwd runs the row in the process cwd instead of a temporary directory.
 		viaProcessCwd bool
 	}{
+		// A bare row passes an empty argument list, since a nil one would make cobra read the test binary's own flags.
 		{name: "bare config prints help", args: []string{}, wantCode: 0, wantHelp: true},
 		{name: "bare config through the process-cwd seam prints help", args: []string{}, wantCode: 0, wantHelp: true, viaProcessCwd: true},
 		{
@@ -292,11 +288,10 @@ func TestCommand_FromNonGitDirectory(t *testing.T) {
 	}
 }
 
-// TestNoModuleSharesNameWithSubcommand verifies that no configreg module is named like a config subcommand.
-// A subcommand name always routes as a subcommand.
 func TestNoModuleSharesNameWithSubcommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A subcommand name always routes as a subcommand.
 	subs := map[string]bool{}
 	for _, c := range Command().Commands() {
 		subs[c.Name()] = true
@@ -308,9 +303,6 @@ func TestNoModuleSharesNameWithSubcommand(t *testing.T) {
 	}
 }
 
-// TestConfigLong verifies that the config command's Long help text names every module in configreg.Names().
-// The list comes from the registry rather than a hardcoded copy, so the help does not drift from it.
-// It also documents the EDITOR/VISUAL editor fallback and the --set flag.
 func TestConfigLong(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -326,7 +318,8 @@ func TestConfigLong(t *testing.T) {
 // runMenuWith runs menu over a hub fixture with the given input, terminal answer and editor.
 // It returns the exit code, the output and the sync tracker.
 // Each seed is a module name, optionally with a layer: <module>:default, <module>:machine or <module>:local.
-// The layer names the file to seed; a bare name seeds the module's own default file.
+// The layer names the file to seed;
+// a bare name seeds the module's own default file.
 func runMenuWith(t *testing.T, input string, terminal bool, editor configengine.EditorFunc, seed ...string) (int, string, *fakeSyncTracker) {
 	t.Helper()
 	fx := newHubFixture(t)
@@ -361,10 +354,6 @@ func runMenuWith(t *testing.T, input string, terminal bool, editor configengine.
 	return code, out.String(), tracker
 }
 
-// TestMenu pins the interactive menu.
-// A valid selection edits and syncs the module, and quit exits 0 without either.
-// A non-number and an out-of-range number each exit 1 with an invalid message, and neither edits nor syncs.
-// The listing marks each module with the layers that hold a file, or (template) when none does.
 func TestMenu(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -372,7 +361,8 @@ func TestMenu(t *testing.T) {
 		name  string
 		input string
 		seed  []string
-		// editsAllowed lets the editor run; otherwise the editor fails the test if called.
+		// editsAllowed lets the editor run;
+		// otherwise the editor fails the test if called.
 		editsAllowed bool
 		// noTerminal runs the menu with no terminal on its input.
 		noTerminal bool
@@ -461,9 +451,6 @@ func assertJSONOkContains(t *testing.T, output string, wantFields map[string]any
 	}
 }
 
-// TestPrint pins the --print form, which never opens an editor.
-// A seeded module prints its on-disk YAML verbatim; a module with no file, or an unknown one, is an ok:false envelope.
-// The aggregate form lists every registry module; a seeded one shows its YAML, an absent one "# (not configured)".
 func TestPrint(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -475,11 +462,14 @@ func TestPrint(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// seedLoom is the loom.yaml content; empty seeds nothing but still creates the config dir.
+		// seedLoom is the loom.yaml content;
+		// empty seeds nothing but still creates the config dir.
 		seedLoom string
 		args     []string
 		wantCode int
-		// wantExact is the whole output; wantContains are substrings of it; wantErr a substring of the error envelope.
+		// wantExact is the whole output;
+		// wantContains are substrings of it;
+		// wantErr is a substring of the error envelope.
 		wantExact    string
 		wantContains []string
 		wantErr      string
@@ -539,9 +529,11 @@ func TestDispatchSet(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// module is the module written and named in the success envelope; empty means loom.
+		// module is the module written and named in the success envelope;
+		// empty means loom.
 		module string
-		// seed is the module's file content; empty seeds nothing.
+		// seed is the module's file content;
+		// empty seeds nothing.
 		seed       string
 		args       []string
 		printOnly  bool
@@ -693,12 +685,13 @@ func TestDispatchSet(t *testing.T) {
 				seedModuleConfig(t, baseDir, module, tt.seed)
 			}
 			if module == "loom" && tt.seed != "" {
-				// loom's load reads motif.yaml for the discussion keys.
+				// A loom seed needs motif.yaml beside it for the discussion keys.
 				motifTemplate, _ := configreg.Template("motif")
 				seedModuleConfig(t, baseDir, "motif", motifTemplate())
 			}
 
-			// A board dir marks the worktree as a hub, and a hub keeps its fabric sync.
+			// A board dir marks the worktree as a hub,
+			// and a hub keeps its fabric sync.
 			layout := makeLayoutAt(baseDir)
 			if tt.wantSyncs > 0 {
 				if err := os.MkdirAll(fabriclayout.BoardDir(layout.HubPath), 0o755); err != nil {
@@ -777,7 +770,6 @@ func TestDispatchSet(t *testing.T) {
 }
 
 // countingEditor returns a configengine.EditorFunc that increments *calls on every invocation.
-// A --set test asserts the counter stays at 0, which proves the editor never opened.
 func countingEditor(calls *int) configengine.EditorFunc {
 	return func(path string) error {
 		*calls++
@@ -785,9 +777,6 @@ func countingEditor(calls *int) configengine.EditorFunc {
 	}
 }
 
-// TestDispatchHubWideBoard drives the hub-wide module board through dispatch with the worktree
-// and the board dir as separate directories: every row reads or writes the board dir file,
-// never a worktree copy, and commits through the hub-commit seam, never through sync.
 func TestDispatchHubWideBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -804,9 +793,11 @@ func TestDispatchHubWideBoard(t *testing.T) {
 
 	rows := []struct {
 		name string
-		// module is the module the row seeds, dispatches and reads the board file and staging copy of; empty means board.
+		// module is the module the row seeds, dispatches and reads the board file and staging copy of;
+		// empty means board.
 		module string
-		// seed is the board dir file's starting bytes; empty means seeded.
+		// seed is the board dir file's starting bytes;
+		// empty means seeded.
 		seed string
 		// absent leaves the board dir file unwritten before the dispatch.
 		absent bool
@@ -817,7 +808,8 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		unsetFlags []string
 		editor     func(fx hubFixture) configengine.EditorFunc
 		commitErr  error
-		// guard is the hub-wide write guard; nil allows the write.
+		// guard is the hub-wide write guard;
+		// nil allows the write.
 		guard       func(module string) (string, error)
 		wantCode    int
 		wantCommits int
@@ -888,7 +880,8 @@ func TestDispatchHubWideBoard(t *testing.T) {
 		},
 		{
 			// The file already holds an env marker that cannot resolve, which the set leaves alone;
-			// the strict load refuses the result of the set, and the file is put back.
+			// the strict load refuses the result of the set,
+			// and the file is put back.
 			name:        "set the strict load rejects restores the file",
 			seed:        unresolved,
 			setFlags:    []string{"labels.x=desc"},
@@ -1305,7 +1298,7 @@ func TestDispatchHubWideBoard(t *testing.T) {
 				seedModuleConfig(t, fx.board, module, seed)
 			}
 			if module == "loom" {
-				// loom's load reads motif.yaml for the discussion keys, so the hub holds one.
+				// A loom module needs motif.yaml in the hub for the discussion keys.
 				motifTemplate, _ := configreg.Template("motif")
 				seedModuleConfig(t, fx.board, "motif", motifTemplate())
 			}
@@ -1351,7 +1344,8 @@ func driftWithCaptureDir(dir string) string {
 }
 
 // assertDarnSaveRefused checks a refused darn editor save.
-// The board file still holds seeded, and the staging copy holds saved.
+// The board file still holds seeded,
+// and the staging copy holds saved.
 // The error names each of wantErr, none of notErr, and the staging path.
 func assertDarnSaveRefused(t *testing.T, fx hubFixture, hubFile, out, seeded, saved string, wantErr, notErr []string) {
 	t.Helper()
@@ -1359,7 +1353,8 @@ func assertDarnSaveRefused(t *testing.T, fx hubFixture, hubFile, out, seeded, sa
 }
 
 // assertSaveRefused checks a refused editor save of module.
-// The board file still holds seeded, and the staging copy holds saved.
+// The board file still holds seeded,
+// and the staging copy holds saved.
 // The error names each of wantErr, none of notErr, and the staging path.
 func assertSaveRefused(t *testing.T, fx hubFixture, module, hubFile, out, seeded, saved string, wantErr, notErr []string) {
 	t.Helper()
@@ -1393,12 +1388,6 @@ func assertDarnSaveWritten(t *testing.T, fx hubFixture, hubFile, saved string) {
 	}
 }
 
-// TestDispatchSetProfiles drives --set on the hub-wide profiles module.
-// A JSON object adds a profile or replaces one whole, leaving the others,
-// and an absent hub file starts from the template's profiles.
-// A value that is not an object, or a profile no module takes, is refused with the file left as it was.
-// A dotted key set to a pair of quotes holds the empty string.
-//
 //testtiming:keep pins the profiles module's written bytes and its profile validation refusals, which TestDispatchLayers does not assert
 func TestDispatchSetProfiles(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1527,13 +1516,6 @@ func TestDispatchSetProfiles(t *testing.T) {
 	}
 }
 
-// TestDispatchLayers drives --layer through dispatch over a hub fixture.
-// An unknown layer is refused naming the four; the default layer is written and committed from the prime only.
-// A hub-wide module has no worktree layer.
-// A local override is written uncommitted and refuses a key the local layer closes.
-// A machine override is written uncommitted from the prime through the load check,
-// and it is refused on a module with no machine key.
-// A worktree write under a board is sparse, and --print reads the selected layer.
 func TestDispatchLayers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1585,14 +1567,17 @@ func TestDispatchLayers(t *testing.T) {
 		printOnly bool
 		// noTerminal runs the call with no terminal on its input.
 		noTerminal bool
-		// seedBoard and seedLocal are the module's board file and local file before the call; empty seeds nothing.
+		// seedBoard and seedLocal are the module's board file and local file before the call;
+		// empty seeds nothing.
 		seedBoard string
 		// seedLoomBoard is the loom board file a tapestry call also reads, for the run-wide review keys; empty seeds nothing.
 		seedLoomBoard string
 		seedLocal     string
-		// seedMachine is the module's machine file before the call; empty seeds nothing.
+		// seedMachine is the module's machine file before the call;
+		// empty seeds nothing.
 		seedMachine string
-		// editor is the editor the call opens; nil fails the test if one opens.
+		// editor is the editor the call opens;
+		// nil fails the test if one opens.
 		editor configengine.EditorFunc
 		// noBoard removes the hub's board dir, so the worktree is a standalone one.
 		noBoard bool
@@ -1600,7 +1585,8 @@ func TestDispatchLayers(t *testing.T) {
 		prime    bool
 		guard    func(fx hubFixture) func(module string) (string, error)
 		wantCode int
-		// wantErr is a substring of the error envelope; empty means a success.
+		// wantErr is a substring of the error envelope;
+		// empty means a success.
 		wantErr     string
 		wantCommits int
 		wantSyncs   int
@@ -2210,10 +2196,6 @@ func TestDispatchLayers(t *testing.T) {
 	}
 }
 
-// TestPrintResolved pins that --resolved prints a module's resolved configuration.
-// Each unit is annotated by the layer it came from.
-// It refuses an unknown module and an absent base layer with an error envelope,
-// and it refuses --resolved beside --print, --set, --unset or --layer, or without a module.
 func TestPrintResolved(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -2299,8 +2281,6 @@ func TestPrintResolved(t *testing.T) {
 	}
 }
 
-// TestRestoreBoardConfig covers the undo of a part-way board-dir apply:
-// a file changed, a file removed and a file created since the snapshot all return to their snapshotted state.
 func TestRestoreBoardConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// rotate.go expands a per-round list cyclically, so a round past the list's length never clamps to its last entry.
+// rotate.go expands a per-round list cyclically.
 
 package hardenshed
 

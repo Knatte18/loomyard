@@ -1,5 +1,5 @@
 // config_test.go verifies Load's resolution and refusals for agents.yaml, and the skill and effort answers of a Config.
-// It seeds its fixtures with os.MkdirAll and os.WriteFile under t.TempDir, so the tests spawn no process.
+// Its fixtures are plain files under t.TempDir, so the tests spawn no process.
 
 package agentconfig_test
 

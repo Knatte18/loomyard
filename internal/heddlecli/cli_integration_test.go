@@ -1,7 +1,6 @@
 // cli_integration_test.go drives `lym heddle` through the command tree over hubforge hubs.
 // It covers the entry verbs and their refusals, and the Bolt write lock, sync and worktree renders around a write.
 // It also covers the hub-resolution refusals, and render's worktree choice, anchor, exclude seeding and warnings.
-// Its ordered flows each copy one prime-anchored hub and check many outcomes on it.
 
 package heddlecli
 
@@ -29,7 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// excludedPaths are the paths fabric's exclude list names for a worktree root.
+// excludedPaths are the paths the exclude list names for a worktree root.
 var excludedPaths = []string{"CLAUDE.local.md", "AGENTS.override.md", ".heddle"}
 
 // agentFiles are the files the claude-file and codex-file targets render at an anchor.
@@ -60,7 +59,8 @@ type recorder struct {
 	syncError error
 }
 
-// cli returns a receiver whose seams record into r; save passes through to the real store write.
+// cli returns a receiver whose seams record into r;
+// save passes through to the real store write.
 func (r *recorder) cli() *heddleCLI {
 	return &heddleCLI{
 		save: func(boltDir string, store heddleengine.Store) error {
@@ -82,7 +82,7 @@ type flowStep struct {
 
 // runFlow runs steps in order, so each step sees the fixture as the steps before it left it.
 // The first step that fails ends the flow, since every later step builds on its state.
-// Each step's name is logged as it starts, so a failure's output names the step.
+// A failure's output names the step.
 func runFlow(t *testing.T, steps []flowStep) {
 	t.Helper()
 	for _, step := range steps {
@@ -99,6 +99,7 @@ func primeCwd(h *hubforge.Hub) string {
 	return h.Location.AnchorPath()
 }
 
+// requireOK returns run's envelope, failing the test when run is not ok with exit code 0.
 func requireOK(t *testing.T, run verbRun) envelope.Envelope {
 	t.Helper()
 	env := envelope.Decode(t, run.out)
@@ -108,6 +109,7 @@ func requireOK(t *testing.T, run verbRun) envelope.Envelope {
 	return env
 }
 
+// requireRefusal fails when run is not a refusal with exit code 1, or when its error lacks any of wants.
 func requireRefusal(t *testing.T, run verbRun, wants ...string) {
 	t.Helper()
 	env := envelope.Decode(t, run.out)
@@ -140,6 +142,7 @@ func requireNoRendered(t *testing.T, env envelope.Envelope, verb string) {
 	}
 }
 
+// writeFile writes content to the file at path, replacing any content there.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -147,7 +150,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// removeAgentFiles deletes the agent files rendered in dir, so a step that asserts none is written starts with none.
+// removeAgentFiles deletes the agent files rendered in dir.
 func removeAgentFiles(t *testing.T, dir string) {
 	t.Helper()
 	for _, name := range agentFiles {
@@ -157,6 +160,7 @@ func removeAgentFiles(t *testing.T, dir string) {
 	}
 }
 
+// git runs git with args in dir and returns its stdout, failing the test on a non-zero exit.
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	out, err := gitexec.Run(args, dir)
@@ -172,8 +176,8 @@ func excludeFile(t *testing.T, dir string) string {
 	return strings.TrimSpace(git(t, dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"))
 }
 
-// stripExcludeLines removes the exclude lines fabric seeded for the rendered paths,
-// so the prime is in the state of one that predates the list, which lacks them.
+// stripExcludeLines removes the seeded exclude lines for the rendered paths from the repository at dir,
+// leaving it in the state of one that predates the exclude list, which lacks them.
 func stripExcludeLines(t *testing.T, dir string) {
 	t.Helper()
 	path := excludeFile(t, dir)
@@ -212,6 +216,7 @@ func seedStore(t *testing.T, h *hubforge.Hub, entries map[string][]string) {
 	}
 }
 
+// ptr returns a pointer to a copy of v.
 func ptr[T any](v T) *T { return &v }
 
 // shippedSlugs returns the slugs of the entries lym ships, in render order.
@@ -255,6 +260,7 @@ func setHubOverride(t *testing.T, h *hubforge.Hub, on bool) {
 	writeFile(t, path, heddleengine.LymOverrideKey+": "+value+"\n")
 }
 
+// entrySlugs returns the slugs of the entries env lists, in listed order, failing when an entry carries its text.
 func entrySlugs(t *testing.T, env envelope.Envelope) []string {
 	t.Helper()
 	list, _ := env.Raw["entries"].([]any)
@@ -383,12 +389,13 @@ func TestHeddleCLI(t *testing.T) {
 					t.Errorf("Bolt HEAD = %s; want %s, no foreground commit", head, headBefore)
 				}
 				// The save renders the committed overview and agent files file beside the store.
-				// It leaves them for the board sync to commit.
+				// It leaves them uncommitted.
 				wantBoltStatus := boltStatusBefore + " M " + heddleengine.AgentFilesFileName + "\n M " + heddleengine.OverviewFileName + "\n"
 				if status := git(t, boltDir, "status", "--porcelain", "--untracked-files=no"); status != wantBoltStatus {
 					t.Errorf("Bolt tracked status = %q; want %q", status, wantBoltStatus)
 				}
-				// The set renders into the prime, and the status stays equal only because the rendered files are git-excluded.
+				// The set renders into the prime,
+				// and the status stays equal only because the rendered files are git-excluded.
 				if status := git(t, cwd, "status", "--porcelain"); status != primeStatusBefore {
 					t.Errorf("prime status = %q; want %q, no tracked file of the prime changed", status, primeStatusBefore)
 				}
@@ -520,7 +527,6 @@ func TestHeddleCLI(t *testing.T) {
 		})
 	})
 
-	// The flow takes one store through the entry verbs, shipped-entry overrides, a conditional entry and a PATTERN import.
 	// A step that needs a store or override setting other than the one the steps before it left sets it up itself.
 	t.Run("EntryOverrideAndImportVerbs", func(t *testing.T) {
 		t.Parallel()
@@ -767,8 +773,6 @@ func TestHeddleCLI(t *testing.T) {
 	})
 
 	// The flow adds one pair and moves it to a subdirectory anchor, so its renders land below its worktree root.
-	// It renders at that anchor, then renders every live worktree on a write until the pair's directory is gone.
-	// It then picks a worktree to render by name, and last renders the prime with its exclude lines stripped.
 	t.Run("RendersAcrossWorktreesAndAnchors", func(t *testing.T) {
 		t.Parallel()
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})

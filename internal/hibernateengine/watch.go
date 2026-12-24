@@ -1,6 +1,6 @@
-// watch.go implements the request's sequence, which the prime's dobby carries, and PauseAndConfirm.
-// The sequence waits for the trigger, then pauses the hub and confirms the pause through PauseAndConfirm.
-// It then hibernates the machine, detects the wake, and lifts or keeps the request's own pause entry.
+// watch.go implements PauseAndConfirm and the sequence of a hibernate request:
+// the wait for the trigger, the hub pause and its confirmation, the hibernate, the wake,
+// and the lifting or keeping of the request's own pause entry.
 
 package hibernateengine
 
@@ -27,7 +27,8 @@ const (
 	pauseGrace = 10 * time.Second
 	// confirmInterval is the wait between two confirmation readings.
 	confirmInterval = 5 * time.Second
-	// confirmRereads counts the re-reads after the first confirmation reading; confirmation gives up after ten minutes.
+	// confirmRereads counts the re-reads after the first confirmation reading;
+	// confirmation gives up after ten minutes.
 	confirmRereads = 120
 	// confirmForkRereads counts the re-reads while forks alone withhold the confirmation, up to sixty minutes.
 	confirmForkRereads = 720
@@ -35,13 +36,16 @@ const (
 	wakeWindow = 5 * time.Minute
 	// wakePoll is how often the wake detection reads the clocks.
 	wakePoll = time.Second
-	// triggerPollBase is the first wait between trigger readings; it doubles while the reading is unchanged.
+	// triggerPollBase is the first wait between trigger readings;
+	// it doubles while the reading is unchanged.
 	triggerPollBase = time.Second
 	// triggerPollCeiling is the longest wait between two trigger readings.
 	triggerPollCeiling = 30 * time.Second
-	// noticeLineBound is the longest notice line queued as it is; a longer one goes to Deps.NoticePath instead.
+	// noticeLineBound is the longest notice line queued as it is;
+	// a longer one goes to Deps.NoticePath instead.
 	noticeLineBound = 1 << 10
-	// noticeRetryBase is the first wait before a refused notice is queued again; it doubles to noticeRetryCeiling.
+	// noticeRetryBase is the first wait before a refused notice is queued again;
+	// it doubles up to the retry ceiling.
 	noticeRetryBase = time.Second
 	// noticeRetryCeiling is the longest wait between two attempts to queue a notice.
 	noticeRetryCeiling = 30 * time.Second
@@ -69,9 +73,8 @@ func (e runGoneError) Error() string {
 // and a failed write of the request or a refused notice never keeps that entry live.
 // A request that does not resume on wake keeps the entry live on every path after the wake, a failure included,
 // so the hub stays paused until the operator lifts it.
-// A request cancelled meanwhile ends the sequence quietly, with the entry its pause added lifted by identity;
-// since the cancel may have read the request before that entry was recorded.
-// The sequence sends no key and no text of its own: every interrupt and resume line is tender's.
+// A request cancelled meanwhile ends the sequence quietly, with the entry its pause added lifted.
+// The sequence sends no key and no interrupt or resume line of its own.
 func carry(deps Deps, r Request) (Request, error) {
 	if r.Phase == PhaseHibernating || r.Phase == PhaseResuming {
 		reason := fmt.Sprintf("the sequence that carried it ended in phase %s, so its wake could not be seen", r.Phase)
@@ -160,7 +163,8 @@ func carry(deps Deps, r Request) (Request, error) {
 		}
 		outcome = wakeOutcome(lifted)
 	case r.Owned == nil && kept != nil:
-		// The kept entry stays live, and recording it lets the finished request name it to a cancel.
+		// The kept entry stays live,
+		// and recording it lets the finished request name it to a cancel.
 		recordErr = recordOwned(deps, *kept)
 	}
 	r, writeErr := finish(deps, r, PhaseDone, "")
@@ -186,8 +190,7 @@ func withdrawn(deps Deps, r Request, kept *tenderengine.EntryRef, err error) (Re
 	return r, err
 }
 
-// sendNotice queues line for the orch and, while it is refused, queues it again after a doubling wait.
-// It retries until the total wait reaches the retry window;
+// sendNotice queues line for the orch, and queues a refused notice again until the waits add up to the retry window;
 // right after a wake the orch's session may not be listed yet.
 // A line longer than the length bound, or one spanning lines, is written whole to Deps.NoticePath;
 // headline is queued in its place with the file named, so the notice stays one short line.
@@ -328,7 +331,8 @@ func failAtWake(deps Deps, r Request, kept *tenderengine.EntryRef, reason string
 // failRequest ends the request failed with reason;
 // it lifts the entry it owns when lift is set and queues one notice naming what became of that entry.
 // When the request records no owned entry the entry kept from the pause stands in for it.
-// The lift and the notice run even when the failed write itself fails, and the write's error is returned.
+// The lift and the notice run even when the failed write itself fails,
+// and the write's error is returned.
 func failRequest(deps Deps, r Request, kept *tenderengine.EntryRef, reason string, lift bool) (Request, error) {
 	r, writeErr := finish(deps, r, PhaseFailed, reason)
 	target := r.Owned
@@ -355,7 +359,7 @@ func failRequest(deps Deps, r Request, kept *tenderengine.EntryRef, reason strin
 	return r, errors.Join(writeErr, liftErr, notifyErr)
 }
 
-// waitForTrigger reads the trigger until it fires and reports true.
+// waitForTrigger waits until the trigger fires and reports true.
 // It reports false when the request ended meanwhile:
 // failed because the batten status an after trigger waits for is gone, or not carried here, as after a cancel.
 // The wait has no deadline, since the operator cancels a request whose run halted.
@@ -450,9 +454,10 @@ const (
 
 // PauseConfirmRequest is what a caller of PauseAndConfirm adds to the hub pause and its confirmation.
 type PauseConfirmRequest struct {
-	// Caller, when set, is the caller label the added hub entry records in place of tender's default.
+	// Caller, when set, is the caller label the added hub entry records in place of the default.
 	Caller string
-	// Requester is the caller's strand; the readings leave its session out when it parses as the orch.
+	// Requester is the caller's strand;
+	// the readings leave its session out when it parses as the orch.
 	Requester string
 	// Added, when set, is called with the entry the pause added, after it is on disk and before the grace.
 	// Its error ends the pause with the entry live.
@@ -476,15 +481,13 @@ type HubPause struct {
 	Withheld string
 }
 
-// PauseAndConfirm pauses the hub through tender with a ten second grace.
-// It then reads the hub until a reading confirms that the pause holds it quiet.
-// It serves every caller that needs the hub quiet on this machine before it acts, such as a hibernate or a hub stop.
+// PauseAndConfirm pauses the hub with a ten second grace
+// and waits for a confirmation that the pause holds the hub quiet on this machine.
 // It owns only an entry it added.
 // A live hub entry already standing, the operator's or another caller's, adds none.
 // It covers the caller and stays as it is.
 // PauseAndConfirm lifts no entry on any outcome.
 // A pause lifted during its grace ends as ConfirmationLifted with no reading.
-// A failed pause ends as ConfirmationNone with its error.
 func PauseAndConfirm(deps Deps, req PauseConfirmRequest) (HubPause, error) {
 	var result HubPause
 	report, err := deps.Pause(tenderengine.PauseRequest{Grace: pauseGrace, Caller: req.Caller, Added: func(entry pauserecord.Entry) error {
@@ -517,14 +520,12 @@ func PauseAndConfirm(deps Deps, req PauseConfirmRequest) (HubPause, error) {
 	return result, nil
 }
 
-// awaitConfirmation reads the hub until a reading confirms the pause.
-// The first reading comes right after the pause, and each re-read waits confirmInterval.
-// The wait gives up after confirmRereads re-reads unless the latest reading withheld only for forks;
-// a fork-only reading may re-read up to confirmForkRereads times.
+// awaitConfirmation waits for a reading of the hub to confirm the pause,
+// and returns how the wait ended, with the last withholding reason when it timed out.
+// The wait gives up after ten minutes, and lasts up to sixty minutes while forks alone withhold the confirmation.
 // The first reading also withholds while the pause report lists a strand still busy or a refused one.
 // carried is asked before each reading, and false stops the wait.
-// A reading error is logged and counts as unconfirmed and as not fork-only;
-// the reason is the last withholding one when the wait times out.
+// A reading error is logged and counts as unconfirmed and as not fork-only.
 func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester string, carried func() bool) (Confirmation, string) {
 	withheld := ""
 	forkOnly := false
@@ -591,9 +592,8 @@ func hubPaused(status tenderengine.StatusReport) bool {
 // a hub pause does not interrupt the orch.
 // hubEntry is false when no live hub entry stands;
 // reason is the first of the reasons that withhold a reading that is not ok.
-// forkOnly is true when the reading withholds and every reason is a background fork;
-// it is never true when a network operation is in flight, the land lock is held, or any other session is busy.
-// The parent locks in status.Holds are not read, since a paused run keeps its parent lock by design.
+// forkOnly is true when the reading withholds and every reason is a background fork.
+// The parent locks in status.Holds withhold nothing, since a paused run keeps its parent lock by design.
 func confirmed(status tenderengine.StatusReport, landLockReason, requester string) (ok bool, hubEntry bool, forkOnly bool, reason string) {
 	if !hubPaused(status) {
 		return false, false, false, "no hub pause is live"
@@ -645,9 +645,8 @@ func requesterIsOrchStrand(requester string) bool {
 	return err == nil && agentname.MatchesRole(name.Role, agentname.RoleOrch)
 }
 
-// awaitWake observes the clocks right before the hibernate call and then every wakePoll;
-// it reports whether a sleep ending after the call is seen within wakeWindow of awake time.
-// A Hibernate error is returned.
+// awaitWake hibernates the machine and reports whether a sleep ending after the hibernate call
+// is seen within the wake window of awake time.
 func awaitWake(deps Deps) (woke bool, err error) {
 	var watch pauserecord.SleepWatch
 	watch.Observe(deps.Now(), deps.Awake())

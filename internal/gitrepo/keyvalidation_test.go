@@ -1,5 +1,5 @@
 // keyvalidation_test.go covers validSHA, a pure string check: no git spawn, no filesystem I/O, no gitkit fixture.
-// It has no //go:build constraint and sits in the internal package, so it reaches the unexported validator directly.
+// It sits in the internal package, so it reaches the unexported validator directly.
 // It runs in Tier 0 with plain `go test`, per the Test Tier Purity Invariant.
 
 package gitrepo

@@ -14,7 +14,6 @@
 // An entry may carry a condition, so an entry that fits only some repositories reaches only those.
 // The one condition kind is a glob: the entry renders only where the repository tracks a file matching it.
 // A render, a show and a session's passages check it against the repository at the worktree's anchor.
-// The check runs git through fabric, since this package runs no git itself.
 // The shipped `lym-notebooks` entry carries the condition `*.ipynb`.
 //
 // A file target is rendered into a git-excluded file at a worktree's anchor.
@@ -48,7 +47,7 @@
 // A repository entry aimed at the target adds a rule of the hub's own.
 //
 // The pattern-file target holds the repository's PATTERN rules, for a repository that keeps them out of git.
-// It renders into PATTERN.local.md, which the pattern package reads beside a committed PATTERN.md.
+// It renders into PATTERN.local.md, which is read beside a committed PATTERN.md.
 // Each of its entries is one PATTERN entry, under the lower-cased ID as its slug and aimed at no other target.
 // Its text is an optional `## <topic>` line, the one-line entry bullet, and the entry's background.
 // ImportPatternEntries stores a committed PATTERN's entries.
@@ -64,7 +63,7 @@
 // HEDDLE.md indexes them: a section per file, listing each entry that feeds it by order, source and slug.
 // They hold no state of their own:
 // every `lym heddle` write, Bolt replay and hub config reconcile renders them all afresh.
-// The orch role ships with the orch module, so the program installs its reader through InstallOrchRoleReader;
+// The orch role is not this package's: it comes from the reader InstallOrchRoleReader installs;
 // with none installed ORCH.md is not written.
 //
 // A prompt target is read as passages appended to a session's system prompt, the shipped ones first.
@@ -80,8 +79,8 @@
 // A hub that sets heddle.lym_override renders a shipped entry with the text of its override.
 // The override lives in heddle-lym-override.json beside heddle.json, so lym's own text is tuned there with no build.
 // With the setting off every override is ignored.
-// The override file is not claimed by heddle's Bolt replayer, so fabric replays a commit of it as a plain cherry-pick.
+// The override file is not claimed by heddle's Bolt replayer, so a commit of it replays as a plain cherry-pick.
 //
 // The package runs no git and is handed every path it reads or writes.
-// lym's appended deny notice and creel sentence stay in claudeengine; heddle adds only the passages its layers hold.
+// heddle adds only the passages its layers hold, so lym's appended deny notice and creel sentence are not among them.
 package heddleengine

@@ -35,7 +35,6 @@ func trackedStrand(strands []reedengine.StrandStatus, guid string) (reedengine.S
 }
 
 // soleOrchStrand returns the orch strand among strands and whether one is listed.
-// It refuses a listing that names more than one.
 func soleOrchStrand(strands []reedengine.StrandStatus) (strand reedengine.StrandStatus, listed bool, err error) {
 	named := orchStrands(strands)
 	if len(named) > 1 {
@@ -52,7 +51,8 @@ func soleOrchStrand(strands []reedengine.StrandStatus) (strand reedengine.Strand
 }
 
 // statusFields builds the status envelope's fields;
-// context_tokens is nil while unknown, and strand_elsewhere is empty for an untracked strand.
+// context_tokens is nil while unknown,
+// and strand_elsewhere is empty for an untracked strand.
 // The watcher's own thresholds are nil while no watcher is live or the live one has recorded none.
 func statusFields(st orchengine.State, cfg orchengine.Config, strand reedengine.StrandStatus, tracked, watcherLive, watcherRestarted bool) map[string]any {
 	elsewhere := ""
@@ -103,11 +103,9 @@ var errStartLockHeld = errors.New("orch: start.lock is held")
 const startLockHeldHint = "a `lym beam start`, a `lym orch stop` or an orch relaunch is running; rerun `lym orch status` once it ends, or run `lym beam start`"
 
 // restartWatcher spawns a watcher for the recorded orch strand under start.lock and reports whether it did.
-// It restarts nothing and returns errStartLockHeld when another process holds start.lock.
-// Holding the lock, it reads the state, the strands and the watch lock again:
-// a `stop` or `start` may have run since the caller's reads.
-// It spawns only for a strand still tracked and live, with no watcher holding the watch lock.
-// st is the state the caller read; the re-read replaces it.
+// It spawns only for a strand still tracked and live, with no live watcher.
+// It judges that as things stand under the lock, not by st,
+// since a `stop` or `start` may have run since st was read.
 func (c *orchCLI) restartWatcher(st orchengine.State) (bool, error) {
 	if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
 		return false, fmt.Errorf("orch: create %s: %w", c.paths.Dir, err)
@@ -145,7 +143,7 @@ func (c *orchCLI) restartWatcher(st orchengine.State) (bool, error) {
 
 // hubPauseHolds reports whether the pause record holds a live hub entry.
 // That entry holds the watcher's cycle machine.
-// A record that cannot be read reports false, since the watcher reads it as uncovered.
+// A record that cannot be read reports false.
 func (c *orchCLI) hubPauseHolds() bool {
 	record, err := pauserecord.Read(c.pauseRecordPath)
 	if err != nil {

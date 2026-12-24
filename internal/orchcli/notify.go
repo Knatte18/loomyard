@@ -1,10 +1,5 @@
-// notify.go sends a notice to an orch as creel mail.
-// Each Notify function differs in which orch it reaches from a location,
-// and the lookups here resolve the orch strand that mail addresses.
-// A walk up a beam chain keeps a notice at the worktree it starts at while reed holds that orch's strand, live or not.
-// Otherwise, as for a stopped orch, it passes the notice to the nearest live orch above, else the prime's.
-// A notice about a run reaches the run relay of the run's dobby instead while the relay tends the run's posts.
-// The orch it would have reached is recorded as the post's fallback.
+// notify.go sends a notice to an orch as creel mail,
+// and resolves the orch strand that mail addresses.
 
 package orchcli
 
@@ -28,7 +23,7 @@ import (
 // DobbyProgram is the program name a dobby signs its notices with, scoped to its beam's slug.
 const DobbyProgram = "DOBBY"
 
-// notifyPoster is the one creel call a notice makes: leaving a body as mail for a receiver, carrying tags.
+// notifyPoster leaves a body as creel mail for a receiver, carrying tags.
 type notifyPoster interface {
 	PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error)
 }
@@ -144,7 +139,9 @@ func NotifyOrchAt(worktree *lymcwd.Location, program, line string) (posted bool,
 	return postNotice(worktree, "", program, line, creelengine.PostTags{}, func() (string, bool, error) { return OrchStrandOf(worktree) })
 }
 
-// ParentStrand answers the orch strand a notice of pair goes to, by NotifyParent's routing.
+// ParentStrand answers the orch strand a notice of pair goes to.
+// It is the strand of the orch of the pair's parent while reed holds it, live or not.
+// Otherwise it is that of the nearest live orch above, else of the prime's.
 // It also reports whether that orch's state records one.
 func ParentStrand(pair *lymcwd.Location) (name string, recorded bool, err error) {
 	return parentOrchStrand(pair, OrchLive)
@@ -179,7 +176,6 @@ func postAsProgram(receiver, line string, tags creelengine.PostTags, program fun
 }
 
 // ParentOrchRecorded reports whether the orch a notice of pair goes to records an orch strand.
-// The answer decides whether a run's driver is watched or silent.
 func ParentOrchRecorded(pair *lymcwd.Location) (bool, error) {
 	_, recorded, err := parentOrchStrand(pair, OrchLive)
 	return recorded, err
@@ -282,7 +278,7 @@ func worktreeOrPrime(location *lymcwd.Location, worktree string) (*lymcwd.Locati
 // PrimeOrchStrand answers the name of the orch strand of the prime of the hub that location's worktree belongs to.
 // It reports whether the prime's orch state records one.
 // A GUID the prime's reed state no longer holds is answered under the fixed `<shortname>:orch` name.
-// Creel decides whether that strand is listed.
+// That name may belong to no listed strand.
 func PrimeOrchStrand(location *lymcwd.Location) (name string, recorded bool, err error) {
 	prime, err := resolvePrime(location)
 	if err != nil {
@@ -295,7 +291,7 @@ func PrimeOrchStrand(location *lymcwd.Location) (name string, recorded bool, err
 // The name is the one reed's state holds for the recorded GUID.
 // A GUID reed no longer holds is answered under a fixed name:
 // `<shortname>:orch` for the prime and `<shortname>:<slug>:orch` for a beam.
-// Creel decides whether that strand is listed.
+// That name may belong to no listed strand.
 func OrchStrandOf(worktree *lymcwd.Location) (name string, recorded bool, err error) {
 	return orchroute.StrandOf(worktree)
 }
@@ -349,8 +345,7 @@ func claimsNonOrchStrand(strandClaim string) bool {
 	return err == nil && !agentname.MatchesRole(name.Role, agentname.RoleOrch)
 }
 
-// noticeError wraps a failed post with the notice's full line.
-// The caller's warning then holds the line, so the operator can recover it.
+// noticeError wraps a failed post with the notice's full line, so the operator can recover it from the error.
 func noticeError(line string, err error) error {
 	return fmt.Errorf("orch: the notice was not delivered: %w; notice: %s", err, line)
 }

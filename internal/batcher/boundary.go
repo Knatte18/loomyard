@@ -13,15 +13,14 @@ import (
 // The entry is len(cards) when no later card does.
 // A card's targets are the Refs of its Create, Edit, Extends and Delete groups and the New side of each Rename pair;
 // a later card covers them with the Old side of each Rename pair and the Refs of each Delete group.
-// Whether a cover reaches a target follows planparser's cover rule.
+// Whether a cover reaches a target follows the plan language's cover rule.
 // A later card conflicts with a card when it covers one of the card's targets or names a member the card re-signs.
 // A card re-signs a member with an Edit group arrow under a plan whose language row re-signs members,
 // and a later card names it with that arrow's target's exact string among its Targets or Uses.
 // The re-sign is rewritten to the member's new glyph only once its batch is recorded.
 // The naming card therefore cannot share the batch.
 // The rules only add batch boundaries:
-// they never merge batches, reorder cards or move a card across a dependency,
-// and every grouping batchifier calls them.
+// they never merge batches, reorder cards or move a card across a dependency.
 func renameBoundaries(plan *planparser.Plan, cards []planparser.Card) []int {
 	boundaries := make([]int, len(cards))
 	for i, card := range cards {
@@ -38,7 +37,7 @@ func renameBoundaries(plan *planparser.Plan, cards []planparser.Card) []int {
 }
 
 // conflictsWithEarlier reports whether later covers one of an earlier card's targets or names a member it re-signs.
-// targets and resigned are the earlier card's cardTargets and resignTargets.
+// targets and resigned are the refs the earlier card writes and its re-sign targets.
 func conflictsWithEarlier(plan *planparser.Plan, later planparser.Card, targets, resigned []string) bool {
 	for _, cover := range planparser.CardCovers(later) {
 		if coversAny(plan, cover, targets) {
