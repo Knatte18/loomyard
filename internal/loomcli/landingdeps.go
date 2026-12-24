@@ -371,12 +371,9 @@ func landingDeps(
 			}
 			return f.IsAncestor(sha, ref)
 		},
-		Queue: &landingqueue.Store{Dir: landingqueue.Dir(fabriclayout.BoltDir(l.HubPath)), Branch: parentBranch},
-		Gather: landingshed.GatherDeps{
-			Runs:  gatherRuns(l),
-			Now:   time.Now,
-			Sleep: sleepContext,
-		},
+		Queue:  &landingqueue.Store{Dir: landingqueue.Dir(fabriclayout.BoltDir(l.HubPath)), Branch: parentBranch},
+		Gather: landingshed.GatherDeps{Runs: gatherRuns(l), Now: time.Now, Sleep: sleepContext},
+		Hold:   landingHoldDeps(l),
 		RecordsHead: func() (string, error) {
 			return gitrepo.New(fabricengine.RecordsWorktree(l)).CurrentSHA()
 		},

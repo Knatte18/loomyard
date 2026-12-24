@@ -529,6 +529,19 @@ type Deps struct {
 
 	// Gather is the told seams of the wait before the parent lock, in which the run gathers a landing batch.
 	Gather GatherDeps
+
+	// Hold is the told seams of what on the board holds the run's landing.
+	Hold HoldDeps
+}
+
+// HoldDeps carries the told seams through which Finalize reads and shows what holds the run's landing.
+type HoldDeps struct {
+	// Actions reads the handles of the board's actions that hold the run's landing, none when nothing does.
+	// An error holds the landing too, since a hold may stand behind it.
+	// Nil reads as none.
+	Actions func() ([]string, error)
+	// ShowStatus makes the run's board status show detail after its row, and restores the status for an empty detail.
+	ShowStatus func(detail string) error
 }
 
 // GatherDeps carries the told seams of Finalize's wait for other runs to join its landing batch.
@@ -557,6 +570,8 @@ type GatherRun struct {
 	LastReviewRow string
 	// Running reports whether the run is running, rather than paused, halted, failed or done.
 	Running bool
+	// Held reports whether an action holds the run's landing.
+	Held bool
 	// History is the run's status history, oldest entry first.
 	History []shedengine.HistoryEntry
 }

@@ -64,6 +64,7 @@ const wantDarnWriteCall = "lym gate test --wait --gate darn-write --stop-on-fail
 //lym:seam internal/landingshed#Deps
 //lym:seam internal/landingshed#DetachDeps
 //lym:seam internal/landingshed#GatherDeps
+//lym:seam internal/landingshed#HoldDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps

@@ -41,6 +41,7 @@ type Report struct {
 	// Output is the end of a failed script's output, and LogPath the file that holds the whole.
 	Output, LogPath string
 	// Waiting names the entries that still wait on the action, each by handle and slug.
+	// The tasks whose landing it holds are among them.
 	Waiting []string
 }
 
@@ -88,7 +89,7 @@ func (k *Keeper) fillReport(report *Report, action boardengine.Task, reading Rea
 	}
 	report.OperatorRelease = script.OperatorRelease
 	report.RestartOwed = report.Status == boardengine.StatusDone && script.ReplacesLym && !k.RunsInstalled()
-	for _, waiting := range boardengine.WaitedOnBy(reading.Tasks, action.Slug) {
+	for _, waiting := range boardengine.WaitedOnBy(reading.Tasks, action) {
 		report.Waiting = append(report.Waiting, strings.TrimSpace(waiting.Handle+" "+waiting.Slug))
 	}
 	if report.Status != boardengine.StatusFailed || action.ActionRun == "" || !reading.IsHere(action.ActionMachine) {

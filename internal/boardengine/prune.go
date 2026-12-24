@@ -11,7 +11,7 @@ import (
 const settledActionKept = 7 * 24 * time.Hour
 
 // Prune removes every done entry except the survivors described here, and returns the removed slugs in store order.
-// It strips the removed slugs from the depends_on, ahead_of and order of the surviving entries.
+// It strips the removed slugs from the depends_on, holds, ahead_of and order of the surviving entries.
 // An abandoned entry survives, and so does a done project that a surviving entry names as its project.
 // A done action survives for a week after it settled, counted back from now.
 func (s *Store) Prune(now time.Time) []string {
@@ -43,20 +43,10 @@ func (s *Store) Prune(now time.Time) []string {
 		kept = append(kept, t)
 	}
 
+	isGone := func(slug string) bool { return gone[slug] }
+	stripReferences(kept, isGone)
 	for i := range kept {
-		deps := make([]string, 0, len(kept[i].DependsOn))
-		for _, dep := range kept[i].DependsOn {
-			if !gone[dep] {
-				deps = append(deps, dep)
-			}
-		}
-		kept[i].DependsOn = deps
-		if len(kept[i].Order) > 0 {
-			kept[i].Order = slices.DeleteFunc(slices.Clone(kept[i].Order), func(slug string) bool { return gone[slug] })
-		}
-		if len(kept[i].AheadOf) > 0 {
-			kept[i].AheadOf = slices.DeleteFunc(slices.Clone(kept[i].AheadOf), func(slug string) bool { return gone[slug] })
-		}
+		kept[i].Order = slices.DeleteFunc(slices.Clone(kept[i].Order), isGone)
 	}
 
 	s.tasks = kept

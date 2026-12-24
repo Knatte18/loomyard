@@ -3,7 +3,12 @@
 
 package battencli
 
-import "time"
+import (
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+)
 
 // driveFacts is what was read of a run before judging whether its child drives.
 // A fact left unread is false.
@@ -43,6 +48,13 @@ func countsInHubSlots(f hubSlotFacts) bool {
 		return false
 	}
 	return f.ownedHere && !f.parkedFree
+}
+
+// landingHeld reports whether the run behind task stands at Finalize while an action of entries holds its landing.
+// entries are the board's entries.
+func landingHeld(entries []boardengine.Task, task boardengine.Task) bool {
+	row, isRun := boardengine.RunStatusProducer(task.Status)
+	return isRun && row == loomshed.NameFinalize && len(boardengine.HoldingActions(entries, task.Slug)) > 0
 }
 
 // statusSteady reports whether a judgment stands:

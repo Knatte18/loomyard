@@ -110,7 +110,8 @@ type RunView struct {
 	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
 	Held bool
 	// NoSlot reports whether the run takes no slot under beam.max_runs:
-	// a pawl run whose landing hold does not stand, a parked run whose entry has a dependency pending, or a review's run.
+	// a pawl run whose landing hold does not stand, a parked run whose entry has a dependency pending, a review's run,
+	// or a run at Finalize whose landing an action holds.
 	NoSlot bool
 	// Review reports whether the run's board entry names a branch on origin that the run reviews.
 	Review bool

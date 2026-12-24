@@ -635,7 +635,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, origin_branch?, review_pull_request?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
@@ -666,7 +666,7 @@ Optional fields:
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — each its reason; "" clears
   "recur"      string — a note's "daily", "weekly" or "monthly"; "" clears
-  "script"     string — an action's name in action.scripts
+  "script", "holds" — an action's script, slugs it holds back
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

@@ -26,7 +26,7 @@ type RenameResult struct {
 
 // Rename changes the slug of the entry that selector names to the slug to, under the write lock.
 // selector is a slug string, a numeric id or a Handle.
-// It replaces the old slug with to in every other entry's depends_on, ahead_of, project and order.
+// It replaces the old slug with to in every other entry's depends_on, holds, ahead_of, project and order.
 // The entry keeps its id, handle, position and every other field, and no entry's dates are revised by the rename.
 // It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
 // It refuses an entry whose pair exists too.
@@ -53,7 +53,7 @@ func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 }
 
 // Rename changes the slug of the entry that selector names to the slug to.
-// It rewrites every other entry's depends_on, ahead_of, project and order to match.
+// It rewrites every other entry's depends_on, holds, ahead_of, project and order to match.
 // It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
 // It refuses an entry whose pair exists too.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
@@ -110,7 +110,7 @@ func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 	return RenameResult{Task: task, From: current.Slug, Mentions: mentions}, nil
 }
 
-// renameSlug replaces from with to in place, in every entry's slug, project, depends_on, ahead_of and order.
+// renameSlug replaces from with to in place, in every entry's slug, project, depends_on, holds, ahead_of and order.
 func renameSlug(tasks []Task, from, to string) {
 	for i := range tasks {
 		if tasks[i].Slug == from {
@@ -119,19 +119,11 @@ func renameSlug(tasks []Task, from, to string) {
 		if tasks[i].Project == from {
 			tasks[i].Project = to
 		}
-		for j, dep := range tasks[i].DependsOn {
-			if dep == from {
-				tasks[i].DependsOn[j] = to
-			}
-		}
-		for j, ahead := range tasks[i].AheadOf {
-			if ahead == from {
-				tasks[i].AheadOf[j] = to
-			}
-		}
-		for j, member := range tasks[i].Order {
-			if member == from {
-				tasks[i].Order[j] = to
+		for _, slugs := range [][]string{tasks[i].DependsOn, tasks[i].Holds, tasks[i].AheadOf, tasks[i].Order} {
+			for j, slug := range slugs {
+				if slug == from {
+					slugs[j] = to
+				}
 			}
 		}
 	}

@@ -35,9 +35,13 @@ func isRunningAction(t Task) bool {
 }
 
 // checkActionFields refuses an action that names no script or carries a field only another kind carries.
-// It also refuses a script on any other kind.
+// It also refuses a script or a hold on any other kind.
 func checkActionFields(t Task) error {
 	if t.Kind != KindAction {
+		if len(t.Holds) > 0 {
+			return fmt.Errorf("%s %q has %s, and only an action holds landings: drop the %s field, or set it on the action the tasks must land after",
+				t.Kind, t.Slug, holdsKey, holdsKey)
+		}
 		if t.Script != "" {
 			return fmt.Errorf("%s %q has %s %q, and only an action names a script: drop the %s field, or file the script's run as an entry of its own with \"kind\":\"action\"",
 				t.Kind, t.Slug, scriptKey, t.Script, scriptKey)
@@ -77,8 +81,8 @@ func checkActionFields(t Task) error {
 			// A merge fills the field from the entries it removes, so the payload may hold none to drop.
 			wayForward += ", or, in a merge, fold the entry that records the issues into a task or a note instead"
 		}
-		return fmt.Errorf("action %q has %s, and an action carries only a slug, title, brief, body, %s, depends_on, parked and status: %s",
-			t.Slug, c.field, scriptKey, wayForward)
+		return fmt.Errorf("action %q has %s, and an action carries only a slug, title, brief, body, %s, depends_on, %s, parked and status: %s",
+			t.Slug, c.field, scriptKey, holdsKey, wayForward)
 	}
 	if strings.TrimSpace(t.Script) == "" {
 		return fmt.Errorf("action %q has no %s, and an action runs one script: set %s to a name the hub's action config holds", t.Slug, scriptKey, scriptKey)

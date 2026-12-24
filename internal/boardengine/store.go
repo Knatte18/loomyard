@@ -361,6 +361,9 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 		}
 	}
 
+	if err := checkHoldsExist(incoming, snapshotIndex); err != nil {
+		return err
+	}
 	projected := slices.Clone(snapshot)
 	if index := slices.IndexFunc(projected, func(t Task) bool { return t.Slug == incoming.Slug }); index >= 0 {
 		projected[index] = incoming
@@ -412,11 +415,12 @@ type MergeStatusUpdate struct {
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
-// "script" is accepted on an action alone: the name of the script it runs.
+// "script" and "holds" are accepted on an action alone:
+// the name of the script it runs, and the tasks that land only once it is done.
 // "operator_release" is output only as well: the operator's release of an action stamps it.
 // So are the "action_" keys, which hold the facts of an action's last run.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -568,14 +572,14 @@ func (s *Store) GetTask(selector any) (Task, bool) {
 }
 
 // RemoveTask deletes the entry that selector identifies: a slug string, a numeric id or a Handle.
-// It strips the entry's slug from the depends_on and ahead_of of every remaining entry.
+// It strips the entry's slug from the depends_on, holds and ahead_of of every remaining entry.
 // It returns an error when no entry matches.
 func (s *Store) RemoveTask(selector any) error {
 	return s.removeEntry(selector, true)
 }
 
 // removeEntry deletes the entry that selector identifies.
-// When stripDependencies is set, it also strips that slug from every remaining entry's depends_on and ahead_of.
+// When stripDependencies is set, it also strips that slug from every remaining entry's depends_on, holds and ahead_of.
 // A caller that puts an entry of the same slug back in the same write passes false, so its dependents keep waiting.
 func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	i, found := s.index(selector)
@@ -584,16 +588,8 @@ func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	}
 	slug := s.tasks[i].Slug
 	s.tasks = append(s.tasks[:i], s.tasks[i+1:]...)
-	if !stripDependencies {
-		return nil
-	}
-	for j := range s.tasks {
-		if slices.Contains(s.tasks[j].DependsOn, slug) {
-			s.tasks[j].DependsOn = slices.DeleteFunc(slices.Clone(s.tasks[j].DependsOn), func(dep string) bool { return dep == slug })
-		}
-		if slices.Contains(s.tasks[j].AheadOf, slug) {
-			s.tasks[j].AheadOf = slices.DeleteFunc(slices.Clone(s.tasks[j].AheadOf), func(ahead string) bool { return ahead == slug })
-		}
+	if stripDependencies {
+		stripReferences(s.tasks, func(named string) bool { return named == slug })
 	}
 	return nil
 }
@@ -761,6 +757,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 		}
 		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
 		brief.TriageSkip, brief.Driven, brief.Recur, brief.Script = t.TriageSkip, DrivenText(t), t.Recur, t.Script
+		brief.Holds = t.Holds
 		result = append(result, brief)
 	}
 	return result

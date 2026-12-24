@@ -34,7 +34,7 @@
 - `PATTERN-gitrepo-client-boundary` — Running git or writing remote-tracking refs: via gitexec/gitrepo; lym hooks only; only gitrepo/dotgit parse git output; fetch/pull/push under the remote-refs lock; a git-dir write in process only where git writes the same bytes, a ref or config write under git's lock file. (test) — [background](pattern/PATTERN-gitrepo-client-boundary.md)
 - `PATTERN-pair-remote` — Record pushes, pair teardown, tag deletion: one hub-round background push per repo on milestone or max age, records first; teardown only by locked `pairteardown`; archive tags expire only in housekeeping. (test) — [background](pattern/PATTERN-pair-remote.md)
 - `PATTERN-owner-machine` — Starting, resuming, pushing or landing a run, or picking a pair's parent: only on the entry's owner machine, read via hubgeom's `ParentOf`; after absence, a catch-up from origin first. — [background](pattern/PATTERN-owner-machine.md)
-- `PATTERN-landing` — Landing or deciding a pull request: only in Finalize under `internal/parentlock`'s lock, decided by landingshed's one resolver; a PR review ends only on the operator's word. — [background](pattern/PATTERN-landing.md)
+- `PATTERN-landing` — Landing or deciding a pull request: only in Finalize under `internal/parentlock`'s lock, never a task an open action holds, decided by landingshed's one resolver; a PR review ends only on the operator's word. — [background](pattern/PATTERN-landing.md)
 - `PATTERN-github-auth` — Calling GitHub: auth and gh only via internal/githubclient; issues only via lym selfreport create; pull requests only in the callers the background names; no beam verb merges. (test) — [background](pattern/PATTERN-github-auth.md)
 
 ## Shed and loom

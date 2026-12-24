@@ -132,6 +132,8 @@ type Task struct {
 	FiledBy string `json:"filed_by,omitempty"`
 	// Script is the name of the configured script an action runs; only an action carries it.
 	Script string `json:"script,omitempty"`
+	// Holds lists the slugs of the tasks that must not land before the action is done; only an action carries it.
+	Holds []string `json:"holds,omitempty"`
 	// OperatorRelease is the name of the script the operator released the action for, empty when no such release stands.
 	// Only the write critical section sets it, and a payload naming it is refused as an unknown field.
 	OperatorRelease string `json:"operator_release,omitempty"`
@@ -431,7 +433,8 @@ func CheckAccount(value string) error {
 // No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
 // The review fields fit the entry as checkReviewFields says.
-// An action names a script and carries none of the fields that belong to the other kinds, and only an action names one.
+// An action names a script and carries none of the fields that belong to the other kinds.
+// Only an action names a script or holds landings.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
 	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject && t.Kind != KindAction {

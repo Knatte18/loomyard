@@ -304,6 +304,7 @@ Under it stands one table for each section that holds an entry, with the columns
 The Actions table stands above the projects and outside them all, and holds every action, done ones included.
 Its status is one plain word: `draft`, `released`, `running`, `failed` or `done`.
 Under the word stands how the last run of the script ended: the commit it ran at, when it settled and why it failed.
+Its `waited on by` cell marks each task whose landing the action holds, as in `T4 (held)`.
 A done project is a row of the Done section of the project it stands under.
 A title leads with `draft` or `parked` as tags, and a parked entry is greyed with its reason or the parking project under the title.
 A note's brief is a bullet under its title, and its priority the letter `H` or `L`.
@@ -339,7 +340,7 @@ Every op but `create` carries the entry's `slug` and `revision`.
 A release of a task a run holds, a status write on a note, a draft of a task with a status and a promote of a task are refused.
 `release` and `draft` take an action too, and `remove` takes an action alone.
 A release from the panel is the operator's own, so it also releases an action whose script has `operator_release`.
-The panel creates no action and changes no action's script; `lym board upsert` does both.
+The panel creates no action and changes no action's script or `holds`; `lym board upsert` does all three.
 A `release` of a task with no status answers that nothing is to be released.
 An edit sends only the fields changed since the form was opened, and refuses an edit that changes none:
 beside each field the form posts `was-<field>`, a digest of the value the field opened with.

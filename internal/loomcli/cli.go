@@ -476,9 +476,10 @@ anything. The refusal names the two ways forward: "lym tender pause <slug>"
 stops the run's agents now, and "--after <current_producer>" halts the run at
 its next producer boundary.
 
---after naming a row that waits for the parent lock also ends that wait
-mid-row, halting the run at the row. Ending the wait clears the condition,
-so "lym loom resume" re-runs the row, which waits for the lock again.
+--after naming a row that waits for the parent lock, or for an action that
+holds the run's landing, also ends that wait mid-row, halting the run at the
+row. Ending the wait clears the condition, so "lym loom resume" re-runs the
+row, which waits again.
 
 An optional run-id positional addresses a run other than this worktree's
 own default ("self"); pause refuses when no seed already exists at that

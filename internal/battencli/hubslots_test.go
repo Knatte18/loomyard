@@ -19,6 +19,7 @@ func TestSlotPrecheckOf_JudgesFromTheEntryAndTheState(t *testing.T) {
 	}
 	draft := taskWithStatus(boardengine.KindTask, "draft")
 	done := taskWithStatus(boardengine.KindTask, "done")
+	entries := []boardengine.Task{{Slug: "deploy", Kind: boardengine.KindAction, Holds: []string{"subject"}}}
 	tests := []struct {
 		name    string
 		entry   boardengine.Task
@@ -31,6 +32,8 @@ func TestSlotPrecheckOf_JudgesFromTheEntryAndTheState(t *testing.T) {
 		{"ARunWhoseEntryIsGoneLeavesOut", boardengine.Task{}, false, shedengine.StateRunning, slotPrecheckLeavesOut},
 		{"APawlRunWithoutItsLandingHoldLeavesOut", taskWithStatus(boardengine.KindProject, "running · Beam-Await"),
 			true, shedengine.StateRunning, slotPrecheckLeavesOut},
+		{"ARunHeldAtFinalizeLeavesOut", taskWithStatus(boardengine.KindTask, "landing · Finalize · A1"),
+			true, shedengine.StateRunning, slotPrecheckLeavesOut},
 		{"ACancelledRunLeavesOut", draft, true, shedengine.StateCancelled, slotPrecheckLeavesOut},
 		{"ADoneRunNeedsItsDriverLock", draft, true, shedengine.StateDone, slotPrecheckNeedsDriverLock},
 		{"ADoneRunWhoseEntryIsDoneLeavesOut", done, true, shedengine.StateDone, slotPrecheckLeavesOut},
@@ -38,7 +41,7 @@ func TestSlotPrecheckOf_JudgesFromTheEntryAndTheState(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := slotPrecheckOf(tt.entry, tt.onBoard, tt.state); got != tt.want {
+			if got := slotPrecheckOf(entries, tt.entry, tt.onBoard, tt.state); got != tt.want {
 				t.Errorf("slotPrecheckOf(%+v, %v, %v) = %v; want %v", tt.entry, tt.onBoard, tt.state, got, tt.want)
 			}
 		})

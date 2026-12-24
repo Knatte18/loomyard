@@ -5,22 +5,70 @@
 package loomcli
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 )
+
+// holdQueuedRun makes an action hold the landing of the queued run at pair, as the leader of deps reads that run.
+func holdQueuedRun(deps *landingshed.Deps, pair string) {
+	members := deps.MemberDeps
+	deps.MemberDeps = func(path string) (landingshed.Deps, error) {
+		member, err := members(path)
+		if path == pair {
+			member.Hold.Actions = func() ([]string, error) { return []string{"A1"}, nil }
+		}
+		return member, err
+	}
+}
+
+// holdLeaderUnderLock makes an action hold the own landing of the leader of deps.
+// The hold stands from the leader's commit of the parent's records until its wait for the hold.
+// It returns the count of those waits, and fails the test for a wait with the parent lock of branch held.
+func holdLeaderUnderLock(t *testing.T, deps *landingshed.Deps, branch, slug string) *int {
+	written, waits := false, new(int)
+	commit := deps.CommitParentRecords
+	deps.CommitParentRecords = func() error {
+		written = true
+		return commit()
+	}
+	deps.Hold.Actions = func() ([]string, error) {
+		if written && *waits == 0 {
+			return []string{"A1"}, nil
+		}
+		return nil, nil
+	}
+	deps.Hold.ShowStatus = func(string) error { return nil }
+	deps.Gather.Sleep = func(context.Context, time.Duration) error {
+		*waits++
+		if lockHeldBy(t, *deps, branch, slug) {
+			t.Error("the parent lock is held during the wait for a held landing; want it free")
+		}
+		return nil
+	}
+	return waits
+}
 
 // aBatchLandsItsRuns covers how a leader gates and lands its batch over real git.
 // The leader records and keeps its own chain commit in its call, and a member does the same in its own.
 // The leader's branch holds every parent commit, so its task head stays.
+// A queued run an action holds stays out of the batch.
+// A hold on the leader's own landing sends it to its wait before the parent moves.
 func (q *queueHub) aBatchLandsItsRuns(t *testing.T) {
 	q.phase(t, "ABatchLandsItsRunsWithOneGateRun", func(q *queueHub) {
 		t := q.t
 		q.join("two", true)
 		q.join("three", true)
+		q.join("waiting", true)
 		gate, record := q.headGate("")
 		deps := q.leader("one", 5, gate)
+		holdQueuedRun(&deps, q.h.PairCodeWorktree("waiting"))
+		waits := holdLeaderUnderLock(t, &deps, q.branch, "one")
 		seen := recordLandings(&deps)
 		head := q.taskHead("one")
 		var holders []string
@@ -36,8 +84,14 @@ func (q *queueHub) aBatchLandsItsRuns(t *testing.T) {
 
 		q.requireDone(deps)
 
-		if want := []string{q.rev("HEAD") + " detached"}; !slices.Equal(recordedLines(t, record), want) {
-			t.Errorf("gate runs = %q; want %q", recordedLines(t, record), want)
+		// The pass after the leader's wait builds the chain again and reuses the gate's result for the same tree,
+		// so the landed commit need not be the gated one.
+		runs := recordedLines(t, record)
+		if len(runs) != 1 || detachedRuns(runs) != 1 {
+			t.Fatalf("gate runs = %q; want one over a detached chain commit", runs)
+		}
+		if gated, _, _ := strings.Cut(runs[0], " "); q.rev(gated+"^{tree}") != q.rev("HEAD^{tree}") {
+			t.Errorf("gated commit = %s; want one with the tree of the landed chain", gated)
 		}
 		landings := q.landingsByRun()
 		for slug, ref := range map[string]string{"one": "HEAD~2", "two": "HEAD~1", "three": "HEAD"} {
@@ -49,6 +103,16 @@ func (q *queueHub) aBatchLandsItsRuns(t *testing.T) {
 			t.Errorf("lock holders at the ledger writes = %v; want the leader at all three", holders)
 		}
 		q.requireOnBranch("one", head)
+		if *waits != 1 {
+			t.Errorf("waits of the leader for its hold = %d; want 1", *waits)
+		}
+		q.requireOutcome("waiting", "")
+		if landing, found := landings["waiting"]; found {
+			t.Errorf("landing of the held run = %+v; want none", landing)
+		}
+		if err := q.store.Remove("waiting"); err != nil {
+			t.Fatalf("Remove(waiting): %v", err)
+		}
 		q.requireOutcome("two", landingqueue.OutcomeLanded)
 		first, second := q.rev("HEAD~2"), q.rev("HEAD~1")
 		if !slices.Equal(seen.recorded, []string{first}) || !slices.Equal(seen.landed, []string{first}) {

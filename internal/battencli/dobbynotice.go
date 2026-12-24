@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -225,6 +226,7 @@ func ChildDriverLocked(prime *lymcwd.Location, slug string) (bool, error) {
 // The plan-ahead record's park mark declares one at any row.
 // At Raddle-Write in interactive mode, a passing proposal of the current session with no approval recorded declares one:
 // the run waits on the operator's approval in the agent's pane.
+// At Finalize, a live wait record that names what holds the landing declares one.
 // An absent task worktree declares none.
 func DeclaredWait(prime *lymcwd.Location, slug, row string) (bool, error) {
 	taskLocation, _, found, err := stopLocation(prime, slug, false)
@@ -241,6 +243,10 @@ func DeclaredWait(prime *lymcwd.Location, slug, row string) (bool, error) {
 	}
 	if found && planAhead.Parked != "" {
 		return true, nil
+	}
+	if row == loomshed.NameFinalize {
+		wait, found, err := parentlock.ReadWait(parentlock.WaitRecordPath(loomengine.LoomScratchDir(taskLocation)), parentlock.ProcessAlive)
+		return found && wait.Hold != "", err
 	}
 	if row != loomshed.NameRaddleWrite {
 		return false, nil

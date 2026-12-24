@@ -351,6 +351,19 @@ func TestLockWaiting(t *testing.T) {
 			elapsed:  "6m",
 		},
 		{
+			name: "HeldLanding",
+			path: parentlock.WaitRecordPath,
+			write: func(t *testing.T, path string) {
+				if err := parentlock.WriteWait(path, parentlock.Wait{Branch: "main", Hold: "action A3", PID: 42, StartTime: "42-start", Started: parentStarted}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			waiting:  parentLockWaiting,
+			now:      func() time.Time { return parentStarted.Add(6 * time.Minute) },
+			liveNote: "Finalize: the landing is held by action A3 6m",
+			elapsed:  "6m",
+		},
+		{
 			name: "PushLock",
 			path: func(dir string) string { return filepath.Join(dir, pushLockWaitName) },
 			write: func(t *testing.T, path string) {

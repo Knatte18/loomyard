@@ -4,6 +4,7 @@ package boardengine
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -173,36 +174,59 @@ func (d Dependencies) overlap(a, b string) bool {
 
 // checkCycle refuses entries in which the entry slug waits, directly or through others, on an entry that waits on itself.
 // A project waits on its landing members, so a dependency on a project that one of them leads back to is a cycle.
-// An action that is not done counts as waiting for every open front task of the prime too.
+// An action that is not done counts as waiting for every open front task of the prime too,
+// and each open task it holds counts as waiting for the action.
 // A cycle made of project membership alone passes, since another rule refuses it naming the project field to correct.
 func checkCycle(entries []Task, slug string) error {
 	dependencies := NewDependencies(entries)
 	fronts := frontWaits(entries)
-	adjacency := make(map[string][]string, len(entries))
 	stored := make(map[string][]string, len(entries))
 	membership := make(map[string][]string, len(entries))
 	for _, t := range entries {
 		stored[t.Slug] = dependencies.waitsOn(t)
-		adjacency[t.Slug] = stored[t.Slug]
-		if t.Kind == KindAction && !isDone(t) {
-			adjacency[t.Slug] = append(slices.Clone(stored[t.Slug]), fronts...)
-		}
 		if t.Kind == KindProject {
 			membership[t.Slug] = dependencies.members[t.Slug]
 		}
 	}
-	hit, cyclic := findCycle(adjacency, slug)
+	withFronts, withHolds, withBoth := maps.Clone(stored), maps.Clone(stored), maps.Clone(stored)
+	for _, t := range entries {
+		if t.Kind != KindAction || isDone(t) {
+			continue
+		}
+		addWaits(withFronts, t.Slug, fronts...)
+		addWaits(withBoth, t.Slug, fronts...)
+		for _, held := range t.Holds {
+			if isOpenTask(dependencies.bySlug[held]) {
+				addWaits(withHolds, held, t.Slug)
+				addWaits(withBoth, held, t.Slug)
+			}
+		}
+	}
+	hit, cyclic := findCycle(withBoth, slug)
 	if !cyclic {
 		return nil
 	}
 	if _, membershipOnly := findCycle(membership, slug); membershipOnly {
 		return nil
 	}
-	if _, withoutFronts := findCycle(stored, slug); withoutFronts {
+	if _, storedAlone := findCycle(stored, slug); storedAlone {
 		return fmt.Errorf("cycle detected: %q -> %q", slug, hit)
 	}
-	return fmt.Errorf("cycle detected: %q -> %q, since an action waits for every open front task of the prime (%s): way forward: take out the dependency that leads from the front task to the action",
-		slug, hit, strings.Join(fronts, ", "))
+	if _, byFronts := findCycle(withFronts, slug); byFronts {
+		return fmt.Errorf("cycle detected: %q -> %q, since an action waits for every open front task of the prime (%s): way forward: take out the dependency that leads from the front task to the action",
+			slug, hit, strings.Join(fronts, ", "))
+	}
+	if _, byHolds := findCycle(withHolds, slug); byHolds {
+		return fmt.Errorf("cycle detected: %q -> %q, since a task an action holds lands only after that action: way forward: take the task out of %s, or take out the dependency that leads from the action to the task",
+			slug, hit, holdsKey)
+	}
+	return fmt.Errorf("cycle detected: %q -> %q, since an action waits for every open front task of the prime (%s) and a task it holds lands only after it: way forward: take the held task out of %s, or take out the dependency that leads from the front task to it",
+		slug, hit, strings.Join(fronts, ", "), holdsKey)
+}
+
+// addWaits makes the entry from wait on each of to in edges, leaving the slice edges held for it unchanged.
+func addWaits(edges map[string][]string, from string, to ...string) {
+	edges[from] = slices.Concat(edges[from], to)
 }
 
 // findCycle walks adjacency depth-first from start and reports the first slug it meets again on its own path.

@@ -106,9 +106,9 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven m
 
 // HubSlots reads beam.hub_max_runs through the prime's config stack.
 // It also counts the runs the hub's other dobbies drive here.
-// A counted run is a batten run of the prime that geom's worktree does not drive and that takes a slot:
-// its entry on the local board at geom.BoardDir is neither done nor gone, it is no pawl run without its landing hold,
-// and the board reads no other machine as its owner.
+// A counted run is a batten run of the prime that geom's worktree does not drive and that takes a slot.
+// Its entry on the local board at geom.BoardDir is neither done nor gone, and no action holds it at Finalize.
+// It is no pawl run without its landing hold, and the board reads no other machine as its owner.
 // A run in state done takes a slot only while its driver lock is held, and one in state cancelled takes none.
 // A parked run takes none while a dependency of its entry is pending.
 // It takes none either once none is pending, while neither its batten nor its child driver lock is held.
@@ -150,7 +150,7 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	for _, run := range runs {
 		entry, onBoard := entryOf[run.slug]
 		// Each early exit leaves a run countsInHubSlots rejects on the facts read so far, so no later read is made.
-		facts := hubSlotFacts{precheck: slotPrecheckOf(entry, onBoard, run.status.State)}
+		facts := hubSlotFacts{precheck: slotPrecheckOf(entries, entry, onBoard, run.status.State)}
 		if facts.precheck == slotPrecheckLeavesOut {
 			continue
 		}
@@ -385,7 +385,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		slug := run.slug
 		entry, onBoard := entryOf[slug]
 		view := statusRunView(slug, run.status, record.CoverageOf(slug, now))
-		view.NoSlot, view.EntryEnded, view.Review = runTakesNoSlot(entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
+		view.NoSlot, view.EntryEnded, view.Review = runTakesNoSlot(entries, entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
 		var judged judgedRun
@@ -669,8 +669,9 @@ func keptSince(reading runfsm.Reading, batten shedengine.Status) time.Time {
 // A pawl run stands at Worktree-Create, Preflight, Record-Write, Beam-Up or Beam-Await with no hold.
 // It waits on its members there, and takes a slot from Finalize on.
 // A review task takes none either, since its run waits on the operator for as long as origin holds the branch.
-func runTakesNoSlot(task boardengine.Task) bool {
-	return task.OriginBranch != "" || task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
+// Nor does a run at Finalize whose landing an action of entries holds, so what the action waits on can start.
+func runTakesNoSlot(entries []boardengine.Task, task boardengine.Task) bool {
+	return task.OriginBranch != "" || landingHeld(entries, task) || task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
 }
 
 // slotPrecheck is what a run's board entry and state alone say about whether it holds a hub slot.
@@ -685,13 +686,13 @@ const (
 	slotPrecheckNeedsDriverLock
 )
 
-// slotPrecheckOf judges whether a run holds a hub slot from its board entry and status state alone.
+// slotPrecheckOf judges whether a run holds a hub slot from the board's entries, its own entry and its state alone.
 // It reads no lock and no owner.
 // A run whose entry ended or takes no slot holds none, and neither does a cancelled run.
 // A done run holds one only while its driver lock is held.
-func slotPrecheckOf(entry boardengine.Task, onBoard bool, state shedengine.State) slotPrecheck {
+func slotPrecheckOf(entries []boardengine.Task, entry boardengine.Task, onBoard bool, state shedengine.State) slotPrecheck {
 	switch {
-	case entryEnded(entry, onBoard), runTakesNoSlot(entry), state == shedengine.StateCancelled:
+	case entryEnded(entry, onBoard), runTakesNoSlot(entries, entry), state == shedengine.StateCancelled:
 		return slotPrecheckLeavesOut
 	case state == shedengine.StateDone:
 		return slotPrecheckNeedsDriverLock

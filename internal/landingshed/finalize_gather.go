@@ -25,7 +25,7 @@ const (
 
 // gatherBatch waits, with no lock held, for the other runs a landing batch of the caller's could take.
 // It waits for a run on the same parent branch that runs, has not passed Finalize and has no queue entry.
-// That run must also be past its recipe's last review row.
+// That run must also be past its recipe's last review row, and nothing may hold its landing.
 // It does so only while that run's estimated arrival at Finalize falls before the deadline.
 // A run already at Finalize counts as arriving now.
 // The deadline lies landing.batch_wait_min after the wait begins.
@@ -130,6 +130,7 @@ func (fz *Finalize) queueHoldsFullBatch() (bool, error) {
 // runsDue returns, sorted, the slugs of the runs the batch wait waits for at now.
 // Each of them runs on the caller's parent branch, has no queue entry and is past its recipe's last review row.
 // Each is also estimated to reach Finalize no later than deadline, and is not overdue by more than window.
+// None of them has a held landing.
 func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]string, error) {
 	runs, err := fz.deps.Gather.Runs()
 	if err != nil {
@@ -142,7 +143,7 @@ func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]st
 	medians := rowMedians(runs)
 	var due []string
 	for _, run := range runs {
-		if run.Slug == fz.deps.Slug || run.ParentBranch != fz.deps.ParentBranch || !run.Running || !pastLastReview(run) {
+		if run.Slug == fz.deps.Slug || run.ParentBranch != fz.deps.ParentBranch || !run.Running || run.Held || !pastLastReview(run) {
 			continue
 		}
 		// A held entry whose owner is dead is left from an earlier process, so the resumed run is still waited for.

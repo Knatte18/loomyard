@@ -128,7 +128,8 @@ type ViewEntry struct {
 	Front bool `json:"front"`
 	// Script is the name of the script an action runs, empty for every other entry.
 	Script string `json:"script"`
-	// WaitedOnBy lists the handles of the entries not done that depend on an action, none for every other entry.
+	// WaitedOnBy lists the handles of the entries that wait on an action, none for every other entry.
+	// The handle of a task whose landing the action holds is followed by a mark, as in `T4 (held)`.
 	WaitedOnBy []string `json:"waited_on_by"`
 	// Settled is how the last run of an action's script ended, in plain text: its commit, its time and its failure.
 	// It is empty for an action no run has settled since its last release, and for every other entry.
@@ -298,9 +299,9 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 	}
 	if twl.Kind == KindAction {
 		entry.Project = ""
-		for _, waiting := range b.waitedOnBy(twl.Slug) {
+		for _, waiting := range b.waitedOnBy(twl.Task) {
 			name, _ := b.waitName(waiting)
-			entry.WaitedOnBy = append(entry.WaitedOnBy, name)
+			entry.WaitedOnBy = append(entry.WaitedOnBy, name+heldMark(twl.Task, waiting))
 		}
 	}
 	if twl.Discussed {

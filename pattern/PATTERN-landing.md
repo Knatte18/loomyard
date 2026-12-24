@@ -1,6 +1,6 @@
 # PATTERN-landing
 
-Landing on a local parent branch or deciding on a pull request: only in a run's Finalize under `internal/parentlock`'s lock, alone or in a queue batch; landingshed's one resolver decides it; a pull request's review ends only on the operator's word, whatever the run's autonomy.
+Landing on a local parent branch or deciding on a pull request: only in a run's Finalize under `internal/parentlock`'s lock, alone or in a queue batch, and never for a task an open action holds; landingshed's one resolver decides it; a pull request's review ends only on the operator's word, whatever the run's autonomy.
 
 ## Parent lock
 
@@ -13,6 +13,20 @@ Rule: Moving, merging into or landing on a local parent branch, or merging a run
   with no merge-in and no gate:
   its recorded pull request is merged into the parent branch with every beam commit and the local parent then has that merge,
   or none is recorded and its tree equals the upstream tip's.
+
+## Held landings
+
+Rule: No landing lands a task that an action not yet done names in its `holds`.
+
+- Finalize waits for the hold before its lock-free merge, with no lock held and with no entry a batch can take.
+  A run whose work the parent already holds has nothing left to land and does not wait.
+- Finalize reads the holds again under the parent lock, right before it moves the parent or merges the pull request.
+  A hold found there takes the run's queue entry out, frees the lock and sends the run back to the wait.
+  A hold written after that read does not stop the landing.
+- A batch leader leaves a held run out as it takes its batch and again right before the move, and the gather waits for no held run.
+- A failed read of the board holds the landing and is tried again.
+- landingshed reads no board: the holds reach it through `HoldDeps`, which loomcli wires.
+- A held run takes no run place, and the stall chain reads its wait as declared.
 
 ## Landing queue
 

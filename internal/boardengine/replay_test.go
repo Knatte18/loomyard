@@ -59,6 +59,10 @@ func withDependsOn(slugs ...string) func(*Task) {
 	return func(task *Task) { task.DependsOn = slugs }
 }
 
+func withHolds(slugs ...string) func(*Task) {
+	return func(task *Task) { task.Holds = slugs }
+}
+
 func withIssues(numbers ...int) func(*Task) {
 	return func(task *Task) { task.Issues = numbers }
 }
@@ -709,6 +713,24 @@ func TestFabricReplay(t *testing.T) {
 			parent:      []Task{replayEntry("t", withStatus(StatusDone)), replayEntry("a", asAction(StatusRunning), withDependsOn("t"))},
 			commit:      []Task{replayEntry("u", withTitle("t"), withStatus(StatusDone)), replayEntry("a", asAction(StatusRunning), withDependsOn("u"))},
 			wantEntries: map[string]string{"a": "a", "t": "", "u": "t"},
+		},
+		{
+			name:        "ARenameOfARunningActionsHeldTaskLands",
+			base:        []Task{replayEntry("t"), replayEntry("a", asAction(StatusRunning), withHolds("t"))},
+			origin:      []Task{replayEntry("t"), replayEntry("a", asAction(StatusRunning), withHolds("t"))},
+			parent:      []Task{replayEntry("t"), replayEntry("a", asAction(StatusRunning), withHolds("t"))},
+			commit:      []Task{replayEntry("u", withTitle("t")), replayEntry("a", asAction(StatusRunning), withHolds("u"))},
+			wantEntries: map[string]string{"a": "a", "t": "", "u": "t"},
+		},
+		{
+			name:        "RemovalOfATaskAnActionOnOriginHoldsIsRefused",
+			base:        []Task{replayEntry("t")},
+			origin:      []Task{replayEntry("t"), replayEntry("a", asAction(StatusDraft), withHolds("t"))},
+			parent:      []Task{replayEntry("t")},
+			commit:      []Task{},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"t": "holds the entry's landing"},
+			wantEntries: map[string]string{"a": "a", "t": "t"},
 		},
 		{
 			name:        "RemovalOfAProjectWithAnOpenMemberIsRefused",

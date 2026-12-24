@@ -51,6 +51,8 @@ type BriefTask struct {
 	Recur string `json:"recur,omitempty"`
 	// Script is the name of the script an action runs; empty for every other entry.
 	Script string `json:"script,omitempty"`
+	// Holds lists the slugs of the tasks that land only once an action is done; empty for every other entry.
+	Holds []string `json:"holds,omitempty"`
 }
 
 // IsDone reports whether the entry is done, the state that sorts it after every open entry.

@@ -84,6 +84,7 @@ func TestMemberStands_LeavesOutEveryCause(t *testing.T) {
 		{"NothingRead", standFacts{}, true},
 		{"OwnerGone", standFacts{gone: true}, false},
 		{"PauseCovers", standFacts{paused: true}, false},
+		{"LandingHeld", standFacts{held: true}, false},
 		{"TaskBranchMoved", standFacts{headRead: true, taskHead: "head3"}, false},
 		{"TaskBranchEmptyHead", standFacts{headRead: true}, false},
 		{"TaskBranchAtEntryHead", standFacts{headRead: true, taskHead: "head2"}, true},

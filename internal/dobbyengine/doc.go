@@ -1,6 +1,5 @@
 // Package dobbyengine is the engine of dobby, the daemon that drives the batten runs of one beam worktree.
 // It runs behind the hidden `lym beam dobby` verb, one process per beam worktree on its owning machine.
-// Its caller tells it every path it touches.
 //
 // The prime is the root beam:
 // its dobby has an empty slug in Geometry, and the dobby of any other beam carries that beam's slug.
@@ -164,6 +163,7 @@
 //   - A run whose RunView carries NoSlot takes no slot under `beam.max_runs`.
 //     NoSlot marks a pawl run whose landing hold does not stand, while it only waits on its members,
 //     a parked run with a dependency pending, and a review, which also starts ahead of the queue past both caps.
+//     It also marks a run at Finalize whose landing an action holds, so the tasks the action waits on can start.
 //   - A run whose RunView carries EntryEnded takes no slot either, whatever batten's state says.
 //   - A parked run with no dependency pending takes a slot only while a resume of it is in flight
 //     or its batten or child driver lock is held.
@@ -383,7 +383,7 @@
 //     `lym loom resume`, a `goto` or a circling verb, or at a batten row `lym batten run` or `lym batten goto`.
 //   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
 //     or KnockOff.AwaitRows, or at a row whose task worktree's records KnockOff.DeclaredWait reads as a wait:
-//     the plan-ahead record's park mark, or a raddle split proposal waiting on the operator's approval.
+//     the plan-ahead record's park mark, a raddle split proposal awaiting the operator, or a landing that an action holds.
 //     A declared wait holds the idle and row-overrun stalls off, and no halt.
 //   - An idle stall opens on the probe tick the quiet run notice's condition holds for the run,
 //     every agent idle for the quiet window with its driver alive and no wait live, in no declared wait.

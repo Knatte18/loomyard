@@ -5,4 +5,6 @@
 # timeout_min: the minutes the command may run, at least 1; 60 when unset.
 # operator_release: true leaves the release of each action that names the script to the operator; false when unset. Set it on every script whose tracked code agents change and that you do not trust with your own rights.
 # replaces_lym: true for a script that installs a new lym binary; false when unset. Its action is done only once the prime's dobby runs that binary, or 30 minutes after the script succeeded.
+# holds_landings: true lets an action that names the script hold back the landing of the tasks in its `holds` field until the action is done; false when unset.
+# An action runs a script at one chosen moment; for a command after every landing, use landing.deploy.
 scripts: {}

@@ -595,6 +595,8 @@ User-facing modules each get one `lym <module>` namespace:
   on the machine that owns the prime.
   A pause of the hub, an adopt hold and an open front task of the prime each hold that start; no run cap does.
   A detached runner takes the land lock and then the parent lock of the prime's branch, so no landing moves the prime meanwhile.
+  Every landing into the prime's branch, every batten `Land` row, a hibernate and a hub pause wait while the script runs.
+  A script that needs hours, such as a long measurement, is better run as a task in a worktree of its own.
   It pulls the prime, waits until origin holds its tip, runs the script there with `timeout_min` as its limit
   and records the outcome, with the script's log beside it, under `.lym/action/` in the Bolt checkout.
   The dobby settles the action from that record: `done` with the commit it ran at when the script exits 0 and leaves HEAD alone,
@@ -611,7 +613,38 @@ User-facing modules each get one `lym <module>` namespace:
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,
-  and a later change of its script or waits by another session makes it a draft again.
+  and a later change of its script, waits or held tasks by another session makes it a draft again.
+  A lym call the script makes passes as the operator's, so without that setting such code could release another action or write this config.
+  A script must call no lym verb that waits for the land lock or for the parent lock of the prime's branch:
+  its own runner holds both, so the call waits until `timeout_min` ends the script.
+  An action whose script has `holds_landings: true` may name tasks in its `holds` field, and none of them lands before the action is done.
+  The hold stands from that write until the action is done or removed, or the task is taken off the list;
+  a draft, parked or failed action holds too.
+  A held run works as usual up to `Finalize` and waits there with no lock held, outside the landing queue and every batch.
+  Its board status shows the action's handle, and it takes no run place, so the tasks the action waits on can start.
+  It keeps its worktree, its driver and its session meanwhile.
+  `Finalize` reads the holds again under the parent lock right before it lands, and a board that does not read holds the landing until it does.
+  A hold written after that read does not stop the landing, and no hold stops a pull request the operator merges on GitHub.
+  A held task whose parent is a beam on another machine is held once that machine has pulled the board.
+  An older lym does not see the holds, and a run's driver started before the update can land a held run.
+  Before you make the first action with `holds`, update lym on every machine of the hub
+  and let every driver started before that end, or restart it.
+  LoomYard's own deploy is an example of such a script, in the hub's `action.yaml`:
+
+  ```yaml
+  scripts:
+    deploy:
+      command: ./update-plugins.sh
+      timeout_min: 120
+      operator_release: true
+      holds_landings: true
+      replaces_lym: true
+  ```
+
+  An action that names `deploy`, waits on the tasks to ship and holds the tasks that need the new version installs lym between the two.
+  Its `timeout_min` must cover the release gate that the script runs.
+  Keep the prime free of untracked files that git does not ignore, since the script refuses a dirty tree and the action then fails.
+  For a command after every landing, use `landing.deploy` instead; an action runs a script at one chosen moment.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
   The entries of one dependency layer can run in parallel.
   It then renders one section per note type label, Operator steps and then Sketches first,
@@ -1872,6 +1905,7 @@ User-facing modules each get one `lym <module>` namespace:
   A failure runs the merge fixer, and a fixer change sends it back to the lock-free merge.
   Unless that gate passed, it then waits up to `landing.batch_wait_min`, with no lock held, for other runs on its parent.
   Those are the runs past their recipe's last review row and at `Finalize` or estimated to reach it within that time.
+  A run whose landing an action holds is not waited for: it waits for that action before its own lock-free merge.
   It then waits in the parent lock's queue, and the lock's holder gates and lands up to `landing.batch_max` queued runs together.
   A run that joins the queue early in the holder's gate stops that gate,
   and the holder gates again with the run in its batch.
@@ -1936,6 +1970,7 @@ User-facing modules each get one `lym <module>` namespace:
   `landing.finalize_fix_attempts` and `landing.finalize_fix_max_lines` are landing keys too.
   `landing.finalize_fix_review_rounds` is a landing key as well.
   `landing.deploy_branches` lists the base branches whose landing runs `landing.deploy`.
+  That command runs after every such landing; for a script at one chosen moment, use an action.
   `landing.describe` (the `Describe` row's model), `landing.describe_timeout_min` and the `landing.credit*` keys
   are there too.
   An existing hub takes their template defaults until `lym config reconcile --apply` writes them.

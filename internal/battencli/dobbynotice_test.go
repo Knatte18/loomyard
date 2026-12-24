@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -80,6 +81,9 @@ func TestDeclaredWait(t *testing.T) {
 	earlierSession := passing
 	earlierSession.Session = 3
 	noSession := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive}
+	lockWait := parentlock.NewWait("main", "other")
+	heldLanding := parentlock.NewWait("main", "")
+	heldLanding.Hold = "action A3"
 
 	tests := []struct {
 		name string
@@ -87,6 +91,8 @@ func TestDeclaredWait(t *testing.T) {
 		// planAhead and raddle are the plan-ahead record and raddle state written, none when nil.
 		planAhead *loomshed.PlanAheadRecord
 		raddle    *loomshed.RaddleState
+		// landingWait is the landing's wait record written, none when nil.
+		landingWait *parentlock.Wait
 		// approvalFile leaves the approval file the approval verb writes, whose presence alone ends the wait.
 		approvalFile bool
 		// otherSlug asks about a run whose task worktree is absent.
@@ -101,6 +107,8 @@ func TestDeclaredWait(t *testing.T) {
 		{name: "AProposalOfAnEarlierSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &earlierSession},
 		{name: "ARaddleStateCountsOnlyAtRaddleWrite", row: "Darn-Write", raddle: &passing},
 		{name: "AnInteractiveStateWithNoSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &noSession},
+		{name: "AHeldLandingDeclaresAWait", row: loomshed.NameFinalize, landingWait: &heldLanding, want: true},
+		{name: "AParentLockWaitDeclaresNone", row: loomshed.NameFinalize, landingWait: &lockWait},
 		{name: "NoRecordsDeclareNone", row: loomshed.NameRaddleWrite},
 		{name: "AnAbsentTaskWorktreeDeclaresNone", row: "Darn-Write", otherSlug: true},
 	}
@@ -126,6 +134,15 @@ func TestDeclaredWait(t *testing.T) {
 					func(current *loomshed.RaddleState) { *current = written })
 				if err != nil {
 					t.Fatalf("write the raddle state: %v", err)
+				}
+			}
+			if tt.landingWait != nil {
+				scratch := loomengine.LoomScratchDir(taskLocation)
+				if err := os.MkdirAll(scratch, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := parentlock.WriteWait(parentlock.WaitRecordPath(scratch), *tt.landingWait); err != nil {
+					t.Fatal(err)
 				}
 			}
 			if tt.approvalFile {

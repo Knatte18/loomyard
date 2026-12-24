@@ -3,6 +3,7 @@
 // The module's one key, `action.scripts`, maps a script's name to its settings.
 // They are its command and its timeout in minutes.
 // Two more say whether only the operator may release an action that names it, and whether it installs a new lym binary.
+// The last, `holds_landings`, lets such an action hold back the landing of named tasks until it is done.
 // The map is empty as shipped, and its entries merge by name.
 // The key is classified executable, so no worktree, machine or local file can set it.
 //

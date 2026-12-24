@@ -236,6 +236,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: recurKey, Get: func(t Task) any { return t.Recur }, Set: func(dst *Task, src Task) { dst.Recur = src.Recur }},
 		{Name: recurFiledKey, Get: func(t Task) any { return t.RecurFiled }, Set: func(dst *Task, src Task) { dst.RecurFiled = src.RecurFiled }},
 		{Name: scriptKey, Get: func(t Task) any { return t.Script }, Set: func(dst *Task, src Task) { dst.Script = src.Script }},
+		{Name: holdsKey, Get: func(t Task) any { return orEmpty(t.Holds) }, Set: func(dst *Task, src Task) { dst.Holds = slices.Clone(src.Holds) }},
 		{Name: operatorReleaseKey, Get: func(t Task) any { return t.OperatorRelease }, Set: func(dst *Task, src Task) { dst.OperatorRelease = src.OperatorRelease }},
 		{Name: actionRunKey, Get: func(t Task) any { return t.ActionRun }, Set: func(dst *Task, src Task) { dst.ActionRun = src.ActionRun }},
 		{Name: actionMachineKey, Get: func(t Task) any { return t.ActionMachine }, Set: func(dst *Task, src Task) { dst.ActionMachine = src.ActionMachine }},
@@ -709,9 +710,9 @@ func (r *replayRun) originEntry(slug string) (Task, int, bool) {
 	return Task{}, -1, false
 }
 
-// refusedDependency returns the slug in entry's depends_on that a refused change added, and whether there is one.
+// refusedDependency returns the slug in entry's depends_on or holds that a refused change added, if there is one.
 func (r *replayRun) refusedDependency(entry Task) (string, bool) {
-	for _, dep := range entry.DependsOn {
+	for _, dep := range slices.Concat(entry.DependsOn, entry.Holds) {
 		if r.refusedAdds[dep] {
 			return dep, true
 		}
@@ -745,7 +746,7 @@ func (r *replayRun) addEntry(commit Task) {
 	incoming.Labels, incoming.Issues, incoming.DependsOn = orEmpty(incoming.Labels), orEmpty(incoming.Issues), orEmpty(incoming.DependsOn)
 	if dep, refused := r.refusedDependency(incoming); refused {
 		r.refusedAdds[incoming.Slug] = true
-		r.refuse(incoming.Slug, "", fmt.Errorf("depends on %q, whose own change was refused", dep))
+		r.refuse(incoming.Slug, "", fmt.Errorf("names %q in depends_on or holds, whose own change was refused", dep))
 		return
 	}
 	if err := ValidateEntrySlug(incoming.Slug); err != nil {
@@ -859,7 +860,7 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 	}
 	label := strings.Join(applied, ", ")
 	if dep, refused := r.refusedDependency(incoming); refused {
-		return label, fmt.Errorf("depends on %q, whose own change was refused", dep)
+		return label, fmt.Errorf("names %q in depends_on or holds, whose own change was refused", dep)
 	}
 	if err := normalizeTask(&incoming); err != nil {
 		return label, err
@@ -891,6 +892,7 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 // removeEntry removes before's entry from origin's board when origin still holds it unchanged.
 // An entry origin changed is kept and reported lost.
 // A removal that a dependent entry, an open member of the removed project or the run lock refuses returns the reason.
+// So does the removal of a task whose landing an action holds.
 func (r *replayRun) removeEntry(before Task) error {
 	origin, index, held := r.originEntry(before.Slug)
 	if !held {
@@ -903,6 +905,9 @@ func (r *replayRun) removeEntry(before Task) error {
 	for _, task := range r.store.tasks {
 		if slices.Contains(task.DependsOn, before.Slug) {
 			return fmt.Errorf("dangling dependency: %q depends on the entry", task.Slug)
+		}
+		if slices.Contains(task.Holds, before.Slug) {
+			return fmt.Errorf("dangling hold: %q holds the entry's landing", task.Slug)
 		}
 	}
 	after := slices.Delete(cloneTasks(r.store.tasks), index, index+1)

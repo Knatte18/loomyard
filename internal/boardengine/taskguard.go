@@ -24,7 +24,8 @@ func isModuleSession(strandName string) bool {
 // checkModuleWrite refuses a net change of the autonomy module strandName that does anything but remove notes.
 // The module's one board write is the removal of a note a board-tidy report lists; its other verbs write no entry.
 // An entry left as it was is no write of the module's.
-// That holds bar the removed slugs dropped from its depends_on and ahead_of, and the revised time that drop stamps.
+// That holds bar the removed slugs dropped from its depends_on, holds and ahead_of,
+// and the revised time that drop stamps.
 // Neither is a done entry it drops.
 // It returns the first refusal in after's order, then in loaded's.
 func checkModuleWrite(strandName string, loaded, after []Task) error {
@@ -41,12 +42,9 @@ func checkModuleWrite(strandName string, loaded, after []Task) error {
 			return refuseModuleWrite(strandName, task.Slug)
 		}
 	}
-	before := make(map[string]Task, len(loaded))
-	for _, task := range loaded {
-		task.DependsOn = slices.DeleteFunc(slices.Clone(task.DependsOn), removed)
-		task.AheadOf = slices.DeleteFunc(slices.Clone(task.AheadOf), removed)
-		before[task.Slug] = task
-	}
+	stripped := slices.Clone(loaded)
+	stripReferences(stripped, removed)
+	before := tasksBySlug(stripped)
 	for _, task := range after {
 		prior, existed := before[task.Slug]
 		if existed {

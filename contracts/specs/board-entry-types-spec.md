@@ -26,6 +26,8 @@ An action is no task: it is for running one script the hub's action config names
 in the prime once the entries it waits on have landed.
 No type of note becomes one, and no entry changes kind to or from action.
 The operator or an orch files it as an entry of its own, with kind `action` and the script's name as `script`.
+Where a task must not land before the action is done, the action names it in `holds`,
+which the board takes only for a script configured with `holds_landings`.
 A fix to the script itself is a task.
 
 Never set recipe `arras`: arras runs only on a part a raddle run files from a motif's stored record.

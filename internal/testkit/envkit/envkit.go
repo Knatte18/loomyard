@@ -279,6 +279,10 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 			Now:   time.Now,
 			Sleep: func(context.Context, time.Duration) error { return nil },
 		},
+		Hold: landingshed.HoldDeps{
+			Actions:    func() ([]string, error) { return nil, nil },
+			ShowStatus: func(string) error { return nil },
+		},
 		Detach: landingshed.DetachDeps{
 			WriteMarker:  func() error { return nil },
 			RemoveMarker: func() error { return nil },

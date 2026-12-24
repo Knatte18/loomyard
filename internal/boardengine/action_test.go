@@ -16,7 +16,7 @@ import (
 )
 
 // actionRow is one write over a board whose hub configures two scripts.
-// The script deploy leaves its release to the operator, and publish does not.
+// The script deploy leaves its release to the operator and lets its actions hold landings, and publish does neither.
 type actionRow struct {
 	name string
 	// seed holds the board.json entries the write starts from.
@@ -28,6 +28,8 @@ type actionRow struct {
 	refusal string
 	// status, stamp and script are what the action a holds after a write that passes.
 	status, stamp, script string
+	// holds are the slugs whose landing the action holds after that write, joined by commas.
+	holds string
 	// run and commit are the facts of the action's last run after that write, and failure is text of its failure.
 	run, commit, failure string
 }
@@ -94,6 +96,7 @@ func actionVerbRows() []verbRow {
 	rows := append(actionPayloadRows(), actionStatusRows()...)
 	rows = append(rows, actionReleaseRows()...)
 	rows = append(rows, actionWaitRows()...)
+	rows = append(rows, actionHoldRows()...)
 	rows = append(rows, actionRunRows()...)
 	verbs := make([]verbRow, 0, len(rows)+1)
 	for _, row := range rows {
@@ -118,6 +121,9 @@ func actionVerbRows() []verbRow {
 				t.Errorf("action = handle %s, status %q, stamp %q, script %q; want A1, %q, %q, %q",
 					got.Handle, status, got.OperatorRelease, got.Script, row.status, row.stamp, row.script)
 			}
+			if holds := strings.Join(got.Holds, ","); holds != row.holds {
+				t.Errorf("holds = %q; want %q", holds, row.holds)
+			}
 			if got.ActionRun != row.run || got.ActionCommit != row.commit || (got.ActionFailure == "") != (row.failure == "") || !strings.Contains(got.ActionFailure, row.failure) {
 				t.Errorf("last run = %q at %q, failure %q; want %q at %q, a failure holding %q",
 					got.ActionRun, got.ActionCommit, got.ActionFailure, row.run, row.commit, row.failure)
@@ -134,7 +140,7 @@ func newActionBoard(t *testing.T, strand string, seed ...string) (*boardengine.B
 		cfg.StrandName = strand
 		cfg.ActionScripts = func() (actionconfig.Config, error) {
 			return actionconfig.Config{Scripts: map[string]actionconfig.Script{
-				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60, OperatorRelease: true},
+				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60, OperatorRelease: true, HoldsLandings: true},
 				"publish": {Command: "./publish.sh", TimeoutMin: 60},
 			}}, nil
 		}
@@ -259,6 +265,47 @@ func actionWaitRows() []actionRow {
 	}
 }
 
+// actionHoldRows are the rows on the tasks whose landing an action holds.
+func actionHoldRows() []actionRow {
+	const stamped = `,"operator_release":"deploy"`
+	const holding = `,"holds":["t"]`
+	hold := actionUpsert(map[string]any{"holds": []string{"t"}})
+	open := taskEntry("t", "null", "")
+	return []actionRow{
+		{name: "an open task is held", seed: []string{actionEntry(`"draft"`, ""), open}, write: hold, status: "draft", script: "deploy", holds: "t"},
+		{name: "a script without holds_landings holds none", seed: []string{publishEntry(`"draft"`, ""), open}, write: hold, refusal: "action.scripts.publish.holds_landings"},
+		{name: "a holding action takes no script without holds_landings", seed: []string{actionEntry(`"draft"`, holding), open},
+			write: actionUpsert(map[string]any{"script": "publish"}), refusal: "action.scripts.publish.holds_landings"},
+		{name: "a front task is not held", seed: []string{actionEntry(`"draft"`, ""), taskEntry("t", "null", `,"front":true`)}, write: hold, refusal: "front task"},
+		{name: "a done task is not held", seed: []string{actionEntry(`"draft"`, ""), taskEntry("t", `"done"`, "")}, write: hold, refusal: "no open task"},
+		{name: "a slug the board lacks is not held", seed: []string{actionEntry(`"draft"`, "")}, write: hold, refusal: "dangling hold"},
+		{name: "a hold on a note is refused", seed: []string{open}, write: actionUpsert(map[string]any{"labels": bugLabels, "holds": []string{"t"}}), refusal: "only an action holds landings"},
+		{name: "a hold that landed stays listed unjudged", seed: []string{actionEntry(`"draft"`, holding), taskEntry("t", `"done"`, "")},
+			write: actionUpsert(map[string]any{"title": "New"}), status: "draft", script: "deploy", holds: "t"},
+		{name: "a wait on a held task is refused", seed: []string{actionEntry(`"draft"`, holding), open},
+			write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), refusal: "take the task out of holds"},
+		{name: "a wait on the project of a held task is refused", seed: []string{
+			actionEntry(`"draft"`, `,"depends_on":["p"]`), taskEntry("t", "null", `,"project":"p"`),
+			`{"id":900,"slug":"p","title":"P","kind":"project","labels":["bug"],"issues":[]}`,
+		}, write: hold, refusal: "take the task out of holds"},
+		{name: "a front task that waits on a held task is refused", seed: []string{actionEntry(`"draft"`, holding), open}, write: func(b *boardengine.Board) error {
+			_, err := b.FileFrontTask(map[string]any{"slug": "f", "title": "F", "kind": "task", "labels": bugLabels, "depends_on": []string{"t"}}, "")
+			return err
+		}, refusal: "take the held task out of holds"},
+		{name: "an orch's change of the holds voids the release", seed: []string{actionEntry("null", stamped), open}, strand: actionOrch, write: hold, status: "draft", script: "deploy", holds: "t"},
+		{name: "a prune strips a landed hold and keeps the release", seed: []string{actionEntry("null", stamped+holding), taskEntry("t", `"done"`, "")}, strand: actionOrch, write: func(b *boardengine.Board) error {
+			_, err := b.Prune(true)
+			return err
+		}, stamp: "deploy", script: "deploy"},
+		{name: "a renamed held task stays held under a running action", seed: []string{actionEntry(`"running"`, stamped+holding), open}, strand: actionOrch, write: func(b *boardengine.Board) error {
+			_, err := b.Rename("t", "renamed")
+			return err
+		}, status: "running", stamp: "deploy", script: "deploy", holds: "renamed"},
+		{name: "running refuses a hold", seed: []string{actionEntry(`"running"`, ""), open}, write: hold, refusal: "is running"},
+		{name: "done refuses a hold", seed: []string{actionEntry(`"done"`, ""), open}, write: hold, refusal: "is done"},
+	}
+}
+
 // actionRunRows are the rows on the writes of an action's own run, made from a session that may write no action.
 func actionRunRows() []actionRow {
 	stamped := `,"operator_release":"deploy"`
@@ -300,11 +347,11 @@ func actionRunRows() []actionRow {
 }
 
 // checkActionRender requires a released action in the Actions section of README.md and of the page's data.
-// It also requires the layers of the action and of the task that waits on it.
+// It also requires the layers of the action and of the tasks that wait on it or are held by it.
 func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	b, boardPath := newActionBoard(t, "",
-		actionEntry(`"draft"`, `,"depends_on":["first"]`), taskEntry("first", "null", `,"handle":"T1"`),
-		taskEntry("next", "null", `,"handle":"T2","depends_on":["a"]`))
+		actionEntry(`"draft"`, `,"depends_on":["first"],"holds":["held"]`), taskEntry("first", "null", `,"handle":"T1"`),
+		taskEntry("next", "null", `,"handle":"T2","depends_on":["a"]`), taskEntry("held", "null", `,"handle":"T3"`))
 	if err := b.SetStatus("a", nil); err != nil {
 		t.Fatalf("SetStatus(a, nil) error = %v; want nil", err)
 	}
@@ -312,7 +359,7 @@ func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"## Actions (1)", "| A1 | **Ship it** | `a` | `deploy` | T1 | T2 | released |", "entries under no project](project-root.md) (2)"} {
+	for _, want := range []string{"## Actions (1)", "| A1 | **Ship it** | `a` | `deploy` | T1 | T3 (held)<br>T2 | released |", "entries under no project](project-root.md) (3)"} {
 		if !strings.Contains(string(readme), want) {
 			t.Errorf("Home.md lacks %q:\n%s", want, readme)
 		}
@@ -321,7 +368,7 @@ func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"section":"Actions"`, `"waited_on_by":["T2"]`, `"script":"deploy"`} {
+	for _, want := range []string{`"section":"Actions"`, `"waited_on_by":["T3 (held)","T2"]`, `"script":"deploy"`} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("board-data.js lacks %q", want)
 		}
@@ -334,7 +381,7 @@ func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	for _, entry := range listed {
 		layers[entry.Slug] = entry.Layer
 	}
-	if layers["first"] != "Ready" || layers["a"] != "Action" || layers["next"] != "B" {
-		t.Errorf("layers = %v; want first Ready, a Action, next B", layers)
+	if layers["first"] != "Ready" || layers["a"] != "Action" || layers["next"] != "B" || layers["held"] != "Ready" {
+		t.Errorf("layers = %v; want first and held Ready, a Action, next B", layers)
 	}
 }

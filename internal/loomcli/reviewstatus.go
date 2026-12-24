@@ -175,6 +175,7 @@ func shuttleWaiting(readMarker func() (shuttleengine.WaitMarker, bool, error), n
 
 // parentLockWaiting returns the Waiting hook that reports a live parent lock wait from the record at waitPath, and falls through to next otherwise.
 // The note reads `<producer>: waiting for the parent lock on <branch> held by <slug> <elapsed>`.
+// For a held landing it reads `<producer>: the landing is held by <holder> <elapsed>`.
 // Elapsed counts from the record's start.
 // A record whose writer `alive` reports as not alive reads as absent, so a wait left by a dead step is ignored.
 func parentLockWaiting(waitPath string, alive func(pid int, startTime string) bool, now func() time.Time, next func(st shedengine.Status) (shedverbs.WaitNote, error)) func(st shedengine.Status) (shedverbs.WaitNote, error) {
@@ -187,6 +188,9 @@ func parentLockWaiting(waitPath string, alive func(pid int, startTime string) bo
 			return next(st)
 		}
 		return timedNote(func(shown string) string {
+			if wait.Hold != "" {
+				return fmt.Sprintf("%s: the landing is held by %s %s", st.CurrentProducer, wait.Hold, shown)
+			}
 			return fmt.Sprintf("%s: waiting for the parent lock on %s held by %s %s", st.CurrentProducer, wait.Branch, wait.Holder, shown)
 		}, now().Sub(wait.Started)), nil
 	}

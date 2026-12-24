@@ -390,11 +390,19 @@ func TestRunTakesNoSlot(t *testing.T) {
 		value := boardengine.RunStatus("running", producer)
 		return &value
 	}
+	done := boardengine.StatusDone
+	entries := []boardengine.Task{
+		{Slug: "deploy", Kind: boardengine.KindAction, Holds: []string{"held"}},
+		{Slug: "deployed", Kind: boardengine.KindAction, Holds: []string{"freed"}, Status: &done},
+	}
 	tests := []struct {
 		name string
 		task boardengine.Task
 		want bool
 	}{
+		{"HeldTaskAtFinalize", boardengine.Task{Slug: "held", Kind: boardengine.KindTask, Status: status("Finalize")}, true},
+		{"HeldTaskBeforeFinalize", boardengine.Task{Slug: "held", Kind: boardengine.KindTask, Status: status("PR-Review")}, false},
+		{"TaskOfADoneActionAtFinalize", boardengine.Task{Slug: "freed", Kind: boardengine.KindTask, Status: status("Finalize")}, false},
 		{"BeamProjectAtBeamAwait", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Beam-Await")}, true},
 		{"BeamProjectAtWorktreeCreate", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Worktree-Create")}, true},
 		{"BeamProjectAtFinalize", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Finalize")}, false},
@@ -405,7 +413,7 @@ func TestRunTakesNoSlot(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := runTakesNoSlot(tt.task); got != tt.want {
+			if got := runTakesNoSlot(entries, tt.task); got != tt.want {
 				t.Errorf("runTakesNoSlot(%+v) = %v; want %v", tt.task, got, tt.want)
 			}
 		})

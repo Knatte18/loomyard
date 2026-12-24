@@ -28,6 +28,7 @@ import (
 // A run with no worktree, origin record or status file on this machine is left out.
 // The pair no-origin stands for the run with no origin record.
 // The pair peer stands for the run with no status file, and after it gets a paused status file for a paused run.
+// An action of the board holds the landing of peer alone.
 // It replaces the hub's board entries.
 func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 	const (
@@ -70,6 +71,7 @@ func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 	for i, slug := range []string{running, peer, noOrigin, "noworktree"} {
 		entries = append(entries, fmt.Sprintf(`{"id":%d,"slug":%q,"kind":"task","labels":["bug"],"recipe":%q,"status":"running · Describe"}`, i+1, slug, shedrun.RecipeDarn))
 	}
+	entries = append(entries, fmt.Sprintf(`{"id":5,"slug":"deploy","kind":"action","script":"deploy","holds":[%q],"status":"draft"}`, peer))
 	boardkit.WriteBoard(t, hub.BoardDir(), entries...)
 	rows, err := loomrecipe.RowNames(shedrun.RecipeDarn)
 	if err != nil {
@@ -78,7 +80,7 @@ func readsGatherRunsStep(t *testing.T, hub *hubforge.Hub) {
 
 	deps := seamDeps(prime, shedrun.RecipeTapestry, "main", "main")
 	run := func(slug string, isRunning bool) landingshed.GatherRun {
-		return landingshed.GatherRun{Slug: slug, ParentBranch: origin.ParentBranch, Rows: rows, Current: "Describe", LastReviewRow: "Code-Burler-Fix", Running: isRunning, History: history}
+		return landingshed.GatherRun{Slug: slug, ParentBranch: origin.ParentBranch, Rows: rows, Current: "Describe", LastReviewRow: "Code-Burler-Fix", Running: isRunning, Held: slug == peer, History: history}
 	}
 
 	got, err := deps.Gather.Runs()

@@ -49,6 +49,7 @@
 // A pause, a cancelled context and an attempt error each return with the caller's ticket removed.
 // The wait only waits and takes; it never frees another owner's live record.
 // A caller keeps its wait on disk as a Wait record at WaitRecordPath.
+// A run whose landing is held keeps one too, which names what holds it, before it asks for the lock.
 // ReadWait ignores such a record once its writing process is dead.
 //
 // # Idle

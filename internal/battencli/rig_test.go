@@ -302,6 +302,8 @@ var intentionallyNil = map[string]string{
 	"Landing.Gather.Runs":                 "loom-only seam, batten lands no branch",
 	"Landing.Gather.Now":                  "loom-only seam, batten lands no branch",
 	"Landing.Gather.Sleep":                "loom-only seam, batten lands no branch",
+	"Landing.Hold.Actions":                "loom-only seam, batten lands no branch",
+	"Landing.Hold.ShowStatus":             "loom-only seam, batten lands no branch",
 	"Landing.WriteLedgerLanding":          "loom-only seam, batten lands no branch",
 	"Landing.RecordsToHold":               "loom-only seam, batten lands no branch",
 	"Landing.BuildChain":                  "loom-only seam, batten lands no branch",

@@ -35,6 +35,7 @@ const (
 	timeoutMinKey      = "timeout_min"
 	operatorReleaseKey = "operator_release"
 	replacesLymKey     = "replaces_lym"
+	holdsLandingsKey   = "holds_landings"
 )
 
 // defaultTimeoutMin is the minutes a script may run when its entry sets no timeout.
@@ -51,6 +52,8 @@ type Script struct {
 	// ReplacesLym marks a script that installs a new lym binary.
 	// Its success counts only once the prime's dobby runs that binary.
 	ReplacesLym bool
+	// HoldsLandings lets an action that names the script hold back the landing of named tasks until it is done.
+	HoldsLandings bool
 }
 
 // Config is the resolved action.yaml.
@@ -83,6 +86,7 @@ func ConfigSpec() configengine.Spec {
 				timeoutMinKey:      {},
 				operatorReleaseKey: {},
 				replacesLymKey:     {},
+				holdsLandingsKey:   {},
 			}}},
 		},
 		HubWide: true,
@@ -98,6 +102,7 @@ type scriptEntry struct {
 	TimeoutMin      *int   `yaml:"timeout_min"`
 	OperatorRelease bool   `yaml:"operator_release"`
 	ReplacesLym     bool   `yaml:"replaces_lym"`
+	HoldsLandings   bool   `yaml:"holds_landings"`
 	// Unknown holds every key no other field takes, such as a misspelt one.
 	Unknown map[string]any `yaml:",inline"`
 }
@@ -132,12 +137,13 @@ func (e scriptEntry) script(name string) (Script, error) {
 	entryKey := configengine.KeyName(ModuleName, ScriptsKey+"."+name)
 	if len(e.Unknown) > 0 {
 		unknown := slices.Sorted(maps.Keys(e.Unknown))
-		return Script{}, fmt.Errorf("config key %q is no key of a script; way forward: the operator removes it, or uses %q, %q, %q or %q, with `lym config action` from the prime",
+		return Script{}, fmt.Errorf("config key %q is no key of a script; way forward: the operator removes it, or uses %q, %q, %q, %q or %q, with `lym config action` from the prime",
 			entryKey+"."+unknown[0],
 			configengine.KeyName(ModuleName, ScriptsKey+"."+name+"."+commandKey),
 			configengine.KeyName(ModuleName, ScriptsKey+"."+name+"."+timeoutMinKey),
 			configengine.KeyName(ModuleName, ScriptsKey+"."+name+"."+operatorReleaseKey),
-			configengine.KeyName(ModuleName, ScriptsKey+"."+name+"."+replacesLymKey))
+			configengine.KeyName(ModuleName, ScriptsKey+"."+name+"."+replacesLymKey),
+			configengine.KeyName(ModuleName, ScriptsKey+"."+name+"."+holdsLandingsKey))
 	}
 	if strings.TrimSpace(e.Command) == "" {
 		return Script{}, fmt.Errorf("config key %q is empty, and a script needs a command; way forward: the operator sets it, or removes the script, with `lym config action` from the prime", entryKey+"."+commandKey)
@@ -149,5 +155,5 @@ func (e scriptEntry) script(name string) (Script, error) {
 	if timeout < 1 {
 		return Script{}, fmt.Errorf("config key %q is %d, and a timeout is at least 1 minute; way forward: the operator sets a positive number, or removes the key to get %d minutes, with `lym config action` from the prime", entryKey+"."+timeoutMinKey, timeout, defaultTimeoutMin)
 	}
-	return Script{Command: e.Command, TimeoutMin: timeout, OperatorRelease: e.OperatorRelease, ReplacesLym: e.ReplacesLym}, nil
+	return Script{Command: e.Command, TimeoutMin: timeout, OperatorRelease: e.OperatorRelease, ReplacesLym: e.ReplacesLym, HoldsLandings: e.HoldsLandings}, nil
 }

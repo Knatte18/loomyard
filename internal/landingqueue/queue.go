@@ -41,6 +41,7 @@ const (
 	// OutcomeFailed means the run lands alone, with its own gate and fixer:
 	// a batch's gate failed on its work, its own fixer or fix review took it,
 	// or it waits for queued runs to land first.
+	// A run waiting for a held landing has it until it joins again.
 	OutcomeFailed Outcome = "failed"
 )
 
@@ -68,6 +69,8 @@ type Entry struct {
 	// A run a batch's gate failed is held at the chain commit that failed.
 	// A run its own fixer or fix review took, and one that waits for queued runs to land first, is held at its task head.
 	Commit string `json:"commit,omitempty"`
+	// UntilRejoin marks a failed outcome that the run's next join drops.
+	UntilRejoin bool `json:"until_rejoin,omitempty"`
 	// Held keeps the entry of a run whose landing gate judged no code, so the entry outlasts the run's process.
 	// The run's next join clears it.
 	Held bool `json:"held,omitempty"`
@@ -153,11 +156,12 @@ func lockPath(path string) string {
 // Join writes entry, replacing the run's standing one.
 // The standing entry's join time is kept, so a run that joins again keeps its place.
 // A standing failed or conflict outcome is kept with its commit whatever task head entry names.
+// A failed one given until the run joins again is dropped instead.
 // A standing landed outcome is kept only while the task head is unchanged.
 func (s *Store) Join(entry Entry) error {
 	path := s.entryPath(entry.Slug)
 	err := state.UpdateJSON(path, lockPath(path), func(standing Entry, found bool) (Entry, error) {
-		kept := standing.Outcome == OutcomeFailed || standing.Outcome == OutcomeConflict ||
+		kept := (standing.Outcome == OutcomeFailed && !standing.UntilRejoin) || standing.Outcome == OutcomeConflict ||
 			(standing.Outcome == OutcomeLanded && standing.TaskHead == entry.TaskHead)
 		if found {
 			entry.JoinedAt = standing.JoinedAt
@@ -238,7 +242,13 @@ func (s *Store) SetOutcome(slug string, outcome Outcome, commit string) error {
 	if outcome == "" {
 		commit = ""
 	}
-	return s.update(slug, func(entry *Entry) { entry.Outcome, entry.Commit = outcome, commit })
+	return s.update(slug, func(entry *Entry) { entry.Outcome, entry.Commit, entry.UntilRejoin = outcome, commit, false })
+}
+
+// FailUntilRejoin gives the entry of slug the failed outcome at commit, which lasts until the run joins again.
+// An absent entry is an error.
+func (s *Store) FailUntilRejoin(slug, commit string) error {
+	return s.update(slug, func(entry *Entry) { entry.Outcome, entry.Commit, entry.UntilRejoin = OutcomeFailed, commit, true })
 }
 
 // SetLanded gives the entry of slug the landed outcome with the landing commit, only while the entry names taskHead.

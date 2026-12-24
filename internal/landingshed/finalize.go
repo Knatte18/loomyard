@@ -31,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -218,6 +217,8 @@ func (fz *Finalize) flakySection() string {
 // The merge runs with no lock, and the gate runs under it unless a pre-verify passed.
 // Under the lock Finalize merges the parent again and gates the merged tree there.
 // A parent already holding the task's work runs no lock-free merge.
+// A run whose landing is held first waits, with no lock held, until nothing holds it.
+// The holds are read again under the lock right before the landing, and one found there sends the run back to that wait.
 // What lands is a tree that passed the gate on top of the parent it lands on.
 //
 // With a landing queue, Finalize writes the run's entry between the lock-free merge and the lock.
@@ -355,6 +356,10 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		if end := fz.landMergedBeam(ctx, front); end != nil {
 			return end.result()
 		}
+		// The wait comes before the merge, so a run held for long merges the parent as it is when the hold ends.
+		if end := fz.waitForHold(ctx); end != nil {
+			return end.result()
+		}
 		if end := fz.mergeUnlocked(ctx, front); end != nil {
 			return end.result()
 		}
@@ -422,38 +427,12 @@ func (fz *Finalize) detachedStop(ctx context.Context) *ending {
 // It returns nil when the caller goes on to the parent lock, and how the call ends otherwise.
 func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	// A landed run's work is not merged back into its branch while the task head is unchanged.
-	landedOnParent := func() (bool, error) {
-		if fz.deps.Queue == nil {
-			return false, nil
-		}
-		entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
-		if err != nil || !found || entry.Outcome != landingqueue.OutcomeLanded {
-			return false, err
-		}
-		head, err := fz.deps.TaskHead()
-		if err != nil || head != entry.TaskHead {
-			return false, err
-		}
-		return fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
-	}
-	landed, err := landedOnParent()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the run already landed: %w", finalizeName, err))
-	}
-	if landed {
-		return nil
-	}
-
-	held, err := fz.parentHoldsWork()
-	if err != nil {
-		return halt(ctx, finalizeName, ownerHoldsReadReason(err))
-	}
-	if held {
-		return nil
+	if nothing, end := fz.nothingLeftToLand(ctx); nothing || end != nil {
+		return end
 	}
 	// The pre-push check leaves a run at this row alone,
 	// so the owners are judged before any commit the merge or a fixer makes.
-	if end := fz.ownerChecks(ctx, held); end != nil {
+	if end := fz.ownerChecks(ctx, false); end != nil {
 		return end
 	}
 	fz.readConfigBeforeMerge()
@@ -469,7 +448,8 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 		return end
 	}
 	// The tip read under the lock finishes an earlier move's records, which can mark this run landed.
-	if landed, err = landedOnParent(); err != nil {
+	landed, err := fz.landedOnParent()
+	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the run already landed: %w", finalizeName, err))
 	}
 	if landed {
@@ -512,7 +492,7 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 // It lands alone otherwise, as does a landing that has anything to do with a pull request.
 // A landing that takes or drops a pull request, or holds an unjudged fixer change, first waits behind the queued runs.
 // summary and credit compose the GitHub merge's title and message and the landing commit's message once the gate passed.
-// It returns nil when the pass freed the lock with nothing landed, as for a fixer whose change was let through.
+// It returns nil when the pass freed the lock with nothing landed, as for a fixer whose change was let through or a hold.
 // On nil the caller runs the passes again.
 // Otherwise it returns how the call ends.
 func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summaryparser.Summary, credit string) *ending {
@@ -600,6 +580,13 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		return halt(ctx, finalizeName, ownerHoldsReadReason(err))
 	}
 
+	// Step 1b3a: a hold written while the run waited for the lock is met here, before a gate is spent on the landing.
+	if !held {
+		if stopped, end := fz.stopForHold(ctx); stopped {
+			return end
+		}
+	}
+
 	// Step 1b3b: under the same lock, halt a beam's landing while a member or a forked pair remains under it.
 	if end := fz.landCheck(ctx, held); end != nil {
 		return end
@@ -684,6 +671,13 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		// Step 5: re-check the lock immediately before the landing, so a release since the acquire lands nothing.
 		if end := fz.recheckLock(ctx); end != nil {
 			return end
+		}
+
+		// Step 5a: a hold written since stops the landing, unless its pull request is already merged on GitHub.
+		if !held && !(landing.merge && retried) {
+			if stopped, end := fz.stopForHold(ctx); stopped {
+				return end
+			}
 		}
 
 		// Step 5b: a landing through an open pull request merges it on GitHub first, once,

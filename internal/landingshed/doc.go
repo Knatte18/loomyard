@@ -52,6 +52,21 @@
 // CheckRealignReport is Go's check that every finding is covered; the session is re-prompted until the report passes.
 // Its turns are kept in the attempt record of the row it serves, never Finalize's.
 //
+// An action of the board can hold a run's landing until it is done.
+// A held run waits in Finalize with no parent lock held, before it merges the parent and joins the landing queue.
+// Its board status shows the handles of the actions, and its wait record names what holds it.
+// Finalize reads the holds again under the lock, before it gates and right before it moves the parent.
+// It does so too right before it merges the pull request on GitHub.
+// A hold found there takes the run's queue entry out, frees the lock and sends the run back to the wait.
+// A batch leader leaves a held run out when it takes the batch and when it checks its members before the move.
+// The batch wait waits for no held run.
+// A board that cannot be read holds the landing and is read again, so a failed read never lets a run through.
+// A `lym loom pause --after` naming Finalize ends the wait as it ends the one for the parent lock.
+// A run whose work the parent already holds has nothing left to hold.
+// Bound: a hold written after the last read under the lock does not stop that landing.
+// Bound: nor does one stop a pull request the operator merges on GitHub.
+// Bound: a hold made on another machine counts once this machine has pulled the board.
+//
 // Finalize first merges the parent's tip into the task worktree with no parent lock held and runs no gate there.
 // It runs the owner checks before that lock-free merge, and again under the lock.
 // The lock-free merge takes the upstream tip.

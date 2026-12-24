@@ -167,8 +167,8 @@ func (e *ProjectRecordLockedError) Is(target error) bool {
 // that refusal is skipped when correctsBody is set.
 // correctsBody is set for a writer that may correct such a body's wording: the operator or an orch.
 // A dependency on a done entry that the same write removes does not count as a change, so prune passes.
-// A running or done action takes no change of its script or its dependencies, and a running one no removal.
-// A change of its wait on a slug that ownWait accepts does not count; a nil ownWait accepts none.
+// A running or done action takes no change of its script, its dependencies or its holds, and a running one no removal.
+// A change of its wait on a slug, or its hold of one, that ownWait accepts does not count; a nil ownWait accepts none.
 // It returns the first refusal in loaded order.
 func checkRunLocks(loaded, after []Task, vocab Vocabulary, correctsBody bool, ownWait func(slug string) bool) error {
 	if err := checkActionLocks(loaded, after, ownWait); err != nil {
@@ -222,7 +222,7 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // scopeChanged reports whether any field but Status, Created, Revised and Released differs between before and now.
 // A release stamp places a task in its queue and is no scope, so a queue move revises nothing.
 // Slices compare element-wise with nil equal to empty;
-// before's DependsOn and Order are first stripped of the slugs in removedDone.
+// before's DependsOn, Holds and Order are first stripped of the slugs in removedDone.
 // Project, Order and Beam are compared, so a held entry takes no membership or beam change.
 // Front and OnLand are compared as Kind is: they never change after the filing,
 // and a run-held entry takes no change to them.
@@ -231,12 +231,9 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // A change to any of these fields is no scope change, so a run-held entry takes it.
 // Unknown is never compared either, since this binary cannot change a kept key.
 func scopeChanged(before, now Task, removedDone map[string]bool) bool {
-	dependsOn := slices.DeleteFunc(slices.Clone(before.DependsOn), func(slug string) bool {
-		return removedDone[slug]
-	})
-	order := slices.DeleteFunc(slices.Clone(before.Order), func(slug string) bool {
-		return removedDone[slug]
-	})
+	kept := func(slugs []string) []string {
+		return slices.DeleteFunc(slices.Clone(slugs), func(slug string) bool { return removedDone[slug] })
+	}
 	return before.Title != now.Title ||
 		before.Kind != now.Kind ||
 		before.Recipe != now.Recipe ||
@@ -252,10 +249,11 @@ func scopeChanged(before, now Task, removedDone map[string]bool) bool {
 		before.OriginBranch != now.OriginBranch ||
 		before.ReviewPullRequest != now.ReviewPullRequest ||
 		before.Script != now.Script ||
-		!slices.Equal(order, now.Order) ||
+		!slices.Equal(kept(before.Holds), now.Holds) ||
+		!slices.Equal(kept(before.Order), now.Order) ||
 		!slices.Equal(before.Labels, now.Labels) ||
 		!slices.Equal(before.Issues, now.Issues) ||
-		!slices.Equal(dependsOn, now.DependsOn)
+		!slices.Equal(kept(before.DependsOn), now.DependsOn)
 }
 
 // cloneSettings returns a deep copy of a run settings map, nil for nil.
@@ -297,6 +295,7 @@ func cloneTasks(tasks []Task) []Task {
 		task.Touches = slices.Clone(task.Touches)
 		task.Order = slices.Clone(task.Order)
 		task.AheadOf = slices.Clone(task.AheadOf)
+		task.Holds = slices.Clone(task.Holds)
 		task.RunSettings = cloneSettings(task.RunSettings)
 		task.Unknown = maps.Clone(task.Unknown)
 		if task.Status != nil {

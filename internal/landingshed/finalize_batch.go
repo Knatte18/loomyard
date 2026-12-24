@@ -11,10 +11,8 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -32,22 +30,24 @@ type standFacts struct {
 	// gone marks a run whose owner process no longer lives.
 	gone   bool
 	paused bool
+	// held marks a run whose landing is held.
+	held bool
 	// headRead marks taskHead as read: the head the run's task branch is at.
 	headRead bool
 	taskHead string
 }
 
 // memberStands reports whether the queued run of entry still stands, from the facts read about it.
-// A run does not stand when its owner process is gone or a pause covers it.
+// A run does not stand when its owner process is gone, a pause covers it or its landing is held.
 // It does not stand either when its task branch is off the head its entry names.
 func memberStands(entry landingqueue.Entry, facts standFacts) bool {
-	if facts.gone || facts.paused {
+	if facts.gone || facts.paused || facts.held {
 		return false
 	}
 	return !facts.headRead || facts.taskHead == entry.TaskHead
 }
 
-// stands reports whether the run's owner process lives, no pause covers it and its task branch is where its entry says.
+// stands reports whether the run may land in a batch as far as its process, pauses, holds and task branch tell.
 // The reads end at the first fact that leaves the run out.
 // A failed read answers false.
 func (m batchMember) stands(queue *landingqueue.Store) bool {
@@ -66,7 +66,12 @@ func (m batchMember) stands(queue *landingqueue.Store) bool {
 			return false
 		}
 	}
-	return m.atEntryHead()
+	hold := m.deps.Hold.read()
+	if hold.unread != nil {
+		logger.Warn("landingshed: the board does not read, so the batch leaves the queued run out", "producer", finalizeName, "slug", m.entry.Slug, "cause", hold.unread)
+	}
+	facts.held = hold.stands()
+	return memberStands(m.entry, facts) && m.atEntryHead()
 }
 
 // atEntryHead reports whether the run's task branch is at the head its entry names; a failed read answers false.
@@ -730,145 +735,13 @@ func (fz *Finalize) removeDetachMarker() {
 	}
 }
 
-// memberFacts is what has been read about one queued run to decide whether a batch may land it.
-// A field not yet read holds its zero value, which is never a reason to leave the run out.
-type memberFacts struct {
-	slug        string
-	fixerChange bool
-	// origin is the report of the run's origin reconcile.
-	origin          fabriclayout.OriginReport
-	parentElsewhere bool
-	landBlockers    int
-	ownedElsewhere  bool
-	needsGitHub     bool
-	pullRequest     PullRequestDecision
-}
-
-// memberMayLand reports whether a batch may land the run the facts describe.
-// It may not land a run that holds a fixer change, or whose origin is unreachable.
-// Nor one with an entry that ended, stopped or is owned by another machine, or a task branch behind origin.
-// Nor one whose parent or own run another machine owns, whose landing is blocked, or whose landing goes through GitHub.
-// A pull request decision that halts leaves the run out too.
-func memberMayLand(facts memberFacts) bool {
-	if facts.fixerChange || facts.origin.Unreachable {
-		return false
-	}
-	for _, entry := range facts.origin.Entries {
-		switch entry.State {
-		case fabriclayout.EntryEnded, fabriclayout.EntryStopped, fabriclayout.EntryOwnedElsewhere:
-			return false
-		}
-	}
-	// A task branch behind origin would be fast-forwarded by the run's own reconcile first.
-	for _, branch := range facts.origin.Branches {
-		if branch.Slug == facts.slug && branch.Repo == fabriclayout.RepoCode && branch.State == fabriclayout.BranchFastForward {
-			return false
-		}
-	}
-	if facts.parentElsewhere || facts.landBlockers > 0 || facts.ownedElsewhere || facts.needsGitHub {
-		return false
-	}
-	return !facts.pullRequest.Open && facts.pullRequest.Halt == ""
-}
-
-// judgeMember reports whether the caller may land member's run, from reads over that run's own seams alone.
-// The reads run in a fixed order and end at the first fact that leaves the run out,
-// so no later seam is called for such a run.
-// A failed read is returned as the error, with false.
-func (fz *Finalize) judgeMember(ctx context.Context, member batchMember) (bool, error) {
-	deps := member.deps
-	run := &Finalize{deps: deps}
-	facts := memberFacts{slug: member.entry.Slug}
-	reads := []func() error{
-		func() (err error) {
-			facts.fixerChange, err = run.holdsFixerChange()
-			return err
-		},
-		func() (err error) {
-			if deps.Reconcile != nil {
-				facts.origin, err = reconcileReport(ctx, finalizeName, deps.Reconcile)
-			}
-			return err
-		},
-		func() error {
-			if deps.ParentOwner == nil {
-				return nil
-			}
-			parent, err := deps.ParentOwner()
-			facts.parentElsewhere = !parent.Here
-			return err
-		},
-		func() error {
-			if deps.LandBlockers == nil {
-				return nil
-			}
-			blockers, err := deps.LandBlockers()
-			facts.landBlockers = len(blockers)
-			return err
-		},
-		func() (err error) {
-			if deps.OwnedElsewhere != nil && !deps.PushSkipped {
-				_, _, facts.ownedElsewhere, err = deps.OwnedElsewhere()
-			}
-			return err
-		},
-		func() (err error) {
-			facts.needsGitHub, err = run.needsGitHubOnDisk()
-			return err
-		},
-		func() (err error) {
-			facts.pullRequest, err = run.memberPullRequest(ctx)
-			return err
-		},
-	}
-	for _, read := range reads {
-		if err := read(); err != nil {
-			return false, err
-		}
-		if !memberMayLand(facts) {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
-// memberPullRequest decides whether the run's landing goes through a pull request.
-// The decision includes GitHub's rules for the parent branch.
-// With no mode seam wired it decides on none.
-func (fz *Finalize) memberPullRequest(ctx context.Context) (PullRequestDecision, error) {
-	pr := fz.deps.PullRequest
-	if pr.Mode == nil {
-		return PullRequestDecision{}, nil
-	}
-	mode, err := pr.Mode()
-	if err != nil {
-		return PullRequestDecision{}, err
-	}
-	origin, err := pr.Origin()
-	if err != nil {
-		return PullRequestDecision{}, err
-	}
-	hasCommits, err := pr.TaskHasCommits()
-	if err != nil {
-		return PullRequestDecision{}, err
-	}
-	_, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
-	if err != nil {
-		return PullRequestDecision{}, err
-	}
-	beam := NotABeam
-	if pr.BeamRecord != nil {
-		beam = BeamWithoutPullRequest
-	}
-	return resolveWithParentRule(ctx, finalizeName, fz.deps, mode, beam, origin, hasCommits, found)
-}
-
 // landPrefix moves the parent from base onto the last commit of prefix and records the landing of each of its runs.
 // The first commit of prefix is the caller's own, and members holds the runs of every commit.
 // It first runs the caller's owner checks and judges the other runs; it marks one that no longer lands left out.
 // It reports false with a nil ending when it moved nothing and the chain must be built again:
 // for a run left out and for a parent that moved from base.
-// A true answer, or a non-nil ending, ends the call with that ending.
+// A true answer with a nil ending freed the lock for a hold on the caller's own landing.
+// Any other true answer, or a non-nil ending, ends the call with that ending.
 func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base string, prefix []fabricengine.ChainCommit, members []batchMember, notice string) (bool, *ending) {
 	failed := func(what string, err error) (bool, *ending) {
 		return true, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
@@ -921,6 +794,9 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	}
 	if head != base {
 		return false, nil
+	}
+	if stopped, end := fz.stopForHold(ctx); stopped {
+		return true, end
 	}
 
 	mark := landingqueue.MoveMark{Base: base}

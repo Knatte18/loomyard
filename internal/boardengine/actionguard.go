@@ -69,7 +69,7 @@ func tasksBySlug(tasks []Task) map[string]Task {
 }
 
 // prior returns the entry the board held under now's slug, and whether it held one.
-// Its dependencies leave out every slug the write removed from the board, which strips them itself.
+// Its dependencies and holds leave out every slug the write removed from the board, which strips them itself.
 func (w actionWrite) prior(now Task) (Task, bool) {
 	before, existed := w.loaded[now.Slug]
 	if !existed {
@@ -78,14 +78,15 @@ func (w actionWrite) prior(now Task) (Task, bool) {
 	if w.ownRewrite {
 		before.DependsOn = now.DependsOn
 	} else {
-		before.DependsOn = keptDependencies(before.DependsOn, w.loaded, w.after)
+		before.DependsOn = keptSlugs(before.DependsOn, w.loaded, w.after)
 	}
+	before.Holds = keptSlugs(before.Holds, w.loaded, w.after)
 	return before, true
 }
 
-// keptDependencies returns the slugs of dependsOn whose entry the write kept, those of other hubs' entries included.
-func keptDependencies(dependsOn []string, loaded, after map[string]Task) []string {
-	return slices.DeleteFunc(slices.Clone(dependsOn), func(slug string) bool {
+// keptSlugs returns the slugs whose entry the write kept, those of other hubs' entries included.
+func keptSlugs(slugs []string, loaded, after map[string]Task) []string {
+	return slices.DeleteFunc(slices.Clone(slugs), func(slug string) bool {
 		_, held := loaded[slug]
 		_, kept := after[slug]
 		return held && !kept
@@ -93,6 +94,7 @@ func keptDependencies(dependsOn []string, loaded, after map[string]Task) []strin
 }
 
 // replayedOwnWaits returns a function that reports whether a commit's change of a wait on slug is the board's own.
+// A hold of slug counts as a wait on it.
 // parent and commit are the entries before and after the commit, and origin those it is applied onto.
 // The board's own are the waits on an entry the commit took off the board, and on the entry a rename of it added.
 // An entry that origin changed, or gave a new dependent, stays on the board, so no wait on it is the board's own.
@@ -108,7 +110,8 @@ func replayedOwnWaits(parent, commit, origin []Task) func(slug string) bool {
 			changed = !replayFields.Same(now, before)
 		}
 		waitedOnAnew := slices.ContainsFunc(origin, func(t Task) bool {
-			return slices.Contains(t.DependsOn, before.Slug) && !slices.Contains(held[t.Slug].DependsOn, before.Slug)
+			return slices.Contains(t.DependsOn, before.Slug) && !slices.Contains(held[t.Slug].DependsOn, before.Slug) ||
+				slices.Contains(t.Holds, before.Slug) && !slices.Contains(held[t.Slug].Holds, before.Slug)
 		})
 		if !changed && !waitedOnAnew {
 			own[before.Slug], removedIDs[before.ID] = true, true
@@ -151,6 +154,9 @@ func (w actionWrite) judge(now Task) error {
 		if err := w.checkRelease(now); err != nil {
 			return err
 		}
+	}
+	if err := w.checkAddedHolds(before, now); err != nil {
+		return err
 	}
 	return w.checkAddedWaits(before.DependsOn, now)
 }
@@ -252,7 +258,7 @@ func (w actionWrite) checkAddedWaits(before []string, now Task) error {
 // The operator's release stamps the script's name, and any other session's release clears the stamp.
 // A release also clears the facts of the last run.
 // The operator's change of the script on a stamped action moves the stamp to the new name.
-// Another session's change of the script or the dependencies voids the stamp and makes the action a draft.
+// Another session's change of the script, the dependencies or the holds voids the stamp and makes the action a draft.
 func (w actionWrite) stamp(now *Task) {
 	before, existed := w.prior(*now)
 	now.OperatorRelease = before.OperatorRelease
@@ -267,7 +273,7 @@ func (w actionWrite) stamp(now *Task) {
 	case now.OperatorRelease == "":
 	case w.strandName == "" && scriptChanged:
 		now.OperatorRelease = now.Script
-	case w.strandName != "" && (scriptChanged || !slices.Equal(before.DependsOn, now.DependsOn)):
+	case w.strandName != "" && (scriptChanged || !slices.Equal(before.DependsOn, now.DependsOn) || !slices.Equal(before.Holds, now.Holds)):
 		draft := StatusDraft
 		now.OperatorRelease, now.Status = "", &draft
 	}
@@ -289,16 +295,18 @@ func refuseActionStatusPush(store *Store, selector any) error {
 }
 
 // checkActionLocks refuses a write that removes a running action.
-// It also refuses one that changes the script or the dependencies of a running or done action.
-// A dependency the write itself removed from the board is no change.
+// It also refuses one that changes the script, the dependencies or the holds of a running or done action.
+// A dependency or a held task the write itself removed from the board is no change.
 // Nor is one ownWait accepts, whether it was added or removed; a nil ownWait accepts none.
 func checkActionLocks(loaded, after []Task, ownWait func(slug string) bool) error {
 	loadedBySlug, afterBySlug := tasksBySlug(loaded), tasksBySlug(after)
-	othersWaits := func(waits []string) []string {
-		if ownWait == nil {
-			return waits
+	unchanged := func(before, now []string) bool {
+		before = keptSlugs(before, loadedBySlug, afterBySlug)
+		if ownWait != nil {
+			before = slices.DeleteFunc(before, ownWait)
+			now = slices.DeleteFunc(slices.Clone(now), ownWait)
 		}
-		return slices.DeleteFunc(slices.Clone(waits), ownWait)
+		return slices.Equal(before, now)
 	}
 	for _, before := range loaded {
 		if before.Kind != KindAction || (!isRunningAction(before) && !isDone(before)) {
@@ -311,14 +319,14 @@ func checkActionLocks(loaded, after []Task, ownWait func(slug string) bool) erro
 			}
 			continue
 		}
-		if before.Script == now.Script && slices.Equal(othersWaits(keptDependencies(before.DependsOn, loadedBySlug, afterBySlug)), othersWaits(now.DependsOn)) {
+		if before.Script == now.Script && unchanged(before.DependsOn, now.DependsOn) && unchanged(before.Holds, now.Holds) {
 			continue
 		}
 		if isRunningAction(before) {
-			return fmt.Errorf("action %q is running, and its %s and depends_on stand while it runs: way forward: wait until its script has ended, "+
-				"or have the operator or an orch end it with `lym action stop %s`", before.Slug, scriptKey, before.Slug)
+			return fmt.Errorf("action %q is running, and its %s, depends_on and %s stand while it runs: way forward: wait until its script has ended, "+
+				"or have the operator or an orch end it with `lym action stop %s`", before.Slug, scriptKey, holdsKey, before.Slug)
 		}
-		return fmt.Errorf("action %q is done, and its %s and depends_on stay as the record of what ran: way forward: file a new action", before.Slug, scriptKey)
+		return fmt.Errorf("action %q is done, and its %s, depends_on and %s stay as the record of what ran: way forward: file a new action", before.Slug, scriptKey, holdsKey)
 	}
 	return nil
 }

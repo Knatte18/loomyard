@@ -85,9 +85,9 @@
 //
 // An action runs one script of the hub's action config in the prime, once the entries it waits on have landed.
 // It has no run and lands no code, and it stands outside every project.
-// It carries a slug, title, brief, body, `script`, depends_on, a park and a status.
+// It carries a slug, title, brief, body, `script`, depends_on, `holds`, a park and a status.
 // A write giving it another field is refused.
-// No write changes an entry's kind to or from action, and only an action carries a script.
+// No write changes an entry's kind to or from action, and only an action carries a script or `holds`.
 // Config.ActionScripts reads the configured scripts.
 // A write that sets the script to a name they lack is refused, listing the names they hold.
 // An action whose script has left the config still takes every other write.
@@ -104,8 +104,8 @@
 // An ended run stamps the commit the script ran at, when it settled and, for a failed one, why.
 // The next release clears those facts, and a payload naming one is refused.
 // The release of a failed action is its retry.
-// A running action takes no status, no removal, no rename and no change of its script or depends_on.
-// A done one takes no change of those two fields.
+// A running action takes no status, no removal, no rename and no change of its script, depends_on or `holds`.
+// A done one takes no change of those three fields.
 // The board's own strip of a removed slug and its rewrite of a renamed one pass both locks.
 // On a direct write, so does the move a raddle filing makes of a wait onto the filed parts.
 //
@@ -115,14 +115,24 @@
 // The operator's release stamps the script's name on the action as `operator_release`,
 // and a release by any other session clears the stamp.
 // The operator's own change of the script moves the stamp to the new name.
-// Another session's change of the script or of depends_on on a stamped action clears the stamp and makes it a draft.
-// The board's own strips and rewrites of depends_on keep the stamp.
+// Another session's change of a stamped action's script, depends_on or `holds` clears the stamp and makes it a draft.
+// The board's own strips and rewrites of depends_on and `holds` keep the stamp.
 // A payload naming the stamp is refused as an unknown field.
 //
 // A write that adds a wait on an entry inside an open beam is refused, naming the outermost open beam to wait on instead.
 // In the cycle check, an action that is not done also waits for every front task of the prime not done or abandoned.
-// The rules on scripts, writers, releases and added waits run only on a direct write;
+// The rules on scripts, writers, releases, added waits and added holds run only on a direct write;
 // the locks of a running and a done action hold in the replay too.
+//
+// `holds` names tasks that must not land before the action is done, and HoldingActions reads which actions hold a task.
+// The hold stands from the write that names the task until the action is done or removed, or the slug is taken off.
+// So it stands while the action is a draft, parked, waiting, running or failed.
+// A write that adds a slug is refused when the script lacks `holds_landings`.
+// So is one that adds a front task or a slug that is no open task.
+// A slug already listed is not judged again, but a new script must have `holds_landings` while any is listed.
+// Every strip and rewrite of depends_on treats `holds` alike, bar the move a raddle filing makes.
+// In the cycle check a held open task waits for the action, and nothing else reads that edge, so no task's start waits.
+// A replay refuses the removal of an entry that an action on origin's board still holds.
 //
 // # Labels
 //

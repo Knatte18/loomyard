@@ -165,6 +165,24 @@ func TestStore_Entries(t *testing.T) {
 				}
 			}
 		}},
+		{"JoinDropsAFailedOutcomeGivenUntilRejoinAndKeepsALaterVerdict", func(t *testing.T, store *Store) {
+			join(t, store, testEntry("alpha", 1))
+			if err := store.FailUntilRejoin("alpha", "c1"); err != nil {
+				t.Fatal(err)
+			}
+			join(t, store, testEntry("alpha", 2))
+			if got, _ := read(t, store, "alpha"); got.Outcome != "" || got.Commit != "" {
+				t.Errorf("Join over a failed outcome given until rejoin = outcome %q, commit %q; want both empty", got.Outcome, got.Commit)
+			}
+			if err := store.FailUntilRejoin("alpha", "c1"); err != nil {
+				t.Fatal(err)
+			}
+			setOutcome(t, store, "alpha", OutcomeFailed, "c2")
+			join(t, store, testEntry("alpha", 3))
+			if got, _ := read(t, store, "alpha"); got.Outcome != OutcomeFailed || got.Commit != "c2" {
+				t.Errorf("Join over a later verdict = outcome %q, commit %q; want failed, c2", got.Outcome, got.Commit)
+			}
+		}},
 		{"JoinKeepsLandedOnlyForTheSameHead", func(t *testing.T, store *Store) {
 			join(t, store, testEntry("alpha", 1))
 			setOutcome(t, store, "alpha", OutcomeLanded, "c1")

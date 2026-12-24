@@ -24,7 +24,7 @@ credit_loomyard: "LoomYard https://github.com/Knatte18/loomyard"  # credit block
 credit_engines:  # engine name to the credit block item listed when that engine ran a session in the task; an engine left out or set to "" adds nothing
   claude: "Claude Code <noreply@anthropic.com>"
   codex: "Codex https://github.com/openai/codex"
-deploy: ""  # shell command batten's Land row runs in the prime after a landing into a branch listed in landing.deploy_branches; empty runs nothing
+deploy: ""  # shell command batten's Land row runs in the prime after a landing into a branch listed in landing.deploy_branches; it runs after every such landing, so for a script at one chosen moment use an action on the board (action.scripts); empty runs nothing
 fixer: opus[high]  # model-spec for the merge fixer session that Finalize runs to fix a merge or test failure, and for the fix review Finalize runs over a fixer change past the caps (see contracts/specs/llm-model-spec.md)
 fixer_timeout_min: 60  # minutes one fixer turn, or the fix review session, may run
 finalize_fix_attempts: 2  # fixer turns one Finalize row entry may spend

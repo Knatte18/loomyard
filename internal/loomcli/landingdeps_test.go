@@ -163,6 +163,10 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 		}
 	}
 
+	if deps.Hold.Actions == nil || deps.Hold.ShowStatus == nil {
+		t.Error("landingDeps(...).Hold has a nil seam; want both populated")
+	}
+
 	detach := reflect.ValueOf(deps.Detach)
 	for i := 0; i < detach.NumField(); i++ {
 		if detach.Field(i).IsZero() {

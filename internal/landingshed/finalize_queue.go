@@ -277,6 +277,23 @@ func (fz *Finalize) ownLandingCommit() (string, bool, error) {
 	return head, false, nil
 }
 
+// landedOnParent reports whether the run's queue entry is landed at the current task head, on a commit the parent holds.
+// It is false for a run with no landing queue.
+func (fz *Finalize) landedOnParent() (bool, error) {
+	if fz.deps.Queue == nil {
+		return false, nil
+	}
+	entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
+	if err != nil || !found || entry.Outcome != landingqueue.OutcomeLanded {
+		return false, err
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil || head != entry.TaskHead {
+		return false, err
+	}
+	return fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
+}
+
 // holdsFixerChange reports whether the run's attempt record holds a fixer change in the current row entry.
 // A record that does not decode counts as holding one.
 func (fz *Finalize) holdsFixerChange() (bool, error) {
@@ -289,9 +306,17 @@ func (fz *Finalize) holdsFixerChange() (bool, error) {
 
 // keepOutOfBatches gives the run's queue entry the failed outcome at the task head when it has none,
 // so no leader takes the run while its parent lock is freed.
-// It is freed for a session that works on the run's branch, and for a wait until queued runs have landed.
+// It is freed for a session that works on the run's branch, and for a wait until queued runs have landed or a hold ends.
 // It returns nil when the call goes on.
 func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
+	return fz.failUndecidedEntry(ctx, func(head string) error {
+		return fz.deps.Queue.SetOutcome(fz.deps.Slug, landingqueue.OutcomeFailed, head)
+	})
+}
+
+// failUndecidedEntry calls setFailed with the task head when the run's queue entry has no outcome.
+// It returns nil when the call goes on.
+func (fz *Finalize) failUndecidedEntry(ctx context.Context, setFailed func(head string) error) *ending {
 	if fz.deps.Queue == nil {
 		return nil
 	}
@@ -309,7 +334,7 @@ func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	if err != nil {
 		return failed("read the task head", err)
 	}
-	if err := fz.deps.Queue.SetOutcome(fz.deps.Slug, landingqueue.OutcomeFailed, head); err != nil {
+	if err := setFailed(head); err != nil {
 		return failed("set the failed outcome", err)
 	}
 	return nil

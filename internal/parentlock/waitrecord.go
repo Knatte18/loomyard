@@ -17,10 +17,13 @@ import (
 const waitRecordName = "parent-lock-wait.json"
 
 // Wait is the record of a run waiting for the lock on Branch, held by the run with slug Holder.
+// Hold is set instead of Holder while the run asks for no lock yet because its landing is held.
+// It then names what holds the landing, as in "action A3".
 // PID and StartTime name the waiting process, so a record left by a dead step is recognisable.
 type Wait struct {
 	Branch    string    `json:"branch"`
 	Holder    string    `json:"holder"`
+	Hold      string    `json:"hold,omitempty"`
 	PID       int       `json:"pid"`
 	StartTime string    `json:"start_time"`
 	Started   time.Time `json:"started"`
