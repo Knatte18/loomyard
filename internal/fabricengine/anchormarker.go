@@ -17,8 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// refuseEmptyOwnMarker returns nil unless the marker file at the weft worktree root at weftPath is blank.
-// It returns an error naming the file and the way forward when the file is present and blank.
+// refuseEmptyOwnMarker returns an error naming the file and the way forward
+// when the marker file at the weft worktree root at weftPath is present and blank, and nil otherwise.
 // It touches nothing.
 func refuseEmptyOwnMarker(weft *gitrepo.Repo, weftPath string) error {
 	markerPath := filepath.Join(weftPath, lymcwd.AnchorFileName)
@@ -34,7 +34,7 @@ func refuseEmptyOwnMarker(weft *gitrepo.Repo, weftPath string) error {
 
 // commitAnchorMarker writes anchor into the marker file at the root of the weft worktree and commits that one path.
 // It holds the weft write lock for both, pushes nothing, and returns the commit's SHA, empty when nothing changed.
-// The write goes through an os.Root, so a marker path replaced by a link cannot redirect it out of the worktree.
+// A marker path replaced by a link cannot redirect the write out of the worktree.
 func commitAnchorMarker(rec *Mutations, weft *gitrepo.Repo, weftPath, anchor, subject string) (string, error) {
 	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
@@ -81,7 +81,6 @@ func committedMarker(repo *gitrepo.Repo, repoDir, rev string) (marker string, fo
 }
 
 // treeAnchor answers the anchor of the branch at rev: its committed marker, else a tree-derived anchor, else fallback.
-// A committed marker that is no usable anchor is an error naming it.
 func treeAnchor(repo *gitrepo.Repo, repoDir, rev string, names []string, fallback string) (string, error) {
 	marker, found, err := committedMarker(repo, repoDir, rev)
 	if err != nil {

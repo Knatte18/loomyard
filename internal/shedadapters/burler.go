@@ -33,7 +33,6 @@ const (
 
 // roundReviewPath returns round n's review file path under runDir, joined as "round-<n>-review.md".
 // n is rendered as a plain positive decimal with no leading zeros and no attempt suffix.
-// The attempt-distinguishing token is carried by the run options, never by this path.
 func roundReviewPath(runDir string, n int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-review.md", n))
 }
@@ -45,7 +44,7 @@ func roundFixerReportPath(runDir string, n int) string {
 }
 
 // roundComplete reports whether round n's review, fixer-report and acceptance record all exist in runDir.
-// The triple is the single completion test: a review missing its fixer report or acceptance record reads as incomplete.
+// The triple is the single completion test.
 func roundComplete(runDir string, n int) bool {
 	if _, err := os.Stat(roundReviewPath(runDir, n)); err != nil {
 		return false
@@ -59,9 +58,8 @@ func roundComplete(runDir string, n int) bool {
 
 // ParseRoundReviewName reports whether name has the exact round-<n>-review.md shape, and returns n on a match.
 // The digits between the affixes must be a non-empty run with no leading zero and a value of at least 1.
-// A stamped archive sibling (round-2-review-20260820T101500Z.md) fails the match.
-// So does an attempt-suffixed token (round-3b-review.md), a zero-padded token, or any other unrelated name.
-// Such names are ignored: never adopted, never deleted.
+// A stamped archive sibling (round-2-review-20260820T101500Z.md) fails the match,
+// and so does an attempt-suffixed token (round-3b-review.md).
 func ParseRoundReviewName(name string) (int, bool) {
 	if !strings.HasPrefix(name, roundReviewFilePrefix) || !strings.HasSuffix(name, roundReviewFileSuffix) {
 		return 0, false
@@ -82,15 +80,15 @@ func ParseRoundReviewName(name string) (int, bool) {
 	return n, true
 }
 
-// highestCompleteRound scans runDir's directory entries and returns the highest n whose round is complete.
-// It returns 0 (and a nil error) when runDir is absent, which is not an error, and wraps any other os.ReadDir failure.
+// highestCompleteRound returns the highest n whose round is complete in runDir,
+// and 0 (and a nil error) when runDir is absent.
 // Only names of the exact round-<n>-review.md shape are considered.
-// The triple is the completion test, never the review alone.
+// The completion test must never be the review alone.
 // A process killed between the review row and the fix row leaves a review with no fixer report beside it,
 // and no exit path runs to clean it up.
-// Under a review-only test the next call would hydrate a fixer report that burlerengine's requireExistingPaths rejects.
-// The segment would then be wedged permanently.
-// Under the triple, the orphan means the round is incomplete and is re-run.
+// Under a review-only test the next call would hydrate that missing fixer report, which is rejected,
+// and the segment would be wedged permanently.
+// Such a round is incomplete and is re-run.
 // The segment's Bouncer does not run this test: it resolves its round from the review file alone.
 // That is safe only because a killed process leaves current_producer naming the review or fix row,
 // so that row re-resolves the same round and archives the orphan before the Bouncer runs.
@@ -123,7 +121,7 @@ func highestCompleteRound(runDir string) (int, error) {
 
 // hydrationPaths returns the review path and the fixer-report path of every complete round below current.
 // The paths come in ascending round order.
-// Only complete rounds count, so hydration never names a fixer report that does not exist.
+// So every fixer report it names exists.
 func hydrationPaths(runDir string, current int) (reviews []string, fixerReports []string, err error) {
 	for n := 1; n < current; n++ {
 		if !roundComplete(runDir, n) {

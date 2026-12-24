@@ -1,4 +1,6 @@
-// samplersession_test.go covers the Sampler-Session row: how it starts, reuses and resumes its session, how its wait spaces wakes on an injected clock, and what each done flag, pause and failure ends it with.
+// samplersession_test.go covers the Sampler-Session row:
+// how it starts, reuses and resumes its session, how its wait spaces wakes on an injected clock,
+// and what each done flag, pause and failure ends it with.
 
 package loomshed
 
@@ -21,7 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeSamplerSessions is a SamplerSessions that records every start with its resume id and every stop, and keeps a live set.
+// fakeSamplerSessions is a SamplerSessions that records every start with its resume id and every stop,
+// and keeps a live set.
 type fakeSamplerSessions struct {
 	mu       sync.Mutex
 	live     map[string]bool
@@ -37,6 +40,7 @@ type fakeSamplerSessions struct {
 
 var _ SamplerSessions = (*fakeSamplerSessions)(nil)
 
+// StartSession records spec's resume id, resume run directory and row name, and returns a new live session.
 func (f *fakeSamplerSessions) StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -56,6 +60,7 @@ func (f *fakeSamplerSessions) StartSession(spec shuttleengine.Spec) (shuttleengi
 	return result, nil
 }
 
+// StopStrand records the stop of guid and marks its strand as no longer live.
 func (f *fakeSamplerSessions) StopStrand(guid string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -64,6 +69,7 @@ func (f *fakeSamplerSessions) StopStrand(guid string) error {
 	return nil
 }
 
+// isLive reports whether the strand guid is live.
 func (f *fakeSamplerSessions) isLive(guid string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -85,7 +91,8 @@ type samplerWorld struct {
 	sleeps      []time.Duration
 	sleepBudget int
 	stamp       int
-	// covered answers PauseCovered at the n-th (1-based) wake; nil covers nothing.
+	// covered answers PauseCovered at the n-th (1-based) wake;
+	// nil covers nothing.
 	covered     func(n int) bool
 	coveredErr  error
 	dirty       [][]string
@@ -102,6 +109,8 @@ type samplerWorld struct {
 	watch   chan struct{}
 }
 
+// newSamplerWorld returns a world whose record paths are in a temporary directory,
+// and the context its call runs in, which is cancelled at the latest when the test ends.
 func newSamplerWorld(t *testing.T) (*samplerWorld, context.Context) {
 	t.Helper()
 	dir := t.TempDir()
@@ -145,6 +154,7 @@ func (w *samplerWorld) raiseFlag() {
 	}
 }
 
+// deps returns the SamplerDeps of the world's fake sessions, record paths and scripted seams.
 func (w *samplerWorld) deps() SamplerDeps {
 	deps := SamplerDeps{
 		RecordPath:     w.recordPath,
@@ -213,7 +223,6 @@ func (w *samplerWorld) advance(d time.Duration) error {
 	return nil
 }
 
-// TestSamplerSession covers the row's session start, reuse and resume, the done flag's judgement on entry and during the wait, the pause, the dead-strand halt, the failures of its seams, and the cancelled context.
 func TestSamplerSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -231,7 +240,8 @@ func TestSamplerSession(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(w *samplerWorld)
-		// wantErr is a substring of the returned error; "cancelled" means the call's context was cancelled.
+		// wantErr is a substring of the returned error;
+		// "cancelled" means the call's context was cancelled.
 		wantErr     string
 		wantOutcome shedengine.Outcome
 		wantReason  []string
@@ -506,7 +516,6 @@ func TestSamplerSession(t *testing.T) {
 	}
 }
 
-// TestSamplerSession_WaitSpacing covers the wait's wakes: they start a second apart and double to a minute while nothing changes, and a Watch delivery cuts a long sleep short and returns the interval to a second.
 func TestSamplerSession_WaitSpacing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -561,10 +570,6 @@ func TestSamplerSession_WaitSpacing(t *testing.T) {
 	})
 }
 
-// TestSamplerSession_SubjectGone covers the end of a session whose subject went while it ran.
-// The row reads the subject at most every five minutes and goes on over a failed read.
-// Once the subject is gone it stops the session and is Done with no flag, over a dirty checkout too.
-// A read that does not return holds back no wake, so a done flag still ends the row.
 func TestSamplerSession_SubjectGone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

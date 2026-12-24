@@ -19,6 +19,7 @@ import (
 // writeOverridesRecordOperation names the child operation that rewrites the record of written local overrides.
 const writeOverridesRecordOperation = "write-seedchild-overrides-record"
 
+// init registers the child operation that rewrites the record of written local overrides.
 func init() {
 	fsizekit.Register(writeOverridesRecordOperation, func(scratchDir string) error {
 		producer := &seedChildProducer{name: "seedchild", scratchDir: scratchDir}

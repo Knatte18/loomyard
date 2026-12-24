@@ -83,7 +83,7 @@ type OriginLayout struct {
 	// LegacyBranch names that board branch, whether or not origin holds it.
 	LegacyBranch string
 	// AnchorFile and LymDir name what the code branches of the earlier layout track.
-	// A refusal words them, and the parse leaves both empty.
+	// Both are empty in a parsed layout.
 	AnchorFile string
 	LymDir     string
 }

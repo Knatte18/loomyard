@@ -1,8 +1,6 @@
-// bouncer_stalemate_test.go covers the Bouncer's stalemate escalation.
-// It covers the post-fix target id a judged round records.
-// It covers the count of unchanged rounds in a row and the escalation itself.
-// It also covers how the escalation yields to the soft-cap rule and how its decisions are settled.
-// It covers the stalemate a carried finding raises when the fixer defers it again.
+// bouncer_stalemate_test.go covers the Bouncer's stalemate escalation, the post-fix target id a judged round records,
+// the count of unchanged rounds in a row, how the escalation yields to the soft-cap rule, how its decisions are settled,
+// and the stalemate a carried finding raises when the fixer defers it again.
 
 package shedadapters
 

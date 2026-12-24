@@ -26,29 +26,21 @@ type guardOutcome struct {
 	intact func(t *testing.T)
 }
 
-// TestDestructionGate_RefusesOrActsPerCheck drives the verbs that destroy, one row per check of the destruction gate.
-// An unwire naming a junction that resolves outside its worktree is refused at containment.
-// A pair reset aimed at the hub's prime checkout is refused at ownership.
-// A pair reset over tracked changes outside its own paths is refused at dirtiness and moves nothing.
-// A parent reset over a tracked change on a path it rewrites is refused at dirtiness and moves nothing.
-// A parent reset of a branch moved since it was judged is refused and moves nothing.
-// A removal over an untracked file is refused unforced, and with force it takes the pair down:
-// force answers dirtiness.
-// A forced removal of a worktree the repository does not register as the pair's is still refused.
-// Force answers nothing but dirtiness.
-// Every refused row leaves its target standing.
 func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// wantCheck names the gate check that refuses; empty means the row is not a gate refusal.
+		// wantCheck names the gate check that refuses;
+		// empty means the row is not a gate refusal.
 		wantCheck fabricengine.Check
-		// wantErr is whether the verb returns an error; a row with a wantCheck always does.
+		// wantErr is whether the verb returns an error;
+		// a row with a wantCheck always does.
 		wantErr    bool
 		wantStands bool
-		// withPair copies a hub that holds the pair hubforge.TemplatePairSlug; the others copy a hub with no pair.
+		// withPair copies a hub that holds the pair hubforge.TemplatePairSlug;
+		// the others copy a hub with no pair.
 		withPair bool
 		act      func(t *testing.T, h *hubforge.Hub) guardOutcome
 	}{
@@ -209,6 +201,7 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				}}
 			},
 		},
+		// Force answers dirtiness and nothing else.
 		{
 			name:       "ForcedRemoveOfAWorktreeTheRepositoryDoesNotRegisterAsAPairIsStillRefused",
 			wantErr:    true,
@@ -261,11 +254,6 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 	}
 }
 
-// TestRequiredSeams_RefuseAVerbBeforeItActs drives the verbs that need a process-wide seam while that seam is unset.
-// A run-record read and a transition return each refuse naming the status codec.
-// Neither moves origin's tracking ref or the records branch.
-// A pull and an add refuse naming the run-record paths before they move a head or make a branch, worktree or lock.
-// A refused verb records no mutation.
 // Not parallel: it unsets seams every verb in the process reads.
 func TestRequiredSeams_RefuseAVerbBeforeItActs(t *testing.T) {
 	tiergate.Require(t, 1)

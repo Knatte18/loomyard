@@ -1,4 +1,5 @@
-// recordwrite.go implements the Record-Write producer: a Go row that writes a loom run's decision record and support log from the run's board entry, with no agent.
+// recordwrite.go implements the Record-Write producer:
+// a Go row that writes a loom run's decision record and support log from the run's board entry, with no agent.
 
 package loomshed
 
@@ -24,7 +25,8 @@ type RecordWriteDeps struct {
 	DiscussionDir string
 	// ReadBody returns the run's board entry body, with found false when the board holds no entry for the run.
 	ReadBody func() (body string, found bool, err error)
-	// ReadStored returns the stored record; found is true only when the entry is flagged discussed and its file exists.
+	// ReadStored returns the stored record;
+	// found is true only when the entry is flagged discussed and its file exists.
 	ReadStored func() (record []byte, found bool, err error)
 	// Commit commits the discussion directory.
 	// It is a no-op on a directory with no uncommitted change.
@@ -72,7 +74,8 @@ var recordSections = []string{
 }
 
 // BoardRecord renders the decision record of a run whose task is body.
-// The Goal section holds body verbatim in one fenced markdown block, and the other required sections follow empty.
+// The Goal section holds body verbatim in one fenced markdown block,
+// and the other required sections follow empty.
 // The fence is one backtick longer than the longest backtick run in body, and never shorter than three.
 // So no line of body, a heading or a fence of its own included, opens or closes a section of the record.
 func BoardRecord(body string) []byte {
@@ -137,20 +140,19 @@ func StoredRecordSupportLog() []byte {
 }
 
 // Call implements shedengine.ShedProducer.
-// It removes the torn temp files a crash left in the discussion directory.
-// It writes whichever of the record and the support log is missing, and it commits the pair.
-// On success it reports Done with the record as its pointer.
-// A missing record is the board entry's stored decision record, written verbatim, when the entry has one;
-// otherwise it is rendered from the entry's body.
-// A missing support log is the stored-record log when the entry has a stored record;
-// otherwise it is the board-rendered log, whether or not the record was missing too.
-// In the stored-only mode that otherwise case is a log that makes no claim about the record's source.
+// It writes whichever of the record and the support log is missing, commits the pair,
+// and reports Done with the record as its pointer.
+// It also removes the torn temp files a crash left in the discussion directory.
+// A missing record is the board entry's stored decision record, verbatim, when the entry has one,
+// and otherwise is rendered from the entry's body.
+// A missing support log is the stored-record log when the entry has a stored record,
+// and otherwise the board-rendered log, whether or not the record was missing too.
+// In the stored-only mode that other log makes no claim about the record's source, and the body is never read.
 // A file that exists is never overwritten, so a resume keeps every entry added to the record after it was written.
-// The commit runs on every call, so a pair a crash left written but uncommitted is committed on resume.
-// A board with no entry for the run is Stuck, and so is an entry body holding a CLI error envelope, with nothing written.
-// In the stored-only mode the body is never read.
-// There a missing record with no stored record is Stuck with that mode's reason, and nothing is written.
-// A read, write or commit failure is a returned error.
+// A resume also commits a pair a crash left written but uncommitted.
+// With the record missing and no stored record, it is Stuck with nothing written
+// when the board holds no entry for the run or the entry's body holds a CLI error envelope,
+// and in the stored-only mode always, with that mode's reason.
 func (p *recordWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -249,7 +251,7 @@ func (p *recordWrite) fail(ctx context.Context, step string, err error) error {
 }
 
 // removeTornFiles removes every temp file directly in the discussion directory that an interrupted atomic write left.
-// The discussion commit stages the whole directory, so a left file would be committed.
+// A file left there would be committed with the directory.
 func (p *recordWrite) removeTornFiles() error {
 	entries, err := os.ReadDir(p.deps.DiscussionDir)
 	if os.IsNotExist(err) {
@@ -270,7 +272,7 @@ func (p *recordWrite) removeTornFiles() error {
 	return nil
 }
 
-// missingFile reports whether path does not exist, and returns any other stat failure.
+// missingFile reports whether path does not exist.
 func missingFile(path string) (bool, error) {
 	_, err := os.Stat(path)
 	if os.IsNotExist(err) {

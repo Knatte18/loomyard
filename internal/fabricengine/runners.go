@@ -25,6 +25,7 @@ type registeredRunner func(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 // It is filled at init, since some runners run a rule of their own through it.
 var runnerRegistry map[fabriccore.ActionKind]registeredRunner
 
+// init registers the runner of each action kind.
 func init() {
 	runnerRegistry = map[fabriccore.ActionKind]registeredRunner{
 		fabriccore.ActionWorktreeRemove: runWorktreeRemove,
@@ -136,7 +137,7 @@ func init() {
 
 // runEnv is what the registry's runners of one rule run share:
 // the reader whose repository handles they use, the mutation record, the ownership token store and the hub.
-// The verb sets the handles of the seams its rule calls.
+// The handle of each seam a rule calls must be set before the run.
 // It is not safe for concurrent use.
 type runEnv struct {
 	topology *Topology
@@ -176,6 +177,7 @@ type runEnv struct {
 	squash squashHooks
 }
 
+// originRead returns the function that runs one origin read and decides whether a failed one runs again.
 func (env *runEnv) originRead() func(side string, read func() error) error {
 	if env.readOrigin == nil {
 		return readOriginOnce
@@ -193,6 +195,7 @@ func newRunEnv(t *Topology, l *lymcwd.Location, rec *Mutations, reader *snapshot
 	return env
 }
 
+// runner returns the runner of kind, bound to this run, and reports whether there is one.
 func (env *runEnv) runner(kind fabriccore.ActionKind) (producingRunner, bool) {
 	run, held := runnerRegistry[kind]
 	if !held {
@@ -201,6 +204,8 @@ func (env *runEnv) runner(kind fabriccore.ActionKind) (producingRunner, bool) {
 	return func(action fabriccore.Action) (fabriccore.Produced, error) { return run(env, action) }, true
 }
 
+// storeDir returns the directory of the store's repository:
+// the verb's worktree for the code store, and the records repository root otherwise.
 func (env *runEnv) storeDir(store fabriccore.Store) (string, error) {
 	if store == fabriccore.StoreCode {
 		return env.location.WorktreePath(), nil
@@ -224,12 +229,14 @@ func (env *runEnv) codeLayout(path string) (*lymcwd.Location, error) {
 	return layout, nil
 }
 
+// locationAt returns a copy of the verb's location with its anchor set to anchor.
 func (env *runEnv) locationAt(anchor string) *lymcwd.Location {
 	at := *env.location
 	at.AnchorRel = anchor
 	return &at
 }
 
+// namedPair returns the layout of the hub's worktree slug, at its own anchor.
 func (env *runEnv) namedPair(slug string) (*lymcwd.Location, error) {
 	pair, err := lymcwd.NamedWorktree(env.location.HubPath, slug)
 	if err != nil {
@@ -265,7 +272,7 @@ func runWeftBranchResolve(env *runEnv, action fabriccore.Action) (fabriccore.Pro
 // runWorktreeAdd adds a worktree at the action's Path to its store's repository.
 // A records worktree goes over the existing records branch Ref and gets its lock directory.
 // A code worktree goes over the branch Ref, and NewBranch creates that branch, tracking origin's with Origin.
-// Every add goes through containedWorktreeAdd, so a symlink toggled at Path cannot carry the worktree outside the hub.
+// For every add, a symlink toggled at Path cannot carry the worktree outside the hub.
 func runWorktreeAdd(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if action.Store == fabriccore.StoreCode {
 		return fabriccore.Produced{}, addCodeWorktree(env, action)
@@ -344,6 +351,8 @@ func runLockDirRestore(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 	return fabriccore.Produced{RestoredLockDir: lockDir}, nil
 }
 
+// runAnchorMarkerCommit writes the anchor Paths[0] to the anchor marker of the records worktree at the action's Path,
+// and commits the marker with Message as the subject.
 func runAnchorMarkerCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	_, err := commitAnchorMarker(env.rec, env.reader.repo(action.Path), action.Path, action.Paths[0], action.Message)
 	return fabriccore.Produced{}, err
@@ -404,8 +413,7 @@ func runWeftPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 // runRecordsReplay replays the local commits of the checkout at the action's Path onto its Ref.
 // It produces the conflicting paths it stopped on.
 // A records replay takes the push lock and the write lock of the run's records worktree.
-// After a refusal over uncommitted paths it reads those paths before it releases the locks,
-// so no writer changes them in between, and produces them instead.
+// After a refusal over uncommitted paths it produces those paths instead, as they stood at the refusal.
 func runRecordsReplay(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if action.Store == fabriccore.StoreBolt {
 		return replayBoardCheckout(env.rec, action)
@@ -459,8 +467,7 @@ func replayBoardCheckout(rec *Mutations, action fabriccore.Action) (fabriccore.P
 }
 
 // runWorktreePrune prunes the stale worktree registrations of the action's store.
-// A failed prune leaves a stale registration a later prune or reconcile reports.
-// Only an unresolvable repository therefore fails.
+// A failed prune fails nothing and leaves the stale registration.
 func runWorktreePrune(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	dir, err := env.storeDir(action.Store)
 	if err != nil {
@@ -604,7 +611,7 @@ func runTag(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) 
 	return fabriccore.Produced{}, nil
 }
 
-// runTagPush pushes the action's archive tag to its store's origin, retrying with the run's sleep between attempts.
+// runTagPush pushes the action's archive tag to its store's origin, retrying a failed push.
 // Every failure wraps ErrArchiveFailed.
 func runTagPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	dir, err := env.storeDir(action.Store)
@@ -647,9 +654,8 @@ func runPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error)
 // runSeamCall calls the seam the action names.
 // The teardown child seam runs or hands over the job under the held teardown lock, which it releases;
 // a failure of its remote steps is produced and fails no action.
-// The pair hand-over seam drops what the hub records of the removed pair and tidies both stores under that lock.
-// None of it therefore races the child.
-// A retry that left the commits to the branch's next push fails with errRetryDeferred.
+// The pair hand-over seam drops what the hub records of the removed pair and tidies both stores under that lock,
+// so none of it races the child.
 func runSeamCall(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	switch action.Seam {
 	case fabriccore.SeamRejectionRetry:

@@ -1,6 +1,6 @@
 // multillm.go implements MultiLLMProducer, the adapter over one seat table of a chair and its advisors.
-// The chair's result decides the step as one shuttle run's does, unless a writer seat ended the step first;
-// writerExit maps the writer seat's ending instead.
+// The chair's result decides the step as a single run's does, unless a writer seat ended the step first;
+// that seat's ending then decides it.
 
 package shedadapters
 
@@ -19,11 +19,9 @@ import (
 // multiLLMEngineLabel is the short engine label that the producer's log lines and error text carry.
 const multiLLMEngineLabel = "seats"
 
-// SeatRunner is the seam through which a producer drives one table of seats.
+// SeatRunner is the seam for driving one table of seats.
 // Probe reports which seats of a previous session are still live.
 // Resume completes a table whose chair is live, and Run starts the table fresh.
-// It is handle-shaped, not result-shaped:
-// the engine behind it holds several live runs at once and sends into the chair's while it waits.
 type SeatRunner interface {
 	Probe(table seatengine.Table) (seatengine.LiveTable, error)
 	Resume(table seatengine.Table, live seatengine.LiveTable) (seatengine.Result, error)
@@ -33,11 +31,9 @@ type SeatRunner interface {
 // Compile-time proof that *seatengine.Engine satisfies SeatRunner.
 var _ SeatRunner = (*seatengine.Engine)(nil)
 
-// MultiLLMProducer is the shedadapters adapter over one seatengine table.
-// Each Call probes the table for a live chair.
-// It resumes a live chair, or else archives every seat's stale outputs and runs the table fresh,
-// and it maps the chair's result onto the shedengine.ShedProducer contract.
-// An advisor's result is logged only, since an advisor's death weakens nothing the chair decided;
+// MultiLLMProducer is a producer over one table of seats, a chair and its advisors.
+// The chair's result decides the step, and an advisor's result is logged only,
+// since an advisor's death weakens nothing the chair decided;
 // a writer that ended the step decides it instead.
 // A chair that started and timed out is Stuck, not an error, so the run halts blocked with a reason that can be resumed.
 // Such a Stuck names the session-timeout cause.
@@ -67,7 +63,7 @@ type TableSource func() (seatengine.Table, error)
 
 // NewMultiLLMProducer returns a MultiLLMProducer identified as name, running table through seats.
 // A nil now defaults to time.Now; it resolves only the archive filename's same-second collision suffix.
-// The table is validated by the seat runner on every call.
+// The table is validated on every call, not at construction.
 func NewMultiLLMProducer(name string, table seatengine.Table, seats SeatRunner, now func() time.Time) *MultiLLMProducer {
 	if now == nil {
 		now = time.Now
@@ -77,10 +73,9 @@ func NewMultiLLMProducer(name string, table seatengine.Table, seats SeatRunner, 
 
 // NewMultiLLMProducerSourced returns a MultiLLMProducer identified as name.
 // It builds its table from tables on every call and runs it through seats.
-// A non-nil prepareFreshSpawn runs on the fresh path only.
-// It runs after the probe finds no live chair and before the stale outputs are archived.
+// A non-nil prepareFreshSpawn runs only when no chair is live, before the stale outputs are archived.
 // Its error fails the call with nothing archived and no seat started.
-// The text it returns becomes the table's Amendment, which the seat engine appends to the lead's prompt.
+// The text it returns is appended to the lead's prompt.
 // A nil now defaults to time.Now.
 func NewMultiLLMProducerSourced(name string, tables TableSource, seats SeatRunner, now func() time.Time, prepareFreshSpawn func() (string, error)) *MultiLLMProducer {
 	if now == nil {
@@ -106,14 +101,7 @@ func (p *MultiLLMProducer) ParentSettlesGates(names ...string) *MultiLLMProducer
 }
 
 // Call runs one MultiLLMProducer iteration.
-// It entry-checks the context and probes the table's seats.
-// If a chair is live, it resumes the chair and maps its result.
-// Otherwise it prepares a fresh spawn;
-// it archives every seat's stale outputs, runs the table fresh, and maps the chair's result.
-// The table is the source's answer, evaluated once before the probe, or the constructed table when there is no source.
-// The probe runs before anything is archived, because archiving renames files a live seat may be about to write.
-// A probe that finds the chair not live has already stopped every live advisor;
-// the preparation and the archive therefore never run beside a live seat.
+// It resumes a live chair, or else archives every seat's stale outputs and runs the table fresh.
 func (p *MultiLLMProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name, multiLLMEngineLabel); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -129,6 +117,9 @@ func (p *MultiLLMProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 	}
 	table.RowName = p.name
 
+	// Nothing may be archived before the probe, because archiving renames files a live seat may be about to write.
+	// A chair found not live leaves no advisor live either,
+	// so the preparation and the archive never run beside a live seat.
 	live, err := p.seats.Probe(table)
 	if err != nil {
 		return p.errorExit(ctx, "seat probe", err)
@@ -170,8 +161,8 @@ func (p *MultiLLMProducer) errorExit(ctx context.Context, what string, err error
 	return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %s: %w", p.name, multiLLMEngineLabel, what, err)
 }
 
-// mapOutcome maps a table's result onto shedengine's contract, shared by the resume path and the fresh path.
-// The first writer seat in table order that ended the step decides it through writerExit, whatever the chair's outcome.
+// mapOutcome returns the outcome and output pointer of the step that result describes.
+// The first writer seat in table order that ended the step decides it, whatever the chair's outcome.
 // Otherwise the chair's result decides:
 // done maps to Done with the chair's first output as the pointer;
 // when its gate failed, it maps to Stuck with the pointer and the gate's attempts and reason;
@@ -182,7 +173,7 @@ func (p *MultiLLMProducer) errorExit(ctx context.Context, what string, err error
 // a chair that started and died is an engine-level error wrapping shuttleengine.ErrAgentDied.
 // A chair whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError and its text,
 // and a chair that ended api-error on an uncleared stall maps the same way.
-// A genuine success survives cancellation, the one exception cancelErr never applies to.
+// A genuine success survives cancellation.
 func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Table, result seatengine.Result) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	for _, advisor := range result.Advisors {
 		logger.Info("shedadapters: advisor seat result", "producer", p.name, "engine", multiLLMEngineLabel, "seat", advisor.Name, "outcome", advisor.Outcome, "startError", advisor.StartError, "notified", advisor.Notified, "strandGUID", advisor.StrandGUID)
@@ -252,7 +243,7 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 	}
 }
 
-// diedError returns the error a died run's mapping wraps, which is shuttleengine.ErrAgentDied.
+// diedError returns the error for a died run, which wraps shuttleengine.ErrAgentDied.
 // A run whose session died or ended stalled on an API error also gets shuttleengine.ErrAgentDiedOnAPIError and its text.
 func diedError(run shuttleengine.Result) error {
 	switch {
@@ -268,7 +259,7 @@ func diedError(run shuttleengine.Result) error {
 const writerResumeWayForward = "way forward: re-run the row with lym loom resume, which starts every part over unless the chair is still live"
 
 // timeoutWayForward is the way forward a chair timeout's Stuck reason ends with.
-// The seat engine stops a timed-out chair before the step ends, so a resume never finds it live.
+// A timed-out chair is stopped before the step ends, so a resume never finds it live.
 const timeoutWayForward = "way forward: run lym loom resume, which starts the row over in a fresh session"
 
 // timeoutDetail describes how a timed-out run went: the elapsed time, the limit it had and its last session state.
@@ -299,7 +290,7 @@ func timeoutDetail(run shuttleengine.Result, seatTimeout, tableTimeout time.Dura
 	return fmt.Sprintf("elapsed %s, limit %s, last session state %s", elapsed, limitText, lastState)
 }
 
-// writerExit maps a writer seat that ended the step onto the producer contract.
+// writerExit returns the outcome and output pointer of a step that the writer seat ended.
 // The seat's name is also the name of its part.
 // A start failure wraps shuttleengine.ErrNotStarted.
 // It wraps shuttleengine.ErrSetupScreen too when the provider showed its setup screen.

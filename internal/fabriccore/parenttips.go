@@ -30,7 +30,8 @@ type FastForwardFacts struct {
 	RecordExists bool
 
 	OriginRead bool
-	// Dirty reports uncommitted tracked changes in the code worktree; the fields below are read only without them.
+	// Dirty reports uncommitted tracked changes in the code worktree;
+	// the fields below are read only without them.
 	Dirty    bool
 	Upstream string
 	Head     string

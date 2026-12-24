@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// StencilSeedResult reports the landed commit's SHA and whether CommitSeededStencils made a commit.
+// StencilSeedResult reports the landed commit's SHA and whether a commit was made.
 type StencilSeedResult struct {
 	fabriclayout.MutationRecord
 	SHA       string
@@ -22,7 +22,6 @@ type StencilSeedResult struct {
 }
 
 // CommitSeededStencils commits, under the board write lock, the files a seeding pass just wrote to one subtree.
-// A pathspec confines the commit to one subtree.
 //
 // subtreeRel is the board-repo-relative, slash-separated prefix that writtenRelPaths hang off.
 // subtreeDir is the absolute directory that subtreeRel names on disk, and the two must agree:

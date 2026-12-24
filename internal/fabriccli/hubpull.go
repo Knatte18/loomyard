@@ -1,5 +1,4 @@
 // hubpull.go implements `lym fabric pull --hub`.
-// It resolves the hub's prime from the acting pair and pulls the hub under a branch lock per pair.
 // It reports every side in the envelope.
 
 package fabriccli
@@ -18,7 +17,7 @@ import (
 )
 
 // runHubPull pulls the hub of the acting location l and writes the envelope, returning the exit code.
-// Every side is reported under "sides"; a stopped side fails the verb with the error naming the stopped sides.
+// Every side is reported under "sides".
 func runHubPull(ctx context.Context, out io.Writer, l *lymcwd.Location) int {
 	primeName, err := fabricengine.PrimeName(l)
 	if err != nil {

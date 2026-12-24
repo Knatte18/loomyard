@@ -1,4 +1,4 @@
-// addadopt.go holds the pre-flight reads Add makes when it adopts an existing local warp branch.
+// addadopt.go holds the pre-flight reads for adopting an existing local warp branch.
 
 package fabricengine
 
@@ -15,7 +15,8 @@ import (
 
 // findAdoptLocalCheckedOut returns the worktree that holds warpBranch, else the records worktree that holds weftBranch.
 // It returns nil when no worktree holds either.
-// reusedWeft is the records worktree path the add reuses, or empty; it does not count as holding the branch.
+// reusedWeft is the records worktree path the add reuses, or empty;
+// it does not count as holding the branch.
 func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string, weftExists bool, reusedWeft string) (*fabriccore.AdoptCheckedOut, error) {
 	warpEntries, err := List(l.AnchorPath())
 	if err != nil {
@@ -41,9 +42,9 @@ func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string,
 	return held, nil
 }
 
-// warpDefaultBranch returns the branch origin's HEAD points at.
-// It reads the local remote-tracking HEAD ref and falls back to origin when that ref is unset.
-// Under SkipGit or SkipPush an unset ref reports no default branch ("").
+// warpDefaultBranch returns the branch origin's HEAD points at, as the local remote-tracking HEAD ref records it.
+// Origin is asked only when that ref is unset,
+// and under SkipGit or SkipPush an unset ref reports no default branch ("") instead.
 func warpDefaultBranch(repo *gitrepo.Repo, opts AddOptions) (string, error) {
 	trackingPrefix := "refs/remotes/" + originRemoteName + "/"
 	target, err := repo.SymbolicRef(trackingPrefix + "HEAD")

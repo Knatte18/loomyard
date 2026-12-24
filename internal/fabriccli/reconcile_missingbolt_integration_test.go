@@ -1,6 +1,6 @@
 // reconcile_missingbolt_integration_test.go drives a hub whose Bolt checkout is gone.
 // A clone killed after its records store and before its Bolt checkout leaves such a hub.
-// Package fabriccli_test, sharing the single TestMain in testmain_test.go.
+// It shares the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
@@ -18,8 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand_HubWithoutItsBoltNamesTheResetClone asserts that a reconcile refuses and names the re-clone.
-// That reset counts a local tag as work unless origin holds a tag of that name whose commit records the same tree.
 func TestCommand_HubWithoutItsBoltNamesTheResetClone(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

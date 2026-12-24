@@ -1,6 +1,6 @@
-// gateattempts.go holds the helpers that gated producers share.
-// They carry a gate's attempt count and spans onto shedengine.OutputPointer.
-// The findings-file helper keeps an exhausted gate's findings in a file and names it in the Stuck reason.
+// gateattempts.go turns a gate's outcome into what a step reports:
+// its attempt count, spans, Stuck reason and Stuck cause.
+// It also keeps a failed gate's findings in a file that the Stuck reason names.
 
 package shedadapters
 
@@ -21,8 +21,7 @@ import (
 // It applies only when the findings file could not be written.
 const gateFindingsReasonLimit = 400
 
-// gateFailedReason is the one-line Stuck reason for a gate that did not pass.
-// The gated producers share it so the wording never diverges.
+// gateFailedReason returns the one-line Stuck reason for a gate that did not pass.
 // A terminal entry's own explanation (GateOutcome.Reason) replaces the generic text and writes no file.
 // A run that ended with re-prompts left says why, so a gate that failed its first check never reads as a spent budget.
 // With a non-empty findingsPath it keeps gate.Findings there, overwriting an earlier file, and names that file.
@@ -51,7 +50,7 @@ func gateFailedReason(gate *shuttleengine.GateOutcome, findingsPath string) stri
 	return fmt.Sprintf("%s; findings: %s", gateFailedLead(gate), findingsPath)
 }
 
-// gateFailedLead opens the reason of a gate that did not pass with no terminal entry's explanation.
+// gateFailedLead returns the opening of the reason of a gate that did not pass with no terminal entry's explanation.
 // It counts the re-prompts sent, and when the run ended with re-prompts left it says why.
 func gateFailedLead(gate *shuttleengine.GateOutcome) string {
 	switch {
@@ -76,7 +75,7 @@ func gateStuckCause(gate *shuttleengine.GateOutcome, parentGates []string) shede
 }
 
 // gateAttemptsPointer returns a pointer to gate.Attempts, or nil when gate is nil.
-// A nil pointer means the producer applied no gate to the call,
+// A nil pointer means no gate was applied to the call,
 // so an ungated call and a gate that passed on its first attempt stay apart.
 func gateAttemptsPointer(gate *shuttleengine.GateOutcome) *int {
 	if gate == nil {
@@ -86,11 +85,11 @@ func gateAttemptsPointer(gate *shuttleengine.GateOutcome) *int {
 	return &attempts
 }
 
-// gateSpansOf flattens gate's entries into one span per recorded span, in entry order and, within an entry, span order.
+// gateSpansOf returns one span per span recorded on gate's entries, in entry order and, within an entry, span order.
 // Each span carries its entry's name and its kind's string;
 // its start and end are RFC 3339 UTC times with fractional seconds.
-// Both a nil gate and a gate whose entries recorded no span yield nil.
-// That keeps the spans field off disk for a call that applied no gate and for a call whose shuttle recorded nothing.
+// Both a nil gate and a gate whose entries recorded no span yield nil,
+// which keeps the spans field off disk for a call that applied no gate and for a call that recorded nothing.
 func gateSpansOf(gate *shuttleengine.GateOutcome) []shedengine.GateSpan {
 	if gate == nil {
 		return nil

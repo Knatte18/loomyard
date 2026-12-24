@@ -1,5 +1,5 @@
 // rubric_test.go covers ReadRubric: the fill, the strip, the markerless pass-through, and the errors.
-// Its fixtures are realistically stamped files, not bare bodies.
+// Its fixtures are stamped files.
 
 package shedadapters
 
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeStampedRubric writes body into dir at name's stencilstore path, stamped with its own BodyHash.
+// writeStampedRubric writes body into dir at the path of the stencil name, stamped with the hash of body.
 // The stamp matters because several assertions in this file check whether the banner survives the read.
 func writeStampedRubric(t *testing.T, dir, name, body string) {
 	t.Helper()
@@ -27,12 +27,9 @@ func writeStampedRubric(t *testing.T, dir, name, body string) {
 	}
 }
 
-// rubricTestEngine is the engine TestReadRubric reads each rubric for.
+// rubricTestEngine is the engine the tests in this file read each rubric for.
 const rubricTestEngine = "e"
 
-// TestReadRubric covers the fill, the strip, the includes and the errors; "{dir}" in want stands for the
-// stencils dir the row was read from. An exact want also pins the stamp banner stripped.
-//
 //testtiming:keep pins the rubric fill and strip: every marker substituted, the stamp banner removed, a markerless rubric unchanged, and the errors for an empty specs dir or an unreadable rubric
 func TestReadRubric(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -47,8 +44,10 @@ func TestReadRubric(t *testing.T) {
 		includes map[string]string
 		specsDir string
 		notes    RubricNotes
-		want     string
-		wantErr  string
+		// "{dir}" in want stands for the stencils dir the row was read from.
+		// An exact want also pins the stamp banner stripped.
+		want    string
+		wantErr string
 	}{
 		{
 			name:     "substitutes every marker, a note's own braces kept",

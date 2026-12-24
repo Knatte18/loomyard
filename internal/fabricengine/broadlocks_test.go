@@ -1,6 +1,5 @@
 // broadlocks_test.go pins that each lock a verb waits on orders the verb after its holder:
-// the test holds the lock, through its exported holder where it has one, the verb parks on it after its pre-lock phase,
-// and the state the test writes before it releases is the state the verb decides on.
+// the state written while the verb waits is the state it decides on.
 
 package fabricengine_test
 
@@ -20,10 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited holds the moved run's teardown lock.
-// TakeOverRun waits on it meanwhile.
-// TakeOverRun reads the directories it covers before the lock and fetches them under it,
-// so the commit another clone pushed to the pair's code branch during the wait is the tip it moves the local branch onto.
 func TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -57,11 +52,6 @@ func TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited(t *testing.T) {
 	}
 }
 
-// TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited holds the records write lock while MergeIn waits on it.
-// MergeIn reads both sides' starts before the lock and again under it.
-// A commit landed on each side during the wait must be the recorded start, or an abort of the merge resets through it.
-// MergeIn also reads the code checkout's dirt before the lock and again under it,
-// so a tracked change made during a wait is refused, and the merge leaves HEAD and the change as they were.
 func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -112,6 +102,8 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 		return mergeErr
 	})
 
+	// A commit landed on each side during the wait must be the recorded start,
+	// or an abort of the merge resets through it.
 	landedWarp := commitFile(t, h.PrimeWorktree(), "landed-mid-wait.txt", "landed while merge-in waited\n")
 	landedWeft := commitFile(t, h.PrimeRecords(), "_lym/landed-mid-wait.txt", "landed while merge-in waited\n")
 
@@ -130,8 +122,6 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 	}
 }
 
-// TestPairPushLock_PushSendsTheCommitsMadeWhileItWaited holds a pair's push lock while PushPairAnchored waits on it.
-// The push marks both sides owed before the lock, so the commits made during the wait are the ones it sends.
 func TestPairPushLock_PushSendsTheCommitsMadeWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -169,10 +159,6 @@ func TestPairPushLock_PushSendsTheCommitsMadeWhileItWaited(t *testing.T) {
 	requireMutations(t, "PushPairAnchored", pushed.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindBranchPushed})
 }
 
-// TestRemoteRefsLock_PullFetchesTheCommitPushedWhileItWaited holds the records store's remote-refs lock.
-// Pull waits on it meanwhile.
-// Pull reads whether the records branch has an upstream before the lock and fetches under it,
-// so the commit another clone pushed to origin during the wait is the one the records side is brought level with.
 func TestRemoteRefsLock_PullFetchesTheCommitPushedWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

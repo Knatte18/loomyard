@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// aheadCheckTestSettings are the setting values the AheadCheck tests answer by default.
+// aheadCheckTestSettings returns the default setting values of the AheadCheck tests.
 func aheadCheckTestSettings() map[string]any {
 	return map[string]any{
 		"arras.plan_ahead.check_model":       "",
@@ -20,7 +20,7 @@ func aheadCheckTestSettings() map[string]any {
 	}
 }
 
-// aheadCheckTestConfig is the AheadCheck row's Config as the arras recipe writes it.
+// aheadCheckTestConfig returns the AheadCheck row's Config as the arras recipe writes it.
 func aheadCheckTestConfig() Config {
 	return Config{
 		aheadModelSettingKey:         "arras.plan_ahead.check_model",
@@ -29,7 +29,6 @@ func aheadCheckTestConfig() Config {
 	}
 }
 
-// TestAheadCheckEntry covers the refusal of a Config naming no snapshot wait setting.
 func TestAheadCheckEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -40,8 +39,6 @@ func TestAheadCheckEntry(t *testing.T) {
 	assertErrContains(t, err, "way forward: set snapshot_wait_setting")
 }
 
-// TestAheadCheckSettings covers the model-spec and the snapshot wait the row reads at call time.
-// It covers their defaults and every refusal, each naming the setting in full.
 func TestAheadCheckSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

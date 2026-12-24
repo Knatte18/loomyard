@@ -185,9 +185,8 @@ type MergeOutcome struct {
 	Committed       bool
 }
 
-// MergeInRule is the flow of a merge into the current pair, whose conflicts stay for the caller to resolve.
-// It reads the conflict-path geometry first.
-// A code side that already holds the source ends it before the write lock.
+// MergeInRule returns the next answer of a merge into the current pair, whose conflicts stay for the caller to resolve.
+// A code side that already holds the source ends the merge before the write lock.
 func MergeInRule(snapshot Snapshot) Answer {
 	if !snapshot.Merge.GeometryRead {
 		return Answer{Phase: PhasePreLock, Read: []Field{FieldMergeGeometry}}
@@ -195,15 +194,15 @@ func MergeInRule(snapshot Snapshot) Answer {
 	return mergeFlow(snapshot, false)
 }
 
-// MergeRule is the flow of a merge into a target pair, which expects no conflicts.
-// It fetches the code side's upstream before the write lock.
+// MergeRule returns the next answer of a merge into a target pair, which expects no conflicts.
+// The merge fetches the code side's upstream before the write lock.
 // Under the lock it syncs the code side to that upstream, by fast-forward only, before it merges.
 // A conflict is reset and refused.
 func MergeRule(snapshot Snapshot) Answer {
 	return mergeFlow(snapshot, true)
 }
 
-// mergeFlow holds what both merge verbs do.
+// mergeFlow returns the next answer of either merge verb.
 // intoTarget adds the fetch and the sync step, moves the up-to-date probe under the lock and undoes a conflicted merge.
 func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 	// A failed start still has its undo to run, and every other failed action ends the flow.
@@ -294,7 +293,7 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 	return finishAnswer(snapshot)
 }
 
-// mergeAttempt returns the MergeOutcome string the code side's merge start ended in, empty before a start that succeeded.
+// mergeAttempt returns the outcome the code side's merge start ended in, empty before a start that succeeded.
 func mergeAttempt(snapshot Snapshot) string {
 	start, _ := ranKind(snapshot, ActionMergeStart)
 	return start.Produced.Attempt
@@ -306,7 +305,7 @@ func mergeConcluded(snapshot Snapshot) string {
 	return conclude.Produced.Commit
 }
 
-// concludeAnswer lands the conclude commit of the code side and saves it in record.
+// concludeAnswer returns the next answer that lands the conclude commit of the code side and saves it in record.
 // concluded is the commit a conclude of this flow made, empty when none did.
 // A commit that git's parentage shows to be this merge's conclude is saved as it is, and no new one is made.
 // A failed conclude rolls nothing back, so the record stays for a continue to finish.
@@ -330,7 +329,7 @@ func concludeAnswer(concluded string, side ConcludeSideFacts, record MergeRecord
 	return Answer{Actions: []Action{{Kind: ActionMergeRecordWrite, Record: &record, Ref: sha}}}
 }
 
-// finishAnswer records which two heads belong together and then removes the record.
+// finishAnswer returns the next answer that records which two heads belong together and then removes the record.
 func finishAnswer(snapshot Snapshot) Answer {
 	facts := snapshot.Merge
 	switch {
@@ -345,9 +344,8 @@ func finishAnswer(snapshot Snapshot) Answer {
 	return Answer{}
 }
 
-// MergeContinueRule is the flow that concludes a merge whose conflicts are resolved.
-// Under the write lock it reads the record.
-// It refuses while a conflict stands.
+// MergeContinueRule returns the next answer of a continue, which concludes a merge whose conflicts are resolved.
+// Under the write lock it refuses while a conflict stands.
 // It also refuses when the attempt never reached both sides or the checkout lost the recorded merge.
 // Otherwise it concludes the code side, unless the record says that side needs no commit or already holds one.
 func MergeContinueRule(snapshot Snapshot) Answer {
@@ -413,8 +411,9 @@ func continueReasons(facts MergeFacts) []string {
 	return reasons
 }
 
-// MergeAbortRule is the flow that discards a merge, resetting the code side to its commit before the merge.
-// Under the write lock it reads the record, and refuses when either side may already carry a conclude commit.
+// MergeAbortRule returns the next answer of an abort, which discards a merge,
+// resetting the code side to its commit before the merge.
+// Under the write lock it refuses when either side may already carry a conclude commit.
 // The reset would discard that commit along with the conflict resolutions it holds.
 func MergeAbortRule(snapshot Snapshot) Answer {
 	if lastFailed(snapshot) {
@@ -454,11 +453,12 @@ func concludeLanded(facts MergeFacts) bool {
 	return code || records
 }
 
-// MergeStageResolvedRule is the flow that stages resolved conflict paths, each on the side that lists it.
+// MergeStageResolvedRule returns the next answer of a staging call,
+// which stages resolved conflict paths, each on the side that lists it.
 // No paths ask for nothing.
-// It takes no write lock: with a record the guarded merge verbs refuse, and with none no path is conflicted.
+// It takes no write lock.
 // Foreign merge state ends it, so nothing is staged into a merge fabric has no record of.
-// Every path is placed before any is staged, so a stray path leaves neither side half staged.
+// A stray path leaves neither side half staged.
 func MergeStageResolvedRule(snapshot Snapshot) Answer {
 	facts := snapshot.Merge
 	if lastFailed(snapshot) || len(facts.Paths) == 0 {
@@ -513,7 +513,8 @@ func NotConflictedText(path string) string {
 	return path + " is not a conflicted path in this merge; pass paths exactly as the conflicts list reported them"
 }
 
-// MergeStageTrackedRule is the flow that stages every tracked change of the code checkout during a merge.
+// MergeStageTrackedRule returns the next answer of a staging call,
+// which stages every tracked change of the code checkout during a merge.
 // With no record there is no merge to stage into.
 func MergeStageTrackedRule(snapshot Snapshot) Answer {
 	if lastFailed(snapshot) {
@@ -628,7 +629,6 @@ func mergeRefusal(facts MergeFacts) (MergeOutcome, bool) {
 }
 
 // MergeVerdict returns what the verb of the snapshot returns, once its flow has ended with no failed action.
-// Whether a merge was already up to date or committed is read off the record written last.
 func MergeVerdict(snapshot Snapshot) MergeOutcome {
 	facts := snapshot.Merge
 	switch facts.Verb {
@@ -652,7 +652,8 @@ func MergeVerdict(snapshot Snapshot) MergeOutcome {
 	return recordOutcome(snapshot, MergeRecord{})
 }
 
-// recordOutcome reads a finished merge off the record written last, or off read when none was written.
+// recordOutcome returns the outcome of a finished merge from the record written last,
+// or from read when none was written.
 func recordOutcome(snapshot Snapshot, read MergeRecord) MergeOutcome {
 	record := read
 	for _, outcome := range snapshot.Outcomes {

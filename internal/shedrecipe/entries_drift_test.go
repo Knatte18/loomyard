@@ -8,8 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDriftEntries asserts a board-entry subject builds,
-// and that a bad subject or a wrong gates list is refused naming the way forward.
 func TestDriftEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,7 +22,8 @@ func TestDriftEntries(t *testing.T) {
 		name  string
 		entry Constructor
 		cfg   Config
-		// wantErr is what a refusal must mention; a case with none builds.
+		// wantErr is what a refusal must mention;
+		// a case with none builds.
 		wantErr string
 	}{
 		{"BaselineBoardEntry", driftBaselineEntry, Config{"subject": "board-entry"}, ""},

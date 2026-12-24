@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestSpawnDetachedPush_ForksNoPusherUnderTest pins that a push request reaching the fork in a test binary is refused.
-// With a hosted start installed, the request reaches that start with the pusher's flags instead of the fork.
 // It is not parallel: it sets the process's push skip variables and installs a process-wide start.
 func TestSpawnDetachedPush_ForksNoPusherUnderTest(t *testing.T) {
 	tiergate.Require(t, 0)

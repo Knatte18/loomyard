@@ -1,7 +1,6 @@
-// parentseat_test.go pins the parent seat of BurlerReviewProducer over shedfake.BurlerHalfRunner.
-// It covers which rounds ask the run's parent orch and how an ask that cannot go out ends.
-// It also covers the ask's creel line and how an accepted review settles its round's ask.
-// Every test runs against a real ask record in a temp directory and fake closures for the seat's collaborators.
+// parentseat_test.go pins the parent seat of BurlerReviewProducer: which rounds ask the run's parent orch,
+// how an ask that cannot go out ends, the ask's creel line,
+// and how an accepted review settles its round's ask.
 
 package shedadapters
 
@@ -172,10 +171,6 @@ func setNanosecondWriteTime(t *testing.T, path string, at time.Time) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_ParentAskingRule table-drives which rounds send the parent an ask.
-// Each row sets the run's prior ask, the key and the history.
-// It then reads the post, the recorded ask and the number the round's review table is told.
-// The review fails after its table starts, so a posted ask is still open when the record is read.
 func TestBurlerReviewProducer_Call_ParentAskingRule(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -188,7 +183,7 @@ func TestBurlerReviewProducer_Call_ParentAskingRule(t *testing.T) {
 		prior  *priorAsk
 		// foreign is an ask of another seat, with its own seed, recorded after prior.
 		foreign *priorAsk
-		// rewritten sets the history's latest Discussion-Write call after the prior ask.
+		// rewritten sets the history's latest rewrite of the subject after the prior ask.
 		rewritten bool
 		// writtenErr is the error the history read fails with.
 		writtenErr error
@@ -281,6 +276,7 @@ func TestBurlerReviewProducer_Call_ParentAskingRule(t *testing.T) {
 			}
 			f.writtenErr = tt.writtenErr
 			round := tt.judged + 1
+			// The review fails after its table starts, so a posted ask is still open when the record is read.
 			runner := &shedfake.BurlerHalfRunner{ReviewErrs: []error{errors.New("review stopped")}}
 
 			_, _, err := f.producer(t, runner).Call(context.Background())
@@ -336,9 +332,6 @@ func TestBurlerReviewProducer_Call_ParentAskingRule(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_ParentRecordOrSeedUnreadable table-drives the reads the asking rule cannot make.
-// A missing round-1 focus file leaves no seed and a corrupt ask record leaves no history;
-// either way the round goes on told no ask, and nothing is resolved or posted.
 func TestBurlerReviewProducer_Call_ParentRecordOrSeedUnreadable(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -384,8 +377,6 @@ func TestBurlerReviewProducer_Call_ParentRecordOrSeedUnreadable(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_ParentAskThatDoesNotGoOut table-drives the ways a new ask never reaches the parent.
-// Each ends in its own state with its reason, and the review round goes on with the ask's number.
 func TestBurlerReviewProducer_Call_ParentAskThatDoesNotGoOut(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -444,11 +435,6 @@ func TestBurlerReviewProducer_Call_ParentAskThatDoesNotGoOut(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_SettlesParentAskOnAcceptance table-drives the settle of a round's ask.
-// The settle runs once the round's review is accepted.
-// An accepted review is one this call spawned or one a restart finds already accepted.
-// Either way a done ask's report is copied beside the review, and an open ask is set timeout with no copy.
-// A restart that finds the review accepted spawns and probes nothing.
 func TestBurlerReviewProducer_Call_SettlesParentAskOnAcceptance(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

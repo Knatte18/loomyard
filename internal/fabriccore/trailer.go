@@ -31,7 +31,6 @@ type ErrInvalidSnapshotTag struct {
 }
 
 // Error implements the error interface, naming the offending tag.
-// The text names fabricengine, the package whose verbs return the error.
 func (e *ErrInvalidSnapshotTag) Error() string {
 	return fmt.Sprintf("fabricengine: invalid snapshot tag %q: must match %s", e.Tag, snapshotTagPattern.String())
 }
@@ -50,9 +49,9 @@ func ValidateTrailer(trailer fabriclayout.Trailer) error {
 
 // AppendSnapshotTrailers returns message with one "Snapshot: <tag>" trailer line appended per tag, in order.
 // A valid tag is non-empty and made only of letters, digits, dot, underscore and hyphen.
-// It validates every tag before it appends any line, and an invalid tag returns "" and an *ErrInvalidSnapshotTag.
-// A message therefore never carries only some of its snapshot trailers.
-// Appended lines join an existing trailer block directly, rather than starting a new paragraph.
+// An invalid tag yields "" and an *ErrInvalidSnapshotTag,
+// so a message never carries only some of its snapshot trailers.
+// Appended lines join an existing trailer block directly or start one after a blank line.
 // An empty tags slice returns message unchanged with a nil error.
 func AppendSnapshotTrailers(message string, tags []string) (string, error) {
 	for _, tag := range tags {
@@ -120,8 +119,8 @@ func endsInTrailerBlock(message string) bool {
 	return true
 }
 
-// TrailerValue returns the last non-empty value of the trailer key in a full commit message.
-// The last value wins, as in git's trailer semantics.
+// TrailerValue returns the value of the trailer key in a full commit message.
+// The last non-empty value wins, as in git's trailer semantics.
 // ok is false when no line carries the key with a value.
 func TrailerValue(message, key string) (value string, ok bool) {
 	prefix := key + ":"
@@ -145,7 +144,7 @@ func TrailerValue(message, key string) (value string, ok bool) {
 //
 // ok reports false, with every other result zero, for a commit with no SHA or no warp SHA.
 // History predating fabric and manual commits carry no Warp-SHA trailer,
-// and a commit without a warp SHA is unusable to every reader of the scan.
+// and a commit without a warp SHA is unusable.
 func WarpSHATrailerOfCommit(weftSHA string, warpValues, snapshotValues []string) (weft, warpSHA string, snapshotTags []string, ok bool) {
 	if weftSHA == "" || len(warpValues) == 0 {
 		return "", "", nil, false

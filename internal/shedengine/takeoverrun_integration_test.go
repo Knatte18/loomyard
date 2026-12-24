@@ -60,7 +60,7 @@ func addTakeoverPair(t *testing.T, h *takeoverHub, slug string) *takeoverHub {
 	return &takeoverHub{hub: h.hub, pair: pair, pairRecords: h.hub.PairRecordsSibling(slug), primeRecords: h.primeRecords}
 }
 
-// writeShedStatus writes status to the status file at path, as shed's own persist does.
+// writeShedStatus writes status to the status file at path in shed's own layout.
 func writeShedStatus(t *testing.T, path, lockPath string, status shedengine.Status) {
 	t.Helper()
 
@@ -72,8 +72,8 @@ func writeShedStatus(t *testing.T, path, lockPath string, status shedengine.Stat
 	}
 }
 
-// plantShedTakeover commits a status record holding entry on origin's records branch of the records worktree.
-// It commits from a second clone and fetches the commit into the records worktree.
+// plantShedTakeover commits a status record holding entry on origin's records branch of the records worktree,
+// as another clone would, and fetches the commit into that worktree.
 // It returns origin's new tip.
 func plantShedTakeover(t *testing.T, h *takeoverHub, worktree, slug string, entry shedengine.Takeover) string {
 	t.Helper()
@@ -112,14 +112,11 @@ func pushRun(t *testing.T, h *takeoverHub, worktree, runSlug string, here fabric
 	return err
 }
 
-// TestRejectedRecordsPush_ReadsTheTakeover drives a rejected records push against origin's record of the run,
-// and the reads of that record's tip by the parent and by the pair itself.
-// Each row names the rule it alone guards.
-// The rows that touch their own pair alone share one hub and run in sequence.
 func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The rows that touch their own pair alone share this hub and run in sequence.
 	shared := newTakeoverHub(t, "takeover-shared")
 	const slug = "takeover-read"
 	const takenOver, other, ended = "run-taken", "run-other", "run-ended"
@@ -177,9 +174,8 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		requireNoFailedPush(t, d.takeoverHub)
 	}
 
-	// primeAhead is a hub whose prime records branch holds one unpushed transition per run.
+	// primeAhead returns a hub whose prime records branch holds one unpushed transition per run.
 	// Its origin has moved past that branch, so the prime's next push is rejected.
-	// A rejected push of the prime's records carries every batten run's commits, so it reads each run's takeover.
 	primeAhead := func(t *testing.T, runs ...string) (h *takeoverHub, branch string) {
 		t.Helper()
 		h = newTakeoverHub(t, slug)
@@ -355,7 +351,6 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		requireNoFailedPush(t, h)
 	})
 
-	// The parent's status read takes the entry from the record's bytes at its upstream tip, and names that place.
 	t.Run("TheParentsStatusReadTakesTheEntryFromItsUpstreamTip", func(t *testing.T) {
 		t.Parallel()
 		const slug = "moved-run"
@@ -382,7 +377,6 @@ func TestRejectedRecordsPush_ReadsTheTakeover(t *testing.T) {
 		}
 	})
 
-	// A pair's own run is judged by the status record at its records branch's fetched upstream tip.
 	upstreamTests := []struct {
 		name string
 		slug string
@@ -498,16 +492,13 @@ const statusAfterReturn = `{
   }
 }`
 
-// TestReturnToPreviousTransition drives a run's return to its previous transition against shed's status records.
-// Each row names the rule it alone guards.
-// The rows touch their own pair alone, so they share one hub and run in sequence.
 func TestReturnToPreviousTransition(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// The rows touch their own pair alone, so they share this hub and run in sequence.
 	shared := newTakeoverHub(t, "return-shared")
 
-	// The return writes the status in shed's own layout, keeps an undeclared key and commits the file byte for byte.
 	// Not parallel: the row shares a hub.
 	t.Run("KeepsTheStatusFileBytes", func(t *testing.T) {
 		const slug = "returned-run"
@@ -567,7 +558,7 @@ func TestReturnToPreviousTransition(t *testing.T) {
 		return g
 	}
 
-	// The commit holds the previous transition's status and names its tip, skipping a commit that marks no transition.
+	// The later commit that marks no transition must be skipped.
 	// Not parallel: the row shares a hub.
 	t.Run("CommitsThePreviousTransitionsStatusAndNamesItsTipNotThePairsCodeHead", func(t *testing.T) {
 		const slug = "giveup-commit"
@@ -644,7 +635,7 @@ func TestReturnToPreviousTransition(t *testing.T) {
 	})
 }
 
-// statusAfterTakeover is the status file a takeover leaves, captured from a real run of it.
+// statusAfterTakeover is the status file a takeover leaves.
 const statusAfterTakeover = `{
   "takeover": {
     "machine": "oslo",

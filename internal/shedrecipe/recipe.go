@@ -34,12 +34,11 @@ type RowIdentity struct {
 }
 
 // Constructor builds one recipe row's producer from its identity, portable configuration and the caller's Env.
-// row.Name is passed to the producer's name parameter; a producer whose constructor takes no name ignores it.
+// row.Name is the producer's name, and a producer whose constructor takes no name ignores it.
 type Constructor func(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error)
 
 // Config is a recipe row's static, portable configuration, already decoded from the recipe file.
 // This package never learns the recipe file's format.
-// Each entry extracts and validates only the keys it recognises; an unrecognised key is an error.
 type Config map[string]any
 
 // SegmentSettings holds one review segment's resolved values, shared by every row of that segment.
@@ -73,15 +72,15 @@ type SegmentSettings struct {
 
 // Env carries the roots and run-wide values that every row shares, and the per-segment settings in Segments.
 // Segments is keyed by segment, so the rows of one segment share an entry.
-// Per-row relative paths and scalars stay in Config, which the reading entry resolves against a root.
-// A caller fills only the fields its recipe needs, since each entry validates only the fields it reads.
+// Per-row relative paths and scalars stay in Config, and those paths are relative to a root.
+// A caller fills only the fields its recipe needs.
 type Env struct {
 	// Cwd is the caller's told working directory, read by Preflight.
 	Cwd string
 	// PreflightBatcher is the batcher.yaml load Preflight runs, set for a recipe with an Implementer row; nil otherwise.
 	PreflightBatcher func() error
 	// PreflightStencils is the seat stencils check Preflight runs, set for a recipe with a Darn-Write row; nil otherwise.
-	// It checks only the Darn-Write writer table; the other seat tables are built from call-time values Preflight lacks.
+	// It checks only the Darn-Write writer table.
 	PreflightStencils func() error
 	// PreflightDrift is the drift config check Preflight runs, set for a recipe with a Drift-Baseline row; nil otherwise.
 	PreflightDrift func() error
@@ -106,7 +105,7 @@ type Env struct {
 	// VerifyDir is the told verify directory, read by the gate resolver's "verify" gate.
 	VerifyDir string
 	// VerifyCommand is the told lookup of the verify command for a row's gate key, read by the "verify" gate.
-	// The gate requires it at each arrival, and its error is the gate's returned error.
+	// The gate requires it at each arrival.
 	VerifyCommand func(gateKey string) (string, error)
 	// GuardCommand is the told lookup of the call of a guard pass's gate key, read by a fixer element's "guards" key.
 	// It answers "" when the hub's gate.yaml declares no such key, which turns the guard pass off.
@@ -158,8 +157,6 @@ type Env struct {
 	// DefaultEngine holds shuttle.engine, the engine a model choice that names no engine launches on.
 	DefaultEngine string
 	// SpecsDir is the told deployed-specs directory, read by the Bouncer and BurlerReview entries.
-	// It is a run-wide root, the class Env carries,
-	// so it belongs here rather than as a per-row Config key.
 	SpecsDir string
 	// RunRoot is the root every Config run_subdir resolves against.
 	// The review entries read it.
@@ -194,11 +191,10 @@ type Env struct {
 	DescriptionTerms func() ([]*regexp.Regexp, error)
 
 	// ReviewTimeout is the run-wide review round deadline, used when a BurlerReview or BurlerFix row's timeout_s is absent.
-	// One deadline is shared by every review segment, so it is a run-wide value.
 	ReviewTimeout time.Duration
 
 	// Segments holds each review segment's resolved settings, keyed by the recipe's segment: value.
-	// The review entries and internal/loomrecipe read it.
+	// The review entries read it.
 	// Nil is legal for a recipe with no review segment.
 	Segments map[string]SegmentSettings
 	// Setting is the told setting lookup a row reaches by naming module and key.
@@ -218,10 +214,10 @@ type Env struct {
 	ExecutableSetting func(module, key string) (any, error)
 
 	// ReviewCirclingCheckpoint is the run-wide first round a Bouncer's judge may rule CIRCLING in.
-	// The Bouncer entry requires it positive and passes it to shedadapters.BouncerConfig.CirclingCheckpoint.
+	// The Bouncer entry reads it and requires it positive.
 	ReviewCirclingCheckpoint int
 	// ReviewStalemateRounds is the run-wide count of unchanged judged rounds in a row that escalate a stalemate.
-	// The Bouncer entry passes it to shedadapters.BouncerConfig.StalemateRounds.
+	// The Bouncer entry reads it.
 	// 0 turns off that unchanged-rounds check only: a carried finding the fixer defers again still escalates as a stalemate.
 	ReviewStalemateRounds int
 	// ReviewTreeID returns the id of the code checkout's current tree, which names a source-scope review target.
@@ -239,8 +235,7 @@ type Env struct {
 	// Seats is the injected shedadapters.SeatRunner seam, the seat engine over the caller's shuttle runner.
 	// The MultiLLM entry reads it; nil is legal when no row uses that entry.
 	Seats shedadapters.SeatRunner
-	// Models is the model registry a seat's model spec resolves against, read by the MultiLLM entry.
-	// It is run-wide, since one registry serves every row.
+	// Models is the run-wide model registry a seat's model spec resolves against, read by the MultiLLM entry.
 	Models modelspec.Registry
 	// WeaverRun is the injected shedadapters.WeaverRunner seam.
 	WeaverRun shedadapters.WeaverRunner
@@ -250,45 +245,45 @@ type Env struct {
 	WeaverDeps weaverengine.RunDeps
 	// RunState is the told deps of the read of the run's state file, handed to the Weaver row's producer.
 	RunState weaverengine.StateDeps
-	// Landing is the landing deps, which the caller of the registry fills as a unit, so it is not flattened into fields.
-	// Each landing row's entry hands a copy to its landingshed constructor.
-	// The verify gate entry and the Implementer row's entry read its ParentBranch and hand a copy to their parent merge.
+	// Landing is the landing deps, which the caller of the registry fills as a unit.
+	// Each landing row's entry reads it.
+	// The verify gate entry and the Implementer row's entry read it, its ParentBranch included, for their parent merge.
 	Landing landingshed.Deps
 	// Now is the injected clock.
-	// Nil is legal and defaults to time.Now inside the underlying constructors.
+	// Nil is legal and defaults to time.Now.
 	Now func() time.Time
 	// DiscussionTable is the injected shedadapters.TableSource the DiscussionWrite entry evaluates once per Call.
-	// It arrives as a closure rather than as recipe Config: building the table needs a *lymcwd.Location.
-	// The Shed Recipe Registry Invariant bars this package from importing that type directly.
+	// Building the table needs a *lymcwd.Location,
+	// and the Shed Recipe Registry Invariant bars this package from importing that type directly.
 	DiscussionTable shedadapters.TableSource
 	// CommitDiscussion is the injected closure that commits the discussion output directory.
-	// The commit decorator of every entry that wraps a discussion producer invokes it on a Done outcome.
+	// Every entry that wraps a discussion producer invokes it on a Done outcome.
 	CommitDiscussion func() error
 	// DiscussionHistory returns every committed version of the decision record, newest first.
-	// Every loom wiring sets it; the "discussion" gate and Darn-Write's post-session guard check the record against it.
+	// The "discussion" gate and Darn-Write's post-session guard check the record against it.
 	DiscussionHistory func() ([][]byte, error)
 	// RecordEngine is the engine of the run's record row, which the "discussion" gate reads.
-	// It selects the citation checks that a DiscussionWrite record takes; every loom wiring sets it.
+	// It selects the citation checks that a DiscussionWrite record takes.
 	RecordEngine string
 	// DescribeTable is the injected shedadapters.TableSource the Describe entry evaluates once per Call.
-	// It arrives as a closure rather than as recipe Config: building the table needs the fabric's landing geometry.
-	// The Shed Recipe Registry Invariant bars this package from deriving it; internal/loomcli's wire() supplies it.
+	// Building the table needs the fabric's landing geometry,
+	// and the Shed Recipe Registry Invariant bars this package from deriving it.
 	DescribeTable shedadapters.TableSource
 	// CommitDescription is the injected closure that commits the change description's directory.
-	// The Describe entry's commit decorator invokes it on a Done outcome.
+	// The Describe entry invokes it on a Done outcome.
 	CommitDescription func() error
 	// Pawl is a whole-struct passthrough to the pawl producers' constructors.
 	// Each of the BeamUp, BeamAwait and BeamDown entries requires the fields its producer uses; only Watch may be nil.
 	Pawl pawlengine.Deps
 	// PlanTable is the injected shedadapters.TableSource the PlanWrite entry evaluates once per Call.
-	// It arrives as a closure rather than as recipe Config: building the table needs a *lymcwd.Location.
-	// The Shed Recipe Registry Invariant bars this package from importing it; internal/loomcli's wire() supplies it.
+	// Building the table needs a *lymcwd.Location,
+	// and the Shed Recipe Registry Invariant bars this package from importing it.
 	PlanTable shedadapters.TableSource
 	// CommitPlan is the injected closure that commits the plan output directory.
-	// The PlanWrite entry's commit decorator invokes it on a Done outcome.
+	// The PlanWrite entry invokes it on a Done outcome.
 	CommitPlan func() error
 	// PartsTable is the injected shedadapters.TableSource the PartsWrite entry evaluates once per Call.
-	// It arrives as a closure rather than as recipe Config: building the table needs a *lymcwd.Location.
+	// Building the table needs a *lymcwd.Location.
 	PartsTable shedadapters.TableSource
 	// PartsPlanTable is the table factory the PartsPlanWrite entry calls once per Call, for its per-part hooks.
 	PartsPlanTable func(PartSeats) (seatengine.Table, error)
@@ -297,11 +292,10 @@ type Env struct {
 	// CommitPartsPlan is the injected closure committing the plan's pathspec and the parts directory.
 	CommitPartsPlan func() error
 	// ApprovePlan is the injected closure that marks the reviewed plan approved.
-	// The Bouncer entry invokes it on the approved branch of the producer's settle.
-	// It runs before the commit seam.
+	// The Bouncer entry invokes it on approval, before the commit seam.
 	ApprovePlan func() error
 	// ApproveDiscussion is the injected closure that copies the run's decision record onto its board entry.
-	// The Bouncer entry's approve_seam: discussion invokes it on the approved branch, before the commit seam.
+	// The Bouncer entry's approve_seam: discussion invokes it on approval, before the commit seam.
 	ApproveDiscussion func() error
 	// SeedDiscussedRecord is the injected closure the undiscussed block gate calls when the run enters the block row.
 	// For a discussed board entry it writes and commits the stored decision record, and reports true;
@@ -338,16 +332,12 @@ type Env struct {
 	Rework loomshed.PRReworkDeps
 	// DarnTable is the injected table factory the DarnWrite entry evaluates once per Call.
 	// It takes the token texts the producer tells that session.
-	// It arrives as a closure rather than as recipe Config.
-	// Building the table needs a *lymcwd.Location, which this package may not import, so internal/loomcli supplies it.
+	// Building the table needs a *lymcwd.Location, which this package may not import.
 	DarnTable func(loomshed.DarnTold) (seatengine.Table, error)
-	// DarnVerifyAttempts is the verify gate's attempt budget of the darn recipe.
+	// DarnVerifyAttempts is the attempt budget of the verify gates on the darn recipe's Darn-Write and Code-Burler-Fix rows.
 	// The `darn.verify_attempts` key supplies it.
-	// internal/loomrecipe alone reads it.
-	// It stamps it onto the verify gates of the darn recipe's Darn-Write and Code-Burler-Fix rows at every build.
 	DarnVerifyAttempts int
 	// Darn is a whole-struct passthrough to loomshed.NewDarnWrite.
-	// The producer has behaviour of its own that per-seam fakes must be able to substitute individually.
 	Darn loomshed.DarnDeps
 	// Sampler is a whole-struct passthrough to loomshed.NewSamplerSession, read by the SamplerSession entry only.
 	// Only its Watch seam may be nil.
@@ -376,12 +366,9 @@ type Env struct {
 
 	// Slug is the run-wide task slug, read by the batten entries for producer identity and stuck-reason text.
 	// The Bouncer entry reads it for the `lym loom circling` verbs its CIRCLING Awaiting Reason names.
-	// Slug is legal on Env because Env carries roots and run-wide values;
-	// a value that differs per row belongs in Config instead.
-	// Slug does not differ between the batten rows one caller wires.
 	Slug string
 	// ParentName is the run-wide name of the session this run's spawned roles escalate to.
-	// The Bouncer entry reads it for shedadapters.BouncerConfig.ParentName.
+	// The Bouncer entry reads it.
 	// Empty is the absent value and renders the parent directive's no-parent variant.
 	ParentName string
 	// NotifyParent is the told poster of one line to the run's parent.
@@ -391,29 +378,21 @@ type Env struct {
 	NotifyParent func(line string) error
 	// SegmentBounces answers a row's segment bounce count and budget from the run's persisted history.
 	// The Bouncer entry reads it for the budget sentence of its CIRCLING Awaiting Reason.
-	// It is run-wide and takes the row's name, so one closure serves every Bouncer row;
-	// inSegment is false for a row outside any segment.
+	// It is run-wide, and inSegment is false for a row outside any segment.
 	// Nil is the absent value and leaves the Reason without the budget sentence.
 	SegmentBounces func(row string) (count, budget int, inSegment bool, err error)
 	// ScratchDir is the told absolute directory the batten producers write their stuck-reason file into.
 	ScratchDir string
 	// CreateWorktree is the single closure WorktreeCreate calls to create the task worktree pair.
-	// The producer's whole job is one told action, with no behaviour of its own that a caller must observe.
 	// It takes the hub's prime lock through the hold it is handed, only around the steps that need it.
 	CreateWorktree func(context.Context, battenshed.HoldPrimeLock) error
 	// InnerRun is a whole-struct passthrough to battenshed.NewInnerRun.
-	// It has behaviour of its own: spawning, resolving and polling status.
-	// Per-seam fakes must be able to substitute that behaviour individually.
 	InnerRun battenshed.InnerRunDeps
 	// SeedChild is a whole-struct passthrough to battenshed.NewSeedChild.
-	// It reads the Board's own type and prime's own seed driver, and it writes, commits and pushes the child's seed.
-	// Per-seam fakes must be able to substitute that behaviour individually.
 	SeedChild battenshed.SeedChildDeps
 	// Teardown is a whole-struct passthrough to battenshed.NewWorktreeTeardown.
-	// It has behaviour of its own that per-seam fakes must be able to substitute individually.
 	Teardown battenshed.TeardownDeps
 	// Land is a whole-struct passthrough to battenshed.NewLand.
-	// It has behaviour of its own that per-seam fakes must be able to substitute individually.
 	Land battenshed.LandDeps
 	// PrimeLock is the told hub-scoped advisory lock.
 	// Only the worktree teardown entry acquires it,
@@ -431,7 +410,7 @@ type Env struct {
 	Drift driftengine.Deps
 
 	// Harden is the run's hardener campaign: its config and the seams the Harden rows act through.
-	// The HardenFix row and the harden_round key of the Bouncer and BurlerReview rows read it, and each refuses it nil.
+	// The HardenFix row and the harden_round key of the Bouncer and BurlerReview rows read it.
 	// Nil is legal for every recipe but hardener.
 	Harden *hardenshed.Campaign
 }

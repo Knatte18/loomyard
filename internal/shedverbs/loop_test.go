@@ -1,5 +1,4 @@
-// loop_test.go drives step's --until-stop loop through stepCmd over a fake ChildRunner that writes step records, stdout envelopes and status files the way a child would,
-// and a fake trace lister over files in the test's directory.
+// loop_test.go tests step's --until-stop loop against a fake child runner and a fake trace lister.
 // No test in this file calls t.Parallel: the loop logs through the process-global logger.
 
 package shedverbs
@@ -31,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoop_RunsUntilStopAndPrintsOneEnvelope is the package's loop flow over scripted children.
 func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 	tiergate.Require(t, 0)
 	stdoutRefusal := func(fx *loopFixture, _ string, req ChildRequest) error {
@@ -47,9 +45,11 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 		wantExit int
 		// wantStep is the step part of the envelope when the child left no record to derive it from.
 		wantStep map[string]any
-		// wantHandBack is the loop's hand_back under a told check that answers true for the producer B, where every halting script leaves the run.
+		// wantHandBack is the loop's hand_back under a told check that answers true for the producer B,
+		// where every halting script leaves the run.
 		wantHandBack bool
-		// wantRestepHold is the loop's restep_hold under a told check that answers true for the producer B, true for the blocked row only.
+		// wantRestepHold is the loop's restep_hold under a told check that answers true for the producer B,
+		// true for the blocked row only.
 		wantRestepHold bool
 		// wantStatusLeftAtA is whether the status file must still read running at the row the run was seeded on.
 		wantStatusLeftAtA bool
@@ -170,9 +170,6 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 	}
 }
 
-// TestLoop_ReconcilesOrphanedStepsBeforeTheFirstChild covers ReconcileOrphanedSteps.
-// Every loop calls it once before its first child, whatever its status reads.
-// The loop writes a non-empty note to the loop log.
 func TestLoop_ReconcilesOrphanedStepsBeforeTheFirstChild(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -589,8 +586,6 @@ func TestLoop_ChildStartRetriesABusyExecutable(t *testing.T) {
 	}
 }
 
-// TestLoop_ClassLeftToTheDriverIsNotRestepped pins that the loop ends at the first failure of a class left to the driver.
-// Another transient class under the same spec keeps its one re-step.
 func TestLoop_ClassLeftToTheDriverIsNotRestepped(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -737,10 +732,12 @@ func TestLoop_RefusalsBeforeAnyStep(t *testing.T) {
 		wantKind  any
 		// args, when set, replaces the detached loop's command line.
 		args []string
-		// noHook leaves Hooks.ConsumeAttempt nil; otherwise a row with args installs a hook returning consumeErr.
+		// noHook leaves Hooks.ConsumeAttempt nil;
+		// otherwise a row with args installs a hook returning consumeErr.
 		noHook     bool
 		consumeErr error
-		// wantHookCalls is how many times the hook may have been called; a row without args never installs one.
+		// wantHookCalls is how many times the hook may have been called;
+		// a row without args never installs one.
 		wantHookCalls int
 		wantAttempt   bool
 	}{
@@ -801,8 +798,6 @@ func TestLoop_RefusalsBeforeAnyStep(t *testing.T) {
 	}
 }
 
-// TestLoop_ArbiterAttemptConsumedByTheWaiter pins the one path no refusal covers: a ConsumeAttempt returning nil runs once with the flag's value before the loop is spawned or any child started, and neither the loop nor its children carry the attempt.
-// The loop and its children do carry the armed child flags.
 func TestLoop_ArbiterAttemptConsumedByTheWaiter(t *testing.T) {
 	tiergate.Require(t, 0)
 	w := newWaitWorld(t, halting(shedengine.StateAwaiting, "", 1))
@@ -853,11 +848,15 @@ func TestLoop_WatchdogKillsAnIdleChild(t *testing.T) {
 	tests := []struct {
 		name        string
 		idleTimeout time.Duration
-		// activity, when set, is the activity reading: it answers the clock's time until elapsed passes the window twice over, when the child finishes its step on its own.
+		// activity, when set, is the activity reading:
+		// it answers the clock's time until elapsed passes the window twice over,
+		// when the child finishes its step on its own.
 		activity bool
 		// sleep is a machine sleep of that length, taken once two minutes have elapsed.
 		sleep time.Duration
-		// pausedFor is how long a live pause entry covers the run from the clock's start; with resumed set the entry is resumed then, otherwise it lasts until the script halts the child.
+		// pausedFor is how long a live pause entry covers the run from the clock's start;
+		// with resumed set the entry is resumed then,
+		// otherwise it lasts until the script halts the child.
 		pausedFor time.Duration
 		resumed   bool
 		// haltAfter is the elapsed time after which the script lets the child finish its step on its own.
@@ -1091,9 +1090,6 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 	}
 }
 
-// TestLoop_EndWithoutAnEnvelopeIsMarkedInTheLoopLog pins the loop-log mark of a loop's own end.
-// The loop ends without an envelope for a reason of its own.
-// It also pins that the loop returns its exit code, and that the pid file a loop leaves records the boot it started in.
 func TestLoop_EndWithoutAnEnvelopeIsMarkedInTheLoopLog(t *testing.T) {
 	tiergate.Require(t, 0)
 	const loopBootID = "boot-a"

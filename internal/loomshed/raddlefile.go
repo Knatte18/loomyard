@@ -1,7 +1,5 @@
 // raddlefile.go implements the Raddle-File producer, the row that runs in Go without an agent.
-// It checks an approved raddle proposal once more and stages its store files and part records.
-// It files the entries on the board.
-// It then ends the run's entry.
+// It files the entries of an approved raddle proposal on the board and ends the run's entry.
 
 package loomshed
 
@@ -43,8 +41,7 @@ const (
 const recordHashSuffix = ".hash"
 
 // RaddleRunEntry is the raddle run's own board entry as Raddle-File reads it.
-// It holds the slug, the created stamp, the labels that are not type labels, and the project field.
-// It also holds the kind, the order and the producer of the run status.
+// Its ModuleLabels are the entry's labels that are not type labels.
 type RaddleRunEntry struct {
 	Slug         string
 	Created      time.Time
@@ -116,26 +113,21 @@ func NewRaddleFile(name string, deps RaddleFileDeps) shedengine.ShedProducer {
 }
 
 // Call implements shedengine.ShedProducer.
-// A store that already holds the filing skips the checks and steps 1 to 3.
-// A board write can land while the store write does not, leaving the board with every filed entry.
-// In that state, with the stage still holding this proposal's hash, the checks and the approval match are skipped:
-// the filed slugs would count as taken.
-// Only the entries the re-check names as landed are read, and steps 1 to 3 run so the store is written.
-// A run's entry that is already a project while neither test holds is a filing not made from the current proposal:
+// It files the proposal on the board and in the raddle store, notifies the parent once, ends the run's entry and is Done.
+// In the interactive and parent modes the proposal needs a recorded approval; auto mode files with no approval match.
+// A proposal that fails its checks, the approval match or the board re-check is sent back:
+// Call deletes the stage and the part records and is Stuck without Halt,
+// or, with the run's returns spent, is Stuck with Halt.
+// A store that already holds the filing is neither checked nor filed again.
+// When the store does not hold it, but the board holds every filed entry and the stage still holds this proposal's hash,
+// Call writes the store without the checks and the approval match.
+// A run's entry that is already a project in neither of these two states is a filing not made from the current proposal:
 // Call files nothing and is Stuck with Halt naming `lym batten cancel`.
-// Otherwise Call runs the checks, the approval match in the interactive and parent modes and the board re-check;
-// auto mode files with no approval match.
-// A failure of one sends the proposal back, deleting the stage and the part records.
-// Step 1 stages the store files, step 2 writes the part records and commits, and step 3 files the entries.
-// A board refusal of step 3's move of the dependencies on the run's entry is Stuck with Halt naming the refusing entry.
-// A step whose outputs carry the hash of the proposal now approved is skipped,
-// so a retry after a crash finishes the steps it missed.
-// The filing releases every task it files, bar one standing under a park, which the board releases once that park lifts,
-// so the parent's dobby starts each once the tasks it depends on have landed.
-// The beam shape files its tasks draft.
-// Its step 4 makes the project a beam and then releases them, so none starts under the parent before its beam exists;
-// step 5 notifies the parent once, and step 6 ends the run's entry, leaving the row Done.
-// A failure of steps 4 to 6 is Stuck with Halt naming the step and the resume that re-runs the row.
+// What is already done for the proposal now approved is not done again, so a retry after a crash finishes the rest.
+// Every filed task is released and starts once the tasks it depends on have landed,
+// but one standing under a park is released only once that park lifts.
+// The beam shape files its tasks draft and releases none before the project is a beam,
+// so none starts under the parent before its beam exists.
 func (p *raddleFile) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -210,8 +202,8 @@ func (p *raddleFile) Call(ctx context.Context) (shedengine.Outcome, shedengine.O
 	return p.finish(ctx, current, proposal, hash, landed)
 }
 
-// haltOverProject is the Stuck verdict with Halt for a run whose entry is a project the current proposal did not file.
-// Another writer's filing made it one.
+// haltOverProject returns the Stuck verdict with Halt for a run whose entry is a project the current proposal did not file:
+// another writer's filing made it one.
 // Its reason names the project's order and the cancel that leaves that filing to the operator.
 func (p *raddleFile) haltOverProject(ctx context.Context, entry RaddleRunEntry) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if cancelled := cancelErr(ctx, p.name); cancelled != nil {
@@ -223,11 +215,9 @@ func (p *raddleFile) haltOverProject(ctx context.Context, entry RaddleRunEntry) 
 	}, nil
 }
 
-// verify returns the reason the proposal is sent back, empty when it passes every check.
+// verify returns the reason the proposal is sent back, empty when it passes its checks and the board re-check.
+// In the interactive and parent modes, passing also takes a recorded approval of hash.
 // It also returns the board_checked entries that landed meanwhile.
-// It runs the proposal's checks.
-// In the interactive and parent modes it matches the proposal's hash against the recorded approval.
-// Then it runs the board re-check.
 func (p *raddleFile) verify(current RaddleState, hash string) (reason string, landed []string, err error) {
 	findings, err := p.deps.Check()
 	if err != nil {
@@ -256,12 +246,9 @@ func (p *raddleFile) verify(current RaddleState, hash string) (reason string, la
 	return "", recheck.Landed, nil
 }
 
-// stageAndFile runs steps 1 to 3.
-// It stages the store files, writes the part records and commits them, and files the entries.
-// Before the filing it writes the row's own run status on the run's entry when that status names another producer,
-// so the run lock judges the filing against this row.
-// It returns the reason the proposal is sent back when the board write's own re-check refuses.
-// Any other failure is returned as an error.
+// stageAndFile stages the store files, writes and commits the part records, and files the proposal's entries on the board.
+// It returns the reason the proposal is sent back when the board moved while it was being filed,
+// and otherwise an empty reason.
 func (p *raddleFile) stageAndFile(proposal raddleparser.Proposal, data []byte, hash string, entry RaddleRunEntry) (reason string, err error) {
 	record, err := os.ReadFile(p.deps.RecordPath)
 	if err != nil {
@@ -281,6 +268,7 @@ func (p *raddleFile) stageAndFile(proposal raddleparser.Proposal, data []byte, h
 	if err != nil {
 		return "", err
 	}
+	// The run's status must name this row before the filing, so the run lock judges the filing against this row.
 	if entry.StatusProducer != "" && entry.StatusProducer != p.name {
 		if err := p.deps.ClaimStatus(boardengine.RunStatus(string(shedengine.StateRunning), p.name)); err != nil {
 			return "", fmt.Errorf("write the row's run status on the run's entry: %w", err)
@@ -295,8 +283,8 @@ func (p *raddleFile) stageAndFile(proposal raddleparser.Proposal, data []byte, h
 	return "", nil
 }
 
-// stagedHashIs reports whether the stage directory holds the hash file of the proposal with that hash.
-// Step 1 writes the hash file last.
+// stagedHashIs reports whether the stage directory holds the hash file of the proposal with that hash,
+// the mark of a complete stage.
 func (p *raddleFile) stagedHashIs(hash string) bool {
 	staged, err := os.ReadFile(filepath.Join(p.deps.StageDir, stageHashFile))
 	return err == nil && string(staged) == hash
@@ -332,11 +320,10 @@ func (p *raddleFile) stage(data, record []byte, hash string, entry RaddleRunEntr
 
 // writeRecords writes the decision record of the project and of every part.
 // The project's record and, for a tapestry shape, its one part's record are the Sketch's record whole;
-// every other part gets a record cut by SplicePart.
-// Every record declares a mapped PATTERN change under its live entry, so the Sketch's id never reaches the plan gate;
+// every other part gets a record cut down to that part.
+// Every record declares a mapped PATTERN change under its live entry, so no record carries the Sketch's id into planning;
 // the store keeps the Sketch's own record.
 // A record whose hash file already holds the proposal's hash is left as it is.
-// A SplicePart error is returned naming the part.
 func (p *raddleFile) writeRecords(proposal raddleparser.Proposal, record []byte, hash string) error {
 	record, err := discussionparser.MapPatternChanges(record, raddlePatternMappings(proposal))
 	if err != nil {
@@ -522,7 +509,7 @@ func raddleBoardEntries(tasks []boardengine.Task) []raddleparser.BoardEntry {
 }
 
 // dependencyOrder returns parts so each follows the parts it depends on, keeping the proposal's order otherwise.
-// A part left over by a cycle, which the proposal's checks refuse, is appended last.
+// A part left over by a cycle is appended last.
 func dependencyOrder(parts []raddleparser.Part) []raddleparser.Part {
 	ordered := make([]raddleparser.Part, 0, len(parts))
 	placed := map[string]bool{}
@@ -554,11 +541,9 @@ func dependencyOrder(parts []raddleparser.Part) []raddleparser.Part {
 	return ordered
 }
 
-// finish runs steps 4 to 6 over the filed entries.
-// Each is skipped when its result is there:
-// the beam is an idempotent call, the release of its tasks and the notice are marked in the state,
-// and the entry's end is the last write.
-// The release's mark holds the proposal's hash:
+// finish makes a beam shape's project a beam and releases its tasks, notifies the parent and ends the run's board entry,
+// and then returns Done.
+// It repeats no release or notice already made:
 // a retry releases no task set back to draft since, and another proposal's tasks are still released.
 func (p *raddleFile) finish(ctx context.Context, current RaddleState, proposal raddleparser.Proposal, hash string, landed []string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if proposal.Shape == raddleparser.ShapeBeam {
@@ -634,12 +619,12 @@ func raddleFiledNotice(proposal raddleparser.Proposal, parked, landed []string) 
 	return line
 }
 
-// sendBack answers a failure of the proposal.
-// With the run's returns spent, it is Stuck with Halt for the parent.
-// The reason names the failures, the used returns and the goto that restarts the row.
-// Otherwise it deletes the stage and the part records of the failed attempt.
-// It raises the return count, records the reason and clears the approval in one state update.
-// It is Stuck without Halt, so the row's on_stuck sends it to Raddle-Write.
+// sendBack returns the verdict for a proposal that failed for reason.
+// With the run's returns spent, it is Stuck with Halt for the parent,
+// and its Reason names the failures, the used returns and the goto that restarts the row.
+// Otherwise it deletes the stage and the part records of the failed attempt,
+// raises the return count, records reason and clears the approval in one state update,
+// and is Stuck without Halt, which sends the run to Raddle-Write.
 func (p *raddleFile) sendBack(ctx context.Context, current RaddleState, reason string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := cancelErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err

@@ -1,7 +1,6 @@
 // teardown.go implements the producer that removes a task worktree.
-// It shuts the loom session down, asks for the pair to be pushed, then removes the worktree once it is level.
-// The order is strict.
-// It holds the hub's prime lock for the shutdown and for the removal, and none for the push.
+// The worktree is removed only once it is level, and strictly after the loom session shutdown and then the push request.
+// The hub's prime lock is held for the shutdown and for the removal, and not for the push.
 
 package battenshed
 
@@ -19,7 +18,6 @@ import (
 const abandonedSessionFileName = "abandoned-session"
 
 // AbandonedSessionFile returns the path under scratchDir where the abandoned session's name is recorded.
-// It is exported so that the readers and the writers of the record share one declaration of its name.
 func AbandonedSessionFile(scratchDir string) string {
 	return filepath.Join(scratchDir, abandonedSessionFileName)
 }
@@ -49,8 +47,8 @@ func recordAbandonedSession(producer, slug, session, scratchDir string) {
 	}
 }
 
-// worktreeTeardownProducer shuts down the task worktree's loom session and asks for the pair to be pushed.
-// It then removes the worktree pair if it is level.
+// worktreeTeardownProducer is the teardown of one task worktree: its loom session's shutdown,
+// a request to push the pair, and the removal of the worktree pair if it is level, in that order.
 // It holds the hub's prime lock for the shutdown and again for the removal, and none for the push.
 type worktreeTeardownProducer struct {
 	name       string
@@ -62,14 +60,13 @@ type worktreeTeardownProducer struct {
 
 var _ shedengine.ShedProducer = (*worktreeTeardownProducer)(nil)
 
-// NewWorktreeTeardown returns a shedengine.ShedProducer for the task worktree identified by slug.
-// The producer takes primeLock and calls deps.Shutdown, then releases the lock.
-// It then calls deps.Push with no prime lock held.
-// It takes primeLock again and reads deps.Level once.
-// A true read calls deps.Remove; a false read ends the row Done with the pair standing, to be removed later,
+// NewWorktreeTeardown returns a shedengine.ShedProducer that removes the task worktree identified by slug.
+// The producer shuts the loom session down, asks for the pair to be pushed,
+// and removes the worktree pair if it is level, in that order.
+// It holds primeLock for the shutdown and for the removal, and not for the push.
+// A pair that is not level ends the row Done and stays standing, to be removed later,
 // so the row waits on no network and never loops.
-// A failed shutdown, push, Level read or removal is reported as a Stuck outcome, not as an error.
-// deps.Remove is called only after a successful shutdown and a level read.
+// The pair is removed only after a successful shutdown and a level read.
 func NewWorktreeTeardown(name, slug string, deps TeardownDeps, primeLock PrimeLock, scratchDir string) shedengine.ShedProducer {
 	return &worktreeTeardownProducer{
 		name:       name,
@@ -82,22 +79,14 @@ func NewWorktreeTeardown(name, slug string, deps TeardownDeps, primeLock PrimeLo
 
 // Call implements shedengine.ShedProducer.
 // Each of its two prime-lock holds waits for a contended lock, bounded and cancellable.
-// An Acquire error is returned as a hard error.
-// A spent bound yields Stuck, naming the lock path and the wait.
-// The release closure is deferred, so it runs on every exit path, including each Stuck one.
+// The lock is released on every exit path, including each Stuck one.
 // A release error is logged at Warn and does not replace the verdict.
 //
-// The first hold calls deps.Shutdown.
-// A Shutdown error yields Stuck, naming session shutdown as the failed half, and deps.Remove is not called on that path.
 // Removing the worktree before its session has shut down is the ordering this producer exists to prevent.
-// A non-empty abandoned-session return is logged and recorded under scratchDir, and does not change the verdict.
+// A non-empty abandoned-session return from deps.Shutdown is logged and recorded under scratchDir,
+// and does not change the verdict.
 //
-// A Push error yields Stuck with its text and the resume, and keeps the pair.
-// A Level error yields Stuck naming the read and the resume.
 // A Level that reads false yields Done and keeps the pair.
-//
-// A Remove error yields Stuck, naming worktree removal as the failed half.
-// The reason also states that session shutdown already succeeded, so the two halves can be told apart.
 // On success Call returns Done.
 func (p *worktreeTeardownProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
@@ -157,7 +146,7 @@ func (p *worktreeTeardownProducer) underPrimeLock(ctx context.Context, step func
 	return step()
 }
 
-// shutDownSession calls deps.Shutdown and records the abandoned session it reports.
+// shutDownSession shuts the loom session down and records an abandoned session.
 // It returns the stuck reason of a failed shutdown, and the cancellation error when ctx ended.
 func (p *worktreeTeardownProducer) shutDownSession(ctx context.Context) (string, error) {
 	abandonedSession, shutdownErr := p.deps.Shutdown(ctx)
@@ -171,7 +160,7 @@ func (p *worktreeTeardownProducer) shutDownSession(ctx context.Context) (string,
 	return "", nil
 }
 
-// pushPair calls deps.Push, which a nil Push skips.
+// pushPair asks for the pair to be pushed, which a nil deps.Push skips.
 // It returns the stuck reason of a push that cannot go on.
 func (p *worktreeTeardownProducer) pushPair(ctx context.Context) (stuckReason string, err error) {
 	if p.deps.Push == nil {
@@ -187,7 +176,7 @@ func (p *worktreeTeardownProducer) pushPair(ctx context.Context) (stuckReason st
 	return fmt.Sprintf("the push step failed and the pair is kept: %s; once its way forward is done, resume with `lym batten run %s`", pushErr.Error(), p.slug), nil
 }
 
-// pairIsLevel calls deps.Level, which a nil Level reads as level.
+// pairIsLevel reports whether the pair is level, which a nil deps.Level reads as true.
 // It returns the stuck reason of a failed read.
 func (p *worktreeTeardownProducer) pairIsLevel(ctx context.Context) (level bool, stuckReason string, err error) {
 	if p.deps.Level == nil {
@@ -203,7 +192,7 @@ func (p *worktreeTeardownProducer) pairIsLevel(ctx context.Context) (level bool,
 	return level, "", nil
 }
 
-// removePair calls deps.Remove.
+// removePair removes the worktree pair.
 // It returns the stuck reason of a failed removal, which states that session shutdown already succeeded.
 func (p *worktreeTeardownProducer) removePair(ctx context.Context) (string, error) {
 	if err := p.deps.Remove(ctx); err != nil {

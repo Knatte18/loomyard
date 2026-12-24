@@ -1,4 +1,4 @@
-// loop_helper_test.go holds the step verb's text fixture and the loop envelope readers that the loop tests of every test tier share.
+// loop_helper_test.go holds the step verb's text fixture and the loop envelope readers for every test tier.
 
 package shedverbs
 
@@ -13,11 +13,12 @@ import (
 // It is far under the package timeout, so a stuck step names itself.
 const loopStepBound = 30 * time.Second
 
+// stepTexts returns the fake shed's verb texts, with the step verb's text only.
 func stepTexts() VerbTexts {
 	return VerbTexts{Step: VerbText{Use: "step", Short: "step the fake shed"}}
 }
 
-// loopOf is the envelope's loop object.
+// loopOf returns the envelope's loop object.
 func loopOf(t *testing.T, env map[string]any) map[string]any {
 	t.Helper()
 	loop, ok := env["loop"].(map[string]any)

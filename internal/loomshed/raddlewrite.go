@@ -1,7 +1,6 @@
 // raddlewrite.go implements the Raddle-Write producer, a decorator around the table-driven session producer.
-// It records the run's mode and numbers each session.
-// It starts a fresh session after a return or a goto.
-// It commits the raddle directory once a session is done.
+// It records the run's mode, numbers each session, starts a fresh session after a return or a goto,
+// and commits the raddle directory once a session is done.
 
 package loomshed
 
@@ -26,17 +25,17 @@ type RaddleWriteDeps struct {
 	ReturnedPath string
 	// ColdPath is where the run's first passing proposal is stored once.
 	ColdPath string
-	// ApprovalPath is the approval record the approve verb writes.
+	// ApprovalPath is the approval record.
 	ApprovalPath string
 	// Mode reports the mode the run's first call records: auto, interactive or parent.
-	// It reads the run's autonomy level and, where the level leaves the choice to it, the loom.raddle.auto_approve key.
+	// The mode follows the run's autonomy level and, where the level leaves the choice to it,
+	// the loom.raddle.auto_approve key.
 	Mode func() (loomengine.RaddleMode, error)
 	// FreshEntry reports whether the row's current attempt began with a Raddle-File return or an operator goto.
-	// It reads the status history and gives the history position of that entry, which is zero when fresh is false.
+	// It also gives that entry's position in the status history, which is zero when fresh is false.
 	FreshEntry func() (fresh bool, position int, err error)
 	// StoreCold copies the proposal to ColdPath and sets cold_stored unless already stored.
-	// It is the raddle gate's onPass in auto mode.
-	// It is a no-op in the interactive and parent modes, where the propose verb stores the cold proposal.
+	// It is a no-op in the interactive and parent modes, where the cold proposal is stored at the propose verb.
 	StoreCold func() error
 	// Commit commits the raddle directory.
 	Commit func() error
@@ -57,17 +56,14 @@ func NewRaddleWrite(name string, inner shedengine.ShedProducer, deps RaddleWrite
 	return &raddleWrite{name: name, inner: inner, deps: deps}
 }
 
-// Call implements shedengine.ShedProducer.
-// Each state update is one step, so a resume after a crash repeats none of them.
-// The first call records the run's mode, which Mode reports.
-// Every later call and the Raddle-File read take the mode from the state instead.
-// Every call raises the session count.
-// A fresh entry not yet taken up at its history position sets the last attempt's output aside.
-// Auto mode moves the proposal to ReturnedPath.
-// The interactive and parent modes remove the approval record and clear the state's approval.
-// Either way the seat starts a new session.
-// The inner producer then runs; on Done the return reason is cleared and the raddle directory committed.
-// An error or a Stuck verdict of the inner producer is returned as is, with no commit.
+// Call implements shedengine.ShedProducer and returns the verdict of the wrapped session producer.
+// The run's first call records the run's mode in the state, and that mode holds for every later call.
+// Every call raises the state's session count.
+// A fresh entry not yet taken up at its history position sets the last attempt's output aside,
+// so the seat starts a new session:
+// auto mode moves the proposal to the returned path,
+// and the interactive and parent modes remove the approval record and clear the state's approval.
+// Only on Done does it clear the state's return reason and commit the raddle directory.
 func (p *raddleWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err

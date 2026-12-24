@@ -1,5 +1,4 @@
 // goto.go declares the status-file mutations behind `lym shed goto` and the re-launch of a halted run.
-// The verb bodies in internal/shedverbs call them and derive no status path.
 
 package shedengine
 
@@ -17,8 +16,8 @@ import (
 // GotoGuard is a recipe's check of a goto target, run after the engine's own checks.
 // A non-empty refusal refuses the target and carries the recipe's own way forward;
 // a non-nil err means the guard could not decide, which refuses too.
-// The guard only decides: it moves no run and writes no file.
-// Once it admits, a guard may end processes the move would leave running, but it still writes no file and moves no run.
+// The guard moves no run and writes no file;
+// once it admits, it may end processes the move would leave running.
 type GotoGuard func(target string) (refusal string, err error)
 
 // checkGuard runs guard for target and returns the refusal when it refuses or cannot decide.
@@ -58,8 +57,8 @@ type GotoRequest struct {
 	// Guard is the recipe's check of a target, run after the engine's own checks and before anything is written.
 	// A nil Guard admits every target.
 	Guard GotoGuard
-	// AdmitRunning is the recipe's admission of a running run, asked under the run lock before the running refusal.
-	// It reports whether the run, though running, is one a goto may move; a run it does not admit is refused as running.
+	// AdmitRunning is the recipe's admission of a running run, asked under the run lock.
+	// It reports whether the run, though running, is one a goto may move.
 	// A non-nil release lets go of what the admission holds so the run stays movable.
 	// It is called once Goto is done, after a written move and Admitted, or after a refusal.
 	// A non-nil error means it could not decide, which refuses too.
@@ -71,15 +70,12 @@ type GotoRequest struct {
 	Admitted func(target string) error
 }
 
-// Goto moves a halted run, or a running run the recipe's AdmitRunning admits, onto the Target row and leaves it paused.
-// It writes paused and never running, since a running run with the lock free would read as a crashed driver.
-// The next step resumes through the ordinary resume write.
-// The appended history entry carries the OutcomeGoto outcome, which leaves every row's spent bounce budget as it was.
+// Goto moves a halted run, or a running run the recipe's AdmitRunning admits, onto the Target row.
+// It leaves the run paused and never running, since a running run with the lock free would read as a crashed driver.
+// It appends a history entry with the OutcomeGoto outcome, which leaves every row's spent bounce budget as it was.
 // It names the target as the entered row, so the next step runs the target without evaluating its entry gate.
-// The recipe's Guard runs after the engine's target check and before the write, under the run lock,
-// so every refusal leaves the status file unchanged.
-// It sets no transient mark and commits nothing;
-// the next step's persist commits the file, as a pause write does.
+// The recipe's Guard runs under the run lock, and a refusal leaves the status file unchanged.
+// It sets no transient mark and commits nothing.
 // The one exception is the Admitted hook a recipe passes.
 // It may reset and commit the records of the row the move entered, which the move restarts.
 func Goto(req GotoRequest) (Status, error) {
@@ -182,10 +178,9 @@ func Goto(req GotoRequest) (Status, error) {
 }
 
 // CheckGotoTarget returns nil when st admits target as a goto target among producers.
-// Otherwise it returns the refusal for the case:
-// an unknown target names the producers, an awaiting run names the admitted rows,
-// and a target past the current row is refused.
-// A goto only moves a run back, so it never skips a row's own work or a review or approval row.
+// Otherwise it returns a refusal that names the rows to choose from.
+// A goto only moves a run back, so it never skips a row's own work or a review or approval row:
+// a target past the current row is refused.
 // It reads and writes no file; runID is the run-id the refusal texts name.
 func CheckGotoTarget(producers []ProducerDef, st Status, target, runID string) error {
 	if _, ok := findProducer(producers, target); !ok {
@@ -233,18 +228,16 @@ type RelaunchRequest struct {
 	Admitted func(target string) error
 }
 
-// Relaunch is the status-file mutation behind a driver's re-launch of a halted run.
-// Under the run lock and one hold of the status lock, it refuses an absent, invalid, done or running status file.
-// A non-empty Target is then checked as a goto target and by the recipe's Guard, and then Admit is called.
-// Only after Admit passes does it write.
-// With a Target, it moves the run as a goto does, but keeps pause_requested, pause_before and pause_after as they stand.
-// It clears the entered row, so the target's entry gate is evaluated.
-// Without a Target, the status is written unchanged.
-// The checks run before Admit so a refused target never lets Admit write its side effect.
-// When Admit reports the target already in effect, no goto is performed and the status is written unchanged, so the history gains no entry.
+// Relaunch updates the status file for the re-launch of a halted run and returns the status written.
+// A Target moves the run onto that row, paused, but keeps pause_requested, pause_before and pause_after as they stand.
+// The move's history entry carries OutcomeGoto, which leaves every row's spent bounce budget as it was.
+// The move clears the entered row, so the target's entry gate is evaluated.
+// Without a Target, or when Admit reports the target already in effect,
+// the status is written unchanged, so the history gains no entry.
+// The checks, Admit and the write happen under the run lock and one hold of the status lock.
+// A refused target never reaches Admit, so Admit writes no side effect for it.
 // A held run lock returns ErrShedBusy and Admit is never called.
-// It commits nothing, as a goto does not.
-// The one exception is the Admitted hook a recipe passes, which runs after a move is written.
+// It commits nothing; the one exception is the Admitted hook a recipe passes.
 func Relaunch(req RelaunchRequest) (Status, error) {
 	if err := os.MkdirAll(filepath.Dir(req.LockPath), 0o755); err != nil {
 		return Status{}, fmt.Errorf("shedengine: create run lock parent dir: %w", err)
@@ -327,10 +320,9 @@ func resumableHalt(s State) bool {
 
 // RecordResumer records by as the pending caller label of the status file at statusPath, under the status lock.
 // It marks only a blocked, failed or awaiting run with no label pending already,
-// so the first label of a resumed run stands while its loop children step it on.
-// A non-empty by is the only mark; an empty one writes nothing, and neither does any other state.
-// An absent status file returns nil, because the step that follows refuses it.
-// A status file that does not decode returns the read error.
+// so the first label of a resumed run stands through the steps that follow.
+// An empty by writes nothing.
+// An absent status file returns nil.
 // It takes no run lock and the label is for reports only.
 func RecordResumer(statusPath, statusLockPath, by string) error {
 	if by == "" {

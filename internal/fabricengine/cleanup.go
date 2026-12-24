@@ -28,7 +28,7 @@ type CleanupResult struct {
 	// Entries lists the orphaned weft branches and their dispositions.
 	Entries []fabriclayout.CleanupBranchEntry `json:"entries"`
 	// RemoteSkippedReason gives the once-per-verb reason no remote deletion was attempted.
-	// It is kept out of RemoteError, which decides the exit code, so a missing origin exits 0.
+	// It is kept out of RemoteError, so a missing origin never fails the verb.
 	RemoteSkippedReason string `json:"remote_skipped_reason,omitempty"`
 	// ArchiveSkippedReason gives the once-per-verb reason no archive tag was pushed; it never fails the verb.
 	ArchiveSkippedReason string `json:"archive_skipped_reason,omitempty"`
@@ -39,7 +39,7 @@ type CleanupResult struct {
 
 // Cleanup finds weft branches with no warp worktree sibling and reports or deletes them.
 // Apply gates whether any deletion happens.
-// force is reserved; no gate in this verb consults it.
+// force is reserved and has no effect.
 // remote gates whether an orphan deleted locally is also deleted on the weft repo's origin.
 // It also lists each weft branch that only origin holds.
 // It leaves out the branch of a run another machine owns, and one whose need it cannot tell:
@@ -47,12 +47,11 @@ type CleanupResult struct {
 // Any other branch whose run stands at its entry on origin's board is listed as skipped.
 // So is a branch whose slug has a local set-aside tag on a commit carrying the review mark, since its author owns it.
 // Under apply any other such branch is archived and deleted on origin, and one origin moved since the listing is kept.
-// A remote deletion failure never makes Cleanup return an error; it is recorded on the entry and the sweep continues.
-// The remote deletion is leased on the origin tip the archive read,
-// so a branch origin moved since stays and is reported in the entry's RemoteKeptReason.
+// A failed remote deletion is only recorded on the entry.
+// A branch origin moved since its archive stays there and is reported in the entry's RemoteKeptReason.
 // Under apply, an orphan is archived and deleted only when two conditions hold:
-// its slug's teardown lock is taken on one try, and its pair is not found live under that lock.
-// An archive failure fills Error and keeps the branch.
+// its slug's teardown lock is free, without waiting for it, and its pair is not live while the lock is held.
+// A branch whose archive failed is kept, with the entry's Error set.
 // A held lock skips the orphan with Skipped and SkippedReason set.
 // An orphan a worktree turned live since the enumeration gets no entry.
 // Neither does a branch on origin alone that a run came to need since, or a review pair came to keep.
@@ -84,6 +83,7 @@ type cleanupRun struct {
 	facts    fabriccore.CleanupFacts
 }
 
+// readCleanup returns one sweep of the weft branches of l's repository, as apply and remote ask for it.
 func (t *Topology) readCleanup(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, apply, remote bool) (*cleanupRun, error) {
 	primary, err := primaryWeftBranch(reader, l)
 	if err != nil {
@@ -124,6 +124,7 @@ func (t *Topology) readCleanup(rec *Mutations, reader *snapshotReader, l *lymcwd
 	return &cleanupRun{topology: t, rec: rec, location: l, facts: facts}, nil
 }
 
+// candidates returns the indexes in the facts' branches of the orphans to sweep, none without apply.
 func (r *cleanupRun) candidates() []int {
 	if !r.facts.Apply {
 		return nil
@@ -137,6 +138,7 @@ func (r *cleanupRun) candidates() []int {
 	return indexes
 }
 
+// result returns the sweep's report: its entries and the reasons it skipped a step.
 func (r *cleanupRun) result() CleanupResult {
 	result := CleanupResult{Entries: fabriccore.CleanupEntries(r.facts)}
 	result.RemoteSkippedReason, result.ArchiveSkippedReason = fabriccore.CleanupSkippedReasons(r.facts)
@@ -243,6 +245,7 @@ func recordsBranchIsReview(l *lymcwd.Location, branch string) (bool, error) {
 // cleanupSweepRerun is the re-run advice for a held teardown lock; no verb is named, since several reach the sweeps.
 const cleanupSweepRerun = "re-run the cleanup once it finishes"
 
+// teardownLockHeldReason returns the reason an orphan is kept while the teardown lock of the pair slug is held.
 func teardownLockHeldReason(slug string) string {
 	return fmt.Sprintf("kept: the teardown lock of the pair %q is held by a push or a removal; %s", slug, cleanupSweepRerun)
 }
@@ -285,7 +288,6 @@ func (t *Topology) cleanupOrphan(run *cleanupRun, i int) error {
 }
 
 // primaryWeftBranch returns the weft branch paired with the repo's primary warp branch, which the sweep never enumerates.
-// A hub whose primary cannot be read is refused.
 func primaryWeftBranch(reader *snapshotReader, l *lymcwd.Location) (string, error) {
 	branch, refusal := fabriccore.PrimaryWeftBranch(readPrimaryWeftFacts(reader, l))
 	if refusal != nil {
@@ -294,6 +296,7 @@ func primaryWeftBranch(reader *snapshotReader, l *lymcwd.Location) (string, erro
 	return branch, nil
 }
 
+// readPrimaryWeftFacts returns what the primary weft branch is decided from; a failed read is one of the facts.
 func readPrimaryWeftFacts(reader *snapshotReader, l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts) {
 	recordsDir, err := RecordsRepoRoot(l)
 	if err != nil {

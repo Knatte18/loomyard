@@ -24,13 +24,14 @@ import (
 // defaultAttemptDeadline bounds one remote call of a reconcile whose options name no deadline.
 const defaultAttemptDeadline = 20 * time.Second
 
-// ReconcileOptions bounds a reconcile's remote calls, every field injectable.
+// ReconcileOptions bounds a reconcile's remote calls.
 // The zero value makes one attempt under the default attempt deadline.
 // RetryBound and RetryInterval bound the ls-remote retries after a transport failure.
 // There is one retry per whole interval in the bound.
 // PushLockWait bounds how long a records branch move waits while only its push lock is held;
 // zero reads it as busy at once.
-// Sleep waits out one retry interval or push-lock poll; nil sleeps for real.
+// Sleep waits for the duration it is given, between retries and while a push lock is held;
+// nil sleeps for real.
 // CallHook and VerdictHook are test hooks, nil in production.
 // Context carries the network gate the reconcile's remote calls and remote-refs lock admissions go through.
 // That gate comes ahead of the process's installed gate, and the end of Context ends those calls; nil carries none.
@@ -45,18 +46,21 @@ type ReconcileOptions struct {
 	Context         context.Context
 }
 
+// callHook calls CallHook with args; a nil CallHook is skipped.
 func (o ReconcileOptions) callHook(args []string) {
 	if o.CallHook != nil {
 		o.CallHook(args)
 	}
 }
 
+// verdictHook calls VerdictHook; a nil VerdictHook is skipped.
 func (o ReconcileOptions) verdictHook() {
 	if o.VerdictHook != nil {
 		o.VerdictHook()
 	}
 }
 
+// attempts returns the number of attempts RetryBound and RetryInterval allow, at least one.
 func (o ReconcileOptions) attempts() int {
 	if o.RetryInterval <= 0 || o.RetryBound <= 0 {
 		return 1
@@ -64,6 +68,7 @@ func (o ReconcileOptions) attempts() int {
 	return 1 + int(o.RetryBound/o.RetryInterval)
 }
 
+// The retry bound and retry interval of an origin reconcile that a run performs.
 const (
 	runStartRetryBound    = time.Minute
 	runStartRetryInterval = 10 * time.Second
@@ -75,6 +80,7 @@ func RunStartReconcileOptions() ReconcileOptions {
 	return ReconcileOptions{RetryBound: runStartRetryBound, RetryInterval: runStartRetryInterval}
 }
 
+// deadline returns AttemptDeadline, or the default attempt deadline when AttemptDeadline is not above zero.
 func (o ReconcileOptions) deadline() time.Duration {
 	if o.AttemptDeadline <= 0 {
 		return defaultAttemptDeadline
@@ -82,6 +88,7 @@ func (o ReconcileOptions) deadline() time.Duration {
 	return o.AttemptDeadline
 }
 
+// sleepFor calls Sleep with d; a nil Sleep sleeps for real.
 func (o ReconcileOptions) sleepFor(d time.Duration) {
 	if o.Sleep != nil {
 		o.Sleep(d)
@@ -108,7 +115,7 @@ type OriginSeams struct {
 // An error, including this machine having no name, is returned, so no owner is ever compared with an empty name.
 type OwnerReader func(hubPath string, ledger []byte, slug string) (owner, subject string, elsewhere bool, err error)
 
-// branchStopWayForward returns the repair step for a judged branch, reading from disk only what the step needs.
+// branchStopWayForward returns the repair step for a judged branch.
 func branchStopWayForward(reader *snapshotReader, b fabriclayout.BranchOutcome) string {
 	readDirs, readMarker := fabriccore.BranchStopReads(b)
 	var dirs fabriccore.VerbDirs
@@ -124,8 +131,9 @@ func branchStopWayForward(reader *snapshotReader, b fabriclayout.BranchOutcome) 
 	return fabriccore.BranchStopWayForward(b, dirs, emptyMarkerRefusal)
 }
 
-// lsRemoteOnce runs the two ls-remote calls once, in parallel.
-// A non-transport failure wins over a transport one, so a retrying caller never retries a refusal.
+// lsRemoteOnce returns origin's branch heads of the code and records repositories by branch name,
+// from one `ls-remote` of each.
+// A non-transport failure wins over a transport one, so a refusal is never retried.
 func lsRemoteOnce(warpRepo, recordsRepo *gitrepo.Repo, warpDir, recordsDir string, opts ReconcileOptions) (warp, records map[string]string, err error) {
 	var warpErr, recordsErr error
 	var probes gopanic.Group
@@ -211,7 +219,6 @@ func fetchMovedHeads(repo *gitrepo.Repo, dir string, heads map[string]string, ju
 }
 
 // judgeBranch reads into facts what the verdict on a branch of repoDir against origin's head needs.
-// It stops at the first read that settles the verdict, and a branch that is absent locally is an error.
 // A Bolt branch neither behind nor ahead of origin's head also has what the realign verdict needs read.
 func judgeBranch(reader *snapshotReader, repoDir string, facts *fabriccore.BranchFacts) error {
 	if facts.OriginHead == "" {
@@ -354,16 +361,13 @@ func originTargets(reader *snapshotReader, l *lymcwd.Location, scope fabriclayou
 }
 
 // ReconcileOrigin judges this machine's local branches against origin.
-// It holds each repository's remote-refs lock from the ls-remote through the branch verdicts,
-// so no push's tracking-ref write lands between them and a push in flight is never judged a rewind.
+// A push in flight is never judged a rewind.
 // It tears down the local pair of each run origin has ended before any branch moves.
 // A judge-only scope runs no teardown and moves nothing.
 // A branch a live pair, a held lock or a dirty path keeps from moving is reported as such and left where it was.
 // No branch is ever reset, rebased or pushed.
 // A transport failure that outlasts the retry bound sets the report's Unreachable with a nil error.
 // Nothing is judged then.
-// Any other failure of ls-remote or of the fetch is returned as the error.
-// It refuses before it reads origin when a seam it would use is not installed.
 func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams OriginSeams, opts ReconcileOptions) (res fabriclayout.OriginReport, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() {
@@ -467,11 +471,9 @@ func judgeAgainstOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, o
 	return judge, snapshot, err
 }
 
-// readOriginOwners asks seams.OwnerOf, once per slug, whether another machine owns the entry.
-// It asks over the run ledger's file at origin's fetched Bolt tip.
-// It returns the owner and the adopt subject of each slug read as owned elsewhere.
+// readOriginOwners returns the owner and the adopt subject of each of slugs that another machine owns,
+// as seams.OwnerOf reads it over the run ledger's file at origin's fetched Bolt tip.
 // It returns nothing for a hub with no Bolt target, no origin head or no OwnerOf seam.
-// A seam error is returned, so no verdict is ever compared with an empty machine name.
 func readOriginOwners(reader *snapshotReader, l *lymcwd.Location, seams OriginSeams, targets []fabriccore.OriginTarget, outcomes []fabriclayout.BranchOutcome, slugs []string) (owners, subjects map[string]string, err error) {
 	boltIndex := slices.IndexFunc(targets, func(target fabriccore.OriginTarget) bool { return target.Repo == fabriclayout.RepoBolt })
 	if seams.OwnerOf == nil || len(slugs) == 0 || boltIndex < 0 || outcomes[boltIndex].OriginHead == "" {

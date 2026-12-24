@@ -35,8 +35,7 @@ func InstallWorktreeSeam(s WorktreeSeam) (restore func()) {
 }
 
 // EventFor seeds the warp exclude list of l's worktree and returns the event for it carrying paths.
-// The seeding runs first, under the exclude file's lock.
-// A caller therefore writes the files the list names only after their lines are in place.
+// The exclude lines are in place when it returns, so write the files the list names only after this call.
 func EventFor(l *lymcwd.Location, paths []string) (fabriclayout.WorktreeEvent, error) {
 	excluded, err := SeedWarpExclude(l)
 	if err != nil {
@@ -76,6 +75,7 @@ func fireWorktreeEvent(l *lymcwd.Location, paths []string, made bool) string {
 	return ""
 }
 
+// seamWarning logs err as a failed worktree event of worktree and returns the warning text for it.
 func seamWarning(worktree string, err error) string {
 	warning := fmt.Sprintf("the worktree event for %s failed: %v; way forward: %s", worktree, err, seamWayForward)
 	logger.Warn("fabricengine: worktree seam failed (non-fatal)", "worktree", worktree, "error", err, "way_forward", seamWayForward)
@@ -89,7 +89,7 @@ func NotifyWorktreeMade(l *lymcwd.Location) string {
 }
 
 // NotifyWorktreeMadeAt tells the installed seam that the worktree at worktreePath was made.
-// It resolves the worktree only when a seam is installed.
+// With no seam installed it returns "" for any path.
 // It returns the warning text of a failed event or of a path that resolves to no worktree, and "" otherwise.
 func NotifyWorktreeMadeAt(worktreePath string) string {
 	if installedWorktreeSeam.Load() == nil {
@@ -102,6 +102,8 @@ func NotifyWorktreeMadeAt(worktreePath string) string {
 	return NotifyWorktreeMade(l)
 }
 
+// fireTookInOver tells the installed seam that l's worktree, at dir in repo, took in the commits from..to.
+// It returns the warning text of a failed event, and "" otherwise.
 func fireTookInOver(l *lymcwd.Location, repo *gitrepo.Repo, dir, from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
@@ -113,6 +115,9 @@ func fireTookInOver(l *lymcwd.Location, repo *gitrepo.Repo, dir, from, to string
 	return fireWorktreeEvent(l, paths, false)
 }
 
+// fireTookInAt tells the installed seam that the worktree at worktree, in repo, took in the commits from..to.
+// With no seam installed it returns "" for any path.
+// It returns the warning text of a failed event or of a path that resolves to no worktree, and "" otherwise.
 func fireTookInAt(repo *gitrepo.Repo, worktree, from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
@@ -125,11 +130,11 @@ func fireTookInAt(repo *gitrepo.Repo, worktree, from, to string) string {
 }
 
 // fireTookIn tells the installed seam that the warp worktree of f took in the commits from..to.
-// The worktree is located from f's weft sibling, since f's warp path may lie outside the hub.
 func (f *Fabric) fireTookIn(from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
 	}
+	// f's warp path may lie outside the hub, so the worktree is located from f's weft sibling.
 	l, err := f.hubLocation()
 	if err != nil {
 		return seamWarning(f.warpPath, err)

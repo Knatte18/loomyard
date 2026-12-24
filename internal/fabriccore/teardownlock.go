@@ -9,7 +9,8 @@ import (
 )
 
 // DetachedPushFacts is what a detached push child has read before it pushes.
-// Each fact is read only once the earlier ones skip nothing, and an unread one skips nothing.
+// Each fact is read only once the earlier ones skip nothing,
+// and an unread one skips nothing.
 type DetachedPushFacts struct {
 	// ParentLocked reports that the pair's parent lock was held when the child was spawned.
 	ParentLocked bool

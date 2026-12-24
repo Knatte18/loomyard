@@ -35,13 +35,6 @@ const (
 	expiryBatches = 2
 )
 
-// TestExpireOriginArchiveTags_DeletesOldTagsOnOriginAndTheirLocalCopies expires the records store's tags on origin.
-// Old tags go in leased batches, including those only origin holds, which are dated by fetching their commits.
-// An annotated tag goes too, leased on the tag object origin's ref holds.
-// Young tags and the tags of a slug with a records branch on origin stay, whatever prefix the branch was made under.
-// A tag moved on origin after it was read is refused and kept.
-// With the origin retention on, a pair's removal then drops the local copies of the tags origin expired.
-// It keeps the copy of a slug with a pending teardown and the copy of a tag origin still holds.
 func TestExpireOriginArchiveTags_DeletesOldTagsOnOriginAndTheirLocalCopies(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -80,6 +73,7 @@ func expireOriginArchiveTagsFlow(t *testing.T, h *hubforge.Hub) {
 	keptTags := []string{"archive/kept-slug/1", "archive/kept-slug/2", "archive/prefixed-slug/1"}
 	originOnlyTags := numberedArchiveTags("origin-only", expiryOriginOnlyTags)
 	keptBranch := fabriclayout.RecordsBranchName("kept-slug")
+	// A slug's records branch keeps its tags on origin whatever prefix the branch was made under.
 	prefixedBranch := "team/" + fabriclayout.RecordsBranchName("prefixed-slug")
 
 	oldCommit := tagDatedCommit(t, recordsRoot, oldTags[0], expiryOldDate, "HEAD^{tree}")
@@ -110,6 +104,7 @@ func expireOriginArchiveTagsFlow(t *testing.T, h *hubforge.Hub) {
 	for _, tag := range originOnlyTags {
 		originOnlyRefs = append(originOnlyRefs, originTagRef(tag))
 	}
+	// An annotated tag's ref holds the tag object, not the commit, so its delete must be leased on that object.
 	annotated := "object " + originOnlyCommit + "\ntype commit\ntag annotated\ntagger expiry <expiry@example.invalid> 0 +0000\n\nannotated\n"
 	createRefs(t, bare, gitWithInput(t, bare, annotated, nil, "mktag"), originOnlyRefs[0])
 	createRefs(t, bare, originOnlyCommit, originOnlyRefs[1:]...)
@@ -192,9 +187,6 @@ func expireOriginArchiveTagsFlow(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// TestCloneHub_ResetCountsOnlyTheArchiveTagsOriginExpiryDiscarded reads what a reset clone counts as work origin lacks.
-// A local archive tag past the origin retention that origin does not hold counts as no work.
-// It counts as work with the retention off, with a pending teardown of its slug, and with the fabric config unreadable.
 func TestCloneHub_ResetCountsOnlyTheArchiveTagsOriginExpiryDiscarded(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -287,7 +279,7 @@ func localTagRefs(tags []string) []string {
 	return refs
 }
 
-// createRefs makes each of refs in the repository at dir name commit, in one git process.
+// createRefs makes each of refs in the repository at dir name commit.
 func createRefs(t *testing.T, dir, commit string, refs ...string) {
 	t.Helper()
 	var script strings.Builder
@@ -307,7 +299,7 @@ func datedCommitEnv(date string) []string {
 
 // gitWithInput runs git with args in the repository at dir, with stdin and the extra environment env.
 // It returns git's output.
-// A bare repository is named explicitly.
+// The repository may be bare.
 func gitWithInput(t *testing.T, dir, stdin string, env []string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", gitArgsFor(dir, args)...)

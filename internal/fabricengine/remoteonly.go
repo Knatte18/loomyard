@@ -14,7 +14,6 @@ import (
 // That branch is named like the warp checkout's current branch.
 // It also returns the commits on that tip that HEAD lacks, newest first.
 // The tip and the list are empty when there is no origin remote or the remote has no such branch.
-// A failed fetch or branch read returns the error, and the caller decides whether it refuses or degrades.
 func (f *Fabric) RemoteOnlyCommits() (tip string, commits []string, err error) {
 	// The origin check comes ahead of the HEAD reads, so a repository with no origin needs no branch.
 	if _, urlErr := f.code.RemoteURL(originRemoteName); urlErr != nil {

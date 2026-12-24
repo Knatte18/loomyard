@@ -18,9 +18,10 @@ func MarkBeamVerdict(recordFound, alreadyMarked, recordsWorktreePresent bool) (m
 	return true, false, false
 }
 
-// ReadOriginForVerdict decides whether another pair's origin record is read.
+// ReadOriginForVerdict reports whether another pair's origin record is read.
 // An absent record is neither read nor an error.
-// A record whose lock directory is absent is not read, and missingLockDir reports it.
+// A record whose lock directory is absent is not read,
+// and missingLockDir reports it.
 func ReadOriginForVerdict(recordPresent, lockDirPresent bool) (read, missingLockDir bool) {
 	switch {
 	case !recordPresent:

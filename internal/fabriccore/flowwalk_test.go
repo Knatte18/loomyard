@@ -12,7 +12,7 @@ import (
 
 // walkFlow asks rule for its next step, from snapshot on, until it asks for none, and returns the snapshot it ends on.
 // Before onRead fills what the asked fields find into the snapshot, the snapshot holds the phase asked for.
-// A phase whose read onRead records as failed is not kept, and a refusal fails the test.
+// A phase whose read onRead records as failed is not kept.
 // onRun returns the outcome of one action, and an action that is not done ends its list.
 // The fields an answer reads again are read once its list ended, however it ended.
 func walkFlow(
@@ -131,7 +131,7 @@ func checkVerdicts[V any](t *testing.T, prefix string, verdict func(fabriccore.S
 	}
 }
 
-// read is the answer that asks phase to read field.
+// read returns the answer that asks phase to read field.
 func read(phase fabriccore.Phase, field fabriccore.Field) fabriccore.Answer {
 	return fabriccore.Answer{Phase: phase, Read: []fabriccore.Field{field}}
 }

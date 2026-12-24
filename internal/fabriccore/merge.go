@@ -19,8 +19,7 @@ import (
 // A branch name can be re-pointed between a crash and the resume.
 // The commit handed to `git merge` is what a genuine conclude commit carries as its second parent.
 //
-// The weft is not a merge participant, so its four fields record it as unmoved.
-// WeftStart is the weft HEAD at record time.
+// The weft is not a merge participant, so the weft fields record it as unmoved.
 // WeftSource is the best-effort weft counterpart commit, empty when none resolves.
 // WeftOutcome is written as already up to date before the merge starts, and WeftCommitted stays empty.
 // The fields are kept because a resume refuses on an empty WeftOutcome,
@@ -62,8 +61,7 @@ func (r MergeRecord) LandedConcludeCommit() bool {
 }
 
 // BothSidesAlreadyUpToDate reports whether the attempt found both sides already carrying the resolved source.
-// It is the no-op observed once the write lock is held,
-// so the loser of a race for the same merge reports what a sequential run would.
+// It is a no-op, so the loser of a race for the same merge reports what a sequential run would.
 func (r MergeRecord) BothSidesAlreadyUpToDate() bool {
 	return r.WarpOutcome == MergeOutcomeAlreadyUpToDate && r.WeftOutcome == MergeOutcomeAlreadyUpToDate
 }
@@ -83,7 +81,7 @@ func (r MergeRecord) RecordsSide(read ConcludeSideFacts) ConcludeSideFacts {
 }
 
 // MergeAttemptIncomplete reports whether the attempt never reached one of the sides.
-// A crash before or between the two merge starts leaves it so.
+// A crash can leave an attempt so.
 // There is nothing to conclude on such a side, so a resume must refuse before it lands anything.
 func MergeAttemptIncomplete(record MergeRecord) bool {
 	return record.WarpOutcome == "" || record.WeftOutcome == ""
@@ -143,7 +141,7 @@ func PickMergeSource(facts MergeSourceFacts) (sha string, found bool, ask MergeA
 
 // SyncFacts is what was read of a side against its upstream.
 type SyncFacts struct {
-	// Fetched says the read follows a fetch, as the sync step's does, rather than being the pre-fetch guard's.
+	// Fetched says the read follows a fetch.
 	Fetched     bool
 	HasUpstream bool
 	Upstream    string
@@ -167,8 +165,8 @@ const (
 )
 
 // JudgeSync classes a side against its upstream; class holds only with no ask.
-// A guard before a fetch asks first whether the upstream is in the head,
-// and a step after a fetch asks first whether the head is in the upstream.
+// For a read before a fetch it asks first whether the upstream is in the head,
+// and for a read after a fetch it asks first whether the head is in the upstream.
 func JudgeSync(facts SyncFacts) (class SyncClass, ask MergeAsk) {
 	switch {
 	case !facts.HasUpstream:
@@ -278,7 +276,7 @@ func JudgeRecordedMergeGone(facts ConcludeSideFacts) (gone bool, ask MergeAsk) {
 
 // JudgeConcludeAdoption reports whether a side's head is an unrecorded conclude commit of this merge.
 // It returns that commit for adoption.
-// The caller has established that the side is staged or conflicted with no recorded conclude commit.
+// The side must be staged or conflicted with no recorded conclude commit.
 //
 // Adoption claims success, so the evidence is git's own parentage.
 // The head must have left its start, with no merge live.
@@ -327,8 +325,9 @@ func ConflictPathVisible(conflictPath, anchorRel string, names []string, separat
 
 // UnifyConflictPaths maps the conflicted paths of both sides onto one sorted, never-nil worktree-relative list.
 // A code path passes through.
-// A records path maps by identity when ConflictPathVisible holds for it.
-// A records path outside that set, or one both sides list, sets unmappable.
+// A records path maps by identity when it lies under <anchorRel>/<name>/ for one of names,
+// where separator is the one anchorRel is spelled with.
+// Any other records path, or one both sides list, sets unmappable.
 func UnifyConflictPaths(code, records []string, anchorRel string, names []string, separator rune) (unified []string, unmappable bool) {
 	seen := make(map[string]bool, len(code)+len(records))
 	result := make([]string, 0, len(code)+len(records))

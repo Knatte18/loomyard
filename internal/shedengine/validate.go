@@ -1,27 +1,11 @@
-// validate.go implements (*Shed).validate, the check that Run makes before it touches a lock, a file, or a producer.
+// validate.go implements (*Shed).validate, the check that precedes any touch of a lock, a file, or a producer.
 
 package shedengine
 
 import "fmt"
 
-// validate checks every field Run depends on before it touches a lock, a file, or a producer.
-// Each rule returns its own distinct "shedengine: "-prefixed message.
-//
-// An empty producer Name is rejected because OnStuck uses the empty string as its escalate-to-human sentinel.
-// A producer named "" would make OnStuck ambiguous.
-// A malformed or partial seed can also leave the zero value in current_producer.
-// The loop would then resolve that name and run the producer, turning a corrupt status file into silent execution.
-//
-// A nil Producer is rejected because it panics at the call step instead of failing loud.
-// A panic inside a long unattended run is worse than a validation error at second zero.
-//
-// The equal-lock-paths rule converts a deadlock into an error.
-// internal/state acquires its lock in blocking mode,
-// so a Shed whose two lock paths name one file would hang on its first persist rather than fail.
-//
-// OnDone naming its own producer is rejected, while OnStuck naming its own producer stays legal.
-// Done routing consumes no bounce budget, so a self-referencing OnDone is a statically certain infinite loop.
-// A self-referencing OnStuck is budgeted, and therefore bounded.
+// validate returns nil when every field Run depends on is valid, and otherwise a "shedengine: "-prefixed error.
+// It touches no lock, file or producer.
 func (s *Shed) validate() error {
 	if s.StatusPath == "" {
 		return fmt.Errorf("shedengine: StatusPath must not be empty")
@@ -32,6 +16,8 @@ func (s *Shed) validate() error {
 	if s.StatusLockPath == "" {
 		return fmt.Errorf("shedengine: StatusLockPath must not be empty")
 	}
+	// The locks are taken in blocking mode,
+	// so one file for both would hang the run on its first persist rather than fail.
 	if s.LockPath == s.StatusLockPath {
 		return fmt.Errorf("shedengine: LockPath and StatusLockPath must not name the same file")
 	}
@@ -43,14 +29,18 @@ func (s *Shed) validate() error {
 	}
 
 	seen := make(map[string]bool, len(s.Producers))
-	// segmentByName maps each producer's Name to its Segment.
-	// seen stays a set of bools.
-	// An empty Segment is a legitimate value, so carrying Segment in seen would collide with its presence check.
+	// Do not carry Segment in seen: an empty Segment is a legitimate value,
+	// so it would collide with the presence check.
 	segmentByName := make(map[string]string, len(s.Producers))
 	for i, p := range s.Producers {
+		// An empty OnStuck means "escalate to a human", so a producer named "" would make OnStuck ambiguous.
+		// A malformed or partial seed can also leave current_producer empty,
+		// and such a producer would then run silently from a corrupt status file.
 		if p.Name == "" {
 			return fmt.Errorf("shedengine: producer at index %d has an empty name", i)
 		}
+		// A nil Producer would panic at the call step,
+		// and a panic inside a long unattended run is worse than an error here.
 		if p.Producer == nil {
 			return fmt.Errorf("shedengine: producer %q at index %d has a nil Producer", p.Name, i)
 		}
@@ -70,6 +60,8 @@ func (s *Shed) validate() error {
 		if p.OnDone != "" && !seen[p.OnDone] {
 			return fmt.Errorf("shedengine: producer %q at index %d has OnDone %q naming no producer in the list", p.Name, i, p.OnDone)
 		}
+		// Done routing consumes no bounce budget, so a self-referencing OnDone is a certain infinite loop.
+		// A self-referencing OnStuck is budgeted, so it stays legal.
 		if p.OnDone != "" && p.OnDone == p.Name {
 			return fmt.Errorf("shedengine: producer %q at index %d has OnDone naming itself", p.Name, i)
 		}

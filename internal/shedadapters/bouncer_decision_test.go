@@ -1,6 +1,5 @@
-// bouncer_decision_test.go covers the Bouncer escalating a judged round to the run's parent.
-// The escalation applies when the review holds a decision-class finding.
-// The tests cover the cause-decision record, the parent's recorded accept and continue, the refusal check they meet,
+// bouncer_decision_test.go covers the Bouncer escalating a judged round with a decision-class finding to the run's parent:
+// the cause-decision record, the parent's recorded accept and continue, the refusal check they meet,
 // and the carry-over a decision accept writes.
 
 package shedadapters
@@ -55,14 +54,6 @@ var (
 	resolvedF1Ledger = taggedLedgerContent(2, taggedEntry{key: "F1", status: "resolved", class: "design", severity: "BLOCKING"})
 )
 
-// TestBouncer_DecisionEscalation covers a Bouncer told EscalateDecisions.
-// A judged round whose review holds a decision-class finding escalates to the run's parent with cause decision.
-// This holds whatever the judge ruled.
-// The parent's recorded accept passes the round over those findings and carries them into the carry-over,
-// and a recorded continue runs another round.
-// It also covers the refusal check an accept or a continue meets and the budget and hard-cap routes of a held refusal.
-// Every path that must behave as before is covered too.
-//
 //testtiming:keep pins the decision cause's routing, snapshot, refusal and carry-over contract across the verdicts, the budget and the hard cap, which no other test reaches
 func TestBouncer_DecisionEscalation(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -73,7 +64,6 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		for _, verdict := range []string{"CONVERGED", "CONTINUE", "CIRCLING"} {
 			t.Run(verdict, func(t *testing.T) {
 				t.Parallel()
-				// The CONTINUE round runs with no decision record on disk.
 				withRecord := verdict != "CONTINUE"
 				seams := &circlingSeams{}
 				b, cfg, shuttle := decisionBouncerFor(t, verdict, decisionReviewContent(lowDecision), bouncerLedgerContent(2), seams.install)

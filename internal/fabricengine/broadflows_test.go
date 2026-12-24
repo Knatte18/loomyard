@@ -1,7 +1,6 @@
 // broadflows_test.go drives the engine's pair verbs end to end on real hubs:
 // The flows are add with its rollback and its hook, and remove with its archive and remote teardown.
 // The others are checkout and detach, and prune and cleanup.
-// Each asserts through refs, worktrees, junctions, files, the verbs' errors and the mutation kinds they record.
 
 package fabricengine_test
 
@@ -28,14 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAdd_WiresAPairAndRollsBackAFailedOne drives Add on a fresh hub and on a hub whose removed pair origin still holds.
-// The fresh add makes both worktrees and branches, wires the _lym junction and records each step.
-// It also installs the post-checkout hook in lym's own git hooks directory.
-// The second add adopts the pair's code branch from origin, whose tree holds a real _lym directory, so wiring fails.
-// The rollback removes both worktrees and the adopted local branch.
-// It leaves origin's branch and the archive tags as they were.
-// An add over a named origin branch tracks that branch at origin's tip and forks records of the hub's own.
-// No push of that pair reaches origin, and one over a branch origin lacks is refused with nothing made.
 func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -214,25 +205,6 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	})
 }
 
-// TestRemove_ArchivesTheRecordsTipAndTearsThePairDown drives Remove over a pushed pair.
-// With remote set, the worktrees and branches go and the records tip is kept under an archive tag on origin.
-// The remote steps then delete origin's records branch.
-// Its housekeeping runs under another pair's live session.
-// It deletes the local archive tags past retention that origin holds, and keeps a younger one and one origin lacks.
-// It repacks with every reachable object still readable.
-// Read with origin's, the records store's archive tags then list the dropped tag and one only origin holds.
-// Each is dated by its commit, and the read writes no local tag.
-// With origin unreachable, the local teardown still runs and the tip stays under a local archive tag.
-// Remove then fails with ErrArchiveFailed.
-// A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
-// The removal before it keeps that unlanded branch and reports why.
-// A removal that discards the task branch does the archive and both deletes itself, for a branch already on origin.
-// A pair a checkout left on a colleague's branch loses the slug's own branches on both sides.
-// The colleague's branch stays on origin.
-// That holds too for a colleague's branch ending in "/" and the slug, with the slug's own branches only on origin.
-// A records worktree holding a directory without owner write is removed whole.
-// So is a records directory that git deregistered and failed to delete, with no git run inside it.
-// A merge task whose unlanded merge changes no file keeps its branch on origin, also once the beam's pair is gone.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -277,6 +249,7 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		expiredPushedTip := tagDatedCommit(t, recordsRoot, expiredPushed, "2020-01-01T00:00:00Z", "HEAD^{tree}")
 		expiredUnpushedTip := tagDatedCommit(t, recordsRoot, expiredUnpushed, "2020-01-02T00:00:00Z", "HEAD^{tree}")
 		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+expiredPushed)
+		// The removal's housekeeping runs under another pair's live session.
 		h.Topology.SetInFlightProbe(func(string) ([]string, error) { return []string{"other-pair"}, nil })
 
 		res, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
@@ -354,9 +327,9 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 
 	checkouts := []struct {
 		name string
-		// slug is the pair's slug; a colleague's branch named after it makes the slug's name part of the row.
+		// A colleague's branch named after the slug makes the slug's name part of the row.
 		slug string
-		// prefixed copies the hub whose pair sits on a branch under a prefix, with a topology of that prefix.
+		// prefixed selects the hub whose pair sits on a branch under a prefix, with a topology of that prefix.
 		prefixed  bool
 		colleague string
 		// ownOnlyOnOrigin deletes the slug's own branches locally before the removal, leaving origin's.
@@ -564,13 +537,6 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	})
 }
 
-// TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide drives Checkout on a hub's prime and the detach verbs on a pair.
-// Checkout switches both sides to the branch and its forked records branch, and keeps the _lym junction wired.
-// A checkout that fails at junction wiring rolls both sides back and deletes the records branch it adopted from origin.
-// A detach is refused over an untracked file and checks a commit out once the worktree is clean.
-// A restore returns the worktree to the marked branch and removes the marker:
-// a stale marker on a worktree on its branch is only removed.
-// A marker naming no branch is an error naming the marker.
 func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -690,14 +656,6 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 	requireHead(t, code, "")
 }
 
-// TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch drives Prune and then Cleanup over a stale pair.
-// The pair's code worktree was removed by hand.
-// Prune protects the records worktree while it holds uncommitted work, until forced.
-// It never removes a directory it does not own.
-// The forced prune leaves the records branch, which Cleanup then reports;
-// under apply, Cleanup archives it on origin and deletes it there and here.
-// A review pair whose worktrees are gone is re-made from its local branches after origin deleted the reviewed one.
-// Swept in turn, its records branch is set aside here, and origin's refs stay, the author's records branch included.
 func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

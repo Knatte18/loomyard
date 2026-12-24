@@ -1,5 +1,4 @@
-// spawn.go holds the pusher-start call sites of `lym fabric sync` and `lym fabric add`.
-// Both start the background pusher of the worktree they are given, which brings its commits to origin.
+// spawn.go starts the background pusher of a given worktree or new pair, which brings its commits to origin.
 
 package fabriccli
 

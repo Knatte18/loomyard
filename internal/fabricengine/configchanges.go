@@ -16,9 +16,9 @@ import (
 
 // ReadConfigChanges reports which of configRels taskBranch's weft branch changed since its fork point with parentBranch;
 // a file counts only when it also differs from the parent's current tip.
-// configRels are anchor-relative paths the caller supplies.
-// For each reported file it also reads the bytes at the fork point, the task tip and the parent tip.
-// An empty configRels returns an empty ConfigChanges without running git.
+// configRels are anchor-relative paths.
+// For each reported file the result also holds the bytes at the fork point, the task tip and the parent tip.
+// An empty configRels returns an empty ConfigChanges.
 // It writes nothing.
 func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, configRels []string) (fabriclayout.ConfigChanges, error) {
 	if len(configRels) == 0 {

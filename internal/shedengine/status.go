@@ -10,11 +10,11 @@ import (
 )
 
 // State is the status file's lifecycle field.
-// It is a superset of RunOutcome, adding running and failed, which Run never returns.
+// It holds every outcome a run returns, and also running and failed, which a run never returns.
 type State string
 
-// The legal State values: running, paused, done, blocked, failed, awaiting and cancelled.
-// A persisted value outside this set, including the empty string, is a hard error at the read gate.
+// The legal State values.
+// A persisted value outside this set, including the empty string, is illegal.
 // StateAwaiting is the planned hand-off halt.
 // It behaves like blocked wherever a halt is observed, but it is no failure and spends no bounce budget.
 // StateCancelled is the state a finished cancel writes, never StateDone.
@@ -30,10 +30,9 @@ const (
 )
 
 // valid reports whether s is one of the legal State constants.
-// The empty string is rejected rather than tolerated:
+// The empty string is not one:
 // State is a mandatory enum string read from a file an external actor seeds,
-// so a typo or a partial seed would otherwise be silently treated as running, or as done.
-// PauseRequested (bool) and History (slice) tolerate their zero value, since neither is a mandatory enum string.
+// so a typo or a partial seed must not be silently treated as running, or as done.
 func (s State) valid() bool {
 	switch s {
 	case StateRunning, StatePaused, StateDone, StateBlocked, StateFailed, StateAwaiting, StateCancelled:
@@ -43,7 +42,7 @@ func (s State) valid() bool {
 	}
 }
 
-// Activity is the human-facing summary Shed fills mechanically on every persist.
+// Activity is the human-facing summary written on every persist.
 type Activity struct {
 	Now  string `json:"now"`
 	Last string `json:"last"`
@@ -61,7 +60,6 @@ const (
 )
 
 // GateSpan is one span of a gate entry, as a history entry stores it.
-// It is a plain struct of strings so shedengine imports nothing for it.
 type GateSpan struct {
 	// Gate is the gate entry's name as recorded.
 	Gate string `json:"gate"`
@@ -75,9 +73,9 @@ type GateSpan struct {
 // CallerShed is the caller label of the automatic steps that lym itself takes.
 const CallerShed = "shed"
 
-// HistoryEntry is one producer call's durable record, and the element type of Result.History.
-// A budget-exempt Stuck folds into an immediately preceding identical exempt Stuck rather than appending,
-// so one entry can stand for a run of consecutive calls.
+// HistoryEntry is one producer call's durable record.
+// One entry can stand for a run of consecutive calls,
+// where a budget-exempt Stuck is folded into an identical exempt Stuck immediately before it.
 type HistoryEntry struct {
 	Producer string  `json:"producer"`
 	Outcome  Outcome `json:"outcome"`
@@ -88,9 +86,8 @@ type HistoryEntry struct {
 	// The time between one entry's end and the next entry's StartedAt is time no step ran.
 	// A status file written before the field existed decodes as empty.
 	StartedAt string `json:"started_at,omitempty"`
-	// GateAttempts is the gate's own re-prompt count (shuttleengine.GateOutcome.Attempts).
-	// It is carried through so the status file shows it, as the producer-gate contract requires:
-	// an explicit attempt counter bounds the loop.
+	// GateAttempts is the gate's own re-prompt count.
+	// The producer-gate contract requires it: an explicit attempt counter bounds the loop.
 	// Nil means this call's producer applied no gate.
 	// A non-nil 0 is a gate that passed on its first try, a verdict distinct from ungated.
 	// Collapsing the two into nil would silently lose it.
@@ -208,9 +205,6 @@ type Takeover struct {
 // PauseRequestedBy, PauseBeforeBy and PauseAfterBy are set from outside beside the request they accompany.
 // They are cleared in the same write as the request.
 // EnteredRow is Shed-owned.
-// Its writers are the entry evaluation, the routed writes, Goto and Relaunch.
-// Product is external-writer-owned and only ever carried through.
-// Cancel, PauseIntent and Takeover are outside-owned like PauseRequested: Shed never writes them.
 type Status struct {
 	// CurrentProducer names the row the run is at;
 	// empty means the run is at its start, the first row of its producer list.
@@ -269,9 +263,9 @@ type Status struct {
 	Takeover *Takeover `json:"takeover,omitempty"`
 }
 
-// ParseStatusTolerant decodes data, the bytes of a status.json a caller read elsewhere, such as from a git tree.
+// ParseStatusTolerant decodes data, the bytes of a status.json, such as one read from a git tree.
 // Unknown keys are ignored and no State value is checked,
-// so a finished or older record that a strict read would refuse still decodes.
+// so a finished or older record still decodes.
 func ParseStatusTolerant(data []byte) (Status, error) {
 	var st Status
 	if err := json.Unmarshal(data, &st); err != nil {
@@ -282,7 +276,7 @@ func ParseStatusTolerant(data []byte) (Status, error) {
 
 // StatusLastMachine returns the Machine of the last history entry of the status record in data.
 // It returns "" when the history is empty.
-// It decodes as tolerantly as ParseStatusTolerant, and errors when data does not parse.
+// Unknown keys are ignored and no State value is checked.
 func StatusLastMachine(data []byte) (string, error) {
 	st, err := ParseStatusTolerant(data)
 	if err != nil {
@@ -295,7 +289,7 @@ func StatusLastMachine(data []byte) (string, error) {
 }
 
 // StatusRecorded reports whether data parses as a status record.
-// It decodes as tolerantly as ParseStatusTolerant, and errors when data does not parse.
+// Unknown keys are ignored and no State value is checked.
 func StatusRecorded(data []byte) (bool, error) {
 	if _, err := ParseStatusTolerant(data); err != nil {
 		return false, fmt.Errorf("parse the status record: %w", err)

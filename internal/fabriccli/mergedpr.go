@@ -17,7 +17,8 @@ import (
 // It is a package-level variable so tests can substitute the GitHub call.
 var findMergedPR = fetchMergedPR
 
-// fetchMergedPR asks the GitHub API for the newest closed pull requests from branch, one page of them.
+// fetchMergedPR returns the number of the merged pull request from branch whose head commit is tip, 0 for none.
+// It looks on the GitHub repository behind remoteURL, at one page of the newest closed pull requests from branch.
 // A branch with more closed pull requests than a page holds reads as having no older one, which keeps the branch.
 func fetchMergedPR(ctx context.Context, remoteURL, branch, tip string) (int, error) {
 	owner, repo, err := githubclient.ParseOwnerRepo(remoteURL)

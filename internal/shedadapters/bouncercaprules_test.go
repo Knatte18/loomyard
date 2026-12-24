@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecideUnconverged covers how a round that has not converged maps onto its recorded decision.
 func TestDecideUnconverged(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -37,7 +36,6 @@ func TestDecideUnconverged(t *testing.T) {
 	}
 }
 
-// TestDecideUndecided covers how each state of a round with no decision file settles.
 func TestDecideUndecided(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -82,7 +80,6 @@ func TestDecideUndecided(t *testing.T) {
 	}
 }
 
-// TestDecideSoftCap covers each step of the soft-cap rule.
 func TestDecideSoftCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

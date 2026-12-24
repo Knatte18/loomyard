@@ -64,13 +64,7 @@ type RealignReads struct {
 
 // GatherRealignFacts reads through reads what the realign verdict on the board branch at head needs against originTip.
 // values are every value of the branch's remote-tracking reflog, newest first.
-// The last-held tip is the newest value head descends from or equals, found in one read of every commit head holds.
-// Once originTip does not descend from that tip, the commits head holds past the tip are read.
-// So is whether origin's chain holds the tip's twin.
-// A head at the tip also has the tip's effective day on its own chain read as of now.
-// Whether origin's chain has folded that day is read too.
-// That head reads both whole chains, every message included, on each call while the verdict keeps the diverged path.
-// The first error a read returns ends the gathering and is returned unchanged.
+// The effective days of both chains are taken as of now.
 func GatherRealignFacts(head, originTip string, values []string, reads RealignReads, now time.Time) (RealignFacts, error) {
 	facts := RealignFacts{Head: head, OriginTip: originTip, Values: values}
 	held, err := reads.Ancestors(head)

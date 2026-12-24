@@ -38,7 +38,8 @@ func TestRefuseRemoval(t *testing.T) {
 	)
 	tests := []struct {
 		name string
-		// hub holds what the reads find; originErr fails the origin read.
+		// hub holds what the reads find;
+		// originErr fails the origin read.
 		hub       fabriccore.RemoveFacts
 		originErr string
 		wantReads []string
@@ -143,9 +144,11 @@ func removalLine(action fabriccore.Action) string {
 	return strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s %s %s", action.Kind, action.Store, action.Path, action.Ref, action.SHA, strings.Join(action.Paths, ","), action.Seam)), " ")
 }
 
-// walkRemoval drives Removal over what hub's reads find and returns one line per read and action, and the last snapshot.
-// The first read finds no records tip, and the read after the commit finds hub's.
-// An action whose line is in fails ends its list failed, and one whose line is in produced produces that.
+// walkRemoval walks a removal over what hub's reads find and returns one line per read and action, and the last snapshot.
+// The first read finds no records tip,
+// and the read after the commit finds hub's.
+// An action whose line is in fails ends its list failed,
+// and one whose line is in produced produces that.
 func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string, produced map[string]fabriccore.Produced) ([]string, fabriccore.Snapshot) {
 	t.Helper()
 

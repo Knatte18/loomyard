@@ -1,6 +1,4 @@
 // seamchild.go implements NewSeedChild, the producer that seeds the task worktree's own inner shed run.
-// The recipe comes from the Board task's type.
-// The driver comes from the prime seed's typed child_driver, else the recipe's driver_kind, else shed.driver_kind.
 
 package battenshed
 
@@ -22,7 +20,6 @@ import (
 
 // seedChildProducer writes, commits and pushes the child worktree's own seed file.
 // It derives the recipe from the Board task's type.
-// The driver comes from the prime seed's typed child_driver, else the recipe's driver_kind, else shed.driver_kind.
 type seedChildProducer struct {
 	name       string
 	slug       string
@@ -33,10 +30,9 @@ type seedChildProducer struct {
 var _ shedengine.ShedProducer = (*seedChildProducer)(nil)
 
 // NewSeedChild returns a shedengine.ShedProducer that seeds the child worktree's own inner shed run.
-// Its Call reads the Board task's type, writes the run settings, then writes, commits and pushes the seed.
 //
-// name is passed in rather than hardcoded because a second producer list may name this row independently.
-// slug is used only as a log field and in stuck-reason text; it is never compared, parsed, or used for control flow.
+// name is the row's name, which a second producer list may choose independently.
+// slug is the task's slug, used only as a log field and in stuck-reason text.
 func NewSeedChild(name, slug string, deps SeedChildDeps, scratchDir string) shedengine.ShedProducer {
 	if deps.MarkWatched == nil {
 		deps.MarkWatched = func(context.Context) (bool, error) { return false, nil }
@@ -51,25 +47,18 @@ func NewSeedChild(name, slug string, deps SeedChildDeps, scratchDir string) shed
 
 // Call implements shedengine.ShedProducer.
 //
-// It reads the Board task's type fresh at each Call, never a value captured at wiring time,
+// It writes the task worktree's local config overrides from the Board task's run settings,
+// and then writes, commits and pushes the seed, in that order.
+// The Board task's type is read fresh at each Call, never a value captured at wiring time,
 // so a type corrected after prime was seeded is still honoured.
-// It then writes the task worktree's local config overrides from the Board task's run settings.
-// It reads the driver after them, so a shed.driver_kind in those settings is seen.
-// Then it writes, commits and pushes the seed, in that order.
+// The driver is read after the overrides are written, so a shed.driver_kind in those settings is seen.
+// It also writes or removes the batten-watched marker,
+// so the child's first driver launch already renders the watched rule.
 //
-// Verdicts: Done on a successful write-and-commit.
-// Stuck on an unreadable Board, run settings that do not validate, a refused recipe, or a failed commit.
-// A refused recipe is a deps.WriteSeed error wrapping one of the three sentinels:
-// ErrUnknownRecipe, ErrUnsupportedChildRecipe, or ErrDisagreeingChildSeed.
-// Each stuck reason names the step that failed.
-// A hard error comes from a deps.ChildDriver failure.
-// A deps.WriteSeed failure that wraps none of the three sentinels is also a hard error.
-// It covers a path-resolution or write failure.
-// A failed push logs a warning and still returns Done:
+// It returns Done once the seed is written and committed.
+// A failed push is only logged and still returns Done:
 // an offline machine must not halt a run, and the next push on that pair catches the branch up.
-// It then asks deps.MarkWatched to write or remove the batten-watched marker.
-// That lets the child's first driver launch already render the watched rule.
-// A failure there only logs a warning.
+// A failure to write or remove the marker is also only logged.
 func (p *seedChildProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -153,10 +142,6 @@ func (p *seedChildProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 // The scratch directory records the modules whose file it made.
 // It also records the keys it added to other writers' files.
 // A non-empty reason means the row stands Stuck.
-// An unreadable board, an unknown profile or a profile with no block for recipe causes that.
-// So does a key that no longer validates.
-// So does another writer's file that does not validate with the settings laid under it.
-// Any other failure is returned as an error.
 // Every Call redoes the whole write.
 // A Call interrupted between its writes and its removals leaves nothing the next Call does not settle.
 // Both records name everything such a Call may have written.
@@ -303,7 +288,7 @@ func (p *seedChildProducer) writeRecord(suffix string, value any) error {
 	return fsx.AtomicWriteBytes(p.recordPath(suffix), data)
 }
 
-// childRecipeRefusal reports whether err is one of the three refusals a WriteSeed seam may raise.
+// childRecipeRefusal reports whether err is one of three recipe refusals.
 // It also returns the stuck reason to record for the refusal.
 // The refusals are: an unknown recipe name;
 // a known recipe the task worktree cannot run as its own;

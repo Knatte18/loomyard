@@ -1,4 +1,4 @@
-// destroygate.go holds the ownership and branch resolvers the destructive gate reads, none of which changes anything.
+// destroygate.go holds the ownership and branch resolvers for destructive actions, none of which changes anything.
 
 package fabricengine
 
@@ -15,8 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// resolvePathOwnership reports whether target satisfies own.
-// Every predicate answers false when an enumeration fails, the conservative direction.
+// resolvePathOwnership reports whether target satisfies own, with a reason when it does not.
 func resolvePathOwnership(own pathOwnership, target string) (ok bool, reason string) {
 	switch own.kind {
 	case pathOwnershipRegisteredLinkedWorktree:
@@ -126,8 +125,8 @@ func resolvePathOwnership(own pathOwnership, target string) (ok bool, reason str
 		if err != nil || !isLink {
 			return false, fmt.Sprintf("%s is not a link", target)
 		}
-		// RawTarget compares the one hop a wiring call recorded.
-		// PointsTo resolves the whole chain, which fails when a later segment is gone and walks past symlinked targets.
+		// Compare only the one hop a wiring call recorded.
+		// Resolving the whole chain fails when a later segment is gone, and walks past symlinked targets.
 		rawTarget, err := fslink.RawTarget(target)
 		if err != nil {
 			return false, fmt.Sprintf("read link target of %s: %v", target, err)
@@ -153,7 +152,6 @@ func resolvePathOwnership(own pathOwnership, target string) (ok bool, reason str
 }
 
 // resolvePairWarpCheckout reports whether target is the pair's own warp checkout, with a reason when it is not.
-// A failed branch read, a detached HEAD included, refuses.
 func resolvePairWarpCheckout(own pathOwnership, target string) (bool, string) {
 	if !isRegisteredLinkedWorktreeIn(own.repoDir, target) {
 		return false, fmt.Sprintf("%s is not a registered linked worktree of %s", target, own.repoDir)
@@ -176,7 +174,6 @@ func resolvePairWarpCheckout(own pathOwnership, target string) (bool, string) {
 }
 
 // isHubBoardWorktree reports whether target is the board worktree of a weft repo in its hub.
-// An unreadable hub directory answers false.
 func isHubBoardWorktree(target string) bool {
 	if filepath.Base(target) != fabriclayout.BoltDirName {
 		return false
@@ -201,7 +198,6 @@ func isHubBoardWorktree(target string) bool {
 }
 
 // isAnyWorktreeOf reports whether target is any worktree of the repo at repoDir, the main entry included.
-// An unenumerable repo answers false.
 func isAnyWorktreeOf(repoDir, target string) bool {
 	entries, err := List(repoDir)
 	if err != nil {
@@ -217,8 +213,8 @@ func isAnyWorktreeOf(repoDir, target string) bool {
 }
 
 // pathAtOrBelow reports whether target resolves at or below root.
-// Both paths are resolved first, because this ownership kind has no record to cross-check against:
-// a symlink planted in an intermediate component must not let a target outside root compare as inside it.
+// A symlink planted in an intermediate component must not let a target outside root compare as inside it,
+// since there is no record to cross-check the target against.
 func pathAtOrBelow(root, target string) bool {
 	rel, err := filepath.Rel(resolveAncestorSymlinks(root), containmentPath(target))
 	if err != nil {
@@ -230,6 +226,7 @@ func pathAtOrBelow(root, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// containsCleanPath reports whether paths holds target, comparing both in their cleaned form.
 func containsCleanPath(paths []string, target string) bool {
 	cleanTarget := filepath.Clean(target)
 	for _, p := range paths {
@@ -240,6 +237,7 @@ func containsCleanPath(paths []string, target string) bool {
 	return false
 }
 
+// resolveBranchOwnership reports whether branch may be deleted under own, with a reason when it may not.
 func resolveBranchOwnership(own branchOwnership, branch string) (ok bool, reason string) {
 	switch own.kind {
 	case branchOwnershipManaged:
@@ -258,6 +256,9 @@ func resolveBranchOwnership(own branchOwnership, branch string) (ok bool, reason
 	}
 }
 
+// resolvePairWarpBranch reports whether branch may be deleted as the pair's own warp branch warpBranch,
+// with a reason when it may not.
+// It may not when it is parentBranch, the branch the pair lands on; an empty parentBranch names none.
 func resolvePairWarpBranch(warpBranch, parentBranch, branch string) (bool, string) {
 	if warpBranch == "" || branch != warpBranch {
 		return false, fmt.Sprintf("%s is not the pair's own warp branch %q", branch, warpBranch)
@@ -268,8 +269,8 @@ func resolvePairWarpBranch(warpBranch, parentBranch, branch string) (bool, strin
 	return true, ""
 }
 
-// resolvePairWeftBranch runs the pure name checks first, so a mismatched name refuses without spawning git.
-// An unreadable primary weft branch refuses, since a branch deletion is irreversible.
+// resolvePairWeftBranch reports whether branch may be deleted as the pair's own weft branch for warpBranch,
+// with a reason when it may not.
 func resolvePairWeftBranch(reader *snapshotReader, l *lymcwd.Location, warpBranch, branch string) (bool, string) {
 	if warpBranch == "" || branch != fabriclayout.RecordsBranchName(warpBranch) {
 		return false, fmt.Sprintf("%s is not the pair's own weft branch for %q", branch, warpBranch)
@@ -287,8 +288,8 @@ func resolvePairWeftBranch(reader *snapshotReader, l *lymcwd.Location, warpBranc
 	return true, ""
 }
 
-// resolveManagedBranch reports whether branch may be deleted as a fabric-managed weft branch.
-// An unreadable primary refuses rather than proceeds, since every branch deletion is irreversible.
+// resolveManagedBranch reports whether branch may be deleted as a fabric-managed weft branch,
+// with a reason when it may not.
 func resolveManagedBranch(reader *snapshotReader, l *lymcwd.Location, branch string) (bool, string) {
 	if _, weftManaged := fabriclayout.WeftWarpSlug(branch); !weftManaged {
 		return false, fmt.Sprintf("%s is not a name fabric's own scheme constructs", branch)

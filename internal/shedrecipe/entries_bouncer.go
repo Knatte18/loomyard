@@ -1,5 +1,5 @@
 // entries_bouncer.go implements bouncerEntry, the Constructor for the "Bouncer" registry row.
-// It is the segment's entry point: it joins and creates the run directory the segment's review and fix rows use.
+// It is the segment's entry point: it creates the run directory the segment's review and fix rows use.
 
 package shedrecipe
 
@@ -14,7 +14,7 @@ import (
 )
 
 // ApproveSeamKey is the Bouncer config key naming the approval its row's Done records.
-// A reader of a recipe's rows tells the plan's and the Discussion's approval rows by its values.
+// Its values tell the plan's and the Discussion's approval rows apart.
 const ApproveSeamKey = "approve_seam"
 
 // The values of a Bouncer row's approve_seam.
@@ -27,8 +27,6 @@ const (
 
 // rolePrefixKey reads the optional role_prefix key of cfg as the role prefix of a Bouncer or Burler row's sessions.
 // An absent key gives "".
-// A present value that agentname.ValidateRole rejects is refused.
-// The error names the entry, the key, the value and the way forward.
 func rolePrefixKey(entry string, cfg Config) (string, error) {
 	prefix, err := configString(cfg, "role_prefix", false)
 	if err != nil || prefix == "" {
@@ -41,14 +39,13 @@ func rolePrefixKey(entry string, cfg Config) (string, error) {
 }
 
 // bouncerEntry is the Constructor for the "Bouncer" registry row.
-// It validates cfg and env, and it creates the run directory the segment's rows share.
-// It resolves each seam key to the Env closure it names, and an absent key leaves that closure unset.
-// It returns shedadapters.NewBouncer(cfg).
+// It creates the run directory the segment's rows share.
+// Each seam key names an Env closure, and an absent key leaves that closure unset.
 // The optional key "seed_stencil" names the seed pass's template in place of the shared one.
 // The optional bool key "blocking_escalates" defaults to true:
 // a spent budget with an open BLOCKING finding escalates, unless the row sets the key false.
-// The optional bool key "harden_round", set true, refuses a nil Env.Harden.
-// It then fills the Bouncer's seed brief, round facts, live-red and halt seams from the campaign.
+// The optional bool key "harden_round", set true,
+// fills the Bouncer's seed brief, round facts, live-red and halt seams from the campaign.
 // Its commit_seam value "harden" requires Env.Harden and commits through the campaign's final ledger archive.
 func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	runSubdir, err := configString(cfg, "run_subdir", true)
@@ -118,9 +115,8 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	// A recipe cannot set "report_name": BouncerConfig.ReportName is pinned in the literal below.
-	// A "report_name" entry in cfg is therefore rejected as unrecognised, not silently ignored.
-	// Likewise "model", "effort" and "version" are rejected:
+	// A recipe cannot set "report_name": BouncerConfig.ReportName is pinned.
+	// Nor can it set "model", "effort" or "version":
 	// a Bouncer pass's model comes from the segment's Bouncer pair alone.
 	rolePrefix, err := rolePrefixKey("Bouncer", cfg)
 	if err != nil {
@@ -138,7 +134,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	// A setting naming a fan makes the judge decide per round from the usage record;
+	// With a setting naming a fan, the decision is made per round from the usage record;
 	// a row without one keeps its cluster_excludes key.
 	fans, _, _, err := fanSetting("Bouncer", row, cfg, "reviewer_fan_setting", env)
 	if err != nil {
@@ -163,7 +159,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	commitsHardenLedger := false
 	switch commitSeam {
 	case "":
-		// No seam configured; commit stays nil.
 	case "plan":
 		if err := requireSeam("Bouncer", "CommitPlan", env.CommitPlan); err != nil {
 			return nil, err
@@ -184,12 +179,9 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q, %q or %q, got %q", "commit_seam", "plan", "discussion", "harden", commitSeam)
 	}
 
-	// approve_seam accepts only the two approval closures on Env, env.ApprovePlan and env.ApproveDiscussion.
-	// A present key is guarded by requireSeam, as commit_seam's is.
 	var approve func() error
 	switch approveSeam {
 	case "":
-		// No seam configured; approve stays nil.
 	case ApproveSeamPlan:
 		if err := requireSeam("Bouncer", "ApprovePlan", env.ApprovePlan); err != nil {
 			return nil, err
@@ -204,13 +196,10 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q or %q, got %q", ApproveSeamKey, ApproveSeamPlan, ApproveSeamDiscussion, approveSeam)
 	}
 
-	// skip_seam accepts "rework-exempt", which names env.SkipPlanReview.
-	// An absent key leaves BouncerConfig.Skip nil.
-	// A present key is guarded by requireSeam, so a nil Env closure never silently disables the skip.
+	// A nil Env closure must never silently disable the skip.
 	var skip func() (bool, error)
 	switch skipSeam {
 	case "":
-		// No seam configured; skip stays nil.
 	case "rework-exempt":
 		if err := requireSeam("Bouncer", "SkipPlanReview", env.SkipPlanReview); err != nil {
 			return nil, err
@@ -226,8 +215,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	}
 
 	// carry_over names the segment the Bouncer files its carry-over entry under.
-	// A present key selects env.CarryOver, guarded by requireSeam so a nil Env closure never silently drops the entry.
-	// An absent key leaves BouncerConfig.CarryOver nil.
+	// A nil Env closure must never silently drop the entry.
 	var carryOver func(discussionparser.CarryOver) error
 	if carryOverSegment != "" {
 		if err := requireSeam("Bouncer", "CarryOver", env.CarryOver); err != nil {
@@ -259,10 +247,8 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	// The entry creates the joined run directory, not the caller or the round producer.
-	// Bouncer.Call reaches shedadapters.ResolveRound first, which stats RunDir and fails when it is absent.
-	// The Bouncer is the segment's entry point, so it runs before the review and fix producers.
-	// Their idempotent os.MkdirAll would otherwise be what creates the directory.
+	// The Bouncer is the segment's entry point and needs the run directory on its first Call,
+	// before the review and fix producers run, so their creating it would be too late.
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		return nil, fmt.Errorf("shedrecipe: Bouncer: create run dir %q: %w", runDir, err)
 	}
@@ -282,7 +268,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 
 	// subject names the Env subject seams that tell the Bouncer what its segment judges.
 	// An absent key tells the Bouncer no subject, which keeps it on the clear-and-reseed path.
-	// A present key is guarded by requireSeam on every Env seam it selects.
 	var (
 		subject     func() (shedadapters.Subject, bool, error)
 		mergeInOnly func(since string) (bool, error)
@@ -290,7 +275,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	)
 	switch subjectKind {
 	case "":
-		// No subject configured; the Bouncer keeps no record.
+		// The Bouncer keeps no record.
 	case shedadapters.SubjectDocument:
 		if err := requireSeam("Bouncer", "DocumentSubject", env.DocumentSubject); err != nil {
 			return nil, err
@@ -314,23 +299,22 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	}
 
 	// Slug and SegmentBounces are both optional.
-	// A caller that fills neither still gets a working Bouncer.
-	// Its escalation Reason omits the slug, its brief render degrades, and it never escalates on budget.
+	// The Bouncer still works with neither filled.
+	// Its escalation Reason then omits the slug, its brief render degrades, and it never escalates on budget.
 	var bounces func() (count, budget int, ok bool, err error)
 	if env.SegmentBounces != nil {
 		bounces = func() (int, int, bool, error) { return env.SegmentBounces(row.Name) }
 	}
 
-	// The Bouncer takes each round's scope and paths from the round's snapshot record, so the snapshot sets neither.
+	// Each round's scope and paths come from the round's snapshot record, so the snapshot sets neither.
 	snapshot := reviewTargetSnapshot(env, runSubdir)
 
 	bouncerCfg := shedadapters.BouncerConfig{
 		Name:          row.Name,
 		RunDir:        runDir,
 		ArtifactPaths: resolvedArtifactPaths,
-		// ReportName is pinned, not configurable.
-		// shedadapters.BurlerReviewProducer writes its report to round-<n>-review.md under RunDir.
-		// shedadapters.ResolveRound finds the current round by statting that name.
+		// ReportName is pinned: do not change it or make it configurable.
+		// The review report is written to round-<n>-review.md under RunDir, and the current round is found by that name.
 		// Any other name resolves every round to 0:
 		// the Bouncer re-seeds on each call until its bounce budget is spent, with no error.
 		ReportName:        func(round int) string { return fmt.Sprintf("round-%d-review.md", round) },
@@ -386,8 +370,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		bouncerCfg.FirstRaisedGates = true
 	}
 
-	// NewBouncer probes the rubric stencil eagerly, at construction.
-	// A mistyped rubric_stencil therefore fails here, not at the first Call.
 	producer, err := shedadapters.NewBouncer(bouncerCfg)
 	if err != nil {
 		return nil, fmt.Errorf("shedrecipe: Bouncer: %w", err)

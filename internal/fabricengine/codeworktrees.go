@@ -17,7 +17,6 @@ import (
 // The main worktree comes first.
 // A prunable entry and an entry whose directory no longer exists are skipped.
 // So is an entry with no records sibling on a subdirectory-anchored hub, with a warning, since it has no anchor yet.
-// Any other failure to resolve an entry is returned naming its path.
 func CodeWorktrees(worktreePath string) ([]fabriclayout.CodeWorktree, error) {
 	entries, err := List(worktreePath)
 	if err != nil {

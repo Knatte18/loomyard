@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordsReadings_ListCommitsSinceARevisionAndReadAPathAtIt pins the weft readings since a revision.
-// The commits come newest first, each with its subject and its weft-root-relative paths.
-// A path absent at the revision reads as not found, with no error.
 func TestRecordsReadings_ListCommitsSinceARevisionAndReadAPathAtIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

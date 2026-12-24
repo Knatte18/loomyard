@@ -1,5 +1,5 @@
 // shortnamecommit.go declares CommitShortname, the verb that records a repo shortname on a live hub's board.
-// It commits only its own file through a positive pathspec, since Bolt.Commit would sweep any pending board change in.
+// Never commit the whole board for it: that would sweep any pending board change in.
 
 package fabricengine
 

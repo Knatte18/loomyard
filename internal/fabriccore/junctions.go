@@ -88,6 +88,7 @@ func JudgeJunctionRemoval(facts JunctionFacts) (step JunctionStep, stop string) 
 	return JunctionRemove, ""
 }
 
+// unresolvedJunctionTarget returns the stop message of a junction whose target does not resolve.
 func unresolvedJunctionTarget(target string) string {
 	return fmt.Sprintf("weft directory does not exist at %s; cannot validate junction target", target)
 }

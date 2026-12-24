@@ -4,7 +4,7 @@ package battenshed
 
 import "errors"
 
-// producerVerdict is what a producer's Call does with a step's end.
+// producerVerdict is what a producer does with a step's end.
 type producerVerdict int
 
 const (

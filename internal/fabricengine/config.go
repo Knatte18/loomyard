@@ -133,9 +133,8 @@ func (c Config) WarpExcludePaths() []string {
 }
 
 // ConfigSpec returns fabric's layered-load spec.
-// The pathspec, the warp exclude list, the secret-file key and the board squash switch reach every worktree of the hub.
-// So does the origin archive tag retention.
-// Every pair therefore converges to one value of each.
+// Every worktree of the hub gets one value of the pathspec, the warp exclude list, the secret-file key,
+// the board squash switch and the origin archive tag retention.
 // The branch prefix, the push timing and the local archive tag retention are machine conventions,
 // so a machine's override may set them over the hub file.
 // No key may be set in the local layer.
@@ -161,7 +160,6 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadConfig loads and unmarshals fabric configuration strictly through the hub-wide layer stack under dirs.
-// It returns an error if the hub is not initialized, that is, if there is no _lym/ directory.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.Load(dirs, ConfigSpec())
 	if err != nil {

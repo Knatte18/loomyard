@@ -1,5 +1,5 @@
-// entries_settings.go implements the helpers the review entries share:
-// they read a row's segment settings and the config settings a row's Config names through Env.Setting.
+// entries_settings.go reads a row's segment settings,
+// and the config settings a row's Config names through Env.Setting.
 
 package shedrecipe
 
@@ -18,13 +18,12 @@ type settingReference struct {
 	Text string
 }
 
-// String renders the reference as the citation a refusal gives for where a value came from: `<key> in <module>.yaml`.
+// String returns the citation of where a value came from: `<key> in <module>.yaml`.
 func (r settingReference) String() string {
 	return r.Key + " in " + r.Module + ".yaml"
 }
 
 // rowSegment returns the SegmentSettings of the segment row sits in.
-// It refuses a row with no segment, and a segment with no env.Segments entry, naming the entry, the row and the segment.
 func rowSegment(entry string, row RowIdentity, env Env) (SegmentSettings, error) {
 	if row.Segment == "" {
 		return SegmentSettings{}, fmt.Errorf("shedrecipe: %s: row %q has no segment; way forward: put the row in a review segment with segment: in the recipe", entry, row.Name)
@@ -39,7 +38,6 @@ func rowSegment(entry string, row RowIdentity, env Env) (SegmentSettings, error)
 // settingRef reads the `module.key` reference cfg holds under key, a string.
 // An absent or empty value is not named.
 // A named value is split at its first dot.
-// A value with no dot, an empty module or an empty key is refused, as is a nil env.Setting.
 func settingRef(entry string, row RowIdentity, cfg Config, key string, env Env) (ref settingReference, named bool, err error) {
 	text, err := configString(cfg, key, false)
 	if err != nil || text == "" {
@@ -56,7 +54,7 @@ func settingRef(entry string, row RowIdentity, cfg Config, key string, env Env) 
 }
 
 // readSetting reads the setting cfg's key names through env.Setting.
-// A key that names none reports named false; a lookup error is wrapped with the entry, the row, the key and the reference.
+// A key that names none reports named false.
 func readSetting(entry string, row RowIdentity, cfg Config, key string, env Env) (value any, ref settingReference, named bool, err error) {
 	ref, named, err = settingRef(entry, row, cfg, key, env)
 	if err != nil || !named {
@@ -72,7 +70,6 @@ func readSetting(entry string, row RowIdentity, cfg Config, key string, env Env)
 // fanSetting reads the setting cfg's key names as a per-round fan list.
 // A string is a one-entry list, and a list of strings is the list itself, a null entry of it counting as "".
 // A null, an empty string and a list whose every entry is "" give a nil list with named still true.
-// Any other shape is refused naming the entry, the row, the key, the reference and the shape.
 func fanSetting(entry string, row RowIdentity, cfg Config, key string, env Env) (fans []string, ref settingReference, named bool, err error) {
 	value, ref, named, err := readSetting(entry, row, cfg, key, env)
 	if err != nil || !named {
@@ -111,7 +108,7 @@ func fanSetting(entry string, row RowIdentity, cfg Config, key string, env Env) 
 }
 
 // boolSetting reads the setting cfg's key names as a bool:
-// false for a key that names none and for a null, and a refusal for any other shape.
+// false for a key that names none and for a null.
 func boolSetting(entry string, row RowIdentity, cfg Config, key string, env Env) (bool, error) {
 	value, ref, named, err := readSetting(entry, row, cfg, key, env)
 	if err != nil || !named {

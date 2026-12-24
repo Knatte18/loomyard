@@ -1,4 +1,5 @@
-// prrework_test.go holds the committed-plan fixture the Plan-Review skip seam tests share, and exercises the plan reads over it at Tier 1: temp directories and an in-memory ReadCommitted over a map.
+// prrework_test.go holds the shared committed-plan fixture of the Plan-Review skip seam tests,
+// and exercises the plan reads over it at Tier 1: temp directories and an in-memory ReadCommitted.
 
 package loomshed
 
@@ -37,6 +38,8 @@ type reworkFixture struct {
 	amendmentPath string
 }
 
+// newReworkFixture returns a fixture rooted in a fresh t.TempDir(),
+// with its one-card plan written to the working tree and committed.
 func newReworkFixture(t *testing.T) *reworkFixture {
 	t.Helper()
 	anchor := t.TempDir()
@@ -74,7 +77,8 @@ func (f *reworkFixture) writeGeneration(first int, cards ...reworkGenCard) {
 	plankit.Write(f.t, f.planDir, plan)
 }
 
-// commitWorkingPlan mirrors the working-tree plan files into the committed map, dropping whatever plan files were committed before.
+// commitWorkingPlan mirrors the working-tree plan files into the committed map,
+// dropping whatever plan files were committed before.
 func (f *reworkFixture) commitWorkingPlan() {
 	f.t.Helper()
 	prefix := planparser.PlanDirRel() + "/"

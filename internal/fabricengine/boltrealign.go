@@ -1,7 +1,7 @@
 // boltrealign.go realigns the board checkout onto an origin tip that does not descend from the tip it last held.
 // That happens once origin's board history was squashed.
 // It reads what the realign verdict needs.
-// It holds the mover that the Bolt pull, the origin reconcile and the push retry share.
+// It holds the mover, which realigns the checkout or replays it.
 
 package fabricengine
 
@@ -51,7 +51,7 @@ func readBoltRealign(repo *gitrepo.Repo, boardDir, trackingRef, head, originTip 
 	return facts, nil
 }
 
-// firstParentChain returns tip's first-parent chain in repo, the root first, as the realign verdict reads it.
+// firstParentChain returns tip's first-parent chain in repo, the root first.
 func firstParentChain(repo *gitrepo.Repo, tip string) ([]fabriccore.ChainCommit, error) {
 	read, err := repo.FirstParentChain(tip)
 	if err != nil {
@@ -79,8 +79,7 @@ func judgeBoltRealign(repo *gitrepo.Repo, boardDir, head, originTip string) (fab
 
 // realignBolt brings the board checkout at boltDir onto upstream from base, its last-held tip.
 // Its caller holds the board write lock and the push lock.
-// The commits past base are replayed onto upstream with base as the base of their by-entry merges,
-// and a checkout standing at base moves onto upstream.
+// The commits past base are replayed onto upstream, and a checkout standing at base moves onto upstream.
 // A conflict returns ErrReplayConflict with the starting tip restored.
 // An uncommitted change in the way returns ErrReplayDirty.
 // After a realign, the reflog entries that name the old history are expired.
@@ -93,7 +92,7 @@ func realignBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream, base str
 }
 
 // replayOrRealignBolt brings the board checkout at boardDir, standing at head, level with originHead.
-// Its caller holds the board write lock and the push lock, and the realign verdict is judged again under them.
+// Its caller holds the board write lock and the push lock.
 // A board the verdict places is realigned from its last-held tip, which is returned;
 // any other is replayed onto originHead and returns no tip.
 func replayOrRealignBolt(rec *Mutations, repo *gitrepo.Repo, l *lymcwd.Location, boardDir, head, originHead string, ended EndedSet) (ReplayOutcome, string, error) {
@@ -111,7 +110,7 @@ func replayOrRealignBolt(rec *Mutations, repo *gitrepo.Repo, l *lymcwd.Location,
 }
 
 // realignOrReplayBoltOntoUpstream brings the board's local commits onto its fetched upstream after a rejected push.
-// Its caller holds the board write lock and the push lock, so the realign verdict is judged under them.
+// Its caller holds the board write lock and the push lock.
 // A board the verdict places is realigned from its last-held tip; any other is replayed onto its upstream.
 // An uncommitted change on a replayed path reports a deferral, with nothing changed.
 func realignOrReplayBoltOntoUpstream(rec *Mutations, repo *gitrepo.Repo, boardDir string) (deferred bool, err error) {

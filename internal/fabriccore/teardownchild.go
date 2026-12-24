@@ -88,6 +88,7 @@ func (f TeardownFacts) owedStores() []Store {
 	return []Store{StoreRecords}
 }
 
+// side returns what is read of store.
 func (f TeardownFacts) side(store Store) TeardownSide {
 	if store == StoreCode {
 		return f.Code
@@ -116,7 +117,7 @@ func (f TeardownFacts) owedTags(store Store) []string {
 	return slices.DeleteFunc(slices.Clone(side.LocalTags), func(tag string) bool { return tag == own })
 }
 
-// OwedTagPushes is the rule that pushes the slug's archive tags an earlier teardown left on this machine alone.
+// OwedTagPushes answers the next step in pushing the slug's archive tags an earlier teardown left on this machine alone.
 // A teardown that ended before its tag push leaves such a tag,
 // and a re-run must not delete a branch on origin whose tip that tag alone holds.
 // A discard reads the code store; a removal and a cleanup read the records store,
@@ -152,7 +153,7 @@ func OwedTagPushes(snapshot Snapshot) Answer {
 	return Answer{}
 }
 
-// TeardownChild is the rule of a teardown job's remote steps.
+// TeardownChild answers the next of a teardown job's remote steps.
 // The owed archive tags go first, so a failed one ends the job before any delete on origin.
 // A discard then runs its origin half as one seam call.
 // A removal and a cleanup first archive the records branch's tips and delete that branch on origin when asked.
@@ -224,7 +225,7 @@ func teardownRecordsSteps(snapshot Snapshot) Answer {
 	})
 }
 
-// originOnlyMoved reports that origin moved a records branch only it holds off the tip the job was made for.
+// originOnlyMoved reports whether origin moved a records branch only it holds off the tip the job was made for.
 func (f TeardownFacts) originOnlyMoved() bool {
 	return f.Job.OriginOnlyTip != "" && f.Records.OriginTip != "" && f.Records.OriginTip != f.Job.OriginOnlyTip
 }
@@ -297,7 +298,7 @@ func TeardownFailure(snapshot Snapshot) (Outcome, bool) {
 	return Outcome{}, false
 }
 
-// teardownStopped reports that a read or a step failed that ends the job.
+// teardownStopped reports whether a read or a step failed that ends the job.
 func teardownStopped(snapshot Snapshot) bool {
 	_, failed := TeardownFailure(snapshot)
 	return len(snapshot.ReadFailures) > 0 || failed

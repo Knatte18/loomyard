@@ -1,7 +1,6 @@
-// step_test.go covers the generic step body's closed envelope key set and its six-kind closed vocabulary.
-// It also covers the error envelopes' kinds and keys, and AfterStep's placement and friction key.
-// It holds the flow over run, step, status, pause and goto,
-// and the tables of the failed-step refusal and the loop child's judgement.
+// step_test.go covers the generic step body's closed envelope key set and six-kind closed vocabulary,
+// the error envelopes' kinds and keys, AfterStep's placement and friction key,
+// the flow over run, step, status, pause and goto, and the tables of the failed-step refusal and the loop child's judgement.
 
 package shedverbs
 
@@ -65,7 +64,8 @@ func TestStepEnvelope_FieldMapping(t *testing.T) {
 		wantState    string
 		wantContinue bool
 		wantReason   string
-		// wantParentNotice is the parent_notice the envelope carries; empty means the key is absent.
+		// wantParentNotice is the parent_notice the envelope carries;
+		// empty means the key is absent.
 		wantParentNotice string
 	}{
 		{
@@ -164,8 +164,6 @@ func TestStepEnvelope_FieldMapping(t *testing.T) {
 	}
 }
 
-// TestStepKinds_IsExactlySix asserts the closed refusal-kind vocabulary is exactly the six declared constants and no larger, each non-empty and distinct.
-//
 //testtiming:keep pins the closed six-kind refusal vocabulary, a guard that fires when a kind is added or duplicated
 func TestStepKinds_IsExactlySix(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -190,8 +188,6 @@ func TestStepKinds_IsExactlySix(t *testing.T) {
 	}
 }
 
-// TestStepCmd_InterruptPolicyThreading asserts next_interrupt_policy is empty when
-// InterruptPolicyFor is nil, and threaded through when the hook is filled.
 func TestStepCmd_InterruptPolicyThreading(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -228,9 +224,6 @@ func TestStepCmd_InterruptPolicyThreading(t *testing.T) {
 	}
 }
 
-// TestStepCmd_AfterStep covers AfterStep's contract:
-// on success it is called after PostStep and before the envelope, and on a producer failure it gets the error.
-// It is never called when PreStep or BuildShed refuses, and its return is the envelope's friction key.
 func TestStepCmd_AfterStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("Success_AfterPostStepBeforeEnvelope", func(t *testing.T) {
@@ -341,8 +334,6 @@ func TestStepCmd_AfterStep(t *testing.T) {
 	})
 }
 
-// TestStepCmd_ErrorEnvelopesCarryLocations covers every error path: each envelope carries the three
-// location keys, scratch_dir and friction_dir echo the Spec, and kind is unchanged.
 func TestStepCmd_ErrorEnvelopesCarryLocations(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -426,8 +417,6 @@ func TestStepCmd_ErrorEnvelopesCarryLocations(t *testing.T) {
 	}
 }
 
-// TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind covers a PreStep, a BuildShed and a producer failure.
-// Each carries its transient class and refusal kind on the envelope while the kind is unchanged.
 func TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -483,8 +472,6 @@ func TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind(t *testing.T) {
 	}
 }
 
-// TestStepCmd_ResumeRecordsCaller asserts a step resuming a blocked run records the caller label on the entry it appends.
-// An empty caller records none.
 func TestStepCmd_ResumeRecordsCaller(t *testing.T) {
 	tiergate.Require(t, 0)
 	for _, tt := range []struct {
@@ -514,7 +501,6 @@ func TestStepCmd_ResumeRecordsCaller(t *testing.T) {
 	}
 }
 
-// TestVerbsFlow runs each generic verb's command over one two-row fake shed and a seeded status file.
 func TestVerbsFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -619,7 +605,6 @@ func TestVerbsFlow(t *testing.T) {
 	}
 }
 
-// TestStepRefusal covers the kind and message each failed step's error maps to.
 func TestStepRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -646,7 +631,6 @@ func TestStepRefusal(t *testing.T) {
 	}
 }
 
-// TestDecideChildStop covers what the loop does after each kind of finished child.
 func TestDecideChildStop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

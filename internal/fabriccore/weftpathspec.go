@@ -6,7 +6,7 @@ import "strings"
 
 // PlainPathspecEntries returns the entries of pathspec that are not magic, in order.
 // A magic entry starts with ":".
-// A plain entry is staged only when it matches a path of the records worktree, so its match is read.
+// A plain entry is staged only when it matches a path of the records worktree.
 func PlainPathspecEntries(pathspec []string) []string {
 	var plain []string
 	for _, entry := range pathspec {

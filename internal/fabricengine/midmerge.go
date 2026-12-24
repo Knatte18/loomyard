@@ -48,9 +48,8 @@ func MidMerge(l *lymcwd.Location) (fabriclayout.MidMergeState, error) {
 	return state, nil
 }
 
-// MidMerge reports the parked or foreign merge state of f's own pair.
-// It resolves the location from f's code checkout,
-// so the answer is about this pair and never about the worktree the caller runs in.
+// MidMerge reports the parked or foreign merge state of f's own pair,
+// whichever worktree the caller runs in.
 func (f *Fabric) MidMerge() (fabriclayout.MidMergeState, error) {
 	l, err := lymcwd.ResolveWorktree(f.warpPath)
 	if err != nil {

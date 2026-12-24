@@ -17,9 +17,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// setupPlanDir creates a plan directory (_lym/plan) under a fresh t.TempDir() anchor, writes the
-// given top-level file names (each with content equal to its own name) directly under it, and
-// returns the anchor path and the plan directory's absolute path.
+// setupPlanDir creates a plan directory (_lym/plan) under a fresh t.TempDir() anchor,
+// writes the given top-level file names (each with content equal to its own name) directly under it,
+// and returns the anchor path and the plan directory's absolute path.
 func setupPlanDir(t *testing.T, fileNames ...string) (anchorPath, planDir string) {
 	t.Helper()
 	anchorPath = t.TempDir()
@@ -33,7 +33,7 @@ func setupPlanDir(t *testing.T, fileNames ...string) (anchorPath, planDir string
 	return anchorPath, planDir
 }
 
-// fixedPlanClock is the pinned stamp every rotation-naming assertion in this file resolves against.
+// fixedPlanClock returns a pinned time.
 func fixedPlanClock() time.Time {
 	return time.Date(2026, 8, 24, 17, 0, 0, 0, time.UTC)
 }
@@ -51,6 +51,7 @@ type runRecordArchiveRecorder struct {
 	planFilesAtCall []int
 }
 
+// archive records dest and the number of top-level plan files present, and returns r.err.
 func (r *runRecordArchiveRecorder) archive(dest string) error {
 	entries, _ := os.ReadDir(r.planDir)
 	n := 0
@@ -98,7 +99,6 @@ func TestNewPlanDirRotator(t *testing.T) {
 			}
 		}
 
-		// The record is archived once, into the archive's weaver subdirectory, before the plan files move.
 		wantDest := filepath.Join(archiveDir, "weaver")
 		if len(recorder.dests) != 1 || recorder.dests[0] != wantDest || recorder.planFilesAtCall[0] != len(names) {
 			t.Errorf("run record archive calls = %v with %v plan files at call; want one call to %q with every plan file still in place", recorder.dests, recorder.planFilesAtCall, wantDest)
@@ -182,7 +182,8 @@ func TestNewPlanDirRotator(t *testing.T) {
 			t.Fatalf("rotate() error = nil; want a render error when the stencil is missing")
 		}
 		// The render runs before any move,
-		// so the failed attempt leaves the plan where a retry finds it again -- otherwise the retry would rotate nothing and announce nothing.
+		// so the failed attempt leaves the plan where a retry finds it again;
+		// otherwise the retry would rotate nothing and announce nothing.
 		entries, err := os.ReadDir(planDir)
 		if err != nil {
 			t.Fatalf("ReadDir(%q) error = %v", planDir, err)

@@ -1,6 +1,5 @@
-// focus_test.go covers readRoundFocus against the focus file the Bouncer writes.
-// Its well-formed rows write through the writer and read through the reader.
-// A divergence in filename, format or field set fails here instead of emptying the judge's targeting channel.
+// focus_test.go tests that the reader of a round's focus file agrees with the file's writer
+// on filename, format and field set.
 
 package shedadapters
 
@@ -12,7 +11,7 @@ import (
 )
 
 // assertFocus compares got against the wanted ExcludeLenses contents and DirectivePath.
-// A nil and an empty slice compare equal: readRoundFocus's choice between them is not part of its contract.
+// A nil and an empty slice compare equal: the choice between them is not part of the contract under test.
 func assertFocus(t *testing.T, got RoundFocus, wantExclude []string, wantDirective string) {
 	t.Helper()
 	if !stringSlicesEqual(got.ExcludeLenses, wantExclude) {
@@ -23,6 +22,7 @@ func assertFocus(t *testing.T, got RoundFocus, wantExclude []string, wantDirecti
 	}
 }
 
+// stringSlicesEqual reports whether got and want hold the same strings in the same order.
 func stringSlicesEqual(got, want []string) bool {
 	if len(got) != len(want) {
 		return false
@@ -35,9 +35,9 @@ func stringSlicesEqual(got, want []string) bool {
 	return true
 }
 
-// writeFocusFile renders f through the Bouncer's own writer into round's focus path and returns that
-// path. Every well-formed fixture in this package goes through the real writer rather than a hand-built string.
-// A fixture can therefore never assert a shape the writer does not produce.
+// writeFocusFile writes f as round's focus file under runDir and returns the file's path.
+// The file comes from the real writer rather than a hand-built string,
+// so a fixture can never assert a shape the writer does not produce.
 func writeFocusFile(t *testing.T, runDir string, round int, f focusFile) string {
 	t.Helper()
 	path := FocusPath(runDir, round)
@@ -47,13 +47,6 @@ func writeFocusFile(t *testing.T, runDir string, round int, f focusFile) string 
 	return path
 }
 
-// TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething drives the writer and the reader against one another.
-// The directive path appears only when the file says something.
-// A CONVERGED judge's mandatory but empty focus file carries no directive path.
-// Handing the next round a document that asserts nothing is noise, not targeting.
-// The round in the file's name is the round the directives are for, so reading another round must not find the file.
-// A missing or broken file degrades to the zero directive, because a targeting hint must not retract a round.
-//
 //testtiming:keep pins the focus reader against the file the writer produces: the directive path only when the file says something, the exclude lenses, and the target round's filename
 func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -73,6 +66,8 @@ func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) 
 		wantHydrated    bool
 	}{
 		{
+			// A CONVERGED judge's mandatory but empty focus file carries no directive path:
+			// handing the next round a document that asserts nothing is noise, not targeting.
 			name: "EmptyListsAndNoProse",
 			file: focusFile{Round: 1, ExcludeLenses: []string{}, Focus: []string{}},
 		},
@@ -103,11 +98,14 @@ func TestReadRoundFocus_DirectivePathOnlyWhenTheFileSaysSomething(t *testing.T) 
 			wantHydrated: true,
 		},
 		{
+			// The round in the file's name is the round the directives are for,
+			// so reading another round must not find the file.
 			name:      "AnotherRoundsFileIsNotFound",
 			file:      focusFile{Round: 3, ExcludeLenses: []string{"lensA"}, Focus: []string{"a directive"}},
 			readRound: 4,
 		},
 		{
+			// A missing or broken file degrades to the zero directive, because a targeting hint must not retract a round.
 			name:    "FrontmatterRoundDisagreeingWithTheFilenameDegrades",
 			file:    focusFile{Round: 1, ExcludeLenses: []string{"lensA"}, Focus: []string{"a directive"}},
 			writeAt: 3,

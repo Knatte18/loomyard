@@ -42,8 +42,6 @@ func writeFactsFixerReport(t *testing.T, dir string, round int, content string, 
 	}
 }
 
-// TestReadEscalationFacts pins each fact of the latest round's escalation, read from the files of the run directory.
-// An input that does not read is named in Unreadable, and a malformed decision file is an error.
 func TestReadEscalationFacts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

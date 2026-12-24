@@ -16,14 +16,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// runTexts returns a minimal, non-blank VerbTexts for run alone -- the other three verbs' text
-// fields are irrelevant to run_test.go and left at their zero value.
+// runTexts returns a minimal, non-blank VerbTexts for run alone;
+// the other verbs' text fields are left at their zero value.
 func runTexts() VerbTexts {
 	return VerbTexts{Run: VerbText{Use: "run", Short: "run the fake shed"}}
 }
 
-// TestRunCmd_BusyTreatment covers both told treatments of an ErrShedBusy run: an empty
-// RunBusyMessage reports err.Error() verbatim, and a filled one reports the told text instead.
 func TestRunCmd_BusyTreatment(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -72,8 +70,6 @@ func TestRunCmd_BusyTreatment(t *testing.T) {
 	}
 }
 
-// TestRunCmd_PreRunErrorSkipsBuildShed covers a PreRun returning a non-nil error: it reports on
-// the error envelope and leaves BuildShed uncalled.
 func TestRunCmd_PreRunErrorSkipsBuildShed(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -103,8 +99,6 @@ func TestRunCmd_PreRunErrorSkipsBuildShed(t *testing.T) {
 	}
 }
 
-// TestRunCmd_PreRunAndPostRunNilOrFilled covers each of PreRun and PostRun nil and filled, over
-// the success path.
 func TestRunCmd_PreRunAndPostRunNilOrFilled(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -168,9 +162,6 @@ func TestRunCmd_PreRunAndPostRunNilOrFilled(t *testing.T) {
 	}
 }
 
-// TestRunCmd_PostRunRunsOnErrorPathBeforeEnvelope is the property most easily lost in the extraction:
-// PostRun is called with the non-nil runErr, called BEFORE the error envelope is written, and its returned map does appear on that envelope.
-// Ordering is asserted by having PostRun write into the same buffer the envelope is written to and checking the buffer's ordering, not by a call counter alone -- a counter cannot distinguish "called before" from "called after".
 func TestRunCmd_PostRunRunsOnErrorPathBeforeEnvelope(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -189,6 +180,7 @@ func TestRunCmd_PostRunRunsOnErrorPathBeforeEnvelope(t *testing.T) {
 			PostRun: func(ctx context.Context, result shedengine.Result, runErr error) map[string]any {
 				postRunCalled = true
 				postRunErr = runErr
+				// The marker goes into the envelope's buffer because a call counter cannot tell "called before" from "called after".
 				buf.WriteString("POSTRUN-MARKER\n")
 				return map[string]any{"friction": "reflected"}
 			},

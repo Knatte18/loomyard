@@ -26,7 +26,7 @@ const (
 
 // inflightRecord is the content of a `<trace_id>.inflight.json` file.
 // It also carries the build identity of the lym that ran the step;
-// a record written before those fields existed decodes as an unknown identity.
+// a record without those fields decodes as an unknown identity.
 type inflightRecord struct {
 	TraceID   string    `json:"trace_id"`
 	PID       int       `json:"pid"`
@@ -36,7 +36,8 @@ type inflightRecord struct {
 
 // LastStep is the status envelope's last_step value: the most recent step record's trace id,
 // whether its envelope file exists, and that file's path once it does.
-// It also carries the build identity recorded for that step, and binary_changed: true when the running lym is a different known build.
+// It also carries the build identity recorded for that step,
+// and binary_changed: true when the running lym is a different known build.
 // An undecodable record reports an unknown identity and binary_changed false.
 type LastStep struct {
 	TraceID       string `json:"trace_id"`
@@ -47,8 +48,8 @@ type LastStep struct {
 	BinaryChanged bool   `json:"binary_changed"`
 }
 
-// stepRecorder writes one step invocation's records. The zero value, and one built over an empty
-// dir, keeps nothing.
+// stepRecorder writes one step invocation's records.
+// The zero value, and one built over an empty dir, keeps nothing.
 type stepRecorder struct {
 	dir     string
 	traceID string
@@ -64,6 +65,7 @@ func newStepRecorder(dir, traceID string, build buildvcs.Identity) *stepRecorder
 	return &stepRecorder{dir: dir, traceID: traceID, build: build}
 }
 
+// enabled reports whether the recorder keeps records.
 func (r *stepRecorder) enabled() bool { return r.dir != "" }
 
 // begin writes the in-flight record atomically: the trace id, this process's pid, the start time and the build identity.
@@ -95,8 +97,10 @@ func (r *stepRecorder) write(envelope []byte) (string, bool) {
 	return path, true
 }
 
-// RunningStepPID returns the pid of the newest step in stepsDir that has an in-flight record and no envelope beside it, and false when none does.
-// A record that cannot be read, or carries no pid, never counts; an absent or unreadable directory reports false.
+// RunningStepPID returns the pid of the newest step in stepsDir that has an in-flight record and no envelope beside it,
+// and false when none does.
+// A record that cannot be read, or carries no pid, never counts;
+// an absent or unreadable directory reports false.
 func RunningStepPID(stepsDir string) (int, bool) {
 	entries, err := os.ReadDir(stepsDir)
 	if err != nil {
@@ -130,7 +134,7 @@ func RunningStepPID(stepsDir string) (int, bool) {
 
 // LastStepBuildChanged reports whether the last step recorded in stepsDir ran on a known build other than against.
 // It is false when stepsDir holds no step record, and for a record that carries no build identity.
-// A caller passes the identity of the lym on disk, so any difference counts, a rollback included.
+// against is the identity of the lym on disk, so any difference counts, a rollback included.
 func LastStepBuildChanged(stepsDir string, against buildvcs.Identity) bool {
 	last := lastStepOf(stepsDir, against)
 	return last != nil && last.BinaryChanged

@@ -9,8 +9,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// WeftWarpSlug parses a weft sibling directory name and returns the warp slug it corresponds to.
-// It reports whether name ends with weftname.Suffix and the stripped prefix is non-empty.
+// WeftWarpSlug returns the warp slug that a weft sibling directory name corresponds to.
+// The bool is false unless name is a non-empty slug followed by weftname.Suffix.
 func WeftWarpSlug(name string) (slug string, ok bool) {
 	if !strings.HasSuffix(name, weftname.Suffix) {
 		return "", false
@@ -49,7 +49,7 @@ func ArchiveTagName(slug, tip string) string {
 }
 
 // OwnerArchiveTagPrefix is the short-name prefix every owner archive tag carries.
-// No reader of ArchiveTagPrefix tags matches it,
+// It does not start with ArchiveTagPrefix,
 // so the owner archive of a live run or the prime never reads as an archived run.
 const OwnerArchiveTagPrefix = "archive-owner/"
 
@@ -85,27 +85,25 @@ const (
 
 // WarpBindingFileName is the filename of the recorded warp-URL binding at the board root (<boardDir>/.lym-warp).
 // It holds only the warp URL string, plus a trailing newline.
-// This is a structural per-repo record, written once at clone and read on every subsequent clone or reconcile.
+// This is a structural per-repo record, written once at clone.
 // It is never a config or env override.
-// The anchor file says where in warp lym is rooted; this file says which warp repo the weft pairs with.
-// Exported so other packages and tests can name the file.
+// It says which warp repo the weft pairs with.
 const WarpBindingFileName = ".lym-warp"
 
 // ShortnameFileName is the filename of the recorded repo shortname at the board root (<boardDir>/.lym-shortname).
 // It holds only the shortname, plus a trailing newline.
 const ShortnameFileName = ".lym-shortname"
 
-// WarpSHATrailerKey is the git-trailer key fabric writes into every weft commit message as "Warp-SHA: <sha>".
+// WarpSHATrailerKey is the git-trailer key every weft commit message carries as "Warp-SHA: <sha>".
 const WarpSHATrailerKey = "Warp-SHA"
 
 // TransitionTrailerKey is the git-trailer key of a records commit marking a run's transition.
 // It is written as "Run-Transition: <run id>".
 // Only a run's transition commits, its code-tip give-up and weaver's reset of the code branch write it.
 // The newest commit carrying it thus names the run's last transition.
-// Fabric's other records commits carry a Warp-SHA trailer too, but never this one.
 const TransitionTrailerKey = "Run-Transition"
 
-// SnapshotTrailerKey is the git-trailer key fabric writes into a weft commit message.
+// SnapshotTrailerKey is a git-trailer key of a weft commit message.
 // It is written once per caller-supplied snapshot tag, alongside the Warp-SHA trailer.
 const SnapshotTrailerKey = "Snapshot"
 
@@ -167,7 +165,7 @@ type PusherFlags struct {
 	Board    bool
 	Landing  bool
 	PushNow  bool
-	// RoundWindow is set by every detached pusher's start, whose pushes share the hub's push rounds.
+	// RoundWindow is for every detached pusher's start, whose pushes share the hub's push rounds.
 	RoundWindow bool
 }
 
@@ -225,7 +223,7 @@ const (
 
 // FabricReaderVerbs returns the names of the `lym fabric` verbs that only read:
 // list, pairs, status, diff, shortname, prune and cleanup.
-// It declares names only; the arguments each verb may take without mutating stay with the consumer that applies them.
+// It declares names only, not the arguments each verb may take without mutating.
 // Every call returns a fresh slice, so no caller can change another's set.
 func FabricReaderVerbs() []string {
 	return []string{"list", "pairs", "status", "diff", "shortname", "prune", "cleanup"}

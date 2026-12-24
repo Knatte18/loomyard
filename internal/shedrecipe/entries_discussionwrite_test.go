@@ -16,10 +16,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// liveSeatLead is a non-nil seatengine.Handle the fake seat runner hands back as a live lead; the producer never calls it.
+// liveSeatLead is a non-nil seatengine.Handle the fake seat runner hands back as a live lead;
+// the producer never calls it.
 var liveSeatLead seatengine.Handle = (*shuttleengine.Run)(nil)
 
-// withSeatTable fills env.DiscussionTable with a one-lead table writing output and returns the count of times the source was evaluated.
+// withSeatTable fills env.DiscussionTable with a one-lead table writing output
+// and returns the count of times the source was evaluated.
 func withSeatTable(env *Env, output string) *int {
 	evaluations := 0
 	env.DiscussionTable = func() (seatengine.Table, error) {
@@ -33,8 +35,10 @@ func withSeatTable(env *Env, output string) *int {
 	return &evaluations
 }
 
-// leadDoneResult is a done lead writing output whose result carries a passing GateOutcome, so the fake seat runner never evaluates the row's gate:
-// the discussion gate would fail on newTestEnv's absent support log, which would make a case assert the fake rather than the entry.
+// leadDoneResult returns the result of a done lead writing output, with a passing GateOutcome,
+// so the fake seat runner never evaluates the row's gate:
+// the discussion gate would fail on newTestEnv's absent support log,
+// which would make a case assert the fake rather than the entry.
 func leadDoneResult(output string) seatengine.Result {
 	return seatengine.Result{
 		Chair:        shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1}},
@@ -42,7 +46,9 @@ func leadDoneResult(output string) seatengine.Result {
 	}
 }
 
-// failedGateResult is a done lead writing output whose result carries an exhausted, non-terminal GateOutcome with findings text, so a gated producer keeps the findings in its row's findings file.
+// failedGateResult returns the result of a done lead writing output,
+// with an exhausted, non-terminal GateOutcome that has findings text,
+// so a gated producer keeps the findings in its row's findings file.
 func failedGateResult(output string) seatengine.Result {
 	return seatengine.Result{
 		Chair:        shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Attempts: 2, Findings: "the gate's findings", FindingsPath: "/gate/own-findings.md"}},
@@ -63,7 +69,6 @@ func requireNamesFindingsFile(t *testing.T, env Env, row, reason string) {
 	}
 }
 
-// TestDiscussionWriteEntry_CallDone drives the producer's Call once against a done lead and asserts the told table was evaluated once and reached the seat runner with the row's gate, the returned OutputPointer.Path is the lead's first output, and the commit closure fired exactly once.
 func TestDiscussionWriteEntry_CallDone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -112,8 +117,6 @@ func TestDiscussionWriteEntry_CallDone(t *testing.T) {
 	requireNamesFindingsFile(t, env, "Row", stuck.Reason)
 }
 
-// TestDiscussionWriteEntry_GateConfig covers the fixer element of the "gates" Config key:
-// the gate fixer seam is handed the discussion entry.
 func TestDiscussionWriteEntry_GateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

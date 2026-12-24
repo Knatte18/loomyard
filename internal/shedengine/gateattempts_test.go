@@ -1,8 +1,6 @@
-// gateattempts_test.go covers HistoryEntry.GateAttempts end to end: a producer's OutputPointer
-// reaches Step's persisted HistoryEntry, and the status file on disk actually shows the count, per
-// the producer-gate contract's "recorded in the row's envelope/history so the status file
-// shows it" requirement. It reuses newTestShed, seedStatus, readStatus, and commonSeed from
-// testsupport_test.go rather than redeclaring any of them.
+// gateattempts_test.go covers HistoryEntry.GateAttempts end to end:
+// a producer's gate-attempt count reaches Step's persisted HistoryEntry,
+// and the status file on disk shows it, as the producer-gate contract requires.
 
 package shedengine
 
@@ -17,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStep_GateAttempts pins what Step records of a producer's gate attempts, in the returned history and in the status file:
-// an exhausted gate's count, a pass-after-retry count, and a first-try pass shown as a non-nil zero (a distinct verdict from an ungated call), while an ungated producer gains no gate_attempts or gate_spans field.
-// A gated call's spans appear on the returned and the persisted entry.
 func TestStep_GateAttempts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -32,6 +27,7 @@ func TestStep_GateAttempts(t *testing.T) {
 	}{
 		{"stuck exhaustion persists the count", gatedOutcomeProducer(Stuck, "", intPtr(3), nil), intPtr(3), nil},
 		{"pass after retry persists the count", gatedOutcomeProducer(Done, "out.md", intPtr(2), nil), intPtr(2), nil},
+		// A non-nil zero is a distinct verdict from an ungated call.
 		{"passed first try shows zero, not omitted", gatedOutcomeProducer(Done, "out.md", intPtr(0), nil), intPtr(0), nil},
 		{"a gated call's spans persist", gatedOutcomeProducer(Done, "out.md", intPtr(1), spans), intPtr(1), spans},
 		{"ungated producer omits the field", fixedOutcomeProducer(Done, "out.md"), nil, nil},
@@ -80,7 +76,8 @@ func TestStep_GateAttempts(t *testing.T) {
 				t.Errorf("persisted History[0].GateSpans = %+v; want %+v", persisted.History[0].GateSpans, tt.wantSpans)
 			}
 			if tt.wantSpans == nil {
-				// An old entry reads with no list, so the raw bytes must carry no key; the decoded Status cannot tell an absent list from an empty one.
+				// An old entry reads with no list, so the raw bytes must carry no key;
+				// the decoded Status cannot tell an absent list from an empty one.
 				raw, err := os.ReadFile(statusPath)
 				if err != nil {
 					t.Fatalf("os.ReadFile(status) = _, %v", err)

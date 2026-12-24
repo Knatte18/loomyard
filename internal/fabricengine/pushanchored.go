@@ -39,8 +39,10 @@ type entryEndedError struct {
 	text string
 }
 
+// Error implements error.
 func (e entryEndedError) Error() string { return e.text }
 
+// Is reports whether target is ErrEntryEnded.
 func (e entryEndedError) Is(target error) bool { return target == ErrEntryEnded }
 
 // IsPushOwed reports whether err is a push that is owed, one a caller retries until it lands.
@@ -69,6 +71,7 @@ func failureClassOver(cause error, judged fabriclayout.PushFailureClass) fabricl
 	return judged
 }
 
+// pushFailuresOf returns the outermost *PushFailedError of each branch of err's tree.
 func pushFailuresOf(err error) []*PushFailedError {
 	if err == nil {
 		return nil
@@ -87,8 +90,7 @@ func pushFailuresOf(err error) []*PushFailedError {
 }
 
 // recordsPushCeiling returns the records commit of the run slug that no push may yet carry.
-// The push ledger answers first; without a hold there, the run's held-records ref and then its landing commit do,
-// so a hold outlives a lost ledger.
+// A hold outlives a lost push ledger.
 // An empty slug, the prime's, holds none: its records are shared by every batten run.
 func recordsPushCeiling(reader *snapshotReader, hubPath, slug string) (hold string, held bool, err error) {
 	if slug == "" {
@@ -121,6 +123,8 @@ func unpushedUnder(path, ceiling string) (bool, error) {
 	return unpushedUnderReader(newSnapshotReader("", nil), path, ceiling)
 }
 
+// unpushedUnderReader reports whether a push of the worktree at path that may send nothing past ceiling
+// still has work, as reader sees the worktree.
 func unpushedUnderReader(reader *snapshotReader, path, ceiling string) (bool, error) {
 	if ceiling == "" {
 		return reader.repo(path).HasUnpushed()
@@ -177,47 +181,45 @@ func HoldPairPushLock(pair *lymcwd.Location) (release func(), err error) {
 	}, nil
 }
 
+// pushLockBusyError returns the error of a push that gave up after lockWait on the push lock in lockDir.
+// It wraps ErrPushLockBusy and names the lock's holder.
 func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 	holder := describePushLockHolder(lockDir, time.Now(), proc.IsAlive)
 	return fmt.Errorf("%w: %s still held after %s, %s; neither side was pushed", ErrPushLockBusy, filepath.Join(lockDir, weftPushLockFile), lockWait, holder)
 }
 
 // PushPairAnchored pushes the unpushed commits of l's code worktree and its paired records sibling.
-// It pushes rebase-free, under the weft-side absorbing push lock.
+// It pushes rebase-free, under the weft-side push lock.
 // In the hub's prime it pushes the records side only,
 // and an unpushed code branch is reported in PushResult.CodePushSkipped.
 // Otherwise the records side is pushed first, and the code side only once the records side landed.
 // A records side that fails, is rejected, is deferred, or was left to its entry's teardown sends no code side:
 // the error is the records side's, joined with a line naming the withheld code worktree.
 // A side whose HEAD is unborn is skipped.
-// Two cases return a *PushFailedError of class PushFailureDeferred or PushFailureTransport, which marks the push as owed:
-// a side still unpushed once the backoff is spent, and a branch lookup that cannot reach origin.
+// A side still unpushed once the backoff is spent, and a branch lookup that cannot reach origin,
+// return a *PushFailedError of class PushFailureDeferred or PushFailureTransport, which marks the push as owed.
 // push.LockWait bounds only the wait for the push lock:
 // a positive value gives up with an error wrapping ErrPushLockBusy and neither side pushed; LockWaitUnbounded blocks.
 // A rejected records push reads the record of run push.RunSlug on origin before it replays anything;
 // another machine's takeover entry that push.Here does not hold pushes neither side.
 // The push then returns a *TakeoverError, or an error wrapping ErrHandedOver after this machine handed the run over.
-// Each side it pushes is marked pending before the lock is taken and re-read after it is released,
-// so a code commit made while another holder pushes is pushed by whichever holder releases last.
+// A code commit made while another holder pushes is pushed by whichever holder releases last.
 // It stays admitted by the pause gate opts.Context carries, else the process's, until it returns.
-// A wait there that the carried gate's context ends returns that context's error, with nothing pushed.
-// The end of opts.Context also ends the push step, as SyncOptions says, but no wait push.LockWait bounds.
+// The end of opts.Context also ends the push step, but no wait push.LockWait bounds.
 // For a pair, not the prime, it holds the pair's teardown lock shared through the push.
 // While any holder has that lock exclusive it pushes nothing.
 // It then returns an empty PushResult and an error wrapping ErrPairPushRunning.
-// push.TeardownWait zero makes one try, and a positive value polls the lock for at most that long;
+// push.TeardownWait zero makes one try, and a positive value waits for the lock for at most that long;
 // a wait that runs out records a failed push of class PushFailureTeardownLock and returns its *PushFailedError.
 // With push.OwedUnrecorded an owed failure is returned as its *PushFailedError and written to no record, with no notice.
 // With push.SingleAttempt a side that cannot reach origin fails after one transport attempt.
 // A held records commit of a pair's run caps the records side at that commit's first parent,
 // and a non-empty push.CodeCeiling caps the code side.
 // A code side rejected by an origin tip that no transition of the run names resets that tip.
-// It never resets past a commit this machine did not make: the push is then refused, naming that commit.
+// It never resets past a commit this machine did not make.
 //
 // Returns (PushResult{}, nil) with no lock taken when opts.SkipGit or opts.SkipPush is true.
 // It returns the same for a review pair, whose branches carry another author's name.
-// A process is refused before anything else, with no record, when it has not supplied the run-records paths.
-// The same holds for the status codec when push.Here is not zero.
 func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.PairPush) (res fabriclayout.PushResult, err error) {
 	lockWait := push.LockWait
 	rec := NewMutations(l.HubPath)
@@ -428,13 +430,11 @@ func teardownLockOwedError(weft *gitrepo.Repo, hubPath, weftPath, slug string, w
 // errRecordsUnpushedPastPush is wrapped by the not-landed error of a records branch origin still holds.
 var errRecordsUnpushedPastPush = errors.New("fabricengine: the records branch holds commits its push did not carry")
 
-// recordsSideNotLanded explains a records worktree at weftPath left unpushed by a push that returned nil.
-// It reads the reason into facts and returns it as notLanded.
-// For a push deferred since started it is the *PushFailedError of the deferred record the push wrote;
-// with opts.OwedUnrecorded a deferral came back as the push's own error, so no record is read.
-// A branch gone from origin had its entry ended there, since the push skips only such a branch,
-// and the error wraps ErrEntryEnded.
-// err is a failed read of the worktree or of the record.
+// recordsSideNotLanded returns as notLanded why the records worktree at weftPath was left unpushed
+// by a push that returned nil, and sets that reason in facts.
+// For a push deferred since started, notLanded is the *PushFailedError of the push's deferred record;
+// with opts.OwedUnrecorded a deferral comes back as the push's own error instead.
+// A branch gone from origin had its entry ended there, and notLanded then wraps ErrEntryEnded.
 func recordsSideNotLanded(reader *snapshotReader, hubPath, weftPath string, started time.Time, opts SyncOptions, facts *fabriccore.RecordsLandingFacts) (notLanded, err error) {
 	repo := reader.repo(weftPath)
 	branch, err := repo.CurrentBranch()

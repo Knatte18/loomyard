@@ -82,7 +82,7 @@ func TestNames(t *testing.T) {
 		}
 	})
 
-	// The exact-contents pin belongs beside the registry rather than with any one consumer of it.
+	// The exact-contents pin belongs beside the registry.
 	t.Run("ShipsExpectedEntries", func(t *testing.T) {
 		want := []string{
 			"AheadCheck",

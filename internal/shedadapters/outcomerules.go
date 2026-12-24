@@ -36,7 +36,8 @@ const (
 )
 
 // decideLead says what a lead seat's table maps to.
-// A writer seat that ended the step decides it, and otherwise the lead's ending does.
+// A writer seat that ended the step decides it,
+// and otherwise the lead's ending does.
 func decideLead(facts leadFacts) leadStep {
 	if facts.writerEnded {
 		return leadExitAsWriter
@@ -68,7 +69,8 @@ func decideLead(facts leadFacts) leadStep {
 type halfFacts struct {
 	// ended is the half's ending, with a session that stalled on an API error read as died.
 	ended shuttleengine.Outcome
-	// attempt numbers the spawned attempt from 1; a resume probe leaves it zero.
+	// attempt numbers the spawned attempt from 1;
+	// a resume probe leaves it zero.
 	attempt int
 	// forkMismatch reports that this run failed on the chair's fork count.
 	forkMismatch bool
@@ -92,8 +94,8 @@ const (
 )
 
 // decideHalf says what one half's ending leads to.
-// A fork-count mismatch is read before the ending, so a run that failed on it is never accepted.
-// A resumed half that failed on it, died or timed out is spawned afresh.
+// A run that failed on a fork-count mismatch is never accepted, whatever its ending.
+// A resumed half that failed on a mismatch, died or timed out is spawned afresh.
 // A spawned half gets one retry.
 func decideHalf(facts halfFacts) halfStep {
 	switch {

@@ -1,6 +1,4 @@
 // entries_planwrite.go holds planWriteEntry, the Constructor for the "PlanWrite" registry row.
-// It runs the told one-seat table of the Plan-Write lead on a shedadapters.MultiLLMProducer.
-// A loomshed.NewPlanWrite commit decorator wraps that producer.
 
 package shedrecipe
 
@@ -14,37 +12,29 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// planWriteEntry is the Constructor for the "PlanWrite" registry row.
-// It validates Env.PlanTable, Env.CommitPlan, Env.Seats, Env.AnchorPath and Env.StencilsDir.
-// It also validates Env.Rework.ArchiveRunRecord.
-// It resolves the row's "gates" Config key through resolveGateSpec.
-// It then builds a seat-table producer with loomshed.NewPlanDirRotator as its fresh-spawn preparation.
-// The producer sits behind loomshed.NewPlanWrite's post-Done commit decorator.
+// planWriteEntry builds the producer of the "PlanWrite" registry row,
+// which runs the seat table Env.PlanTable supplies and commits through Env.CommitPlan once Done.
 // Env.Shuttle is never read: the lead runs through Env.Seats.
+// Before a fresh spawn the producer rotates the plan directory.
 //
-// The table arrives as a shedadapters.TableSource closure, evaluated once per Call,
-// so the lead's stencil is read at call time.
-// The table is a closure rather than recipe Config, because building it needs a *lymcwd.Location.
-// The Shed Recipe Registry Invariant bars this package from importing that directly;
-// internal/loomcli's wire() supplies the source.
-// The resolved gate is stamped onto each table the source returns.
-// The "gates" key therefore guards the lead whatever table the source builds.
-//
-// AnchorPath is validated here and threaded through.
-// loomshed.NewPlanDirRotator resolves the plan directory itself through planparser.PlanDir.
-// Threading AnchorPath through keeps this package free of any planparser import.
+// Env.PlanTable is called once per Call, so the lead's stencil is read at call time.
+// The table is a closure rather than recipe Config, because building it needs a *lymcwd.Location,
+// which the Shed Recipe Registry Invariant bars this package from importing directly.
+// The resolved gate is stamped onto each table Env.PlanTable returns.
+// The "gates" key therefore guards the lead whatever table it builds.
 //
 // The row carries exactly one Config key, "gates", per the Config Strictness Invariant.
-// The key names the validator, although the constructor alone could imply it.
-// A reader of the recipe then sees which validator guards each row without opening Go.
+// The key names the validator, so a reader of the recipe sees which validator guards each row without opening Go.
 //
-// The entry adds only the lens-review closure, which shuttle evaluates in place of the "plan" closure.
-// It runs only for a run whose lead carries fork authorization.
+// For a run whose lead carries fork authorization, the lens-review check takes the place of the "plan" check.
 // The table sets that authorization exactly when arras.plan.lenses is set.
 //
-// A "fixer" key on a gate element is read through splitGateFixer.
-// The fixer's Forked follows the arras.plan.lenses setting,
-// and its SkipForked leaves a failing forked evaluation that only lacks the lens review to the writer.
+// A gate element may carry a "fixer" key.
+// The fixer is forked exactly when arras.plan.lenses is set,
+// and a failing forked evaluation that only lacks the lens review is left to the writer.
+//
+// Env.PlanTable, Env.CommitPlan, Env.Seats and Env.Rework.ArchiveRunRecord must be non-nil,
+// and Env.AnchorPath and Env.StencilsDir absolute.
 func planWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	cfg, fixer, err := splitGateFixer("PlanWrite", cfg, env)
 	if err != nil {
@@ -116,10 +106,8 @@ func planLensesSet(env Env) (bool, error) {
 }
 
 // planWriteGateSpec resolves the PlanWrite row's "gates" key and sets Forked on each entry named "plan".
-// The Forked closure is loomshed.NewLensReviewPlanGate over the same roots and index.
-// Forked runs only for a run whose lead carries fork authorization, which arras.plan.lenses sets.
-// The closure runs the plan gate's own checks plus one presence check.
-// The "plan" entry's resolution has already checked the roots and the index.
+// Forked is the lens-review closure: the plan gate's own checks plus one presence check.
+// It runs only for a run whose lead carries fork authorization, which arras.plan.lenses sets.
 func planWriteGateSpec(cfg Config, env Env) (shuttleengine.GateSpec, error) {
 	spec, err := resolveGateSpec("PlanWrite", cfg, env)
 	if err != nil {

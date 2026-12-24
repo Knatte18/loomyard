@@ -1,6 +1,5 @@
 // patternplan.go holds the plan gate's PATTERN checks.
-// They compare the plan's fenced entry lines and declared PATTERN changes with PATTERN.md.
-// The overview is read from the worktree and from the base.
+// They compare the plan's fenced entry lines and declared PATTERN changes with PATTERN.md in the worktree and at the base.
 
 package loomshed
 
@@ -38,8 +37,7 @@ const patternLineUnprescribedCheck = "pattern-line-unprescribed"
 // No card may fence a line for the entry, and its bullet must be the same at the base and in the worktree overview.
 // An entry only the worktree's local form holds is never one, since no commit carries its line.
 // The worktree overview is read at pc.AnchorPath, and at worktreeRoot when the anchor holds none.
-// It reads nothing more and returns nil when pc.PatternBase is nil or neither holds a PATTERN.md;
-// a read error of either overview is returned.
+// It returns nil when pc.PatternBase is nil or neither holds a PATTERN.md.
 func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string, pc PlanContext) ([]planindex.Finding, error) {
 	if pc.PatternBase == nil {
 		return nil, nil
@@ -126,12 +124,11 @@ func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 }
 
 // cardHeadroomFindings returns a finding for each card whose own step grows the overview past the headroom line.
-// The bound is the one each card's gate applies in its pattern lint, the growth since base.
+// The bound is on the growth since base.
 // A card that does not grow the overview is never flagged for what an earlier card added.
 // The projection starts at overview and takes cards in order.
 // A card's step applies its fenced entry lines, then drops the removed entries it is the first card to name.
-// A removed entry no card names is dropped before the first card,
-// so the check never flags a step its card gate would pass.
+// A removed entry no card names is dropped before the first card.
 func cardHeadroomFindings(base patternlint.Base, overview []byte, cards []planparser.Card, removed []string) []planindex.Finding {
 	removedByCard := make(map[int][]string)
 	var removedUpfront []string
@@ -169,7 +166,6 @@ func cardHeadroomFindings(base patternlint.Base, overview []byte, cards []planpa
 // On each call it reads the base at the revision mergeBase answers, or at HEAD when mergeBase is nil;
 // a nil mergeBase is the standalone run with no parent recorded.
 // The overview is read at anchorPath, and at worktreeRoot when the anchor holds none.
-// A mergeBase error is returned wrapped, and an empty answer is the error of reading no revision.
 // Nothing is read until the reader is called.
 func PatternBaseReader(worktreeRoot, anchorPath string, mergeBase func() (string, error)) func() (patternlint.Base, error) {
 	return func() (patternlint.Base, error) {

@@ -52,6 +52,7 @@ func mustRead(t *testing.T, path string) string {
 	return string(data)
 }
 
+// exists reports whether a stat of path succeeds.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -91,12 +92,12 @@ func plantCorruptState(t *testing.T, runDir string) {
 }
 
 // fakeWeaverRun is a shedadapters.WeaverRunner fake recording the RunDeps it was called with.
-// It reports the run done, or stuck with stuckReason when that is set.
 type fakeWeaverRun struct {
 	receivedDeps []weaverengine.RunDeps
 	stuckReason  string
 }
 
+// run records deps and reports the run done, or stuck with stuckReason when that is set.
 func (f *fakeWeaverRun) run(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
 	f.receivedDeps = append(f.receivedDeps, deps)
 	if f.stuckReason != "" {
@@ -113,26 +114,25 @@ type planInnerProducer struct {
 	calls   int
 }
 
+// Call counts the call and returns the set outcome, pointer and error.
 func (f *planInnerProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	f.calls++
 	return f.outcome, f.pointer, f.err
 }
 
 // planCommitRecorder is a caller-settable commit closure stand-in.
-// Commit returns commitErr and records how many times it was invoked.
 type planCommitRecorder struct {
 	commitErr error
 	calls     int
 }
 
+// Commit counts the call and returns commitErr.
 func (c *planCommitRecorder) Commit() error {
 	c.calls++
 	return c.commitErr
 }
 
-// validDecisionRecord is a complete decision record: the seven required sections in order, plus the optional eighth.
-// It is a literal here rather than an export of internal/discussionparser:
-// no caller outside that package needs the section list.
+// validDecisionRecord is a complete decision record: the required sections in order, plus the optional last one.
 const validDecisionRecord = `# Decision record
 
 ## Goal
@@ -168,6 +168,9 @@ Criteria text.
 Notes text.
 `
 
+// writeDiscussionFixture writes decisionRecord and supportLog as decision-record.md and support-log.md in dir,
+// and returns both paths.
+// An empty content writes no file, and its path is returned all the same.
 func writeDiscussionFixture(t *testing.T, dir, decisionRecord, supportLog string) (decisionRecordPath, supportLogPath string) {
 	t.Helper()
 	decisionRecordPath = filepath.Join(dir, "decision-record.md")
@@ -187,8 +190,7 @@ func writeDiscussionFixture(t *testing.T, dir, decisionRecord, supportLog string
 
 // seedPlanFormatFixture writes a syntactically complete, one-card plan under <anchorPath>/_lym/plan/.
 // The plan is approved when approved is true.
-// The sole card carries a Create group, so the path-missing check never fires whatever the worktree holds:
-// a Create group's targets are exempt from on-disk existence checking.
+// The sole card carries a Create group, so the path-missing check never fires whatever the worktree holds.
 func seedPlanFormatFixture(t *testing.T, anchorPath string, approved bool) {
 	t.Helper()
 	plankit.Write(t, filepath.Join(anchorPath, lymdirs.LymDirName, "plan"), firstCardPlan(approved, "none", "internal/firstcard/new.go", ""))
@@ -285,8 +287,7 @@ func seedFormatInvalidPlanFixture(t *testing.T, anchorPath string) {
 
 // seedGlyphPlanFixture writes a syntactically complete, one-card go plan under <anchorPath>/_lym/plan/.
 // createTarget names the card's sole Create group entry.
-// A non-empty useTarget adds a Uses: entry naming it,
-// so a test can add a second glyph target resolved outside the Create inversion.
+// A non-empty useTarget adds a Uses: entry naming it, a second glyph target resolved outside the Create inversion.
 func seedGlyphPlanFixture(t *testing.T, anchorPath string, approved bool, createTarget, useTarget string) {
 	t.Helper()
 	plankit.Write(t, filepath.Join(anchorPath, lymdirs.LymDirName, "plan"), firstCardPlan(approved, "go", createTarget, useTarget))

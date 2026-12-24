@@ -16,9 +16,8 @@ import (
 // It returns `none` when there is no record or it holds no begun batch.
 // The note names each begun batch with its status and card ids.
 // It also lists the done cards and states that a done card is frozen.
-// A record that cannot be read is logged at Warn.
-// It then renders a fixed note that the frozen cards are unknown,
-// so the reviewer is never told that nothing is frozen, and a rubric read never fails on it.
+// For a record that cannot be read, it logs a warning and returns a fixed note that the frozen cards are unknown,
+// so the reviewer is never told that nothing is frozen.
 func RunRecordNote(anchorPath string) string {
 	st, err := weaverengine.RunState(weaverengine.StateDeps{AnchorRoot: anchorPath})
 	if err != nil {

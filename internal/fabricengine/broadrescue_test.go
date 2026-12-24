@@ -12,13 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestPushRescue_KeepsARescueBranchCurrentAndOpensANewOneOverARewrite drives PushRescue over one pushed pair.
-// The first push opens a rescue branch named from the code branch and the time, holding the local tip.
-// Origin's code branch stays where it was.
-// A later commit moves the named rescue branch on.
-// A rewrite of the local tip, as an amend makes, is rejected with ErrRescueMoved and leaves the rescue branch as it was;
-// a push with no name then opens a new rescue branch.
-// The records side rescues the records branch's tip.
 func TestPushRescue_KeepsARescueBranchCurrentAndOpensANewOneOverARewrite(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

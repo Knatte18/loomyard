@@ -28,9 +28,6 @@ func writeBattenLayer(t *testing.T, path, document string) {
 	}
 }
 
-// TestLoadConfig verifies the template's tackler keys inherit shed.yaml and that set values are read.
-// It also asserts a negative spawn budget is refused naming batten,
-// and a driver_kind key is refused in the local layer and in the base layer, since batten's own driver is always go.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,5 @@
-// entry_test.go covers the entry gate: a gated row's evaluation when the run enters it, the skip of a row whose gate does not hold and the chain of consecutive skips.
+// entry_test.go covers the entry gate: a gated row's evaluation when the run enters it,
+// the skip of a row whose gate does not hold and the chain of consecutive skips.
 
 package shedengine
 
@@ -11,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeGate is an EntryGate whose answer a test changes between steps, counting its evaluations.
+// fakeGate is an entry gate whose answer a test changes between steps, counting its evaluations.
 type fakeGate struct {
 	holds  bool
 	reason string
@@ -19,6 +20,7 @@ type fakeGate struct {
 	calls  int
 }
 
+// evaluate returns g's holds, reason and err, and adds one to calls.
 func (g *fakeGate) evaluate() (bool, string, error) {
 	g.calls++
 	return g.holds, g.reason, g.err

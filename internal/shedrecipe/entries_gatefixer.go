@@ -1,7 +1,5 @@
-// entries_gatefixer.go implements the optional "fixer" key of a gate element, and the "guards" key beside it.
-// splitGateFixer reads and strips both keys before resolveGateSpec runs.
-// applyGateFixer builds the guard pass and hands the row's finished spec to Env.GateFixer.
-// Only the constructors of rows that accept the keys call these two functions.
+// entries_gatefixer.go implements the optional "fixer" key of a gate element,
+// and the "guards" key beside it, for the rows that accept them.
 
 package shedrecipe
 
@@ -18,10 +16,10 @@ import (
 // gateFixerKey is the element key that names the setting holding a row's fixer model-spec.
 const gateFixerKey = "fixer"
 
-// gateGuardsKey is the element key, beside gateFixerKey, that names the gate key of the row's guard pass.
+// gateGuardsKey is the element key, beside "fixer", that names the gate key of the row's guard pass.
 const gateGuardsKey = "guards"
 
-// GateFixerRequest is what a row hands Env.GateFixer to wrap its gate with a cold fixer.
+// GateFixerRequest is a request to wrap a row's gate with a cold fixer.
 type GateFixerRequest struct {
 	// Row is the name of the row whose gate is wrapped.
 	Row string
@@ -41,18 +39,13 @@ type GateFixerRequest struct {
 	Guards shuttleengine.Gate
 }
 
-// splitGateFixer reads the optional "fixer" key of each element of cfg's "gates" list, and the "guards" key beside it.
-// It returns cfg without the keys, so a row that does not read them still refuses them as unknown.
-// "guards" names the gate key of the row's guard pass.
-// It is refused on an element without "fixer", and when it is not a non-empty string.
-// The key names a `<module>.<key>` setting, read through env.Setting, that holds a model-spec;
-// an empty value turns the fixer off and yields a nil request, leaving the row as it is without the key.
-// An absent or malformed "gates" key is returned unchanged, for the gate resolution to report.
-// Every refusal names entry, the element and the way forward.
-// It refuses a key that is not a `<module>.<key>` string.
-// It refuses a setting that cannot be read or that holds a non-string.
-// It refuses a value that the model-spec parser rejects, and a key repeated on two elements of one list.
-// env.Setting is required only when an element carries the key.
+// splitGateFixer returns cfg without the optional "fixer" and "guards" keys of its "gates" elements,
+// and the fixer request those keys declare.
+// "fixer" names a `<module>.<key>` setting, read through env.Setting, that holds a model-spec;
+// "guards", beside it, names the gate key of the row's guard pass.
+// An empty setting value turns the fixer off and yields a nil request, leaving the row as it is without the key.
+// A cfg whose "gates" key is absent or malformed is returned unchanged.
+// env.Setting is required only when an element carries "fixer".
 func splitGateFixer(entry string, cfg Config, env Env) (Config, *GateFixerRequest, error) {
 	elems, present, err := configMapList(cfg, "gates")
 	if err != nil || !present {
@@ -106,7 +99,8 @@ func splitGateFixer(entry string, cfg Config, env Env) (Config, *GateFixerReques
 	return out, request, nil
 }
 
-// gateFixerModel resolves the "fixer" value of element index to its model-spec, reporting false for an empty setting value, which turns the fixer off.
+// gateFixerModel resolves the "fixer" value of element index to its model-spec,
+// reporting false for an empty setting value, which turns the fixer off.
 func gateFixerModel(entry string, index int, raw any, env Env) (modelspec.Spec, bool, error) {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("shedrecipe: %s: config key %q element %d: config key %q %s", entry, "gates", index, gateFixerKey, fmt.Sprintf(format, args...))
@@ -137,8 +131,9 @@ func gateFixerModel(entry string, index int, raw any, env Env) (modelspec.Spec, 
 	return spec, true, nil
 }
 
-// applyGateFixer returns spec unchanged for a nil request or a nil env.GateFixer, and otherwise returns what env.GateFixer makes of the request with row and spec filled.
-// A request naming a guards key also gets its guard pass from resolveGuardsGate.
+// applyGateFixer returns spec unchanged for a nil request or a nil env.GateFixer,
+// and otherwise returns what env.GateFixer makes of the request with row and spec filled.
+// A request naming a guards key also gets its guard pass.
 func applyGateFixer(row string, spec shuttleengine.GateSpec, req *GateFixerRequest, env Env) (shuttleengine.GateSpec, error) {
 	if req == nil || env.GateFixer == nil {
 		return spec, nil
@@ -163,11 +158,11 @@ func applyGateFixer(row string, spec shuttleengine.GateSpec, req *GateFixerReque
 }
 
 // resolveGuardsGate returns the guard pass of row.
-// It is the round form of loomshed.NewVerifyGate over the call env.GuardCommand reads for key.
+// It is a round-form verify gate that runs the call env.GuardCommand reads for key.
 // Its site label is "<row> guards gate", and it is held by env.VerifyHold.
 // It requires the absolute env.WorktreeRoot and env.VerifyDir and a non-nil env.GuardCommand.
-// It returns nil when the call reads empty, since the hub's gate.yaml declares no such key and so runs no guard pass.
-// A refused read of the key also leaves the row without a guard pass, with a warning.
+// It returns nil when the call reads empty, which means the hub's gate.yaml declares no such key.
+// A failed read of the key also returns a nil gate, and is only logged as a warning.
 func resolveGuardsGate(row, key string, env Env) (shuttleengine.Gate, error) {
 	if err := requireAbsRoot(row, "WorktreeRoot", env.WorktreeRoot); err != nil {
 		return nil, err

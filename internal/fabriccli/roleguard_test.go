@@ -1,10 +1,6 @@
-// roleguard_test.go pins the sandboxed-role guard of the fabric command tree:
-// which subcommands a task-session role may run.
-// It also pins which strand names the guard lets through.
-// It pins which directories a task role may run a mutating verb in.
-// It pins which bench pairs a research or driver run's darn writer may add, remove and push.
-// It drives the built command tree against directories that hold no hub.
-// A passing verb stops at its own worktree-resolution error and spawns nothing.
+// roleguard_test.go pins the fabric command tree's sandboxed-role guard: which subcommands a task-session role may run,
+// which strand names the guard lets through, which directories a task role may run a mutating verb in,
+// and which bench pairs a research or driver run's darn writer may add, remove and push.
 
 package fabriccli_test
 
@@ -29,7 +25,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// guardVerb is a registered fabric subcommand, the arguments that satisfy its arity and whether the guard classes it a reader.
+// guardVerb is a registered fabric subcommand, the arguments that satisfy its arity
+// and whether the guard classes it a reader.
 type guardVerb struct {
 	args   []string
 	reader bool
@@ -47,7 +44,8 @@ var guardVerbs = map[string]guardVerb{
 	"clone":     {args: []string{"clone", "https://example.invalid/w"}},
 	"add":       {args: []string{"add", "slug"}},
 	"remove":    {args: []string{"remove", "slug"}},
-	// The hidden teardown child passes by name, since it inherits the removal's strand name; the walk counts it a reader.
+	// The hidden teardown child passes by name, since it inherits the removal's strand name;
+	// the walk counts it a reader.
 	"remote-teardown": {args: []string{"remote-teardown"}, reader: true},
 	"checkout":        {args: []string{"checkout"}},
 	"reconcile":       {args: []string{"reconcile"}},
@@ -65,13 +63,13 @@ var guardVerbs = map[string]guardVerb{
 // refusalMarker is the text every guard refusal carries.
 const refusalMarker = "from the task session"
 
-// runUnderParent mounts the fabric command under a bare parent as main.go does and runs args from an empty directory.
+// runUnderParent runs args as a fabric command under a bare parent, from an empty directory.
 func runUnderParent(t *testing.T, args ...string) (code int, out string) {
 	t.Helper()
 	return runUnderParentIn(t, t.TempDir(), args...)
 }
 
-// runUnderParentIn mounts the fabric command under a bare parent as main.go does and runs args from dir.
+// runUnderParentIn runs args as a fabric command under a bare parent, from dir.
 func runUnderParentIn(t *testing.T, dir string, args ...string) (code int, out string) {
 	t.Helper()
 	root := &cobra.Command{Use: "lym"}
@@ -98,7 +96,7 @@ func fakeWorktree(t *testing.T, parent, name string) string {
 }
 
 // sandboxHubDir makes a hub directory under the sandbox root of worktree and returns it as written through the worktree.
-// The worktree's `.lym` is a directory link into its records sibling, as fabric wires it,
+// The worktree's `.lym` is a directory link into its records sibling, as in a wired worktree,
 // so the directory itself lives under the sibling.
 func sandboxHubDir(t *testing.T, worktree string) string {
 	t.Helper()

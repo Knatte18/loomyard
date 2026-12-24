@@ -12,7 +12,6 @@ import (
 
 // PushLockHolder is the record a process writes beside the push lock while it holds the lock.
 type PushLockHolder struct {
-	// PID is the holding process's id.
 	PID int `json:"pid"`
 	// Since is when the process took the lock.
 	Since time.Time `json:"since"`
@@ -20,7 +19,8 @@ type PushLockHolder struct {
 
 // DescribePushLockHolder returns the clause of a busy report that names the push lock holder.
 // found reports whether a holder record exists, and readErr why an existing one could not be read.
-// The age of the record is judged against now, and alive reports whether its pid names a running process.
+// The age of the record is judged against now,
+// and alive reports whether its pid names a running process.
 // A record with no pid or no time it was taken is reported as unreadable.
 // The push lock is an OS lock its holder's exit frees,
 // so a record naming a pid for which no running process is found may be stale.

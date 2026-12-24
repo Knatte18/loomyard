@@ -1,6 +1,5 @@
 // boltsquash.go is the one file that rewrites the board branch's history: the daily squash that folds its old days.
-// It reads the facts the squash rule asks for and runs the rule's three squash actions beside the board pull.
-// It returns how the attempt ended.
+// It reads the facts the squash rule asks for and runs the rule's squash actions.
 
 package fabricengine
 
@@ -59,7 +58,8 @@ type BoltSquashResult struct {
 	Losses []ReplayLoss
 }
 
-// squashHooks are the points a test reaches into a squash attempt; every field is nil in production.
+// squashHooks are the points a test reaches into a squash attempt;
+// every field is nil in production.
 type squashHooks struct {
 	// afterPull runs after the attempt's pull, before it fetches and reads the tips.
 	afterPull func()
@@ -70,15 +70,14 @@ type squashHooks struct {
 }
 
 // Squash folds the old days of the board branch's history, as of now, and pushes the result to origin.
-// It pushes what the board owes origin and pulls, then reads the tips and the first-parent chain.
-// It writes the folded chain as new commits over the trees the chain already holds.
-// It pushes the new tip leased on the tip it read, only after the rebuilt chain matched the one read.
-// A board branch that stays diverged from origin ends the attempt, and a later attempt pushes and pulls again.
+// It first pushes what the board owes origin and pulls.
+// The folded history is new commits over trees the old history already holds.
+// It moves origin's board branch only from the tip it read, and only after the rebuilt history matched the one read.
 // The board checkout then realigns onto the squashed history through a closing pull.
-// When the tip the squash read is itself folded, a board commit made before the closing pull has no twin to replay from,
-// so the board keeps the ordinary handling of a diverged board, which drops no commit;
+// When the tip the squash read is itself folded,
+// a board commit made before the closing pull gets the ordinary handling of a diverged board, which drops no commit;
 // that needs a board with no commit for over seven days and a board write during the attempt.
-// The steps up to the push hold no board write lock and no push lock; the pulls and the push take their own.
+// Up to the push it holds no board write lock and no push lock; the pulls and the push take their own.
 // A squash held by opts.SkipGit or opts.SkipPush reads nothing and pushes nothing.
 // The result's error names the way forward of every outcome but a squash and a branch with nothing to fold;
 // a pushed squash whose closing pull failed returns that failure, with its way forward, beside its outcome.
@@ -118,13 +117,12 @@ func (b *Bolt) Squash(now time.Time, opts SyncOptions) (BoltSquashResult, error)
 }
 
 // boltSquashRead reads what the squash rule asks for.
-// It keeps no memo: each field is read once a phase by the snapshot reader, and the facts it fills are published.
 type boltSquashRead struct {
 	b     *Bolt
 	facts fabriccore.BoltSquashFacts
 }
 
-// register registers the squash's fields on reader, which then copies the facts into the snapshot after every read.
+// register registers the squash's fields on reader, and has the snapshot carry the facts they read.
 // A failed read is kept in the facts, so it never ends the rule here.
 func (s *boltSquashRead) register(reader *snapshotReader) {
 	repo := func() *gitrepo.Repo { return reader.repo(s.b.path) }
@@ -205,7 +203,7 @@ func runBoltSquashImport(env *runEnv, action fabriccore.Action) (fabriccore.Prod
 }
 
 // runBoltSquashPush moves origin's board branch to the action's SHA, leased on its Expect, from the checkout at Path.
-// It takes the branch's origin ref from the layout of the checkout's origin, so both layouts take the same path.
+// It handles both layouts of the checkout's origin.
 // It records the moved ref once the push landed.
 func runBoltSquashPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if env.squash.beforePush != nil {

@@ -1,5 +1,5 @@
-// ctx.go implements the two context checks every producer in this package shares:
-// entryErr, consulted before a producer's Call starts anything, and cancelErr, consulted by every non-success exit path.
+// ctx.go implements the context checks of a producer's run:
+// one before the run starts anything, and one for every non-success exit.
 
 package loomshed
 
@@ -19,9 +19,8 @@ func entryErr(ctx context.Context, name string) error {
 
 // cancelErr returns nil when ctx is not cancelled, and otherwise an error that includes name.
 // The error means ctx was cancelled during the run.
-// Every non-Done return path in a producer's Call consults cancelErr first, replacing its own verdict with this error.
-// Shed cannot enforce that obligation on its own.
-// A Stuck returned under a cancelled context looks like a genuine verdict;
+// Consult it before every non-Done return of a producer's Call, and return its error in place of that verdict:
+// a Stuck returned under a cancelled context looks like a genuine verdict;
 // it would silently consume bounce budget for what was an operator stop.
 func cancelErr(ctx context.Context, name string) error {
 	if ctx.Err() == nil {

@@ -10,8 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAddTemplateExcludePaths pins that a hub's own list gains the template's paths it lacks, after its own.
-// It also pins that a file setting no list, or one holding every path, is left unchanged.
 func TestAddTemplateExcludePaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -194,7 +194,6 @@ func TestRun_BudgetHaltNamesTheStuckThatRoutedThere(t *testing.T) {
 	}
 }
 
-// TestRunFlow walks a linear and a branching chain through Step, Goto and Run, checking the status file after each move.
 func TestRunFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -102,7 +102,7 @@ type HandOverFacts struct {
 // handOverWayForward is the way forward of a hand-over the owed tip's push stopped.
 const handOverWayForward = "way forward: the next rejected push of the run hands it over again"
 
-// HandOverRule is the flow of a hand-over, under the run's teardown lock.
+// HandOverRule returns the next step of the flow of a hand-over, under the run's teardown lock.
 // A pair first gets its owed code tip pushed and then its local tips archived, which a review pair's never are.
 // A parent the run's own merge alone puts ahead is tagged and reset.
 // The prime's records tip is archived, the notice is posted and the mark is written last.
@@ -157,7 +157,7 @@ func handOverOwedTip(snapshot Snapshot) Answer {
 	if !owed.HasUpstream || owed.Tip == "" || owed.OriginTip == owed.Tip || !owed.Held {
 		return Answer{}
 	}
-	// move moves origin's code branch to sha under a lease on expect.
+	// move returns the action that moves origin's code branch to sha under a lease on expect.
 	move := func(sha, expect string) Action {
 		return Action{Kind: ActionRefMove, Store: StoreCode, Origin: true, Ref: owed.CodeBranch, SHA: sha, Expect: expect}
 	}

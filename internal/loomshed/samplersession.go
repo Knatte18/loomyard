@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	// samplerWaitFloor is the shortest time between two wakes of the wait; a change returns the wait to it.
+	// samplerWaitFloor is the shortest time between two wakes of the wait;
+	// a change returns the wait to it.
 	samplerWaitFloor = time.Second
 	// samplerWaitCeiling is the longest time between two wakes while nothing changes.
 	samplerWaitCeiling = time.Minute
@@ -33,7 +34,7 @@ const (
 // samplerUnresumableWayForward is the way forward a halt reports when the recorded session can no longer be resumed.
 const samplerUnresumableWayForward = "when the recorded session can no longer be resumed, commit the work in the task worktree and run lym loom sampler-done first, so the resume ends the row without a session, or end the run with lym batten cancel <slug>"
 
-// SamplerSessions is the seam the Sampler-Session row starts and stops its interactive session through.
+// SamplerSessions starts and stops the Sampler-Session row's interactive session.
 type SamplerSessions interface {
 	// StartSession starts one unawaited session and returns once its provider is past startup.
 	StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error)
@@ -49,7 +50,8 @@ type SamplerDeps struct {
 	// RecordPath and RecordLockPath are the sampler record and its lock.
 	RecordPath     string
 	RecordLockPath string
-	// Spec builds the spec the session starts under; its error halts the run with a way forward to fix the agent or stencil.
+	// Spec builds the spec the session starts under;
+	// its error halts the run with a way forward to fix the agent or stencil.
 	Spec func() (shuttleengine.Spec, error)
 	// Sessions starts and stops the session.
 	Sessions SamplerSessions
@@ -57,25 +59,28 @@ type SamplerDeps struct {
 	SessionLive func(guid string) (bool, error)
 	// RegisterSession registers a started session's pane process with the run, so a teardown can end it.
 	RegisterSession func(guid string) error
-	// Stamp returns the run's current entry stamp of the row; a done flag counts only at that stamp.
+	// Stamp returns the run's current entry stamp of the row;
+	// a done flag counts only at that stamp.
 	Stamp func() (int, error)
 	// DirtyPaths returns the code checkout's uncommitted paths.
 	DirtyPaths func() ([]string, error)
-	// CheckRecord validates the decision record once the build ends, returning the halting findings; it commits nothing.
+	// CheckRecord validates the decision record once the build ends, returning the halting findings;
+	// it commits nothing.
 	CheckRecord func() ([]discussionparser.Finding, error)
 	// MailAgent posts line to the session whose strand name is strandName.
 	MailAgent func(strandName, line string) error
 	// PauseCovered reports whether a pause covers the run.
 	PauseCovered func() (bool, error)
 	// SubjectGone reports whether what the session works on no longer exists, such as a reviewed branch origin deleted.
-	// It may block, since the row calls it on a goroutine of its own, one call at a time.
+	// It may block, and it runs concurrently with the other seams, one call of it at a time.
 	// Nil reads as never gone.
 	SubjectGone func(ctx context.Context) (bool, error)
 	// Now returns the current time.
 	Now func() time.Time
 	// Sleep waits d, or returns the context's error when ctx is done first.
 	Sleep func(ctx context.Context, d time.Duration) error
-	// Watch delivers when the record's file may have changed, cutting a sleep short; nil leaves the wait on its timer.
+	// Watch delivers when the record's file may have changed, cutting a sleep short;
+	// nil leaves the wait on its timer.
 	Watch <-chan struct{}
 }
 
@@ -96,13 +101,12 @@ func NewSamplerSession(name string, deps SamplerDeps) shedengine.ShedProducer {
 // A flag at the run's current entry stamp is judged first,
 // so a flag written while the run was halted ends the row without starting a session.
 // Otherwise the recorded session is reused when live, resumed by its recorded id when not, or started.
-// The wait has no timeout; a covered pause stops the session and the next uncovered wake resumes it.
+// The wait has no timeout; a covered pause stops the session, which is resumed once the pause no longer covers the run.
 // A flag judged on a dirty checkout is cleared and the session is told to commit;
 // on a clean checkout with an intact decision record the row is Done.
 // A session whose subject is gone is stopped and the row is Done with no flag, whatever the checkout holds.
-// A transient session start failure is an error the driver re-steps, and any other failure is Stuck with Halt.
-// Every verdict, Stuck or error, stops a live session, except when the context is cancelled.
-// A cancelled context leaves the session running, so the re-call finds it live.
+// Every verdict, Stuck or error, stops a live session;
+// a cancelled context leaves the session running, so the re-call finds it live.
 func (p *samplerSession) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -171,8 +175,7 @@ type samplerRun struct {
 	subjectRead chan bool
 }
 
-// subjectGone reports whether a subject read answered that the session's subject is gone, and never blocks.
-// It starts a read at most once per samplerSubjectInterval, and none while one is in flight,
+// subjectGone reports whether the session's subject has been found gone, and never blocks,
 // so a slow origin holds back neither the done flag nor a pause.
 // A failed read is logged and reads as not gone, so no session ends on a guess.
 func (r *samplerRun) subjectGone(ctx context.Context) bool {
@@ -206,7 +209,7 @@ func (r *samplerRun) subjectGone(ctx context.Context) bool {
 	return false
 }
 
-// execute runs the call: it judges a current done flag, or ensures the session, and then waits.
+// execute runs the call and returns its verdict.
 func (r *samplerRun) execute(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	rec, _, err := samplerengine.ReadRecord(r.deps.RecordPath, r.deps.RecordLockPath)
 	if err != nil {
@@ -229,7 +232,7 @@ func (r *samplerRun) execute(ctx context.Context) (shedengine.Outcome, shedengin
 	return r.wait(ctx)
 }
 
-// flagIsCurrent reports whether rec carries a done flag at the row's current entry stamp; an older stamp is ignored.
+// flagIsCurrent reports whether rec carries a done flag at the row's current entry stamp.
 func (r *samplerRun) flagIsCurrent(rec samplerengine.Record) (bool, error) {
 	if rec.DoneStamp == 0 {
 		return false, nil
@@ -243,8 +246,7 @@ func (r *samplerRun) flagIsCurrent(rec samplerengine.Record) (bool, error) {
 
 // ensureSession makes sure the run has a live session and returns rec with the session's identity.
 // A recorded strand that is live is reused;
-// otherwise the spec is started with the recorded session id, empty for a first start, and the strand is recorded.
-// A transient start failure is an error, and any other failure is a *samplerHalt.
+// otherwise the recorded session is resumed, or a first one is started, and the new strand is recorded.
 // A failed registration is logged, since it only lets a teardown end the pane process.
 func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record) (samplerengine.Record, error) {
 	if rec.StrandGUID != "" {
@@ -284,7 +286,8 @@ func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record
 		stored.StrandGUID, stored.StrandName, stored.SessionID, stored.Engine, stored.RunDir = rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir
 	})
 	if err != nil {
-		// A session the record does not name could never be found again, and the re-entry would start a second one.
+		// A session the record does not name could never be found again,
+		// and the re-entry would start a second one.
 		if stopErr := r.deps.Sessions.StopStrand(result.StrandGUID); stopErr != nil {
 			logger.Warn("loomshed: could not stop the sampler session whose record write failed", "row", r.name, "strand", result.StrandGUID, "cause", stopErr)
 		}
@@ -311,11 +314,12 @@ func (r *samplerRun) stopLive(guid string) (bool, error) {
 	return true, nil
 }
 
-// judgeDone judges a done flag at the current stamp and reports whether it ended the call.
-// It stops the recorded session first.
+// judgeDone judges a done flag at the current stamp, with the recorded session stopped,
+// and reports whether it ended the call.
 // A dirty checkout clears the flag, brings the session back and mails it the uncommitted paths,
 // and the call goes on waiting.
-// A clean checkout whose decision record has findings is Stuck with Halt, and an intact one is Done.
+// A clean checkout whose decision record has findings is Stuck with Halt,
+// and an intact one is Done.
 func (r *samplerRun) judgeDone(ctx context.Context, rec samplerengine.Record) (shedengine.Outcome, shedengine.OutputPointer, bool, error) {
 	if _, err := r.stopLive(rec.StrandGUID); err != nil {
 		return "", shedengine.OutputPointer{}, true, err
@@ -389,7 +393,6 @@ func (r *samplerRun) wait(ctx context.Context) (shedengine.Outcome, shedengine.O
 
 // wake runs one wake of the wait.
 // It reports whether the call ended with the returned verdict, and whether the wake changed anything.
-// A change returns the wait to its shortest interval.
 // pausedStop is true while a covered pause holds the session stopped.
 func (r *samplerRun) wake(ctx context.Context, pausedStop *bool) (outcome shedengine.Outcome, pointer shedengine.OutputPointer, ended, moved bool, err error) {
 	fail := func(err error) (shedengine.Outcome, shedengine.OutputPointer, bool, bool, error) {
@@ -459,9 +462,9 @@ func (r *samplerRun) wake(ctx context.Context, pausedStop *bool) (outcome sheden
 	return "", shedengine.OutputPointer{}, false, moved, nil
 }
 
-// nextSamplerWait is the wait after current.
-// It is samplerWaitFloor once something moved.
-// Otherwise it doubles current, and keeps the result between samplerWaitFloor and samplerWaitCeiling.
+// nextSamplerWait returns the wait after current.
+// It is the shortest wait once something moved.
+// Otherwise it is twice current, kept between the shortest and the longest wait.
 func nextSamplerWait(current time.Duration, moved bool) time.Duration {
 	if moved {
 		return samplerWaitFloor
@@ -470,7 +473,7 @@ func nextSamplerWait(current time.Duration, moved bool) time.Duration {
 }
 
 // pause waits wait, or until Watch delivers, and reports whether it did.
-// An event still waits out the rest of samplerWaitFloor since lastWake,
+// An event still waits out the rest of the shortest wait since lastWake,
 // so no wake follows another by less than a second.
 func (r *samplerRun) pause(ctx context.Context, wait time.Duration, lastWake time.Time) (bool, error) {
 	if r.deps.Watch == nil {
@@ -493,7 +496,7 @@ func (r *samplerRun) pause(ctx context.Context, wait time.Duration, lastWake tim
 	}
 }
 
-// stuck is the Stuck verdict with Halt of reason, or the cancellation error when the context is cancelled.
+// stuck returns the Stuck verdict with Halt of reason, or the cancellation error when the context is cancelled.
 func (r *samplerRun) stuck(ctx context.Context, reason string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if cerr := cancelErr(ctx, r.name); cerr != nil {
 		return "", shedengine.OutputPointer{}, cerr
@@ -501,7 +504,7 @@ func (r *samplerRun) stuck(ctx context.Context, reason string) (shedengine.Outco
 	return shedengine.Stuck, shedengine.OutputPointer{Reason: reason, Halt: true}, nil
 }
 
-// transientFailure returns the error that ends the call on a transient failure of action, so the driver re-steps it.
+// transientFailure returns the error that ends the call on a transient failure of action, so the call is re-stepped.
 // It returns nil for any other failure.
 // A cancelled context returns the cancellation error first.
 func (r *samplerRun) transientFailure(ctx context.Context, action string, err error) error {

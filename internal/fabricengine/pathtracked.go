@@ -15,6 +15,8 @@ func PathTracked(worktreeDir, relPath string) (bool, error) {
 	return pathTracked(newSnapshotReader("", nil).repo(worktreeDir), worktreeDir, relPath)
 }
 
+// pathTracked reports whether relPath is in the index of repo, which is checked out at worktreeDir.
+// relPath is slash-separated and relative to worktreeDir.
 func pathTracked(repo *gitrepo.Repo, worktreeDir, relPath string) (bool, error) {
 	tracked, err := repo.Files(gitrepo.FileQuery{Pathspec: []string{relPath}})
 	if err != nil {

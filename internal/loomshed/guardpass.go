@@ -28,8 +28,7 @@ var _ shedengine.ShedProducer = guardPassOnDone{}
 // It returns once no fixer is left to run.
 // left reports whether the guard tests still failed on their last run; notify then posts one line naming siteLabel.
 // A nil notify posts nothing, and a failed post is logged.
-// The verdict stays Done whatever the pass leaves, since the gate of the landing row runs the same tests.
-// An error of pass is the call's error, so the row's next call runs the pass again.
+// The verdict stays Done whatever the pass leaves, since a later gate runs the same tests.
 func WithGuardPassOnDone(producer shedengine.ShedProducer, siteLabel string, pass shuttleengine.Gate, left func() bool, notify func(line string) error) shedengine.ShedProducer {
 	return guardPassOnDone{inner: producer, siteLabel: siteLabel, pass: pass, left: left, notify: notify}
 }

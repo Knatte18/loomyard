@@ -115,9 +115,9 @@ func TestBuildRoundContext(t *testing.T) {
 	type env struct {
 		runDir, recordPath, anchor, amendment string
 	}
-	// complete lays round 1 out as complete, with decisions not routed, as most rows start.
+	// complete lays round 1 out as complete, with decisions not routed.
 	complete := func(t *testing.T, e env) { writeCompleteRound(t, e.runDir, 1, false) }
-	// then runs setup after complete.
+	// then returns a row setup that runs setup after complete.
 	then := func(setup func(t *testing.T, e env)) func(t *testing.T, e env) {
 		return func(t *testing.T, e env) {
 			complete(t, e)

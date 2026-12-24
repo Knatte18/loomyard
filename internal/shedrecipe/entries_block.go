@@ -48,8 +48,8 @@ func alwaysBlockGate(Env) (shedengine.EntryGate, error) {
 // undiscussedBlockGate builds the gate of the BlockGateUndiscussed check.
 // It requires env.SeedDiscussedRecord to be non-nil.
 // The gate holds with an empty reason when the seam seeds nothing.
-// When the seam seeded the stored record, the gate passes over the block with undiscussedSkipReason.
-// The seam's error is the gate's.
+// When the seam seeded the stored record, the gate passes over the block,
+// with a reason saying the board entry is flagged discussed.
 func undiscussedBlockGate(env Env) (shedengine.EntryGate, error) {
 	if err := requireSeam("block gate "+BlockGateUndiscussed, "SeedDiscussedRecord", env.SeedDiscussedRecord); err != nil {
 		return nil, err
@@ -67,7 +67,6 @@ func undiscussedBlockGate(env Env) (shedengine.EntryGate, error) {
 }
 
 // LookupBlockGate returns the block gate check that name selects.
-// An unknown name is refused, and the error lists the known names.
 func LookupBlockGate(name string) (BlockGate, error) {
 	gate, ok := blockGates[name]
 	if !ok {
@@ -86,7 +85,8 @@ func BlockGateNames() []string {
 	return names
 }
 
-// blockEntry is the Constructor for the "Block" registry row. It accepts no Config key and validates no Env field.
+// blockEntry is the Constructor for the "Block" registry row.
+// It accepts no Config key and validates no Env field.
 func blockEntry(_ RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err

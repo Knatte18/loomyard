@@ -94,7 +94,7 @@ const (
 // A held lock makes the branch busy.
 // A pair other than the scope's own is first asked whether it is live, and a live one is left.
 // A records branch a move record or the anchor marker holds back is anchor stopped.
-// The two are facts of the records worktree, read once the verdict would otherwise move it.
+// Those two need reading only once the verdict would otherwise move the branch.
 func MoveVerdict(facts MoveFacts) MoveStep {
 	switch {
 	case facts.State != fabriclayout.BranchFastForward && facts.State != fabriclayout.BranchNeedsReplay:
@@ -144,7 +144,8 @@ type RecordsMoveFacts struct {
 }
 
 // RecordsMoveState returns the verdict on a records branch.
-// BranchFastForward asks for the fast-forward and BranchNeedsReplay for the replay; every other state stands.
+// BranchFastForward asks for the fast-forward and BranchNeedsReplay for the replay;
+// every other state stands.
 // A replayed branch is level when it reached origin's head and ahead when commits of its own sit on it.
 // It counts as moved either way.
 func RecordsMoveState(facts RecordsMoveFacts) fabriclayout.BranchOutcome {

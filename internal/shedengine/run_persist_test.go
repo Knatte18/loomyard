@@ -23,8 +23,6 @@ func assertZeroResult(t *testing.T, result Result) {
 	}
 }
 
-// TestRun_ExternalWriteSurvivesPersist guards against a persist that rewrites the file from an in-memory copy:
-// a pause requested during a long producer call must be observed, and every externally written key must survive.
 func TestRun_ExternalWriteSurvivesPersist(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(t)
@@ -53,8 +51,6 @@ func TestRun_ExternalWriteSurvivesPersist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run(...) = _, %v; want nil error", err)
 	}
-	// The pause must be honoured at the very next iteration: the run exits RunPaused without
-	// ever calling the second producer.
 	if result.Outcome != RunPaused {
 		t.Errorf("Result.Outcome = %q; want %q", result.Outcome, RunPaused)
 	}
@@ -90,8 +86,6 @@ func TestRun_ExternalWriteSurvivesPersist(t *testing.T) {
 	}
 }
 
-// TestRun_StatusFileDeletedMidRun proves the never-seed rule holds at the write as well as at the read:
-// the update primitive would otherwise re-create a deleted file from a zero value.
 func TestRun_StatusFileDeletedMidRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(t)
@@ -115,7 +109,6 @@ func TestRun_StatusFileDeletedMidRun(t *testing.T) {
 	}
 }
 
-// TestRun_MissingStatusFile covers the missing-status-file refusal: no producer is called and no status file is created.
 func TestRun_MissingStatusFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, _ := newTestShed(t)
@@ -135,8 +128,6 @@ func TestRun_MissingStatusFile(t *testing.T) {
 	}
 }
 
-// TestRun_UnrecognisedState covers a typo and the empty string as persisted state values.
-// An empty state left by a partial seed would otherwise be silently treated as running, or as done.
 func TestRun_UnrecognisedState(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -144,6 +135,7 @@ func TestRun_UnrecognisedState(t *testing.T) {
 		state State
 	}{
 		{"Typo", State("runing")},
+		// A partial seed can leave an empty state, which must not be silently treated as running or as done.
 		{"Empty", State("")},
 	}
 	for _, tt := range tests {

@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 )
 
+// bouncerLedgerContent renders round's ledger with no entries.
 func bouncerLedgerContent(round int) string {
 	return fmt.Sprintf("---\nround: %d\nledger: []\n---\nno open findings\n", round)
 }
@@ -47,7 +48,7 @@ func taggedLedgerContent(round int, entries ...taggedEntry) string {
 	return fmt.Sprintf("---\nround: %d\n%s---\nprose\n", round, list)
 }
 
-// evidenceLedgerContent returns the ledger bytes for round, for the fakes that write a ledger during a run.
+// evidenceLedgerContent renders round's ledger from entries.
 func evidenceLedgerContent(round int, entries ...evidenceEntry) string {
 	tagged := make([]taggedEntry, len(entries))
 	for i, e := range entries {
@@ -86,7 +87,7 @@ func writeFactsLedger(t *testing.T, dir string, round int, entries ...string) {
 }
 
 // writeFactsReview writes round's review file with the given findings.
-// It picks the verdict the parser's consistency rule demands.
+// The review's verdict is BLOCKING when any finding is BLOCKING and APPROVED otherwise.
 func writeFactsReview(t *testing.T, dir string, round int, findings ...factsFinding) {
 	t.Helper()
 	review := make([]reviewFixtureFinding, len(findings))
@@ -102,8 +103,8 @@ type factsFinding struct {
 	class    string
 }
 
-// factsLedger holds two open BLOCKING entries, one of them of class decision.
-// It also holds a resolved BLOCKING entry and an open LOW one.
+// factsLedger returns the entries of a facts fixture's ledger.
+// They are two open BLOCKING entries, one of them of class decision, a resolved BLOCKING entry and an open LOW one.
 func factsLedger() []evidenceEntry {
 	return []evidenceEntry{
 		{"alpha", "open", "design", "BLOCKING"},
@@ -113,7 +114,7 @@ func factsLedger() []evidenceEntry {
 	}
 }
 
-// factsFindings are the findings of the review each facts fixture writes: two BLOCKING and one LOW.
+// factsFindings returns the findings of a facts fixture's review: two BLOCKING and one LOW.
 func factsFindings() []reviewFixtureFinding {
 	return []reviewFixtureFinding{{"F1", "BLOCKING", "design"}, {"F2", "LOW", "design"}, {"F3", "BLOCKING", "design"}}
 }
@@ -163,14 +164,14 @@ func carriedReviewContent(severity, carries string) string {
 	return fmt.Sprintf("---\nverdict: %s\nfindings:\n  - id: F1\n    severity: %s\n    class: design\n    location: plan.md:4\n    summary: question F1 is open\n    fix: settle F1\n%s---\nreview prose\n", verdict, severity, carriesLine)
 }
 
+// openFindingLedger returns a function that renders round's ledger with one open MEDIUM entry, alpha.
 func openFindingLedger() func(round int) string {
 	return func(round int) string {
 		return evidenceLedgerContent(round, evidenceEntry{"alpha", "open", "design", "MEDIUM"})
 	}
 }
 
-// writeVerdictAndLedger writes a well-formed verdict file and a ledger file into runDir.
-// It places them at the paths verdictPath and ledgerPath give for round.
+// writeVerdictAndLedger writes a well-formed verdict file and a ledger file at round's paths in runDir.
 // The ledger file's own frontmatter round is ledgerRound, which may differ from the round its filename encodes.
 func writeVerdictAndLedger(t *testing.T, runDir string, round, ledgerRound int) {
 	t.Helper()
@@ -213,7 +214,7 @@ func writeRoundFile(t *testing.T, path string) {
 }
 
 // writeRoundPair writes round n's review, fixer-report and acceptance record under runDir.
-// That makes the round complete but not judged, which is a separate condition writeJudgedRound adds on top.
+// That makes the round complete but not judged.
 func writeRoundPair(t *testing.T, runDir string, n int) {
 	t.Helper()
 	writeRoundFile(t, roundReviewPath(runDir, n))
@@ -224,10 +225,8 @@ func writeRoundPair(t *testing.T, runDir string, n int) {
 }
 
 // writeJudgedRound writes round n's own files plus the CONTINUE verdict and ledger of a rejected round.
-// The segment's Bouncer writes those two when it rejects a round,
-// so this is the complete on-disk state of a round the producer may advance past.
-// The verdict is CONTINUE rather than CONVERGED.
-// A CONVERGED round is one the segment left on a Done, never one the round producer is called after.
+// This is the complete on-disk state of a rejected round, one that may be advanced past.
+// The verdict is CONTINUE rather than CONVERGED, since a CONVERGED round ends its segment and no round follows it.
 func writeJudgedRound(t *testing.T, runDir string, n int) {
 	t.Helper()
 	writeRoundPair(t, runDir, n)
@@ -313,7 +312,7 @@ func archivedSiblings(t *testing.T, runDir string) int {
 }
 
 // archivedSiblingPath returns the path original is archived to when the archive time is instant,
-// and no same-second collision exists. It uses the timestamp format that archiving uses.
+// and no same-second collision exists.
 func archivedSiblingPath(original string, instant time.Time) string {
 	dir := filepath.Dir(original)
 	ext := filepath.Ext(original)

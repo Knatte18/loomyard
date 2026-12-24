@@ -22,6 +22,7 @@ type boardCommit struct {
 // boardHistory is a fake board history in which every commit has at most one parent.
 type boardHistory map[string]boardCommit
 
+// chain returns the first-parent chain that ends at tip, the root first.
 func (h boardHistory) chain(tip string) ([]fabriccore.ChainCommit, error) {
 	var chain []fabriccore.ChainCommit
 	for sha := tip; sha != ""; sha = h[sha].parent {
@@ -40,6 +41,7 @@ func (h boardHistory) chain(tip string) ([]fabriccore.ChainCommit, error) {
 	return chain, nil
 }
 
+// ancestors returns every commit reachable from tip, tip included, as a set.
 func (h boardHistory) ancestors(tip string) (map[string]bool, error) {
 	held := map[string]bool{}
 	for sha := tip; sha != ""; sha = h[sha].parent {
@@ -48,6 +50,7 @@ func (h boardHistory) ancestors(tip string) (map[string]bool, error) {
 	return held, nil
 }
 
+// isAncestor reports whether commit is an ancestor of, or equal to, of.
 func (h boardHistory) isAncestor(commit, of string) (bool, error) {
 	for sha := of; sha != ""; sha = h[sha].parent {
 		if sha == commit {
@@ -57,6 +60,7 @@ func (h boardHistory) isAncestor(commit, of string) (bool, error) {
 	return false, nil
 }
 
+// commitsNotIn returns the commits reachable from tip and not from base, newest first.
 func (h boardHistory) commitsNotIn(tip, base string) ([]string, error) {
 	var only []string
 	for sha := tip; sha != ""; sha = h[sha].parent {
@@ -67,16 +71,16 @@ func (h boardHistory) commitsNotIn(tip, base string) ([]string, error) {
 	return only, nil
 }
 
-// TestRealignVerdict judges a board branch against origin after a squash, from the reflog values to the verdict.
-// The old history is o1, o2 and the last-held tip T; L is a local commit past T.
-// Tw is origin's squash that folds o1 and o2 into a baseline and keeps T's twin, and S2 a later origin commit on it.
-// N is origin's squash whose baseline folds T's day, so it holds no twin of T.
-// R is an older squash that folded only o1 and keeps o2's twin.
 func TestRealignVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const baseline = "Fold the board history\n\nLym-Bolt-Squash: baseline\n"
+	// The old history is o1, o2 and the last-held tip T;
+	// L is a local commit past T.
+	// Tw is origin's squash that folds o1 and o2 into a baseline and keeps T's twin, and S2 a later origin commit on it.
+	// N is origin's squash whose baseline folds T's day, so it holds no twin of T.
+	// R is an older squash that folded only o1 and keeps o2's twin.
 	history := boardHistory{
 		"o1": {"", "2026-12-01", "tree-o1", "board: o1\n"},
 		"o2": {"o1", "2026-12-02", "tree-o2", "board: o2\n"},

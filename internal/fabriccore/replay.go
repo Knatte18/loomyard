@@ -164,9 +164,8 @@ type ReplayResult struct {
 
 // IsSeedCommit reports whether a commit is a droppable seeding commit:
 // its first line is `lym: seed <subtree>` followed by one space and a non-empty parenthesised label,
-// and every path lies under the stencils or specs subtree.
+// and it has at least one path, every one under the stencils or specs subtree.
 // A bare `lym: seed <subtree>` subject, a sync commit and a hub-wide config commit report false.
-// A commit that touches any other path also reports false.
 func IsSeedCommit(message string, paths []string) bool {
 	subject, _, _ := strings.Cut(message, "\n")
 	rest, found := strings.CutPrefix(subject, fabriclayout.SeedSubjectPrefix)
@@ -190,7 +189,8 @@ func IsSeedCommit(message string, paths []string) bool {
 
 // EndedRunSlug returns the slug of the ended run whose record directory holds the first of paths.
 // It reports true only when every path lies under some ended run's directory.
-// runDirs maps each ended slug to its directory, and slugs are checked in sorted order.
+// runDirs maps each ended slug to its directory;
+// a path that several directories hold counts for the slug that sorts first.
 func EndedRunSlug(paths []string, runDirs map[string]string) (string, bool) {
 	slugs := make([]string, 0, len(runDirs))
 	for slug := range runDirs {
@@ -216,7 +216,7 @@ func RunsAllEnded(runs []string, ended map[string]string) bool {
 	return len(runs) > 0 && !slices.ContainsFunc(runs, func(slug string) bool { _, isEnded := ended[slug]; return !isEnded })
 }
 
-// ClaimedAsideSlug is the set-aside slug of a by-entry commit whose replayer reported a loss or a refusal:
+// ClaimedAsideSlug returns the set-aside slug of a by-entry commit whose replayer reported a loss or a refusal:
 // the finding's entry when the replayer is the run ledger's, and `replayer/<name>` otherwise.
 func ClaimedAsideSlug(ledgerName, replayerName, entry string) string {
 	if replayerName == ledgerName {
@@ -407,7 +407,7 @@ func ranDone(snapshot Snapshot, kind ActionKind, sha string) bool {
 	})
 }
 
-// setAsideTagAction is the action that keeps the replayed checkout's commit sha under the local set-aside tag of slug.
+// setAsideTagAction returns the action that keeps the replayed checkout's commit sha under the local set-aside tag of slug.
 func setAsideTagAction(facts ReplayFacts, slug, sha string) Action {
 	return Action{Kind: ActionTag, Local: true, Store: facts.Store, Path: facts.Dir, Slug: slug, SHA: sha}
 }

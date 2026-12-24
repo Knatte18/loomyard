@@ -1,5 +1,5 @@
 // hubpull_integration_test.go drives `lym fabric pull --hub` from a beam, over a hub and a second clone of it.
-// Package fabriccli_test, sharing the single TestMain in testmain_test.go.
+// It shares the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
@@ -42,7 +42,7 @@ func pullSides(env envelope.Envelope) []string {
 	return got
 }
 
-// waitForTicket polls the store until a waiter queues on branch, and returns its ticket.
+// waitForTicket waits until a waiter queues on branch in store, and returns its ticket.
 func waitForTicket(t *testing.T, store *parentlock.Store, branch string) parentlock.Ticket {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -62,10 +62,6 @@ func waitForTicket(t *testing.T, store *parentlock.Store, branch string) parentl
 	return parentlock.Ticket{}
 }
 
-// TestCommand_PullHub runs the hub pull from a beam twice over one hub.
-// A second clone moves origin before each pull.
-// The first pull queues behind a held parent lock of the prime and moves the prime once the lock is free.
-// The second meets an uncommitted change in the prime and leaves the prime as it is.
 func TestCommand_PullHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

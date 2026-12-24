@@ -111,7 +111,6 @@ func JudgeEndedInHistory(absent []string, localCreated map[string]string, runs [
 }
 
 // EndedSetNext names the read that deciding the ended set needs next, given facts.
-// The history is read a page at a time, newest first, so a slug decided near the tip ends the walk there.
 // It answers done, with the ended set, in either of two cases.
 // One is that no slug is absent from every ledger read; the other is that the history holds no further commit.
 func EndedSetNext(facts EndedSetFacts) (read Field, ended map[string]string, done bool) {

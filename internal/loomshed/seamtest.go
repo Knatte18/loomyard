@@ -21,9 +21,8 @@ const seamTestUnlistedCheck = "seam-test-unlisted"
 // seamTestWayForward is the way-forward clause every seam-test-unlisted finding carries.
 const seamTestWayForward = "way forward: list it under Edit by its member glyph when the card changes it, under Uses when it stays as is and no later card targets it, leave it to the later card that edits it, else list it under Edit"
 
-// SeamTestReader returns a function that reads the marked tests at check time.
-// The function parses the `//lym:seam` markers of every package directory under worktreeRoot, in directory order.
-// A marker the parser rejects, or a test file that does not parse, is returned as an error.
+// SeamTestReader returns a function that reads, at check time, the tests marked `//lym:seam`
+// in every package directory under worktreeRoot, in directory order.
 func SeamTestReader(worktreeRoot string) func() ([]impactset.SeamTest, error) {
 	return func() ([]impactset.SeamTest, error) {
 		dirs, err := goPackageDirs(langtable.Shipped(), worktreeRoot)

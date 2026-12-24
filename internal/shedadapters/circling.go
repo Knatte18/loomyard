@@ -1,9 +1,6 @@
-// circling.go defines the operator's recorded decision on an escalated round, kept in a small decision file.
-// The `lym loom circling` verbs write the file, and the Bouncer reads it.
-// The writer checks the mechanical precondition: the latest round is escalated,
-// and no decision exists for it yet.
-// The run-state check, that the run is awaiting at a Bouncer row, belongs to the verbs.
+// circling.go defines the small decision file of an escalated round, the operator's by `lym loom circling` or automatic.
 // A continue may rule findings the parent rules on in scope, which the next round's fixer takes.
+// The functions here do not check that the run is awaiting at a Bouncer row.
 
 package shedadapters
 
@@ -46,10 +43,9 @@ var (
 )
 
 // circlingDecisionHeader mirrors a circling decision file's YAML frontmatter.
-// Automatic is true for a decision the Bouncer recorded itself:
+// Automatic is true for a decision recorded automatically:
 // an auto-accept, or the soft-cap rule's accept or continue.
-// A parent's decision never sets it.
-// InScope lists the findings the parent rules on that a continue rules in scope, which the next round's fixer takes.
+// InScope lists the findings the parent rules on that a continue rules in scope, as fixer work for the next round.
 type circlingDecisionHeader struct {
 	Round     int      `yaml:"round"`
 	Decision  string   `yaml:"decision"`
@@ -158,7 +154,6 @@ func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, e
 }
 
 // InScopeFindings returns the ids round's circling decision rules in scope, none when the round holds no such ruling.
-// A malformed decision file is an error.
 func InScopeFindings(runDir string, round int) ([]string, error) {
 	path := circlingDecisionPath(runDir, round)
 	raw, err := os.ReadFile(path)
@@ -180,7 +175,6 @@ func InScopeFindings(runDir string, round int) ([]string, error) {
 }
 
 // recordAutoAccept records round's circling decision as an automatic, not yet settled accept with cause budget.
-// It serves the automatic accepts recorded at the soft cap.
 // It returns ErrCirclingDecided when a decision file for the round already exists, leaving it untouched.
 func recordAutoAccept(runDir string, round int) error {
 	return createCirclingDecision(runDir, round, CirclingAccept, EscalationBudget, true, nil)
@@ -194,7 +188,6 @@ func recordAutoContinue(runDir string, round int) error {
 
 // createCirclingDecision writes round's pending decision file whole or not at all.
 // It refuses with ErrCirclingDecided to overwrite one.
-// A failed or killed write leaves no decision file, so the round can be decided again.
 // inScope lists the findings a continue rules in scope, none for any other decision.
 func createCirclingDecision(runDir string, round int, d CirclingDecision, cause EscalationCause, automatic bool, inScope []string) error {
 	path := circlingDecisionPath(runDir, round)
@@ -224,7 +217,6 @@ func createCirclingDecision(runDir string, round int, d CirclingDecision, cause 
 // WithdrawCirclingDecision archives the pending decision of the run directory's latest round, stamped by now.
 // The round's escalation record and parent notice stay, so the round awaits a decision again.
 // A run directory with no round, or a round with no decision, is left as it is.
-// A settled decision has already passed its round, and is refused.
 func WithdrawCirclingDecision(runDir string, now func() time.Time) error {
 	round, err := LatestRound(runDir)
 	if err != nil || round == 0 {
@@ -242,7 +234,6 @@ func WithdrawCirclingDecision(runDir string, now func() time.Time) error {
 
 // PendingCirclingDecision reports whether the run directory's latest round carries an unsettled circling decision file.
 // A run directory with no round has no pending decision.
-// Every error names the path it concerns: the run directory or report file, or the decision file.
 func PendingCirclingDecision(runDir string) (bool, error) {
 	round, err := ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })
 	if err != nil {
@@ -281,7 +272,6 @@ func PendingEscalationCause(runDir string) (cause EscalationCause, briefPath str
 // DecidedEscalation reports whether the run directory's latest round is escalated and holds a circling decision.
 // The decision may be settled or not.
 // A run directory with no round is not decided, nor is a latest round with no escalation record.
-// A malformed escalation record or decision file is returned as its error.
 func DecidedEscalation(runDir string) (bool, error) {
 	round, err := LatestRound(runDir)
 	if err != nil || round == 0 {
@@ -323,10 +313,8 @@ func pendingEscalation(runDir string) (round int, cause EscalationCause, briefPa
 
 // readCirclingDecision reads round's decision file.
 // It returns the decision, its escalation cause, whether it is settled, and whether a file exists.
-// A present file that is malformed is an error:
-// the round must match the filename;
-// the decision and the cause must each be one of their values, the five causes for the cause;
-// settled is legal only on an accept.
+// A well-formed file names the round in its filename, holds a legal decision and a legal cause,
+// and is settled only on an accept.
 func readCirclingDecision(runDir string, round int) (CirclingDecision, EscalationCause, bool, bool, error) {
 	decision, cause, settled, _, exists, err := readCirclingFile(runDir, round)
 	return decision, cause, settled, exists, err
@@ -368,10 +356,8 @@ func readCirclingFile(runDir string, round int) (decision CirclingDecision, caus
 	return decision, cause, parsed.Settled, parsed.Automatic, true, nil
 }
 
-// settleCirclingAccept rewrites round's pending accept as settled.
-// It returns an error when the decision is absent or is not an accept,
-// and it keeps the record's automatic value.
-// The rewrite replaces the file atomically, so a failed or killed write leaves the pending accept in place.
+// settleCirclingAccept rewrites round's pending accept as settled, whole or not at all.
+// It keeps the record's automatic value.
 func settleCirclingAccept(runDir string, round int) error {
 	decision, cause, _, automatic, exists, err := readCirclingFile(runDir, round)
 	if err != nil {

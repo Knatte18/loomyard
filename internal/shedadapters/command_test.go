@@ -16,8 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
-// TestCommandProducer table-drives Call.
-// It stays serial: logcapture.Capture redirects the process-wide logger, which each row's Warn assertions read.
+// TestCommandProducer stays serial: logcapture.Capture redirects the process-wide logger, which each row's Warn assertions read.
 func TestCommandProducer(t *testing.T) {
 	tiergate.Require(t, 0)
 	const (

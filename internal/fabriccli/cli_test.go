@@ -1,5 +1,5 @@
 // cli_test.go drives the fabric CLI's clone flow against local bare remotes: the clone, its seam and one reconcile.
-// It also holds runFabric, which the package's other integration files share.
+// It also holds runFabric.
 
 package fabriccli_test
 
@@ -80,7 +80,6 @@ func makeCLICloneWarpBare(t *testing.T, dir, name string) string {
 
 // makeCLICloneWeftBare creates a bare weft remote at <dir>/<name>.git with no commits.
 // That is the state of a new weft repo before its first clone.
-// Cloning it through the CLI exercises the orphan Bolt checkout path.
 func makeCLICloneWeftBare(t *testing.T, dir, name string) string {
 	t.Helper()
 
@@ -89,10 +88,7 @@ func makeCLICloneWeftBare(t *testing.T, dir, name string) string {
 	return bare
 }
 
-// TestCommand_CloneFlow clones a new hub from a local two-repo fixture through the CLI, then reconciles it.
-// "fabric clone --subpath backend <weft> <warp>" builds the hub, under a worktree seam that fails on it;
-// the reconcile then leaves a missing warp binding unrecorded.
-// It runs without t.Parallel because it installs the process-wide worktree seam and notifier.
+// TestCommand_CloneFlow runs without t.Parallel because it installs the process-wide worktree seam and notifier.
 //
 //testtiming:keep the skipped warp_binding, the binding file left absent and the profiles template base tracked again after a reconcile; coverage of its blocks by other tests does not show an assertion of this
 func TestCommand_CloneFlow(t *testing.T) {
@@ -126,14 +122,7 @@ func TestCommand_CloneFlow(t *testing.T) {
 	}
 	t.Cleanup(fabricengine.InstallWorktreeSeam(seam))
 
-	// The clone does everything:
-	// the JSON envelope, with the "warp" and "warp_binding_recorded" keys;
-	// the wired warp junctions;
-	// the anchor marker;
-	// repo-wide config and the warp-binding record committed onto weft:main;
-	// every config reinterpretation's marker committed, with no orch mail, since a new hub holds no earlier value;
-	// and per-worktree module config reconciliation.
-	// With --into the hub lands under that directory, not under the cwd the verb ran from.
+	// The clone of a new hub sends no orch mail, since such a hub holds no earlier value.
 	// The failing seam never fails the verb.
 	// It fires before the hub walk, and seam_warning names the prime and the render verb.
 	if !t.Run("CloneDoesEverything", func(t *testing.T) {
@@ -193,7 +182,6 @@ func TestCommand_CloneFlow(t *testing.T) {
 
 		// The repo-wide fabric.yaml and warp binding must be committed onto weft:main, the board worktree.
 		// Being present on disk is not enough.
-		// The checks use git ls-files to test tracked-ness directly, not a blanket `git status --porcelain` check.
 		// The .lym-anchor marker is tracked at the root of the prime's weft worktree and absent from the board.
 		boardDir := fabriclayout.BoardDir(hubPath)
 		tracked := gitkit.LsFiles(t, boardDir)
@@ -266,12 +254,8 @@ func TestCommand_CloneFlow(t *testing.T) {
 	boardDir := fabriclayout.BoardDir(hubPath)
 	primeCwd := filepath.Join(hubPath, "clonecli-warp", "backend")
 
-	// The step deletes the recorded binding with plain git, adds a board key the template lacks, and commits both;
-	// the board is clean beforehand.
+	// The board is clean before this step.
 	// The key is committed, since a dirty board makes the hub-wide heal skip and keep it whatever the heal prunes.
-	// It asserts that reconcile exits 0, reports "skipped", and leaves the binding file untracked.
-	// It also asserts that the hub-wide heal commits the deleted profiles template base again and keeps the key.
-	// The "pairs" data is still present and unchanged in shape.
 	t.Run("ReconcileLeavesAMissingWarpBindingUnrecorded", func(t *testing.T) {
 		baseRel := filepath.ToSlash(configengine.TemplateBaseFileRel("profiles"))
 		boardPath := configengine.ConfigFile(boardDir, "board")
@@ -315,7 +299,7 @@ func TestCommand_CloneFlow(t *testing.T) {
 	})
 }
 
-// runFabric runs the fabric CLI through clihelp.ExecuteIn from cwd and returns the exit code and the raw output.
+// runFabric runs the fabric CLI from cwd and returns the exit code and the raw output.
 func runFabric(t *testing.T, cwd string, args ...string) (int, string) {
 	t.Helper()
 

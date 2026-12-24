@@ -10,6 +10,8 @@ type sentinelError struct {
 	msg      string
 }
 
+// Error implements error.
 func (e *sentinelError) Error() string { return e.msg }
 
+// Is reports whether target is the refusal's sentinel, as errors.Is asks.
 func (e *sentinelError) Is(target error) bool { return target == e.sentinel }

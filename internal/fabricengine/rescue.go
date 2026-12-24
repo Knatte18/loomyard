@@ -24,9 +24,9 @@ var ErrRescueDeferred = errors.New("fabricengine: the rescue push is deferred")
 
 // PushRescue pushes the tip of the pair l's branch on the repository side repo to a rescue branch on origin.
 // slug names the pair's run, and repo is fabriclayout.RepoCode or fabriclayout.RepoRecords.
-// It holds the slug's teardown lock shared, and returns an error wrapping ErrPairPushRunning when a removal holds it.
+// It holds the slug's teardown lock shared.
 // name is the rescue branch to keep current; an empty name opens a new one, named from the branch and now.
-// The push moves the rescue branch alone, fast-forward only: it never forces and never moves the pair's branch.
+// The push moves the rescue branch alone, fast-forward only.
 // A code worktree a detach marker holds rescues the marked branch's name with its HEAD.
 // A rejected push returns an error wrapping ErrRescueMoved.
 // A code tip that would publish a secret file is not pushed, and returns an error wrapping ErrSecretFile.

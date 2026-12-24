@@ -54,7 +54,7 @@ type BeamLineEntry struct {
 // The candidates are the commits after mergedHead on the line, or the whole line when mergedHead is not on it.
 // Records-only commits are left out.
 // So are merges whose second parent parentHolds reports the parent branch already holds.
-// parentHolds is asked only for the second parent of a candidate merge; its error ends the decision.
+// parentHolds is asked only for the second parent of a candidate merge.
 func CommitsPastMergedHead(line []BeamLineEntry, mergedHead string, parentHolds func(sha string) (bool, error)) ([]string, error) {
 	past := line
 	for i, entry := range line {

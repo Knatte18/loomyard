@@ -1,5 +1,6 @@
 // weftwiring.go implements the weft worktree spawn and teardown helpers for paired topology operations.
-// Every branch argument is a concrete, already-suffixed weft branch name; the file never derives one.
+// Every branch argument is a concrete, already-suffixed weft branch name;
+// the file never derives one.
 
 package fabricengine
 
@@ -29,7 +30,7 @@ func WeftLymDirFor(l *lymcwd.Location, slug string) string {
 }
 
 // CodeLocation returns the Location of the code worktree that l, a weft sibling, pairs with.
-// A cwd reached through a worktree's .scratch link resolves to its weft sibling, so a verb that acts on code needs this.
+// Use it before acting on code, since a cwd reached through a worktree's .scratch link resolves to its weft sibling.
 // An l that is no weft sibling, or whose code worktree directory is absent, comes back unchanged.
 func CodeLocation(l *lymcwd.Location) (*lymcwd.Location, error) {
 	slug, ok := fabriclayout.WeftWarpSlug(l.WorktreeName)
@@ -42,7 +43,8 @@ func CodeLocation(l *lymcwd.Location) (*lymcwd.Location, error) {
 	return lymcwd.NamedWorktree(l.HubPath, slug)
 }
 
-// weftRepoExists reports whether a weft repo exists and is a valid git repository; an unresolvable root reports false.
+// weftRepoExists reports whether a weft repo exists and is a valid git repository;
+// an unresolvable root reports false.
 func weftRepoExists(reader *snapshotReader, l *lymcwd.Location) bool {
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -71,9 +73,8 @@ func weftBranchExists(reader *snapshotReader, l *lymcwd.Location, branch string)
 
 // createWeftWorktree creates a new weft worktree on branch, forked from startPoint to share its merge-base.
 // On success it records KindWorktreeCreated at the weft worktree path and KindBranchCreated for branch.
-// A zero exit of `-b` means this call created the branch;
-// whether it already existed is the caller's adopt-or-create decision.
-// Creation is not destruction, so the record is written by hand rather than through the destruction gate.
+// Success means this call created the branch;
+// choosing between adopting an existing branch and creating one is the caller's decision.
 func createWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch, startPoint string) error {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRepoRoot, err := RecordsRepoRoot(l)
@@ -81,8 +82,7 @@ func createWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Locati
 		return fmt.Errorf("resolve weft repo root: %w", err)
 	}
 	// Git follows a symlink standing at weftPath itself.
-	// A target swapped in after the caller's check would carry the worktree outside the hub;
-	// containedWorktreeAdd checks that case.
+	// A target swapped in after an earlier check would carry the worktree outside the hub.
 	if err := containedWorktreeAdd(reader.repo(weftRepoRoot), weftRepoRoot, l.HubPath, weftPath, gitrepo.WorktreeAdd{NewBranch: branch, Start: startPoint}); err != nil {
 		return fmt.Errorf("create weft worktree %q for branch %q failed: %w", weftPath, branch, err)
 	}
@@ -94,14 +94,15 @@ func createWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Locati
 	return nil
 }
 
+// removeWarpJunction removes the junctions that names selects in slug's code worktree, best-effort:
+// one that fails does not stop the rest.
 func removeWarpJunction(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
 	return removeJunctionRecords(rec, WorktreePath(l, slug), WarpJunctions(l, slug, names))
 }
 
-// removeJunctionRecords removes each junction best-effort, continuing past failures and accumulating their errors.
+// removeJunctionRecords removes each junction best-effort: one that fails does not stop the rest.
 // A non-nil error does not mean that no junction was removed.
 // container is the containment boundary every junction must resolve strictly below.
-// It is passed in because the gated site can only check containment against a parent it receives.
 func removeJunctionRecords(rec *Mutations, container string, junctions []WarpJunction) error {
 	links := make([]string, len(junctions))
 	for i, j := range junctions {
@@ -152,9 +153,8 @@ func weftDirDeregistered(l *lymcwd.Location, slug string) bool {
 }
 
 // removeWeftWorktree tears down the weft worktree, optionally its local branch, and prunes stale worktree entries.
-// It returns the first error among worktree removal, local branch deletion and prune.
-// A worktree directory that git deregistered but left on disk is finished by the leftover seam.
-// That holds whether this call's git run or an earlier one deregistered it.
+// leftover finishes a worktree directory that git deregistered but left on disk,
+// whether during this call or an earlier one.
 func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch string, force, alsoDeleteBranch bool, leftover leftoverSeam) error {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRoot, err := RecordsRepoRoot(l)

@@ -47,7 +47,7 @@ type BoltSquashPlan struct {
 	Rest []ChainCommit
 }
 
-// ChainCommit is one commit of a first-parent chain, as the rules over the board branch's history read it.
+// ChainCommit is one commit of a first-parent chain.
 type ChainCommit struct {
 	SHA            string
 	Tree           string
@@ -95,7 +95,8 @@ func SquashTrailer(message string) (value string, ok bool) {
 
 // ChainFoldsDay reports whether chain has folded day, a yyyy-mm-dd effective day.
 // days holds the effective day of each commit of chain, in the chain's order.
-// A commit whose squash trailer names day folds it, and a baseline commit folds every day up to its own effective day.
+// A commit whose squash trailer names day folds it,
+// and a baseline commit folds every day up to its own effective day.
 func ChainFoldsDay(chain []ChainCommit, days []string, day string) bool {
 	for i, commit := range chain {
 		value, ok := SquashTrailer(commit.Message)
@@ -113,8 +114,8 @@ func ChainFoldsDay(chain []ChainCommit, days []string, day string) bool {
 // PlanBoltSquash plans the fold of chain, the board branch's first-parent commits root first, as of now.
 // The leading commits that carry a squash trailer are already folded and stay as they are.
 // Of the others, those whose effective day lies before 00:00 UTC of the day seven days before now's fold.
-// With nothing folded yet they fold into one baseline group; otherwise each day folds into a group of its own.
-// The plan has no group when no unfolded commit lies before that cutoff.
+// With nothing folded yet they fold into one baseline group;
+// otherwise each day folds into a group of its own.
 func PlanBoltSquash(chain []ChainCommit, now time.Time) BoltSquashPlan {
 	days := EffectiveDays(chain, now)
 	cutoff := now.UTC().AddDate(0, 0, -squashWindowDays).Format(time.DateOnly)

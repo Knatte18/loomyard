@@ -16,24 +16,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// verifyNoticeBytes caps the notice a spent budget sends, so it stays one short creel line.
+// verifyNoticeBytes caps the notice a spent budget sends, so it stays one short line.
 const verifyNoticeBytes = 1000
 
 // VerifyBudget is how long a verify gate may run before the run's parent hears of it.
 // Its zero value is off.
 type VerifyBudget struct {
-	// Limit is the wall-clock time from the gate's first arrival after which the notice goes out; 0 turns the budget off.
+	// Limit is the wall-clock time from the gate's first arrival after which the notice goes out;
+	// 0 turns the budget off.
 	Limit time.Duration
-	// Notify sends one line to the run's parent; nil turns the budget off.
+	// Notify sends one line to the run's parent;
+	// nil turns the budget off.
 	Notify func(line string) error
-	// now reads the clock; nil reads the real one.
+	// now reads the clock;
+	// nil reads the real one.
 	now func() time.Time
-	// after runs f once d has passed and returns the function that cancels it; nil uses time.AfterFunc.
+	// after runs f once d has passed and returns the function that cancels it;
+	// nil uses time.AfterFunc.
 	after func(d time.Duration, f func()) (cancel func())
 }
 
 // budgetClock counts one verify gate's time against its budget and sends the notice once.
-// It is safe for concurrent use: its timer sends the notice while the gate's own call runs a verify command.
+// It is safe for concurrent use.
 type budgetClock struct {
 	budget VerifyBudget
 	site   string
@@ -46,10 +50,12 @@ type budgetClock struct {
 	noticed  bool
 }
 
+// on reports whether the budget is turned on.
 func (c *budgetClock) on() bool {
 	return c.budget.Limit > 0 && c.budget.Notify != nil
 }
 
+// now returns the current time on the budget's clock.
 func (c *budgetClock) now() time.Time {
 	if c.budget.now != nil {
 		return c.budget.now()
@@ -73,8 +79,8 @@ func (c *budgetClock) arrive(attempt int) {
 }
 
 // arm schedules the notice for the moment the budget runs out, and returns the function that cancels it.
-// The gate arms it around each verify command and cancels it once the command returns,
-// so no notice goes out after the gate stopped running.
+// Arm it around each verify command and cancel it once the command returns,
+// so that no notice goes out after the gate stopped running.
 func (c *budgetClock) arm() (disarm func()) {
 	if !c.on() {
 		return func() {}
@@ -127,7 +133,7 @@ func (c *budgetClock) noticeIfSpent() {
 
 // verifyBudgetNotice renders the one line a spent budget sends.
 // It names the gate, its budget, the current attempt and every failed run so far, the latest first.
-// It is cut to verifyNoticeBytes, so the earliest failures are the ones a long list loses.
+// It is cut to a byte cap, so the earliest failures are the ones a long list loses.
 func verifyBudgetNotice(site string, limit time.Duration, attempt int, failures []string) string {
 	failed := "no verify run has failed yet"
 	if len(failures) > 0 {

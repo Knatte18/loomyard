@@ -27,7 +27,7 @@ import (
 const heldRecordsRefPrefix = "refs/held-records/"
 
 // PushPrimeCodeTip pushes the code branch of the prime to tip, fast-forward only and never forced.
-// It sends no commit past tip, and it makes one transport attempt, since its caller retries on its own schedule.
+// It sends no commit past tip, and it makes one transport attempt and leaves any retry to the caller.
 // A push that cannot reach origin returns an owed *PushFailedError, unrecorded when opts.OwedUnrecorded is set.
 // A rejection that stays is recorded as a failed push whose way forward names the landing commits origin lacks.
 // It does nothing when opts.SkipGit or opts.SkipPush is set.
@@ -98,6 +98,7 @@ func commitsPastUpstream(repo *gitrepo.Repo, dir, branch string) (commits []fabr
 	return commits, true, nil
 }
 
+// firstParentLog returns the first-parent commits that rev selects, newest first.
 func firstParentLog(repo *gitrepo.Repo, rev string) ([]fabriccore.LogCommit, error) {
 	messages, err := repo.FirstParentMessages(rev)
 	if err != nil {
@@ -127,6 +128,9 @@ func LandingCommits(l *lymcwd.Location) (map[string]string, error) {
 	return landingCommits(newSnapshotReader(l.HubPath, nil), l)
 }
 
+// landingCommits returns the landing commits of the branch checked out at l that origin's tracking ref lacks.
+// Each is keyed by the run its landing trailer names; only the first-parent chain is read.
+// A detached HEAD and a branch with no tracking ref list none.
 func landingCommits(reader *snapshotReader, l *lymcwd.Location) (map[string]string, error) {
 	repo := reader.repo(l.WorktreePath())
 	branch, detached, err := repo.HeadRef()
@@ -139,8 +143,10 @@ func landingCommits(reader *snapshotReader, l *lymcwd.Location) (map[string]stri
 	return landingCommitsOn(repo, l.WorktreePath(), branch)
 }
 
-// UnsettledLandings returns the landing commits LandingCommits lists at l whose run's board entry is not done.
-// A worktree that does not exist lists none.
+// UnsettledLandings returns the landing commits of the branch checked out at l
+// that origin's tracking ref lacks and whose run's board entry is not done.
+// Each is keyed by the run its landing trailer names; only the first-parent chain is read.
+// A worktree that does not exist, a detached HEAD and a branch with no tracking ref list none.
 func UnsettledLandings(l *lymcwd.Location) (map[string]string, error) {
 	if _, err := os.Stat(l.WorktreePath()); errors.Is(err, fs.ErrNotExist) {
 		return map[string]string{}, nil
@@ -153,6 +159,7 @@ func UnsettledLandings(l *lymcwd.Location) (map[string]string, error) {
 	return unsettledOf(reader, l.HubPath, landings)
 }
 
+// unsettledOf removes from landings, which is keyed by run, every run whose board entry is done, and returns that map.
 func unsettledOf(reader *snapshotReader, hubPath string, landings map[string]string) (map[string]string, error) {
 	if len(landings) == 0 {
 		return landings, nil
@@ -170,8 +177,8 @@ func unsettledOf(reader *snapshotReader, hubPath string, landings map[string]str
 }
 
 // landingRunsDone returns the entries among slugs that the hub's local board holds as done.
-// The board's file is read first, since it holds a done mark not yet committed.
-// The entries it lacks are read from history in one walk, however many there are.
+// A done mark not yet committed counts, since the board's file decides for each entry it holds,
+// and history only for the entries it lacks.
 func landingRunsDone(reader *snapshotReader, hubPath string, slugs []string) (map[string]bool, error) {
 	done := map[string]bool{}
 	boardDir := fabriclayout.BoltDir(hubPath)
@@ -220,6 +227,9 @@ func AheadByOnly(l *lymcwd.Location, tips []string) (bool, error) {
 	return aheadByOnly(newSnapshotReader(l.HubPath, nil), l, tips)
 }
 
+// aheadByOnly reports whether the branch at l is ahead of its tracking ref by commits among tips alone.
+// Only first-parent commits count.
+// A level branch reads true, and a branch with no tracking ref false.
 func aheadByOnly(reader *snapshotReader, l *lymcwd.Location, tips []string) (bool, error) {
 	repo := reader.repo(l.WorktreePath())
 	branch, err := repo.CurrentBranch()

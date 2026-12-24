@@ -77,7 +77,6 @@ func TestRenderNotice(t *testing.T) {
 		})
 	}
 
-	// The child error is cut to its limit.
 	const head = "boom\nsecond\x1b[0m line "
 	kept := strings.Repeat("x", noticeErrorMax-len([]rune(head)))
 	if line := renderNotice(tests[0].line); !strings.Contains(line, kept+";") {
@@ -85,9 +84,6 @@ func TestRenderNotice(t *testing.T) {
 	}
 }
 
-// TestNotice_AwaitingLeavesTheRelayToTheDriver covers the awaiting child whose driver handed the parent a notice:
-// while this batten holds the watched marker its notice waits for the relay, and goes when the driver ends;
-// or after three minutes with no report, or ten minutes after the report with no decision.
 func TestNotice_AwaitingLeavesTheRelayToTheDriver(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -138,15 +134,10 @@ func TestNotice_AwaitingLeavesTheRelayToTheDriver(t *testing.T) {
 	}
 }
 
-// TestNotice_DeliveryIsRecordedOnlyWhenQueuedAndRetriedWithinItsCaps covers the delivery seams:
-// a queued notice is recorded sent;
-// a missing orch strand makes no Notify call and warns once;
-// a failing or unqueued Notify is retried at most once per notice probe and three times;
-// and a restarted batten sends what was not sent.
 func TestNotice_DeliveryIsRecordedOnlyWhenQueuedAndRetriedWithinItsCaps(t *testing.T) {
 	tiergate.Require(t, 0)
 	const probe = 30 * time.Second
-	// ready is a harness whose parked child's notice may go at once, checked every ten seconds and probed every thirty.
+	// ready returns a harness whose parked child's notice may go at once.
 	ready := func(t *testing.T) *noticeHarness {
 		t.Helper()
 		h := newNoticeHarness(t)

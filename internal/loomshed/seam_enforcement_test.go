@@ -1,16 +1,6 @@
-// seam_enforcement_test.go enforces this package's Told-Geometry Invariant membership: production
-// code in internal/loomshed takes every absolute path it operates on from its caller and has no
-// direct production import of internal/lymcwd. Named seam_enforcement_test.go rather than
-// leaf_enforcement_test.go on purpose -- that second filename pairs with a TestLeafInvariant_
-// AllowlistOnly name on genuine zero-or-one-dependency leaves, and loomshed imports seven internal
-// packages, so it is structurally a seam, not a leaf, exactly like internal/shedengine's own
-// seam_enforcement_test.go this file is modelled on.
-//
-// The allowlist below is deliberately a membership list rather than a bare internal/lymcwd denylist:
-// it catches the excluded import and anything else that would drag geometry resolution in, with no
-// list maintenance beyond a genuine new dependency. internal/loomengine appearing on the allowlist
-// is legal despite loomengine itself importing internal/lymcwd, because the invariant's membership
-// predicate is about a direct production import and transitive is explicitly fine.
+// seam_enforcement_test.go enforces the Told-Geometry Invariant: production code here is told its absolute paths
+// and has no direct import of internal/lymcwd; a transitive one, as through internal/loomengine, is allowed.
+// Never rename it to leaf_enforcement_test.go: that name is for leaf packages, and this package is a seam.
 
 package loomshed
 
@@ -21,8 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// loomshedAllowedImports are the only non-stdlib import paths production code in this package may
-// use.
+// loomshedAllowedImports are the only non-stdlib import paths production code in this package may use.
 var loomshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/gateslot",
@@ -31,32 +20,29 @@ var loomshedAllowedImports = []string{
 	// It is told the anchor and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/weaverengine",
 	"github.com/Knatte18/loomyard/internal/loomengine",
-	// internal/runplan is the shared run state the done-card readers read; it resolves no geometry.
+	// internal/runplan is the shared run state the done-card readers read;
+	// it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/runplan",
 	"github.com/Knatte18/loomyard/internal/planparser",
 	// internal/planindex is the cgo-free seam the plan gates resolve through.
 	// The resolve-backed implementation, internal/planglyph, links tree-sitter and stays out of this package for good.
 	"github.com/Knatte18/loomyard/internal/planindex",
 	"github.com/Knatte18/loomyard/internal/discussionparser",
-	// internal/partsparser reads the parts file the parts gate, the part check and the join check.
+	// internal/partsparser reads the parts file for the parts gate, the part check and the join check.
 	// It is told the worktree's anchor path and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/partsparser",
 	// internal/impactset parses the `//lym:seam` markers of the package directories it is told and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/impactset",
 	"github.com/Knatte18/loomyard/internal/batcher",
 	// internal/configengine carries the told Dirs the batcher-backed rows load through.
-	// It is handed the dirs and resolves no geometry.
+	// It resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/configengine",
 	"github.com/Knatte18/loomyard/internal/state",
-	// internal/logger is a genuine new dependency rather than a loosened rule: the gate producers
-	// here surface the determined findings they used to discard, and it resolves no geometry of any
-	// kind, so it cannot drag cwd resolution in. internal/shedadapters, already on this list,
-	// imports it too.
+	// internal/logger lets the gate producers here surface their determined findings.
+	// It resolves no geometry, so it cannot drag cwd resolution in.
 	"github.com/Knatte18/loomyard/internal/logger",
-	// internal/shuttleengine is imported for two type names (Gate, GateResult) and no behaviour --
-	// gates.go's two closures build and return shuttleengine.Gate values but never drive a run
-	// through the package. internal/shedadapters, already on this list, imports it transitively
-	// anyway, so this does not widen the package's own geometry footprint.
+	// internal/shuttleengine is imported for the type names Gate and GateResult and no behaviour,
+	// so it does not widen the package's own geometry footprint.
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	// internal/verifytree is the shared plan-verify function.
 	// It is told its worktree and verify directory and resolves no geometry.
@@ -74,7 +60,7 @@ var loomshedAllowedImports = []string{
 	// internal/shedverbs is imported for the two interrupt-policy words and no behaviour.
 	// It imports no lymcwd, so the told-geometry membership holds.
 	"github.com/Knatte18/loomyard/internal/shedverbs",
-	// github.com/Knatte18/quarry/glyph is the cgo-free glyph grammar internal/planparser already imports.
+	// github.com/Knatte18/quarry/glyph is the cgo-free glyph grammar.
 	"github.com/Knatte18/quarry/glyph",
 	// internal/lymdirs names the two root directory names and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/lymdirs",

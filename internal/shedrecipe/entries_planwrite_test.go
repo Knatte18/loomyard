@@ -20,7 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// withPlanTable fills env.PlanTable with a one-lead table writing output and returns the count of times the source was evaluated.
+// withPlanTable fills env.PlanTable with a one-lead table writing output
+// and returns the count of times the source was evaluated.
 func withPlanTable(env *Env, output string) *int {
 	evaluations := 0
 	env.PlanTable = func() (seatengine.Table, error) {
@@ -34,12 +35,11 @@ func withPlanTable(env *Env, output string) *int {
 	return &evaluations
 }
 
-// TestPlanWriteEntry_CallDone drives the happy-path producer's Call once against a done lead.
-// It asserts the told table was evaluated once and reached the seat runner with the row's gate, the returned OutputPointer.Path is the lead's first output, and the injected commit closure fired exactly once.
-// env.AnchorPath from newTestEnv is a real directory that contains no plan directory, so the rotation is a legitimate absent-directory no-op here.
 func TestPlanWriteEntry_CallDone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// env.AnchorPath from newTestEnv is a real directory that contains no plan directory,
+	// so the rotation is a legitimate absent-directory no-op here.
 	env := newTestEnv(t)
 	output := filepath.Join(env.AnchorPath, "00-overview.md")
 	evaluations := withPlanTable(&env, output)
@@ -85,9 +85,6 @@ func TestPlanWriteEntry_CallDone(t *testing.T) {
 	requireNamesFindingsFile(t, env, "Row", stuck.Reason)
 }
 
-// TestPlanWriteEntry_CallAppendsPriorPlanBlock seeds a stale plan file under env.AnchorPath and a minimal prior-plan stencil into env.StencilsDir.
-// A fresh spawn archives the stale plan and hands the seat runner a table whose Amendment is the rendered block;
-// a live lead resumes with the stale plan left in place, no table run, and a table that carries no amendment.
 func TestPlanWriteEntry_CallAppendsPriorPlanBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -176,7 +173,6 @@ func TestPlanWriteEntry_CallAppendsPriorPlanBlock(t *testing.T) {
 	})
 }
 
-// TestPlanWriteEntry_GateConfig covers what the "plan" entry of the "gates" key is handed from the Env.
 func TestPlanWriteEntry_GateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("PlanWriteForkedGateChecksSymbolRenamesAgainstTheEnvsRenameTools", func(t *testing.T) {

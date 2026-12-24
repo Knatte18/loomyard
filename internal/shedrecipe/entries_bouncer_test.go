@@ -1,5 +1,5 @@
 // entries_bouncer_test.go covers bouncerEntry.
-// It covers the run-directory group, since a missing directory would fail every fresh segment's first call.
+// It covers the run-directory group.
 // It also covers what each optional Config key and Env seam hands the Bouncer, and its refusals.
 
 package shedrecipe
@@ -28,8 +28,7 @@ func TestBouncerEntry_HappyPath(t *testing.T) {
 	env := newTestEnv(t)
 	cfg := minimalBouncerConfig(t, env)
 
-	// The config carries the env's RunRecord closure: BouncerConfig is not reachable on the returned producer,
-	// so the note is read off the seed prompt through a rubric that carries the marker.
+	// The returned producer does not expose its config, so the env's RunRecord note is checked in the seed prompt.
 	const note = "Weaver has begun these batches."
 	env.RunRecord = func() string { return note }
 	env.GateTiers = "- tier1: build first\n- gate card: [1]"
@@ -81,22 +80,15 @@ func TestBouncerEntry_RunDirectory(t *testing.T) {
 	})
 }
 
-// TestBouncerEntry_EnvJudgeFallback covers where a Bouncer row's models and roles come from:
-// the row takes its segment's Bouncer seed triple on the seed spawn and its judge triple on the judge spawn.
-// It also pins the role each spawn carries, led by the row's role_prefix when set, and that the attach probe before the spawn carries the same role.
-// shedadapters.BouncerConfig's cfg field is unexported and this is a
-// different package, so the triples are asserted through behaviour instead: one Call is
-// driven against the entry's producer with the shedfake.Shuttle already on newTestEnv's Env, and the
-// recorded shuttleengine.Spec's Model, Effort, and Version are asserted.
-//
 //testtiming:keep pins each spawn's model triple and role and the attach probe's role, which TestBouncerEntry_ApproveSeam, TestBouncerEntry_ConstructionFailures and TestBurlerHalfEntries_ColorSegment do not assert
 func TestBouncerEntry_EnvJudgeFallback(t *testing.T) {
 	tiergate.Require(t, 0)
 	seed := shuttleengine.ModelChoice{Engine: "seed-engine", Model: "seed-model", Effort: "seed-effort", Version: "seed-version"}
 	judge := shuttleengine.ModelChoice{Engine: "judge-engine", Model: "judge-model", Effort: "judge-effort", Version: "judge-version"}
 
-	// callAndCaptureSpec constructs the "review-bounce" Bouncer entry over an Env carrying distinct seed and judge triples.
-	// It optionally writes round 1's review report so the Call judges instead of seeding, sets the extra config keys, and returns the one recorded shuttleengine.Spec and the spec of the attach probe before it.
+	// callAndCaptureSpec returns the one shuttleengine.Spec a Call of the "review-bounce" Bouncer entry spawns,
+	// and the spec of the attach probe before it, over an Env carrying distinct seed and judge triples.
+	// With writeReport, round 1 has a review report, so the Call judges instead of seeding; extra sets config keys.
 	callAndCaptureSpec := func(t *testing.T, writeReport bool, extra Config) (spawn, attach shuttleengine.Spec) {
 		t.Helper()
 		env := newTestEnv(t)
@@ -250,10 +242,9 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 	}
 }
 
-// layoutBouncerRound1Report writes round 1's report file directly into env.RunRoot/review-segment,
-// so a bouncerEntry-built producer's first Call resolves round 1 and reaches the judge branch
-// rather than the seed branch, without depending on the Burler rows.
-// The file name mirrors bouncerEntry's own pinned ReportName convention.
+// layoutBouncerRound1Report writes round 1's report file into env.RunRoot/review-segment,
+// so a producer's first Call judges round 1 instead of seeding, without depending on the Burler rows.
+// The file name follows the Bouncer row's report name convention.
 func layoutBouncerRound1Report(t *testing.T, env Env) {
 	t.Helper()
 	runDir := filepath.Join(env.RunRoot, "review-segment")
@@ -271,9 +262,7 @@ func layoutBouncerRound1Report(t *testing.T, env Env) {
 func TestBouncerEntry_CommitSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("PlanResolvesToCommitPlan", func(t *testing.T) {
-		// This subtest also demonstrates commit_seam is accepted by configRejectUnknown rather
-		// than rejected as unknown: bouncerEntry returning a nil error below means the key was
-		// recognised.
+		// The nil error below also shows that commit_seam is a recognised config key.
 		env := newTestEnv(t)
 		env.Shuttle = judgeSeamShuttle()
 		writeStencil(t, env.StencilsDir, "bouncer-template-judge", "judge template, no markers\n")
@@ -412,8 +401,6 @@ func TestBouncerEntry_CommitSeam(t *testing.T) {
 	})
 }
 
-// TestBouncerEntry_SkipSeam covers skip_seam's accepted and rejected values.
-// It covers the presence guard on a configured-but-missing env.SkipPlanReview.
 func TestBouncerEntry_SkipSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("ReworkExemptWithNilEnvClosureFails", func(t *testing.T) {
@@ -476,8 +463,6 @@ func TestBouncerEntry_SkipSeam(t *testing.T) {
 	})
 }
 
-// TestBouncerEntry_CarryOver covers the carry_over key: absent leaves the seam unset, a present key with a nil env.CarryOver is a construction error,
-// and a present key reaches the Bouncer, which calls the seam on a CONVERGED settle with that segment and anchor-relative paths.
 func TestBouncerEntry_CarryOver(t *testing.T) {
 	tiergate.Require(t, 0)
 	driveConvergedSettle := func(t *testing.T, cfg Config, env Env) {
@@ -545,9 +530,7 @@ func TestBouncerEntry_CarryOver(t *testing.T) {
 func TestBouncerEntry_ApproveSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("PlanResolvesToApprovePlan", func(t *testing.T) {
-		// This subtest also demonstrates approve_seam is accepted by configRejectUnknown rather
-		// than rejected as unknown: bouncerEntry returning a nil error below means the key was
-		// recognised.
+		// The nil error below also shows that approve_seam is a recognised config key.
 		env := newTestEnv(t)
 		env.Shuttle = judgeSeamShuttle()
 		writeStencil(t, env.StencilsDir, "bouncer-template-judge", "judge template, no markers\n")
@@ -645,13 +628,12 @@ func TestBouncerEntry_ApproveSeam(t *testing.T) {
 	})
 }
 
-// TestBouncerEntry_ClusterExcludes covers the optional cluster_excludes key: its default, both
-// boolean values observed through the judge prompt a Call renders, the type check, and the
-// allowlist entry that admits exactly this spelling.
 func TestBouncerEntry_ClusterExcludes(t *testing.T) {
 	tiergate.Require(t, 0)
-	// A row told fans reads round 1's recorded fan from the usage record, which the review producer writes in a real run and this helper hand-builds because recordRoundFans is unexported in shedadapters.
+	// judgePrompt returns the prompt of the one judge spawn, with cluster_excludes set to cfgValue when set is true.
 	// A non-nil settings map makes the row name reviewer_fan_setting: loom.fan, answered from it.
+	// Such a row reads round 1's recorded fan from the usage record, which the review producer writes in a real run;
+	// it is hand-written here, because its writer is unexported in shedadapters.
 	judgePrompt := func(t *testing.T, cfgValue any, set bool, settings map[string]any) string {
 		t.Helper()
 		env := newTestEnv(t)
@@ -754,7 +736,8 @@ func TestBouncerEntry_ClusterExcludes(t *testing.T) {
 	})
 }
 
-// circlingOpenLedger is a ledger for round holding one gating key open, so two such ledgers make a CIRCLING verdict earned.
+// circlingOpenLedger returns a ledger for round holding one gating key open,
+// so two such ledgers make a CIRCLING verdict earned.
 func circlingOpenLedger(round int) string {
 	return fmt.Sprintf("---\nround: %d\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: MEDIUM\n---\nprose\n", round)
 }
@@ -777,7 +760,6 @@ func layoutBouncerCirclingRounds(t *testing.T, env Env) {
 	}
 }
 
-// TestBouncerEntry_ParentNamePassesToJudgePrompt covers Env.ParentName reaching the Bouncer's judge prompt through the parent directive, and the empty name rendering the no-parent variant.
 func TestBouncerEntry_ParentNamePassesToJudgePrompt(t *testing.T) {
 	tiergate.Require(t, 0)
 	for _, tt := range []struct {
@@ -816,7 +798,6 @@ func TestBouncerEntry_ParentNamePassesToJudgePrompt(t *testing.T) {
 	}
 }
 
-// TestBouncerEntry_CirclingReasonSlugAndBudget covers Env.Slug and Env.SegmentBounces reaching the Bouncer's escalation Awaiting Reason, and the row built with neither.
 func TestBouncerEntry_CirclingReasonSlugAndBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	callReason := func(t *testing.T, env Env) string {
@@ -904,11 +885,10 @@ func TestBouncerEntry_CirclingReasonSlugAndBudget(t *testing.T) {
 	})
 }
 
-// callStalemateBouncer builds a Bouncer over an Env whose tree id never changes and drives one Call.
+// callStalemateBouncer returns the outcome and Awaiting Reason of one Bouncer Call over an Env whose tree id never changes.
 // Round 1 was judged CONTINUE and round 2 is the round the call judges CONTINUE.
 // Each round has a fixer-report answering the review's one finding.
 // Each round also has a snapshot record whose target id equals the tree id, so both rounds left the target unchanged.
-// It returns the call's outcome and Awaiting Reason.
 func callStalemateBouncer(t *testing.T, stalemateRounds int) (shedengine.Outcome, string) {
 	t.Helper()
 	env := newTestEnv(t)
@@ -964,11 +944,6 @@ func callStalemateBouncer(t *testing.T, stalemateRounds int) (shedengine.Outcome
 	return outcome, ptr.Reason
 }
 
-// TestBouncerEntry_BlockingEscalatesAndColorSegment covers the two optional keys the Merge-Review perch's Bouncer row carries.
-// A round-1 judge call writes a CONTINUE verdict over a ledger holding an open BLOCKING entry, with the row's budget spent and its auto-accept set.
-// An absent blocking_escalates turns that auto-accept into an escalation, and a false one keeps it.
-// color_segment colors the judge's session, the review color where absent.
-// scope_closed changes what a decision escalation tells the parent to do.
 func TestBouncerEntry_BlockingEscalatesAndColorSegment(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -1054,7 +1029,8 @@ type subjectSeamCounts struct {
 	documentPaths              []string
 }
 
-// withSubjectSeams fills env's subject seams with fakes answering the subject build(hash) for the current value of *hash, and returns what they were called with.
+// withSubjectSeams fills env's subject seams with fakes answering a subject that holds the current value of *hash,
+// and returns what they were called with.
 func withSubjectSeams(env *Env, hash *string) *subjectSeamCounts {
 	counts := &subjectSeamCounts{}
 	env.DocumentSubject = func(paths []string) (shedadapters.Subject, bool, error) {
@@ -1071,10 +1047,6 @@ func withSubjectSeams(env *Env, hash *string) *subjectSeamCounts {
 	return counts
 }
 
-// TestBouncerEntry_Subject covers the optional subject key and the amendment allowance:
-// each value reaches the Bouncer with the seams it selects, so a settled verdict is re-settled over an unchanged subject without a spawn.
-// A changed subject starts an amendment under the segment's allowance.
-// A named seam the Env does not carry and an unknown value are construction errors, and an absent key keeps no record.
 func TestBouncerEntry_Subject(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

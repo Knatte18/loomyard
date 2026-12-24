@@ -71,7 +71,7 @@ type redFirstRunFacts struct {
 	unjudged bool
 }
 
-// redFirstRunFactsOf copies from res the facts that decide a red-first run's verdict.
+// redFirstRunFactsOf returns the facts in res that decide a red-first run's verdict.
 func redFirstRunFactsOf(res verifytree.Result) redFirstRunFacts {
 	return redFirstRunFacts{status: res.Status, exitCode: res.ExitCode, timedOut: res.TimedOut, unjudged: res.Unjudged()}
 }

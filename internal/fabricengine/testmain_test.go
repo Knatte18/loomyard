@@ -1,7 +1,6 @@
-// testmain_test.go wires the package's test binary into the hermetic git test environment:
-// gitkit.HermeticGitEnv() runs once before any test.
-// It keeps git worktree and clone fixtures from inheriting the operator's global gitconfig (see PATTERN-test-isolation).
-// The binary also runs under tmux isolation through testmain.Main.
+// testmain_test.go holds the entry point of the package's test binary, which isolates git and tmux.
+// The git isolation keeps git worktree and clone fixtures
+// from inheriting the operator's global gitconfig (see PATTERN-test-isolation).
 
 package fabricengine
 
@@ -13,8 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs gitkit.HermeticGitEnv() before any test in this package spawns git.
-// It then runs the tests under testmain.Main.
+// TestMain runs this package's tests under tmux isolation,
+// with the hermetic git environment in place before any test spawns git.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Exit(testmain.Main(m))

@@ -24,7 +24,7 @@ func TestWithGuardPassOnDone(t *testing.T) {
 		outcome shedengine.Outcome
 		left    bool
 		passErr error
-		// wantRuns is how many times the pass runs.
+
 		wantRuns    int
 		wantOutcome shedengine.Outcome
 		wantErr     error

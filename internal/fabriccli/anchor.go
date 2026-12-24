@@ -1,7 +1,6 @@
 // anchor.go implements `lym fabric anchor [<slug>] [--set <dir>]`.
 // It prints a worktree's anchor, or moves it to another directory of the warp.
-// The refusals, the waits and the session, run and dobby steps around the move are this file's;
-// the move itself is fabricengine's AnchorChange.
+// It holds the refusals, waits and session, run and dobby steps around the move, not the move itself.
 
 package fabriccli
 
@@ -54,7 +53,7 @@ type anchorResult struct {
 	Changed bool
 	// NoOp reports that the worktree already sat at the requested anchor.
 	NoOp bool
-	// PushError is the failure of the detached push a finished change spawns, which the next push of the worktree makes up.
+	// PushError is the failure of a finished change's detached push, which the next push of the worktree makes up.
 	PushError string
 	// DobbyStartError is the failure to start the worktree's dobby after a finished change.
 	// Its way forward is `lym beam start`.
@@ -93,8 +92,12 @@ type anchorChange interface {
 	NoOp() bool
 	From() string
 	To() string
+	// Apply makes the change and records in rec what it changed.
+	// landed reports whether the worktree's anchor is now To, which can be true alongside an error.
 	Apply(rec *fabricengine.Mutations) (landed bool, err error)
+	// Finish completes an applied change and records in rec what it changed.
 	Finish(rec *fabricengine.Mutations) error
+	// Close releases the change, whether or not it was applied.
 	Close()
 }
 
@@ -167,23 +170,19 @@ type anchorDeps struct {
 	// StartRelay starts the hub's Slack relay when it is down, which the end of the prime's dobbies may have ended;
 	// a hub with no Slack setup starts none and is no error.
 	StartRelay func() error
-	// Begin begins the change of the worktree's anchor in the engine.
+	// Begin begins the change of the worktree's anchor.
 	Begin func(location *lymcwd.Location, target string) (anchorChange, error)
 	// ReopenLog moves the process's trace sink to dir.
 	ReopenLog func(dir string) error
 }
 
-// changeAnchor prints the anchor of the worktree req names, or with req.Set moves it.
-// A move is refused before anything is touched when the board names another machine as owner.
-// It is also refused when the worktree's reed state, run or dobby is live.
-// For the prime, it is also refused when anything of the hub is held or live.
-// The engine's own refusals follow, and a worktree already at the anchor is reported as such.
-// Otherwise it waits out the passes in flight, the hub view's actions and the action runners, and takes the parent lock.
-// It then ends the dobbies, moves the worktree and starts the dobby again.
-// A failure before the record the engine wrote lands leaves nothing standing and restarts the dobbies;
-// a failure with the record standing names the re-run of the same --set and starts none.
-// A move of the prime also starts the Slack relay again, because ending the dobbies ends the relay too.
-// On every path once the dobbies were ended, the relay starts again, whatever dobbies the move starts.
+// changeAnchor returns the anchor of the worktree req names, or with req.Set moves that anchor.
+// A worktree already at req.Set is not moved, and the result reports NoOp.
+// A move waits until the dobbies it is to end have no pass, hub view action or action runner in flight,
+// and it takes the parent lock of the worktree's branch, waiting for a holder.
+// It ends a beam's own dobby, or for the prime its dobby and every local beam's, and starts them again after the move.
+// Ending the prime's dobbies ends the hub's Slack relay too,
+// so the relay starts again on every path once they were ended, even one that starts no dobby.
 func changeAnchor(ctx context.Context, deps anchorDeps, req anchorRequest) (anchorResult, error) {
 	slug := req.Slug
 	if slug == "" {
@@ -284,7 +283,7 @@ func refuseForeignOwner(deps anchorDeps, location *lymcwd.Location, owner, targe
 
 // refuseUnfinishedRun refuses a worktree whose run status names an unfinished run.
 // The status is the worktree's own, read from the weft's fetched upstream tip when another machine owns the worktree.
-// That is because the weft pull that would refresh the checked-out copy stops at the marker change.
+// That is because the checked-out copy cannot be refreshed past the marker change.
 // A pair's batten status in the prime counts too.
 func refuseUnfinishedRun(deps anchorDeps, location *lymcwd.Location, owner, target string) error {
 	slug := location.WorktreeName
@@ -386,7 +385,7 @@ func dobbyWorktrees(deps anchorDeps, slug string) ([]string, error) {
 	return []string{slug}, nil
 }
 
-// moveAnchor carries the move of location's anchor to target out, around the engine's Begin, Apply and Finish calls.
+// moveAnchor carries the move of location's anchor to target out.
 func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location, target string, result anchorResult) (anchorResult, error) {
 	slug := location.WorktreeName
 	rec := fabricengine.NewMutations(location.HubPath)
@@ -407,10 +406,10 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 
 	var releaseParentLock func()
 	var ended []string
-	// relayMayBeEnded is set as the prime's move calls EndDobbies, which ends the hub's Slack relay with the dobbies.
-	// The relay may already be ended before the call fails.
+	// Ending the prime's dobbies ends the hub's Slack relay with them.
+	// The relay may already be ended when ending the dobbies fails.
 	relayMayBeEnded := false
-	// restartRelay starts the Slack relay again when this move may have ended it, and words a failure with the way forward.
+	// restartRelay starts the Slack relay again when this move may have ended it.
 	restartRelay := func() error {
 		if !relayMayBeEnded {
 			return nil
@@ -420,10 +419,9 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 		}
 		return nil
 	}
-	// fail ends the verb on cause.
-	// It releases the parent lock and closes the change.
-	// It then decides by the record that is left whether the dobbies it ended start again.
-	// It also starts the Slack relay again when the move may have ended it.
+	// fail ends the verb on cause, releasing the parent lock and closing the change.
+	// The dobbies it ended start again only when no change record is left standing.
+	// The Slack relay also starts again when the move may have ended it.
 	fail := func(cause error) (anchorResult, error) {
 		if releaseParentLock != nil {
 			releaseParentLock()
@@ -452,7 +450,7 @@ func moveAnchor(ctx context.Context, deps anchorDeps, location *lymcwd.Location,
 
 	// Ending the dobbies ends every process of their owners, which would cut a pass, a view action or a runner short.
 	// A runner is waited out and never spared, since its lock paths come from the anchor it started under.
-	// All are read until one reading finds none, since each can start while another is waited out.
+	// Each can start while another is waited out, so all of them must be absent at the same reading.
 	for {
 		busy, err := passesInFlight(deps, dobbies)
 		if err != nil {
@@ -552,7 +550,7 @@ func passesInFlight(deps anchorDeps, worktrees []string) ([]string, error) {
 	return busy, nil
 }
 
-// startDobbies starts the dobbies named in ended and returns the error of a start that failed.
+// startDobbies starts the dobbies named in ended.
 // When the move finished, ended names every dobby the move was to end.
 // When the move failed, ended names only the dobbies it ended.
 // It starts nothing when ended is empty.

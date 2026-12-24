@@ -1,7 +1,6 @@
 // acceptance.go reads and writes the round's acceptance record, round-<n>-acceptance.md, in a segment's run directory.
 // The record is YAML frontmatter with the round and the hex SHA-256 digest of the accepted review.
-// Only the review row writes it, after the review passes the strict parse.
-// The review row and the fix row both read it.
+// It is written only for a review that passed the strict parse.
 
 package shedadapters
 
@@ -40,7 +39,6 @@ func writeAcceptance(runDir string, n int, digest string) error {
 
 // readAcceptance returns the accepted review's digest recorded for round n under runDir.
 // A record that is absent, does not parse, or names another round or no digest reads as absent, with a nil error.
-// Any other read error is returned.
 func readAcceptance(runDir string, n int) (string, bool, error) {
 	content, err := os.ReadFile(roundAcceptancePath(runDir, n))
 	if os.IsNotExist(err) {

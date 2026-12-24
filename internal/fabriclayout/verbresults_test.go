@@ -1,5 +1,4 @@
-// verbresults_test.go table-drives CommitResult.Committed() over every WarpCommitted/WeftCommitted combination.
-// No fixture: CommitResult is a plain value type.
+// verbresults_test.go tests CommitResult.Committed over every WarpCommitted/WeftCommitted combination.
 
 package fabriclayout_test
 
@@ -10,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommitResult_Committed covers every WarpCommitted/WeftCommitted combination.
-//
 //testtiming:keep all four WarpCommitted and WeftCommitted combinations of Committed; coverage of its blocks by other tests does not show an assertion of this
 func TestCommitResult_Committed(t *testing.T) {
 	tiergate.Require(t, 0)

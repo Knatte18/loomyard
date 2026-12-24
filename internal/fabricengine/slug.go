@@ -1,4 +1,4 @@
-// slug.go holds validateWorktreeSlug, the one slug validator that every topology verb taking a slug shares.
+// slug.go holds validateWorktreeSlug, the package's one slug validator.
 // Adding a pair must refuse a slug that would create a booby-trapped pair.
 // Removing one must refuse names that already are hub geometry, which a teardown would otherwise walk straight into.
 
@@ -17,6 +17,7 @@ import (
 // ErrInvalidSlug is the sentinel that every slug refusal in this package matches under errors.Is.
 var ErrInvalidSlug = errors.New("invalid slug")
 
+// invalidSlug returns a refusal that matches ErrInvalidSlug, with the text that format and args make.
 func invalidSlug(format string, args ...any) error {
 	return &sentinelError{sentinel: ErrInvalidSlug, msg: fmt.Sprintf(format, args...)}
 }
@@ -30,7 +31,7 @@ func ValidatePairSlug(slug string, junctionNames []string) error {
 // validateWorktreeSlug returns nil when slug may name a warp↔weft worktree pair, and a specific error when it may not.
 // junctionNames is the repo's configured pathspec name set; its names are reserved,
 // so a name that wires a junction can never also be a worktree.
-// A slug is by contract a single path component, since every consumer re-derives it with filepath.Base.
+// A slug is by contract a single path component, since it is re-derived from a path with filepath.Base.
 // A slug with a separator would create a pair the module cannot re-identify.
 // Both separators are rejected on every platform, since a slash-free contract must not depend on GOOS.
 func validateWorktreeSlug(slug string, junctionNames []string) error {

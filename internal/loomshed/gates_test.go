@@ -36,7 +36,8 @@ import (
 func TestNewDiscussionGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
-	// gateOf builds the gate over a fixture directory holding record, with the citation checks on, and an empty history.
+	// gateOf writes record into the fixture directory dir and returns a check over it and the decision record's path.
+	// The check has the citation checks on and an empty history.
 	gateOf := func(t *testing.T, dir, record string) (DiscussionCheck, string) {
 		t.Helper()
 		decisionRecordPath, supportLogPath := writeDiscussionFixture(t, dir, record, "support log")
@@ -83,8 +84,8 @@ func TestNewDiscussionGate(t *testing.T) {
 		}
 
 		// The warn line is the only durable record of the refusal.
-		// The findings file lives in the ephemeral run directory that finalize deletes on the Done cleanup,
-		// so this assertion checks the closure itself, not only the producer that writes the file.
+		// The findings file lives in the ephemeral run directory that the Done cleanup deletes,
+		// so this assertion checks that the gate itself logs the findings.
 		logged := buf.String()
 		if !strings.Contains(logged, result.Findings) {
 			t.Errorf("log = %q; want it to carry the same formatted findings as GateResult.Findings", logged)
@@ -254,7 +255,7 @@ func TestNewPlanGate(t *testing.T) {
 		anchorPath := t.TempDir()
 		worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
 		// "newpkg#Bar" resolves not_found with unit: not_found.
-		// createFindings reports that as the informational create-new-unit finding, so this plan has no blocking finding.
+		// That is the informational create-new-unit finding, so this plan has no blocking finding.
 		seedGlyphPlanFixture(t, anchorPath, true, "newpkg#Bar", "")
 
 		told := t.TempDir()
@@ -306,7 +307,7 @@ func TestNewPlanGate(t *testing.T) {
 		worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
 		// "newpkg#Bar" is informational (create-new-unit);
 		// "sub#Missing" resolves not_found with unit: found.
-		// statusFindings reports that as the blocking glyph-not-found finding.
+		// That is the blocking glyph-not-found finding.
 		// One blocking finding is enough to fail the gate.
 		seedGlyphPlanFixture(t, anchorPath, true, "newpkg#Bar", "sub#Missing")
 
@@ -326,6 +327,7 @@ func TestNewPlanGate(t *testing.T) {
 	doneBatchOne := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
 		1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: runplan.DigestStatusDone},
 	}}}
+	// saveState stores st as the run record under anchorPath.
 	saveState := func(t *testing.T, anchorPath string, st *weaverengine.State) {
 		t.Helper()
 		if err := weaverengine.SaveState(weaverengine.Dir(anchorPath), weaverengine.ScratchDir(anchorPath), st); err != nil {
@@ -389,10 +391,14 @@ func TestNewPlanGate(t *testing.T) {
 		}
 	})
 
-	// A done card is frozen: its batch recorded the card file's hash at begin, and an edit since fails the gate.
+	// A done card is frozen: its batch recorded the card file's hash at begin,
+	// and an edit since fails the gate.
+
+	// cardPath returns the path of card 1's file in the plan under anchorPath.
 	cardPath := func(anchorPath string) string {
 		return filepath.Join(planparser.PlanDir(anchorPath), "01-first-card.md")
 	}
+	// cardHash returns the hex SHA-256 of card 1's file in the plan under anchorPath.
 	cardHash := func(t *testing.T, anchorPath string) string {
 		t.Helper()
 		data, err := os.ReadFile(cardPath(anchorPath))
@@ -402,6 +408,7 @@ func TestNewPlanGate(t *testing.T) {
 		sum := sha256.Sum256(data)
 		return hex.EncodeToString(sum[:])
 	}
+	// appendToCard appends a line to card 1's file in the plan under anchorPath.
 	appendToCard := func(t *testing.T, anchorPath string) {
 		t.Helper()
 		f, err := os.OpenFile(cardPath(anchorPath), os.O_APPEND|os.O_WRONLY, 0o644)
@@ -413,6 +420,8 @@ func TestNewPlanGate(t *testing.T) {
 			t.Fatalf("append to card file: %v", err)
 		}
 	}
+	// batchOne returns a run record whose only batch is batch 1, holding card 1,
+	// with the told terminal flag, status and card hashes.
 	batchOne := func(terminal bool, status string, hashes map[string]string) *weaverengine.State {
 		return &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{
 			1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: terminal, Status: status, CardHashes: hashes},
@@ -469,10 +478,12 @@ func TestNewPlanGate(t *testing.T) {
 	)
 	for _, tt := range []struct {
 		name string
-		// batches is whether the record holds a begun batch; record is what the record and run directory hold of the overview.
+		// batches is whether the record holds a begun batch;
+		// record is what the record and run directory hold of the overview.
 		batches bool
 		record  string
-		// edit rewrites the framing; editCardIndex rewrites a Card Index line only.
+		// edit rewrites the framing;
+		// editCardIndex rewrites a Card Index line only.
 		edit, editCardIndex bool
 		wantPassing         bool
 	}{
@@ -579,6 +590,8 @@ func TestNewPlanGate(t *testing.T) {
 		filePair   = "`old/a.go` -> `new/a.go`"
 		bullet     = "- `PATTERN-cwd-resolution` — adds: the new text"
 	)
+
+	// countCheck returns how many of findings have the Check check.
 	countCheck := func(findings []planindex.Finding, check string) int {
 		n := 0
 		for _, f := range findings {
@@ -588,7 +601,7 @@ func TestNewPlanGate(t *testing.T) {
 		}
 		return n
 	}
-	// The PATTERN rows build overviews around the headroom line with overviewOf.
+	// The headroom line of the PATTERN rows is pattern.HeadroomBytes.
 	const (
 		entryB      = "- `PATTERN-b` — b."
 		shortEntryA = "- `PATTERN-a` — short."
@@ -621,7 +634,8 @@ func TestNewPlanGate(t *testing.T) {
 		tools                      []string
 		doneCard                   bool
 		wantRename, wantMismatch   int
-		// verify is the card's Verify line and overview the overview's retired verify section; both are set on the parsed plan.
+		// verify is the card's Verify line and overview the overview's retired verify section;
+		// both are set on the parsed plan.
 		verify, overview string
 		refuseRaw        []string
 		wantRaw          int
@@ -634,9 +648,11 @@ func TestNewPlanGate(t *testing.T) {
 		patternBaseErr  bool
 		// patternLocal is the worktree's rendered local PATTERN file, absent when empty.
 		patternLocal string
-		// patternMerged is the size the closure says merges of the parent left the overview at.
+		// patternMerged is the size PatternBase reports that merges of the parent left the overview at.
 		patternMerged int
-		// cardFence is fenced text on the sole card, secondFence the Text of a second card added to the parsed plan, and noRecordPath clears the context's decision record path.
+		// cardFence is fenced text on the sole card,
+		// secondFence the Text of a second card added to the parsed plan,
+		// and noRecordPath clears the context's decision record path.
 		cardFence, secondFence string
 		noRecordPath           bool
 		// wantDetail is a fragment every finding of the PATTERN checks must hold, the way forward its message names.
@@ -871,6 +887,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		1: {Slug: "first-card", Cards: []string{"01-first-card"}, Terminal: true, Status: runplan.DigestStatusDone},
 	}}}
 
+	// cardCheckCase is one row of the card-check table: the plan and worktree to build, and the findings wanted.
 	type cardCheckCase struct {
 		name     string
 		language string
@@ -883,7 +900,8 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		// docs makes the worktree hold the package internal/d with a doc.go, and internal/n without one.
 		docs         bool
 		noSeamReader bool
-		// groups replaces the Create group of creates; uses and later add a Uses list to card 1 and a second card holding the told groups.
+		// groups replaces the Create group of creates;
+		// uses and later add a Uses list to card 1 and a second card holding the told groups.
 		groups []plankit.Group
 		uses   []string
 		later  []plankit.Group
@@ -928,6 +946,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		{name: "DoneCardSkipsTheCheck", done: true, creates: []string{"internal/x/new_test.go"}, intent: "Add the behavior."},
 	}
 
+	// edit returns one Edit group that lists targets.
 	edit := func(targets ...string) []plankit.Group { return []plankit.Group{{Label: "Edit", Targets: targets}} }
 	touchRows := []struct {
 		name   string
@@ -972,6 +991,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 		cardCheckCase{name: "SeamTestNilReaderPasses", seam: true, noSeamReader: true, groups: edit("internal/s#Deps"), check: seamTestUnlistedCheck},
 	)
 
+	// genericCreate returns one Create group that lists the planned handle with the declaration head.
 	genericCreate := func(handle, head string) []plankit.Group {
 		return []plankit.Group{{Label: "Create", Targets: []string{"plan:" + handle + "` -> `" + head}}}
 	}
@@ -1124,7 +1144,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 				}
 			}
 
-			// The dispatch check runs only the index, which never reads a PlanContext.
+			// The dispatch check takes no PlanContext and must report no finding of the counted check.
 			if len(tt.wantFiles) == 0 {
 				return
 			}

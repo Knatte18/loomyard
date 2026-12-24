@@ -37,7 +37,7 @@ func isReviewSibling(hubPath, weftBase string) (bool, error) {
 }
 
 // CodeBranchOnOrigin reports whether origin holds the code branch named branch, asked of origin itself.
-// A failed lookup is returned, so a caller never reads an unreachable origin as a deleted branch.
+// An unreachable origin never reads as a deleted branch.
 func CodeBranchOnOrigin(l *lymcwd.Location, branch string) (bool, error) {
 	tip, err := remoteHeadTip(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()), l.WorktreePath(), branch)
 	return tip != "", err

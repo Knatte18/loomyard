@@ -1,7 +1,5 @@
 // bouncerfiles.go holds the strict parsers for the Bouncer's three file contracts: verdict, ledger and focus,
 // and the renderers of the ledger and focus files the Bouncer itself writes.
-// Parsers fail loud on a malformed file;
-// the Bouncer's Call turns that error into a logger warning and shedengine.Stuck.
 
 package shedadapters
 
@@ -26,15 +24,14 @@ const (
 )
 
 // verdictHeader mirrors a bouncer verdict file's YAML frontmatter shape.
-// Unknown extra keys are tolerated, because the decoder does not set KnownFields:
-// agent-written metadata in the header is harmless noise.
+// Unknown extra keys are tolerated: agent-written metadata in the header is harmless noise.
 type verdictHeader struct {
 	Verdict   string `yaml:"verdict"`
 	Rationale string `yaml:"rationale"`
 }
 
 // parseVerdict parses a bouncer verdict file into a bouncerVerdict and its rationale.
-// Fails loud: the frontmatter must be present, closed, and valid YAML;
+// The frontmatter must be present, closed, and valid YAML;
 // verdict must be exactly verdictConverged, verdictContinue or verdictCircling;
 // the match is case-sensitive;
 // rationale must be non-empty after strings.TrimSpace.
@@ -51,7 +48,6 @@ func parseVerdict(content []byte) (bouncerVerdict, string, error) {
 
 	switch bouncerVerdict(parsed.Verdict) {
 	case verdictConverged, verdictContinue, verdictCircling:
-		// within vocabulary
 	default:
 		return "", "", fmt.Errorf("bouncer: verdict file verdict must be exactly %q, %q or %q, got %q", verdictConverged, verdictContinue, verdictCircling, parsed.Verdict)
 	}
@@ -63,17 +59,13 @@ func parseVerdict(content []byte) (bouncerVerdict, string, error) {
 	return bouncerVerdict(parsed.Verdict), parsed.Rationale, nil
 }
 
-// recordedVerdict reads and parses round's verdict file and ledger file inside runDir.
+// recordedVerdict returns round's verdict and ledger as recorded inside runDir.
 // It returns the parsed verdict and ledger, and false if either file is missing or does not parse;
 // it also returns false when the ledger names another round.
 // It is the predicate for whether the round has been judged.
-// The parsed values come back with it, so a caller that needs them does not re-read the files.
 //
-// It is a free function over the run directory, not a Bouncer method, because two callers must answer it identically:
-// one asks whether a round still needs a judgment, and the other asks whether the run may advance past it.
-// A round about to be re-judged must not already have been written over by the producer.
-// Requiring the ledger as well as the verdict keeps the two answers the same:
-// a verdict whose ledger is missing or malformed reads as unjudged, just as an absent verdict does.
+// Whether a round still needs a judgment and whether the run may advance past it must be answered identically:
+// a round about to be re-judged must not already have been written over by the producer.
 //
 // The focus file is left out: it is an input to the next round rather than evidence about this one,
 // and it can be synthesized, so including it would let a missing focus file invalidate a judgment that happened.
@@ -84,7 +76,7 @@ func recordedVerdict(runDir string, round int) (bouncerVerdict, ledgerFile, bool
 	})
 }
 
-// readJudgment reads round's verdict through parse, then requires round's ledger to parse and to name the same round.
+// readJudgment returns round's verdict, parsed by parse, and round's ledger from runDir.
 // It returns false on any read or parse failure, or when the ledger names another round.
 func readJudgment(runDir string, round int, parse func([]byte) (bouncerVerdict, error)) (bouncerVerdict, ledgerFile, bool) {
 	verdictRaw, err := os.ReadFile(verdictPath(runDir, round))
@@ -103,9 +95,9 @@ func readJudgment(runDir string, round int, parse func([]byte) (bouncerVerdict, 
 	if err != nil {
 		return "", ledgerFile{}, false
 	}
-	// The ledger's round field must match the round its filename encodes (ledgerPath(runDir, round)).
-	// A mismatch means the judge wrote another round's claim into this round's file,
-	// so the round reads as unjudged and the Bouncer judges it again.
+	// A ledger round that differs from the one in its filename means
+	// the judge wrote another round's claim into this round's file,
+	// so the round reads as unjudged.
 	if ledger.Round != round {
 		return "", ledgerFile{}, false
 	}
@@ -133,13 +125,13 @@ type ledgerFile struct {
 	Prose   string
 }
 
-// ledgerHeader mirrors a ledger file's YAML frontmatter shape for unmarshaling.
+// ledgerHeader mirrors a ledger file's YAML frontmatter shape.
 type ledgerHeader struct {
 	Round  int               `yaml:"round"`
 	Ledger []ledgerEntryYAML `yaml:"ledger"`
 }
 
-// ledgerEntryYAML mirrors one ledger entry's YAML shape before validation promotes it into a ledgerEntry.
+// ledgerEntryYAML mirrors one ledger entry's YAML shape.
 type ledgerEntryYAML struct {
 	Key      string `yaml:"key"`
 	Rounds   []int  `yaml:"rounds"`
@@ -150,13 +142,13 @@ type ledgerEntryYAML struct {
 }
 
 // parseLedger parses a bouncer ledger file into a ledgerFile.
-// Fails loud: the frontmatter must be present, closed, and valid YAML; round must be a positive integer;
+// The frontmatter must be present, closed, and valid YAML; round must be a positive integer;
 // each entry of the ledger list (which may be empty) must have a non-empty key;
 // its rounds must be a non-empty list of positive integers, and its status must be exactly "open" or "resolved".
 // An entry's optional class and severity, when present, must be burlerengine vocabulary.
 // An entry's optional fix is kept unvalidated: a missing or unknown value is legal.
 // parseLedger compares nothing against any previous ledger;
-// carry-forward is stated in the judge prompt and is not enforced here.
+// carry-forward is not enforced here.
 func parseLedger(content []byte) (ledgerFile, error) {
 	header, err := splitFrontmatter(content, "ledger")
 	if err != nil {
@@ -187,7 +179,6 @@ func parseLedger(content []byte) (ledgerFile, error) {
 		}
 		switch raw.Status {
 		case "open", "resolved":
-			// within vocabulary
 		default:
 			return ledgerFile{}, fmt.Errorf("bouncer: ledger file entry %q has status %q; want exactly \"open\" or \"resolved\"", raw.Key, raw.Status)
 		}
@@ -243,7 +234,7 @@ func renderLedger(ledger ledgerFile) ([]byte, error) {
 	return []byte(out.String()), nil
 }
 
-// readLedger reads and parses round's ledger file inside runDir, wrapping either failure with the round.
+// readLedger reads and parses round's ledger file inside runDir.
 func readLedger(runDir string, round int) (ledgerFile, error) {
 	raw, err := os.ReadFile(ledgerPath(runDir, round))
 	if err != nil {
@@ -258,7 +249,6 @@ func readLedger(runDir string, round int) (ledgerFile, error) {
 
 // designWrongKeys returns the keys of the ledger's entries that count as design-wrong:
 // open, at severity BLOCKING or MEDIUM, and tagged anything but `mechanical`, so a missing or unknown fix tag counts.
-// A LOW, NIT or unlabelled-severity entry never counts.
 func designWrongKeys(ledger ledgerFile) map[string]bool {
 	keys := map[string]bool{}
 	for _, entry := range ledger.Entries {
@@ -281,7 +271,7 @@ type focusFile struct {
 	Prose         string
 }
 
-// focusHeader mirrors a focus file's YAML frontmatter shape for unmarshaling.
+// focusHeader mirrors a focus file's YAML frontmatter shape.
 type focusHeader struct {
 	Round         int      `yaml:"round"`
 	ExcludeLenses []string `yaml:"exclude_lenses"`
@@ -289,9 +279,8 @@ type focusHeader struct {
 }
 
 // parseFocus parses a bouncer focus file into a focusFile.
-// Fails loud: the frontmatter must be present, closed, and valid YAML, and round must be a positive int.
-// exclude_lenses and focus must each be lists of strings, legally empty;
-// a scalar where a list is required is a parse error, which yaml.Unmarshal into a []string field already produces.
+// The frontmatter must be present, closed, and valid YAML, and round must be a positive int.
+// exclude_lenses and focus must each be lists of strings, legally empty.
 // Both list fields yield empty, non-nil slices when absent or empty.
 func parseFocus(content []byte) (focusFile, error) {
 	header, err := splitFrontmatter(content, "focus")
@@ -328,11 +317,10 @@ func parseFocus(content []byte) (focusFile, error) {
 // renderFocus marshals f into a bouncer focus file's bytes.
 // The output is a YAML frontmatter header, wrapped between opening and closing "---" lines.
 // The header carries round, exclude_lenses, and focus; f.Prose is appended below the closing delimiter when non-empty.
-// Marshalling the header through yaml.Marshal rather than hand-formatting it is what keeps the file intact.
-// A lens name containing a YAML metacharacter then round-trips instead of corrupting the file.
+// A lens name containing a YAML metacharacter round-trips;
+// the header must never be formatted by hand, since such a name would then corrupt the file.
 // Both list fields render as an explicit empty list rather than as null when f's corresponding slice is empty.
-// renderFocus therefore always writes both lists;
-// parseFocus does not require that, and accepts a file with either list key absent.
+// A focus file with either list key absent is still valid.
 func renderFocus(f focusFile) ([]byte, error) {
 	excludeLenses := f.ExcludeLenses
 	if excludeLenses == nil {
@@ -364,7 +352,7 @@ func renderFocus(f focusFile) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// writeFocus renders f via renderFocus and writes the result to path at mode 0o644.
+// writeFocus writes f to path as a bouncer focus file, at mode 0o644.
 func writeFocus(path string, f focusFile) error {
 	content, err := renderFocus(f)
 	if err != nil {
@@ -376,9 +364,9 @@ func writeFocus(path string, f focusFile) error {
 	return nil
 }
 
-// splitFrontmatter extracts the YAML header text between the file's opening and closing "---"
-// delimiter lines. kind names the file type for error messages ("verdict", "ledger", or "focus").
-// Each line is compared with its trailing "\r" trimmed, so CRLF content parses identically to LF content.
+// splitFrontmatter extracts the YAML header text between the file's opening and closing "---" delimiter lines.
+// kind names the file type for error messages ("verdict", "ledger", or "focus").
+// CRLF content parses identically to LF content.
 func splitFrontmatter(content []byte, kind string) (string, error) {
 	lines := strings.Split(string(content), "\n")
 	if len(lines) == 0 || strings.TrimRight(lines[0], "\r") != "---" {

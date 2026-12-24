@@ -20,12 +20,13 @@ const TeardownLoopID = "teardown"
 // LoopPIDRecord is the content of a loop's pid file: who the loop is and what step child it has in flight.
 // A record whose Child is the zero value names no child, as before the loop's first child and as the teardown's mark.
 type LoopPIDRecord struct {
-	// LoopID names the loop; it keys the loop's delivered record.
+	// LoopID names the loop;
+	// it keys the loop's delivered record.
 	LoopID string `json:"loop_id"`
 	// Loop is the loop process's own pid and start time.
 	Loop proc.TreeRecord `json:"loop"`
 	// BootID is the id of the boot the loop started in; empty when unknown.
-	// A stop of the loop that no process marked sets it against the machine's boot id then.
+	// For a stop of the loop that no process marked, it tells whether the machine has booted again since the loop started.
 	BootID string `json:"boot_id,omitempty"`
 	// Child is the in-flight step child's process tree.
 	Child proc.TreeRecord `json:"child"`
@@ -43,7 +44,7 @@ func (r LoopPIDRecord) hasChild() bool {
 }
 
 // ReadLoopPIDRecord reads the pid file at path.
-// It reports false for a file that does not exist, and an error for one that cannot be read or decoded.
+// It reports false for a file that does not exist.
 func ReadLoopPIDRecord(path string) (LoopPIDRecord, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -88,7 +89,8 @@ func readLoopEnvelopeFile(path string) (loopEnvelopeFile, bool) {
 	return file, true
 }
 
-// writeLoopEnvelopeFile writes envelope, the bytes of a printed loop envelope, to path under loopID, atomically.
+// writeLoopEnvelopeFile writes envelope, the bytes of a printed loop envelope, to path under loopID, atomically,
+// creating the directory when it is missing.
 func writeLoopEnvelopeFile(path, loopID string, envelope []byte) error {
 	data, err := json.Marshal(loopEnvelopeFile{LoopID: loopID, Envelope: envelope})
 	if err != nil {
@@ -97,7 +99,7 @@ func writeLoopEnvelopeFile(path, loopID string, envelope []byte) error {
 	return writeFileAtomically(path, data)
 }
 
-// writeFileAtomically writes data to path through a temporary file in the same directory and a rename, creating the directory when it is missing.
+// writeFileAtomically writes data to path atomically, creating the directory when it is missing.
 func writeFileAtomically(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -40,7 +40,6 @@ type Fabric struct {
 }
 
 // newPaired returns a Fabric over the checkouts at warpPath and weftPath.
-// It returns an *ErrMissingPath naming the first missing one.
 func newPaired(reader *snapshotReader, warpPath, weftPath string) (*Fabric, error) {
 	if err := requireDir(warpPath); err != nil {
 		return nil, err
@@ -57,6 +56,7 @@ func newPaired(reader *snapshotReader, warpPath, weftPath string) (*Fabric, erro
 	}, nil
 }
 
+// requireDir checks that path is an existing directory, and returns an *ErrMissingPath when it is not.
 func requireDir(path string) error {
 	info, err := os.Stat(path)
 	if err != nil || !info.IsDir() {
@@ -147,7 +147,8 @@ func RecordsWorktree(l *lymcwd.Location) string {
 var ErrNotAWarpWorktree = errors.New("fabricengine: not a warp worktree")
 
 // RequireWarpWorktree returns ErrNotAWarpWorktree when l names a weft sibling or the Bolt checkout.
-// lymcwd resolves coordinates from the cwd alone and passes those, so mutating verbs would act on invented geometry.
+// A Location resolves from the cwd alone, so it can name either,
+// and a mutating verb run there would act on invented geometry.
 func RequireWarpWorktree(l *lymcwd.Location) error {
 	name := filepath.Base(l.WorktreePath())
 
@@ -162,7 +163,7 @@ func RequireWarpWorktree(l *lymcwd.Location) error {
 	return nil
 }
 
-// RequireDrivableWorktree reports whether l names a legal warp worktree, returning ErrNotAWarpWorktree when it does not.
+// RequireDrivableWorktree returns ErrNotAWarpWorktree when l does not name a legal warp worktree.
 func RequireDrivableWorktree(l *lymcwd.Location) error {
 	return RequireWarpWorktree(l)
 }
@@ -171,8 +172,8 @@ func RequireDrivableWorktree(l *lymcwd.Location) error {
 // l must be the warp worktree's own resolved Location, not the hub's prime.
 // A complete pair has three things:
 // its sibling worktree present, its junctions resolving into it, and an origin record naming a parent branch.
-// The record is written last in the pair's creation, so it tells a finished pair from one a SIGKILL interrupted.
-// ok is true only when every check passes; reason names the first one that did not, in fabric's own vocabulary.
+// The record tells a finished pair from one whose creation was interrupted, such as by a SIGKILL.
+// When ok is false with a nil err, reason names the first of the three that does not hold, in fabric's own vocabulary.
 func PairComplete(l *lymcwd.Location) (ok bool, reason string, err error) {
 	siblingPath := RecordsWorktree(l)
 	if _, statErr := os.Stat(siblingPath); statErr != nil {

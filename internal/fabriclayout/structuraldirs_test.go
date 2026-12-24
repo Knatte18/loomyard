@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The overwrite is what fails a shared package slice:
-// an append to a slice with no spare capacity always allocates.
 func TestStructuralDirs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -26,6 +24,8 @@ func TestStructuralDirs(t *testing.T) {
 			t.Parallel()
 			got := tt.dirs()
 			want := slices.Clone(got)
+			// The overwrite is what fails a shared package slice:
+			// an append to a slice with no spare capacity always allocates.
 			got[0] = "overwritten"
 			_ = append(got, "appended")
 			if again := tt.dirs(); !slices.Equal(again, want) {

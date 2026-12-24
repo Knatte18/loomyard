@@ -22,7 +22,7 @@ func ScopedPathspec(relPath string, dirs []string) []string {
 // ClassifyPaths partitions files into warp, weft, and neverCommitted paths, in input order.
 // Each returned path is the input string unchanged, because separators matter on Windows.
 // A path under a neverCommittedNames prefix goes to neverCommitted and is never considered for warp or weft.
-// Prefixes come from relPath and each name list, normalized to forward slashes.
+// A prefix is a name from either list under relPath, and it matches with forward slashes on any platform.
 // Otherwise a path is weft if it equals or falls under a routingNames prefix at a segment boundary, else warp.
 // ClassifyPaths does no I/O and no path validation; it trusts its caller.
 // Loading config and filtering hub-reserved names are the caller's job.

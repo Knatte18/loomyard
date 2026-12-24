@@ -55,7 +55,7 @@ func walkTeardown(t *testing.T, rule fabriccore.Rule, hub fabriccore.TeardownFac
 	return trace, end.Outcomes
 }
 
-// readTeardownField copies what the field names from hub into facts, as fabric's reader fills it.
+// readTeardownField copies what the field names from hub into facts.
 func readTeardownField(facts *fabriccore.TeardownFacts, hub fabriccore.TeardownFacts, field fabriccore.Field) {
 	switch field {
 	case fabriccore.FieldLocalRefs:

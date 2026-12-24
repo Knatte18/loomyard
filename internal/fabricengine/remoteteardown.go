@@ -66,13 +66,14 @@ func (o remoteOutcome) failure() error {
 	return o.taskDiscardErr
 }
 
-// teardownChildReadHook, nil in production, runs inside runRemoteTeardown just before the job's snapshot is read.
+// teardownChildReadHook, nil in production, runs just before the job's snapshot is read.
 var teardownChildReadHook func()
 
 // runRemoteTeardown runs job's remote steps from the location l of job.Worktree, recording on rec.
 // The job's follow-up runs next, once the job's own steps ended with no failure that stopped them.
 // The task branch's discard that job.DiscardTask asks for runs last, once neither stopped on a failure.
-// The caller holds the teardown lock; sleep is called between archive-tag push attempts.
+// The caller holds the teardown lock;
+// sleep is called between archive-tag push attempts.
 func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
 	if teardownChildReadHook != nil {
 		teardownChildReadHook()
@@ -90,7 +91,6 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 
 // discardTaskBranchHeld archives and deletes the task branch of job's slug, locally and on origin.
 // It runs under the teardown lock its caller holds.
-// It loads the hub's fabric config afresh, since a teardown child is handed no topology.
 func discardTaskBranchHeld(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) error {
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
@@ -154,6 +154,7 @@ func pushOwedTagsByRule(rec *Mutations, l *lymcwd.Location, job fabriccore.Teard
 	return nil
 }
 
+// archiveReadError returns err, from reading a teardown job's snapshot, as an error that wraps ErrArchiveFailed.
 func archiveReadError(err error) error {
 	return fmt.Errorf("%w: %w", ErrArchiveFailed, readError(err))
 }
@@ -169,18 +170,22 @@ type teardownRun struct {
 	readErr error
 }
 
+// newTeardownRun returns a run that reads the snapshot of job at l.
 func newTeardownRun(l *lymcwd.Location, job fabriccore.TeardownJob) *teardownRun {
 	run := &teardownRun{location: l, job: job}
 	run.reads = run.reader()
 	return run
 }
 
+// env returns the environment a rule of the job runs in, which records on rec
+// and calls sleep between a push's attempts.
 func (r *teardownRun) env(rec *Mutations, sleep func(time.Duration)) *runEnv {
 	env := newRunEnv(nil, r.location, rec, r.reads)
 	env.sleep = sleep
 	return env
 }
 
+// dir returns the directory of store: the location's worktree for the code store, and otherwise recordsRoot.
 func (r *teardownRun) dir(store fabriccore.Store) string {
 	if store == fabriccore.StoreCode {
 		return r.location.WorktreePath()
@@ -228,6 +233,10 @@ func (r *teardownRun) reader() *snapshotReader {
 	return reader
 }
 
+// readLocalSides reads into facts the job, the origin remote's name and what each store the job needs holds locally.
+// Of the code store's archive tags it keeps those whose push publishes no secret file.
+// It also sets recordsRoot, unless the job is a discard.
+// The store it returns is the one a returned error belongs to.
 func (r *teardownRun) readLocalSides(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
 	facts.Job, facts.OriginRemote = r.job, originRemoteName
 	var err error
@@ -269,6 +278,9 @@ func (r *teardownRun) publishableTags(dir string, tags []string) ([]string, erro
 	return publishable, nil
 }
 
+// readLocalSide reads whether the store at dir has an origin remote and, if it has,
+// the slug's local archive tags there, sorted.
+// A failed lookup of origin's URL is recorded on the side and never fails the read.
 func (r *teardownRun) readLocalSide(dir string) (fabriccore.TeardownSide, error) {
 	if _, urlErr := r.reads.repo(dir).RemoteURL(originRemoteName); urlErr != nil {
 		return fabriccore.TeardownSide{OriginError: urlErr.Error()}, nil
@@ -288,6 +300,9 @@ func (r *teardownRun) readLocalSide(dir string) (fabriccore.TeardownSide, error)
 	return side, nil
 }
 
+// readOriginTags reads into facts the slug's archive tags on origin, for the next store the rule needs them of.
+// It reads none when no store needs them.
+// The store it returns is the one it read for, or a returned error belongs to.
 func (r *teardownRun) readOriginTags(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
 	store, needed := facts.TagsToList()
 	if !needed {
@@ -344,7 +359,7 @@ func (r *teardownRun) readRecordsTips(side *fabriccore.TeardownSide) error {
 	return nil
 }
 
-// localOrFetchedBranchTip returns the tip of the local branch, or else of origin's copy, which it fetches by SHA.
+// localOrFetchedBranchTip returns the tip of the local branch, or else of origin's copy, which it fetches.
 // It returns an empty SHA when the branch is in neither place.
 func localOrFetchedBranchTip(reads *snapshotReader, root, branch string) (string, error) {
 	if tip, err := reads.branchTip(root, branch); err != nil || tip != "" {
@@ -369,7 +384,7 @@ func localOrFetchedBranchTip(reads *snapshotReader, root, branch string) (string
 	return tip, nil
 }
 
-// readTaskTip reads origin's tip of the task branch and fetches it, so the landed check finds its objects locally.
+// readTaskTip reads origin's tip of the task branch and fetches it, so that its objects are local.
 // A failed lookup or fetch is recorded on the side and never fails the read.
 func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 	repoDir, branch := r.location.WorktreePath(), r.job.WarpBranch
@@ -403,8 +418,9 @@ func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore
 	return &fabriccore.ArchiveTagPush{Dir: dir, Tag: tag, Destination: ns.Tag(tag), Remote: originRemoteName}
 }
 
-// codeTagPushOf is archiveTagPushOf for a tag of the code store.
-// It is nil too when the push would publish a secret file, or when that cannot be checked.
+// codeTagPushOf returns the hand push of slug's archive tag at tip from the code store at dir.
+// It is nil when tip or dir is empty, when the store's archive prefix cannot be read,
+// when the push would publish a secret file, or when that cannot be checked.
 func codeTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore.ArchiveTagPush {
 	if publishable, err := holdsPublishableCommit(reader.repo(dir), dir, tip); err != nil || !publishable {
 		return nil
@@ -451,12 +467,15 @@ func teardownFailures(reader *snapshotReader, job fabriccore.TeardownJob, out re
 	return failures
 }
 
+// noticeUnreadRemoteTeardown logs and mails that the remote teardown of slug failed at reading its job,
+// for the reason readErr gives.
+// The notice's way forward is the one for a job of unknown kind.
 func noticeUnreadRemoteTeardown(hubPath, slug string, readErr error) {
 	postRemoteTeardownNotice(hubPath, slug, fmt.Sprintf("the remote teardown of %s failed at reading its job: %v; way forward: %s", slug, readErr, fabriccore.UnknownKindWayForward(slug)))
 }
 
 // NoticeRemoteTeardownEnded logs and mails that the remote teardown of slug ended before its last step, for the reason given.
-// A caller ended by a signal, or unable to write the job, does not know the job's kind.
+// The notice's way forward is the one for a job of unknown kind.
 func NoticeRemoteTeardownEnded(hubPath, slug, reason string) {
 	postRemoteTeardownNotice(hubPath, slug, fmt.Sprintf("the remote teardown of %s ended before its last step: %s; way forward: %s", slug, reason, fabriccore.UnknownKindWayForward(slug)))
 }
@@ -476,14 +495,16 @@ func postRemoteTeardownNotice(hubPath, slug, line string) {
 
 // teardownHold keeps a slug's teardown lock exclusive until the job handed to finish has run.
 type teardownHold interface {
-	// finish runs or hands over job and releases the lock once its last remote step ends; a nil job releases it at once.
+	// finish runs or hands over job and releases the lock once its last remote step ends;
+	// a nil job releases it at once.
 	finish(job *fabriccore.TeardownJob) remoteOutcome
 }
 
 // holdTeardown takes slug's teardown lock exclusive for a teardown whose remote steps follow its local ones.
-// It waits for the lock, or with try set makes one attempt and refuses when the lock is held.
-// With handOff set, outside a test binary, a detached child takes the lock and finish hands it the job at once.
-// Otherwise the lock is held in process, and finish runs the job before it releases the lock.
+// It waits for the lock, or with try set makes one attempt.
+// With handOff set, outside a test binary, the job given to the returned hold runs in a detached child,
+// which holds the lock, and the caller does not wait for the job.
+// Otherwise the job runs in process, before the lock is released.
 // A lock file the call brings into being is recorded in lockRec, and an in-process job's steps in rec.
 func (t *Topology) holdTeardown(lockRec, rec *Mutations, l *lymcwd.Location, slug string, try bool, rerun string, handOff bool) (teardownHold, error) {
 	if !handOff || testing.Testing() {
@@ -500,6 +521,7 @@ func (t *Topology) holdTeardown(lockRec, rec *Mutations, l *lymcwd.Location, slu
 	return spawnTeardownHold(lockRec, l, slug, try, exe, teardownChildArgs(slug, try, t.teardownWait), rerun)
 }
 
+// inProcessHold is a teardownHold whose lock this process holds and whose job it runs.
 type inProcessHold struct {
 	rec      *Mutations
 	location *lymcwd.Location
@@ -509,7 +531,7 @@ type inProcessHold struct {
 	childEnds bool
 }
 
-// With childEnds set, finish records job as a pending teardown and drops it unrun.
+// finish, with childEnds set, records job as a pending teardown and drops it unrun.
 func (h *inProcessHold) finish(job *fabriccore.TeardownJob) remoteOutcome {
 	defer h.release()
 	if job == nil {
@@ -524,6 +546,7 @@ func (h *inProcessHold) finish(job *fabriccore.TeardownJob) remoteOutcome {
 	return runRemoteTeardown(h.rec, h.location, *job, h.sleep)
 }
 
+// childHold is a teardownHold whose lock a detached child holds and whose job that child runs.
 type childHold struct {
 	hubPath string
 	slug    string
@@ -553,6 +576,8 @@ func (h *childHold) finish(job *fabriccore.TeardownJob) remoteOutcome {
 	return remoteOutcome{handedOff: true}
 }
 
+// teardownChildArgs returns the command-line arguments of slug's teardown child,
+// which waits at most wait for the lock, or with try set makes one attempt.
 func teardownChildArgs(slug string, try bool, wait time.Duration) []string {
 	args := []string{"fabric", fabriclayout.TeardownChildVerb, "--" + fabriclayout.TeardownChildSlugFlag, slug, "--" + fabriclayout.TeardownChildWaitFlag, wait.String()}
 	if try {
@@ -563,8 +588,6 @@ func teardownChildArgs(slug string, try bool, wait time.Duration) []string {
 
 // spawnTeardownHold starts the detached teardown child of slug, running exe with args in the hub's Bolt checkout.
 // It returns the child's hold once the child answers that it holds the lock.
-// A child that answers busy returns the refusal for a held lock, after the child has exited;
-// any other answer is an error naming it.
 // The lock file the child brings into being is recorded in rec.
 func spawnTeardownHold(rec *Mutations, l *lymcwd.Location, slug string, try bool, exe string, args []string, rerun string) (teardownHold, error) {
 	lockPath := fabriclayout.TeardownLockPath(l.HubPath, slug)
@@ -612,10 +635,9 @@ func spawnTeardownHold(rec *Mutations, l *lymcwd.Location, slug string, try bool
 // RunTeardownChild is the body of the detached teardown child of slug in the hub at hubPath.
 // It takes the slug's teardown lock exclusive: with try set, in one attempt; otherwise waiting at most wait.
 // It writes one line to signal: held, busy, or the error that kept it from the lock.
-// Holding the lock, it reads the job from jobIn until the parent closes it.
-// It then runs the job's remote steps and releases the lock.
-// An empty input means the parent ended its teardown without remote steps.
-// Such a parent wrote no pending-teardown record, so a record of the slug on disk is an earlier teardown's and is kept.
+// Holding the lock, it runs the remote steps of the job in jobIn, which must end after the job, and releases the lock.
+// An empty input means the teardown ended without remote steps and wrote no pending-teardown record,
+// so a record of the slug on disk is an earlier teardown's and is kept.
 // A failed remote step, or a job it cannot read, is logged and mailed to the hub's orch.
 // A job that ran with no failed step removes the slug's pending-teardown record; a failed step keeps it.
 func RunTeardownChild(hubPath, slug string, try bool, wait time.Duration, jobIn io.Reader, signal io.Writer) error {
@@ -678,6 +700,9 @@ func RunTeardownChild(hubPath, slug string, try bool, wait time.Duration, jobIn 
 	return nil
 }
 
+// takeTeardownChildLock takes slug's teardown lock at lockPath exclusive:
+// with try set, in one attempt; otherwise waiting at most wait.
+// It returns the lock and reports whether it got it.
 func takeTeardownChildLock(hubPath, slug, lockPath string, try bool, wait time.Duration) (*lock.FileLock, bool, error) {
 	if err := ensureTeardownLockDir(hubPath, slug); err != nil {
 		return nil, false, err
@@ -688,8 +713,8 @@ func takeTeardownChildLock(hubPath, slug, lockPath string, try bool, wait time.D
 	return lock.AcquireWriteLockWithin(lockPath, wait)
 }
 
-// discardTaskBranchOnOrigin is the remote half of a discard, under the teardown lock the caller holds.
-// It returns the snapshot its flow ended on.
+// discardTaskBranchOnOrigin runs the remote half of a discard, under the teardown lock the caller holds.
+// It returns the snapshot the discard ended on.
 func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) (fabriccore.Snapshot, error) {
 	read := &discardRead{
 		location: l,

@@ -1,10 +1,10 @@
 // bouncercaprules.go decides how a Bouncer round that has not converged settles.
 // It holds the rules for a recorded decision, for an undecided round and for the soft cap.
-// Each rule answers the next read its caller makes or the ending it acts on, and does no I/O.
+// Each rule answers the next read to make or the ending to act on, and does no I/O.
 
 package shedadapters
 
-// unconvergedFacts is what a CONTINUE or CIRCLING round's caller has read of the round's decision.
+// unconvergedFacts is what has been read of a CONTINUE or CIRCLING round's decision.
 type unconvergedFacts struct {
 	// exists, decision, settled and decisionErr are the decision file read.
 	exists      bool
@@ -32,11 +32,13 @@ const (
 )
 
 // decideUnconverged maps a round onto its recorded decision.
-// A decision file is acted on first, whatever the budget, and an unreadable one degrades.
+// A decision file is acted on first, whatever the budget,
+// and an unreadable one degrades.
 // With no decision file the round takes the undecided path.
 // A recorded continue at or past the hard cap is retired and the round escalates again;
 // below the cap it returns Stuck.
-// A settled accept degrades rather than settling twice, and a pending one passes the round.
+// A settled accept degrades rather than settling twice,
+// and a pending one passes the round.
 func decideUnconverged(facts unconvergedFacts) unconvergedStep {
 	switch {
 	case facts.decisionErr != nil:
@@ -55,7 +57,7 @@ func decideUnconverged(facts unconvergedFacts) unconvergedStep {
 	return unconvergedAccept
 }
 
-// undecidedFacts is what the caller has read of a round that has no decision file.
+// undecidedFacts is what has been read of a round that has no decision file.
 type undecidedFacts struct {
 	verdict    bouncerVerdict
 	spawned    bool
@@ -103,19 +105,23 @@ const (
 
 // decideUndecided settles a round that has no decision file.
 // The round is accepted, escalated, handed to the soft-cap rule or continued.
-// The soft-cap window is open when the budget is reached by Shed's count,
+// The soft-cap window is open when the budget is reached by the bounce count,
 // or the round is at or past the hard cap by its number,
-// so a round past a new generation that reset Shed's count is still settled by the rule.
-// In order:
-// first, in an open window, a blocking detail escalates with cause budget.
-// Second, auto-accept applies with the soft cap reached, a harvest (spawned) and no escalation record:
-// a red or unreadable live state escalates with cause budget, and otherwise the round is accepted automatically.
-// Third, a stalemate escalates with cause stalemate, which the round's own stalemate record always answers again.
-// Outside the window, so does a carried finding a fixer deferred again in a round with no escalation record.
-// Fourth, an open window or a CIRCLING verdict over a round whose escalation record exists or cannot be read escalates:
-// the escalation returns the recorded Awaiting, or the unreadable-record Stuck.
-// Fifth, an open window runs the soft-cap rule.
-// Sixth, a CIRCLING verdict escalates with cause circling, and a CONTINUE continues.
+// so a round past a new generation that reset the bounce count is still settled by the rule.
+// Where more than one of the following applies, the one named first wins.
+// In an open window, a blocking detail escalates with cause budget.
+// Auto-accept applies with the soft cap reached, a harvest (spawned) and no escalation record:
+// a red or unreadable live state escalates with cause budget,
+// and otherwise the round is accepted automatically.
+// A stalemate escalates with cause stalemate,
+// and a round with its own stalemate record is always a stalemate again.
+// Outside the window, a carried finding a fixer deferred again in a round with no escalation record
+// also escalates with cause stalemate.
+// An open window or a CIRCLING verdict over a round whose escalation record exists or cannot be read
+// escalates with the recorded Awaiting, or with Stuck for an unreadable record.
+// An open window is settled by the soft-cap rule.
+// A CIRCLING verdict escalates with cause circling,
+// and a CONTINUE continues.
 func decideUndecided(facts undecidedFacts) undecidedStep {
 	windowOpen := facts.softCapReached || facts.atHardCap
 	unrecorded := !facts.escalated && facts.escalationErr == nil
@@ -162,7 +168,7 @@ func decideUndecided(facts undecidedFacts) undecidedStep {
 	return undecidedContinue
 }
 
-// softCapFacts is what the caller has read for the soft-cap rule.
+// softCapFacts is what has been read for the soft-cap rule.
 // Each Read flag reports whether the values below it were read.
 type softCapFacts struct {
 	round   int
@@ -211,25 +217,23 @@ const (
 	softCapAutoContinue
 )
 
-// decideSoftCap settles a round in the soft-cap window from the judge's fix tags, in order:
-// first, a review that does not parse or a ledger that cannot be read escalates with cause budget:
-// every caller reaches this rule through a verdict that already parsed the ledger, so this is a fail-loud guard;
-// second, a ledger with no design-wrong entry records an automatic accept.
+// decideSoftCap settles a round in the soft-cap window from the judge's fix tags.
+// Where more than one of the following applies, the one named first wins.
+// A review that does not parse or a ledger that cannot be read escalates with cause budget.
+// A ledger with no design-wrong entry records an automatic accept.
 // That accept writes no escalation record or parent notice.
-// A red live gate, or one whose state cannot be read, escalates with cause budget instead;
-// third, a round at or past the hard cap escalates with cause hard-cap;
-// fourth, a CIRCLING verdict escalates with cause circling, as does a design-wrong key open in both ledgers:
-// this round's and the previous round's, when that round's decision is a recorded continue;
-// an unreadable previous decision or ledger escalates with cause budget;
-// fifth, an automatic continue is recorded.
+// A red live gate, or one whose state cannot be read, escalates with cause budget instead of that accept.
+// A round at or past the hard cap escalates with cause hard-cap.
+// A CIRCLING verdict escalates with cause circling,
+// as does a design-wrong key open in both ledgers:
+// this round's and the previous round's, when that round's decision is a recorded continue.
+// An unreadable previous decision or ledger escalates with cause budget.
+// Otherwise an automatic continue is recorded.
 // Only the immediately previous round is consulted, so a key that was LOW, NIT or mechanical there does not return.
 // Every fact comes from files in the run directory, so a harvest and a replay settle alike.
 //
 // Bound: the rule accepts fixes no reviewer saw only when no open BLOCKING or MEDIUM entry is tagged design-wrong.
 // It buys rounds past the soft cap one at a time and never at or past the hard cap.
-// A finding the judge mis-tags as mechanical lets an unreviewed design change through.
-// The soft-cap window and the decision file's automatic flag bound that.
-// So does the carry-over of open findings into `## Open risks`, where the recipe sets it.
 func decideSoftCap(facts softCapFacts) softCapStep {
 	switch {
 	case !facts.reviewRead:

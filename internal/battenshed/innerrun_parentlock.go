@@ -20,9 +20,10 @@ type lockWatch struct {
 
 // lockStep acts on the lock record naming the child's run, once per probe check.
 // It does nothing without deps.ParentLock.
-// A record is released once its owner's agents have all waited for IdleBound with none busy;
-// the watch restarts whenever the owner changes, and a failed agent read releases nothing.
-// Every release logs one Info, and a failure of a seam warns once per episode and changes nothing.
+// A record is released once its owner's agents have all waited for IdleBound with none busy,
+// and a new owner's wait is counted from the start.
+// Every release logs one Info.
+// A failure releases nothing and is only warned about, once per episode.
 // While a pause covers the slug it releases nothing.
 func (p *innerRunProducer) lockStep(ctx context.Context, w *childWait) {
 	lock := p.deps.ParentLock
@@ -84,7 +85,7 @@ func (p *innerRunProducer) loopLockStep(w *childWait, record parentlock.Record) 
 	}
 }
 
-// releaseLock releases record through deps.ParentLock and logs one Info when it did.
+// releaseLock releases record and logs one Info when it did.
 func (p *innerRunProducer) releaseLock(w *childWait, record parentlock.Record, why string) {
 	released, err := p.deps.ParentLock.Release(record)
 	if err != nil {

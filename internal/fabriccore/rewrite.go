@@ -30,7 +30,6 @@ type TrackingEntry struct {
 // TrackingValues returns the values of a remote-tracking ref's reflog, newest last.
 // entries is the reflog newest first.
 // The values start at the entry whose subject begins with pushSubject, the last push this machine recorded.
-// That entry's value is included.
 // Entries holding no such entry return every value they hold.
 // Consecutive equal values collapse to one, and an entry without a value is skipped.
 func TrackingValues(entries []TrackingEntry, pushSubject string) []string {
@@ -124,7 +123,6 @@ func ClassifyRewrite(
 // FirstUnreached returns the first of localOnly that no value of earlier reaches, empty when every commit is reached.
 // A value reaches a commit when the commit is an ancestor of, or equal to, the value.
 // isAncestor reports whether its first commit is an ancestor of, or equal to, its second.
-// The first error isAncestor returns ends the walk and is returned unchanged.
 func FirstUnreached(localOnly, earlier []string, isAncestor func(commit, of string) (bool, error)) (string, error) {
 	for _, commit := range localOnly {
 		reached := false

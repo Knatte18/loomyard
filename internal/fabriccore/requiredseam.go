@@ -31,7 +31,7 @@ func RefuseUnsupplied(snapshot Snapshot, needed ...RequiredSeam) *Refusal {
 	}
 	return &Refusal{
 		Reason: "fabric's required seams are not supplied: " + strings.Join(missing, ", "),
-		// The lym binary supplies the seams at start, so only a test binary meets this refusal.
+		// Only a test binary meets this refusal, so the way forward is one for tests.
 		WayForward: "way forward: build the hub through internal/hubforge, which installs the seams once per test binary, " +
 			"or call hubforge.InstallRequiredSeams before the verb",
 	}

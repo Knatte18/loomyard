@@ -1,5 +1,5 @@
-// junctionnames.go turns the repo-wide fabric.yaml pathspec into the wired name set the junction primitives use.
-// Wiring callers take names only from WiredNames or RepoWiredNames, so the hub-reserved-name guard cannot be skipped.
+// junctionnames.go turns the repo-wide fabric.yaml pathspec into the wired name set of the junctions.
+// Take names to wire only from WiredNames or RepoWiredNames, so the hub-reserved-name guard is not skipped.
 
 package fabricengine
 
@@ -51,10 +51,9 @@ func BoltLockPath(boltDir, name string) (string, error) {
 
 // ConfigDirs returns the directories that a layered config load for the location draws from:
 // the anchor, plus the hub's Bolt checkout and the paired weft checkout when each exists as a directory.
-// A stat failure other than absence is treated as absence and logged,
-// and a loader then degrades or refuses under its own base-layer rule.
-// A hub of the old layout, which holds no Bolt checkout, is told as the reason for the absent board dir,
-// so a refusal names the clone that replaces it.
+// A stat failure other than absence is treated as absence and logged.
+// For a hub of the old layout, which holds no Bolt checkout, the result gives that as the reason
+// for the absent board dir, and names the clone that replaces the hub.
 // Beside a Bolt checkout, the hub's prime is marked as such, since its tracked config is the Bolt checkout's.
 func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
 	dirs := configengine.Dirs{
@@ -71,7 +70,7 @@ func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
 }
 
 // isMainWorktree reports whether the worktree at root is its repository's main worktree, which in a hub is the prime.
-// It reads the `.git` entry and spawns nothing.
+// It spawns no process.
 // A root whose `.git` entry does not read is no main worktree.
 func isMainWorktree(root string) bool {
 	geometry, err := dotgit.Read(root)
@@ -93,11 +92,10 @@ func existingDirOrLog(path, warning string) string {
 
 // WiredNames loads the fabric config under dirs and returns its wired name-set.
 // The set is the structural directories plus the pathspec directory names.
-// The wiring guard filters only the pathspec names:
+// Only the pathspec names are filtered against the hub-reserved names:
 // a structural name is never filtered, which is why `.lym` must stay out of the reserved names.
 // The set is wider than the pathspec set by the structural never-committed directories.
 // Those are junctioned and excluded but never named in a git invocation.
-// It returns a nil set and the error when the config fails to load, with no fallback default.
 func WiredNames(dirs configengine.Dirs) ([]string, error) {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {

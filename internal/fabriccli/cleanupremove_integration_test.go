@@ -1,7 +1,5 @@
 // cleanupremove_integration_test.go drives the branch sweeps of `lym fabric cleanup --remote` through the CLI.
-// SetOpenPRHeadsForTest and SetMergedPRForTest substitute the pull request lookups, so no network is involved.
-// An archive/<slug>/* tag on the weft origin makes a task branch fabric-managed, and the weft orphan sweep keeps it.
-// Package fabriccli_test, sharing the single TestMain in testmain_test.go.
+// The pull request lookups are substituted, so no network is involved.
 
 package fabriccli_test
 
@@ -65,8 +63,7 @@ func warpEntryOf(t *testing.T, env envelope.Envelope, raw, branch string) map[st
 	return entry
 }
 
-// TestCommand_CleanupRemoveScenario runs the cleanup checks over one hub.
-// It stays serial (no t.Parallel) because the steps that stub a pull request lookup swap a package-level variable.
+// The test stays serial (no t.Parallel) because the steps that stub a pull request lookup swap a package-level variable.
 // Steps run in this order, each tolerating the branches earlier steps leave behind.
 func TestCommand_CleanupRemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)

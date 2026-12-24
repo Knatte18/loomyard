@@ -22,8 +22,8 @@ const untaggedWord = "untagged"
 // testTierWayForward is the way-forward clause every test-tier-unstated finding carries.
 const testTierWayForward = "way forward: add an Intent line naming the file and its tier, such as `tier0`, the tier every test function of the file names in its opening tiergate.Require call (tiercheck.Require in the network module), or the word `untagged` when the file holds support only (TestMain, helpers), on a line that names no other test file; where the lines name several tiers, keep one; drop untagged or the tier when both appear"
 
-// testTierFindings returns one test-tier-unstated finding per test file that a card creates as a file target.
-// The finding is made when the Intent lines naming that file state no valid tier.
+// testTierFindings returns one test-tier-unstated finding per test file that a card creates as a file target
+// and whose naming Intent lines state no valid tier.
 // It returns nothing unless plan is a go plan and tierTags is non-empty.
 // A file passes when its naming lines hold exactly one distinct tag;
 // several tags, each consecutive pair joined by || on one line;
@@ -82,7 +82,7 @@ func (s tierStatement) valid() bool {
 	}
 }
 
-// describe renders the statement for a finding's Detail.
+// describe returns the statement's tags and untagged word as a comma-separated list, or "no tier" when it has neither.
 func (s tierStatement) describe() string {
 	parts := slices.Clone(s.tags)
 	if s.untagged {

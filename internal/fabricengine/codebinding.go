@@ -1,5 +1,5 @@
 // codebinding.go owns the .lym-warp warp-URL binding, a single-line record kept at the board root.
-// The record is written to disk here and committed onto weft:main by the CLI layer through Bolt.
+// The record is written to disk here with no commit; its commit goes onto weft:main.
 
 package fabricengine
 
@@ -34,7 +34,6 @@ func readWarpBinding(boardDir string) (warpURL string, found bool) {
 
 // HubRepoURL returns the URL of the repository the hub at l works on:
 // the warp binding recorded at the hub's board dir, else the origin remote of l's warp worktree.
-// It returns an error naming both sources when neither yields a URL.
 func HubRepoURL(l *lymcwd.Location) (string, error) {
 	recorded, found := readWarpBinding(fabriclayout.BoltDir(l.HubPath))
 	var origin string
@@ -47,7 +46,6 @@ func HubRepoURL(l *lymcwd.Location) (string, error) {
 
 // HubOriginURL returns the URL of the origin remote of the prime worktree of the hub at hubPath.
 // The prime is the worktree named after the hub: the hub `<name>-LYMHUB` holds it as `<name>`.
-// A prime with no origin remote, or an origin with no configured URL, is an error.
 func HubOriginURL(hubPath string) (string, error) {
 	prime := filepath.Join(hubPath, strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix))
 	return newSnapshotReader(hubPath, nil).repo(prime).RemoteURL("origin")
@@ -62,8 +60,8 @@ func writeWarpBinding(boardDir, warpURL string) error {
 	return nil
 }
 
-// resolveEffectiveWarpURL returns the effective warp URL, and the core's refusal as the matching sentinel error.
-// The caller adds the weft URL to the unbound-weft error text; the refusal's own message does not name it.
+// resolveEffectiveWarpURL returns the effective warp URL, or a refusal as the matching sentinel error.
+// The unbound-weft error text does not name the weft URL.
 func resolveEffectiveWarpURL(recorded string, found bool, supplied string) (effective string, writeRecord bool, err error) {
 	effective, writeRecord, refusal := fabriccore.ResolveEffectiveWarpURL(recorded, found, supplied)
 	if refusal == nil {

@@ -16,27 +16,27 @@ func minuteText(n int) string {
 	return time.Date(2026, 1, 1, 0, n, 0, 0, time.UTC).Format(time.RFC3339)
 }
 
-// changeEntry is a Run-Shed budget-exempt history entry recording text at minute n.
+// changeEntry returns a Run-Shed budget-exempt history entry recording text at minute n.
 func changeEntry(n int, text string) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: runShedRowName, Outcome: shedengine.Stuck, Output: text, At: minuteText(n), BudgetExempt: true}
 }
 
-// childEntry is a child history entry of producer with outcome at minute n.
+// childEntry returns a child history entry of producer with outcome at minute n.
 func childEntry(n int, producer string, outcome shedengine.Outcome) shedengine.HistoryEntry {
 	return shedengine.HistoryEntry{Producer: producer, Outcome: outcome, At: minuteText(n)}
 }
 
-// changesRecord is a record whose one snapshot holds the given change entries and whose child history is child.
+// changesRecord returns a record whose one snapshot holds the given change entries and whose child history is child.
 func changesRecord(child []shedengine.HistoryEntry, changes ...shedengine.HistoryEntry) BattenRecord {
 	return BattenRecord{Snapshots: []shedengine.Status{{History: changes}}, Child: child}
 }
 
-// rowSnapshot is a batten snapshot at row in state, with history.
+// rowSnapshot returns a batten snapshot at row in state, with history.
 func rowSnapshot(state shedengine.State, row string, history ...shedengine.HistoryEntry) shedengine.Status {
 	return shedengine.Status{State: state, CurrentProducer: row, History: history}
 }
 
-// wantWake is the Wake of kind at producer for minute n.
+// wantWake returns the Wake of kind at producer for minute n.
 func wantWake(kind, producer string, n int) Wake {
 	return Wake{Kind: kind, Producer: producer, At: parseEntryTime(minuteText(n))}
 }

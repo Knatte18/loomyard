@@ -12,7 +12,7 @@ import (
 // spellingPattern matches a fabric-driving command spelling (lym fabric/weft/warp) in command position.
 // Command position is the start of the command or follows a shell separator,
 // and the spelling may sit behind command wrappers, env assignments and a directory prefix.
-// It runs over the command with quoted spans blanked, so `grep "lym fabric remove" doc.md` is text.
+// It expects a command with quoted spans blanked, so `grep "lym fabric remove" doc.md` is text.
 // A spelling hidden inside a quoted `bash -c "…"` is not caught; the rule guards against a slip, not an adversary.
 var spellingPattern = regexp.MustCompile(
 	"(?:^|[;&|(\\n`]|\\$\\()\\s*(?:(?:env|exec|command|nohup|time|xargs)\\s+|\\w+=\\S*\\s+)*" +
@@ -20,7 +20,7 @@ var spellingPattern = regexp.MustCompile(
 )
 
 // gateSegmentPattern matches a `lym gate` invocation in command position.
-// The segment runs up to the next separator over a quote-blanked copy.
+// It expects a command with quoted spans blanked, and the segment runs up to the next separator.
 // The ampersand of a redirect (`2>&1`, `>&2`, `&>`) stays inside the segment,
 // so an argument after it is still a gate argument.
 var gateSegmentPattern = regexp.MustCompile(
@@ -33,8 +33,8 @@ var heredocOpener = regexp.MustCompile(`<<-?\s*['"]?(\w+)['"]?`)
 
 // ReferenceRule finds in a command a reference to fabric's two-checkout mechanism.
 // It knows the command spelling and the sibling-name shape, but not any one worktree's own sibling path,
-// so a plan can be checked with it before any worktree exists.
-// Heredoc bodies are dropped before any match, since a file an agent writes is content, not a command it runs.
+// so it works before any worktree exists.
+// Nothing in a heredoc body counts, since a file an agent writes is content, not a command it runs.
 // A weft sibling counts as a path when the name follows a path separator, quoted or not.
 // A bare word ending in the weft suffix counts only outside quotes and outside a `lym gate` invocation.
 // A gate argument such as a card ID may end in the suffix.
@@ -63,8 +63,8 @@ func NewReferenceRule() *ReferenceRule {
 }
 
 // MatchPath reports the sibling-name reference in cmd, if any.
-// A separator-prefixed name is found with quotes intact;
-// a bare word is searched on a copy with quoted spans and `lym gate` invocations blanked.
+// A separator-prefixed name counts, quoted or not;
+// a bare word counts only outside quoted spans and `lym gate` invocations.
 // The returned text has no trailing separator.
 func (r *ReferenceRule) MatchPath(cmd string) (string, bool) {
 	cmd = stripHeredocBodies(cmd)
@@ -81,7 +81,7 @@ func (r *ReferenceRule) MatchPath(cmd string) (string, bool) {
 }
 
 // MatchSpelling reports the fabric-driving command spelling in cmd, if any.
-// The search runs on a copy with heredoc bodies stripped and quoted spans blanked.
+// A spelling counts only outside heredoc bodies and quoted spans.
 func (r *ReferenceRule) MatchSpelling(cmd string) (string, bool) {
 	m := spellingPattern.FindString(blankQuoted(stripHeredocBodies(cmd)))
 	if m == "" {

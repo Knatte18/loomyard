@@ -8,11 +8,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecideOutcome covers the arm of each outcome over a row's routes, budget and reroute count.
 func TestDecideOutcome(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// wired is a row with every route and a budget of three.
+	// wired returns the facts of outcome for a row with every route and a budget of three.
 	wired := func(outcome Outcome) outcomeFacts {
 		return outcomeFacts{outcome: outcome, onStuck: "S", onDone: "D", onReroute: "R", budget: 3}
 	}

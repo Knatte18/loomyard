@@ -1,5 +1,4 @@
-// resetsubpathcheck.go implements the --subpath check a --reset clone runs while the existing hub is still intact.
-// It stages shallow clones of the weft and warp remotes in throwaway directories,
+// resetsubpathcheck.go implements the --subpath check a --reset clone runs while the existing hub is still intact,
 // so a refused --subpath never costs the hub being replaced.
 
 package fabricengine
@@ -17,7 +16,7 @@ import (
 )
 
 // checkSubpathBeforeReset refuses a requested --subpath that the clone would refuse, without touching any existing hub.
-// The staged clones live under cwd and are removed before it returns.
+// What it writes under cwd is removed before it returns.
 // requestedAnchor is the validated form of the explicit --subpath.
 // ns is the origin ref namespace of the records branches, the zero value for a two-repository hub.
 func checkSubpathBeforeReset(reader *snapshotReader, cwd, weftURL, warpURL, requestedAnchor string, ns gitrepo.RefNamespace) error {

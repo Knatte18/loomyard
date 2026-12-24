@@ -63,8 +63,7 @@ type WorktreeEntry struct {
 	Prunable bool   `json:"prunable"`
 }
 
-// WorktreeEvent is what the worktree seam is told about one worktree.
-// Root is the worktree's root.
+// WorktreeEvent describes one worktree in an event.
 // Anchor is its anchor directory, where the repository's own files sit; it equals Root in a worktree with no anchor.
 // ScratchDir is the pair's never-tracked `.lym` directory.
 // BoltDir is the hub's Bolt checkout.
@@ -122,7 +121,6 @@ const (
 )
 
 // ChangeEntry is one repo-relative path that changed on one side of a warp<->weft pair.
-// Its Side field names that side.
 type ChangeEntry struct {
 	Path string
 	Side ChangeSide
@@ -223,7 +221,6 @@ type Origin struct {
 	// ParentBranch is the warp branch the pair was forked from.
 	ParentBranch string `json:"parent_branch"`
 	// ParentWorktree is the WorktreeName of the worktree the pair was added from.
-	// A run's parent agent name is resolved from it.
 	// A record that lacks the field, such as a legacy-worktree repair whose creator is unknown, leaves it empty.
 	ParentWorktree string `json:"parent_worktree,omitempty"`
 	// Beam marks the pair as a beam.
@@ -297,6 +294,7 @@ type TrailerCommit struct {
 type PollutionEntry struct {
 	// Path is the relative path reported by git ls-files.
 	Path string `json:"path"`
-	// Remedy is the command that untracks the path and keeps it on disk. Empty when no remedy applies.
+	// Remedy is the command that untracks the path and keeps it on disk.
+	// Empty when no remedy applies.
 	Remedy string `json:"remedy,omitempty"`
 }

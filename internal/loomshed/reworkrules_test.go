@@ -8,7 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLiveRound covers which committed round is the live generation's.
 func TestLiveRound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

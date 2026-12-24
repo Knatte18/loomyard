@@ -1,5 +1,5 @@
-// entries_format.go puts the told format step behind the rows whose agents write code.
-// Each wraps the row's finished producer, so the step runs after the row's last gate and after every fixer of the row.
+// entries_format.go puts the told format step behind the rows whose agents write code,
+// so the step runs after the row's last gate and after every fixer of the row.
 
 package shedrecipe
 

@@ -1,5 +1,5 @@
 // integrateweft.go carries a weft branch's local commits onto its upstream tip, across a change of anchor.
-// It builds every commit with git plumbing over a temporary index and moves the branch only once the result is whole.
+// The branch moves only once the result is whole.
 
 package fabricengine
 
@@ -27,7 +27,7 @@ type IntegrateOutcome struct {
 }
 
 // integrateWeft rebuilds the weft checked out at weftPath on the upstream ref upstream, anchored at target.
-// It replays each local commit the upstream lacks, oldest first, skipping each that changed the anchor marker.
+// The result holds each local commit the upstream lacks, oldest first, except one that changed the anchor marker.
 // A parent without a marker names fallback, or the anchor its tree implies.
 // Nothing of the weft changes until the result is whole, when the branch moves to it keeping uncommitted changes.
 // A conflicting local commit stops the integration with ErrIntegrateConflict.
@@ -89,6 +89,9 @@ type integrateBuild struct {
 	tip string
 }
 
+// newIntegrateBuild returns a build that starts at the upstream commit upstreamSHA,
+// for integrating the weft at weftPath from its local tip head to the anchor target.
+// names holds the wired names.
 func newIntegrateBuild(repo *gitrepo.Repo, weftPath, upstreamSHA, head, target string, names []string) (*integrateBuild, error) {
 	dir, err := lymtemp.MkdirTemp("integrate-index-*")
 	if err != nil {
@@ -110,6 +113,7 @@ func newIntegrateBuild(repo *gitrepo.Repo, weftPath, upstreamSHA, head, target s
 	return build, nil
 }
 
+// indexEntry is one file of the temporary index.
 type indexEntry struct {
 	mode, blob, path string
 }
@@ -186,8 +190,8 @@ func (b *integrateBuild) replay(sha, frame, fallback string) error {
 	return b.commit(message, author)
 }
 
-// reroot moves every tracked file under a wired name from under the anchor from to under the anchor to.
-// It then sets the marker to to and commits the result.
+// reroot commits a move of every tracked file under a wired name from under the anchor from to under the anchor to.
+// The same commit sets the marker to to.
 func (b *integrateBuild) reroot(from, to string) error {
 	for _, name := range b.names {
 		dir := fabriccore.AnchorJoin(from, name)
@@ -222,7 +226,7 @@ func (b *integrateBuild) reroot(from, to string) error {
 	return b.commit(fmt.Sprintf("fabric anchor: re-root the weft from %s to %s", from, to), gitrepo.CommitAuthor{})
 }
 
-// commit writes the temporary index as a tree and commits it with message on top of tip, which moves to the new commit.
+// commit commits the temporary index with message on top of tip, which moves to the new commit.
 // The zero author is git's configured one.
 func (b *integrateBuild) commit(message string, author gitrepo.CommitAuthor) error {
 	tree, err := b.repo.WriteIndexTree(b.indexFile)
@@ -237,6 +241,8 @@ func (b *integrateBuild) commit(message string, author gitrepo.CommitAuthor) err
 	return nil
 }
 
+// set points filePath in the temporary index at blob with mode.
+// An empty or zero blob removes the path.
 func (b *integrateBuild) set(filePath, mode, blob string) error {
 	if isZeroBlob(blob) {
 		blob = ""
@@ -244,6 +250,7 @@ func (b *integrateBuild) set(filePath, mode, blob string) error {
 	return b.repo.SetIndexEntry(b.indexFile, filePath, mode, blob)
 }
 
+// indexBlob returns the blob the temporary index holds at filePath, or "" when it holds none.
 func (b *integrateBuild) indexBlob(filePath string) (string, error) {
 	entries, err := b.indexEntries(filePath)
 	if err != nil {
@@ -257,6 +264,7 @@ func (b *integrateBuild) indexBlob(filePath string) (string, error) {
 	return "", nil
 }
 
+// indexEntries returns the entries of the temporary index that pathspec matches.
 func (b *integrateBuild) indexEntries(pathspec string) ([]indexEntry, error) {
 	listed, err := b.repo.IndexEntriesIn(b.indexFile, []string{pathspec})
 	if err != nil {
@@ -269,6 +277,7 @@ func (b *integrateBuild) indexEntries(pathspec string) ([]indexEntry, error) {
 	return entries, nil
 }
 
+// changesOf returns the paths commit sha changed against parent, which is empty for a commit without a parent.
 func (b *integrateBuild) changesOf(parent, sha string) ([]treeChange, error) {
 	listed, err := b.repo.TreeChanges(parent, sha)
 	if err != nil {
@@ -281,6 +290,7 @@ func (b *integrateBuild) changesOf(parent, sha string) ([]treeChange, error) {
 	return changes, nil
 }
 
+// isZeroBlob reports whether blob is empty or all zeros.
 func isZeroBlob(blob string) bool {
 	return strings.Trim(blob, "0") == ""
 }

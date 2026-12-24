@@ -1,8 +1,5 @@
 // verifygate.go implements NewVerifyGate, the must-pass gate that holds a handoff.
-// It holds the handoff until the worktree is clean and the lints and the told verify command pass on the committed tree.
-// The told command is the site's own gate call.
-// In the darn form it is the diff's tree-scoped command when the diff is wholly under the configured trees,
-// and the last run's failed tests run alone before it.
+// It passes once the worktree is clean and the lints and the told verify command pass on the committed tree.
 
 package loomshed
 
@@ -41,73 +38,59 @@ const verifyFailureTruncated = "\n[truncated]"
 const failedAloneNote = "The tests that failed the last verify run were run alone first, and they fail again, " +
 	"so the full verify command did not run; it runs once they pass.\n\n"
 
-// NewVerifyGate returns a must-pass shuttleengine.Gate.
-// At each arrival the gate reads the told verify command and lints the comments the work added.
-// It then runs the command through verifytree.Verify over worktreeRoot.
-// Before either lint, a worktree with uncommitted or untracked paths fails the arrival with those paths.
-// The lints read only commits, so a fix left uncommitted would otherwise go unseen behind a finding it already fixed.
-// It keeps its record, marker and log in verifyDir.
-// Its headroom lint reads PATTERN.md at anchorPath, and at worktreeRoot when the anchor holds none.
-// siteLabel names the call site in the running marker, and the closure's own count of its calls is the attempt.
-// command is the told verify-command source: the site's own `lym gate test --wait --gate <key>` call.
-// It is read at each arrival and runs as it is, since the gate derives its own diff base.
+// NewVerifyGate returns a must-pass gate over worktreeRoot.
+// Each arrival at the gate lints the comments the work added and runs the told verify command.
+// Before any lint, a worktree with uncommitted or untracked paths fails the arrival with those paths.
+// The gate keeps its record, marker and log in verifyDir.
+// The headroom lint reads PATTERN.md at anchorPath, and at worktreeRoot when the anchor holds none.
+// siteLabel names the call site in the running marker, and the count of the gate's arrivals is the attempt.
+// command answers the told verify command: the site's own `lym gate test --wait --gate <key>` call.
+// It is read at each arrival and runs as it is.
 // A pass keeps its record entry, so a later arrival on the same tree skips.
 // hold is the told pause hold of the worktree's scope.
 // A non-nil hold holds the verify under a pause covering the worktree, and nil holds nothing.
-// commentExtensions is the told reader of the extensions of the source files the comment lint reads, read at each lint.
+// commentExtensions answers the extensions of the source files the comment lint reads, and is read at each lint.
 // Nil, or an empty answer, lints no comments.
 // budget is the told time budget, counted from the gate's first arrival; a zero Limit or a nil Notify turns it off.
 // Once it is spent, Notify gets one line naming the attempt and the failed runs so far, and the attempts go on.
 // The line goes out at an arrival or while a verify command runs, never after the gate stopped running.
-// With recordsUnrun set, an arrival whose command passes records the changed tests the command left unrun.
-// Those are the lines of its log that name them, kept through verifytree.RecordUnrunTests in verifyDir.
+// With recordsUnrun set, an arrival whose command passes records in verifyDir the changed tests the command left unrun,
+// as the lines of its log that name them.
 // A pass that names none, and a darn-form pass that ran no command, clear the record.
 // Without recordsUnrun, a passing arrival only takes off the record the tests its log shows as passed.
-// A skipped arrival leaves it as it is.
+// A skipped arrival leaves the record as it is.
 //
 // With treeScope nil the gate takes the round form.
 // The comment lint runs before any test, from its own base.
 // That base is the commit of the told command's latest recorded pass, when that commit is an ancestor of HEAD.
 // Otherwise it is the merge base mergeBase reads.
-// So a first round lints rather than skips.
 // With neither base, no comment lint runs.
 // An empty told command passes with a logged warning.
 // When mergeBase is non-nil, the headroom lint and then the notebook lint also run before the comment lint and any test.
-// Both run from the merge base mergeBase reads to HEAD; nil skips them.
-// The headroom lint reads the working tree, which equals HEAD here since a dirty tree fails before any lint.
-// The notebook lint fails each Jupyter notebook the branch adds or changes that still holds outputs at HEAD,
-// so a notebook the branch leaves alone is never judged.
+// Both run from the merge base mergeBase reads to HEAD.
+// The notebook lint fails each Jupyter notebook the branch adds or changes that still holds outputs at HEAD.
 //
 // With treeScope non-nil the gate takes the darn form, and mergeBase must be non-nil.
 // The headroom lint, the notebook lint and then the comment lint run from the merge base mergeBase reads to HEAD.
-// So every attempt diffs from the merge base.
-// Then treeScope is read.
-// A tree-scoped diff runs the tree-scoped command it answers.
-// When that command is empty, it passes with a logged note and runs nothing.
+// After them, a diff that treeScope reports as tree-scoped runs the tree-scoped command treeScope answers.
+// When that command is empty, the arrival passes with a logged note and runs nothing.
 // Any other diff runs the told command.
 // The form has no skip path.
-// An empty told command is an error naming the source, never a pass, and so is a nil mergeBase.
 // A failed run whose log's failure report names failed tests alone keeps them for the next arrival.
-// That arrival first runs them alone through verifytree.Verify, the command gateslot.FailedTestsCall renders.
+// That arrival first runs them alone.
 // Tests that fail again fail the arrival with their findings alone and are kept for the arrival after.
 // A run of them that passes, or fails naming no failed test, leaves the arrival to the full command.
 // A timed-out run, an unjudged run and a failure outside any test keep nothing,
 // so the next arrival runs the full command.
 //
-// `StatusPassed` and `StatusSkipped` pass.
-// `StatusDirty` fails with the dirty paths.
+// A passed or skipped command passes the arrival.
 // `StatusFailed` fails with the exit code, the log path and the log's tail.
-// After a CPU watchdog quit, it adds the window and the `gate.busy_quit_sec` way forward.
-// The command's guard scan rejects a test file, such as one with a misplaced `//lym:guard` marker.
-// That rejection reaches the findings through the tail, with its file and line.
-// A `StatusFailed` result is unjudged when every failed run crashed its test runner with no failing test,
-// or the memory guard stopped runs of it for a memory limit other load filled and no failed run judged the code.
-// So is one whose runs lost their prebuilt lym binary, or were farm faults, while no failed run judged the code.
-// That fails terminally and names those runs.
+// After a CPU watchdog quit, the findings add the window and the `gate.busy_quit_sec` way forward.
+// An unjudged failure, one where no test judged the code, fails terminally and names the runs at fault.
 // No change the writer makes mends it, so no fixer gets it.
-// A `StatusFailed` result fails terminally too when its only failures are test packages over budget.
-// That is the time budget, the cost baseline or the test count.
-// It names the packages with each finding's measured counts from the log.
+// A failed command also fails terminally when its only failures are test packages over budget:
+// the time budget, the cost baseline or the test count.
+// The findings name the packages with each finding's measured counts from the log.
 // Cutting tests to a time is a call for the run's parent to send back.
 // mergeParent is the told merge of the run's parent branch, and nil merges nothing.
 // Told one, the gate merges the parent once on a budget-only result that names packages behind their baselines.
@@ -119,9 +102,6 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
-// A command, merge base, tree scope or comment extension read error is a returned error.
-// So is a failure to read git, a lint run error or a cancelled verify.
-// None is a defect the writer can fix.
 func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget, mergeParent verifytree.ParentMerge, recordsUnrun bool) shuttleengine.Gate {
 	attempt := 0
 	darnForm := treeScope != nil
@@ -289,11 +269,11 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 	return func() (shuttleengine.GateResult, error) { return arrive(true) }
 }
 
-// runFailedTestsAlone runs failed alone through verifytree.Verify before the full command.
+// runFailedTestsAlone runs failed alone.
 // It reports whether that run settles the arrival.
 // A dirty tree settles it with the dirty paths and keeps failed for the next arrival.
 // Tests that fail again settle it with their findings alone, and stillFailed holds them.
-// A run that passes, fails naming no failed test or cannot be rendered leaves the arrival to the full command.
+// A run that passes, or fails naming no failed test, leaves the arrival to the full command.
 func runFailedTestsAlone(paths verifytree.Paths, site verifytree.Site, failed []gateslot.FailedTest, clock *budgetClock) (result shuttleengine.GateResult, stillFailed []gateslot.FailedTest, decided bool, err error) {
 	call, err := gateslot.FailedTestsCall(runtime.GOOS, failed)
 	if err != nil {
@@ -355,7 +335,7 @@ func headroomFindings(f pattern.Finding) string {
 }
 
 // notebookLintFindings renders the notebook lint's findings as one line each, and closes with the way forward over base.
-// base is the merge base the gate linted from.
+// base is the merge base the lint ran from.
 func notebookLintFindings(findings []notebooklint.Finding, base string) string {
 	var b strings.Builder
 	b.WriteString("The branch changed Jupyter notebooks that still hold outputs or that the lint cannot read as an nbformat 4 notebook, so no test ran. " +
@@ -369,7 +349,7 @@ func notebookLintFindings(findings []notebooklint.Finding, base string) string {
 
 // commentLintFindings renders the comment lint's findings as one line each, file and line first.
 // It closes with the `lym loom lint-comments` call that lints the working tree from base.
-// base is the commit the gate linted from.
+// base is the commit the lint ran from.
 func commentLintFindings(findings []commentlint.Finding, base string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The round added comment lines that wrap at a fixed column or reach %d characters, so no test ran. "+
@@ -387,8 +367,8 @@ func commentLintFindings(findings []commentlint.Finding, base string) string {
 // It quotes each failing test and package the log names, with its own output.
 // It also quotes the gate's closing line of failed runs.
 // A log that names no failing test or package is quoted as its tail instead, cut at a line boundary.
-// Its failure lines come ahead of that tail: each budget finding the lead does not already name, and the closing line.
-// In the output of parallel packages, the last lines need not hold the failures.
+// Its failure lines come ahead of that tail:
+// each budget finding, unless the result stops on those findings alone, and the closing line.
 // When the whole log holds the CPU watchdog's line, the rendered text adds a paragraph after its first sentence.
 // That paragraph names the window and the way forward for a healthy package that is CPU-bound.
 func verifyFailureFindings(res verifytree.Result, logPath string) string {
@@ -429,7 +409,7 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 	return b.String()
 }
 
-// failureLines returns the lines of log that state a failure, for quoting ahead of a log tail of passing output.
+// failureLines returns the lines of log that state a failure.
 // They are each budget finding and then the gate's closing line of failed runs.
 // The budget findings are left out when res stops on them alone, since its lead names them.
 func failureLines(res verifytree.Result, log []byte) []string {
@@ -502,7 +482,7 @@ func failedRunsLine(log []byte) string {
 	return ""
 }
 
-// verifyOutputAboveLines caps the output outputAboveHeader quotes for one test.
+// verifyOutputAboveLines caps the lines of output quoted from above one test's failure header.
 const verifyOutputAboveLines = 40
 
 // outputAboveHeader returns the output lines directly above the first `--- FAIL: <test> ` header in pkg's block.

@@ -1,4 +1,5 @@
-// partcheck_test.go covers the parts gate, the part check with its gate and Accept, and the join's Go half, over the real plan index.
+// partcheck_test.go covers the parts gate, the part check with its gate and Accept,
+// and the join's Go half, over the real plan index.
 
 package loomshed
 
@@ -19,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// splitRecordWithDecisions is a decision record whose Decisions section holds the entries D1 to D3, which the parts gate checks the parts file against.
+// splitRecordWithDecisions is a decision record whose Decisions section holds the entries D1 to D3.
 const splitRecordWithDecisions = `# Decision record
 
 ## Goal
@@ -112,12 +113,12 @@ func writeSplitPart(t *testing.T, anchorPath, part string, cards ...plankit.Card
 	plankit.Write(t, partsparser.PartDir(anchorPath, part), plankit.Plan{Language: "go", Framing: "Framing.", Cards: cards})
 }
 
-// coreCreatingBothExports is a core part plan that creates the handle and the file its contract exports.
+// coreCreatingBothExports returns the card of a core part plan, which creates the handle and the file its contract exports.
 func coreCreatingBothExports() plankit.Card {
 	return splitCard(1, "core", "Create", "plan:internal/x#NewThing` -> `func NewThing()", "internal/x/newfile.go")
 }
 
-// wiringUsing is a wiring part plan whose card creates a handle and uses the given refs.
+// wiringUsing returns the card of a wiring part plan, which creates a handle and uses the given refs.
 func wiringUsing(uses ...string) plankit.Card {
 	card := splitCard(1, "wire", "Create", "plan:internal/y#Wire` -> `func Wire()")
 	card.Uses = uses
@@ -309,7 +310,7 @@ func TestValidatePart(t *testing.T) {
 			}
 		}
 
-		// A part directory the plan parser rejects is the gate's findings, not its error.
+		// A part directory that does not parse is the gate's findings, not its error.
 		writeSplit(t, anchorPath, strings.Replace(splitPartsFile(newThing, newFile), "## Part: wiring", "## Part: broken", 1))
 		if err := os.WriteFile(partsparser.PartOverview(anchorPath, "broken"), []byte("not an overview\n"), 0o644); err != nil {
 			t.Fatalf("WriteFile() = %v; want nil", err)
@@ -360,14 +361,14 @@ func TestJoinParts(t *testing.T) {
 		}
 		failing, failingWorktree := seed(t, wiringUsing("plan:internal/z#Nope"))
 		absent, absentWorktree := t.TempDir(), splitWorktree(t)
-		// Two parts that both create one handle pass their own checks, so the format writer's refusal is passed through.
+		// Two parts that both create one handle pass their own checks, and only the join refuses them.
 		clash, clashWorktree := seed(t, splitCard(1, "wire", "Create", "plan:internal/x#NewThing` -> `func NewThing()"))
 
 		for _, tt := range []struct {
 			name         string
 			anchor, tree string
 			want         []string
-			// passedThrough marks the format writer's own refusal, which JoinParts returns unchanged.
+			// passedThrough marks a refusal that JoinParts returns unchanged, one wrapping planparser.ErrJoinRefused.
 			passedThrough bool
 		}{
 			{"absent parts file", absent, absentWorktree, []string{"lym loom goto --to Parts-Write"}, false},

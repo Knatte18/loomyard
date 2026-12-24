@@ -1,47 +1,14 @@
 // Package fabricengine is lym's sole warp↔weft git-coordination module.
-// It runs the git of every fabric verb over two `internal/gitrepo.Repo` stores: the code side (warp) and records (weft).
+// It runs the git of every fabric verb over two stores: the code side (warp) and records (weft).
 // It presents the two to the rest of lym as one repository.
 // A warp branch `<branch>` always pairs with the weft branch `<branch>-weft`;
 // the suffix is fixed and non-configurable.
-// `Open` is the constructor other packages call.
+// `Open` is its constructor.
 //
-// A verb's rules live in `internal/fabriccore`.
-// This package reads the facts a rule asks for and runs the actions it lists.
-// It also holds what a rule cannot: the locks, the guards, the mutation record and the seams.
-//
-// # The reader
-//
-// `runRule` asks the rule again after each phase and each action list, so every next step is the rule's.
-// `snapshotReader` holds one read function per `fabriccore.Field`.
-// Within one run of a rule it reads a field once a phase, and again in that phase only when an answer names it stale;
-// a field asked in a later phase is read again then, under that phase's lock.
-// A cursor field, which reads the item a walk or a retry loop stands on, is read on each ask.
-// A field whose read fetches fetches its side at most once a phase under the same rule.
-// The reader opens one repository handle per directory, shared by its reads, the verb's locks and the run's runners.
-// A read that fails only as transport failures enters the snapshot as read failures,
-// so the rule decides what an unreachable origin means.
-// A reader is not safe for concurrent use.
-//
-// A run another machine owns is read from origin's records branch as last fetched, with no network call:
-// its records from the tip's tree, and the age of the owner's last push from `OriginRecordsPushedAt`.
-//
-// The engine runs git only through typed `gitrepo` methods and parses no git output.
-// Two files run git through `gitexec` themselves: destroy.go for its destructive calls and housekeeping.go.
-// housekeeping.go runs gc and repack, and deletes a local archive tag origin holds at the same commit.
-// With the origin retention on, it also deletes a records store's local archive tag that origin's expiry discarded.
-// It also expires a realigned Bolt's reflog entries for the old board history.
-// It holds the daily expiry of the records store's archive tags on origin, whose leased deletes go through gitrepo.
-// A store whose ref storage is `files` has its refs read in process; any other is read through git.
-//
-// # The runner registry
-//
-// `runnerRegistry` in runners.go holds one runner per action kind, shared by every verb that lists the kind.
-// A runner takes its inputs from its action's fields and the run's `runEnv`.
-// It returns the facts it produced on the outcome.
-// It keeps no state that a later read copies into the snapshot,
-// so a verb's action list is its whole git sequence.
-// An action list runs in order until an action is not done.
-// `outcomeClassOf` is the one place an error is mapped to the outcome class a rule decides on.
+// A verb's rules are not in this package.
+// It holds the locks, the guards, the mutation record and the seams of the verbs.
+// The reader of a rule's facts is not safe for concurrent use.
+// A run another machine owns is read from origin's records branch as last fetched, with no network call.
 //
 // # Guards
 //
@@ -55,35 +22,27 @@
 // a hard reset of a checkout.
 // Each executor there either runs the gate or meets a guard its doc comment names.
 // The gate checks containment, ownership, dirtiness and force against live state.
-// The executor then acts itself, so a raw primitive is bannable everywhere else.
+// A raw primitive is bannable everywhere else.
 // Another file may remove fabric's own bookkeeping, scratch or generated files, or a directory it has just emptied.
 // A local archive tag that origin holds at the same commit is no primitive: its tip stays fetchable from origin.
 // A local copy of a tag origin's expiry already deleted follows that expiry.
 // Where the destructive guard matches the call, the file needs a reasoned allowlist entry there.
 // Ownership is a closed set of kinds the gate resolves; a call site picks the kind, never the check.
 // Containment resolves symlinks up to the target's last component.
-// The executors act through an `os.Root` at the container, so a link planted after the check cannot escape it.
+// A link planted after the containment check cannot escape the container.
 // The dirtiness probe and the act are not atomic: a write landing between them is lost.
 //
 // boltsquash.go is the one file that rewrites the board branch's history, by a leased force push of a squashed chain.
-// Its verb pushes what the board owes and pulls, reads the tips and the chain, and writes the fold as new commits.
-// The new commits reuse the trees the chain already holds, and the rule checks them against the chain read.
-// Only then does the push move origin's board branch, and only while origin still holds the tip the verb read.
-// The steps up to the push hold no board write lock and no push lock; the pulls and the push take their own.
+// The push moves origin's board branch only while origin still holds the tip the verb read.
 // Its one `UpdateRemoteBranchLeased` call is exempt from the destructive guard for that reason.
-//
-// A run keeps the ownership token of each path and branch it creates in `createdTokens`.
-// An inverse action that undoes a creation presents that token to the gate.
 //
 // # Locks
 //
-// The engine takes and holds every lock a verb needs; the core never does.
-// A phase's lock is taken at the phase's first request.
-// Every phase lock is held until the rule's run returns, and they are released in reverse order.
+// The engine takes and holds every lock a verb needs.
 //
 //   - Records writes take the weft write lock, and pushes take `fabric.push.lock`.
 //     A verb never waits on one of the two while it holds the other.
-//   - A fetch, pull or push that writes remote-tracking refs holds the store's remote-refs lock through `gitrepo`.
+//   - A fetch, pull or push that writes remote-tracking refs holds the store's remote-refs lock.
 //   - A realign of the board onto an origin tip that does not descend from the tip it last held, as after a squash,
 //     holds the board write lock and the push lock, and judges the realign verdict again under them.
 //   - A pair's teardown lock, `fabriclayout.TeardownLockPath`, is shared by the pair's push.
@@ -92,21 +51,17 @@
 //
 // # The mutation record
 //
-// Every mutating verb builds one `*Mutations` recorder and threads it through everything it performs.
-// It copies the recorder's snapshot into the result on every return.
-// An entry is appended right after a primitive changed state, never for a no-op or a refusal;
-// the executors in destroy.go record their own kinds.
-// The recorder also keeps the local Bolt changes a replay lost or refused, outside the entries,
-// and `TakeReplayLosses` hands each one out once, however many callers share the recorder.
 // A mutating verb's result type embeds `MutationRecord`, and a read-only one does not.
-// `TestMutationRecord_FabricengineProductionSource` in `cmd/lym` guards it.
+// The result holds the record on every return.
+// An entry records a change of state, never a no-op or a refusal.
+// The `*Mutations` recorder also keeps the local Bolt changes a replay lost or refused, outside the entries,
+// and `TakeReplayLosses` hands each one out once, however many callers share the recorder.
 //
 // # Seams
 //
 // What fabric needs from a module above it reaches it through a seam installed once per process.
 // The required seams are the run-records paths, the run locks and the status codec.
-// `SetRunRecordPaths`, `SetRunLocks` and `SetStatusCodec` set them;
-// a verb whose run would use one that is unset refuses before acting.
+// `SetRunRecordPaths`, `SetRunLocks` and `SetStatusCodec` set them.
 // The optional seams are:
 // the worktree seam, the push notifier and the Bolt replayers;
 // the hub workspace builder and its folder namer;

@@ -1,4 +1,4 @@
-// worktreetree.go holds the read-only tree-id reads a caller uses to tell whether the code checkout changed.
+// worktreetree.go holds the read-only tree-id reads that tell whether the code checkout changed.
 
 package fabricengine
 

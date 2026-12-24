@@ -1,4 +1,6 @@
-// loopchild.go starts the loop's step children: the retry of a start refused for a busy executable, and the production ChildRunner, which ties a child to the loop's life.
+// loopchild.go starts the loop's step children:
+// it holds the production ChildRunner, which ties a child to the loop's life,
+// and the retry of a start refused for a busy executable.
 
 package shedverbs
 
@@ -14,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// procChildRunner starts the request's command with proc.StartTied, so the child dies with the loop and never with the driver's shell.
+// procChildRunner starts the request's command as a child that dies with the loop and never with the driver's shell.
 // The child's standard error is captured into req.StderrPath when it is set.
 func procChildRunner(ctx context.Context, req ChildRequest) (Child, error) {
 	cmd := exec.CommandContext(ctx, req.Argv[0], req.Argv[1:]...)
@@ -43,12 +45,16 @@ func procChildRunner(ctx context.Context, req ChildRequest) (Child, error) {
 // childStartBusyAttempts is how many times a child start refused because its executable was open for writing is tried in all.
 const childStartBusyAttempts = 5
 
-// childStartBusyFirstDelay is the wait before the first retry of such a start; each later wait doubles it.
+// childStartBusyFirstDelay is the wait before the first retry of such a start;
+// each later wait doubles it.
 const childStartBusyFirstDelay = 100 * time.Millisecond
 
-// startChild starts req with runner, and starts it again while the start is refused because the executable is open for writing, as while a deploy rewrites the binary in place, up to childStartBusyAttempts tries in all.
+// startChild starts req with runner, and starts it again while the start is refused
+// because the executable is open for writing, as while a deploy rewrites the binary in place,
+// up to a fixed number of tries in all.
 // Such a refusal comes before the child runs, so no step runs twice.
-// The waits between tries go through loop.Sleep, a real wait when it is nil, and a wait that ctx ends returns the last refusal.
+// The waits between tries use loop.Sleep, or are real waits when it is nil,
+// and a wait that ctx ends returns the last refusal.
 // It returns the tries made, one for a start that needed no retry.
 func startChild(ctx context.Context, loop LoopSpec, runner ChildRunner, req ChildRequest, traceID string) (Child, int, error) {
 	sleep := loop.Sleep

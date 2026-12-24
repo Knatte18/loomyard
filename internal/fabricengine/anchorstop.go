@@ -19,7 +19,8 @@ import (
 var ErrAnchorChange = errors.New("fabricengine: weft anchor marker change")
 
 // AnchorStopError is the stop of a weft operation that would have crossed an anchor change.
-// Reason says what differs, and WayForward names the commands that settle it.
+// Reason says what differs,
+// and WayForward names the commands that settle it.
 // Its message is the reason alone: a caller adds the way forward where it prints one.
 type AnchorStopError struct {
 	Reason     string
@@ -36,6 +37,7 @@ func (e *AnchorStopError) Unwrap() error {
 	return ErrAnchorChange
 }
 
+// weftStop returns the stop as a weft stop of branch, whose Err wraps ErrAnchorChange.
 func (e *AnchorStopError) weftStop(branch string) *WeftStopError {
 	return &WeftStopError{
 		Branch:     branch,
@@ -47,8 +49,11 @@ func (e *AnchorStopError) weftStop(branch string) *WeftStopError {
 // weftAnchorStop compares the anchor of the weft at head with the anchor at upstream.
 // A head that already contains upstream never stops, so a re-anchor not yet pushed goes through.
 // wantAnchor is the anchor that settles the stop.
-// With reset, for a caller that replaces the checked-out tree with upstream's, ancestry is ignored:
-// any difference between the two anchors stops, and wantAnchor is upstream's.
+// names are the wired names that a tree without a filled-in marker has its anchor derived from,
+// and fallback is the anchor of a tree that yields none.
+// With reset, which says that the checked-out tree is to be replaced with upstream's, ancestry is ignored:
+// any difference between the two anchors stops,
+// and wantAnchor is upstream's.
 func weftAnchorStop(repo *gitrepo.Repo, weftPath, head, upstream string, names []string, fallback string, reset bool) (wantAnchor string, stop bool, err error) {
 	headSHA, err := repo.ResolveSHA(head)
 	if err != nil {
@@ -107,7 +112,8 @@ func emptyMarkerStop(weft *gitrepo.Repo, weftPath string) *AnchorStopError {
 
 // refuseDropLocalAnchorChange refuses to move the weft at weftPath onto origin's tracking tip while the anchors differ.
 // A local weft ahead of origin with a re-anchor not yet pushed differs as well, since the comparison ignores ancestry.
-// An empty own marker is refused first, and both refusals wrap ErrAnchorChange.
+// An empty own marker is refused first,
+// and both refusals wrap ErrAnchorChange.
 func refuseDropLocalAnchorChange(weft *gitrepo.Repo, l *lymcwd.Location, slug, weftPath, tracking string) error {
 	if stop := emptyMarkerStop(weft, weftPath); stop != nil {
 		return fmt.Errorf("%w: %s", stop, stop.WayForward)

@@ -1,7 +1,6 @@
-// broadsync_test.go drives the engine's sync verbs end to end on real hubs.
-// It covers Pull over an origin that moved ahead or was rewritten.
-// It covers PushPairAnchored over a landing and each rejection class.
-// It covers Commit with its scoped records commit.
+// broadsync_test.go drives the engine's sync verbs end to end on real hubs:
+// Pull over an origin that moved ahead or was rewritten, PushPairAnchored over a landing and each rejection class,
+// and Commit with its scoped records commit.
 
 package fabricengine_test
 
@@ -30,7 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// syncPair is a hub holding one pushed pair, with the paths and branch names its sync tests read.
+// syncPair is a hub holding one pushed pair, with the pair's paths and branch names.
 type syncPair struct {
 	hub           *hubforge.Hub
 	location      *lymcwd.Location
@@ -41,7 +40,7 @@ type syncPair struct {
 	recordsBranch string
 }
 
-// newSyncPair copies a hub holding the pair hubforge.TemplatePairSlug, both of its branches pushed and tracking origin.
+// newSyncPair returns a copy of a hub holding the template pair, both of its branches pushed and tracking origin.
 func newSyncPair(t *testing.T) syncPair {
 	t.Helper()
 	const slug = hubforge.TemplatePairSlug
@@ -169,13 +168,6 @@ func requireSyncPushFailure(t *testing.T, p syncPair, err error, repo string, cl
 	return failed
 }
 
-// TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin drives Pull over a pair and over the hub's prime.
-// The pair's origin moved ahead on the code and records branches, so both sides fast-forward.
-// A later rewind of the pair's code branch past commits the checkout holds is refused with ErrWarpRewound.
-// Neither side moves, and origin keeps the rewound tip.
-// The prime's code branch is rewritten on origin to a history that keeps its first committed correspondence.
-// Pull then resets the code side to origin's tip and commits an empty records snapshot that re-binds the correspondence.
-// A rewrite met while the prime holds an unpushed commit is refused with ErrWarpDivergedUnpushed, and nothing moves.
 func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -289,16 +281,21 @@ const endedLedgerFile = "ended-runs.txt"
 // endedLedger is a run ledger whose file names one ended run a line, as a slug or as slug@<RFC 3339 created stamp>.
 type endedLedger struct{}
 
+// Name returns the replayer's registry name.
 func (endedLedger) Name() string { return "broad-ended-ledger" }
 
+// Claims reports whether path is the ledger file.
 func (endedLedger) Claims(path string) bool { return path == endedLedgerFile }
 
+// Apply writes nothing and returns the zero result.
 func (endedLedger) Apply(fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	return fabriclayout.ReplayResult{}, nil
 }
 
+// File returns the ledger file's name.
 func (endedLedger) File() string { return endedLedgerFile }
 
+// Runs returns the runs data names, each of them ended, with Created set for one named with a stamp.
 func (endedLedger) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
 	var runs []fabriclayout.LedgerRun
 	for _, field := range strings.Fields(string(data)) {
@@ -316,7 +313,7 @@ func (endedLedger) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
 	return runs, nil
 }
 
-// CommitRuns implements the run ledger's diff: the slugs whose line one version of the file holds and the other lacks.
+// CommitRuns returns the slugs whose line one version of the file holds and the other lacks.
 func (endedLedger) CommitRuns(before, after []byte, _ []string) ([]string, error) {
 	old, updated := strings.Fields(string(before)), strings.Fields(string(after))
 	var changed []string
@@ -329,22 +326,6 @@ func (endedLedger) CommitRuns(before, after []byte, _ []string) ([]string, error
 	return changed, nil
 }
 
-// TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection drives PushPairAnchored on a pair, one hub per row.
-// A landing sends both sides and records a push of each, and a records side that diverged without conflict is replayed.
-// A replay keeps the local commit of a run origin ended under a set-aside tag instead of sending it.
-// A run can have its ended line, in origin's ledger history, only behind where the local board commits start.
-// Its commit is then kept.
-// That row also drives Pull on the pair and Push on the board, each of which reads its own floor.
-// A replay stops, sending nothing, while origin's board tip cannot be read.
-// The row for it needs a run ledger, which the test registers in the process-wide replayer registry.
-// Each rejection row asserts the error's class, the record the hub keeps, and that no commit was lost:
-// the local heads stay as they were and origin holds only what it held or what another machine pushed.
-// The rows are a replay conflict, a code branch origin moved and an origin that declines the push.
-// A further row is an origin that refuses the push for want of permission.
-// Then come an unreachable origin and a code branch origin rewound.
-// Then comes a secret file in an unpushed code commit, which a rescue refuses too.
-// Then come a records side deferred over an uncommitted change and a pair whose teardown lock is held.
-// The last is a records branch origin gave another anchor.
 func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -401,6 +382,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireStands(t, filepath.Join(p.records, filepath.FromSlash(staleRecord)), true)
 			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, refAt(t, p.records, "HEAD"))
 
+			// Pull on the pair and Push on the board each read their own floor, so both are driven too.
 			f, err := fabricengine.Open(p.location)
 			if err != nil {
 				t.Fatalf("Open() error = %v", err)
@@ -753,15 +735,6 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 	}
 }
 
-// TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit drives Commit and CommitAnchoredPaths.
-// The pair has dirty paths.
-// A two-sided commit lands only the named paths of each side and leaves every other dirty path uncommitted.
-// It carries the code commit's hash in the records commit and indexes the correspondence.
-// It records one commit mutation per side.
-// A call naming paths of one side commits that side alone.
-// A call with nothing to commit, or with no paths, commits nothing and records nothing.
-// A secret-looking path is refused with nothing staged or committed.
-// CommitAnchoredPaths commits the named records paths under the records write lock and pushes nothing.
 func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -869,6 +842,7 @@ func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 	}
 
 	rec := fabricengine.NewMutations(p.location.HubPath)
+	// anchored is the pair of results one CommitAnchoredPaths call returns.
 	type anchored struct {
 		sha       string
 		committed bool

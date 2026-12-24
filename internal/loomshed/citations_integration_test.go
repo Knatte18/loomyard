@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// unavailableIndex is a planindex.Index whose glyph resolution reports a quarry outage.
+// unavailableIndex is an index whose glyph resolution reports an outage.
 type unavailableIndex struct{ planindex.Index }
 
 func (unavailableIndex) ResolveGlyphs(string, []string) ([]planindex.GlyphAnswer, error) {

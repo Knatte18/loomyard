@@ -18,11 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStuckReport_LevelFollowsCause drives one producer per cause.
-// It asserts that the single stuck line carrying the cause's reason has the cause's level.
-// An Info cause also leaves its reason in the reason file.
-// It captures the process-global logger at Info, so it is not parallel.
 func TestStuckReport_LevelFollowsCause(t *testing.T) {
+	// Not parallel: it captures the process-global logger at Info.
 	tiergate.Require(t, 0)
 	boom := errors.New("boom")
 	running := statusResult{status: shedengine.Status{State: shedengine.StateRunning}, found: true}

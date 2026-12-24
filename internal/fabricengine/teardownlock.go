@@ -22,10 +22,11 @@ import (
 // Nothing has been mutated or pushed when it is returned.
 var ErrPairPushRunning = errors.New("a push of the pair is still running")
 
-// detachedPushHeldHook, nil in production, runs inside DetachedPush while it holds the teardown lock shared.
+// detachedPushHeldHook, nil in production, runs inside a detached push while it holds the teardown lock shared.
 var detachedPushHeldHook func()
 
-// removeAfterTeardownHook, nil in production, runs inside Remove after the worktree teardown and before the lock release.
+// removeAfterTeardownHook, nil in production, runs inside a removal after the worktree teardown
+// and before the lock release.
 var removeAfterTeardownHook func()
 
 // removeAfterLockHook, nil in production, runs inside a removal right after it takes the teardown lock.
@@ -36,8 +37,8 @@ var removeAfterLockHook func() error
 // Nothing has been changed when it is returned, so the caller retries once the writer lets go.
 var ErrPairBusy = errors.New("the pair is busy: another writer holds its lock")
 
-// ensureTeardownLockDir creates the directory of slug's teardown lock through an os.Root at the hub,
-// so a symlink planted at any component that escapes the hub is refused.
+// ensureTeardownLockDir creates the directory of slug's teardown lock,
+// confined to the hub even where a symlink is planted at any component.
 func ensureTeardownLockDir(hubPath, slug string) error {
 	root, err := os.OpenRoot(hubPath)
 	if err != nil {
@@ -60,7 +61,7 @@ const teardownSharedPollInterval = time.Second
 
 // acquireTeardownShared takes slug's teardown lock shared and returns its release function.
 // A zero wait makes one try.
-// A positive wait polls the lock until it is free or wait has passed, and then reports acquired false.
+// A positive wait blocks until the lock is free or wait has passed, and in the second case reports acquired false.
 // The wait is bounded and short, so it sits outside the unbounded-wait rule of the daemon wakeups.
 func acquireTeardownShared(hubPath, slug string, wait time.Duration) (release func(), acquired bool, err error) {
 	if err := ensureTeardownLockDir(hubPath, slug); err != nil {
@@ -84,12 +85,12 @@ func acquireTeardownShared(hubPath, slug string, wait time.Duration) (release fu
 	}
 }
 
-// DetachedPush is the body of the detached push child:
+// DetachedPush runs the detached push child:
 // it pushes the sides req carries under the push lock, yielding to a removal of the pair.
 // With req.TeardownSlug set it holds the pair's teardown lock shared for its whole run.
-// It exits with a warning and a nil error, leaving the commits local for the next push, in two cases:
-// a removal holds that lock, or a worktree path it was given is no longer a directory.
-// The path check runs before the child creates anything, so it leaves nothing at a removed path.
+// It exits with a warning and a nil error, leaving the commits local for the next push,
+// when a removal holds that lock or a worktree path it was given is no longer a directory.
+// It leaves nothing at a removed path.
 // A child spawned without its pair's parent lock held (req.ParentLocked) exits with an Info line when a pause covers it.
 // here names this machine for the takeover read of a rejected records push.
 func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.MachineNames) (fabriclayout.PushResult, error) {
@@ -168,7 +169,7 @@ func (t *Topology) lockPairTeardown(rec *Mutations, l *lymcwd.Location, slug str
 	return func() { _ = held.Release() }, nil
 }
 
-// teardownLockRefusal is the refusal for the teardown lock of slug at lockPath that another holder kept.
+// teardownLockRefusal returns the refusal for the teardown lock of slug at lockPath that another holder kept.
 // With try set it wraps ErrPairBusy after one attempt; otherwise it wraps ErrPairPushRunning and names rerun.
 func teardownLockRefusal(lockPath, slug string, try bool, rerun string) error {
 	sentinel := ErrPairPushRunning

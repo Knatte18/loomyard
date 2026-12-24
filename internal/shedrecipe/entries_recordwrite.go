@@ -9,9 +9,9 @@ import (
 )
 
 // recordWriteEntry is the Constructor for the "RecordWrite" registry row.
-// It takes no Config key and returns loomshed.NewRecordWrite over Env.RecordWrite.
+// It takes no Config key and returns the row's producer over Env.RecordWrite.
 // The record, support log and discussion directory paths must be absolute.
-// ReadBody, ReadStored and Commit must be non-nil; the refusal names the Env field.
+// ReadBody, ReadStored and Commit must be non-nil.
 func recordWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = LoomRecordWriteEngine
 	if err := configRejectUnknown(cfg); err != nil {

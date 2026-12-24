@@ -1,6 +1,5 @@
-// env.go holds the unexported validators every entry runs over the Env fields it reads.
-// requireAbsRoot checks a told absolute-path root; requireNonEmpty checks a told plain-name value;
-// requireSeam checks a told injected seam.
+// env.go holds the unexported validators of the Env fields an entry reads:
+// absolute-path roots, plain names and injected seams.
 
 package shedrecipe
 
@@ -23,7 +22,7 @@ func requireAbsRoot(entry, field, value string) error {
 }
 
 // requireNonEmpty errors when value is empty, naming entry and field.
-// It serves plain names rather than paths, so it does not check for an absolute path.
+// It serves plain names rather than paths.
 func requireNonEmpty(entry, field, value string) error {
 	if value == "" {
 		return fmt.Errorf("shedrecipe: %s: Env.%s must not be empty", entry, field)
@@ -40,8 +39,8 @@ func (e Env) gateFindingsPath(row string) string {
 }
 
 // requireSeam errors when seam is nil, naming entry and field.
-// A typed nil also counts: a nil pointer, interface, map, slice or func in seam is treated as nil.
-// A caller can fill an interface field with such a value.
+// A typed nil, which a caller can put in an interface field, also counts:
+// a nil pointer, interface, map, slice or func.
 func requireSeam(entry, field string, seam any) error {
 	if seam == nil {
 		return fmt.Errorf("shedrecipe: %s: Env.%s must not be nil", entry, field)

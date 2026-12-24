@@ -19,7 +19,8 @@ var (
 	sourceCard = reworkGenCard{"code", "Create", "internal/x/new.go"}
 )
 
-// commitRoundAt records round n as committed at HEAD with the given class and first_card; an empty class writes a classless record.
+// commitRoundAt records round n as committed at HEAD with the given class and first_card;
+// an empty class writes a classless record.
 func (f *reworkFixture) commitRoundAt(n, first int, class string) {
 	f.t.Helper()
 	dir := filepath.Join(f.reworkDir, fmt.Sprintf("round-%d", n))
@@ -30,6 +31,7 @@ func (f *reworkFixture) commitRoundAt(n, first int, class string) {
 	f.committed[path.Join("rework", fmt.Sprintf("round-%d", n), "record.json")] = data
 }
 
+// skippable reports whether the fixture's live plan generation is exempt from Plan-Review.
 func (f *reworkFixture) skippable() (bool, error) {
 	f.t.Helper()
 	return PlanReviewSkippable(f.deps())
@@ -165,8 +167,6 @@ func TestPlanReviewSkippable_UncommittedPlanErrors(t *testing.T) {
 	}
 }
 
-// TestArchivedRunRecordDirs covers the listing order, the skipped round, the absent directory,
-// and a rework directory that cannot be listed: an error, never a silently empty list.
 func TestArchivedRunRecordDirs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

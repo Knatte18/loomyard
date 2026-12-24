@@ -17,7 +17,7 @@ import (
 
 // innerRunMemoryFileSuffix is the fixed suffix of the memory record and of its lock file.
 // The producer's name is joined onto it.
-// Both end in it, so one entry of runMarkerSuffixes clears the pair with the other run markers.
+// Both must end in it, so that the pair is cleared with the other run markers.
 const innerRunMemoryFileSuffix = "-memory.json"
 
 // innerRunMemoryFile returns the path of the record holding what InnerRun remembers between passes.
@@ -123,9 +123,8 @@ type memoryResumeRestep struct {
 	NextAt   time.Time     `json:"next_at"`
 }
 
-// loadMemory reads the memory record into the producer and into a fresh childWait, which becomes the Call's wait state.
+// loadMemory reads the memory record into the producer and into a fresh wait state for the Call.
 // A missing record reads as empty, and one that does not decode reads as empty with one Warn.
-// A read that fails for any other reason is returned.
 func (p *innerRunProducer) loadMemory() error {
 	p.cur = &childWait{}
 	memory, found, err := state.ReadJSON[innerRunMemory](innerRunMemoryFile(p.scratchDir, p.name), innerRunMemoryLockFile(p.scratchDir, p.name))
@@ -218,8 +217,7 @@ func (p *innerRunProducer) saveMemory() {
 
 // StopEpisode returns the child's current state episode as the record under scratchDir holds it for producer:
 // the child's state, when the episode began, and when the arbiter was first seen off in it, zero for never.
-// A rewrite of the child's status in the same state does not move that beginning,
-// so a reader outside the row times a stop by it.
+// A rewrite of the child's status in the same state does not move that beginning.
 // A missing record returns an empty state.
 func StopEpisode(scratchDir, producer string) (childState shedengine.State, since, arbiterOffAt time.Time, err error) {
 	memory, found, err := state.ReadJSON[innerRunMemory](innerRunMemoryFile(scratchDir, producer), innerRunMemoryLockFile(scratchDir, producer))
@@ -239,7 +237,7 @@ const RespawnCap = respawnCap
 // A write to the child's status file or progress record is progress.
 // progressModified is the later of those two files' current modification times:
 // a write after the last respawn started, bar that spawn's own status write, is progress and reads as not capped.
-// It lets a reader outside the row name the limit; a missing record reads as false.
+// A missing record reads as false.
 func RespawnCapReached(scratchDir, producer string, progressModified time.Time) (bool, error) {
 	memory, found, err := state.ReadJSON[innerRunMemory](innerRunMemoryFile(scratchDir, producer), innerRunMemoryLockFile(scratchDir, producer))
 	if err != nil || !found {

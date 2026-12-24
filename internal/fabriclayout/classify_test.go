@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// TestScopedPathspec covers a root relPath, which joins nothing, and a nested relPath, which prefixes each entry.
-//
 //testtiming:keep ScopedPathspec returning the entries unchanged at the root and prefixed by a nested relPath; coverage of its blocks by other tests does not show an assertion of this
 func TestScopedPathspec(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -36,10 +34,6 @@ func TestScopedPathspec(t *testing.T) {
 	}
 }
 
-// TestClassifyPaths covers relPath "." and "sub" scoping and the _lymfoo/.lymfoo segment-boundary cases.
-// It also covers empty input;
-// the never-committed bucket must place a path in neither weft nor warp.
-//
 //testtiming:keep ClassifyPaths' routing buckets, including segment-boundary names and the never-committed bucket landing in neither side; coverage of its blocks by other tests does not show an assertion of this
 func TestClassifyPaths(t *testing.T) {
 	tiergate.Require(t, 0)

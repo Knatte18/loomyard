@@ -114,7 +114,6 @@ func TestWriteRoundFacts_HardenSection(t *testing.T) {
 	}
 }
 
-// TestWriteRoundFacts_LensSection pins the lens section of a fanned segment's facts file.
 func TestWriteRoundFacts_LensSection(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

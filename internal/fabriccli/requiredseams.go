@@ -51,7 +51,7 @@ func statusUnfinished(data []byte) (bool, error) {
 }
 
 // statusRows returns the current producer, state and history producers of the status record in data.
-// It decodes those keys alone and tolerates every other.
+// It tolerates every other key.
 func statusRows(data []byte) (fabriclayout.RunStatusRows, error) {
 	var status struct {
 		CurrentProducer string `json:"current_producer"`
@@ -71,7 +71,7 @@ func statusRows(data []byte) (fabriclayout.RunStatusRows, error) {
 }
 
 // rewindStatus writes the status record data holds at statusPath under the lock at lockPath.
-// The write goes through shed's status type, so a key the file holds that the type does not declare is kept.
+// A key the file holds that shed's status type does not declare is kept.
 func rewindStatus(data []byte, statusPath, lockPath string) (parseErr, writeErr error) {
 	status, err := shedengine.ParseStatusTolerant(data)
 	if err != nil {
@@ -80,7 +80,7 @@ func rewindStatus(data []byte, statusPath, lockPath string) (parseErr, writeErr 
 	return nil, state.WriteJSON(statusPath, lockPath, status)
 }
 
-// takeoverEntryOf decodes a status record and returns its takeover entry as fabric's own.
+// takeoverEntryOf returns the takeover entry of the status record in data, as fabric's own.
 // found is false when the record holds none.
 func takeoverEntryOf(data []byte) (fabriclayout.TakeoverEntry, bool, error) {
 	status, err := shedengine.ParseStatusTolerant(data)

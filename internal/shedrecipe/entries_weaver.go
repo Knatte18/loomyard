@@ -14,21 +14,19 @@ import (
 // weaverConfigWayForward closes every refusal about weaver.yaml with the command that edits it.
 const weaverConfigWayForward = "way forward: fix weaver.yaml with `lym config weaver`"
 
-// weaverEntry is the Constructor of the Weaver row.
-// It resolves the row's "gates" Config key through resolveGateSpec onto the gate field of Env.WeaverDeps.
-// It names the drift entry, whose failure goes to the run's parent under a report asking for a drift amendment.
-// It validates Env.ConfigDirs.Anchor and Env.WeaverRun.
-// It also validates the Runner, Fixer, Reed, CommitRecords and RecordsHead seams of Env.WeaverDeps.
-// It loads weaver.yaml under Env.ConfigDirs and resolves its ladder against Env.Models.
-// An empty ladder, a spec that does not resolve and a config that does not load each refuse when the row builds.
-// Each refusal names `lym config weaver`.
-// The returned producer wraps the row's name, Env.ConfigDirs, Env.WeaverRun, the filled deps and Env.RunState.
-// The deps' parent merge is the conflict-free one over Env.Landing, and none when that names no parent branch.
+// weaverEntry builds the producer of the Weaver row
+// over Env.ConfigDirs, Env.WeaverRun, Env.WeaverDeps and Env.RunState.
+// The row's "gates" Config key sets the gate of those deps.
+// A failure of the drift gate entry goes to the run's parent under a report asking for a drift amendment.
+// It reads weaver.yaml under Env.ConfigDirs and resolves its ladder against Env.Models.
+// The row's parent merge is the conflict-free one over Env.Landing,
+// and there is none when Env.Landing names no parent branch.
 //
-// It checks none of WeaverDeps' other nil-able fields.
-// Batcher is overwritten by the producer on every Call.
-// Verify, Clock, Deliver and ParentBranch have documented nil defaults.
-// Geom is a value type whose validation belongs to weaverengine.Run, not to this wiring layer.
+// Env.ConfigDirs.Anchor must be absolute,
+// and Env.WeaverRun and the Runner, Fixer, Reed, CommitRecords and RecordsHead seams of Env.WeaverDeps non-nil.
+// The other nil-able fields of Env.WeaverDeps are not checked:
+// Verify, Clock, Deliver and ParentBranch have nil defaults, and Batcher is overwritten on every Call.
+// Geom is not validated here.
 func weaverEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	gate, err := resolveGateSpec("Weaver", cfg, env)
 	if err != nil {

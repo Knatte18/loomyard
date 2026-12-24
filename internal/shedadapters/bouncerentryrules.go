@@ -1,12 +1,12 @@
 // bouncerentryrules.go decides what a Bouncer does over a settled verdict and what a judgment comes to.
 // It holds the rules for the entry action, for the end of a judge run and for a verdict being settled.
-// Each rule answers the next read its caller makes or the ending it acts on, and does no I/O.
+// Each rule answers the next read to make or the ending to act on, and does no I/O.
 
 package shedadapters
 
 import "github.com/Knatte18/loomyard/internal/shuttleengine"
 
-// entryFacts is what the caller has read over a settled verdict.
+// entryFacts is what has been read over a settled verdict.
 // Each Read flag reports whether the values below it were read.
 type entryFacts struct {
 	// hasSubject reports whether there is a way to read the live subject.
@@ -55,7 +55,7 @@ const (
 	entryTakeChangedGeneration
 )
 
-// decideEntry says what a call does over a settled verdict that the entry check did not re-settle, in order:
+// decideEntry returns the next read or the ending of a call over a settled verdict not re-settled on entry, in order:
 // with no live subject to read, it clears;
 // a live settle record starts a new generation from that record;
 // a settle record that is not live replays through the round-by-round path;
@@ -99,7 +99,7 @@ func decideEntry(facts entryFacts) entryStep {
 	return entryTakeChangedGeneration
 }
 
-// judgeEndFacts is what the caller knows once a judge run has returned and its pass is recorded.
+// judgeEndFacts is what is known once a judge run has returned and its pass is recorded.
 type judgeEndFacts struct {
 	// recorded reports whether a verdict and ledger that both parse are on disk.
 	recorded bool
@@ -119,7 +119,7 @@ const (
 	judgeEndUnparsed
 )
 
-// decideJudgeEnd says what a judge run comes to, in order:
+// decideJudgeEnd returns the ending of a judge run, in order:
 // a judgment that provably happened is settled, whatever the run reported;
 // a failed run fails the call;
 // a run that died or ended api-error judged nothing,
@@ -140,7 +140,7 @@ func decideJudgeEnd(facts judgeEndFacts) judgeEndStep {
 	return judgeEndUnparsed
 }
 
-// settleVerdictFacts is what the caller has read of a verdict it is settling.
+// settleVerdictFacts is what has been read of a verdict being settled.
 // Each Read flag reports whether the values below it were read.
 type settleVerdictFacts struct {
 	verdict    bouncerVerdict
@@ -170,7 +170,7 @@ const (
 	settleVerdictUnrecognized
 )
 
-// decideSettleVerdict says how a verdict settles.
+// decideSettleVerdict returns the next read or the ending of a verdict being settled.
 // CONVERGED settles to Done and CONTINUE settles as a round that has not converged.
 // CIRCLING is narrowed to CONTINUE and nothing else, in order:
 // a round with a decision file stands as recorded;

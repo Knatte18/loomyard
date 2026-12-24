@@ -8,7 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResumeMarks covers where the resume caller's label goes on one status write.
 func TestResumeMarks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -57,7 +56,6 @@ func TestResumeMarks(t *testing.T) {
 	}
 }
 
-// TestResumeWriteDue covers which read states a step records as running before its producer call.
 func TestResumeWriteDue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

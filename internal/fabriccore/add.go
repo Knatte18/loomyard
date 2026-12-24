@@ -77,7 +77,7 @@ const (
 // SeamWorktreeMade names the seam told that the code worktree at the seam call's Path was made.
 const SeamWorktreeMade = "worktree_made"
 
-// AddRefusalKind names a refusal of an add that the caller maps to its own error.
+// AddRefusalKind names a refusal of an add.
 type AddRefusalKind string
 
 const (
@@ -265,12 +265,12 @@ func addStop(facts AddFacts) (AddOutcome, bool) {
 	return AddOutcome{}, false
 }
 
-// addRegenerate is the action that rewrites the hub workspace file after an add.
+// addRegenerate returns the action that rewrites the hub workspace file after an add.
 func addRegenerate() Action {
 	return Action{Kind: ActionWorkspaceRegenerate, Message: "add"}
 }
 
-// AddRule is the flow of an add.
+// AddRule returns the next step of the add that snapshot describes: a read to make or actions to run.
 // It asks for each read only once the stops before it passed, then lists one action at a time.
 // A failure once the code worktree stands lists the rollback.
 // Every exit after the first action regenerates the hub workspace file last.

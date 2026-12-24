@@ -25,7 +25,8 @@ import (
 // Compile-time proof that *shedfake.SeatRunner satisfies SeatRunner.
 var _ SeatRunner = (*shedfake.SeatRunner)(nil)
 
-// liveChair is a non-nil Handle the fake seat runner hands back as a live chair; the producer never calls it.
+// liveChair is a non-nil Handle that stands for a live chair;
+// none of its methods is called.
 var liveChair seatengine.Handle = (*shuttleengine.Run)(nil)
 
 // multiLLMTable returns an unnamed lead with the given number of named advisors, whose files live under dir.
@@ -43,7 +44,7 @@ func multiLLMTable(dir string, advisors int) seatengine.Table {
 	return table
 }
 
-// multiLLMFixedNow is the injected clock of the producer tests.
+// multiLLMFixedNow returns the same UTC time on every call, for use as a clock.
 func multiLLMFixedNow() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
 // writeTableFiles writes a placeholder at every output of table and returns the paths.
@@ -175,7 +176,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// result is the lead's result the fake seat runner reports.
+		// result is the lead's result.
 		result       shuttleengine.Result
 		wantOutcome  shedengine.Outcome
 		wantAttempts *int
@@ -184,11 +185,12 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 		wantReason string
 		// wantReasonHas, when set, holds the values the reason carries in place of wantReason's exact text.
 		wantReasonHas []string
-		// keepFindings tells the producer a findings path through KeepGateFindings.
+		// keepFindings gives the producer a findings path.
 		keepFindings bool
 		// preWritten plants a file at the findings path before the call.
 		preWritten bool
-		// wantFindings is the findings file's wanted text, and "" means no file is left.
+		// wantFindings is the findings file's wanted text,
+		// and "" means no file is left.
 		wantFindings string
 		// tableTimeout and chairTimeout are the limits the table and its chair seat carry.
 		tableTimeout, chairTimeout time.Duration
@@ -196,7 +198,8 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 		wantEmptyPath bool
 		// wantCause is the cause the Stuck pointer names.
 		wantCause shedengine.StuckCause
-		// wantErr is a substring of the error, and "" means no error.
+		// wantErr is a substring of the error,
+		// and "" means no error.
 		wantErr            string
 		wantNotStarted     bool
 		wantDied           bool
@@ -396,13 +399,15 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 		cancelled bool
 		// tableTimeout and seatTimeout are the limits the table and the writer seat carry.
 		tableTimeout, seatTimeout time.Duration
-		// wantReason holds the values the reason carries; {path} stands for the seat's findings path.
+		// wantReason holds the values the reason carries;
+		// {path} stands for the seat's findings path.
 		wantReason   []string
 		wantAttempts *int
 		wantFindings string
 		// wantCause is the cause the Stuck pointer names.
 		wantCause shedengine.StuckCause
-		// wantErr is a substring of the error, and "" means a Stuck outcome.
+		// wantErr is a substring of the error,
+		// and "" means a Stuck outcome.
 		wantErr            string
 		wantNotStarted     bool
 		wantSetupScreen    bool
@@ -583,7 +588,6 @@ func TestMultiLLMProducer_ErrorExits(t *testing.T) {
 	}
 }
 
-// TestProducers_Flow drives each adapter kind through one call to the outcome, pointer and effects it wires together.
 func TestProducers_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

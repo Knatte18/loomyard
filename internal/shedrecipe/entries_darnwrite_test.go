@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDarnWriteEntry_HappyPath asserts a fully-filled Env constructs a producer, whose one Call runs the told table through the seat runner under the row's resolved gates.
 func TestDarnWriteEntry_HappyPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	cfg := Config{"gates": []any{

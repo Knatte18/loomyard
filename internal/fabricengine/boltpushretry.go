@@ -11,8 +11,7 @@ import (
 )
 
 // retryBoltPush replays or realigns the board's local commits onto origin's and pushes again, after a rejected push.
-// It holds the push lock across the replay and the push, and the board write lock across the replay alone,
-// so no board write waits on the fetch or the push.
+// It takes the push lock and the board write lock itself, and no board write waits on the fetch or the push.
 // It stays admitted by the pause gate the reader's context carries, else the process's, until both locks are released.
 // The end of that context ends the fetch, the push and the wait for the push lock.
 // A held write lock or an uncommitted change on a replayed path reports a deferral, with nothing changed.

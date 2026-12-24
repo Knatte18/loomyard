@@ -36,11 +36,10 @@ func (e *fieldReadError) Unwrap() error {
 }
 
 // runRule drives rule from an empty snapshot, taking start as its first answer, until an answer holds nothing.
-// A refusal is returned as the error; a phase request locks and reads that phase through reader;
-// an action list runs in order through the registry's runners bound to env until its first action that is not done.
-// An empty answer ends the run.
-// A read that failed only as transport failures is recorded in the snapshot for the rule to decide on,
-// and any other read error is returned with the snapshot as it stands.
+// It returns the snapshot as the run left it.
+// A refusal is returned as the error; a phase request locks that phase with lock and reads it through reader;
+// an action list runs in order with env until its first action that is not done.
+// A read that failed only as transport failures is recorded in the snapshot for the rule to decide on.
 // Every lock taken is held until runRule returns and released in reverse order.
 // A nil lock takes none, a nil env runs no action but a wait, and a nil sleep sleeps for real.
 func runRule(

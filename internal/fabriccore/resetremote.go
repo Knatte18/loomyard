@@ -31,9 +31,7 @@ type RemoteResetFacts struct {
 // A skipped push, a remote with no tip, and a target that holds nothing past the remote tip all leave the branch alone.
 // A remote holding commits the checkout lacks refuses, since moving the branch would discard them.
 // Any other state moves the branch under a lease on the remote tip.
-// read is called at most once, and not at all when the push is skipped,
-// so the caller reads from the remote only when the answer needs it.
-// An error from read is returned unchanged.
+// read is called at most once, and not at all when the push is skipped.
 func DecideRemoteReset(skipPush bool, read func() (RemoteResetFacts, error)) (RemoteResetAction, error) {
 	if skipPush {
 		return RemoteResetSkip, nil

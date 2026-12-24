@@ -1,4 +1,5 @@
-// sessionusage_test.go covers the session usage writer against a fake transcript reader and a fake pricer.
+// sessionusage_test.go covers the session usage writer, the session-end hook and the launch estimate,
+// with a fake transcript reader and a fake pricer.
 
 package shedadapters
 
@@ -53,13 +54,8 @@ func assistantMessage(model string, input, cacheWrite, cacheRead, output int) sh
 	}
 }
 
-// TestRecordSessionUsage pins the writer: counts summed per model and priced per message.
-// The models list appears only for several models.
-// Each fork or fresh subagent that carries usage is listed apart under its own role, and is included in the totals.
-// A transcript that cannot be had falls back to the counts shuttle read.
-// A write failure is logged and stops nothing.
-// It runs serially because it captures the process-global logger output.
 func TestRecordSessionUsage(t *testing.T) {
+	// Runs serially because it captures the process-global logger output.
 	tiergate.Require(t, 0)
 
 	int64Ptr := func(n int64) *int64 { return &n }
@@ -184,10 +180,6 @@ func TestRecordSessionUsage(t *testing.T) {
 	})
 }
 
-// TestUsageRecorder pins the session-end hook of a run.
-// A session end writes the record under the status file's current row; an absent status gives an empty row.
-// An engine with no readers entry is recorded unpriced.
-// A session recorded before keeps its earlier start.
 func TestUsageRecorder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -258,10 +250,6 @@ func TestUsageRecorder(t *testing.T) {
 	}
 }
 
-// TestLaunchEstimator pins the launch estimate a run's sessions build up in the hub's session history.
-// Each session that ended done adds its span under the run's recipe and profile, the current row and its role.
-// A stopped session adds none.
-// The estimate is the median span once three are held, and unknown before, for another role and for a spec no row spawns.
 func TestLaunchEstimator(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -277,7 +265,6 @@ func TestLaunchEstimator(t *testing.T) {
 	recorder, estimate := UsageRecorder(location, history, nil), LaunchEstimator(location, history)
 	writer := shuttleengine.Spec{RowName: "Darn-Write", Role: "writer"}
 	started := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
-	// end ends the session id of role, which ran length, with outcome.
 	end := func(id, role string, length time.Duration, outcome shuttleengine.Outcome) {
 		recorder(shuttleengine.SessionEnd{SessionID: id, Engine: "claude", Role: role, StartedAt: started, EndedAt: started.Add(length), Outcome: outcome})
 	}

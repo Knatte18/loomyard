@@ -1,4 +1,5 @@
-// raddlewrite_test.go exercises the Raddle-Write producer over a stub inner producer and a run's state and files in a temp directory.
+// raddlewrite_test.go exercises the Raddle-Write producer over a stub inner producer
+// and a run's state and files in a temp directory.
 
 package loomshed
 
@@ -16,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// raddleInner is the stub session producer: it records the session the state held when it ran and answers the scripted verdict.
+// raddleInner is the stub session producer:
+// it records the session the state held when it ran and answers the scripted verdict.
 type raddleInner struct {
 	outcome  shedengine.Outcome
 	err      error
@@ -24,6 +26,7 @@ type raddleInner struct {
 	sessions []int
 }
 
+// Call records the session the state holds and returns the scripted verdict, pointing at the proposal.
 func (r *raddleInner) Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	stored, err := ReadRaddleState(r.fixture.deps.StatePath, r.fixture.deps.StateLockPath)
 	if err != nil {
@@ -45,6 +48,7 @@ type raddleWriteFixture struct {
 	position  int
 }
 
+// newRaddleWriteFixture returns a fixture in interactive mode whose inner producer answers Done.
 func newRaddleWriteFixture(t *testing.T) *raddleWriteFixture {
 	t.Helper()
 	dir := t.TempDir()
@@ -68,11 +72,13 @@ func newRaddleWriteFixture(t *testing.T) *raddleWriteFixture {
 	return f
 }
 
+// call returns the outcome and error of one call of a Raddle-Write producer over the fixture.
 func (f *raddleWriteFixture) call() (shedengine.Outcome, error) {
 	outcome, _, err := NewRaddleWrite(NameDarnWrite, f.inner, f.deps).Call(context.Background())
 	return outcome, err
 }
 
+// state returns the run's stored state.
 func (f *raddleWriteFixture) state(t *testing.T) RaddleState {
 	t.Helper()
 	stored, err := ReadRaddleState(f.deps.StatePath, f.deps.StateLockPath)
@@ -82,6 +88,7 @@ func (f *raddleWriteFixture) state(t *testing.T) RaddleState {
 	return stored
 }
 
+// write writes content to the file at path.
 func (f *raddleWriteFixture) write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

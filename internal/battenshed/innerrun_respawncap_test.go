@@ -1,7 +1,7 @@
 // innerrun_respawncap_test.go covers the cap on respawning a running child whose driver keeps dying.
-// The count runs across passes, and a reader outside the row reads the cap from the memory record.
-// A write to the child's progress record counts as progress.
-// A child waiting on a bounded condition is therefore respawned past the cap.
+// The count runs across passes,
+// and the cap can be read from the memory record.
+// A write to the progress record counts as progress, so a child waiting on a bounded condition is respawned past the cap.
 
 package battenshed
 
@@ -43,18 +43,6 @@ func writeProgress(t *testing.T, path string, at time.Time) {
 	}
 }
 
-// TestInnerRun_RespawnCapStopsWithoutProgress asserts a running child with no driver at work stops at the respawn cap.
-// The child is respawned respawnCap times with no status write between.
-// It asserts the pass after spawns nothing and sends no notice.
-// It asserts RespawnCapReached reads the cap from the memory record.
-// It asserts a live driver strand between two respawns does not reset the count.
-// It asserts a respawn whose driver is still starting counts toward the cap, so slow drivers never stack past it.
-// It asserts a rewrite of the status file starts the count again.
-// It asserts a rewrite of the progress record between passes starts the count again, with the status file never written.
-// It asserts a rewrite of the progress record while the spawn runs does the same.
-// It asserts a resumed parked run's first pass spawns a child already at the cap.
-// The later passes of that process stop at the cap again.
-// A pass without the flag spawns nothing there.
 func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -117,6 +105,7 @@ func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 
 	t.Run("ARespawnWhoseDriverIsStillStartingCountsTowardTheCap", func(t *testing.T) {
 		t.Parallel()
+		// Slow drivers must never stack past the cap.
 		h := newRespawnHarness(t)
 		h.deps.Spawn = func(context.Context) error {
 			*h.spawns++

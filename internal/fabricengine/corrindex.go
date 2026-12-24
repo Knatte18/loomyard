@@ -1,5 +1,4 @@
 // corrindex.go holds the correspondence index: a sorted, file-backed cache of the warp<->weft SHA correspondence.
-// The index takes an explicit file path and never touches git.
 
 package fabricengine
 
@@ -9,14 +8,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
+// corrEntry pairs a warp commit with its weft commit.
+// WarpSeq is the warp commit's first-parent commit count, or 0 when a rebuild could not count it.
 type corrEntry struct {
 	WarpSHA string `json:"warp_sha"`
 	WeftSHA string `json:"weft_sha"`
 	WarpSeq int    `json:"warp_seq"`
 }
 
-// corrIndex is a sorted, file-backed cache of correspondence entries, ordered by WarpSeq.
-// Pure derived state; weft trailers remain the sole source of truth.
+// corrIndex is a file-backed cache of correspondence entries, ordered by WarpSeq.
+// Derived state;
+// weft trailers remain the sole source of truth.
 type corrIndex struct {
 	path string
 	recs []corrEntry
@@ -35,9 +37,7 @@ func loadCorrIndex(path string) (*corrIndex, error) {
 }
 
 // record upserts e by WarpSHA and re-sorts by WarpSeq, so the last recorded entry wins among equal WarpSeq.
-// The upsert composes from the freshly read file, never from ix.recs,
-// which can be stale when another process writes after this handle loads.
-// The write happens before ix.recs changes, so a failed write leaves the index unchanged.
+// Entries another process wrote after ix was loaded are kept.
 // The write serialises against other writes to the file, but not against the scan-to-write span of RebuildIndex:
 // a scan that reads before this write and writes after it still loses this entry.
 func (ix *corrIndex) record(e corrEntry) error {
@@ -61,6 +61,7 @@ func (ix *corrIndex) record(e corrEntry) error {
 	return nil
 }
 
+// exact returns the entry for warpSHA, and reports whether the index holds one.
 func (ix *corrIndex) exact(warpSHA string) (corrEntry, bool) {
 	for _, e := range ix.recs {
 		if e.WarpSHA == warpSHA {
@@ -80,6 +81,7 @@ func (ix *corrIndex) nearestAtOrBefore(seq int) (corrEntry, bool) {
 	return ix.recs[idx-1], true
 }
 
+// entries returns a copy of the index's entries, ordered by WarpSeq.
 func (ix *corrIndex) entries() []corrEntry {
 	cp := make([]corrEntry, len(ix.recs))
 	copy(cp, ix.recs)

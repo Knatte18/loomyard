@@ -144,7 +144,7 @@ func TestAnchorChangeFlow(t *testing.T) {
 	}
 
 	moved := with(move, func(f *fabriccore.AnchorChangeFacts) { f.NewLym = true })
-	// committed is the unwire and a content move whose commit ran, the move failing after it when failLast.
+	// committed returns the unwire and a content move whose commit ran, the move failing after it when failLast.
 	committed := func(failLast bool) []fabriccore.Outcome {
 		run := ranActions(failLast, unwire, content)
 		run[1].Produced.Committed = true

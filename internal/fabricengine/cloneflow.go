@@ -82,6 +82,7 @@ func cloneError(snapshot fabriccore.Snapshot, ruleErr error) error {
 	return cmp.Or(cause, ruleErr)
 }
 
+// cloneRead reads what the clone flow asks for and holds what its runners share.
 type cloneRead struct {
 	// facts are copied into the snapshot after every read and action list.
 	facts fabriccore.CloneFacts
@@ -117,6 +118,7 @@ func (s *cloneRead) reader() *snapshotReader {
 	return reader
 }
 
+// readArgs checks that the clone's working directory is a directory and validates the requested subpath.
 func (s *cloneRead) readArgs() {
 	cwd := s.facts.Cwd
 	// git started in a directory that is not there fails as if git itself were missing, so the directory is named here.
@@ -129,6 +131,8 @@ func (s *cloneRead) readArgs() {
 	s.facts.SubpathExplicit = strings.TrimSpace(s.facts.Options.Subpath) != ""
 }
 
+// readLayout reads the records origin's layout: whether it holds a board, its records branches,
+// and whether it rules this clone out.
 func (s *cloneRead) readLayout(reader *snapshotReader) {
 	layout, err := readOriginLayout(reader.repo(s.facts.Cwd), s.facts.Options.WeftURL)
 	if err == nil {
@@ -182,7 +186,6 @@ func (s *cloneRead) readHub(reader *snapshotReader) {
 }
 
 // readStandingHub reads whether the hub at hubPath is whole, and for any other hub the work in it that origin lacks.
-// A hub whose work cannot be read is itself the error, which names the move aside.
 func readStandingHub(reader *snapshotReader, hubPath string) (completed bool, work fabriccore.HubWork, err error) {
 	if hubCloneCompleted(reader, hubPath) {
 		return true, fabriccore.HubWork{}, nil
@@ -194,6 +197,8 @@ func readStandingHub(reader *snapshotReader, hubPath string) (completed bool, wo
 	return false, work, nil
 }
 
+// readProbe reads the binding, anchor and shortname evidence in the records origin's HEAD commit,
+// settles the code URL against the supplied one, and checks a supplied shortname.
 func (s *cloneRead) readProbe(reader *snapshotReader) {
 	opts := s.facts.Options
 	probe, err := probeWeftBinding(reader, s.facts.Cwd, opts.WeftURL)
@@ -215,6 +220,7 @@ func (s *cloneRead) readProbe(reader *snapshotReader) {
 	s.validateShortname()
 }
 
+// validateShortname checks a supplied shortname.
 func (s *cloneRead) validateShortname() {
 	if supplied := s.facts.Options.Shortname; supplied != "" {
 		s.facts.ShortnameErr = agentname.ValidateShortname(supplied)
@@ -251,6 +257,8 @@ func (s *cloneRead) readCode(reader *snapshotReader) {
 	s.facts.CodeBranch, s.facts.CodeBranchErr = checkedOutBranch(code, s.facts.CodePath, "warp prime")
 }
 
+// readBoardRecords reads the binding and shortname on the board the records store tracks,
+// settles the code URL against the weft URL, and checks a supplied shortname.
 func (s *cloneRead) readBoardRecords(reader *snapshotReader) {
 	opts := s.facts.Options
 	warp, warpFound, shortname, shortnameFound, err := readJoinedBoardRecords(reader.repo(s.facts.RecordsPath), opts.WeftURL)
@@ -264,6 +272,9 @@ func (s *cloneRead) readBoardRecords(reader *snapshotReader) {
 	s.validateShortname()
 }
 
+// readAnchor reads the anchor the records clone marks.
+// With no marker read, it reads whether a superseded marker stands in the board
+// and whether the requested subpath is a directory in the code clone.
 func (s *cloneRead) readAnchor() {
 	data, err := os.ReadFile(filepath.Join(s.facts.RecordsPath, lymcwd.AnchorFileName))
 	if err == nil {
@@ -278,6 +289,7 @@ func (s *cloneRead) readAnchor() {
 	s.facts.SubpathIsDir = statErr == nil && info.IsDir()
 }
 
+// readPrime resolves the prime's layout at the marked anchor, or at the requested subpath when none is marked.
 func (s *cloneRead) readPrime() {
 	anchor := s.facts.Subpath
 	if s.facts.AnchorMarked {
@@ -293,8 +305,7 @@ func (s *cloneRead) readPrime() {
 }
 
 // runHubCreate creates the hub directory at the action's Path exclusively and keeps the proof that it did.
-// os.Mkdir's EEXIST is the collision guarantee, where MkdirAll would silently accept a concurrent clone's hub.
-// A hub that appeared during the origin probes is refused as one that stood before them.
+// Never create it with os.MkdirAll, which would silently accept a concurrent clone's hub.
 func runHubCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	opts := *action.Clone
 	if _, err := os.Stat(action.Path); err == nil && !opts.Reset {
@@ -326,6 +337,8 @@ func runRepoClone(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 	return fabriccore.Produced{}, nil
 }
 
+// runRecordsStoreInit makes the one-repository records store at the action's Path from the URL Ref.
+// With Origin set, it also fetches the store's records.
 func runRecordsStoreInit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := initRecordsStore(env.reader.repo(action.Path), action.Ref, action.Path, action.Origin); err != nil {
 		return fabriccore.Produced{}, err
@@ -334,6 +347,8 @@ func runRecordsStoreInit(env *runEnv, action fabriccore.Action) (fabriccore.Prod
 	return fabriccore.Produced{}, nil
 }
 
+// runRecordsPrimary checks the records store at the action's Path out onto the records branch of the code branch Ref.
+// With OneRepository set, it also records that branch in the store.
 func runRecordsPrimary(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := suffixWeftPrimaryBranch(env.reader.repo(action.Path), action.Path, action.Ref); err != nil {
 		return fabriccore.Produced{}, err
@@ -348,6 +363,7 @@ func runRecordsPrimary(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 	return fabriccore.Produced{}, nil
 }
 
+// runBoardWorktree makes the board worktree at the action's Path, on the branch Ref of the records store Paths[0].
 func runBoardWorktree(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := ensureBoardWorktree(env.reader.repo(action.Paths[0]), action.Paths[0], action.Ref, action.Path); err != nil {
 		return fabriccore.Produced{}, err
@@ -356,6 +372,7 @@ func runBoardWorktree(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{}, nil
 }
 
+// runExcludeWrite seeds the exclude entries of the records artifacts in the worktree at the action's Path.
 func runExcludeWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := seedWeftArtifactExcludes(env.reader.repo(action.Path), action.Path); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("seed weft artifact excludes in board worktree: %w", err)
@@ -363,6 +380,7 @@ func runExcludeWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	return fabriccore.Produced{}, nil
 }
 
+// runScratchDir makes the hub's never-tracked directory at the action's Path.
 func runScratchDir(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := os.MkdirAll(action.Path, 0o755); err != nil {
 		return fabriccore.Produced{}, err
@@ -371,6 +389,7 @@ func runScratchDir(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	return fabriccore.Produced{}, nil
 }
 
+// runBindingWrite records the code URL Ref in the board at the action's Path, uncommitted.
 func runBindingWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := writeWarpBinding(action.Path, action.Ref); err != nil {
 		return fabriccore.Produced{}, err
@@ -379,6 +398,7 @@ func runBindingWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	return fabriccore.Produced{}, nil
 }
 
+// runShortnameWrite records the shortname Ref in the board at the action's Path, uncommitted.
 func runShortnameWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := WriteShortname(action.Path, action.Ref); err != nil {
 		return fabriccore.Produced{}, err

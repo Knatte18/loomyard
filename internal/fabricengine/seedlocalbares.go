@@ -49,6 +49,9 @@ func SeedLocalOrigin(dir string) (string, error) {
 	return origin, nil
 }
 
+// seedReadmeBare creates a bare repository at bare on main, holding one commit with a root README,
+// with background maintenance off.
+// cwd is an existing directory to create it from.
 func seedReadmeBare(reader *snapshotReader, cwd, bare string) error {
 	if err := initQuietBare(reader, cwd, bare); err != nil {
 		return err
@@ -70,6 +73,7 @@ func initQuietBare(reader *snapshotReader, cwd, bare string) error {
 	return nil
 }
 
+// commitReadmeOnMain creates main in the empty bare repository repo at bare, holding one commit with a root README.
 func commitReadmeOnMain(repo *gitrepo.Repo, bare string) error {
 	blob, err := repo.WriteBlob([]byte(seededReadmeText))
 	if err != nil {

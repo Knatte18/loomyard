@@ -1,7 +1,6 @@
-// amendment.go implements the Bouncer's new review generation over a changed subject.
-// It holds the archive and the generation record that start it.
-// It also holds the amendment allowance that bounds an amendment's rounds.
-// AmendmentNote is the text that scopes an amendment's review to the change.
+// amendment.go implements the Bouncer's new review generation over a changed subject,
+// with the archive and generation record that start it, the allowance that bounds an amendment's rounds
+// and the note that scopes an amendment's review to the change.
 
 package shedadapters
 
@@ -16,15 +15,12 @@ import (
 )
 
 // startNextGeneration starts the generation that follows settled.
-// It archives the run directory with the records travelling along.
-// It writes the generation record with the next number.
+// It archives the run directory with the records travelling along,
+// and writes the generation record with the next number.
 // A generation is full when cfg.FullGeneration selects it;
 // it then carries no Amendment mark and no base.
 // Any other generation is an amendment and carries the Amendment mark and base.
-// An amendment with an allowance of 0 settles through approveWithoutReview, and every other generation seeds.
-// A failed archive degrades.
-// A Call that fails after the archive leaves the generation record naming a generation no seed has run for,
-// and the next Call's seed takes it from there.
+// An amendment with an allowance of 0 is approved without review, and every other generation is seeded.
 func (b *Bouncer) startNextGeneration(ctx context.Context, settled settleRecord, base string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	amendment := !b.cfg.FullGeneration
 
@@ -50,7 +46,7 @@ func (b *Bouncer) startNextGeneration(ctx context.Context, settled settleRecord,
 }
 
 // amendment returns the run directory's generation record and true when it marks an amendment.
-// An unreadable record warns and reports false, so the budget and hard cap fall back to the perch's own.
+// An unreadable record is only logged and reports false.
 func (b *Bouncer) amendment() (generationRecord, bool) {
 	generation, found, err := readGenerationRecord(b.cfg.RunDir)
 	if err != nil {
@@ -60,15 +56,15 @@ func (b *Bouncer) amendment() (generationRecord, bool) {
 	return generation, found && generation.Amendment
 }
 
-// AmendmentNote renders the note that scopes an amendment's review to its change.
-// The note is built from the run directory's generation record, and the seed, the reviewers and the judge read it.
+// AmendmentNote renders the note that scopes an amendment's review to its change,
+// from the generation record in runDir.
 // The note is `none` outside an amendment.
 // For a document the note limits the review to the artifacts' change since the commit the record's base names.
-// For a code segment the settled side is the stored settle-record.patch.
-// The current side is the working-tree diff against the current merge base.
-// It includes untracked files outside the exclusion set.
-// A change already uncommitted at the settle is never shown as new;
-// parent changes a merge brought are left out.
+// For a code segment it names the stored settle-record.patch as the settled side
+// and the working-tree diff against the current merge base as the current side,
+// untracked files outside the exclusion set included.
+// It says that a change already uncommitted at the settle is not new,
+// and that parent changes a merge brought are left out.
 func AmendmentNote(runDir string) string {
 	generation, found, err := readGenerationRecord(runDir)
 	if err != nil {

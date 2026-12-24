@@ -1,4 +1,5 @@
-// entries_format_test.go covers which rows run the told format step, and that it runs after every other step of a row.
+// entries_format_test.go covers which rows run the told format step,
+// and that it runs after every other step of a row.
 
 package shedrecipe
 
@@ -67,7 +68,6 @@ func TestFormatStep_BuildRowsRunItLast(t *testing.T) {
 	}
 }
 
-// TestFormatStep_FixRows drives one call of a fix row whose fixer finished.
 func TestFormatStep_FixRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

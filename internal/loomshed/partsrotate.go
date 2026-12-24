@@ -30,19 +30,18 @@ func NewPartsDirRotator(anchorPath string, now func() time.Time) func() (string,
 }
 
 // NewPartsPlanRotator returns the fresh-spawn preparation for Parts-Plan-Write:
-// the closure that archives every part directory and the join record under anchorPath.
-// It keeps the parts file and then rotates the plan directory.
-// The parts archive runs first, so a retry never loses the prior-plan block.
-// A failed step leaves the plan directory in place.
-// On a retry, the parts archive finds nothing left to move,
-// and the plan rotation still announces the prior plan.
-// The closure returns the plan rotation's prompt amendment, which the producer sets as the chair's prior-plan block.
-// stencilsDir and archiveRunRecord are passed on to the plan rotation.
+// the closure that archives every part directory and the join record under anchorPath,
+// keeps the parts file and rotates the plan directory.
+// The closure returns the plan rotation's prompt amendment, the chair's prior-plan block.
+// stencilsDir holds the stencil that block renders from,
+// and archiveRunRecord archives the run record into the directory it is handed.
 // A nil now defaults to time.Now.
 func NewPartsPlanRotator(anchorPath, stencilsDir string, archiveRunRecord func(dest string) error, now func() time.Time) func() (string, error) {
 	rotatePlan := NewPlanDirRotator(anchorPath, stencilsDir, archiveRunRecord, now)
 	partsFileName := filepath.Base(partsparser.File(anchorPath))
 	return func() (string, error) {
+		// Do not rotate the plan before the parts archive succeeds:
+		// a retry after a failed archive would then lose the prior-plan block.
 		if err := archivePartsEntries(anchorPath, func(name string) bool { return name == partsFileName }, now); err != nil {
 			return "", fmt.Errorf("loomshed: rotate stale parts directory: %w", err)
 		}
@@ -51,7 +50,7 @@ func NewPartsPlanRotator(anchorPath, stencilsDir string, archiveRunRecord func(d
 }
 
 // archivePartsEntries moves the top-level entries of anchorPath's parts directory into a new archive directory.
-// It skips entries that begin with partsparser.ArchivePrefix and entries for which keep returns true.
+// It skips entries for which keep returns true.
 // Earlier archives stay in place, so archives never nest.
 // An absent parts directory, or one with nothing to move, is a no-op that creates nothing.
 // A nil now defaults to time.Now.
@@ -94,8 +93,7 @@ func archivePartsEntries(anchorPath string, keep func(name string) bool, now fun
 }
 
 // firstFreePartsArchivePath returns the first unused archive directory path under partsDir.
-// The name is partsparser.ArchivePrefix and stamp, followed by an empty suffix, then "-1", "-2", and so on.
-// Any os.Stat error other than not-exist is returned as-is.
+// The name is the archive prefix and stamp, followed by an empty suffix, then "-1", "-2", and so on.
 func firstFreePartsArchivePath(partsDir, stamp string) (string, error) {
 	for n := 0; ; n++ {
 		suffix := ""

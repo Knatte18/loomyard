@@ -1,4 +1,4 @@
-// imports_enforcement_test.go enforces that fabric's three packages import nothing above fabric.
+// imports_enforcement_test.go enforces that fabric's packages import nothing above fabric.
 // It covers their test files and the closure of their production imports.
 
 package fabriccore

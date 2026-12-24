@@ -29,13 +29,13 @@ import (
 // endedRun is the slug of the run origin's ledger holds as ended.
 const endedRun = "neve"
 
-// endedRunBoard is a board file holding the run endedRun with the given status.
+// endedRunBoard returns a board file holding the run endedRun with the given status.
 func endedRunBoard(status string) string {
 	return boardkit.BoardFile(`{"slug":"` + endedRun + `","title":"` + endedRun +
 		`","kind":"task","labels":["bug"],"issues":[],"depends_on":[],"status":"` + status + `"}`)
 }
 
-// runAt is a running status at producer whose history holds one finished row per name in history.
+// runAt returns a running status at producer whose history holds one finished row per name in history.
 func runAt(producer string, history ...string) *shedengine.Status {
 	status := &shedengine.Status{CurrentProducer: producer, State: shedengine.StateRunning}
 	for i, row := range history {
@@ -45,13 +45,11 @@ func runAt(producer string, history ...string) *shedengine.Status {
 	return status
 }
 
-// TestReplayFinalizeCheck pulls a prime whose records side both machines moved.
-// The prime holds a local commit of a run origin's ledger ended.
-// Each row names the rule of the Finalize check it alone guards.
 func TestReplayFinalizeCheck(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	// Each row names the rule of the Finalize check it alone guards.
 	tests := []struct {
 		name string
 		// pair is the status of the run's own pair, nil for a pair that is gone unless undecodable is set.
@@ -149,7 +147,7 @@ func TestReplayRefusesAnUnsuppliedCodec(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	boardkit.InstallReplay(t)
-	// boardOfEndedRun is a hub whose board holds a local commit of a run origin's ledger has since ended.
+	// boardOfEndedRun returns a hub whose board holds a local commit of a run origin's ledger has since ended.
 	boardOfEndedRun := func(t *testing.T) (h *hubforge.Hub, tip string) {
 		t.Helper()
 		h = hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})

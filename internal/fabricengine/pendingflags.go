@@ -33,6 +33,7 @@ var errPendingFlagCorrupt = errors.New("fabricengine: pending flag does not deco
 
 var takenFlagCounter atomic.Uint64
 
+// pendingFlagPath returns the path of side's pending flag in lockDir.
 func pendingFlagPath(lockDir, side string) string {
 	return filepath.Join(lockDir, "pending."+side)
 }
@@ -40,7 +41,7 @@ func pendingFlagPath(lockDir, side string) string {
 // exitDeferred ends a detached push child that a pause covers.
 var exitDeferred = func() { os.Exit(0) }
 
-// pushDeferral returns the function a detached push child's gate calls when a pause covers it:
+// pushDeferral returns the function to call when a pause covers a detached push child:
 // it marks every owed side pending again and calls exit, so the push is deferred and not failed.
 // After earlier steps pushed, the flags put back may name sides with nothing left to push.
 func pushDeferral(lockDir string, owed map[string]fabriclayout.PushSpawn, exit func()) func() {
@@ -82,11 +83,11 @@ func markPending(lockDir string, owed map[string]fabriclayout.PushSpawn) error {
 }
 
 // takePending takes side's pending flag out of lockDir and reports whether one was there.
-// It renames the flag to a name private to this call before reading and removing it,
-// so a writer's rename onto the flag path never meets a sharing violation.
 // A flag that does not decode is still removed and reported found, with an error wrapping errPendingFlagCorrupt.
 func takePending(lockDir, side string) (req fabriclayout.PushSpawn, found bool, err error) {
 	flag := pendingFlagPath(lockDir, side)
+	// The flag is renamed to a name private to this call before it is read and removed,
+	// so a writer's rename onto the flag path never meets a sharing violation.
 	taken := fmt.Sprintf("%s.taken.%d.%d", flag, os.Getpid(), takenFlagCounter.Add(1))
 	if err := os.Rename(flag, taken); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -108,16 +109,13 @@ func takePending(lockDir, side string) (req fabriclayout.PushSpawn, found bool, 
 	return req, true, nil
 }
 
-// coalesceFlagged is the holder loop of fabric.push.lock under lockDir.
-// It marks the owed sides pending and acquires the lock.
-// It then runs step with the owed flags taken, while step reports progress.
-// It passes the pause gate ctx carries, else the process's, before each acquire.
-// It stays admitted until it releases the lock, so a pause never holds it while other pushers wait on it.
-// A wait there that the carried gate's context ends returns that context's error, with the flags left pending.
-// After releasing it re-reads the flags, and a flag of an owed side set again sends it back to acquiring.
+// coalesceFlagged marks the owed sides pending in lockDir and runs step under fabric.push.lock there.
+// It takes the lock through acquire, and runs step while step reports progress, taking the owed flags before each run.
+// Each acquire passes the pause gate ctx carries, else the process's,
+// and stays admitted until the release, so a pause never holds it while other pushers wait on it.
+// A flag of an owed side found set again after the release has it take the lock and run step again.
 // acquired is false only when the first acquire missed, which leaves the commits and flags to the current holder;
 // a missed re-acquire after a step ran reports true, since the caller's own push landed.
-// A step error releases the lock and is returned.
 func coalesceFlagged(ctx context.Context, lockDir string, owed map[string]fabriclayout.PushSpawn, acquire func(lockPath string) (*lock.FileLock, bool, error), step func() (progressed bool, err error)) (acquired bool, err error) {
 	if err := markPending(lockDir, owed); err != nil {
 		return false, err
@@ -173,6 +171,7 @@ func runHeld(release func() error, lockDir string, owed map[string]fabriclayout.
 	}
 }
 
+// ownedFlagSet reports whether lockDir holds the pending flag of any owed side.
 func ownedFlagSet(lockDir string, owed map[string]fabriclayout.PushSpawn) bool {
 	for side := range owed {
 		if _, err := os.Stat(pendingFlagPath(lockDir, side)); err == nil {

@@ -1,9 +1,6 @@
-// burlerfix_test.go tests BurlerFixProducer over shedfake.BurlerHalfRunner.
-// It covers the refusal of a round with no accepted review.
-// It also covers the fix a finished round carries and records, and the decision findings it sends to the parent.
-// It also covers the gate-failed and changed-review exits with their archive sets, and the row's next call after each.
-// It also covers every other failure exit and the reason a fixer that runs again is told.
-// It also covers cancellation, and probe and resume.
+// burlerfix_test.go tests BurlerFixProducer over a fake half runner: the refusal of a round with no accepted review,
+// the finished fix, the gate-failed, changed-review and other failure exits, with their records, archives and next calls,
+// decision findings sent to the parent, the reason a rerun fixer is told, cancellation, and probe and resume.
 
 package shedadapters
 
@@ -27,7 +24,6 @@ import (
 )
 
 // newFixProducer builds a BurlerFixProducer over runDir, with its review row named "burler-review".
-// It fails the test on a constructor error.
 func newFixProducer(t *testing.T, runDir string, runner *shedfake.BurlerHalfRunner, spec halfProducerSpec) *BurlerFixProducer {
 	t.Helper()
 	p, err := NewBurlerFixProducer("burler-fix", "burler-review", BurlerHalfDeps{Runner: runner, Models: spec.models, Fans: spec.fans, RequiresFans: spec.requiresFans, GateFindingsPath: spec.gateFindingsPath, NotifyParent: spec.notifyParent, DecisionsEscalated: spec.decisionsEscalated, Assist: spec.assist, Parent: spec.parent, Snapshot: spec.snapshot, DecisionRecordPath: spec.decisionRecordPath, GotoVerb: spec.gotoVerb, ResumeVerb: spec.resumeVerb}, spec.profile, spec.opts, runDir, spec.now)
@@ -51,7 +47,8 @@ func TestBurlerFixProducer_Call_RefusesARoundWithNoAcceptedReview(t *testing.T) 
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, runDir string)
-		// gotoVerb and resumeVerb are the told verbs of a driver other than loom; wantWayForward is the clause they give.
+		// gotoVerb and resumeVerb are the told verbs of a driver other than loom;
+		// wantWayForward is the clause they give.
 		gotoVerb, resumeVerb, wantWayForward string
 	}{
 		{name: "an empty run directory", setup: func(t *testing.T, runDir string) {}},
@@ -151,13 +148,15 @@ func TestBurlerFixProducer_Call_FinishedFixIsRecorded(t *testing.T) {
 		name      string
 		result    burlerengine.FixResult
 		wantSpans []shedengine.GateSpan
-		// recorded says the round's record carries fans_recorded with recordedFixFan; requiresFans is the row's deps flag.
+		// recorded says the round's record carries fans_recorded with recordedFixFan;
+		// requiresFans is the row's deps flag.
 		recorded       bool
 		recordedFixFan string
 		requiresFans   bool
 		wantFixFan     string
 		wantForks      *int
-		// notifier and escalated set the spec's decision routing; wantRouted is the flag the round's snapshot record holds.
+		// notifier and escalated set the spec's decision routing;
+		// wantRouted is the flag the round's snapshot record holds.
 		notifier   bool
 		escalated  bool
 		wantRouted bool
@@ -354,16 +353,6 @@ func TestBurlerFixProducer_Call_SendsDecisionFindingsToTheParent(t *testing.T) {
 	})
 }
 
-// TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound proves a finished fixer whose gate failed:
-// a counted Stuck with an empty Path, the gate's reason and attempts.
-// A changed review is a hard error ending with the way forward;
-// both exits archive the review, fixer report and acceptance record together and drop the round's rerun record.
-// A resume makes the row's next call once the gate-failed exit's counted Stuck blocked the run.
-// That call hands on BudgetExempt with an empty Path and spawns nothing; after a changed review it still refuses.
-// A gate that failed terminally halts the run with the gate's stop and log path instead.
-// A budget stop over a fixer report that parses archives nothing.
-// The row's next call then hands the kept round on for judgment.
-// Any other stop, or a report that does not parse, archives the fixer report alone, so a resume runs the fixer again.
 func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -391,7 +380,8 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 		keepFindings bool
 		// preWritten plants a file at the findings path before the call.
 		preWritten bool
-		// wantFindings is the findings file's wanted text, and "" means no file is left.
+		// wantFindings is the findings file's wanted text,
+		// and "" means no file is left.
 		wantFindings string
 		// finished marks a fix whose gate passed: a hand-on that archives nothing.
 		finished bool
@@ -550,7 +540,7 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 	}
 }
 
-// TestBurlerFixProducer_Call_FailureExits table-drives every other way a fix ends without finishing:
+// TestBurlerFixProducer_Call_FailureExits proves the outcome of every other way a fix ends without finishing:
 // a died/timeout attempt is retried under the token <n>b.
 // Two in a row, a runner error and an unrecognized outcome are hard errors;
 // each archives the fixer report alone and keeps the accepted review and its record.
@@ -639,7 +629,8 @@ func TestBurlerFixProducer_Call_TellsARerunFixerWhy(t *testing.T) {
 		reportOnFix []int
 		// recorded plants a rerun record in round 1's snapshot before the first call.
 		recorded *fixerRerunRecord
-		// want holds the rerun each Fix call is given; a Report of stamped stands for the archived report's path.
+		// want holds the rerun each Fix call is given;
+		// a Report of stamped stands for the archived report's path.
 		want []burlerengine.FixRerun
 	}{
 		{
@@ -733,6 +724,7 @@ type resumeWritingRunner struct {
 	before func()
 }
 
+// ResumeFix runs before, then returns what the embedded runner's ResumeFix returns.
 func (r resumeWritingRunner) ResumeFix(p burlerengine.Profile, opts burlerengine.RunOpts, digest string, live burlerengine.LiveHalf) (burlerengine.FixResult, error) {
 	r.before()
 	return r.BurlerHalfRunner.ResumeFix(p, opts, digest, live)
@@ -740,7 +732,8 @@ func (r resumeWritingRunner) ResumeFix(p burlerengine.Profile, opts burlerengine
 
 // TestBurlerFixProducer_Call_Cancellation proves a cancelled context returns the cancellation error.
 // That holds before the call and during a failing attempt.
-// After a finished fix it still holds, and the finished round's artifacts survive.
+// After a finished fix it still holds,
+// and the finished round's artifacts survive.
 func TestBurlerFixProducer_Call_Cancellation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -795,12 +788,6 @@ func TestBurlerFixProducer_Call_Cancellation(t *testing.T) {
 	})
 }
 
-// TestBurlerFixProducer_Call_ProbeAndResume proves a live fixer is probed before anything is archived;
-// it is resumed under the recorded digest, not respawned.
-// A resumed finished fix is mapped like a spawned one;
-// a resumed death falls through to a fresh attempt, and a half that is not live proceeds to the spawn.
-// A probe error or an unstoppable fixer returns bare, and a resumed changed review archives the whole round.
-// A fixer that follows a dead resumed session which wrote the fixer report is told why, with that report archived.
 func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,5 @@
-// conformance_test.go holds the checks every registry entry must pass, ranged over Names() so a new entry cannot skip them silently.
+// conformance_test.go holds the checks every registry entry must pass;
+// a new entry cannot skip them silently.
 
 package shedrecipe
 
@@ -18,17 +19,17 @@ type constructionFailure struct {
 	want string
 }
 
-// envFailure is the refusal of the Env change edit makes, naming field.
+// envFailure returns the refusal of the Env change edit makes, naming field.
 func envFailure(field string, edit func(*Env)) constructionFailure {
 	return constructionFailure{name: field, change: func(env *Env, _ Config) { edit(env) }, want: field}
 }
 
-// keyFailure is the refusal of the unknown Config key.
+// keyFailure returns the refusal of the unknown Config key.
 func keyFailure(key string) constructionFailure {
 	return constructionFailure{name: "Key_" + key, change: func(_ *Env, cfg Config) { cfg[key] = "x" }, want: key}
 }
 
-// nestedKeyFailure is the refusal of an unknown key in the map the path of keys leads to, creating a missing map.
+// nestedKeyFailure returns the refusal of an unknown key in the map the path of keys leads to, creating a missing map.
 func nestedKeyFailure(key string, path ...string) constructionFailure {
 	name := "Key"
 	for _, step := range path {
@@ -48,7 +49,7 @@ func nestedKeyFailure(key string, path ...string) constructionFailure {
 	}, want: key}
 }
 
-// zeroFailures is one refusal per field zeroEnvField blanks.
+// zeroFailures returns one refusal per field in fields, each of an Env with that field blanked.
 func zeroFailures(fields ...string) []constructionFailure {
 	failures := make([]constructionFailure, len(fields))
 	for i, field := range fields {
@@ -68,7 +69,7 @@ func lifecycleFailures(seams ...constructionFailure) []constructionFailure {
 	)
 }
 
-// burlerHalfFailures is the refusals both Burler halves owe, followed by own.
+// burlerHalfFailures returns the refusals both Burler halves owe, followed by own.
 func burlerHalfFailures(own ...constructionFailure) []constructionFailure {
 	return append([]constructionFailure{
 		envFailure("RunRoot", func(e *Env) { e.RunRoot = "" }),
@@ -79,14 +80,14 @@ func burlerHalfFailures(own ...constructionFailure) []constructionFailure {
 	}, own...)
 }
 
-// minimalEntry builds the Env and Config an entry needs to construct successfully, and lists what it refuses over them.
+// minimalEntry is the Env and Config an entry needs to construct successfully, and what it refuses over them.
 type minimalEntry struct {
 	env      func(t *testing.T) Env
 	cfg      func(t *testing.T, env Env) Config
 	failures []constructionFailure
 }
 
-// emptyConfig is the Config of an entry that requires no keys.
+// emptyConfig returns the Config of an entry that requires no keys.
 func emptyConfig(*testing.T, Env) Config { return Config{} }
 
 // minimalEntries maps every registry name to a valid construction input and its refusals.

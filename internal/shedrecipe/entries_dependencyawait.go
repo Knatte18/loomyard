@@ -1,5 +1,5 @@
 // entries_dependencyawait.go implements dependencyAwaitEntry, the Constructor for the "DependencyAwait" registry row.
-// It also fills the after-plan phase's re-align seams from the drift, landing and plan gate wiring of Env.
+// It also fills the after-plan phase's re-align seams.
 
 package shedrecipe
 
@@ -22,7 +22,7 @@ import (
 const (
 	// dependencyAwaitPhaseKey names the phase the row runs in.
 	dependencyAwaitPhaseKey = "phase"
-	// realignCapSettingKey names the setting holding the re-align cap in cards, read by the after-plan phase.
+	// realignCapSettingKey names the setting holding the after-plan phase's re-align cap in cards.
 	realignCapSettingKey = "realign_cap_setting"
 )
 
@@ -32,13 +32,10 @@ const (
 // The after-plan phase reads its re-align cap from that setting at call time.
 // The record and its lock must be absolute.
 // The Pending, CommittedRecord, CommitRecord and SetAheadOf seams of Env.DependencyAwait must be non-nil.
-// The row merges the parent through landingshed.MergeParent over Env.Landing, with the row's name as the producer.
+// The row merges the parent as Env.Landing describes, with the row's name as the producer.
 // It sets the aligned tip in Env.Landing's merge record, writing that record anew when it is absent or does not decode.
-// The after-plan phase's seams are filled here and check what they read when called:
-// The re-capture runs driftengine.Recapture over Env.Drift.
-// The plan gate runs over Env.AnchorPath, Env.WorktreeRoot and Env.PlanIndex with the snapshot exemption set aside.
-// The re-align fixer runs landingshed.RunAheadAlign over Env.Landing.
-// It returns loomshed.NewDependencyAwait over those deps.
+// In the after-plan phase, the re-capture reads Env.Drift and the re-align fixer reads Env.Landing.
+// That phase's plan gate reads Env.AnchorPath, Env.WorktreeRoot and Env.PlanIndex, with the snapshot exemption set aside.
 func dependencyAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "DependencyAwait"
 	if err := configRejectUnknown(cfg, dependencyAwaitPhaseKey, realignCapSettingKey); err != nil {
@@ -171,7 +168,7 @@ func fillRealignSeams(entry string, row RowIdentity, cfg Config, env Env, deps *
 	}
 }
 
-// renderLandingCommits names each dependency's landing commits in slug order, as one line for the fixer's prompt.
+// renderLandingCommits names each dependency's landing commits in slug order, as one line.
 // A dependency with none in the range says so.
 func renderLandingCommits(slugs []string, commits map[string][]string) string {
 	if len(slugs) == 0 {
@@ -191,9 +188,6 @@ func renderLandingCommits(slugs []string, commits map[string][]string) string {
 }
 
 // realignCap returns the re-align cap the row's realign_cap_setting names, and that setting's full name.
-// A row that names no setting is refused.
-// So are a value that is not a whole number and one below 1.
-// Each refusal names its way forward.
 func realignCap(entry string, row RowIdentity, cfg Config, env Env) (int, string, error) {
 	value, ref, named, err := readSetting(entry, row, cfg, realignCapSettingKey, env)
 	if err != nil {

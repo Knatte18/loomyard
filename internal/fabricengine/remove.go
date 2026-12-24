@@ -21,14 +21,18 @@ import (
 )
 
 // ErrPairSiblingDirty is the sentinel a no-force refusal wraps when the pair's other worktree is dirty.
-// Changes inside the record pathspec never raise it: they are committed before the archive.
+// Changes inside the record pathspec never raise it.
 // The message names neither side of the pair.
 var ErrPairSiblingDirty = errors.New("the pair's sibling worktree has uncommitted changes")
 
+// siblingDirtyRefusal is a refusal over a dirty sibling worktree.
+// Its text is msg, and it unwraps to ErrPairSiblingDirty.
 type siblingDirtyRefusal struct{ msg string }
 
+// Error implements error.
 func (e siblingDirtyRefusal) Error() string { return e.msg }
 
+// Unwrap returns ErrPairSiblingDirty.
 func (e siblingDirtyRefusal) Unwrap() error { return ErrPairSiblingDirty }
 
 // ErrPairNotFound is the sentinel an error wraps when no trace of the pair remains.
@@ -43,39 +47,31 @@ var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the 
 // Remove removes a paired warp and weft worktree with all of its artifacts.
 // Without force both worktrees must be clean; with force, uncommitted changes in them are discarded.
 // The sibling's dirtiness inside the record pathspec is no refusal: it is committed first, so the archive covers it.
-// A refusal leaves the hub and the weft origin untouched.
 // Before its first teardown mutation, Remove tags the pair's local weft tip as archive/<slug>/<tip>.
 // The tag is reported in ArchiveTag.
-// A failed tag returns an error wrapping ErrArchiveFailed with everything still in place, so a re-run retries it.
 // Force does not skip the tag; a weft repo with no origin proceeds untagged, with ArchiveSkippedReason set.
-// The pair's branches are read from the pair before any teardown, so a pair made under an earlier prefix is found;
-// with no worktree or local branch left, origin names them.
-// The local warp branch is deleted through the destructive gate.
-// The gate's refusal fills CodeBranchKeptReason without failing Remove, and force never answers it.
+// A pair made under an earlier branch prefix is found too;
+// with no worktree or local branch left, origin names its branches.
+// A refusal to delete the local warp branch fills CodeBranchKeptReason without failing Remove,
+// and force never answers it.
 // A pair a checkout left on another branch also loses the slug's own branches:
 // its own records tip is archived, and its own local branches and, with remote, their copies on origin are deleted.
 // The branch it stood on is deleted locally alone, so a colleague's branch it checked out stays on origin.
 // With no pair name left locally, a branch ending in "/" and the slug can count as the pair's own.
 // It does so only while origin holds no task or records branch under one of the slug's own names.
 // The remote steps run last, in a detached child that holds the pair's teardown lock, and Remove reports RemoteHandedOff.
-// Each remote delete holds a lease on the origin tip it observed, so a branch that origin moved since is kept.
+// A branch that origin moved after its tip was observed is kept.
 // A failed remote step is logged and mailed to the hub's orch with its way forward.
 // In a test binary the remote steps run in process, and an archive failure is returned as the error.
 // A pair whose task worktree is already gone is finished rather than refused.
-// The steps are then reported in Steps and Finished is set;
-// with nothing of the pair left it returns an error wrapping ErrPairNotFound.
+// The steps are then reported in Steps and Finished is set.
 // A records worktree directory that an earlier removal left on disk after git dropped its registration is finished too:
 // it is deleted with no dirtiness read and no records commit.
 // A path at the task worktree's location that is not a registered linked worktree is reported in StrayPath.
 // It is never deleted.
-// A late writer may refill that path after the removal,
-// so a directory there is removed once more after the sibling's teardown;
-// if that fails, Remove finishes the teardown and returns an error wrapping ErrStrayPathKept.
-// The teardown child takes the pair's teardown lock exclusive after the refusals and before the first mutation.
-// It waits at most the topology's teardown wait for a push of the pair to let go;
-// when the wait runs out, Remove returns an error wrapping ErrPairPushRunning before any mutation.
-// A failure after taking the lock that leaves a worktree in place releases it and spawns no push,
-// so the pair's next synchronous push carries its commits.
+// A late writer may refill the task worktree's path after the removal,
+// so a directory there is removed once more after the sibling's teardown.
+// Before the first mutation, Remove waits at most the topology's teardown wait for a push of the pair to let go.
 // After a successful teardown, Remove disables auto gc in both hub stores and compacts each, best-effort.
 // A daily compaction drops expired local archive tags origin holds and repacks.
 // Between those, it runs `git gc --auto` while no other pair is live.
@@ -87,22 +83,21 @@ func (t *Topology) Remove(l *lymcwd.Location, slug string, force, remote bool, r
 }
 
 // RemoveDiscardingTaskBranch removes the slug's paired warp and weft worktrees, with their origin steps.
-// Uncommitted changes refuse it unless force is set, and rerun is the command that retries it.
-// A detached child runs the remote steps and then discards the slug's task branch, whether or not its work landed.
+// With force, uncommitted changes in them are discarded, and rerun is the command that retries the removal.
+// The remote steps run in a detached child that holds the pair's teardown lock.
+// After them it discards the slug's task branch, whether or not its work landed, but only when no remote step failed.
 // The discard archives the branch and deletes it, locally and on origin.
-// The child holds the pair's teardown lock, and it discards only when no remote step failed;
-// so the caller waits on neither, and a failed discard is mailed with the remote steps' notice.
+// The caller waits on neither, and a failed discard is mailed with the remote steps' notice.
 func (t *Topology) RemoveDiscardingTaskBranch(l *lymcwd.Location, slug string, force bool, rerun string) (fabriclayout.RemoveResult, error) {
 	return t.removePair(l, slug, force, true, false, true, rerun)
 }
 
 // RemoveLocal removes a paired warp and weft worktree without any origin step and without waiting on another writer.
-// It makes every refusal of removal, with force answering dirtiness only.
-// A held teardown lock or weft write lock returns an error wrapping ErrPairBusy with nothing changed.
-// It commits the sibling's pending records, then puts a local set-aside/<slug>/<sha> tag on the weft tip.
+// With force, uncommitted changes in the worktrees are discarded; force answers dirtiness only.
+// The sibling's pending records are committed, and the weft tip gets a local set-aside/<slug>/<sha> tag.
 // That tag stands in place of the pushed archive tag and is reported in SetAsideTag.
 // It skips the store housekeeping.
-// It regenerates the hub workspace file with one attempt at its lock and reports WorkspaceSkipped when the lock is held.
+// It regenerates the hub workspace file without waiting for its lock, and reports WorkspaceSkipped when the lock is held.
 // The branch deletions keep their gates.
 func (t *Topology) RemoveLocal(l *lymcwd.Location, slug string, force bool) (res fabriclayout.RemoveResult, err error) {
 	return t.removePair(l, slug, force, false, true, false, "")
@@ -218,6 +213,7 @@ func (t *Topology) removePair(l *lymcwd.Location, slug string, force, remote, lo
 	return res, strayErr
 }
 
+// readError returns the error inside the *fieldReadError that err holds, or err itself when it holds none.
 func readError(err error) error {
 	var fieldErr *fieldReadError
 	if errors.As(err, &fieldErr) {
@@ -236,6 +232,7 @@ type removeRun struct {
 	originErr error
 }
 
+// job returns the teardown job that the facts read so far describe.
 func (r *removeRun) job() fabriccore.TeardownJob {
 	return fabriccore.RemovalJob(fabriccore.Snapshot{Remove: r.facts})
 }
@@ -322,6 +319,7 @@ func (r *removeRun) readPair(reader *snapshotReader) error {
 	return err
 }
 
+// readMerge reads whether a merge blocks the removal and whether another pair is mid-merge on this pair's branches.
 func (r *removeRun) readMerge(reader *snapshotReader) error {
 	l, slug := r.location, r.facts.Slug
 	r.facts.MergeRead = true
@@ -399,6 +397,8 @@ func (r *removeRun) readUnderLock(reader *snapshotReader, facts *fabriccore.Remo
 	return err
 }
 
+// readCommitted reads into facts the records tips as they stand after the commit of the pair's pending records,
+// and outside local mode the held tip.
 func (r *removeRun) readCommitted(reader *snapshotReader, facts *fabriccore.RemoveFacts) error {
 	if err := r.readRecordsTip(reader, facts); err != nil {
 		return err
@@ -478,6 +478,9 @@ func readOwnRecordsTip(reader *snapshotReader, root string, facts *fabriccore.Re
 	return nil
 }
 
+// dropPairRecords drops the failed-push records of the branches in job and in the jobs chained after it,
+// and the slug's held records ref.
+// A failed-push record that cannot be cleared is only logged.
 func dropPairRecords(l *lymcwd.Location, job fabriccore.TeardownJob) {
 	for part := &job; part != nil; part = part.Then {
 		for _, side := range []struct{ repo, branch string }{{fabriclayout.RepoCode, part.WarpBranch}, {fabriclayout.RepoRecords, part.WeftBranch}} {
@@ -571,17 +574,16 @@ func pathPresent(path string) bool {
 }
 
 // RemoveRefusal reports the refusal a removal of slug raises before its first mutation, or nil when none applies.
-// force and remote are those of the removal asked about, since a remote one reads more of origin.
+// force and remote are those of the removal asked about.
 // A gone task worktree skips only the checks that need it.
 // It mutates nothing, takes no lock and pushes nothing.
-// The removal makes the same checks first, so the two cannot drift.
 func (t *Topology) RemoveRefusal(l *lymcwd.Location, slug string, force, remote bool) error {
 	_, err := t.refuseRemoval(l, slug, force, remote, false)
 	return err
 }
 
 // refuseRemoval returns the refusal of a removal of slug.
-// With none it returns the run holding the facts read, so a removal asks origin once.
+// With none it returns the run holding the facts read.
 func (t *Topology) refuseRemoval(l *lymcwd.Location, slug string, force, remote, localMode bool) (*removeRun, error) {
 	if err := validateWorktreeSlug(slug, t.cfg.Dirs()); err != nil {
 		return nil, err
@@ -596,6 +598,8 @@ func (t *Topology) refuseRemoval(l *lymcwd.Location, slug string, force, remote,
 	return run, nil
 }
 
+// refusals reads what a removal's refusal rests on.
+// It returns the snapshot read, with the refusal as the error when one applies.
 func (r *removeRun) refusals() (fabriccore.Snapshot, error) {
 	var refusal *fabriccore.RemoveRefusal
 	rule := func(snapshot fabriccore.Snapshot) fabriccore.Answer {
@@ -618,13 +622,10 @@ func (r *removeRun) refusals() (fabriccore.Snapshot, error) {
 	return snapshot, nil
 }
 
-// commitPendingRecords commits the sibling worktree's uncommitted changes inside the record pathspec.
-// It stages the record pathspec entries present in the pair and pushes nothing.
+// commitPendingRecords commits the sibling worktree's uncommitted changes inside the record pathspec and pushes nothing.
 // An absent sibling or an empty pathspec commits nothing; committed reports whether a commit landed.
 // The message is DefaultCommitMessage plus a Warp-SHA trailer, which is left out when none can be found.
-// With try set, a single attempt takes the weft write lock,
-// and a held lock returns an error wrapping ErrPairBusy with nothing committed.
-// Otherwise the commit waits for the lock.
+// With try set the commit does not wait for the weft write lock; otherwise it does.
 func commitPendingRecords(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, warpBranch string, try bool) (committed bool, err error) {
 	weftTarget := RecordsWorktreePath(l, slug)
 	anchorRel, present, err := presentRecordPaths(l, slug)
@@ -732,7 +733,7 @@ func recordTrailerSHA(reader *snapshotReader, l *lymcwd.Location, slug, warpBran
 }
 
 // localBranchExists reports whether refs/heads/<branch> exists in the repo at repoDir.
-// A missing branch is false with a nil error; a failed read is returned.
+// A missing branch is false with a nil error.
 func localBranchExists(reader *snapshotReader, repoDir, branch string) (bool, error) {
 	exists, err := reader.branchExists(repoDir, branch)
 	if err != nil {
@@ -743,7 +744,6 @@ func localBranchExists(reader *snapshotReader, repoDir, branch string) (bool, er
 
 // siblingDirtOutsideRecords returns the weft worktree's uncommitted paths that refuse a removal.
 // An absent weft worktree has none, since there is no uncommitted work to lose.
-// An unreadable one is an error, so a git that fails to run cannot make the weft side look clean.
 func siblingDirtOutsideRecords(weft *gitrepo.Repo, weftTarget, anchorRel string, recordNames []string) ([]string, error) {
 	if _, statErr := os.Stat(weftTarget); os.IsNotExist(statErr) {
 		return nil, nil
@@ -752,6 +752,7 @@ func siblingDirtOutsideRecords(weft *gitrepo.Repo, weftTarget, anchorRel string,
 	pathspec := fabriccore.SiblingDirtPathspec(anchorRel, recordNames)
 	entries, err := weft.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: pathspec})
 	if err != nil {
+		// A git that fails to run must not make the weft side look clean.
 		return nil, fmt.Errorf("check weft worktree status in %s: %w", weftTarget, err)
 	}
 
@@ -778,13 +779,13 @@ func refusePrimeSlug(l *lymcwd.Location, slug string) error {
 }
 
 // removeWarpWorktreeDir removes the warp worktree at target through a gated `git worktree remove`.
-// It falls back to a second gated removal only when target is a registered linked worktree of this repo.
-// The fallback is narrow because `git worktree remove` also refuses these:
-// a main working tree, a path that is no worktree of this repo, and a worktree carrying state it will not discard.
-// Deleting after those would turn a typo into the loss of a whole clone.
-// The fallback is itself gated, because it fires on any nonzero git exit.
-// git also refuses on untracked files without force.
-// The leftover seam finishes a directory still on disk after git deleted the registration, or after git's clean exit.
+// When that command fails, a second gated removal applies only to a registered linked worktree of this repo.
+// Do not widen it: `git worktree remove` also refuses a main working tree, a path that is no worktree of this repo,
+// and a worktree carrying state it will not discard,
+// and deleting after those would turn a typo into the loss of a whole clone.
+// The second removal is gated because any nonzero git exit leads to it,
+// and git also refuses on untracked files without force.
+// A directory still on disk after git deleted the registration, or after git's clean exit, is finished too.
 func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, target string, force bool, leftover leftoverSeam) error {
 	req := pathRequest{
 		what:      "remove warp worktree",
@@ -852,7 +853,7 @@ func isRegisteredLinkedWorktree(l *lymcwd.Location, target string) bool {
 
 // PairWorktreeStands reports whether the task worktree of slug stands on disk as a linked worktree of l's repository.
 // An unregistered directory at its path, an absent path, and a registration whose directory is gone report false.
-// A present path while the repository's worktrees cannot be listed reports true, since the answer guards refusals.
+// A present path while the repository's worktrees cannot be listed reports true, the conservative direction.
 func PairWorktreeStands(l *lymcwd.Location, slug string) bool {
 	target := WorktreePath(l, slug)
 	present := pathPresent(target)

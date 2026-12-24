@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
-// dirtyScope selects which files worktreeDirty considers when deciding whether a worktree is dirty.
+// dirtyScope selects which files count when deciding whether a worktree is dirty.
 type dirtyScope int
 
 const (
@@ -24,7 +24,7 @@ const (
 )
 
 // worktreeDirty reports whether the worktree at dir is dirty within the caller's declared scope.
-// detail is the trimmed listing of the changed paths, one per line, returned even when err is nil.
+// detail is the trimmed listing of the changed paths, one per line.
 // pathspec, when given, limits the probe to the paths it matches, relative to dir.
 func worktreeDirty(scope dirtyScope, repo *gitrepo.Repo, dir string, pathspec ...string) (dirty bool, detail string, err error) {
 	entries, err := repo.Status(gitrepo.StatusQuery{Untracked: scope.untrackedMode(), Pathspec: pathspec})
@@ -34,6 +34,7 @@ func worktreeDirty(scope dirtyScope, repo *gitrepo.Repo, dir string, pathspec ..
 	return len(entries) > 0, statusListing(entries), nil
 }
 
+// untrackedMode returns which untracked files a status query of this scope includes.
 func (scope dirtyScope) untrackedMode() gitrepo.UntrackedMode {
 	if scope == scopeTracked {
 		return gitrepo.UntrackedNone
@@ -41,6 +42,7 @@ func (scope dirtyScope) untrackedMode() gitrepo.UntrackedMode {
 	return gitrepo.UntrackedDefault
 }
 
+// statusListing returns entries as text, one per line, with no surrounding space.
 func statusListing(entries []gitrepo.StatusEntry) string {
 	lines := make([]string, len(entries))
 	for i, entry := range entries {
@@ -50,7 +52,6 @@ func statusListing(entries []gitrepo.StatusEntry) string {
 }
 
 // mergeChangesNothing reports whether merging theirs into parent is clean and leaves parent's own tree.
-// Anything git cannot resolve or compute, and a conflict, reports false.
 func mergeChangesNothing(repo *gitrepo.Repo, parent, theirs string) bool {
 	parentSHA, err := repo.VerifyCommit(parent)
 	if err != nil {

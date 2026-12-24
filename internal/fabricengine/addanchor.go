@@ -1,5 +1,4 @@
 // addanchor.go places a new pair at a requested anchor.
-// The weft is forked at the fork point's anchor and moved under a move record, which `Add` removes once wired.
 
 package fabricengine
 
@@ -17,7 +16,6 @@ import (
 
 // newPairAnchor returns the anchor that a new pair forked at fork moves to, or "" when no move is asked for.
 // An empty request and one equal to the fork point's own anchor ask for none.
-// A request that is invalid, untracked in the fork point's warp checkout, or reaches it through a link returns an error.
 // It changes nothing.
 func newPairAnchor(reader *snapshotReader, fork *lymcwd.Location, requested string) (string, error) {
 	if requested == "" {
@@ -38,8 +36,7 @@ func newPairAnchor(reader *snapshotReader, fork *lymcwd.Location, requested stri
 }
 
 // moveForkedWeftToAnchor moves the content of the new pair's forked weft from the anchor of fork to the anchor to.
-// It takes the move lock and writes the move record first, and leaves the record standing for the caller to remove.
-// Both locks are released on return, since only the record outlives this step.
+// It leaves a move record standing for the caller to remove, and holds no lock once it returns.
 // The move is one weft commit, which also writes the marker when the branch records none.
 // When the fork point tracked run records, which the fork left off the disk, the commit carries their deletion.
 // runsRootRel is the run-records root, relative to an anchor.

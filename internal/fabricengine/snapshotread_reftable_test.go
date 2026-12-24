@@ -1,7 +1,5 @@
 // snapshotread_reftable_test.go drives the snapshot reader's ref and HEAD reads.
 // The repository it reads keeps its refs in a backend other than files.
-// The reads there go through git, since go-git refuses the repository.
-
 package fabricengine_test
 
 import (
@@ -25,8 +23,6 @@ func reftableGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
-// TestSnapshotReader_ReadsARefsNotFilesRepositoryThroughGit walks one reftable repository.
-// It starts on an unborn branch, then reads a commit, then a detached HEAD.
 func TestSnapshotReader_ReadsARefsNotFilesRepositoryThroughGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

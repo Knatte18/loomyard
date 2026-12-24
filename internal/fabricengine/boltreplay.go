@@ -1,5 +1,4 @@
 // boltreplay.go declares the process-wide registry of Bolt replayers, which also holds the run ledger.
-// Each replayer lives in a package that imports fabricengine, so the seam is declared here.
 
 package fabricengine
 
@@ -35,6 +34,8 @@ type RunLedger interface {
 // It is a wiring guard against an unregistered replayer set.
 var ErrReplayerMissing = errors.New("fabricengine: no Bolt replayer registered")
 
+// boltReplayerSet is the process-wide set of registered replayers, nil until the first registration.
+// A stored slice is never changed.
 var boltReplayerSet atomic.Pointer[[]BoltReplayer]
 
 // updateReplayers atomically replaces the registered set with what update returns for it.
@@ -86,6 +87,7 @@ func RegisterBoltReplayer(r BoltReplayer) (restore func()) {
 	}
 }
 
+// registeredReplayers returns the registered replayers, in a slice the caller must not change.
 func registeredReplayers() []BoltReplayer {
 	current := boltReplayerSet.Load()
 	if current == nil {
@@ -94,6 +96,8 @@ func registeredReplayers() []BoltReplayer {
 	return *current
 }
 
+// claimantOf returns the first registered replayer that claims the Bolt-root-relative slash path,
+// and reports whether one does.
 func claimantOf(path string) (BoltReplayer, bool) {
 	for _, replayer := range registeredReplayers() {
 		if replayer.Claims(path) {

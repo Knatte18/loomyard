@@ -62,8 +62,8 @@ func FailedPushNotice(f fabriclayout.FailedPush, dirs VerbDirs) fabriclayout.Pus
 }
 
 // PushStep names the push that retries f, with the directory it runs in.
-// A bolt record is pushed by the board sync, since the pair push never reaches Bolt.
-// A prime's code branch is pushed by a plain git push, since the prime's pair push is records-only;
+// A bolt record is pushed by the board sync.
+// A prime's code branch is pushed by a plain git push;
 // the step then says whose it is.
 // Every other code branch, a beam parent's included, is pushed by the pair push.
 func PushStep(f fabriclayout.FailedPush, dirs VerbDirs) string {
@@ -158,8 +158,7 @@ func CodeDivergedWayForward(worktree, branch string, prime bool, dirs VerbDirs, 
 // RewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
 // dropped holds the commits the rewind removed from origin.
 // The git steps run at the worktree root and the pair push in the directory dirs gives the worktree.
-// The pair push holds a rewound branch back, so restoring the commits takes a raw push,
-// and the text says whose step it is.
+// Restoring the commits takes a raw push, and the text says whose step it is.
 func RewoundWayForward(worktree, branch, originHead string, dropped []string, dirs VerbDirs) string {
 	return fmt.Sprintf("origin rewound %s to %s, dropping %s; "+
 		"to accept the rewind, run `git reset --keep %s` in %s, which drops the local commits past origin's head, then `lym fabric push` in %s; "+
@@ -175,7 +174,7 @@ func JoinOrNone(items []string) string {
 	return strings.Join(items, " ")
 }
 
-// IsOwedClass reports whether class is one a caller retries until the push lands: transport, deferred or teardown_lock.
+// IsOwedClass reports whether class is one that is retried until the push lands: transport, deferred or teardown_lock.
 func IsOwedClass(class fabriclayout.PushFailureClass) bool {
 	switch class {
 	case fabriclayout.PushFailureTransport, fabriclayout.PushFailureDeferred, fabriclayout.PushFailureTeardownLock:

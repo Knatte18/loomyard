@@ -26,7 +26,7 @@ func TestCloneFlow(t *testing.T) {
 		return opts
 	}
 
-	// after is the snapshot of a clone that has made the reads of fields, as change leaves its facts.
+	// after returns the snapshot of a clone that has made the reads of fields, as change leaves its facts.
 	// The clone is of a records store lym has bound.
 	after := func(opts fabriclayout.CloneOptions, fields []fabriccore.Field, change func(*fabriccore.CloneFacts), outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 		facts := fabriccore.CloneFacts{
@@ -118,7 +118,8 @@ func TestCloneFlow(t *testing.T) {
 			ranActions(false, create(two), cloneCode, teardown.Actions[0])...), done},
 	})
 
-	// A stop ahead of the hub makes nothing, and a stop once the hub stands tears it down.
+	// A stop ahead of the hub makes nothing,
+	// and a stop once the hub stands tears it down.
 	discard := two
 	discard.DiscardWork = true
 	unnamed := seed

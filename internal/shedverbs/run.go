@@ -1,6 +1,6 @@
-// run.go implements the generic `run` verb body: it runs a *shedengine.Shed's whole phase machine
-// in one call, from wherever the status file's current_producer currently sits, and reports the
-// result as a JSON envelope.
+// run.go implements the generic `run` verb body: it runs a *shedengine.Shed's whole phase machine in one call,
+// from wherever the status file's current_producer currently sits,
+// and reports the result as a JSON envelope.
 
 package shedverbs
 
@@ -13,8 +13,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runCmd builds the generic `run` subcommand from texts (build-time help text) and spec (the
-// arming module's own resolved values, filled by its PersistentPreRunE before this RunE runs).
+// runCmd builds the generic `run` subcommand from texts (build-time help text) and spec.
+// spec must be filled before the command runs.
 func runCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 	return &cobra.Command{
 		Use:         texts.Run.Use,
@@ -47,9 +47,8 @@ func runCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 
 			result, runErr := shed.Run(ctx)
 
-			// PostRun runs unconditionally, before either envelope is written, including on the
-			// hard-error arm below -- see Hooks.PostRun's own field doc for why that placement is
-			// load-bearing.
+			// PostRun stays here, before either envelope is written and on the hard-error arm below too;
+			// Hooks.PostRun's field doc says why that placement is load-bearing.
 			var extras map[string]any
 			if spec.Hooks.PostRun != nil {
 				extras = spec.Hooks.PostRun(ctx, result, runErr)

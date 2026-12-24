@@ -47,7 +47,8 @@ func PathspecNames(dirs []string) []string {
 
 // JunctionNames returns the wired name set for the configured directory names dirs:
 // the structural committed and never-committed directories, then dirs without the hub-reserved names.
-// The structural names are never filtered, and a name arriving from both sides appears once.
+// The structural names are never filtered,
+// and a name arriving from both sides appears once.
 func JunctionNames(dirs []string) []string {
 	return DedupUnion(fabriclayout.StructuralCommittedDirs(), fabriclayout.StructuralNeverCommittedDirs(), FilterHubReserved(dirs))
 }

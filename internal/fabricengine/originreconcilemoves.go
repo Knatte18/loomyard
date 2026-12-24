@@ -32,7 +32,7 @@ const (
 
 const pushLockPoll = time.Second
 
-// tryPrimeLock takes the hub's prime lock by one try-acquire, never waiting.
+// tryPrimeLock takes the hub's prime lock without waiting.
 // A lock another holder has returns held false with no error.
 func tryPrimeLock(l *lymcwd.Location) (release func(), held bool, err error) {
 	path := installedRunLocks.Load().PrimeRunLock(l)
@@ -49,7 +49,7 @@ func tryPrimeLock(l *lymcwd.Location) (release func(), held bool, err error) {
 	return func() { _ = prime.Release() }, true, nil
 }
 
-// tryRecordsLocks takes a records branch's write lock and then its push lock, each by one try-acquire.
+// tryRecordsLocks takes a records branch's write lock and push lock without waiting.
 // A held lock returns its name in busy, with pushHeld set when it was the push lock, and nothing held.
 func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release func(), busy string, pushHeld bool, err error) {
 	writePath := ""
@@ -104,10 +104,10 @@ func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release fu
 	}, "", false, nil
 }
 
-// waitRecordsLocks takes a records branch's locks as tryRecordsLocks does.
-// While the write lock is free and the push lock is held, it tries both again every pushLockPoll.
-// It stops once opts' PushLockWait has passed in sleeps.
-// It holds no lock between two tries, so the push holding the lock can take the write lock meanwhile.
+// waitRecordsLocks takes a records branch's write lock and push lock.
+// A held lock returns its name in busy, with pushHeld set when it was the push lock, and nothing held.
+// It waits up to opts' PushLockWait, only while the write lock is free and the push lock is held.
+// It holds no lock while it waits, so the push holding the push lock can take the write lock meanwhile.
 func waitRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool, opts ReconcileOptions) (release func(), busy string, pushHeld bool, err error) {
 	var waited time.Duration
 	for {
@@ -120,6 +120,7 @@ func waitRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool, opts Recon
 	}
 }
 
+// relativeSlashPaths returns paths relative to dir with slash separators, sorted.
 func relativeSlashPaths(dir string, paths []string) ([]string, error) {
 	relative := make([]string, 0, len(paths))
 	for _, path := range paths {
@@ -151,7 +152,7 @@ func pathsChangedBetween(repo *gitrepo.Repo, dir, from, to string) ([]string, er
 	return paths, nil
 }
 
-// untrackedOnPaths returns the untracked, unignored files of the checkout at worktree that paths names.
+// untrackedOnPaths returns the untracked files of the checkout at worktree that paths names.
 // It returns them as slash paths relative to worktree.
 // An ignored file is left out, since git overwrites one without refusing.
 // repo is the handle on worktree.
@@ -213,7 +214,7 @@ func keepTipMovedOff(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo,
 }
 
 // restoreReplayTip puts repo's branch back on tip with `reset --keep` after a replay failed past its pick.
-// Git may refuse the reset over a file the failed replay wrote; the error then names the tag that holds tip.
+// When the reset is refused, the error names the tag that holds tip.
 func restoreReplayTip(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, tip string) error {
 	if err := resetKeepOrTag(rec, reader, repo, tip); err != nil {
 		return fmt.Errorf("restore %s after a failed board replay: %w", tip, err)
@@ -340,7 +341,8 @@ type originMover struct {
 	owners map[string]string
 }
 
-// moveAll moves every judged branch that is behind origin, in the order fabriccore.MoveOrder gives.
+// moveAll moves every judged branch that is behind origin.
+// Bolt branches move first, then the prime's, then the pairs'.
 func (m *originMover) moveAll(pairs []string) error {
 	targets := make([]fabriccore.MoveTarget, len(m.targets))
 	for i, target := range m.targets {
@@ -364,6 +366,8 @@ func (m *originMover) moveAll(pairs []string) error {
 	return nil
 }
 
+// moveFacts returns the facts that decide the move of the judged branch at index i.
+// busy names the held lock that keeps the branch from moving, and is empty when none does.
 func (m *originMover) moveFacts(i int, busy string) fabriccore.MoveFacts {
 	target := m.targets[i]
 	_, elsewhere := m.owners[target.Slug]
@@ -416,9 +420,8 @@ func (m *originMover) movePrime(indexes []int) error {
 	return nil
 }
 
-// move does with the judged branch at index i what the move verdict says, and records the result on the outcome.
+// move moves the judged branch at index i if it may move, and records the result on its outcome.
 // busy names the held lock that keeps the branch from moving.
-// The live-pair seam, the move record and the anchor marker are read just before the move they guard.
 func (m *originMover) move(i int, busy string) error {
 	outcome := &m.outcomes[i]
 	target := m.targets[i]
@@ -526,7 +529,7 @@ func (m *originMover) weftAnchorStopped(target fabriccore.OriginTarget, originHe
 	return stopped, anchor, err
 }
 
-// pairLive reports whether the pair slug is live, asking the seam once per pair.
+// pairLive reports whether the pair slug is live.
 // With no live-pair seam every pair reads as not live.
 func (m *originMover) pairLive(slug string) (bool, error) {
 	if live, asked := m.live[slug]; asked {
@@ -543,6 +546,7 @@ func (m *originMover) pairLive(slug string) (bool, error) {
 	return live, nil
 }
 
+// recordedPairs returns those of pairs that the prime holds a run status record of, in the order given.
 func recordedPairs(l *lymcwd.Location, pairs []string) ([]string, error) {
 	if len(pairs) == 0 {
 		return nil, nil

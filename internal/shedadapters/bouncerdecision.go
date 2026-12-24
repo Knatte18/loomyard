@@ -1,7 +1,6 @@
 // bouncerdecision.go routes a judged round to the run's parent when its review holds a finding the parent rules on:
 // a finding of class decision, or a design finding the round's fixer handed to the parent.
-// It escalates with cause decision, reads the parent's recorded answer, and checks it with the refusal check;
-// it also keeps the snapshot of the decision record that the carry-over compares against.
+// It escalates with cause decision, settles the parent's recorded answer and keeps the carry-over's decision snapshot.
 
 package shedadapters
 
@@ -27,11 +26,7 @@ import (
 )
 
 // DecisionHaltPrefix opens the Reason of a halt that only the run's parent may settle.
-// Two producers open a reason with it:
-// the Bouncer, for the halt that a recorded accept held by a refusal meets at the budget and the hard cap;
-// Drift-Verify, for its decision halts.
-// A caller that must tell such a halt from any other Stuck reads the Reason for it;
-// arbiterstop hands every one of them to the parent.
+// A caller that must tell such a halt from any other Stuck reads the Reason for it.
 const DecisionHaltPrefix = "decision halt: "
 
 // decisionSnapshot mirrors a decision snapshot file's YAML.
@@ -70,7 +65,6 @@ func (b *Bouncer) reviewFindings(round int) ([]burlerengine.Finding, error) {
 // parentFindings returns the findings of round's review that the run's parent rules on, in review order.
 // They are the findings of class decision and the design findings the round's fixer handed to the parent.
 // It also returns the fixer's reason for each handed finding, keyed by id.
-// A review that cannot be read or does not parse is an error.
 func (b *Bouncer) parentFindings(round int) ([]burlerengine.Finding, map[string]string, error) {
 	findings, err := b.reviewFindings(round)
 	if err != nil {
@@ -129,8 +123,9 @@ func withCarriedHanded(runDir string, round int, findings []burlerengine.Finding
 	return handed
 }
 
-// carriedHandedReason follows a carry chain back from round, starting at the earlier finding carried names.
-// It returns the reason an earlier round's fixer gave when it handed a finding of the chain to the run's parent.
+// carriedHandedReason returns the reason an earlier round's fixer gave
+// when it handed a finding of a carry chain to the run's parent.
+// The chain runs back from round, starting at the earlier finding carried names.
 // It reports false when the chain ends at a finding no fixer handed over or at a review that cannot be read.
 // It also reports false at a link the parent ruled in scope, since the fixer then took that finding as work.
 func carriedHandedReason(runDir string, round int, carried string) (string, bool) {
@@ -168,15 +163,7 @@ func carriedHandedReason(runDir string, round int, carried string) (string, bool
 // it does the same for a settled accept.
 // A round with no decision yet escalates with cause decision after writing the snapshot of the decision record.
 // The exception is a round that BlockingEscalates hands to the parent with cause budget.
-// A pending continue is re-judged when the dropped-key check refuses it;
-// otherwise it runs another round, or at the hard cap it is retired and escalated again.
-// A pending accept passes the round when the refusal check admits it;
-// the decision findings are left out of its BLOCKING checks.
-// An accept over a CONTINUE or CIRCLING verdict rules only on the decision-class findings,
-// so an open BLOCKING ledger entry of another class holds it:
-// outside the soft-cap window the round runs another round, and inside it the round escalates with cause budget.
-// A refused accept is re-judged while budget is left;
-// at the budget it is retired and escalated again below the hard cap, and it halts the run at or past the hard cap.
+// A pending continue or accept is settled.
 func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error, bool) {
 	facts := decisionRouteFacts{escalateDecisions: b.cfg.EscalateDecisions}
 	var findings []burlerengine.Finding
@@ -218,9 +205,9 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 // With BlockingEscalates set, a CONTINUE or CIRCLING round in the soft-cap window escalates with cause budget instead.
 // That applies when its ledger holds an open BLOCKING entry of a class other than decision, or cannot be read.
 // No automatic accept passes such a round, and the detail names the findings the parent rules on.
-// A CONVERGED verdict keeps cause decision, since the refusal check already shows the open entry.
-// So does a round whose fixer handed a design finding over, in handed:
-// the budget brief lists ids only, so the fixer's reason and the in-scope route would never reach the parent.
+// A CONVERGED verdict keeps cause decision, where the refusal already shows the open entry.
+// So does a round whose fixer handed a design finding over, in handed,
+// so that the fixer's reason and the in-scope route reach the parent.
 // A round that already carries the escalation record returns the same Awaiting.
 func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger ledgerFile, findings []burlerengine.Finding, handed map[string]string, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := writeDecisionSnapshot(b.cfg.RunDir, round, b.cfg.DecisionRecordPath); err != nil {
@@ -431,7 +418,6 @@ func oneLine(text string) string {
 // answerRoute renders how the parent's answer to the decision findings is recorded before the outcome.
 // An open scope records each answer as a decision entry.
 // A closed scope still records a finding that asks only for a bug entry's no-test-seam or no-bug-fixed entry.
-// The decision verb takes those two after the scope closes.
 // It rules a finding the record already asks for in scope, and records every other call as a ruling on the run.
 // Only work the run does not do is filed as a board note in the task's project.
 // At or past the hard cap no further round exists to take an in-scope ruling, so a closed scope offers none.
@@ -467,10 +453,10 @@ func (b *Bouncer) decideVerbs(round int) string {
 	return fmt.Sprintf("- `lym loom circling continue%s` for a round over the amended record\n%s", verbSuffix, accept)
 }
 
-// writeDecisionSnapshot writes round's decision snapshot when none exists yet.
+// writeDecisionSnapshot writes round's decision snapshot when none exists yet,
+// so a round escalated again keeps its first one.
 // The snapshot holds the titles of the decision record's `Added after Discussion` entries.
 // An empty path or an absent record writes an empty list.
-// An existing snapshot is left as it is, so a round escalated again keeps its first one.
 func writeDecisionSnapshot(runDir string, round int, decisionRecordPath string) error {
 	path := decisionSnapshotPath(runDir, round)
 	if _, err := os.Stat(path); err == nil {

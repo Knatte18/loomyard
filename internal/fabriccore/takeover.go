@@ -79,15 +79,15 @@ type TakeoverLandFacts struct {
 	Touched  []string
 }
 
-// TakeoverLockRefusal words the refusal for a teardown lock of pair that another holder kept.
-// That refusal stops the takeover of run before anything is fetched.
+// TakeoverLockRefusal words the refusal to start the takeover of run, with nothing fetched yet,
+// for a teardown lock of pair that another holder kept.
 func TakeoverLockRefusal(pair, run string) string {
 	return fmt.Sprintf("a push or removal of the pair %q still holds its teardown lock, so the takeover of run %q is not started", pair, run)
 }
 
-// TakeOverRule is the flow that takes a run over to this machine.
-// It refuses a process lacking the run-records paths or the run locks, then fetches under the teardown locks.
-// It archives the sides one list at a time, so a failed archive stops before the next side is touched.
+// TakeOverRule returns the next step of the flow that takes a run over to this machine.
+// It fetches under the teardown locks and archives the sides,
+// and a failed archive stops before the next side is touched.
 // It then moves the local branches and lands the entry on the pair's branch and on the parent's.
 // Last it follows origin's tips and drops the hand-over mark.
 func TakeOverRule(snapshot Snapshot) Answer {
@@ -124,7 +124,7 @@ func TakeOverRule(snapshot Snapshot) Answer {
 	return Answer{}
 }
 
-// TakeoverLandRule lands the takeover entry on one records branch.
+// TakeoverLandRule returns the next step of the flow that lands the takeover entry on one records branch.
 // It commits the entry and pushes it.
 // A rejected push is retried after each delay of the snapshot's Backoff:
 // the entry commit is dropped, the other local commits are replayed onto origin's tip and the entry is written again.

@@ -72,7 +72,7 @@ func markedWorktree(path string) (l *lymcwd.Location, branch string, marked bool
 	return l, branch, marked, err
 }
 
-// markedBranchTip returns, reading through reader, the tip of the branch the standing detach marker of l names.
+// markedBranchTip returns the tip of the branch the standing detach marker of l names.
 func markedBranchTip(reader *snapshotReader, l *lymcwd.Location, branch string) (string, error) {
 	tip, err := reader.branchTip(l.WorktreePath(), branch)
 	if err == nil && tip == "" {
@@ -86,13 +86,11 @@ func markedBranchTip(reader *snapshotReader, l *lymcwd.Location, branch string) 
 }
 
 // CheckoutDetached checks commit out in the pair's code worktree with a detached HEAD.
-// A worktree with uncommitted or untracked files is refused.
 func (f *Fabric) CheckoutDetached(commit string) error {
 	return checkoutClean(f.code, f.warpPath, "--detach", commit)
 }
 
 // CheckoutBranch checks branch out in the pair's code worktree and leaves the branch where it points.
-// A worktree with uncommitted or untracked files is refused.
 func (f *Fabric) CheckoutBranch(branch string) error {
 	return checkoutClean(f.code, f.warpPath, branch, "--")
 }
@@ -111,7 +109,7 @@ func allDirtyPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
 }
 
 // ReadHeadDetached reports whether the HEAD of the code worktree l is detached, and whether a detach marker stands.
-// It reads no file status, so it suits a caller that has no use for the worktree's uncommitted paths.
+// It reads no file status.
 func ReadHeadDetached(l *lymcwd.Location) (detached, marker bool, err error) {
 	if _, detached, err = newSnapshotReader(l.HubPath, nil).headRef(l.WorktreePath()); err != nil {
 		return false, false, fmt.Errorf("fabricengine: read the head of %s: %w", l.WorktreePath(), err)
@@ -142,7 +140,7 @@ func ReadDetachState(l *lymcwd.Location) (DetachState, error) {
 	return readDetachState(newSnapshotReader(l.HubPath, nil), l)
 }
 
-// readDetachState reads, through reader, the head, the detach marker and the uncommitted paths of the code worktree l.
+// readDetachState reads the head, the detach marker and the uncommitted paths of the code worktree l.
 func readDetachState(reader *snapshotReader, l *lymcwd.Location) (DetachState, error) {
 	var state DetachState
 	var err error
@@ -165,8 +163,7 @@ func readDetachState(reader *snapshotReader, l *lymcwd.Location) (DetachState, e
 
 // RestoreDetached puts a detached, clean code worktree with a detach marker back on the marker's branch.
 // A worktree already on a branch only loses a stale marker.
-// A detached worktree that is dirty or has no marker is left as it is, for the caller to judge from the state.
-// A marker naming no existing branch is an error, and nothing moves.
+// A detached worktree that is dirty or has no marker is left as it is.
 func RestoreDetached(l *lymcwd.Location) (DetachState, error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	state, err := readDetachState(reader, l)

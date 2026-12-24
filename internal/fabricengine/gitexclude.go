@@ -18,7 +18,7 @@ import (
 const gitExcludeLockFileName = "exclude.lym.lock"
 
 // resolveGitExcludePath returns the absolute path of the `.git/info/exclude` of the repository checked out at repoDir.
-// It joins onto the common gitdir, so a linked worktree resolves to the shared file rather than a private one.
+// A linked worktree resolves to the shared file in the common gitdir rather than a private one.
 func resolveGitExcludePath(repo *gitrepo.Repo, repoDir string) (string, error) {
 	commonDir, err := repo.CommonDir()
 	if err != nil {
@@ -97,10 +97,10 @@ func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath str
 }
 
 // scratchDirName is the directory name agents keep scratch files under, at a warp worktree's anchor.
-// It is agent scratch, not lym state, so it is declared here and not in `internal/lymdirs`.
+// It is agent scratch, not lym state, so it does not belong among the names of lym's state directories.
 const scratchDirName = ".scratch"
 
-// writeFileAtomically replaces path with content at mode through a same-directory temp file and a rename.
+// writeFileAtomically replaces path with content at mode.
 // A concurrent reader observes either the whole old file or the whole new one.
 func writeFileAtomically(path string, content []byte, mode os.FileMode) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".lym-*")

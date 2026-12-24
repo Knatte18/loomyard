@@ -22,6 +22,7 @@ const (
 	settleCirclingAcceptOperation = "settle-circling-accept"
 )
 
+// init registers the operations the circling test runs in a child under the file size limit.
 func init() {
 	fsizekit.Register(recordCirclingAcceptOperation, func(dir string) error {
 		_, _, err := RecordCirclingDecision(dir, CirclingAccept)
@@ -30,9 +31,6 @@ func init() {
 	fsizekit.Register(settleCirclingAcceptOperation, func(dir string) error { return settleCirclingAccept(dir, 1) })
 }
 
-// TestCirclingDecision_FailedWriteLeavesTheRoundDecidable fails a decision write part-way, then a settle.
-// The round still awaits a decision after the first, and still holds its pending accept after the second;
-// each write succeeds when retried.
 func TestCirclingDecision_FailedWriteLeavesTheRoundDecidable(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

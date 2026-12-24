@@ -1,5 +1,5 @@
 // weft_verbs.go wires the weft-git content-sync verbs (status, commit, push, pull, sync, diff) onto the fabric command.
-// Their PersistentPreRunE resolves the warp and weft context, or enters bypass mode for the detached push child.
+// Push also serves the detached push child.
 
 package fabriccli
 
@@ -18,8 +18,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// weftVerbNames is the set of leaf commands needing PersistentPreRunE resolution.
-// Topology verbs are not listed, since they resolve their own layout per invocation.
+// weftVerbNames is the set of leaf commands that need the warp and weft context resolved before they run.
 var weftVerbNames = map[string]bool{
 	"status":      true,
 	"commit":      true,
@@ -34,9 +33,7 @@ var weftVerbNames = map[string]bool{
 
 // addWeftVerbs installs the hidden persistent flags that a detached push child is spawned with;
 // it also installs the PersistentPreRunE and the status/commit/push/pull/sync/diff subcommands.
-// Normal mode resolves cwd → layout → fabric config → pathspec → Fabric handle.
-// Bypass mode, entered when a detached push child passes either path flag, permits only push;
-// it rejects the other verbs with "subcommand requires a worktree context".
+// Bypass mode, entered when a detached push child passes either path flag, permits only push.
 func addWeftVerbs(cmd *cobra.Command) {
 	var (
 		l        *lymcwd.Location
@@ -61,7 +58,7 @@ func addWeftVerbs(cmd *cobra.Command) {
 	fabricCmd := cmd
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		// The guard runs before the early return for non-weft verbs, so it covers every subcommand.
-		// It runs only under a parent: configcli's in-process sync runs `Command()` as its own root and passes.
+		// It runs only under a parent, so that an in-process run of this command as its own root passes.
 		if fabricCmd.HasParent() && cmd != fabricCmd {
 			if refusal := sandboxedRoleRefusal(cmd, os.Getenv(agentname.StrandNameEnv)); refusal != "" {
 				output.Err(cmd.OutOrStdout(), refusal)
@@ -103,7 +100,6 @@ func addWeftVerbs(cmd *cobra.Command) {
 
 		// Build the pathspec from the routing set (`PathspecNames`), not from a raw `Config.Dirs()` list.
 		// A raw list would silently stop syncing `_lym`, which is code-injected and never listed in the fabric config.
-		// The routing set never names `.lym` either: it excludes `fabriclayout.StructuralNeverCommittedDirs` by construction.
 		routingNames, err := fabricengine.PathspecNames(fabricengine.ConfigDirs(l))
 		if err != nil {
 			output.Err(out, err.Error())
@@ -254,16 +250,15 @@ Related commands:
 			out := cmd.OutOrStdout()
 
 			if bypass {
-				// The bypass branch takes the warp and weft paths from flags and returns before the location is resolved,
-				// so no location is in scope and its recorder is built with an empty hub root.
-				// It appends no path-targeted entries of its own; it only extends the record the detached push returns.
-				// Extending converts nothing, so the hub root is never consulted on this path.
+				// No location is resolved on this path, so the recorder has an empty hub root.
+				// That is safe only while this path extends the detached push's record
+				// and appends no path-targeted entry of its own.
 				rec := fabricengine.NewMutations("")
 				pauseSlug, _ := cmd.Flags().GetString(fabriclayout.PauseSlugFlag)
 				teardownSlug, _ := cmd.Flags().GetString(fabriclayout.TeardownSlugFlag)
 				parentLocked, _ := cmd.Flags().GetBool(fabriclayout.ParentLockedFlag)
-				// The child starts in the hub's board worktree, so the hub is the parent of the worktree root found from cwd.
-				// That lookup applies no cwd gate, because cwd is a worktree root here, not an acting directory.
+				// The child's cwd is the hub's board worktree, so the hub is the parent of the worktree root found from it.
+				// No cwd gate belongs on this lookup, because cwd is a worktree root here, not an acting directory.
 				cwd, err := lymcwd.CwdFrom(cmd.Context())
 				if err != nil {
 					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
@@ -298,9 +293,8 @@ Related commands:
 				return nil
 			}
 
-			// The ordinary branch's envelope concatenates the commit call's record with the push call's record, in execution order.
 			// A commit that lands followed by a push that fails is "mutated, then errored".
-			// Only the combined record makes that visible.
+			// Only a record combining the commit's and the push's, in execution order, makes that visible.
 			here, err := pairteardown.ThisMachine(l.HubPath)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
@@ -420,8 +414,7 @@ Related commands:
 				return nil
 			}
 			// The push happens in a detached child process after this one returns, so its outcome is unobservable here.
-			// Record one `KindPushSpawned` entry per side handed to the child, and no `branch_pushed` entry.
-			// A `branch_pushed` entry would assert an outcome this process did not observe.
+			// Record no `branch_pushed` entry: it would assert an outcome this process did not observe.
 			if spawn.Request.WarpPath != "" {
 				rec.Append(fabriclayout.KindPushSpawned, spawn.Request.WarpPath, "detached")
 			}
@@ -486,8 +479,6 @@ func changeEntriesMap(entries []fabriclayout.ChangeEntry) []map[string]any {
 // weft_pulled is false inside a SUCCESS envelope only when the weft's origin could not be reached,
 // so the warp side pulled while the weft did not.
 // Re-running the pull once origin is reachable settles it.
-// A weft that a conflict or an uncommitted change keeps from being brought level fails the verb.
-// The error envelope names the way forward, not a success envelope with weft_pulled false.
 // seam_warning is present only when a worktree event failed for the commits warp took in.
 func pullResultMap(result fabriclayout.PullResult) map[string]any {
 	out := map[string]any{

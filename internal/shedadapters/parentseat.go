@@ -1,7 +1,6 @@
-// parentseat.go implements the parent seat of a review segment.
-// It decides which round asks the run's parent orch to review and posts the ask's one creel line.
-// It settles a round's ask once its review is accepted or its judge has ruled.
-// The ask itself lives in burlerengine's never-tracked ask record; this file only decides, posts and settles.
+// parentseat.go implements the parent seat of a review segment: which round asks the run's parent orch to review,
+// the ask's one creel line,
+// and the settling of a round's ask once its review is accepted or its judge has ruled.
 
 package shedadapters
 
@@ -26,10 +25,10 @@ type ParentReviewSeat struct {
 	Tag string
 	// Subject names what the parent reviews, such as the decision record by its path; the ask's line carries it.
 	Subject string
-	// AskBeforeJudge has the segment's Bouncer ask the parent for every round.
-	// The ask goes out once the round's review and fixer report exist and before the Bouncer judges the round.
+	// AskBeforeJudge has the segment ask the parent for every round.
+	// The ask goes out once the round's review and fixer report exist and before the round is judged.
 	// The ask names that round's own review and fixer report, and the judge waits for the answer.
-	// The segment's review producer then sends and settles no ask.
+	// The judge's side, not the review's, then sends and settles the ask.
 	AskBeforeJudge bool
 	// AskEnabled reads the segment's ask setting for the round about to start.
 	// It decides only whether the round sends a new ask; an ask the round already holds is carried through whatever it reads.
@@ -40,7 +39,7 @@ type ParentReviewSeat struct {
 	// RecordWrittenAt returns the latest time the run's history records a rewrite of the subject, the zero time when none.
 	// A seat that asks before the judge never reads it.
 	RecordWrittenAt func() (time.Time, error)
-	// Resolve answers the orch strand an ask goes to and whether that orch's state records one.
+	// Resolve returns the orch strand an ask goes to and whether that orch's state records one.
 	Resolve func() (strand string, recorded bool, err error)
 	// Post sends line to strand as creel mail signed as lym's loom program.
 	Post func(strand, line string) error
@@ -59,7 +58,8 @@ const parentDeadlineLayout = "2006-01-02 15:04:05 MST"
 
 // roundSeed returns the identity of runDir's review generation: the write time of its round-1 focus file.
 // The time is in RFC 3339 with nanoseconds.
-// A fresh start, a new generation and a clear each write that file anew; a goto, a resume and a restarted row keep it.
+// The identity changes on a fresh start, a new generation and a clear;
+// it stays the same over a goto, a resume and a restarted row.
 func roundSeed(runDir string) (string, error) {
 	info, err := os.Stat(FocusPath(runDir, 1))
 	if err != nil {
@@ -68,7 +68,7 @@ func roundSeed(runDir string) (string, error) {
 	return info.ModTime().UTC().Format(time.RFC3339Nano), nil
 }
 
-// parentAsker runs a ParentReviewSeat for the review producer or the Bouncer that owns the round's ask.
+// parentAsker is a ParentReviewSeat bound to the owner of a round's ask, the review or its judge.
 // name and engine identify that owner in logs, and runDir is the segment's run directory.
 // A nil seat asks nothing.
 type parentAsker struct {
@@ -125,7 +125,7 @@ func (a *parentAsker) readAsks(round int) (record burlerengine.ParentAskRecord, 
 // It returns 0 when the round holds none.
 // An ask the round already holds is never sent again, whatever the segment's ask setting now reads.
 // One still pending-post is posted again to the strand it records.
-// A new ask goes out only when the setting is on and due says the round asks.
+// A new ask goes out only when the setting is on and the round is due to ask.
 // A failure to read or write the ask record is logged, and the round goes on without the parent.
 func (a *parentAsker) ask(round int) int {
 	record, seed, ok := a.readAsks(round)
@@ -145,7 +145,6 @@ func (a *parentAsker) ask(round int) int {
 }
 
 // due reports whether round of the generation seed asks the parent, read against the seat's own latest ask.
-// Asks of other seats in the run's one record are not read.
 // It asks when the seat has no ask yet or its latest ask has another seed.
 // On a seat that asks before the judge it always asks.
 // It asks when the run's history records a rewrite of the subject after the latest ask.
@@ -184,8 +183,7 @@ func (a *parentAsker) due(record burlerengine.ParentAskRecord, seed string, roun
 // send records round's new ask and posts it, returning its number, or 0 when the record could not be written.
 // A wait the chair's timeout leaves no room for records the ask not-sent with that reason,
 // and a parent that does not resolve, or records no orch strand, records it no-parent; neither posts anything.
-// Otherwise the destination strand is resolved once.
-// The ask is recorded pending-post with its deadline and that strand, then posted.
+// Otherwise the ask is recorded pending-post with its deadline and destination strand, then posted.
 func (a *parentAsker) send(seed string, round int) int {
 	seat := a.seat
 	now := a.now()
@@ -275,8 +273,8 @@ func (p *BurlerReviewProducer) parentAsker() *parentAsker {
 	return newParentAsker(p.parent, p.name, burlerReviewEngineLabel, p.runDir, p.now)
 }
 
-// heldAsk returns the number of the ask the review producer holds for round, 0 when it holds none; it sends nothing.
-// A seat that asks before the judge leaves its asks to the Bouncer, so the producer holds none.
+// heldAsk returns the number of the ask round holds for its review, 0 when it holds none; it sends nothing.
+// A seat that asks before the judge holds none for the review.
 func (a *parentAsker) heldAsk(round int) int {
 	if a.seat == nil || a.seat.AskBeforeJudge {
 		return 0
@@ -289,9 +287,8 @@ func (a *parentAsker) heldAsk(round int) int {
 	return ask.Number
 }
 
-// heldBeforeJudgeAsk returns the number of the ask the Bouncer holds for round's judge, 0 when it holds none.
-// It sends nothing.
-// A seat that asks at round start leaves its asks to the review producer, so the Bouncer holds none.
+// heldBeforeJudgeAsk returns the number of the ask round holds for its judge, 0 when it holds none; it sends nothing.
+// A seat that asks at round start holds none for the judge.
 func (a *parentAsker) heldBeforeJudgeAsk(round int) int {
 	if a.seat == nil || !a.seat.AskBeforeJudge {
 		return 0

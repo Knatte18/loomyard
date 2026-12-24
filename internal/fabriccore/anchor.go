@@ -54,7 +54,7 @@ func ShallowestHolder(dirs, names []string) (holder string, found bool) {
 type AnchorStopFacts struct {
 	HeadAnchor     string
 	UpstreamAnchor string
-	// Reset marks a caller that replaces the checked-out tree with the upstream's.
+	// Reset is true when taking the upstream in replaces the checked-out tree with the upstream's.
 	Reset bool
 
 	TakenRead bool
@@ -158,7 +158,6 @@ type MoveChange struct {
 // changes are the changes under both anchors' wired names, names, and in the marker file markerName.
 // The move starts on a clean source.
 // It renames tracked files from under from to the same paths under to, and it rewrites the marker.
-// A kill or a failed undo can leave those renames staged or unstaged, and undone in part.
 // So a change of the marker is its own, as is a copy under to that holds its source's content.
 // So is a deletion under from, staged or not, whose copy is listed.
 // Any other change came from a writer after the move, and restoring the move's paths would discard it.

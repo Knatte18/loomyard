@@ -29,16 +29,13 @@ type CommandRow struct {
 
 // CommandResult reports the outcome of one command run: its exit code and whether the timeout ended it.
 type CommandResult struct {
-	// ExitCode is the command's exit code.
 	ExitCode int
-	// TimedOut reports that the timeout ended the command.
 	TimedOut bool
 }
 
-// CommandDeps holds what the recipe's owner gives a command producer.
-// The producer derives no path itself.
+// CommandDeps holds what the caller gives a command producer, every path included.
 type CommandDeps struct {
-	// Setting reads the command key over the owner's ordinary stack, so the producer can warn about a value it ignores.
+	// Setting reads the command key over the ordinary stack, for the warning about an ignored value.
 	Setting func(module, key string) (any, error)
 	// ExecutableSetting reads the command key over the template and the board default layer only.
 	// The command is read through it and through no other lookup.
@@ -72,15 +69,13 @@ type CommandProducer struct {
 
 var _ shedengine.ShedProducer = (*CommandProducer)(nil)
 
-// NewCommandProducer returns the producer named name, which runs row's command through the seams in deps.
+// NewCommandProducer returns the producer named name, which runs row's command with deps.
 func NewCommandProducer(name string, row CommandRow, deps CommandDeps) *CommandProducer {
 	return &CommandProducer{name: name, row: row, deps: deps}
 }
 
 // Call implements shedengine.ShedProducer.
-// It reads the command setting, expands its placeholders, and runs the command once.
-// An unreadable command setting, a missing executable-key lookup or a cancelled context is an error;
-// a command that fails, times out or cannot start is warned about, and the row is Done.
+// A command that fails, times out or cannot start is warned about, and the row is Done.
 func (p *CommandProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name, commandEngine); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -155,9 +150,8 @@ func (p *CommandProducer) Call(ctx context.Context) (shedengine.Outcome, shedeng
 	return done, shedengine.OutputPointer{}, nil
 }
 
-// warnOnIgnoredCommand warns when the owner's ordinary stack holds a different non-empty command.
+// warnOnIgnoredCommand warns when the ordinary stack holds a different non-empty command.
 // The row reads its command from the template and the board default layer only, so such a value is ignored.
-// A failed read of the ordinary stack skips the comparison and never stops the row.
 func (p *CommandProducer) warnOnIgnoredCommand(command, setCommand string) {
 	other, err := p.deps.Setting(p.row.CommandModule, p.row.CommandKey)
 	if err != nil {
@@ -182,9 +176,8 @@ func refusedPlaceholderWayForward(placeholder string) string {
 }
 
 // expandPlaceholders replaces each {name} of values in command with its value, quoted for the shell of goos.
-// It replaces in one pass, so brace text inside a value is never expanded again.
+// Brace text inside a value is never expanded again.
 // Any other brace text, ${HOME} included, passes through literally.
-// A value that cannot be quoted returns its error and the refused placeholder, with an empty expansion.
 func expandPlaceholders(command, goos string, values map[string]string) (expanded, refusedPlaceholder string, err error) {
 	names := make([]string, 0, len(values))
 	for name := range values {

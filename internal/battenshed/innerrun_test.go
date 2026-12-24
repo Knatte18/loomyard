@@ -34,10 +34,8 @@ func TestInnerRun_VerdictTable(t *testing.T) {
 		wantPath string
 	}{
 		{
-			// A done child whose driver is gone must never itself be Stuck.
-			// ProducerDef.OnStuck is one static value per producer,
-			// so it routes every Stuck from this row back to the row itself, with no per-verdict distinction possible.
-			// Every Stuck this row returns is a timed wait.
+			// A done child whose driver is gone must never be Stuck:
+			// every Stuck this row returns is a timed wait that comes back to the row itself.
 			name:     "AlreadyDone",
 			statuses: []statusResult{{status: shedengine.Status{State: shedengine.StateDone}, found: true}},
 			wantDone: true,
@@ -187,9 +185,6 @@ func TestInnerRun_CancelledContext(t *testing.T) {
 	}
 }
 
-// TestInnerRun_CancelledDuringASeamErrorReportsTheCancellation asserts the three hard-error paths.
-// They are the status-path resolve, the pre-spawn read and the post-spawn read.
-// Each reports the cancelled context rather than the raw error when ctx is cancelled by the time the seam call returns.
 func TestInnerRun_CancelledDuringASeamErrorReportsTheCancellation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -241,7 +236,7 @@ func TestInnerRun_CancelledDuringASeamErrorReportsTheCancellation(t *testing.T) 
 					ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 						readCalls++
 						if readCalls == 1 {
-							// The pre-spawn read: no status file yet, so Call proceeds to Spawn.
+							// The pre-spawn read: no status file yet.
 							return shedengine.Status{}, false, nil
 						}
 						// The post-spawn read: this is the one whose own error path is under test.
@@ -270,11 +265,9 @@ func TestInnerRun_CancelledDuringASeamErrorReportsTheCancellation(t *testing.T) 
 	}
 }
 
-// TestWaitOrCancel_ReturnsImmediatelyOnACancelledContext asserts the production sleep returns at once,
-// so an operator's stop is not held for the whole poll interval.
-// The test bounds the wait with a deadline, so it stays deterministic under -count=5.
 func TestWaitOrCancel_ReturnsImmediatelyOnACancelledContext(t *testing.T) {
 	tiergate.Require(t, 0)
+	// An operator's stop must not be held for the whole poll interval.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -291,10 +284,9 @@ func TestWaitOrCancel_ReturnsImmediatelyOnACancelledContext(t *testing.T) {
 	}
 }
 
-// TestWaitOrCancel_WaitsOutAShortIntervalWhenNotCancelled asserts the wait is a real wait,
-// so a no-op wait cannot pass the cancellation test vacuously.
 func TestWaitOrCancel_WaitsOutAShortIntervalWhenNotCancelled(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The wait must be a real wait, so that a no-op wait cannot pass the cancellation test vacuously.
 	start := time.Now()
 	waitOrCancel(context.Background(), 20*time.Millisecond)
 	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
@@ -302,14 +294,10 @@ func TestWaitOrCancel_WaitsOutAShortIntervalWhenNotCancelled(t *testing.T) {
 	}
 }
 
-// TestInnerRun_SpawnsUntilASpawnIsConfirmed pins which child states re-spawn until this process confirms a spawn.
-// A marker from another pid or in the old layout is no confirmation.
-// A child bootstrap seeds a running status before it starts its driver,
-// so a running status alone does not prove the spawn completed.
-// Such a child is spawned again, and the confirmation is recorded only once Spawn succeeds.
-// A halted or done child is never spawned.
 func TestInnerRun_SpawnsUntilASpawnIsConfirmed(t *testing.T) {
 	tiergate.Require(t, 0)
+	// A child bootstrap seeds a running status before it starts its driver,
+	// so a running status alone does not prove the spawn completed.
 	running := statusResult{status: shedengine.Status{State: shedengine.StateRunning}, found: true}
 	tests := []struct {
 		name   string
@@ -360,11 +348,6 @@ func TestInnerRun_SpawnsUntilASpawnIsConfirmed(t *testing.T) {
 	}
 }
 
-// TestInnerRun_AdoptsARunningChildWithADriver pins the running arm over an unconfirmed spawn:
-// a live or retiring driver strand, a held child run lock, or a held child driver lock, means a driver is at work,
-// so the child is adopted (the confirmation recorded for this process, nothing spawned);
-// no strand or a dead one with both locks free spawns;
-// a seam error is a hard error that spawns nothing.
 func TestInnerRun_AdoptsARunningChildWithADriver(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -379,8 +362,10 @@ func TestInnerRun_AdoptsARunningChildWithADriver(t *testing.T) {
 		lockErr        error
 		driverLockHeld bool
 		wantSpawns     int
-		wantAdopt      bool
-		wantErr        error
+		// wantAdopt means a driver is at work, so the child is adopted:
+		// the confirmation is recorded for this process and nothing is spawned.
+		wantAdopt bool
+		wantErr   error
 	}{
 		{name: "LiveStrandIsAdopted", strand: ChildDriverLive, wantAdopt: true},
 		{name: "RetiringStrandIsAdopted", strand: ChildDriverRetiring, wantAdopt: true},

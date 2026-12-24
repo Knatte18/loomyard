@@ -1,5 +1,6 @@
 // codetipread.go holds the rules of reading a run's code tip from origin:
-// when a kept reading still answers, and what a transition's tip, the origin branch's tip and ancestry say of it.
+// when a kept reading still answers,
+// and what a transition's tip, the origin branch's tip and ancestry say of it.
 
 package fabriccore
 
@@ -19,11 +20,11 @@ func CodeTipReadKept(keptRecordsTip, keptOriginTip, recordsTip, originTip string
 // CodeTipFromTransition builds the reading of the code tip that a run's last transition names.
 // tip is the code tip the transition's commit message records, and committed is that commit's time.
 // originTip is the tip of origin's code branch, empty when origin has no such branch.
-// A transition that records no tip reads the zero reading, and neither callback is called.
-// Otherwise machineOf supplies the machine of the transition's status record, and its error is returned unchanged.
+// A transition that records no tip reads the zero reading, and needs neither callback.
+// Otherwise machineOf supplies the machine of the transition's status record.
 // The tip is missing when originTip is empty.
 // Otherwise it is missing when originHolds, which reports whether originTip is or descends from tip, answers false.
-// originHolds is not called for an empty originTip, and its error is returned unchanged.
+// originHolds need not answer for an empty originTip.
 func CodeTipFromTransition(
 	tip string,
 	committed time.Time,

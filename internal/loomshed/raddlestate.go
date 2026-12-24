@@ -20,29 +20,29 @@ type RaddleApprovalRecord struct {
 }
 
 // RaddleState is the raddle run's state record, `state.json` in the run's raddle directory.
-// It is read and written through internal/state, so a key it does not declare is accepted and survives a rewrite.
-// Mode is empty until Raddle-Write's first spawn records it.
-// Session numbers the current Raddle-Write session, raised at every call of the row.
-// ProposedSession is the session of the last passing propose.
-// NoticeSession is the session whose waiting notice went out.
-// Approval is nil while no proposal is approved.
-// Returns counts Raddle-File's returns.
-// ReturnReason holds the reason of a return no new session has taken up yet.
-// EntryPosition is the history position of the row entry the last fresh-entry reset took up.
-// NoticeSent marks Raddle-File's notice of what it filed.
-// PartsReleasedHash is the hash of the proposal whose draft-filed tasks Raddle-File has released.
+// A key it does not declare is accepted and survives a rewrite.
 type RaddleState struct {
-	Mode              loomengine.RaddleMode `json:"mode"`
-	ColdStored        bool                  `json:"cold_stored"`
-	Session           int                   `json:"session"`
-	ProposedSession   int                   `json:"proposed_session"`
-	NoticeSession     int                   `json:"notice_session"`
-	Approval          *RaddleApprovalRecord `json:"approval,omitempty"`
-	Returns           int                   `json:"returns"`
-	ReturnReason      string                `json:"return_reason,omitempty"`
-	EntryPosition     int                   `json:"entry_position"`
-	NoticeSent        bool                  `json:"notice_sent"`
-	PartsReleasedHash string                `json:"parts_released_hash,omitempty"`
+	// Mode is empty until the first spawn of a writing session records it.
+	Mode       loomengine.RaddleMode `json:"mode"`
+	ColdStored bool                  `json:"cold_stored"`
+	// Session numbers the current writing session, raised at every call of the row.
+	Session int `json:"session"`
+	// ProposedSession is the session of the last passing propose.
+	ProposedSession int `json:"proposed_session"`
+	// NoticeSession is the session whose waiting notice went out.
+	NoticeSession int `json:"notice_session"`
+	// Approval is nil while no proposal is approved.
+	Approval *RaddleApprovalRecord `json:"approval,omitempty"`
+	// Returns counts the times the filing sent the proposal back.
+	Returns int `json:"returns"`
+	// ReturnReason holds the reason of a return no new session has taken up yet.
+	ReturnReason string `json:"return_reason,omitempty"`
+	// EntryPosition is the history position of the row entry the last fresh-entry reset took up.
+	EntryPosition int `json:"entry_position"`
+	// NoticeSent marks that the notice of what was filed went out.
+	NoticeSent bool `json:"notice_sent"`
+	// PartsReleasedHash is the hash of the proposal whose draft-filed tasks have been released.
+	PartsReleasedHash string `json:"parts_released_hash,omitempty"`
 }
 
 // ReadRaddleState reads the run's state at path under the lock at lockPath.

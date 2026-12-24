@@ -21,15 +21,15 @@ const checkProposalUnparsable = "proposal-unparsable"
 type RaddleCheck struct {
 	// ProposalPath is the proposal file.
 	ProposalPath string
-	// RecordPath is the approved decision record a Discussion writes for the discussed entry.
+	// RecordPath is the approved Discussion decision record for the discussed entry.
 	RecordPath string
-	// Board builds the context from the board, the raddle store and the profiles, with filing set by the caller.
+	// Board returns the context built from the board, the raddle store and the profiles;
+	// filing is true for a filing run.
 	Board func(filing bool) (raddleparser.BoardContext, error)
 }
 
 // readProposal reads and parses the proposal file.
 // A file that is missing or does not parse comes back as the finding that names it, with a nil error.
-// A caller tells that finding from a read fault, which comes back as the error.
 func readProposal(path string) (proposal raddleparser.Proposal, unparsable *raddleparser.Finding, err error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -72,8 +72,7 @@ func CheckRaddleProposal(check RaddleCheck, filing bool) ([]raddleparser.Finding
 }
 
 // RecheckRaddleBoard judges the proposal on disk against the board as it is now.
-// It builds the board context for a filing run, so the entries a part's dependency dropped are named.
-// A proposal that is missing or does not parse is a returned error, since the re-check follows a check that passed.
+// It judges as for a filing run, so the entries a part's dependency dropped are named.
 func RecheckRaddleBoard(check RaddleCheck) (raddleparser.Recheck, error) {
 	proposal, unparsable, err := readProposal(check.ProposalPath)
 	if err != nil {
@@ -103,11 +102,9 @@ func FormatRaddleFindings(findings []raddleparser.Finding) string {
 }
 
 // NewRaddleGate returns the shuttleengine.Gate of the Raddle-Write row.
-// The gate checks the proposal once, without filing, and maps the result onto the gate contract.
-// A returned error is an infrastructure fault and burns no attempt.
-// Findings fail the gate.
-// The gate joins them into the result's Findings and logs them, since the findings file is ephemeral.
-// A passing check calls onPass before reporting the pass, and an error from onPass is an infrastructure error too.
+// The gate checks the proposal without filing.
+// Findings fail the gate; they are logged, and the result's Findings holds them.
+// A passing check calls onPass before reporting the pass.
 func NewRaddleGate(check RaddleCheck, onPass func() error) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		findings, err := CheckRaddleProposal(check, false)

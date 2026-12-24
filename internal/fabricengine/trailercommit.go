@@ -16,7 +16,6 @@ import (
 
 // CommitAnchoredPathsWithTrailers commits the anchor-relative relPaths on the weft.
 // The message is msg followed by a trailer block of the warp HEAD as Warp-SHA, then one line per trailer.
-// An invalid trailer is refused before anything is staged.
 // With nothing staged, committed is false.
 func CommitAnchoredPathsWithTrailers(rec *Mutations, l *lymcwd.Location, relPaths []string, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
 	for _, trailer := range trailers {
@@ -70,7 +69,7 @@ func recordsFirstParentLine(reader *snapshotReader, l *lymcwd.Location) (*gitrep
 
 // TrailerCommits returns every first-parent commit of the records branch whose message carries key.
 // The commits come newest first, each with the key's last value and its Warp-SHA value.
-// The walk follows first parents, so a merge's side branches are not read.
+// A merge's side branches are not read.
 // A records branch with no commit yet returns nil and no error.
 func TrailerCommits(l *lymcwd.Location, key string) ([]fabriclayout.TrailerCommit, error) {
 	repo, line, err := recordsFirstParentLine(newSnapshotReader(l.HubPath, nil), l)
@@ -128,7 +127,7 @@ func RecordsCommitIsAfter(l *lymcwd.Location, rev, sha string) (bool, error) {
 }
 
 // AnchoredFileAt returns the anchor-relative relPath as stored in the weft commit rev, unaffected by any later change.
-// found is false with a nil error when the path is absent at rev; an invalid rev is an error.
+// found is false with a nil error when the path is absent at rev.
 func AnchoredFileAt(l *lymcwd.Location, rev, relPath string) ([]byte, bool, error) {
 	scoped := filepath.ToSlash(fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
 	data, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).FileAtRevision(rev, scoped)

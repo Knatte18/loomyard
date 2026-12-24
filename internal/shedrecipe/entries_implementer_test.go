@@ -128,7 +128,6 @@ func TestImplementerEntry_GuardsElement(t *testing.T) {
 	}
 }
 
-// TestRecordGuardsFailure pins that only a failing guard result a fixer can act on reads as failed tests.
 func TestRecordGuardsFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

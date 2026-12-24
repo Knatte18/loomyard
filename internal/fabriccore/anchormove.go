@@ -78,7 +78,7 @@ func AnchorMoveCommitPaths(marker string, commitOnly []string, renamings []Ancho
 	return paths
 }
 
-// AnchorMoveCommitMessage is the message of the commit that moves records content from the anchor from to the anchor to.
+// AnchorMoveCommitMessage returns the message of the commit that moves records content from the anchor from to the anchor to.
 func AnchorMoveCommitMessage(from, to string) string {
 	return fmt.Sprintf("fabric anchor: move the weft from %s to %s", from, to)
 }

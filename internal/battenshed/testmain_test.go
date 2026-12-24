@@ -1,5 +1,5 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files live in the process run directory, so they go with it.
+// testmain_test.go is the package's test entry point.
+// The tests' temp files live in the process run directory, so they go with it.
 // A binary a test starts as a file size limit child runs its one operation instead of the tests.
 
 package battenshed

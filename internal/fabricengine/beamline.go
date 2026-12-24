@@ -31,7 +31,6 @@ type LineCommit struct {
 // BeamLineCommits lists, oldest first, commits on a worktree pair's first-parent line.
 // It lists those that the pair's merge base with parentBranch lacks.
 // The line holds what landed on the pair's branch itself and never the commits a merge brought in.
-// An empty parentBranch, meaning a pair with no origin record, is refused with an error naming `lym beam create`.
 func BeamLineCommits(l *lymcwd.Location, parentBranch string) ([]LineCommit, error) {
 	if fabriccore.BeamLineRefusalFor(parentBranch) == fabriccore.BeamLineNoParentBranch {
 		return nil, errors.New("the beam's pair records no parent branch to measure its commits from; way forward: make the beam through \"lym beam create\", which records its parent branch")
@@ -87,7 +86,8 @@ func BeamLineCommits(l *lymcwd.Location, parentBranch string) ([]LineCommit, err
 }
 
 // BeamCommitsPast lists the commits a landing of a pull request merged at mergedHead lacks, oldest first.
-// Each entry is a short object name and its subject; the beam pair at l has parent branch parentBranch.
+// Each entry is a short object name and its subject;
+// the beam pair at l has parent branch parentBranch.
 func BeamCommitsPast(l *lymcwd.Location, parentBranch, mergedHead string) ([]string, error) {
 	line, err := BeamLineCommits(l, parentBranch)
 	if err != nil {

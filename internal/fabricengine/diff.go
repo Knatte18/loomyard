@@ -78,7 +78,6 @@ func (f *Fabric) DirtyPaths() ([]string, error) {
 
 // CodeDirtyPaths returns the code checkout's absolute path and its tracked uncommitted paths.
 // The paths are relative to that checkout, slash-separated and sorted.
-// It never lists the records checkout.
 func (f *Fabric) CodeDirtyPaths() (checkout string, paths []string, err error) {
 	paths, err = codeDirtyPaths(f)
 	if err != nil {

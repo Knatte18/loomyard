@@ -1,5 +1,5 @@
 // removelanding_integration_test.go covers `lym fabric remove` over owed and dropped landings.
-// Package fabriccli_test, sharing the single TestMain in testmain_test.go.
+// It shares the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
@@ -63,6 +63,7 @@ func seedLandedEntry(t *testing.T, h *hubforge.Hub, status string) *boardengine.
 	return board
 }
 
+// writeRemoveLedger writes entry under key in the push ledger of h's hub, replacing any entry there.
 func writeRemoveLedger(t *testing.T, h *hubforge.Hub, key pushledger.Key, entry pushledger.Entry) {
 	t.Helper()
 	err := pushledger.Update(h.Path, key, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
@@ -98,10 +99,8 @@ func requireRemoveRefused(t *testing.T, h *hubforge.Hub, board *boardengine.Boar
 	}
 }
 
-// TestCommand_RemoveScenario drives `lym fabric remove` over one landed-pair hub.
-// The owed landing's refusals leave the pair standing, and the same landing, dropped, is removed.
-// It is serial: it replaces the process-wide board replay.
 func TestCommand_RemoveScenario(t *testing.T) {
+	// This test is serial: it replaces the process-wide board replay.
 	tiergate.Require(t, 1)
 	boardkit.InstallReplay(t)
 	h, landed := copyLandedPairHub(t)

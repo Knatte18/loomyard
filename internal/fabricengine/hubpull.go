@@ -19,7 +19,7 @@ type PairLock func(pair *lymcwd.Location) (release func(), err error)
 // Bolt is pulled under the board write lock.
 // Each pair is pulled while lockPair holds the parent lock of its code branch, for that one pair only.
 // A side that stops never keeps the next side from running.
-// The error is only a failure to list the hub's worktrees, and the sides already pulled are kept in the result.
+// The result keeps the sides already pulled when listing the hub's worktrees fails.
 func PullHub(prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (res fabriclayout.HubPullResult, err error) {
 	rec := NewMutations(prime.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -48,14 +48,13 @@ func runPullHub(rec *Mutations, prime *lymcwd.Location, opts SyncOptions, lockPa
 	return snapshot, fabriccore.HubPullVerdict(snapshot), snapshot.HubPull.BeamsErr
 }
 
-// hubPullRead reads what the hub pull flow asks for.
+// hubPullRead holds what one hub pull has read of the hub of prime.
 type hubPullRead struct {
 	prime *lymcwd.Location
-	// facts are copied into the snapshot after every read.
 	facts fabriccore.HubPullFacts
 }
 
-// reader returns the reader of the hub pull flow's fields, which copies the facts into the snapshot after every read.
+// reader returns the reader of the hub pull flow's fields.
 // A failed read is kept in the facts, so it never ends the rule here.
 func (s *hubPullRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.prime.HubPath, nil)
@@ -142,7 +141,6 @@ type beamCandidate struct {
 // localBeamCandidates lists the local pairs of prime's hub whose origin record carries the beam mark.
 // A pair whose origin record cannot be read or whose location cannot be resolved is listed with its error,
 // so the others are still found.
-// The error is only a failure to list the worktrees.
 func localBeamCandidates(prime *lymcwd.Location) ([]beamCandidate, error) {
 	entries, err := List(prime.AnchorPath())
 	if err != nil {

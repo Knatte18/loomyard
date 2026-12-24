@@ -29,12 +29,10 @@ const archiveTimestampFormat = "20060102T150405Z"
 // so it must run only after the wrapped producer has probed for that lead, never before its Call.
 //
 // planWrite does not check the context for cancellation itself.
-// The wrapped producer checks it on entry, as its first act,
-// so a second check here would be duplicate work at the same seam.
 // The wrapped producer owns the whole cancellation obligation.
 //
 // It is a distinct type from the Discussion-Write row's producer, although their logic is identical.
-// A shape test in internal/loomrecipe tells the two rows' producers apart by concrete type.
+// A shape test tells the two rows' producers apart by concrete type.
 // Merging the types would remove that guard.
 type planWrite struct {
 	name   string
@@ -46,7 +44,6 @@ var _ shedengine.ShedProducer = (*planWrite)(nil)
 
 // NewPlanWrite returns a producer named name that delegates to inner.
 // It invokes commit whenever inner returns a nil error with a non-empty output pointer.
-// The return type is the shedengine.ShedProducer interface, so code outside this package can build the producer.
 func NewPlanWrite(name string, inner shedengine.ShedProducer, commit func() error) shedengine.ShedProducer {
 	return &planWrite{name: name, inner: inner, commit: commit}
 }
@@ -54,13 +51,10 @@ func NewPlanWrite(name string, inner shedengine.ShedProducer, commit func() erro
 // Call implements shedengine.ShedProducer.
 // It calls the wrapped producer's Call exactly once.
 // When that call returns a non-nil error or an empty pointer.Path, Call returns its three results verbatim.
-// Otherwise it runs commit, and the returned triple is (outcome, pointer, nil) rather than being forced to Done.
-// The commit runs on Done and on a gate-failed Stuck;
-// these are the only outcomes the wrapped producer reports with a non-empty pointer.
+// Otherwise it runs commit, and after a successful commit
+// the returned triple is (outcome, pointer, nil) rather than being forced to Done.
+// The commit runs on Done and on a gate-failed Stuck.
 //
-// A commit failure becomes a returned error, never shedengine.Stuck, on both paths.
-// A git fault is infrastructure, not plan quality.
-// A returned error persists failed and aborts the run, whereas Stuck persists blocked and bounces.
 // Skipping the commit on a gate-failed Stuck would halt the run and leave the artifact uncommitted in a dirty tree.
 // Committing it keeps the tree clean and the artifact durable, so the human can diagnose it.
 // It does not certify the artifact.
@@ -70,11 +64,8 @@ func (p *planWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return outcome, pointer, err
 	}
 
-	// The seam is checked here rather than in the constructor.
-	// The constructor returns the bare seam interface, with no error return through which to refuse a nil.
-	// The registry entry guards the seam with requireSeam in internal/shedrecipe,
-	// so no production path reaches this branch.
-	// A nil commit would still be a nil dereference several producers into a long unattended run,
+	// The seam is checked here because the constructor has no error return through which to refuse a nil.
+	// A nil commit would be a nil dereference several producers into a long unattended run,
 	// and a named error is diagnosable where a panic is not.
 	if p.commit == nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: no commit seam wired; the produced plan would never be committed", p.name)
@@ -91,37 +82,28 @@ func (p *planWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 // files into a fresh archive-<stamp>[-N] subdirectory under it, resolving that directory from
 // anchorPath via planparser.PlanDir. A nil now defaults to time.Now.
 //
-// The closure runs as the fresh-spawn preparation of the seat producer.
-// It therefore runs only after the seat probe has established that no live lead is writing into the directory.
+// Run the closure only once a probe has established that no live lead is writing into the directory.
 // Running it earlier moves 00-overview.md, the lead's sole declared output file, from under a lead that resumes.
-// The shuttle's Wait polls for bare existence at the lead's output paths;
+// The wait on that lead checks only that its output files exist;
 // a finished plan then never classifies Done and times out into a hard run failure.
 //
 // Only files move, never directories, so a second rotation can never nest a previous archive
 // directory inside a new one. An absent plan directory, or one with no top-level .md file to move,
 // is a no-op with a nil error and creates nothing.
 //
-// The closure's string result is the prompt amendment the seat producer sets as the table's Amendment.
-// The seat engine appends it to the respawned lead's prompt.
+// The closure's string result is an amendment for the respawned lead's prompt.
 // It is empty when nothing moved.
-// Otherwise it is a blank line followed by loomengine.PriorPlanBlock.
+// Otherwise it is a blank line followed by a prior-plan block.
 // That block names the archive directory and the moved files, so the new session knows where the prior plan went.
 // The lens review file (planparser.LensReviewFileName) and the lens reports beside it move with the other files;
 // they are never named in the block.
 // When they are the only stale files, the rotation still moves them and returns an empty amendment.
 // There is no plan to carry forward.
 // stencilsDir holds the loom-template-prior-plan stencil that the block renders from.
-// The block is rendered before any file moves.
-// A render failure is returned as the closure's error.
-// The producer then aborts before spawning a session that would silently rewrite the plan.
-// The plan stays in place on that failure;
-// the next attempt renders the block again rather than finding nothing to announce.
 //
 // archiveRunRecord archives the run record into the directory it is handed.
 // The closure calls it once, with the archive's weaver subdirectory, when stale files are being rotated;
-// it runs after the block renders and before any plan file moves.
-// A failure of it, including a run holding its run lock, is returned as the closure's error;
-// the plan stays in place, so a retry rotates again.
+// it runs before any plan file moves.
 func NewPlanDirRotator(anchorPath, stencilsDir string, archiveRunRecord func(dest string) error, now func() time.Time) func() (string, error) {
 	if now == nil {
 		now = time.Now
@@ -166,8 +148,7 @@ func NewPlanDirRotator(anchorPath, stencilsDir string, archiveRunRecord func(des
 // Any other entry (a directory, or a non-.md file) is not listed and stays in place.
 // It returns no names and touches nothing on disk when there is nothing to rotate:
 // the plan directory is absent, or holds no top-level .md file.
-// It resolves the plan directory via planparser.PlanDir(anchorPath);
-// it never spells the "_lym" literal, which production path construction must not repeat.
+// Never spell the "_lym" literal here: production path construction must not repeat it.
 func stalePlanRotation(anchorPath string, now func() time.Time) (planDir, archiveDir string, staleFiles []string, err error) {
 	planDir = planparser.PlanDir(anchorPath)
 
@@ -213,9 +194,8 @@ func rotateStalePlanDir(planDir, archiveDir string, staleFiles []string) error {
 	return nil
 }
 
-// firstFreePlanArchivePath returns the first archive directory path under planDir that does not already exist.
-// Each candidate comes from planparser.ArchiveDirName(stamp, suffix), with suffix "", "-1", "-2", and so on.
-// An os.Stat error other than not-exist is returned as-is.
+// firstFreePlanArchivePath returns the first archive directory path under planDir that does not already exist,
+// taking the names for stamp with suffix "", "-1", "-2", and so on, in that order.
 func firstFreePlanArchivePath(planDir, stamp string) (string, error) {
 	for n := 0; ; n++ {
 		suffix := ""

@@ -1,4 +1,4 @@
-// mutation.go declares the mutation recorder that every mutating verb accumulates into.
+// mutation.go declares the recorder that accumulates the mutations of one verb call.
 
 package fabricengine
 
@@ -11,8 +11,7 @@ import (
 )
 
 // Mutations accumulates the Mutation entries a single verb call performs, in the order they were recorded.
-// It is constructed once per verb call and threaded as a pointer into everything that call performs.
-// The mutating methods are nil-safe, since a verb may install its populating defer before the recorder exists.
+// The mutating methods are nil-safe.
 // Each appended entry is also written to the durable trace sink,
 // so a killed process's trace keeps every mutation up to the last completed one.
 type Mutations struct {
@@ -58,15 +57,15 @@ func (m *Mutations) TakeReplayLosses() []ReplayLoss {
 	return taken
 }
 
-// NewMutations constructs the one recorder a verb call threads through everything it performs.
-// hubRoot may be empty, in which case Append records the absolute slashed path without converting.
+// NewMutations returns an empty recorder for one verb call.
+// hubRoot may be empty, and targets are then recorded as absolute slashed paths.
 func NewMutations(hubRoot string) *Mutations {
 	return &Mutations{hubRoot: hubRoot}
 }
 
 // Append records one entry, converting an absolute target to a hub-relative, filepath.ToSlash'd Target.
 // It falls back to the absolute slashed path in three cases:
-// filepath.Rel errors, the path escapes the hub root, or hubRoot is empty.
+// filepath.Rel errors, the path escapes the hub root, or the recorder has no hub root.
 // A nil receiver records nothing.
 func (m *Mutations) Append(kind fabriclayout.Kind, target, detail string) {
 	if m == nil {
@@ -77,6 +76,9 @@ func (m *Mutations) Append(kind fabriclayout.Kind, target, detail string) {
 	logger.Info("fabric: mutation", "kind", string(kind), "target", recorded, "detail", detail)
 }
 
+// hubRelativeTarget returns target relative to hubRoot, with forward slashes.
+// It returns target itself, with forward slashes, when hubRoot is empty, target lies outside it,
+// or no relative path leads from one to the other.
 func hubRelativeTarget(hubRoot, target string) string {
 	if hubRoot == "" {
 		return filepath.ToSlash(target)
@@ -109,7 +111,7 @@ func refDetail(side, repo, remote string) string {
 
 // Extend appends every entry of other to m verbatim, with no path conversion and no logging.
 // The recorder that produced them already did both.
-// A nil receiver is safe.
+// A nil receiver records nothing.
 func (m *Mutations) Extend(other fabriclayout.Mutations) {
 	if m == nil {
 		return
@@ -117,7 +119,7 @@ func (m *Mutations) Extend(other fabriclayout.Mutations) {
 	m.entries = append(m.entries, other.Entries()...)
 }
 
-// AppendRef records one entry with Target set to ref verbatim, performing no path arithmetic.
+// AppendRef records one entry with Target set to ref verbatim.
 // It is the recording path for git-ref kinds.
 // A nil receiver records nothing.
 func (m *Mutations) AppendRef(kind fabriclayout.Kind, ref, detail string) {
@@ -129,7 +131,7 @@ func (m *Mutations) AppendRef(kind fabriclayout.Kind, ref, detail string) {
 }
 
 // Entries returns a copy of the accumulated record, in append order.
-// It never returns the internal slice, and never nil.
+// It never returns nil.
 func (m Mutations) Entries() []fabriclayout.Mutation {
 	out := make([]fabriclayout.Mutation, len(m.entries))
 	copy(out, m.entries)
@@ -152,30 +154,34 @@ func (m Mutations) Len() int {
 
 // createdTokens keeps the proof of each creation one verb call made, keyed by the creation:
 // the path of a created worktree or directory, or the name of a created branch.
-// An inverse action's runner presents the proof kept for its creation to the destruction gate;
-// a creation with no proof kept presents the zero proof, which the gate refuses.
+// A creation with no proof kept has the zero proof, which permits no destruction.
 // It is not safe for concurrent use.
 type createdTokens struct {
 	paths    map[string]createdToken
 	branches map[string]createdBranchToken
 }
 
+// newCreatedTokens returns a createdTokens with no proof kept.
 func newCreatedTokens() *createdTokens {
 	return &createdTokens{paths: make(map[string]createdToken), branches: make(map[string]createdBranchToken)}
 }
 
+// keepPath keeps tok as the proof of the creation of the worktree or directory at path.
 func (s *createdTokens) keepPath(path string, tok createdToken) {
 	s.paths[path] = tok
 }
 
+// keepBranch keeps tok as the proof of the creation of the branch named branch.
 func (s *createdTokens) keepBranch(branch string, tok createdBranchToken) {
 	s.branches[branch] = tok
 }
 
+// path returns the proof of the creation of the worktree or directory at path, or the zero proof when none is kept.
 func (s *createdTokens) path(path string) createdToken {
 	return s.paths[path]
 }
 
+// branch returns the proof of the creation of the branch named branch, or the zero proof when none is kept.
 func (s *createdTokens) branch(branch string) createdBranchToken {
 	return s.branches[branch]
 }

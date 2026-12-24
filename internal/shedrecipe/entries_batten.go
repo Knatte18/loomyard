@@ -12,9 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// defaultInnerRunPollIntervalS is the poll_interval_s default, used when the configured value is zero.
-// An absent key and an explicit zero both read as zero, so both resolve to this default.
-// It matches the value the batten recipe sets explicitly, so an omitted key and the recipe's value never diverge.
+// defaultInnerRunPollIntervalS is the poll_interval_s default, used when the key is absent or zero.
+// It matches the value the batten recipe sets explicitly.
 // It is the interval at which the producer's in-call wait checks its child.
 const defaultInnerRunPollIntervalS = 2
 
@@ -29,7 +28,7 @@ const defaultInnerRunNoticeProbeS = 30
 const defaultInnerRunDriverExitGraceS = 900
 
 // worktreeCreateEntry is the constructor for the "WorktreeCreate" registry row.
-// It rejects any Config key, and any Env value the producer needs that is unset.
+// It accepts no Config key.
 func worktreeCreateEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
@@ -53,7 +52,7 @@ func worktreeCreateEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedP
 }
 
 // worktreeTeardownEntry is the constructor for the "WorktreeTeardown" registry row.
-// It rejects any Config key, and any Env value the producer needs that is unset.
+// It accepts no Config key.
 func worktreeTeardownEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
@@ -81,13 +80,9 @@ func worktreeTeardownEntry(row RowIdentity, cfg Config, env Env) (shedengine.She
 
 // innerRunEntry is the constructor for the "InnerRun" registry row.
 // It reads the optional int Config keys poll_interval_s, driver_exit_grace_s and notice_probe_s.
-// For those three, a zero value takes the default and a negative value is an error naming the key.
-// notice_quiet_min is validated as a non-negative int and passed to no producer:
-// it is the quiet window of the run notices, which the hub wiring reads from this row.
-// A poll_attempts key is rejected as unrecognized, since the wait lives in the producer's own call.
-// It validates Env.Slug, Env.ScratchDir and the Env.InnerRun seams, except Env.InnerRun.Now.
-// A nil Now is legitimate and selects the production clock.
-// Apart from the interval, poll_interval_s's one effect is the sub-second floor warning of battenshed.NewInnerRun.
+// For those three, a zero value takes the default.
+// It also accepts the int key notice_quiet_min, the quiet window of the run notices, which is passed to no producer.
+// A nil Env.InnerRun.Now is legitimate and selects the production clock.
 func innerRunEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	pollIntervalS, err := configInt(cfg, "poll_interval_s", false)
 	if err != nil {
@@ -160,7 +155,7 @@ func innerRunEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 }
 
 // seedChildEntry is the constructor for the "SeedChild" registry row.
-// It rejects any Config key, and any Env value the producer needs that is unset.
+// It accepts no Config key.
 func seedChildEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
@@ -190,8 +185,8 @@ func seedChildEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 }
 
 // landEntry is the constructor for the "Land" registry row.
-// It rejects any Config key, and any Env value the producer needs that is unset.
-// It does not validate Env.Land.Sleep, Env.Land.Now or Env.Land.Notices, whose nil values are legitimate defaults.
+// It accepts no Config key.
+// Env.Land.Sleep, Env.Land.Now and Env.Land.Notices may be nil, which selects their defaults.
 func landEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err

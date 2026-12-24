@@ -1,6 +1,4 @@
 // bouncer_commit_test.go covers BouncerConfig.CarryOver at a converged settle, and Commit under a cancelled context.
-// Those seams let a segment whose round producer runs no git still have its reviewed artifacts
-// approved and committed by the loop owner.
 
 package shedadapters
 
@@ -18,11 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit pins that a CONVERGED round calls the seam once.
-// The seam receives the round's open MEDIUM-or-worse and unlabelled findings, sorted by key.
-// Each finding carries the ledger rounds its key was open in, with an "unlabelled" label where the ledger has none.
-// Paths are anchor-relative and slash-separated.
-// A round with no such finding calls the seam with an empty list.
 func TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -96,10 +89,6 @@ func TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit(t *testing
 	}
 }
 
-// TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle pins that a failed carry-over returns an error.
-// The error names its cause, is never Stuck, and neither Approve nor Commit runs.
-// The failure is either the seam's own error or a run directory outside the anchor.
-// The check on the run directory fails before the seam is called.
 func TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -155,13 +144,6 @@ func TestBouncer_ConvergedSettle_CarryOverFailureBlocksTheSettle(t *testing.T) {
 	}
 }
 
-// TestBouncer_Commit_CancelledContextStillCommits pins that a cancelled context still runs Commit.
-// The commit's own result, not a cancellation error, governs the return:
-// leaving approved work uncommitted because an operator pressed Ctrl-C is the dirt this seam exists to prevent.
-//
-// This case calls b.settle directly.
-// The entry check of b.Call rejects an already-cancelled context before any round is resolved.
-//
 //testtiming:keep pins that an already-cancelled context still commits an approved verdict, which no Call-driven test can reach
 func TestBouncer_Commit_CancelledContextStillCommits(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -183,6 +165,10 @@ func TestBouncer_Commit_CancelledContextStillCommits(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
+	// This case calls b.settle directly.
+	// The entry check of b.Call rejects an already-cancelled context before any round is resolved.
+	// The commit's own result, not a cancellation error, governs the return:
+	// leaving approved work uncommitted because an operator pressed Ctrl-C is the dirt this seam exists to prevent.
 	outcome, _, err := b.settle(ctx, 1, false)
 	if err != nil || outcome != shedengine.Done {
 		t.Fatalf("settle() = %q, %v; want Done and nil (a parsed verdict survives cancellation)", outcome, err)

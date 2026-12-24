@@ -55,7 +55,7 @@ const (
 	// Store, Path, Ref, Ended and, for a realign of the board, Base, the commit its local commits are counted from.
 	// It produces the paths it stopped on, and PathsErr after a refusal over uncommitted paths it could not read.
 	ActionRecordsReplay ActionKind = "records_replay"
-	// ActionResetHard resets the code checkout of the verb's pair from the head Expect to SHA, through the engine's gate:
+	// ActionResetHard resets the code checkout of the verb's pair from the head Expect to SHA:
 	// SHA and Expect.
 	// It produces Warning.
 	ActionResetHard ActionKind = "reset_hard"
@@ -223,9 +223,6 @@ func askPull(phase Phase, field Field) Answer {
 }
 
 // PullRule answers the next step of a pull.
-// A process lacking the run-records paths is refused first.
-// The records side is brought level by a fast-forward or by a replay of its local commits,
-// and the code side is then moved by a reset, after a rewrite with a re-anchor commit.
 func PullRule(snapshot Snapshot) Answer {
 	facts := snapshot.Pull
 	if snapshot.Seams == nil {

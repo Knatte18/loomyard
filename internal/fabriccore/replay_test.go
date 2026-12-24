@@ -83,7 +83,7 @@ func TestReplayClassification(t *testing.T) {
 	}
 }
 
-// replaySnapshot is a snapshot of the facts and outcomes given, with every required seam supplied.
+// replaySnapshot returns a snapshot of the facts and outcomes given, with every required seam supplied.
 func replaySnapshot(facts fabriccore.ReplayFacts, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 	return fabriccore.Snapshot{
 		Seams:    map[fabriccore.RequiredSeam]bool{fabriccore.SeamRunRecordPaths: true, fabriccore.SeamStatusCodec: true},
@@ -121,7 +121,7 @@ func TestReplayFlow(t *testing.T) {
 		f.Commits = []fabriccore.ReplayCommit{{SHA: "c1", Paths: []string{"runs/a/x"}}, {SHA: "c2", Paths: []string{"notes/y"}}}
 	})
 	tag := fabriccore.Action{Kind: fabriccore.ActionTag, Local: true, Store: fabriccore.StoreRecords, Path: "dir", Slug: "a", SHA: "c1"}
-	// pick is the pick of commits onto the upstream, refusing a change on any of paths.
+	// pick returns the pick of commits onto the upstream, refusing a change on any of paths.
 	pick := func(store fabriccore.Store, commits []string, paths ...string) fabriccore.Action {
 		return fabriccore.Action{Kind: fabriccore.ActionReplayPick, Store: store, Path: "dir", SHA: "up", Commits: commits, Paths: paths}
 	}
@@ -152,13 +152,13 @@ func TestReplayFlow(t *testing.T) {
 	commit := fabriccore.Action{Kind: fabriccore.ActionByEntryCommit, Store: fabriccore.StoreBolt, Path: "dir", SHA: "c1", Message: "msg c1"}
 	restore := fabriccore.Action{Kind: fabriccore.ActionReplayRestore, Store: fabriccore.StoreBolt, Path: "dir", SHA: "start"}
 	picked := ranActions(false, boltPick)
-	// appliedWith is the pick and the apply, the replayers answering the apply with answers.
+	// appliedWith returns the pick and the apply, the replayers answering the apply with answers.
 	appliedWith := func(answers ...fabriccore.ReplayApplied) []fabriccore.Outcome {
 		run := ranActions(false, boltPick, apply)
 		run[1].Produced.Applied = answers
 		return run
 	}
-	// taggedAs is the done outcome of the set-aside tag action, which made tag.
+	// taggedAs returns the done outcome of the set-aside tag action, which made tag.
 	taggedAs := func(action fabriccore.Action, tag string) fabriccore.Outcome {
 		return fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Tag: tag}}
 	}

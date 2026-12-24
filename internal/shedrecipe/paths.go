@@ -1,4 +1,4 @@
-// paths.go holds resolveUnderRoot, which every entry uses to join a relative Config path onto an Env root.
+// paths.go holds the join of a relative Config path onto an Env root.
 
 package shedrecipe
 
@@ -8,16 +8,15 @@ import (
 	"strings"
 )
 
-// resolveUnderRoot joins value onto root and returns the joined path, naming entry and key in every error.
+// resolveUnderRoot returns value, a relative path from Config, joined onto root.
+// The returned path is root or lies under it.
+// entry and key name the Config value in errors.
 //
-// It errors when value is empty or absolute per filepath.IsAbs.
-// It also rejects a value that escapes root.
-// The joined path must equal root or sit under it with a separator, so a ".." segment cannot climb out.
+// contracts/specs/shed-recipe-spec.md bars absolute paths from Config,
+// since a non-portable recipe would work only on its author's machine.
 //
-// Absolute values are rejected because contracts/specs/shed-recipe-spec.md bars them from Config.
-// Passing one through would let a non-portable recipe work only on its author's machine.
-//
-// The one exception is the profile.target.paths and profile.fasit.paths keys of the BurlerReview and BurlerFix rows.
+// The one exception to the join is the profile.target.paths and profile.fasit.paths keys
+// of the BurlerReview and BurlerFix rows.
 // They stay relative and unjoined, since their profile validator resolves them against the worktree root itself.
 func resolveUnderRoot(entry, key, root, value string) (string, error) {
 	if value == "" {

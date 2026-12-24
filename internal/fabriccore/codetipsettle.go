@@ -44,9 +44,7 @@ type CodeTipSettleFacts struct {
 }
 
 // CodeTipSettleRule answers the next step of returning a run to its previous transition.
-// It refuses an unsupplied process before anything else is read.
-// It then reads the transitions and the previous one's status.
-// Last it lists the rewind of the status record and its commit.
+// The return rewinds the status record and commits it.
 func CodeTipSettleRule(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhasePreLock) {
 		return Answer{Phase: PhasePreLock, Read: []Field{FieldSeams}}

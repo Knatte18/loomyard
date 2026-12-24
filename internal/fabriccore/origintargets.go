@@ -74,9 +74,8 @@ type OriginTargetChoice struct {
 // It asks for that record first.
 // A detached code worktree is listed under the branch its detach marker names.
 // When no marker names one, it is left out with its records branch.
-// A detached worktree whose marker cannot be read is left out the same way, so it fails no reconcile.
-// A run scope whose code worktree is not registered is refused, unless the scope may find its pair absent.
-// With that allowance an unregistered or prunable pair is absent:
+// A detached worktree whose marker cannot be read is left out the same way.
+// For a run scope that may find its pair absent, an unregistered or prunable pair is absent:
 // its slug joins the pairs and no branch but Bolt's is listed.
 func ChooseOriginTargets(f OriginTargetFacts) OriginTargetChoice {
 	var choice OriginTargetChoice

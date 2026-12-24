@@ -4,7 +4,7 @@ package shedverbs
 
 import "strings"
 
-// exitFacts is what the waiter knows of how a gone loop ended.
+// exitFacts is what is known of how a gone loop ended.
 type exitFacts struct {
 	// marks are the lines lym wrote about the loop's processes in its log.
 	marks []string
@@ -32,11 +32,14 @@ const (
 	exitNoStartMark
 	// exitReadBootID asks for the boot fields to be read, and the facts judged again.
 	exitReadBootID
-	// exitBootedSince means no exit mark, and the machine has booted since the loop started.
+	// exitBootedSince means no exit mark,
+	// and the machine has booted since the loop started.
 	exitBootedSince
-	// exitNotBootedSince means no exit mark, and the machine has not booted since the loop started.
+	// exitNotBootedSince means no exit mark,
+	// and the machine has not booted since the loop started.
 	exitNotBootedSince
-	// exitBootUnknown means no exit mark, and either boot id is unknown.
+	// exitBootUnknown means no exit mark,
+	// and either boot id is unknown.
 	exitBootUnknown
 )
 

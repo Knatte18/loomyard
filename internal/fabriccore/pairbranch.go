@@ -97,7 +97,7 @@ type PairBranchFacts struct {
 	OtherPrefix map[string]bool
 }
 
-// PairBranchRule is the flow that finds which code branch a pair stands on.
+// PairBranchRule returns the next step of the flow that finds which code branch a pair stands on.
 // It asks one field at a time, the local places before origin, and stops at the first that names the pair.
 // It lists no action.
 func PairBranchRule(snapshot Snapshot) Answer {

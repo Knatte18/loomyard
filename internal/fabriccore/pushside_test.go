@@ -257,7 +257,6 @@ func TestPushSide(t *testing.T) {
 						continue
 					case answer.Read[0] == fabriccore.FieldPushSide && tt.originDown:
 						failOrigin()
-						// Each wait that follows is traced, and the lookup after it fails again.
 						for range 20 {
 							next := fabriccore.PushSide(snapshot)
 							if len(next.Actions) == 0 {

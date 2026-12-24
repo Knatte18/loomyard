@@ -1,6 +1,6 @@
 // innerrun_owner.go implements InnerRun's owner check, which asks whether another machine owns the run.
-// It runs after a pause hold and while an owner stands; a run found owned elsewhere is held and the orch noticed.
-// Its parent lock is released unless a Finalize past its parent-side merge still holds it.
+// A run found owned elsewhere is held and a notice sent to the orch,
+// and its parent lock is released unless a Finalize past its parent-side merge still holds it.
 
 package battenshed
 
@@ -34,8 +34,8 @@ type OwnerVerdict struct {
 	Unreachable bool
 }
 
-// ChildOwnedElsewhereError is returned when a child's bootstrap refuses to start because another machine owns the run.
-// A caller reads it as an owned-elsewhere verdict, not as a failed spawn.
+// ChildOwnedElsewhereError is a child's refusal to start because another machine owns the run.
+// It stands for an owned-elsewhere verdict, not a failed spawn.
 type ChildOwnedElsewhereError struct {
 	// Owner names the machine the refusal named.
 	Owner string
@@ -55,7 +55,7 @@ func spawnOwnedElsewhere(err error) (string, bool) {
 	return "", false
 }
 
-// ownerHoldReason is the wait reason of a run owned by another machine.
+// ownerHoldReason returns the wait reason of a run owned by another machine.
 func (p *innerRunProducer) ownerHoldReason() string {
 	return fmt.Sprintf("held: the run is owned by machine %s; take it over with \"lym adopt %s\"", p.ownedBy, p.adoptSubject())
 }
@@ -70,9 +70,8 @@ func (p *innerRunProducer) adoptSubject() string {
 }
 
 // foldOwnerTrigger folds this check's pause coverage into the owner check's trigger.
-// The check becomes due in two cases.
-// The previous check was covered and this one is not.
-// Or this is a probe check while an owner stands that no pause covers.
+// The check becomes due when the previous check was covered and this one is not,
+// or on a probe check while an owner stands that no pause covers.
 // A machine wake reaches the owner verdict through the full pass owed by scheduling, not through a trigger here.
 func (p *innerRunProducer) foldOwnerTrigger(w *childWait) {
 	released := p.ownerCovered && !w.pause.Covered
@@ -111,7 +110,7 @@ func (p *innerRunProducer) ownerStep(ctx context.Context, w *childWait) {
 
 // ownedElsewhere records owner as the run's owner and subject as what `lym adopt` takes to move it.
 // It releases the parent lock record of the child's run, unless a Finalize past its parent-side merge keeps it.
-// It pauses nothing: the run is held, and the dobby's catch-up hands it over.
+// It pauses nothing: the run is held.
 // It sends one notice per episode naming the owner and the adopt command, which names the slug when subject is empty.
 func (p *innerRunProducer) ownedElsewhere(ctx context.Context, w *childWait, owner, subject string) {
 	p.ownedBy, p.ownedSubject = owner, subject
@@ -122,7 +121,8 @@ func (p *innerRunProducer) ownedElsewhere(ctx context.Context, w *childWait, own
 	p.reportState(w, p.ownerHoldReason())
 }
 
-// noticeOwnedElsewhere sends the one notice of the owner episode, and does nothing once it is posted or when no Notify was wired.
+// noticeOwnedElsewhere sends the one notice of the owner episode,
+// and does nothing once it is posted or when no notifier was wired.
 func (p *innerRunProducer) noticeOwnedElsewhere(ctx context.Context, owner string) {
 	if !p.notices || p.ownerNoticed {
 		return
@@ -159,7 +159,7 @@ func (p *innerRunProducer) releaseChildLock(w *childWait, why string) {
 // A Finalize is past its merge when it is running, or when it failed on a transient cause.
 // A transient failure counts only with no re-step recorded for that stop.
 // Either way, the parent must hold the task's work.
-// A failed read of either seam holds the lock until the next check, and any other state at Finalize does not hold it.
+// A failed read of the parent or of the re-step record holds the lock until the next check.
 func (p *innerRunProducer) keepsLockForFinalize(status shedengine.Status) bool {
 	holds, err := FinalizePastMerge(status, p.deps.Restepped, p.deps.ParentHoldsTaskWork)
 	if err != nil {
@@ -179,7 +179,6 @@ func (p *innerRunProducer) keepsLockForFinalize(status shedengine.Status) bool {
 // Either way, the parent must hold the task's work.
 // restepped reads the re-step record of the stop that status names.
 // parentHolds reads whether the parent holds the task's work.
-// The error of either read is returned.
 func FinalizePastMerge(status shedengine.Status, restepped func(shedengine.Status) (bool, error), parentHolds func() (bool, error)) (bool, error) {
 	if status.CurrentProducer != finalizeRow {
 		return false, nil

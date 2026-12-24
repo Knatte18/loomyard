@@ -1,5 +1,4 @@
 // mergestateactive.go holds MergeStateActive, the weft-only probe for git-level mid-merge state.
-// A path-scoped commit consults it before it lands.
 
 package fabricengine
 
@@ -14,9 +13,8 @@ import (
 // Mid-merge means a live MERGE_HEAD or a non-empty conflicted index.
 // It does not report whether fabric itself has a merge in progress.
 //
-// It is weft-only: the status commit it guards runs in the weft worktree alone,
-// and a warp-side check would freeze status commits during a live warp conflict-resolution session.
-// A read error is returned; whether an unreadable probe means skip is the caller's decision.
+// It is weft-only: status commits run in the weft worktree alone,
+// and a warp-side check would freeze them during a live warp conflict-resolution session.
 func MergeStateActive(l *lymcwd.Location) (bool, error) {
 	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
 

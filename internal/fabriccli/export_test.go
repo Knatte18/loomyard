@@ -1,5 +1,5 @@
 // export_test.go exposes test seams and helpers to this package's external tests.
-// They cover the add verb's pair-push seam, the two pull request lookup seams and the installed status codec.
+// They cover the add verb's pair-push seam, the pull request lookup seams and the installed status codec.
 // They also cover the anchor verb's process scans, the parent lock take and the ended phases of a hibernate request.
 
 package fabriccli
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// StatusCodecForTest returns the status codec the seam installer installs.
+// StatusCodecForTest returns the installed status codec.
 func StatusCodecForTest() *fabricengine.StatusCodec {
 	return statusCodec()
 }
@@ -55,7 +55,7 @@ func HibernateEndedPhasesForTest() []string {
 	return slices.Clone(hibernateEndedPhases)
 }
 
-// AcquireBranchLockForTest takes the parent lock of location's branch the way a fabric verb does.
+// AcquireBranchLockForTest takes the parent lock of location's branch.
 func AcquireBranchLockForTest(ctx context.Context, location *lymcwd.Location, boltDir, verb string) (func(), error) {
 	return acquireBranchLock(ctx, location, boltDir, verb)
 }

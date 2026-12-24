@@ -1,4 +1,4 @@
-// roundsnapshot_test.go tests the round snapshot record the review producer writes at a round's start.
+// roundsnapshot_test.go tests the round snapshot record written at a round's start.
 
 package shedadapters
 
@@ -18,9 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBurlerReviewProducer_Call_RecordsRoundSnapshot covers what the record holds after an accepted review.
-// It also covers that a failed first attempt's record survives an edited target.
-// It also covers that a row whose target matches no file records no target id.
 func TestBurlerReviewProducer_Call_RecordsRoundSnapshot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,3 +1,6 @@
+// generation.go judges the live plan generation by the committed rework rounds,
+// and lists the rounds' archived run records.
+
 package loomshed
 
 import (
@@ -15,7 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
-// roundNumbers lists the N of every round-<N> directory under reworkDir; an absent directory lists none.
+// roundNumbers lists the N of every round-<N> directory under reworkDir;
+// an absent directory lists none.
 func roundNumbers(reworkDir string) ([]int, error) {
 	entries, err := os.ReadDir(reworkDir)
 	if err != nil {
@@ -76,23 +80,19 @@ func committedRounds(deps PRReworkDeps) ([]committedRound, error) {
 }
 
 // PlanReviewSkippable reports whether the live plan generation is exempt from Plan-Review, decided from committed state.
-// The live generation's round is the highest committed round whose record carries a class.
-// That round's first_card must equal the live overview's first_card, which counts as 1 when absent.
+// The live generation's round is the highest committed round whose record carries a class
+// and whose first_card equals the live overview's first_card, which counts as 1 when absent.
 // With no such round, the live plan is generation 0 and never skips.
-// It reports true only when that round's record is classed exempt.
-// ReviewExempt must also agree over both the live committed cards and the working-tree cards.
-// The working tree counts because a Plan-Burler-Fix round commits nothing:
-// its edits land only through the approve-and-commit a skip would run, unreviewed.
-// An error means the committed plan, a committed record or the working-tree plan could not be read or decoded;
-// the Bouncer then reviews for real.
+// It reports true only when that round's record is classed exempt,
+// and the live cards are themselves exempt both as committed and in the working tree.
+// The working tree counts because a skip would commit its uncommitted edits unreviewed.
 //
-// The inputs are not Go-only: the rework session writes the overview's first_card.
-// Status commits sweep the rework directory, so an agent-written record.json can reach HEAD.
-// Re-classifying the live cards bounds that:
+// The inputs are not Go-only: an agent writes the overview's first_card,
+// and an agent-written record.json can reach HEAD.
+// Classifying the live cards again bounds that:
 // a stale or forged record can at most skip review of a generation whose live cards are themselves exempt.
 // A plan rewritten by an operator goto Plan-Write has a first_card that matches no round, and never skips.
-// While the plan amendment record exists it never skips,
-// so the amended plan is judged and its settle records a round start.
+// While the plan amendment record exists it never skips, so the amended plan is judged.
 func PlanReviewSkippable(deps PRReworkDeps) (bool, error) {
 	switch _, err := os.Stat(deps.AmendmentPath); {
 	case err == nil:
@@ -121,8 +121,8 @@ func PlanReviewSkippable(deps PRReworkDeps) (bool, error) {
 
 // ArchivedRunRecordDirs lists each round's archived run-record directory under reworkDir.
 // The order is ascending by round number.
-// A round whose prior-generation holds none is skipped, and an absent reworkDir lists none.
-// Any other read or stat failure is an error, so a prior generation's record is never dropped silently.
+// A round whose prior-generation holds none is skipped,
+// and an absent reworkDir lists none.
 func ArchivedRunRecordDirs(reworkDir string) ([]string, error) {
 	nums, err := roundNumbers(reworkDir)
 	if err != nil {

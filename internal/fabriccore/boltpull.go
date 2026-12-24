@@ -116,15 +116,13 @@ type BoltPullOutcome struct {
 const BoltLeftoverCommitMessage = "board: commit the files a board write left uncommitted"
 
 // BoltPullRule answers the next step of a Bolt pull.
-// The fetch is judged once the upstream is read under the locks.
-// The board's own files a write left uncommitted are then committed under the locks,
+// The board's own files a write left uncommitted are committed,
 // so they never keep the board from being brought up to date.
 // A board only behind is fast-forwarded, and one with local commits has them replayed onto its upstream.
-// A board whose upstream does not descend from the upstream tip it last held is realigned.
-// The realign verdict says whether it moves or replays from that tip.
-// The runs origin ended keep their commits under a local tag.
-// They are judged ahead of the locks, so the walk of the ledger's history holds up no board write;
-// a run that judgment missed ends the flow, for the pull to start again, unless this is its last attempt.
+// A board whose upstream does not descend from the upstream tip it last held can be realigned:
+// it moves, or replays from that tip.
+// The runs origin ended are judged ahead of the locks, and keep their commits under a local tag.
+// A run that judgment missed ends the flow, for the pull to start again, unless this is its last attempt.
 func BoltPullRule(snapshot Snapshot) Answer {
 	facts := snapshot.BoltPull
 	switch {

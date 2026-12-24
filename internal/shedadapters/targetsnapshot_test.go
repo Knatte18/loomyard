@@ -48,7 +48,6 @@ func mustTake(t *testing.T, s TargetSnapshot) string {
 	return id
 }
 
-// TestTargetSnapshot covers the overlay id, copy and changed-path list, and both source-scope answers.
 func TestTargetSnapshot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

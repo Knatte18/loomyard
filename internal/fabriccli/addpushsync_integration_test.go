@@ -1,7 +1,6 @@
 // addpushsync_integration_test.go drives the fabric CLI's add, push and sync verbs over one hub.
 // It also drives the refusals of checkout, reconcile, shortname and merge-stage that keep work and records as they are.
 // The push, takeover and origin reads run here with a seam unset, and the reconcile with the prime's run lock held.
-// Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
@@ -27,8 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCommand_PushAndSyncFlow runs the add, push and sync verbs and the refusals beside them over one hub, in order.
-// It is serial, since it touches process-wide state:
+// TestCommand_PushAndSyncFlow is serial, since it touches process-wide state:
 // the bypass push step asserts where the trace sink points, one step unsets the installed seams,
 // and the last group sets FABRIC_SKIP_PUSH.
 // The steps with pushes skipped come last and rewrite the weft placeholder file, so each commit differs from the last.
@@ -37,11 +35,9 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 	prime := h.PrimeWorktree()
-	// beam is the pair a member forks from, whose push a held teardown lock skips, and which later syncs.
+	// beam is a pair that several steps share.
 	const beam = "beam"
 
-	// With an unpushed commit on the prime's code branch, "lym fabric push" from the prime exits 0.
-	// It pushes the records side and leaves the code branch on its bare unchanged, naming it in code_push_skipped.
 	t.Run("PrimePushReportsItsUnpushedCodeBranchAndPushesRecords", func(t *testing.T) {
 		warpBranch := gitkit.CurrentBranch(t, prime)
 		warpBareBefore := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+warpBranch)
@@ -66,7 +62,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// A member added with --parent forks from the parent pair's branch and records the parent worktree.
 	// Later steps use the pairs this step adds, so a failure here ends the flow.
 	if !t.Run("AddParentForksFromThePair", func(t *testing.T) {
 		const member = "member"
@@ -91,8 +86,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		return
 	}
 
-	// With an unpushed commit on each side of the beam, a --warp-path/--weft-path bypass push exits 0.
-	// Both bare upstreams then sit at their local checkout's HEAD, and the trace sink points at the hub's logs directory.
 	// A real forked push child cannot be observed from a test binary, since it would re-exec the test binary.
 	// The synchronous bypass handler that the child runs is the deterministic proof that a supplied path is pushed.
 	t.Run("BypassPushAdvancesBothUpstreamsAndPointsTheTraceSinkAtItsHub", func(t *testing.T) {
@@ -118,8 +111,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// A pair's teardown lock held exclusive, as a removal holds it, makes `push` push nothing and say why.
-	// Once the lock is free, the same push brings both sides to origin and reports nothing skipped.
+	// A removal holds a pair's teardown lock exclusive.
 	t.Run("PushSkipsUnderAHeldTeardownLockThenPushesBothSides", func(t *testing.T) {
 		weftBranch := fabriclayout.RecordsBranchName(beam)
 		originTips := func() [2]string {
@@ -164,7 +156,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// Each push, takeover and origin read refuses a seam it needs and is not given, and pushes nothing.
 	t.Run("PushTakeoverAndOriginReadsRefuseAnUnsetSeam", func(t *testing.T) {
 		pair, err := lymcwd.NamedWorktree(h.Path, beam)
 		if err != nil {
@@ -238,9 +229,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// Origin holds a live pair's warp and weft branches, with commits the hub's HEAD lacks and a run record,
-	// and the hub has neither locally:
-	// add builds the pair on both origin tips and pushes only fast-forwards.
 	t.Run("AddAdoptsLivePairFromOrigin", func(t *testing.T) {
 		const slug = "add-live"
 		weftBranch := fabriclayout.RecordsBranchName(slug)
@@ -286,8 +274,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// A plain add takes over neither a local branch of the slug nor a leftover code branch on origin.
-	// The leftover holds a commit the prime's HEAD lacks, and origin has no records branch for it.
+	// The leftover code branch on origin holds a commit the prime's HEAD lacks, and origin has no records branch for it.
 	t.Run("AddRefusesABranchThatHoldsOtherWork", func(t *testing.T) {
 		const local, leftover = "local-branch", "leftover-branch"
 		work := gitkit.Git(t, prime, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work of another pair")
@@ -307,8 +294,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// A reconcile of the whole hub leaves the prime's records where they are while the prime's run lock is held.
-	// Origin is ahead of them here, so a reconcile without that stop would move them.
+	// Origin is ahead of the prime's records here, so a reconcile that ignored the prime's run lock would move them.
 	t.Run("ReconcileOriginLeavesThePrimeUnderItsRunLock", func(t *testing.T) {
 		records := h.PrimeRecords()
 		gitkit.CommitFile(t, records, "ahead-on-origin.txt", "ahead\n", "records the prime lacks")
@@ -345,8 +331,8 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		gitkit.MustRun(t, records, "git", "merge", "--quiet", "--ff-only", "@{upstream}")
 	})
 
-	// Checkout and reconcile each stop at an unreachable records origin when no local records branch exists.
-	// Origin may already hold that branch, so neither verb forks one.
+	// Origin may already hold a records branch that is missing locally,
+	// so checkout and reconcile fork none when origin is unreachable.
 	unreachable := func(t *testing.T) {
 		gitkit.MustRun(t, h.PrimeRecords(), "git", "remote", "set-url", "origin", filepath.Join(h.Container, "missing-remote"))
 		t.Cleanup(func() { gitkit.MustRun(t, h.PrimeRecords(), "git", "remote", "set-url", "origin", h.RecordsBare) })
@@ -400,7 +386,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// `shortname` keeps a recorded name, and commits a new record without the board write that is pending beside it.
 	t.Run("ShortnameKeepsTheRecordedNameAndCommitsANewRecordAlone", func(t *testing.T) {
 		code, output := runFabric(t, prime, "shortname", "other")
 		if code == 0 {
@@ -457,13 +442,11 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// FABRIC_SKIP_PUSH stops the detached push child from doing any network work:
-	// SpawnDetachedPush checks it before it spawns the child.
+	// FABRIC_SKIP_PUSH stops the detached push child from doing any network work.
 	t.Run("WithPushesSkipped", func(t *testing.T) {
 		t.Setenv("FABRIC_SKIP_PUSH", "1")
 		weftConfigFile := filepath.Join(h.WeftBase, lymdirs.LymDirName, "placeholder")
 
-		// The CLI edge maps FABRIC_SKIP_PUSH to SyncOptions on the push verb.
 		if !t.Run("PushPushesNothing", func(t *testing.T) {
 			gitkit.CommitFile(t, h.PrimeRecords(), filepath.Join(lymdirs.LymDirName, "unpushed.txt"), "unpushed\n", "unpushed records work")
 			weftRef := "refs/heads/" + gitkit.CurrentBranch(t, h.PrimeRecords())
@@ -482,10 +465,9 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 			return
 		}
 
-		// The repo-wide fabric.yaml names only "_extra" as its pathspec, so "lym fabric sync" must still commit _lym content.
-		// The sync pathspec is built from fabricengine.PathspecNames, which always contains "_lym".
-		// It is never built from the raw Config.Dirs(), which would silently drop _lym.
-		// A miss here is silent, not loud.
+		// "lym fabric sync" must commit _lym content even when the repo-wide fabric.yaml names only "_extra" as its pathspec.
+		// Build the sync pathspec from fabricengine.PathspecNames, which always contains "_lym",
+		// never from the raw Config.Dirs(), which would silently drop _lym.
 		// In the prime, sync hands the detached child the records side alone, so the record holds a single push_spawned entry.
 		t.Run("SyncStillCommitsLym_WhenRepoWidePathspecNamesOnlyAnotherPath", func(t *testing.T) {
 			hubforge.SeedFabricConfig(t, h, "branch_prefix: \"\"\npathspec: _extra\n")

@@ -111,9 +111,6 @@ type AheadVerdict struct {
 }
 
 // ParseAheadVerdict parses a verdict file and checks it against the snapshotted slugs.
-// The file is agent-written, so an unknown key is refused.
-// It refuses a verdict other than ahead or wait, and a slug with no reason or an empty one.
-// It also refuses a reason for a slug not snapshotted.
 // The error lists every problem and names its way forward.
 func ParseAheadVerdict(data []byte, slugs []string) (AheadVerdict, error) {
 	var verdict AheadVerdict
@@ -178,7 +175,6 @@ func readAheadVerdict(verdictPath, snapshotsDir string) (AheadVerdict, error) {
 // NewAheadVerdictGate returns the gate of the check session.
 // It passes once the verdict file parses against the snapshots.
 // A missing or invalid file fails the gate with the problems as its findings.
-// A snapshot listing fault is the gate's error.
 func NewAheadVerdictGate(verdictPath, snapshotsDir string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		slugs, err := snapshotSlugs(snapshotsDir)
@@ -248,25 +244,24 @@ type aheadCheck struct {
 }
 
 // NewAheadCheck returns the producer of the Ahead-Check row, identified as name.
-// Over a plan-ahead record that holds a verdict, its Call first clears the plan-ahead mark and then removes the record.
-// The snapshots and the verdict file go with the record, and a failed clear leaves them all in place.
+// Over a plan-ahead record that holds a verdict, a call clears the plan-ahead mark
+// and removes the record, the snapshots and the verdict file.
 // A record holding only the first yield's time is kept.
 // With every dependency landed it writes no record and is Done.
 // A dependency that no longer counts as planned gives the verdict wait at once, with no session.
-// Otherwise it snapshots each unlanded dependency's decision record and plan;
-// a tip it cannot read is Stuck, naming the pull from the hub's prime worktree and the resume as the way forward.
-// A snapshot plan that is not approved yields, and the first yield's time is recorded.
-// Once the snapshot wait has passed since then, the verdict is wait.
-// The reason is then snapshot plan not approved.
-// A snapshot plan that does not parse gets a reason holding the parse error instead.
-// Otherwise session, the check session, judges the snapshots and writes the verdict file.
-// Each verdict is written to the record with the snapshots' tips and reasons.
-// The mark is then set to the unlanded dependencies.
+// A records branch tip it cannot read is Stuck, with the way forward in the reason.
+// A snapshot plan that is not approved yields until the snapshot wait has passed since the first yield.
+// The verdict is then wait, with the reason snapshot plan not approved,
+// or, for a snapshot plan that does not parse, a reason holding the parse error.
+// Otherwise session, the check session, judges each unlanded dependency's decision record and plan
+// and writes the verdict file.
+// Each verdict is written to the record with the snapshots' tips and reasons,
+// and the plan-ahead mark is set to the unlanded dependencies.
 func NewAheadCheck(name string, session shedengine.ShedProducer, deps AheadCheckDeps) shedengine.ShedProducer {
 	return &aheadCheck{name: name, session: session, deps: deps}
 }
 
-// Call runs one pass of the check; see NewAheadCheck.
+// Call runs one pass of the check.
 func (p *aheadCheck) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -401,7 +396,6 @@ func (p *aheadCheck) takeSnapshots(ctx context.Context, dependencies []AheadDepe
 
 // writeSnapshot writes snapshot's decision record and plan files into dir and reports whether its plan is approved.
 // A plan that is absent or does not parse is not approved; parseErr is what a plan that does not parse failed on.
-// err is a failure to write the snapshot.
 func writeSnapshot(dir string, snapshot AheadSnapshot) (approved bool, parseErr, err error) {
 	planDir := loomengine.AheadSnapshotPlanDir(dir)
 	if err := os.MkdirAll(planDir, 0o755); err != nil {

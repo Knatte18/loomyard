@@ -1,7 +1,6 @@
-// bouncerverify.go checks the open BLOCKING ledger entries at a spent budget.
-// It covers only entries whose findings the round's fixer reported fixed.
-// A short verifier pass checks only those entries against the fix commits;
-// each entry it closes is marked resolved in the round's ledger, so the run's parent hears only of the entries left open.
+// bouncerverify.go checks the open BLOCKING ledger entries at a spent budget,
+// only those whose findings the round's fixer reported fixed, in a short verifier pass against the fix commits.
+// Each entry it closes is marked resolved in the round's ledger, so the run's parent hears only of the entries left open.
 
 package shedadapters
 
@@ -26,11 +25,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// bouncerVerifyRole is the base of the shuttleengine.Spec.Role every verifier pass carries.
-// The spawn and its attach probe name the same role, so a logged attach stays attributable.
+// bouncerVerifyRole is the base of the role name every verifier pass carries.
 const bouncerVerifyRole = "bouncer-verify"
 
-// verifyStencil is the stencilstore name of the verifier pass's prompt template.
+// verifyStencil is the stencil name of the verifier pass's prompt template.
 const verifyStencil = "bouncer-template-verify"
 
 // The two legal statuses of a verification entry.
@@ -60,8 +58,6 @@ type verificationEntryYAML struct {
 }
 
 // parseVerification returns the keys a verification file for round closes, each mapped to the review finding id it names.
-// It refuses a file with no frontmatter, invalid YAML, another round, an entry with no key, or a key listed twice.
-// It also refuses a status other than closed or open, and a closed entry that names no finding.
 func parseVerification(content []byte, round int) (map[string]string, error) {
 	header, err := splitFrontmatter(content, "verification")
 	if err != nil {
@@ -147,8 +143,7 @@ func (b *Bouncer) closeVerifiedBlocking(round int, keys []string) (open []string
 }
 
 // fixedBlockingFindings returns the BLOCKING findings of round's review.
-// Only those its fixer reported fixed or fixed differently count.
-// A missing or unparseable review or fixer report, and a report the engine wrote for a fixer it never spawned, give none.
+// Only those a spawned fixer reported fixed or fixed differently count.
 func (b *Bouncer) fixedBlockingFindings(round int) []burlerengine.Finding {
 	content, err := os.ReadFile(roundFixerReportPath(b.cfg.RunDir, round))
 	if err != nil {
@@ -179,7 +174,6 @@ func (b *Bouncer) fixedBlockingFindings(round int) []burlerengine.Finding {
 }
 
 // fixLeftTargetUnchanged reports whether round's snapshot record holds equal target ids from before and after the fix.
-// A record that is missing, unreadable or lacks either id does not say, and reports false.
 func (b *Bouncer) fixLeftTargetUnchanged(round int) bool {
 	record, found, err := readRoundSnapshot(b.cfg.RunDir, round)
 	return err == nil && found && record.TargetID != "" && record.TargetID == record.PostFixTargetID
@@ -212,8 +206,7 @@ func (b *Bouncer) verification(round int, keys []string, fixed []burlerengine.Fi
 }
 
 // runVerifier runs one verifier pass for round on the judge's model, which writes round's verification file.
-// It attaches to a live verifier when one holds that file; otherwise it archives a stale file and spawns one.
-// A render, probe, archive or run failure is an error.
+// A live verifier for that file is reused; without one, a stale file is archived.
 func (b *Bouncer) runVerifier(round int, keys []string, fixed []burlerengine.Finding) error {
 	engine := b.cfg.Shuttle.EngineName(b.cfg.Models.Judge)
 	prompt, err := b.RenderVerifyPrompt(engine, round, keys, fixed)
@@ -250,8 +243,6 @@ func (b *Bouncer) runVerifier(round int, keys []string, fixed []burlerengine.Fin
 
 // RenderVerifyPrompt fills the verifier pass's prompt for round for the named engine.
 // keys are the open BLOCKING ledger keys it rules on, and fixed the BLOCKING findings the fixer reported fixed.
-// The template and the edit directive are read for engine.
-// It fails when the template or a directive cannot be read or filled.
 func (b *Bouncer) RenderVerifyPrompt(engine string, round int, keys []string, fixed []burlerengine.Finding) (string, error) {
 	template, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, engine, verifyStencil)
 	if err != nil {
@@ -293,7 +284,7 @@ func (b *Bouncer) RenderVerifyPrompt(engine string, round int, keys []string, fi
 
 // markLedgerResolved rewrites round's ledger with each open entry whose key closed holds marked resolved.
 // Every other entry, the round and the prose stay as they were.
-// The rewrite goes to a temporary sibling that is renamed over the ledger, so a failed write leaves the ledger intact.
+// A failed write leaves the ledger intact.
 func markLedgerResolved(runDir string, round int, closed map[string]bool) error {
 	ledger, err := readLedger(runDir, round)
 	if err != nil {

@@ -17,7 +17,6 @@ import (
 
 // writeHubWideConfig seeds the absent hub-wide config files of boardDir, from primeBaseDir where it holds them.
 // A board with no config first gets every reinterpretation's marker.
-// A clone that stopped before its config write leaves such a board.
 // It returns one result per hub-wide module and the board-relative paths it wrote.
 func writeHubWideConfig(boardDir, primeBaseDir string) (results []configsync.Result, written []string, err error) {
 	written, err = hubreconcile.MarkReinterpretationsOnFirstWrite(boardDir)
@@ -70,11 +69,6 @@ func (heal hubConfigHeal) outcome(boltDir string) (detail string, failure error)
 //
 // A pair carrying an Error is a repair this verb was asked to perform and did not,
 // so it must not be reported through the success path, and its failure takes precedence over the heal's.
-// Every pair Error that Topology.Reconcile sets is a genuine failure:
-// a junction it could not re-point, a weft worktree it could not recreate, or a branch it could not read.
-// Prune is not held to this rule.
-// Its per-entry Error can explain a designed refusal, such as "commit them or re-run with --force".
-// A non-zero exit would report that documented outcome as a failure.
 // The fields are the same on both paths, so a caller of a failed reconcile still learns which pair failed.
 func reconcileReport(r fabriclayout.ReconcileResult, heal hubConfigHeal, boltDir string) (map[string]any, error) {
 	hubConfig := make([]map[string]any, 0, len(heal.results))
@@ -113,7 +107,6 @@ func reconcileReport(r fabriclayout.ReconcileResult, heal hubConfigHeal, boltDir
 }
 
 // reconcileFailureWayForward words the way forward of a board commit or push failure in boardDir.
-// A rejected board push is a failed-push record, which `lym fabric status` prints with its way forward.
 func reconcileFailureWayForward(boardDir string) string {
 	return fmt.Sprintf("re-run \"lym fabric reconcile\" once the remote is reachable, or for a rejected push follow the way forward of the failed-push record `lym fabric status` prints, then run `lym board sync` for the board at %s", boardDir)
 }
@@ -127,17 +120,14 @@ func reconcileFailureLine(cause error, boardDir string) string {
 	return "; " + reconcileFailureWayForward(boardDir)
 }
 
-// hubConfigFailure is the error that fails the verb when the hub-wide config's commit or push failed with cause.
+// hubConfigFailure returns the error that fails the verb when the hub-wide config's commit or push failed with cause.
 func hubConfigFailure(detail string, cause error, boardDir string) error {
 	return fmt.Errorf("fabric reconcile: %s%s", detail, reconcileFailureLine(cause, boardDir))
 }
 
 // failedReconcilePairs returns an error that summarises every pair whose reconcile step failed.
 // It returns nil when every pair reconciled cleanly.
-//
-// The summary names the count and the first failing pair's worktree and reason, not every pair.
-// The per-pair detail already travels in the envelope's "pairs" array.
-// Repeating it in the error string would duplicate the report an operator is about to read.
+// The summary names the count and the first failing pair's worktree and reason.
 func failedReconcilePairs(pairs []fabriclayout.ReconcilePairResult) error {
 	var failed []fabriclayout.ReconcilePairResult
 	for _, pair := range pairs {

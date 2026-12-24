@@ -1,7 +1,6 @@
-// ownerarchive.go archives the local tips a machine keeps of a subject another machine now owns.
+// ownerarchive.go archives local tips of a subject another machine now owns, and reads those archives for the new owner.
 // Each tip origin lacks is tagged and the tag pushed with no branch push.
 // The tag of a code tip that would publish a secret file is not pushed, and a notice names it.
-// The new owner's read of those tags lives here too.
 
 package fabricengine
 
@@ -31,7 +30,7 @@ type OwnerArchivePair struct {
 
 // ArchiveOwnerTips archives each local tip of pairs that origin lacks, for the machine that now owns them.
 // A pair's tips are the branches its code and records worktrees have checked out.
-// Each pair is archived under its slug's teardown lock, waited on at most StatusPushLockWait.
+// Each pair is archived under its slug's teardown lock, waited on for a bounded time.
 // A re-run reuses the tags an earlier run made and pushes what is missing.
 // A review pair is left out, since nothing of it goes to origin.
 // It returns the tags it pushed.
@@ -55,6 +54,8 @@ func ArchiveOwnerTips(ctx context.Context, hubPath string, pairs []OwnerArchiveP
 	return tags, errors.Join(failures...)
 }
 
+// archiveOwnerPair archives each local tip of pair that origin lacks and returns the tags it pushed.
+// A review pair is left out.
 func archiveOwnerPair(rec *Mutations, reader *snapshotReader, hubPath string, pair OwnerArchivePair) ([]string, error) {
 	if err := ensureTeardownLockDir(hubPath, pair.Slug); err != nil {
 		return nil, err
@@ -107,7 +108,6 @@ func postWithheldTag(hubPath, slug, dir, tag string) {
 
 // archiveOwnerTip tags and pushes the tip of the branch checked out at dir when origin lacks it, and returns the tag.
 // It returns no tag for a missing directory, a repository with no origin remote or a tip origin holds.
-// A detached checkout is an error.
 // A code tip that would publish a secret file is tagged and not pushed: its tag comes back as withheld, with no tag.
 // With commitUncommitted set, uncommitted files are archived at a commit made off the tip; the branch and index stay put.
 func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side string, commitUncommitted bool) (tag, withheld string, err error) {
@@ -172,7 +172,7 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 
 // commitUncommittedOffTip commits the uncommitted files of the worktree at dir, untracked ones included, off tip.
 // It returns tip when nothing is uncommitted.
-// The commit is built in a temporary index, so no branch moves and the worktree's own index is never touched.
+// No branch moves, and the worktree's own index is never touched.
 func commitUncommittedOffTip(rec *Mutations, repo *gitrepo.Repo, dir, tip string) (string, error) {
 	uncommitted, err := repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
 	if err != nil {
@@ -199,7 +199,7 @@ func commitUncommittedOffTip(rec *Mutations, repo *gitrepo.Repo, dir, tip string
 // primeSlug names the prime's pair, whose code branch is the one the prime has checked out;
 // any other slug's code branch is its pair's task branch.
 // Each tag returned is fetched into its side's repository as a local tag; nothing else is written but fetched objects.
-// A repository with no origin remote holds no tag to read, and an origin that does not answer is an error.
+// A repository with no origin remote holds no tag to read.
 func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, keep func(slug string) bool) ([]fabriclayout.OwnerArchive, error) {
 	recordsDir, err := RecordsRepoRoot(prime)
 	if err != nil {

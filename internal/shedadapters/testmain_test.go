@@ -1,5 +1,4 @@
-// testmain_test.go runs the package's tests under testmain.Main.
-// Their temp files live in the process run directory and go with it.
+// testmain_test.go is the entry point of the package's tests.
 // A binary a test starts as a file size limit child runs its one operation instead of the tests.
 
 package shedadapters

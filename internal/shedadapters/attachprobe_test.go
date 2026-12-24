@@ -36,7 +36,7 @@ func TestBouncer_JudgeCall_AttachesToLiveJudgeInsteadOfRespawning(t *testing.T) 
 	// Only round 1's report exists at Call entry.
 	// A verdict already on disk would settle the round, or clear it when CONVERGED, before judgeCall is ever reached,
 	// so the judge branch would go unexercised.
-	// The attached judge writes its verdict and ledger while Call waits on it; duringAttach stands in for that.
+	// The attached judge writes its verdict and ledger while Call waits on it; `DuringAttach` stands in for that.
 	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
 	attach.DuringAttach = func() {
 		_ = os.WriteFile(verdictPath(cfg.RunDir, 1), []byte(bouncerVerdictContent("CONVERGED")), 0o644)
@@ -75,10 +75,6 @@ func TestBouncer_JudgeCall_AttachesToLiveJudgeInsteadOfRespawning(t *testing.T) 
 // Without a probe of their own, one archives the run directory out from under the live judge,
 // and the other writes a synthetic file at a path the judge declared as an output.
 
-// TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying also pins what the probe matches on:
-// shuttleengine.Attach set-matches a persisted run.json's OutputFiles and nothing else,
-// so a probe naming any other set silently matches nothing.
-// The probe's role is the judge's own, led by the configured role prefix.
 func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -121,6 +117,8 @@ func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *
 			if want := ledgerPath(cfg.RunDir, 1); ptr.Path != want {
 				t.Errorf("Call() pointer = %q; want %q", ptr.Path, want)
 			}
+			// The probe must name exactly these output files: a live judge is matched on that set and nothing else,
+			// so a probe naming any other set silently matches nothing.
 			wantOutputs := []string{verdictPath(cfg.RunDir, 1), ledgerPath(cfg.RunDir, 1), FocusPath(cfg.RunDir, 2)}
 			if spec := attach.GotAttachSpec; !slices.Equal(spec.OutputFiles, wantOutputs) || spec.Role != tt.wantRole {
 				t.Errorf("attach spec OutputFiles, Role = %v, %q; want %v, %q", spec.OutputFiles, spec.Role, wantOutputs, tt.wantRole)

@@ -18,12 +18,12 @@ import (
 
 // Clean reports whether both the warp and weft worktrees have no dirty paths, including untracked files.
 // The warp check ignores the never-committed structural directories at the anchor and everything beneath them:
-// lym writes them itself, and a missing exclude line must not make them read as code changes.
+// they must not read as code changes, even when their exclude line is missing.
 // An untracked link at the anchor into the pair's weft worktree is dirty, with a reason naming its missing exclude line.
 // The weft-side check is skipped when the weft worktree does not exist.
 // weftExempt names anchor-relative weft paths, or git pathspec globs.
 // The weft check ignores them and everything beneath them.
-// It returns a non-empty reason when dirty, and a non-nil error for a system failure.
+// It returns a non-empty reason when dirty.
 func Clean(l *lymcwd.Location, weftExempt ...string) (clean bool, reason string, err error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	warpExempt := exemptPathspec(l.AnchorRel, fabriclayout.StructuralNeverCommittedDirs())
@@ -80,6 +80,8 @@ func splitUntrackedRecordsLinks(l *lymcwd.Location, status string) (rest string,
 	return strings.Join(kept, "\n"), links, nil
 }
 
+// exemptPathspec returns a git pathspec for everything except the exempt entries, taken relative to anchorRel.
+// It returns nil when exempt is empty.
 func exemptPathspec(anchorRel string, exempt []string) []string {
 	if len(exempt) == 0 {
 		return nil

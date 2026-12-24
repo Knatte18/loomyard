@@ -12,8 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// FailedStopRequest is the input to WriteFailedStop:
-// the status file, the run lock, the status lock, and the failure to record.
+// FailedStopRequest is the input to WriteFailedStop.
 type FailedStopRequest struct {
 	StatusPath     string
 	LockPath       string
@@ -42,8 +41,7 @@ type FailedStopResult struct {
 // It writes state failed, the error text, the transient class and the refusal kind;
 // history, pause_requested and both pause conditions stay as they are.
 // It takes the run lock without waiting and reports Busy when another holder has it.
-// It runs no CommitStatus: the next step's persist commits the file.
-// A missing or unreadable status file is an error.
+// It does not commit the status file; the next step does.
 func WriteFailedStop(req FailedStopRequest) (FailedStopResult, error) {
 	if err := os.MkdirAll(filepath.Dir(req.LockPath), 0o755); err != nil {
 		return FailedStopResult{}, fmt.Errorf("shedengine: create run lock parent dir: %w", err)
@@ -65,7 +63,7 @@ func WriteFailedStop(req FailedStopRequest) (FailedStopResult, error) {
 		errorText += "; way forward: " + req.WayForward
 	}
 
-	// The strict read refuses a malformed file and leaves a file in any other state byte-for-byte untouched.
+	// Reading before the update leaves a file in any other state byte-for-byte untouched.
 	current, found, err := state.ReadJSON[Status](req.StatusPath, req.StatusLockPath)
 	if err != nil {
 		return FailedStopResult{}, fmt.Errorf("shedengine: read status file %q: %w", req.StatusPath, err)

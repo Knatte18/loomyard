@@ -46,7 +46,7 @@ func seedConflictRecord(t *testing.T, dir string, findings ...string) {
 	}
 }
 
-// writeConflictFile writes content to path, failing the test on error.
+// writeConflictFile writes content to path.
 func writeConflictFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

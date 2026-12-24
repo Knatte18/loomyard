@@ -31,7 +31,7 @@ func (p *innerRunProducer) coverage(w *childWait) pauserecord.Coverage {
 	return coverage
 }
 
-// pauseHoldReason is the wait reason of a run a pause covers.
+// pauseHoldReason returns the wait reason of a run a pause covers.
 func pauseHoldReason(entry pauserecord.Entry) string {
 	return fmt.Sprintf("held by the pause of %s since %s", entry.Scope, entry.PausedAt.Format(time.RFC3339))
 }
@@ -48,10 +48,9 @@ func (p *innerRunProducer) runArm(ctx context.Context, w *childWait, step armSte
 
 // holdSpawnWhileCovered ends the pass with a Yield while the pause covers the slug or another machine owns the run.
 // So a covered or foreign child is never started.
-// It reads coverage once.
-// While an owner stands, covered or not, it first re-runs the owner check when a notice probe is due.
-// Reading the run as owned here clears the owner.
-// It returns nil when nothing holds the spawn, so the Call goes on to it in the same pass.
+// While another machine stands as owner, covered or not, ownership is checked again once a notice probe is due,
+// and a run read as owned here clears that owner.
+// It returns nil when nothing holds the spawn, so it can go ahead in the same pass.
 // Batten's own pause flag and a cancelled context end the hold with their own verdicts.
 func (p *innerRunProducer) holdSpawnWhileCovered(ctx context.Context) *waitEnd {
 	w := p.cur

@@ -28,7 +28,7 @@ type TreeAnchorFacts struct {
 }
 
 // TreeAnchor settles the anchor of a committed tree.
-// A marker that is not blank wins: its validated anchor is the answer, and its validation error is returned as it is.
+// A marker that is not blank wins: its validated anchor is the answer.
 // Without one, the answer is the shallowest directory that holds one of the names, "." for the root.
 // A tree holding none of the names answers the fallback.
 func TreeAnchor(facts TreeAnchorFacts) (string, error) {
@@ -54,8 +54,7 @@ func AnchorJoin(anchor, name string) string {
 }
 
 // MoveUnderAnchor returns filePath moved from under the anchor from to under the anchor to.
-// It moves a path only when it lies under one of names.
-// The marker file markerName and every other path come back unmoved.
+// It moves a path only when it lies under one of names, and never the marker file markerName.
 func MoveUnderAnchor(filePath, from, to string, names []string, markerName string) string {
 	if from == to || filePath == markerName {
 		return filePath

@@ -1,4 +1,5 @@
-// loopwatchdog.go is the loop's step watchdog: it watches a running child for activity and kills one that shows none for the idle window.
+// loopwatchdog.go is the loop's step watchdog:
+// it watches a running child for activity and kills one that shows none for the idle window.
 
 package shedverbs
 
@@ -14,15 +15,17 @@ import (
 )
 
 const (
-	// quitGrace is how long a child gets to exit after Quit, so its goroutine dump reaches its stderr file, before it is killed.
+	// quitGrace is how long a child asked to quit gets to exit before it is killed, so its goroutine dump reaches its stderr file.
 	quitGrace = 5 * time.Second
-	// idleWindowFloor is the smallest idle window; a shorter configured one is raised to it.
+	// idleWindowFloor is the smallest idle window;
+	// a shorter configured one is raised to it.
 	idleWindowFloor = time.Minute
 	// idleWakeFloor is the watchdog's first wake and the wake it returns to when activity changed.
 	idleWakeFloor = time.Second
 	// idleWakeCeiling is the longest wake the watchdog backs off to while the reading is unchanged.
 	idleWakeCeiling = time.Minute
-	// noKillWindow is the window of a watch that only wakes its hook: far longer than any child runs, so the watch never ends the child.
+	// noKillWindow is the window of a watch that only wakes its hook:
+	// far longer than any child runs, so the watch never ends the child.
 	noKillWindow = 24 * 365 * 100 * time.Hour
 )
 
@@ -38,7 +41,8 @@ type WatchdogKill struct {
 	LastActivity time.Time
 }
 
-// cause renders the interrupted cause of the killed step: what the watchdog read, then note when the kill's hook returned one.
+// cause renders the interrupted cause of the killed step:
+// what the watchdog read, then note unless it is empty.
 func (k WatchdogKill) cause(note string) string {
 	cause := fmt.Sprintf("watchdog: the step watchdog killed the step after %s of awake idle time (window %s, last activity %s)",
 		k.Idle.Round(time.Second), k.Window.Round(time.Second), k.LastActivity.Format(time.RFC3339))
@@ -48,27 +52,30 @@ func (k WatchdogKill) cause(note string) string {
 	return cause
 }
 
-// idleWatch is what watchIdle watches.
+// idleWatch is one watch of a child's idle time: the child, the window it may stay idle and what the watch reads.
 type idleWatch struct {
 	// TraceID is the watched child's trace id.
 	TraceID string
-	// Started is when the child started; the idle time counts from it until the first activity.
+	// Started is when the child started;
+	// the idle time counts from it until the first activity.
 	Started time.Time
 	// Window is how long the child may show no activity.
 	Window time.Duration
-	// TraceFiles lists the child's trace files, which it opens after it starts, so the watch asks on each wake.
+	// TraceFiles lists the child's trace files, which it opens after it starts.
 	TraceFiles func() []string
-	// Activity is the arming module's reading of the run's agent activity.
+	// Activity is the reading of the run's agent activity.
 	Activity func() (time.Time, bool, error)
 	// Now is the clock.
 	Now func() time.Time
 	// Sleep waits for a duration or until its context ends.
 	Sleep func(ctx context.Context, delay time.Duration) error
-	// Wake runs on each wake, before the idle time is judged; nil is skipped.
+	// Wake runs on each wake, before the idle time is judged;
+	// nil is skipped.
 	Wake func()
 	// Awake is the awake-clock reading the watch sets against Now to see a sleep.
 	Awake func() time.Duration
-	// Pause reports what the pause record says about the run; nil never covers.
+	// Pause reports what the pause record says about the run;
+	// nil never covers.
 	Pause func(now time.Time) (pauserecord.Coverage, error)
 }
 
@@ -130,9 +137,9 @@ func watchIdle(ctx context.Context, w idleWatch) (WatchdogKill, bool) {
 	}
 }
 
-// newestActivity returns the newest of the modification times of traceFiles and the agent reading, and false when neither answers.
-// It stats only the paths it is told.
-// An agent read error is logged through failures, owned by the caller for the length of its loop: a Warn at the first failure, Debug while it repeats and an Info when the agent answers again.
+// newestActivity returns the newest of the modification times of traceFiles and the agent reading,
+// and false when neither answers.
+// An agent read error is only logged, through failures, which the caller keeps for the length of its loop.
 func newestActivity(traceFiles []string, agent func() (time.Time, bool, error), failures *logger.Episode) (time.Time, bool) {
 	var newest time.Time
 	found := false
@@ -159,7 +166,8 @@ func newestActivity(traceFiles []string, agent func() (time.Time, bool, error), 
 	return newest, found
 }
 
-// idleWindowOf is the idle window loop arms: zero disarms the watchdog, and a window below idleWindowFloor is raised to it with one Warn.
+// idleWindowOf returns the idle window loop arms, where zero disarms the watchdog.
+// A window above zero and below the smallest idle window is raised to it with one Warn.
 func idleWindowOf(loop LoopSpec) time.Duration {
 	if loop.IdleTimeout > 0 && loop.IdleTimeout < idleWindowFloor {
 		logger.Warn("shed: the loop's idle window is below the floor and is raised to it", "window", loop.IdleTimeout.String(), "floor", idleWindowFloor.String())
@@ -168,9 +176,11 @@ func idleWindowOf(loop LoopSpec) time.Duration {
 	return max(loop.IdleTimeout, 0)
 }
 
-// waitForChild waits for child's exit, which the goroutine behind waitDone reports, and kills the child when it shows no activity for window.
-// A window of zero waits for the exit alone, or, when loop.OnWake is set, runs the same watch with a window no child reaches, so the hook wakes until the child exits and nothing is killed.
-// It returns what the watchdog read when it killed the child, nil for one that exited on its own, and the error the child's Wait reported.
+// waitForChild waits for child's exit, reported on waitDone, and kills the child when it shows no activity for window.
+// A window of zero kills nothing;
+// loop.OnWake, when set, still runs on each wake until the child exits.
+// It returns what the watchdog read when it killed the child, nil for one that exited on its own,
+// and the error the child's Wait reported.
 func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.Time, traceID string, window time.Duration, waitDone <-chan error) (*WatchdogKill, error) {
 	if window == 0 && loop.OnWake == nil {
 		return nil, <-waitDone
@@ -192,6 +202,7 @@ func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.
 	}
 	watchCtx, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
+	// idleOutcome is the result of one idle watch: found reports whether kill holds a reading.
 	type idleOutcome struct {
 		kill  WatchdogKill
 		found bool
@@ -227,8 +238,9 @@ func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.
 	}
 }
 
-// killIdleChild asks child to dump its goroutines with Quit, gives it quitGrace to exit through sleep, then kills it with its descendants.
-// Both its Warn lines carry what the watchdog read, so the step's trace names the reading.
+// killIdleChild asks child to dump its goroutines, gives it a grace period to exit, timed by sleep,
+// then kills it with its descendants.
+// It logs what the watchdog read at Warn, so the step's trace names the reading.
 // It returns the error the child's Wait reported.
 func killIdleChild(ctx context.Context, sleep func(context.Context, time.Duration) error, child Child, waitDone <-chan error, kill WatchdogKill) error {
 	record := child.Record()

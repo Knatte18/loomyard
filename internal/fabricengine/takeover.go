@@ -54,9 +54,11 @@ func (e *TakeoversError) Error() string {
 }
 
 // ErrTakeoverPassOwed is wrapped by the error of a push of the prime's records whose takeover read failed.
-// Nothing was replayed or pushed, and the push is owed: the next attempt reads every takeover again.
+// Nothing was replayed or pushed,
+// and the push is owed: the next attempt reads every takeover again.
 var ErrTakeoverPassOwed = errors.New("fabricengine: the takeover read of the prime's records push failed, so the push is owed")
 
+// isTakeoverStop reports whether err stopped a push because of a takeover, a hand-over or a failed takeover read.
 func isTakeoverStop(err error) bool {
 	var takeover *TakeoverError
 	var takeovers *TakeoversError
@@ -80,7 +82,6 @@ func ReadHandOverMark(hubPath, slug string) (mark fabriclayout.HandOverMark, fou
 // The entry comes from the run's status file under the anchor that tip records.
 // It reports found false when the worktree has no upstream, or the tip holds no record or no takeover entry.
 // l is any location of the hub.
-// It refuses a process with no run-records paths or no status codec installed, before any read.
 func ReadUpstreamTakeover(l *lymcwd.Location, weftPath, slug string) (entry fabriclayout.TakeoverEntry, found bool, err error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return fabriclayout.TakeoverEntry{}, false, err
@@ -121,6 +122,8 @@ func takeoverStop(l *lymcwd.Location, weftPath, slug string, here fabriclayout.M
 	return nil
 }
 
+// judgeUpstreamTakeover returns the takeover verdict on the run slug for the machine here, and the facts behind it.
+// It judges from the fetched upstream tip of the records worktree at weftPath.
 func judgeUpstreamTakeover(l *lymcwd.Location, weftPath, slug string, here fabriclayout.MachineNames) (fabriccore.TakeoverFacts, fabriccore.TakeoverVerdict, error) {
 	facts := fabriccore.TakeoverFacts{Slug: slug, Here: here}
 	for {
@@ -163,7 +166,7 @@ func primeTakeovers(l *lymcwd.Location, weftPath string, ahead []string, here fa
 }
 
 // primePushTakeovers reads the takeovers a push of the prime's records branch at weftPath meets, after its fetch.
-// It returns the runs already handed over, whose commits the replay sets aside.
+// It returns the runs already handed over.
 // A pending takeover returns a *TakeoversError holding every pending one.
 // A failed read returns an error wrapping ErrTakeoverPassOwed.
 func primePushTakeovers(weft *gitrepo.Repo, l *lymcwd.Location, weftPath, runSlug string, here fabriclayout.MachineNames) (handedOver []string, err error) {
@@ -183,7 +186,8 @@ func primePushTakeovers(weft *gitrepo.Repo, l *lymcwd.Location, weftPath, runSlu
 
 // unpushedTransitionSlugs returns the slug each Run-Transition trailer names.
 // It covers the commits at weftPath that its upstream lacks, oldest first.
-// A commit with no trailer gives an empty value, and a branch with no upstream names none.
+// A commit with no trailer gives an empty value,
+// and a branch with no upstream names none.
 func unpushedTransitionSlugs(repo *gitrepo.Repo, weftPath string) ([]string, error) {
 	upstream, hasUpstream, err := upstreamSHAAt(repo, weftPath)
 	if err != nil || !hasUpstream {
@@ -210,6 +214,8 @@ func unpushedTransitionSlugs(repo *gitrepo.Repo, weftPath string) ([]string, err
 	return slugs, nil
 }
 
+// warpLocationOfRecords returns the location of the code worktree paired with the records worktree at weftPath.
+// weftPath must name a weft sibling worktree.
 func warpLocationOfRecords(weftPath string) (*lymcwd.Location, error) {
 	warpSlug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
 	if !ok {

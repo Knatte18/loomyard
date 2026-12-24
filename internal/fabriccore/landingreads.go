@@ -1,5 +1,5 @@
 // landingreads.go holds the rules that read landings off a branch's commits and decide the move onto a landing chain.
-// The commits come from the engine, newest first; the rules run no git.
+// The commits come newest first; the rules run no git.
 
 package fabriccore
 
@@ -88,7 +88,7 @@ const (
 )
 
 // CodeMoveProbes holds the answers a move onto a landing tip asks for.
-// Each probe is read only when the decision reaches it, since a move that stays or is refused needs no later one.
+// Each probe is read only when the decision reaches it.
 type CodeMoveProbes struct {
 	// Detached reports whether the head is detached.
 	Detached bool
@@ -104,7 +104,6 @@ type CodeMoveProbes struct {
 // A branch with an attached head that is not the base stays.
 // Otherwise a detached head or a dirty worktree refuses the move.
 // A tip that does not descend from the base then fails, and any other tip fast-forwards.
-// A probe's error is returned as it came, with the kind zero.
 func DecideCodeMove(probes CodeMoveProbes) (CodeMoveKind, error) {
 	if !probes.Detached {
 		atBase, err := probes.HeadAtBase()

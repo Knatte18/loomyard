@@ -21,8 +21,6 @@ type commitStatusCall struct {
 	state    string
 }
 
-// TestRun_CommitStatusErrorHaltsRunWithWriteAlreadyDurable asserts that a CommitStatus error propagates out of Run,
-// and that the status file still carries the write made before the closure ran.
 func TestRun_CommitStatusErrorHaltsRunWithWriteAlreadyDurable(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(t)
@@ -49,9 +47,6 @@ func TestRun_CommitStatusErrorHaltsRunWithWriteAlreadyDurable(t *testing.T) {
 	}
 }
 
-// TestRun_PersistFailureOnAFailedTerminalSurfacesBothErrors guards against a swallowed halt failure.
-// A persist fault must not hide what halted the run on either failed terminal:
-// a producer error or an unrecognised outcome.
 func TestRun_PersistFailureOnAFailedTerminalSurfacesBothErrors(t *testing.T) {
 	tiergate.Require(t, 0)
 	persistErr := errors.New("commitstatus: push failed")
@@ -98,9 +93,6 @@ func TestRun_PersistFailureOnAFailedTerminalSurfacesBothErrors(t *testing.T) {
 	}
 }
 
-// TestStep_StartWriteWithAnEntryGatedFirstRow pins the start write over a first row that is entry-gated.
-// A holding gate keeps the first row, and the start write names it once before its call.
-// A skipping gate routes to the second row, whose call sees its own name, and the first row is never told to CommitStatus.
 func TestStep_StartWriteWithAnEntryGatedFirstRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -160,9 +152,6 @@ func TestStep_StartWriteWithAnEntryGatedFirstRow(t *testing.T) {
 	}
 }
 
-// TestRun_CommitStatusRunsOutsideTheStateWriteLock asserts that a closure taking a read lock on StatusLockPath completes.
-// A closure called while the persist still held its own write lock would block against it forever.
-// Run is therefore driven on a goroutine with a bounded wait.
 func TestRun_CommitStatusRunsOutsideTheStateWriteLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(t)
@@ -178,6 +167,8 @@ func TestRun_CommitStatusRunsOutsideTheStateWriteLock(t *testing.T) {
 	shed.Producers = []ProducerDef{{Name: "A", Producer: producer}}
 	seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
 
+	// A closure called while the persist still holds its own write lock blocks against it forever,
+	// so the wait for Run is bounded.
 	done := make(chan error, 1)
 	go func() {
 		_, err := shed.Run(context.Background())

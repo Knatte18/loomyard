@@ -18,8 +18,7 @@ import (
 )
 
 // writeHubWorkspace writes content to the workspace file at path in the hub dir, and reports whether it wrote.
-// An unchanged file is not rewritten, and a read error other than not-exist is returned rather than overwriting.
-// Every access goes through an os.Root at the hub, so a symlink planted at the path that escapes the hub is refused.
+// An unchanged file is not rewritten.
 // It records no Mutations: the caller records the write.
 func writeHubWorkspace(l *lymcwd.Location, path string, content []byte) (bool, error) {
 	root, err := os.OpenRoot(l.HubPath)
@@ -46,8 +45,8 @@ func writeHubWorkspace(l *lymcwd.Location, path string, content []byte) (bool, e
 }
 
 // removeStaleBeamWorkspaces removes the generated Beam workspace files whose slug is not in live.
-// Only files carrying fabriclayout.BeamWorkspaceMark go, so an operator's own file of such a name stays.
-// Every access goes through an os.Root at the hub; a removal is recorded in rec.
+// Only files carrying the generated beam mark go, so an operator's own file of such a name stays.
+// A removal is recorded in rec.
 func removeStaleBeamWorkspaces(rec *Mutations, l *lymcwd.Location, live map[string]bool) error {
 	root, err := os.OpenRoot(l.HubPath)
 	if err != nil {
@@ -93,7 +92,7 @@ func removeStaleBeamWorkspaces(rec *Mutations, l *lymcwd.Location, live map[stri
 }
 
 // carriesBeamMark reports whether the first key of the workspace file data is the generated beam mark, set to true.
-// Only the file's head is parsed, since the settings spliced behind it may hold comments a JSON decoder refuses.
+// data must not be decoded whole, since the settings spliced behind the mark may hold comments a JSON decoder refuses.
 func carriesBeamMark(data []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {

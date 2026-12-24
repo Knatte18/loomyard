@@ -1,6 +1,7 @@
 // remoterefslock_test.go enforces `PATTERN-gitrepo-client-boundary` for internal/fabricengine.
 // A fetch there that writes remote-tracking refs goes through gitrepo, which takes the remote-refs lock.
-// The scan finds every git argument list holding "fetch" and lacking "--refmap=", which writes no tracking ref.
+// In the package's non-test source,
+// the scan finds every git argument list holding "fetch" and lacking "--refmap=", which writes no tracking ref.
 // It also finds every reference to gitrepo's fetch that takes no remote-refs lock, called or taken as a value.
 // It fails on each one outside the allowlist.
 
@@ -32,13 +33,6 @@ const unlockedFetchMethod = "FetchUnderHeldRemoteRefs"
 // remoteRefsLockMinScannedFiles is the vacuous-scan floor for the walk of internal/fabricengine.
 const remoteRefsLockMinScannedFiles = 20
 
-// TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo fails on each violating fetch.
-// Two things violate it outside the allowlist.
-// One is an argument list holding "fetch" without "--refmap=".
-// The other is a reference to the unlocked fetch.
-// The scan covers the non-test source of internal/fabricengine.
-// A narrowed gate runs it only when a file of internal/fabricengine or scankit changes; a whole gate always runs it.
-//
 //lym:guard
 //lym:watch internal/fabricengine/*.go internal/testkit/scankit/*.go
 func TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo(t *testing.T) {

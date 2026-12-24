@@ -15,7 +15,8 @@ type SeedPushFailure struct {
 	// LeaseLost and AuthRefused report a lost lease and a refused credential.
 	LeaseLost   bool
 	AuthRefused bool
-	// GitRan reports that the push's git ran; the fields after it are read only then.
+	// GitRan reports that the push's git ran;
+	// the fields after it are read only then.
 	GitRan bool
 	// Stalled reports that origin sent no answer within the stall bound.
 	Stalled bool
@@ -26,7 +27,7 @@ type SeedPushFailure struct {
 
 // SeedPushMayHaveLanded reports whether a failed seed push may have landed on origin all the same.
 // A git killed before it exited, or one that exited printing no rejection line, leaves that open:
-// origin's receive-pack can apply the update after its client is gone.
+// origin can apply the update after its client is gone.
 // A lost lease, a rejection, a stall origin never answered and a git that never ran each leave origin as it was.
 // So does a refused credential, since origin refuses it before it takes any update.
 func SeedPushMayHaveLanded(f SeedPushFailure) bool {
@@ -41,7 +42,8 @@ func SeedPushMayHaveLanded(f SeedPushFailure) bool {
 
 // UnansweredSeedPush is what is read of one seed push that ended without origin's answer.
 type UnansweredSeedPush struct {
-	// Board reports the board's push; otherwise it is the push of the prime's records branch.
+	// Board reports the board's push;
+	// otherwise it is the push of the prime's records branch.
 	Board bool
 	// Ref is the pushed branch's ref on origin, and RecordsRef the records branch's ref there.
 	Ref         string

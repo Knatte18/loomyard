@@ -44,13 +44,14 @@ import (
 )
 
 // hibernateRequestFileName is the hibernate request file in the hub's hibernate directory.
-// This package cannot import the hibernate packages:
-// their import chain leads back to this package through a test fixture.
+// The name is declared here because an import of its owner would make an import cycle in a test build.
 const hibernateRequestFileName = "request.json"
 
 // hibernateEndedPhases are the phases of a hibernate request that has ended.
 // The prime's dobby may still be running for such a request, but it no longer carries the request.
-// A test pins the list to the hibernate engine's terminal phases, since this package cannot import them.
+// The list is a copy of the hibernate engine's terminal phases,
+// since an import of them would make an import cycle in a test build,
+// and a test holds the two equal.
 var hibernateEndedPhases = []string{"done", "failed", "cancelled"}
 
 // hibernateDaemonLive reports whether the hub's hibernate request is carried by a daemon that is still running.
@@ -80,8 +81,8 @@ func hibernateDaemonLive(hub string) (bool, error) {
 }
 
 // hubAnchorDeps fills anchorDeps over the hub of acting.
-// The prime is resolved again at each call that needs it.
-// A move of the prime changes the anchor its geometry is told, so a prime resolved earlier may be stale.
+// Each dependency that needs the prime sees it as it is at the time of the call:
+// a move of the prime changes the anchor its geometry is told, so a prime resolved earlier may be stale.
 func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 	primeName, err := fabricengine.PrimeName(acting)
 	if err != nil {
@@ -328,10 +329,10 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 	}, nil
 }
 
-// startDobbiesThroughBeamStart starts each of worktrees by running `lym beam start` through run,
-// so each dobby comes up with its orch.
-// run takes the verb's argument, `root` for the prime named primeName and the worktree's name otherwise.
-// It returns the verb's output with its failure.
+// startDobbiesThroughBeamStart starts each of worktrees with `lym beam start`, so each dobby comes up with its orch.
+// run must execute that verb with the argument it is given,
+// `root` for the prime named primeName and the worktree's name otherwise,
+// and return the verb's output with its failure.
 // A worktree whose start fails does not stop the others;
 // the returned error joins every failure, each naming its argument and carrying the verb's output.
 func startDobbiesThroughBeamStart(primeName string, worktrees []string, run func(label string) ([]byte, error)) error {
@@ -351,9 +352,8 @@ func startDobbiesThroughBeamStart(primeName string, worktrees []string, run func
 
 // beamStartChild returns the run function that executes `lym beam start <label>` as a child process.
 // The process starts in the prime's anchor, and the function waits for it.
-// The verb runs as a child process because this package cannot import the orch bring-up:
-// a test fixture imports this package from the orch packages' own tests.
-// Under a test binary, the returned function fails without starting anything, since the executable is the test binary.
+// The verb runs as a child process because an import of the orch bring-up would make an import cycle in a test build.
+// Under a test binary, the returned function starts nothing, since the executable is the test binary.
 func beamStartChild(prime *lymcwd.Location) func(label string) ([]byte, error) {
 	return func(label string) ([]byte, error) {
 		if testing.Testing() {
@@ -600,8 +600,7 @@ func dobbyPassInFlight(acting *lymcwd.Location, primeName, runProcDir, owner, wo
 // It queues behind a current holder and returns the release.
 // The lock owner's run id is "fabric-" followed by verb,
 // and the wait notice on stderr names `lym fabric <verb>` and the holder.
-// Under the lock it first writes the landings a standing landing-queue move mark of the branch owes,
-// and a failure there releases the lock.
+// Before it returns, it writes under the lock the landings a standing landing-queue move mark of the branch owes.
 func acquireBranchLock(ctx context.Context, location *lymcwd.Location, boltDir, verb string) (func(), error) {
 	branch, err := gitrepo.New(fabricengine.WorktreePath(location, location.WorktreeName)).CurrentBranch()
 	if err != nil {
@@ -637,7 +636,6 @@ func acquireBranchLock(ctx context.Context, location *lymcwd.Location, boltDir, 
 // queueBackstop writes the push-ledger landings that a standing landing-queue move mark of branch owes.
 // It removes the mark afterwards.
 // location is the pair that has branch checked out.
-// A queue with no mark reads nothing more.
 // It takes no queue entry and prunes none.
 // A hub with pushes skipped records no landing, and the mark is removed all the same.
 // An error keeps the mark.

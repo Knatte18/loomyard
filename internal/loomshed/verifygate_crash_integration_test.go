@@ -1,4 +1,5 @@
-// verifygate_crash_integration_test.go covers the Terminal flag NewVerifyGate sets on a failed verify, over a real scratch repo and real shell processes.
+// verifygate_crash_integration_test.go covers the Terminal flag NewVerifyGate sets on a failed verify,
+// over a real scratch repo and real shell processes.
 
 package loomshed
 

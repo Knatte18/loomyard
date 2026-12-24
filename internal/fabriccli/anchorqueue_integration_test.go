@@ -24,9 +24,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes runs one row per shape of the parent over one hub.
 // The test is not parallel: its pushes-skipped row sets FABRIC_SKIP_PUSH in the process environment.
-// Each row starts from an empty push ledger, marks commits of its own, and restores what it changed on the parent.
+// Its rows share one hub, so each row starts from an empty push ledger, marks commits of its own,
+// and restores what it changed on the parent.
 // The unwritable-ledger row comes last, because it locks the ledger directory.
 func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 	tiergate.Require(t, 1)

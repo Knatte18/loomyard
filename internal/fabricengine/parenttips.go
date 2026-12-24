@@ -18,7 +18,6 @@ import (
 
 // ReadParentTips returns the tips of branch in the pair's code repository.
 // When fetch is true it fetches the repository's remotes first.
-// A missing local branch is an error naming it; a failed fetch is an error naming the command that reproduces it.
 // A branch with no configured or no fetched upstream returns ParentNoUpstream with an empty Upstream.
 func (f *Fabric) ReadParentTips(branch string, fetch bool) (fabriclayout.ParentTips, error) {
 	snapshot, err := f.runParentTips(branch, fetch)
@@ -29,6 +28,8 @@ func (f *Fabric) ReadParentTips(branch string, fetch bool) (fabriclayout.ParentT
 	return fabriclayout.ParentTips{Local: facts.Local, Upstream: facts.Upstream, Relation: fabriccore.ParentTipsVerdict(snapshot)}, nil
 }
 
+// runParentTips reads the tips of branch in the pair's code repository and returns the snapshot it ended on.
+// When fetch is true it fetches the repository's remotes first.
 func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, error) {
 	facts := fabriccore.ParentTipFacts{Fetch: fetch}
 	failed := func(step string, err error) error {
@@ -57,7 +58,6 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 		return nil
 	})
 	// Ancestry checks classify the tips, since each answers in process on a short history where a count runs git.
-	// The rule asks for the second only when the local tip is not behind.
 	reader.field(fabriccore.FieldParentTipBehind, func(*fabriccore.Snapshot) error {
 		behind, err := repo.IsAncestor(facts.Local, facts.Upstream)
 		if err != nil {
@@ -118,7 +118,6 @@ func (f *Fabric) ChangedPathsBothSides(from, to string) ([]string, error) {
 
 // CommitLog lists the commits reachable from to and not from from in the pair's code repository, newest first.
 // Each entry is a seven-character SHA prefix and the commit's subject.
-// A ref that does not resolve is an error naming it.
 func (f *Fabric) CommitLog(from, to string) ([]string, error) {
 	lines := []string{}
 	err := f.forEachCommitBetween("commit log", from, to, func(sha, message string) {
@@ -161,7 +160,6 @@ func (f *Fabric) forEachCommitBetween(what, from, to string, visit func(sha, mes
 
 // CommitMessages lists the whole message of every commit reachable from to and not from from.
 // Each message keeps its body and trailer paragraphs, newest commit first.
-// A ref that does not resolve is an error naming it.
 func (f *Fabric) CommitMessages(from, to string) ([]string, error) {
 	messages := []string{}
 	err := f.forEachCommitBetween("commit messages", from, to, func(_, message string) {
@@ -175,7 +173,7 @@ func (f *Fabric) CommitMessages(from, to string) ([]string, error) {
 
 // LandingCommitsBetween returns the landing commits reachable from to and not from from in the pair's code repository.
 // They are keyed by the run each one's landing trailer names, each list newest first as seven-character SHA prefixes.
-// A commit with no landing trailer is left out, and a ref that does not resolve is an error naming it.
+// A commit with no landing trailer is left out.
 func (f *Fabric) LandingCommitsBetween(from, to string) (map[string][]string, error) {
 	var commits []fabriccore.LogCommit
 	err := f.forEachCommitBetween("landing commits", from, to, func(sha, message string) {
@@ -188,7 +186,6 @@ func (f *Fabric) LandingCommitsBetween(from, to string) (map[string][]string, er
 }
 
 // HeadHoldsCommitsNotIn reports whether the pair's code HEAD holds a commit that ref lacks.
-// A ref that does not resolve is an error naming it.
 func (f *Fabric) HeadHoldsCommitsNotIn(ref string) (bool, error) {
 	refSHA, err := f.code.ResolveSHA(ref)
 	if err != nil {
@@ -234,13 +231,13 @@ func (f *Fabric) HoldsWork(base, source string) (bool, error) {
 	return merged == baseTree, nil
 }
 
-// LandingSearch is the answer of FindLanding: the landing Commit, or None saying why there is none.
+// LandingSearch is the answer of a search for a landing commit: the landing Commit, or None saying why there is none.
 type LandingSearch struct {
 	Commit string
 	None   string
 }
 
-// The reasons FindLanding finds no landing commit.
+// The reasons a search for a landing commit finds none.
 const (
 	// LandingNoNetChange is the reason when the task's commits add nothing to their merge base with the parent.
 	LandingNoNetChange = "the task's commits add no net code change against their merge base with the parent"
@@ -252,7 +249,6 @@ const (
 // It answers the oldest first-parent commit that has keptTip as an ancestor.
 // After a squash landing it answers the oldest first-parent commit that holds the task's work while its parent does not.
 // Otherwise it answers LandingNoNetChange or LandingNotFound with no commit.
-// A ref or commit that does not resolve is an error naming it.
 func (f *Fabric) FindLanding(parentBranch, keptTip string) (LandingSearch, error) {
 	failed := func(step string, err error) (LandingSearch, error) {
 		return LandingSearch{}, fmt.Errorf("fabricengine: find the landing of %s on %s: %s: %w", keptTip, parentBranch, step, err)
@@ -324,7 +320,6 @@ func (f *Fabric) FindLanding(parentBranch, keptTip string) (LandingSearch, error
 }
 
 // CommitTime returns the committer time of the commit sha in the pair's code repository, in UTC.
-// A sha that is no commit is an error.
 func (f *Fabric) CommitTime(sha string) (time.Time, error) {
 	commits, err := f.code.Log(sha, gitrepo.LogQuery{Limit: 1})
 	if err != nil {
@@ -337,8 +332,7 @@ func (f *Fabric) CommitTime(sha string) (time.Time, error) {
 }
 
 // ConflictsWith reports whether merging ref into the pair's code HEAD stops on a conflict.
-// The merge runs in memory and changes no worktree, index or ref.
-// A ref that does not resolve is an error naming it.
+// It changes no worktree, index or ref.
 func (f *Fabric) ConflictsWith(ref string) (bool, error) {
 	refSHA, err := f.code.ResolveSHA(ref)
 	if err != nil {
@@ -364,6 +358,8 @@ func (f *Fabric) FastForwardPair(opts SyncOptions) (res fabriclayout.FastForward
 	return res, err
 }
 
+// runFastForward moves the pair to its upstream only as a fast-forward,
+// and returns the snapshot it ended on with the result.
 func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot, res fabriclayout.FastForwardResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()

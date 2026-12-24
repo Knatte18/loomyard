@@ -1,5 +1,4 @@
-// entries_command.go implements the Command registry entry.
-// It reads the row's command and timeout_s keys and builds a shedadapters.CommandProducer over Env.Command.
+// entries_command.go implements the Command registry entry, whose rows take the keys command and timeout_s.
 
 package shedrecipe
 
@@ -25,7 +24,7 @@ const (
 // commandEntry is the Constructor for the "Command" registry row.
 // The row's command is a required module.key setting reference and timeout_s is an optional positive number of seconds.
 // The producer's dependencies come from Env.Command, with Setting and ExecutableSetting taken from Env itself;
-// a nil Env.ExecutableSetting builds, and the producer refuses when the row is reached.
+// a nil Env.ExecutableSetting builds.
 func commandEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg, "command", "timeout_s"); err != nil {
 		return nil, fmt.Errorf("%w; row %q: %s", err, row.Name, commandKeyWayForward)
@@ -64,7 +63,7 @@ func commandSettingRef(row RowIdentity, cfg Config, key string, env Env) (settin
 	return ref, nil
 }
 
-// commandTimeout reads the row's optional timeout_s, defaulting to commandDefaultTimeout when it is absent.
+// commandTimeout reads the row's optional timeout_s, which takes the default command timeout when absent.
 func commandTimeout(row RowIdentity, cfg Config) (time.Duration, error) {
 	seconds, err := configInt(cfg, "timeout_s", false)
 	if err != nil {

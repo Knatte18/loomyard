@@ -21,14 +21,13 @@ const cleanupRerun = "then re-run lym cleanup --apply from the prime"
 // It lets the run scope judge a run whose task worktree is not a registered worktree of the code repository.
 // It also covers a task worktree that is registered with its directory gone.
 // Such a run's entry is judged from origin's board, with no branch of its own and no parent branch.
-// Otherwise the reconcile refuses the run.
 type ReconcileScope struct {
 	Run             string
 	JudgeOnly       bool
 	PairMayBeAbsent bool
 }
 
-// EndedTeardown asks the teardown seam to remove the local pair of an entry origin has ended.
+// EndedTeardown is a request to remove the local pair of an entry origin has ended.
 // Force marks the case where the pair's uncommitted work is snapshotted and removed instead of refusing the removal.
 // EarlierSnapshot is set when the weft repository already holds a snapshot tag of the slug.
 // An earlier force-case run leaves such a tag.
@@ -46,7 +45,7 @@ const (
 	BusyOnLock = "lock"
 )
 
-// TeardownReport is what the teardown seam reports about one removal.
+// TeardownReport is the report of one removal.
 // It holds the tags the removal kept work under and the reasons it kept anything.
 // It also holds whether the removal was busy and the error it stopped on.
 // BusyOn names what a busy removal waits on, BusyOnDriver or BusyOnLock.
@@ -63,7 +62,7 @@ type TeardownReport struct {
 // BranchState is the verdict on one local branch against origin's head for it.
 type BranchState string
 
-// The verdicts, the first group from judging alone and the rest from the moves that follow it.
+// The verdicts of a branch.
 const (
 	// BranchLevel means the branch and origin's head are the same commit.
 	BranchLevel BranchState = "level"
@@ -108,7 +107,7 @@ func (s BranchState) Stops() bool {
 // Paths are the conflicting or dirty paths, and Commits those a rewind dropped or a replay stopped on.
 // BusyLock names the held lock of a busy branch;
 // PushLockHeld is set when it was the push lock, which a parked push holds.
-// WayForward is the one line every reader of a stop takes, the repair step alone, with no re-entry verb.
+// WayForward is a stop's one line, the repair step alone, with no re-entry verb.
 // Anchor is the anchor an anchor_stopped branch's way forward names;
 // it is empty when the stop is the weft's own empty marker.
 // MoveWayForward is the way forward of an anchor_stopped branch whose weft carries a move record;
@@ -199,7 +198,7 @@ func (e EntryOutcome) AdoptTarget() string {
 }
 
 // OriginReport is the outcome of one reconcile: its branch and entry verdicts, and whether origin was reachable.
-// Unreachable means a transport failure outlasted the retry bound, so nothing was judged against origin or moved.
+// Unreachable means origin could not be reached, so nothing was judged against it or moved.
 // It embeds MutationRecord, filled by the moves.
 type OriginReport struct {
 	MutationRecord
@@ -337,7 +336,7 @@ type CodeTipReading struct {
 }
 
 // PendingTeardown is the record of a remote teardown handed to a detached child.
-// The command writes it before the handover, and the child removes it once the job has run with no failed step.
+// It exists from before the handover until the job has run with no failed step.
 // A record whose slug's teardown lock no process holds therefore names a teardown that did not finish:
 // its child ended before the job did, killed outright for instance, or a remote step of the job failed.
 // Either can leave the pair's branches on origin.
@@ -355,7 +354,7 @@ type PendingTeardown struct {
 	ThenWeftTip string `json:"then_weft_tip,omitempty"`
 	// TaskTip is the local task tip a discard tagged before it deleted the branch, empty when it found none.
 	TaskTip string `json:"task_tip,omitempty"`
-	// Rerun is the command whose re-run retries a discard or a removal, empty when its caller named none.
+	// Rerun is the command whose re-run retries a discard or a removal, empty when none was named.
 	Rerun string `json:"rerun,omitempty"`
 	// WayForward is what finishes the teardown.
 	// A record on disk holds one only once a remote step failed; a listed record always holds one.
@@ -372,7 +371,7 @@ type TakeoverEntry struct {
 	At string `json:"at"`
 }
 
-// RunStatusRows is what a replay's Finalize check reads of a run's status record.
+// RunStatusRows is the part of a run's status record that holds its producers and state.
 type RunStatusRows struct {
 	// CurrentProducer is the producer the run is at.
 	CurrentProducer string

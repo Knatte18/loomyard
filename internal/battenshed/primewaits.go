@@ -28,7 +28,8 @@ const (
 // Its paused result tells a pause honoured in the wait from every other reason.
 // Its error is only that of a context cancelled during the wait.
 type PrimeWaits struct {
-	// Name is the waiting step and Slug the entry it works for; both go into the log lines.
+	// Name is the waiting step and Slug the entry it works for;
+	// both go into the log lines.
 	Name, Slug string
 	// Dirty returns the prime code worktree's uncommitted tracked paths.
 	Dirty func() ([]string, error)
@@ -48,7 +49,8 @@ type PrimeWaits struct {
 	Now func() time.Time
 }
 
-// Lock takes lock, waiting for a contended one until bound is spent; a zero bound waits with no time limit.
+// Lock takes lock, waiting for a contended one until bound is spent;
+// a zero bound waits with no time limit.
 // label names the lock in the log line and in every reason.
 // A non-nil release means the lock is held, and the caller must call it exactly once.
 func (w PrimeWaits) Lock(ctx context.Context, lock PrimeLock, label string, bound time.Duration) (release func() error, reason string, paused bool, err error) {

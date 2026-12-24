@@ -1,6 +1,5 @@
 // escalation.go defines the escalation record a Bouncer leaves when it hands a round to the run's parent.
 // The record is a brief file with Go-owned frontmatter over the rendered brief, and a one-line parent notice file.
-// The `circling` verbs read the cause to settle an escalation of any of the five causes.
 
 package shedadapters
 
@@ -16,7 +15,7 @@ import (
 // EscalationCause names why a Bouncer escalated a round to the parent.
 // `hard-cap` is a round at or past its perch's hard cap with a design-wrong finding open, or a recorded continue there.
 // `decision` is a round whose accepted review holds a finding the review cannot settle itself.
-// It needs a call from the arbiter and, when the arbiter hands it on, from the run's parent.
+// It needs a ruling from outside the review.
 // `stalemate` is a round whose review target stayed unchanged for the configured number of rounds in a row,
 // or a round whose fixer deferred a carried finding it also deferred in the round before.
 type EscalationCause string
@@ -47,11 +46,11 @@ func (c EscalationCause) valid() bool {
 var ErrEscalationMalformed = errors.New("shedadapters: escalation record is malformed")
 
 // escalationHeader mirrors an escalation file's YAML frontmatter.
-// Unreadable, LiveRed and AtHardCap carry the round's escalationState.
+// Unreadable, LiveRed and AtHardCap carry what was known of the round's inputs when it was escalated.
 // Every record is written with the first two keys, so a nil one marks a record that never recorded the state.
 // AtHardCap is written only when set, so a record that lacks it has it unset.
 // AwaitsOperator is never written.
-// An older build set it at a round at or past its perch's hard cap, and it reads as AtHardCap does.
+// A record that carries it is of a round at or past its perch's hard cap, and it reads as AtHardCap does.
 type escalationHeader struct {
 	Round          int    `yaml:"round"`
 	Cause          string `yaml:"cause"`
@@ -74,7 +73,7 @@ type escalationState struct {
 
 // writeEscalation writes round's escalation brief file and, when notice is non-empty, its parent notice file.
 // The frontmatter carries state beside the round and cause.
-// It is written even when brief is empty, so a failed render still leaves the record the `circling` verbs read.
+// It is written even when brief is empty.
 func writeEscalation(runDir string, round int, cause EscalationCause, brief, notice string, state escalationState) error {
 	if !cause.valid() {
 		return fmt.Errorf("shedadapters: escalation cause must be %q, %q, %q, %q or %q, got %q", EscalationCircling, EscalationBudget, EscalationHardCap, EscalationDecision, EscalationStalemate, cause)
@@ -103,8 +102,6 @@ func writeEscalation(runDir string, round int, cause EscalationCause, brief, not
 
 // readEscalation reads round's escalation record, returning the cause, the notice text, and whether a record exists.
 // The notice is empty when its file is absent.
-// A present record that is malformed is an error:
-// the round must match the filename and the cause must be one of the five values.
 func readEscalation(runDir string, round int) (EscalationCause, string, bool, error) {
 	header, exists, err := readEscalationHeader(runDir, round)
 	if err != nil || !exists {

@@ -1,7 +1,7 @@
 // Package shedengine is a generic outer phase-FSM that walks one flat, ordered list of producers.
 // It honors resume, crash-recovery, and pause uniformly at producer granularity.
 // Shed has no predefined slots: Preflight, Finalize, and review gates are producers like any other.
-// A product, such as loom, is defined purely by which producers are in its list.
+// A product is defined purely by which producers are in its list.
 // The list's order is display and enumeration order only; it carries no routing meaning.
 //
 // # Routing: OnDone and OnStuck, no positional fallback
@@ -22,8 +22,7 @@
 // An Awaiting outcome is the planned human hand-off: the run halts in state "awaiting" and spends no budget.
 // A Yield outcome is a producer at a wait its own next call re-checks:
 // Shed persists no verdict for it, and Run returns RunYielded.
-// A run resumed from a halt or at its start takes the resume write before its producer's call.
-// A yield there leaves its status running with the run lock free.
+// A yield on a run resumed from a halt, or at its start, leaves its status running with the run lock free.
 // The persisted states are running, paused, done, blocked, failed, awaiting and cancelled;
 // Shed itself never writes cancelled, and resumes a cancelled run as it does a halt.
 //
@@ -53,10 +52,10 @@
 // GotoRequest.AdmitRunning is the recipe's optional admission of a running run.
 // What it holds to keep that run movable is released once Goto is done.
 //
-// Relaunch is the status write a driver's re-launch performs.
+// Relaunch is the status write for a run's re-launch.
 // Under the run lock it refuses a missing file, a done run and a running run.
-// It then checks a non-empty Target with CheckGotoTarget and the told guard, and calls the caller's Admit.
-// It writes only if every one passed.
+// It writes only if a non-empty Target also passes CheckGotoTarget and the told guard,
+// and the caller's Admit passes.
 // It keeps a human's pause requests across the re-launch.
 //
 // # The reroute edge and the halting Stuck
@@ -72,9 +71,9 @@
 // A Stuck verdict whose OutputPointer.Halt is set blocks the run at its own row with the producer's Reason.
 // It ignores OnStuck, is budget-exempt, and can only stop a run, never advance or route it.
 // The status file and the result's Reason hold that reason on one line,
-// and the result's HaltReport keeps its line breaks for a reader that quotes an agent's report whole.
+// and the result's HaltReport keeps its line breaks.
 // Its OutputPointer.HaltKind is persisted as the blocked status's halt_kind, and every other write clears it,
-// so a driver that reads the status tells the halt's cause by the producer's named kind, never by the reason text.
+// so a reader of the status tells the halt's cause by the producer's named kind, never by the reason text.
 // A set OutputPointer.ClearPauseAfter clears, in the same write, a pause_after naming the row, with its label.
 //
 // # Entry gates
@@ -106,7 +105,7 @@
 //
 // A history entry's by and the status file's pending_by are caller labels, for reports only.
 // No Go decision reads by, pending_by or ResumedBy.
-// Shed takes the label as a plain string and imports nothing to classify it.
+// Shed takes the label as a plain string and does not classify it.
 //
 // # Told, never derived
 //
@@ -114,13 +113,11 @@
 // It resolves no cwd and names no durable/ephemeral directory convention.
 // The caller supplies paths that already obey PATTERN-lym-files:
 // the status file durable, both locks never-tracked transients.
-// The package imports only the standard library, internal/state and internal/lock.
 //
 // # The status codec
 //
 // StatusLastMachine and StatusRecorded read a status record from its bytes.
-// They supply the status codec that fabric's required seam takes,
-// so the fabric reads that take the codec hold only the record's bytes.
+// They supply the status codec.
 // The codec's takeover decoder takes its entry from the Takeover field of what ParseStatusTolerant returns.
 //
 // # The transient mark
@@ -141,7 +138,7 @@
 //
 // A Stuck verdict may name why it stopped through OutputPointer.StuckCause, whose set is closed in producer.go.
 // The engine copies the cause onto the Stuck's history entry and never routes on it,
-// so a driver that reads the status can settle that cause by its own rule.
+// so a reader of the status can settle that cause by its own rule.
 // Two halts fold into one entry only when their causes match.
 //
 // # The ShedProducer contract
@@ -155,6 +152,5 @@
 //
 // Shed is not the status file's only writer.
 // Any other actor that writes it must go through internal/state with the same StatusLockPath Shed was told.
-// Such actors include a product's pause verb or spawn-time seeder.
 // The lock is advisory, so the read-modify-write merge is safe only against a writer that takes it.
 package shedengine

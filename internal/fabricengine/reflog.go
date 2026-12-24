@@ -31,6 +31,9 @@ func trackingReflog(repo *gitrepo.Repo, repoDir, trackingRef string) ([]string, 
 	return fabriccore.TrackingValues(entries, gitrepo.PushReflogSubject), nil
 }
 
+// classifyRewrite judges how originHead, origin's head of a branch, relates in repo to the branch's tracking ref values.
+// earlier holds those values, and localTip is the local tip of the same branch.
+// dropped lists the commits a rewind left out of originHead that localTip holds.
 func classifyRewrite(repo *gitrepo.Repo, localTip, originHead string, earlier []string) (kind fabriccore.RewriteKind, dropped []string, err error) {
 	relation := func(a, b string) (aInB, bInA bool, err error) {
 		counts, err := repo.AheadBehind(a, b)

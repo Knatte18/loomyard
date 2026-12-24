@@ -24,7 +24,7 @@ const weaverInFlightWarning = "Weaver is mid-run in this worktree: a batch stran
 	"and its post-batch checks run against them, so a parent merge that lands mid-run changes what those checks read"
 
 // weaverInFlightWarnings returns the merge-in warning list for the worktree at l, nil when no run is in flight.
-// An error from the in-flight check degrades to nil plus a logged warning, never a failure.
+// A failure is only logged and also gives nil.
 func weaverInFlightWarnings(l *lymcwd.Location) []string {
 	inFlight, err := weaverengine.RunInFlight(l.AnchorPath())
 	if err != nil {
@@ -40,16 +40,14 @@ func weaverInFlightWarnings(l *lymcwd.Location) []string {
 
 // writeMergeEnvelope writes a merge lifecycle verb's (res, err) result to out as the shared envelope.
 // It returns the envelope's exit code.
-// The RunE bodies of merge-in and merge funnel through it, so the envelope mapping lives in one place.
 //
-// warnings is added to the ok and conflict envelopes only, under a "warnings" key present only when non-empty;
-// a hard failure never carries it.
+// warnings is added to the ok and conflict envelopes only, under a "warnings" key present only when non-empty.
 func writeMergeEnvelope(out io.Writer, res fabriclayout.MergeResult, err error, warnings []string) int {
 	if err != nil {
 		// A failing verb that still knows its conflicted paths reports them under "unresolved", never under "conflicts".
 		// Only a conflict result carries "conflicts", which is how a script tells a conflict from a hard failure.
-		// MergeContinue's refusal to conclude while conflicts remain names the paths that are still unresolved.
-		// Naming them matters because a weft-side path is invisible from the visible worktree.
+		// Naming the unresolved paths matters, as in a refusal to conclude while conflicts remain,
+		// because a weft-side path is invisible from the visible worktree.
 		if len(res.Conflicts) > 0 {
 			return errWithRecordFields(out, res.Mutated(), err, map[string]any{
 				"unresolved": res.Conflicts,
@@ -77,14 +75,8 @@ func mergeInChecksInFlight(res fabriclayout.MergeResult, err error) bool {
 }
 
 // addMergeVerbs registers the "merge", "merge-in" and "merge-stage" subcommands on cmd.
-// fabric is a getter, not a bound value: the handle is resolved at run time, after every command is registered.
-// A value captured at registration would be nil, so every merge verb would nil-panic.
-// Each RunE body calls fabric() after the handle is resolved.
-//
-// loc is a getter for the same reason, returning the location resolved at run time.
-// merge-in first reconciles the hub's config there.
-// The order matters: a merge may leave the worktree mid-merge, which a reconcile skips.
-// It also reads it to check whether a Weaver run is in flight in this worktree.
+// fabric and loc are getters, not bound values:
+// the handle and the location are resolved at run time, after every command is registered.
 func addMergeVerbs(cmd *cobra.Command, fabric func() *fabricengine.Fabric, loc func() *lymcwd.Location) {
 	mergeInCmd := &cobra.Command{
 		Use:         "merge-in <branch>",
@@ -120,6 +112,8 @@ Example:
 				return nil
 			}
 			out := cmd.OutOrStdout()
+			// Reconcile the hub's config before the merge:
+			// a merge may leave the worktree mid-merge, which a reconcile skips.
 			hubgeom.ReconcileBeforeLoad(loc())
 			res, err := fabric().MergeIn(args[0])
 			var warnings []string
@@ -252,8 +246,7 @@ Example:
 				clihelp.SetExit(cmd.Context(), errWithRecord(out, res.Mutated(), err))
 				return nil
 			}
-			// The staged echo deduplicates (order-preserving) rather than repeating args verbatim:
-			// the engine tolerates a path passed twice,
+			// The staged echo does not repeat args verbatim: a path may be passed twice,
 			// but an envelope claiming two stagings for one path would be reporting something that did not happen twice.
 			clihelp.SetExit(cmd.Context(), okWithRecord(out, res.Mutated(), map[string]any{
 				"staged": uniquePreservingOrder(args),
@@ -271,8 +264,7 @@ Example:
 	cmd.AddCommand(mergeInCmd, mergeCmd, mergeStageCmd)
 }
 
-// uniquePreservingOrder returns values with repeats dropped, keeping the order of first occurrences,
-// so a reported list names each value once.
+// uniquePreservingOrder returns values with repeats dropped, keeping the order of first occurrences.
 func uniquePreservingOrder(values []string) []string {
 	seen := make(map[string]bool, len(values))
 	unique := make([]string, 0, len(values))

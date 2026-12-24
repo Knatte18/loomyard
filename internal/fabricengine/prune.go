@@ -1,7 +1,6 @@
 // prune.go implements the Prune verb, which finds and optionally removes stale or orphaned warp↔weft pairs.
 // It works on directory names, not branch names, and removes weft worktrees only: orphaned branches are left to Cleanup.
-// The orphan pass chooses hub children by directory name alone,
-// so a path is deleted only when the hub's weft repo registers it as a linked worktree, and force does not lift that.
+// A path is deleted only when the hub's weft repo registers it as a linked worktree, and force does not lift that.
 
 package fabricengine
 
@@ -56,6 +55,8 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 	return PruneResult{Entries: fabriccore.PruneEntries(snapshot)}, nil
 }
 
+// readPrune returns the facts a prune of l's hub is decided on, with entries as the repository's worktrees.
+// apply and force are the prune's options; with force set, the facts do not say whether a records worktree is dirty.
 func (t *Topology) readPrune(reader *snapshotReader, l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (fabriccore.PruneFacts, error) {
 	facts := fabriccore.PruneFacts{
 		Apply: apply, Force: force, HubPath: l.HubPath,
@@ -93,6 +94,9 @@ func (t *Topology) readPrune(reader *snapshotReader, l *lymcwd.Location, entries
 	return facts, nil
 }
 
+// applyStalePairOwnership reads whether the candidate's records worktree exists,
+// and whether the records repository registers it as a linked worktree.
+// A repository root that cannot be resolved is kept as the candidate's RootError.
 func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCandidate) {
 	if _, statErr := os.Stat(candidate.RecordsPath); os.IsNotExist(statErr) {
 		return
@@ -112,7 +116,6 @@ func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCand
 // The probe checks tracked files only, since `git worktree remove --force` discards those silently.
 // Untracked files are the ordinary residue of an abandoned pair that prune exists to clear.
 // A probe that cannot run is kept as the candidate's DirtyErr.
-// A transient git failure or a damaged index fails it on a worktree whose tracked files still stand.
 func applyStalePairProtection(reader *snapshotReader, force bool, candidate *fabriccore.PruneCandidate) {
 	if force {
 		return

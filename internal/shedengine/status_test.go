@@ -72,7 +72,6 @@ func TestStatusCodec(t *testing.T) {
 	}
 }
 
-// TestRecordResumer pins which statuses the waiter's marking touches: halted runs with no label pending, and nothing else.
 func TestRecordResumer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

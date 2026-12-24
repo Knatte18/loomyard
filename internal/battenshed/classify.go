@@ -38,7 +38,6 @@ type StateChange struct {
 }
 
 // NoticeRules carries the row names and escalation counts that the notice rules classify halts by.
-// The caller supplies them, so the classifier hardcodes no row.
 type NoticeRules struct {
 	// VerifyRows are the rows whose first verify failure batten retries.
 	VerifyRows []string

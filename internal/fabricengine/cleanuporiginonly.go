@@ -19,7 +19,7 @@ import (
 )
 
 // SetRunOwnerReader sets the reader that says whether another machine owns the run of a weft branch only origin holds.
-// A cleanup asks it before it lists such a branch, and with none set it lists none of them.
+// With none set, a cleanup lists no branch that only origin holds.
 func (t *Topology) SetRunOwnerReader(read OwnerReader) {
 	t.runOwner = read
 }

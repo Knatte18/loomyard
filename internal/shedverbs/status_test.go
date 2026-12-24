@@ -17,16 +17,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// statusTexts returns the verb texts of a fake shed, with only the status verb's text filled in.
 func statusTexts() VerbTexts {
 	return VerbTexts{Status: VerbText{Use: "status", Short: "status of the fake shed"}}
 }
 
-// TestStatusCmd_AbsentFile_Refuse covers the refusing disposition: the told message lands on the
-// error envelope. The status-lock path's parent already exists, matching the state both shipped
-// consumers are in whenever this disposition actually fires.
 func TestStatusCmd_AbsentFile_Refuse(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
+	// The status lock's parent exists before the command runs, as it does in real use when this refusal fires.
 	if err := os.MkdirAll(filepath.Dir(paths.StatusLockPath), 0o755); err != nil {
 		t.Fatalf("mkdir status lock parent: %v", err)
 	}
@@ -53,7 +52,6 @@ func TestStatusCmd_AbsentFile_Refuse(t *testing.T) {
 	}
 }
 
-// TestStatusCmd_StatusExtrasMerging covers a StatusExtras hook merging onto the four-key core.
 func TestStatusCmd_StatusExtrasMerging(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -87,8 +85,6 @@ func TestStatusCmd_StatusExtrasMerging(t *testing.T) {
 	}
 }
 
-// TestStatusCmd_StatusExtrasErrorVerbatim covers a StatusExtras error reaching the error envelope
-// verbatim, with no re-prefixing.
 func TestStatusCmd_StatusExtrasErrorVerbatim(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -118,14 +114,12 @@ func TestStatusCmd_StatusExtrasErrorVerbatim(t *testing.T) {
 	}
 }
 
-// TestStatusCmd_DecodeErrorPrefixIsTold asserts the decode-error prefix is the told one.
 func TestStatusCmd_DecodeErrorPrefixIsTold(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
 	if err := os.MkdirAll(filepath.Dir(paths.StatusLockPath), 0o755); err != nil {
 		t.Fatalf("mkdir status lock parent: %v", err)
 	}
-	// Malformed JSON: state.ReadJSON fails to decode.
 	if err := os.WriteFile(paths.StatusPath, []byte("not json"), 0o644); err != nil {
 		t.Fatalf("write malformed status file: %v", err)
 	}
@@ -146,8 +140,6 @@ func TestStatusCmd_DecodeErrorPrefixIsTold(t *testing.T) {
 	}
 }
 
-// TestRenderStatusLine_LabelAndOptionalTails asserts the told label appears in the rendered line and the optional last/wait tails are included only when non-empty.
-//
 //testtiming:keep pins the told label and the optional last and wait tails of the status line, which its covering test does not
 func TestRenderStatusLine_LabelAndOptionalTails(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -175,9 +167,6 @@ func TestRenderStatusLine_LabelAndOptionalTails(t *testing.T) {
 	}
 }
 
-// TestPrintStatusLinesOnChange_LineSequences drives PrintStatusLinesOnChange through a finite polls count.
-// The sleep is injected.
-// Only changes print, a repeated unavailable line prints once, and a line whose key is unchanged is suppressed.
 func TestPrintStatusLinesOnChange_LineSequences(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -328,8 +317,6 @@ func seededStatusSpec(t *testing.T, hooks Hooks) *Spec {
 	}
 }
 
-// TestStatusCmd_FoundEnvelope_GenericCore asserts the found envelope carries pause_reason, history_length,
-// interrupt_policy and trace_dir from the generic core, with an empty policy for a nil hook.
 func TestStatusCmd_FoundEnvelope_GenericCore(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -444,8 +431,6 @@ func TestStatusCmd_FoundEnvelope_GenericCore(t *testing.T) {
 	}
 }
 
-// TestStatusCmd_WaitingNote_RunningOnly asserts the envelope carries waiting only for a running state with a non-empty note,
-// and that the hook never runs against a settled run.
 func TestStatusCmd_WaitingNote_RunningOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	calls := 0
@@ -496,8 +481,6 @@ func TestStatusCmd_WaitingNote_RunningOnly(t *testing.T) {
 	})
 }
 
-// TestStatusWatchLine_AppendsWaitingNote asserts the polled watch line gains the note's text while it is non-empty, so the line changes when the wait starts or ends.
-// It also asserts the line's change key carries the note's steady form in its place, and that both survive a hook error.
 func TestStatusWatchLine_AppendsWaitingNote(t *testing.T) {
 	tiergate.Require(t, 0)
 	note := WaitNote{Text: "verify running 6s", Steady: "verify running <elapsed>"}

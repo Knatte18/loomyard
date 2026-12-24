@@ -1,7 +1,6 @@
-// testmain_integration_test.go wires this package's integration test binary into the hermetic git test environment:
-// gitkit.HermeticGitEnv() runs once before any test, since loop_arming_integration_test.go builds a real hub through internal/hubforge and therefore spawns git.
-// A test process the loop tests start from this same binary carries the helper-role environment variable and runs as that role instead of the tests.
-// A binary a test starts as a file size limit child runs its one operation instead of the tests.
+// testmain_integration_test.go gives this package's integration tests a hermetic git environment, since they spawn git.
+// A process started from this test binary with the helper-role environment variable runs as that role instead of the tests,
+// and one started as a file size limit child runs its one operation instead of the tests.
 
 package shedverbs
 
@@ -15,7 +14,7 @@ import (
 )
 
 // TestMain runs a helper role or a file size limit child when the binary was started as one.
-// Otherwise it runs HermeticGitEnv before any test spawns git, then the tests under testmain.Main.
+// Otherwise it runs the tests in a hermetic git environment.
 func TestMain(m *testing.M) {
 	if code, isHelper := runHelperRole(); isHelper {
 		os.Exit(code)

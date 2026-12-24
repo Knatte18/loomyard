@@ -46,9 +46,9 @@ func ensureStatusLockDir(prefix, statusLockPath string) error {
 	return nil
 }
 
-// RenderStatusLine composes st into exactly one line: the told label, then the state, then " | now
-// " and the activity's now field, then " | last " and the last field only when it is non-empty,
-// then " | wait " and the wait field only when it is non-empty.
+// RenderStatusLine returns st as one line of the form
+// "<label> <state> | now <now> | last <last> | wait <wait>", with the fields of st's activity.
+// The last and wait parts each appear only when their field is non-empty.
 func RenderStatusLine(label string, st shedengine.Status) string {
 	line := fmt.Sprintf("%s %s | now %s", label, st.State, st.Activity.Now)
 	if st.Activity.Last != "" {
@@ -68,16 +68,16 @@ func UnavailableLine(label string) string {
 	return label + " status unavailable (status file transiently unreadable)"
 }
 
-// PrintStatusLinesOnChange runs the watch tail:
-// it polls a line and its change key, prints the line into out only when the key differs from the one of the line it last printed, and sleeps between polls.
+// PrintStatusLinesOnChange prints into out the first line poll returns,
+// and after it a line only when its change key differs from the one of the line it last printed.
+// It calls sleep between polls.
 //
 // Suppressing an unchanged line is the whole point.
-// A producer call lasts minutes while the tail polls every second.
-// Printing every poll fills tmux's scrollback and buries the one line an operator needs, the moment the activity changes, among identical ones.
+// A producer call lasts minutes, so printing an unchanged line again and again fills tmux's scrollback
+// and buries the one line an operator needs, the moment the activity changes, among identical ones.
 // The key leaves out what changes on every poll, such as a wait's elapsed time, which the line still shows.
 //
-// polls bounds the loop so a test can drive a finite sequence with no wall-clock wait;
-// a non-positive polls means poll forever, which is what the production call passes.
+// polls is the number of polls; a non-positive polls means poll forever.
 func PrintStatusLinesOnChange(out io.Writer, poll func() (line, key string), sleep func(), polls int) {
 	lastKey := ""
 	printedAny := false
@@ -138,8 +138,9 @@ func idleGapsOf(history []shedengine.HistoryEntry) []IdleGap {
 	return gaps
 }
 
-// waitingNote asks spec.Hooks.Waiting what a running run waits on.
-// It returns the zero note when the hook is nil or the state is not running, so the hook never runs against a settled run.
+// waitingNote returns what a running run waits on, as spec.Hooks.Waiting names it.
+// It returns the zero note when the hook is nil or the state is not running,
+// so the hook never runs against a settled run.
 func waitingNote(spec *Spec, st shedengine.Status) (WaitNote, error) {
 	if spec.Hooks.Waiting == nil || st.State != shedengine.StateRunning {
 		return WaitNote{}, nil
@@ -156,10 +157,10 @@ func runStatusWatch(out io.Writer, spec *Spec, interval time.Duration) {
 	PrintStatusLinesOnChange(out, poll, func() { time.Sleep(interval) }, 0)
 }
 
-// statusWatchLine renders one poll of the --watch tail as a line and its change key.
+// statusWatchLine returns the current line of the --watch tail and its change key.
 // The line is the status line with " | waiting <note>" appended while the Waiting hook reports a note.
 // The key carries the note's steady form in place of its text.
-// A hook error drops the note rather than ending the tail.
+// A hook error drops the note.
 func statusWatchLine(spec *Spec) (line, key string) {
 	polled, found, err := state.ReadJSON[shedengine.Status](spec.StatusPath, spec.StatusLockPath)
 	if err != nil || !found {
@@ -205,9 +206,9 @@ func statusCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				return nil
 			}
 			if !found {
-				// trace_dir is the one generic key this branch carries: StatusExtras still never
-				// runs against a zero shedengine.Status, and found: false is the one discriminator
-				// both absent dispositions share.
+				// trace_dir is the one generic key this branch carries:
+				// StatusExtras never runs against a zero shedengine.Status,
+				// and found: false is the one discriminator both absent dispositions share.
 				if spec.AbsentStatus.Refuse {
 					clihelp.SetExit(ctx, output.ErrFields(out, spec.AbsentStatus.RefuseMessage, map[string]any{"found": false, "trace_dir": traceDir}))
 					return nil
@@ -247,7 +248,7 @@ func statusCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 			if spec.Hooks.StatusExtras != nil {
 				extras, err := spec.Hooks.StatusExtras(st)
 				if err != nil {
-					// Reported verbatim, with no re-prefixing: the hook owns its whole string.
+					// Reported verbatim: the hook owns its whole string.
 					clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"trace_dir": traceDir}))
 					return nil
 				}

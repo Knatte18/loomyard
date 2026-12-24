@@ -23,7 +23,7 @@ type PairStatus struct {
 	WarpBranch string `json:"warp_branch"`
 	// WeftBranch is the current branch of the weft worktree (empty if missing or undetermined).
 	WeftBranch string `json:"weft_branch"`
-	// InSync reports whether the weft branch is RecordsBranchName of the warp branch and the junction is healthy.
+	// InSync reports whether the weft branch is the records branch of the warp branch and the junction is healthy.
 	InSync bool `json:"in_sync"`
 	// DriftReason describes why the pair is out of sync. Empty when InSync is true.
 	DriftReason string `json:"drift_reason,omitempty"`
@@ -38,7 +38,6 @@ type PairStatus struct {
 // StatusResult is the paired warp and weft status of the worktrees in one fabric layout.
 // It holds one PairStatus per warp worktree, in the order the worktrees were listed.
 type StatusResult struct {
-	// Pairs is the ordered list of warp↔weft pair reports.
 	Pairs []PairStatus `json:"pairs"`
 }
 
@@ -104,7 +103,6 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 
 		pollution, pollErr := detectWarpPollution(reader.repo(warpPath), warpPath, warpLayout.AnchorRel)
 		if pollErr != nil {
-			// A scan failure does not abort Status.
 			pair.Pollution = append(pair.Pollution, fabriccore.ScanFailurePollution(pollErr))
 		} else {
 			pair.Pollution = pollution
@@ -116,7 +114,7 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 	return result, nil
 }
 
-// detectWarpPollution scans the warp index for _lym paths that must not be tracked in the warp repo.
+// detectWarpPollution returns an entry for each _lym path in the warp index that must not be tracked in the warp repo.
 // anchorRel scopes the pathspec.
 // A subpath-anchored hub keeps its tree at <anchor>/_lym, which a bare "_lym" never matches.
 // Each match's remedy untracks the file and leaves it on disk.

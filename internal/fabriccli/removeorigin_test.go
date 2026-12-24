@@ -11,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestReconcileForRemove_FailsWhenTheRecordsRepositoryIsMissing builds a prime with an origin and no records repository.
-// The failed read of the missing records repository's remote is no missing remote,
-// so the removal stops instead of reading origin as unreachable.
 func TestReconcileForRemove_FailsWhenTheRecordsRepositoryIsMissing(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -25,6 +22,8 @@ func TestReconcileForRemove_FailsWhenTheRecordsRepositoryIsMissing(t *testing.T)
 	gitkit.Git(t, prime, "remote", "add", "origin", filepath.Join(hub, "origin.git"))
 	l := &lymcwd.Location{HubPath: hub, WorktreeName: "prime", AnchorRel: "."}
 
+	// The failed read of the missing records repository's remote is no missing remote,
+	// so the removal stops instead of reading origin as unreachable.
 	report, err := reconcileForRemove(l, nil, "beam")
 	if err == nil || report.Unreachable {
 		t.Errorf("reconcileForRemove() = %+v, %v; want an error and no unreachable origin", report, err)

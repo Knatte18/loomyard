@@ -1,6 +1,6 @@
 // recordseed_test.go covers the Record-Seed producer over a temp directory and fake seams:
 // the stored record it seeds and the record it leaves alone.
-// They also cover its Stuck with nothing written when there is no record to seed.
+// It also covers its Stuck with nothing written when there is no record to seed.
 
 package loomshed
 

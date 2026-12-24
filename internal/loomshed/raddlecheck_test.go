@@ -1,4 +1,5 @@
-// raddlecheck_test.go exercises the proposal check, the board re-check and the raddle gate over a proposal and decision record in a temp directory.
+// raddlecheck_test.go exercises the proposal check, the board re-check and the raddle gate
+// over a proposal and decision record in a temp directory.
 
 package loomshed_test
 
@@ -17,7 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// raddleRecord is a decision record of two decisions with two risks, two criteria and two PATTERN changes; § stands for a backtick.
+// raddleRecord is a decision record of two decisions with two risks, two criteria and two PATTERN changes;
+// § stands for a backtick.
 var raddleRecord = strings.NewReplacer("§", "`").Replace(`## Decisions
 
 ### D1 — First

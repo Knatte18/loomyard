@@ -72,12 +72,10 @@ func readConcludeAnswer(reader *snapshotReader, dir string, ask fabriccore.Merge
 	return nil
 }
 
-// unifiedRemainingConflicts maps the paths still unmerged on each side onto one worktree-relative list,
-// so the unresolved-conflicts refusal can name them.
+// unifiedRemainingConflicts returns the paths still unmerged on each side as one worktree-relative list.
 // A weft-side conflict sits behind the junction, where plain `git status` does not reach it.
 //
-// The lookup is best-effort: a failed geometry read is logged and yields no paths.
-// An I/O error here would hide the precondition the caller is already refusing on.
+// A failure is only logged, and returns no paths.
 // An unmappable path yields no list at all, since a partial list would silently omit a path the operator must resolve.
 func (f *Fabric) unifiedRemainingConflicts(warpConflicts, weftConflicts []string) []string {
 	l, err := lymcwd.ResolveWorktree(f.warpPath)
@@ -100,13 +98,10 @@ func (f *Fabric) unifiedRemainingConflicts(warpConflicts, weftConflicts []string
 }
 
 // MergeContinue concludes an in-progress merge once every conflict has been resolved in the worktree.
-// With no record it returns *ErrNoMergeInProgress, or *ErrForeignMergeState when foreign state is present.
-// Failed preconditions are refused with a *MergeGuardError;
-// for unresolved conflicts the result lists the paths still conflicted.
-// The combined write lock is acquired before the record is read and the guards run,
-// so no concurrent lifecycle verb can retire or advance the record between the checks and the action.
+// For unresolved conflicts the result lists the paths still conflicted.
+// No concurrent lifecycle verb can retire or advance the record between this call's checks and its action.
 // msg overrides the conclude commit's message.
-// A conclude that fails returns *ErrMergeIncomplete and keeps the record.
+// A conclude that fails keeps the record.
 // Committed is true when the pair carries this merge's conclude-commit, and false when both sides only fast-forwarded.
 // AlreadyUpToDate is true when the record shows both sides already carrying the resolved source.
 func (f *Fabric) MergeContinue(msg string) (res fabriclayout.MergeResult, err error) {
@@ -122,11 +117,7 @@ func (f *Fabric) MergeContinue(msg string) (res fabriclayout.MergeResult, err er
 
 // MergeAbort discards an in-progress merge, restoring the warp side alone to its pre-merge SHA.
 // The weft is not a merge participant, so this call leaves it alone.
-// With no record it returns *ErrNoMergeInProgress, or *ErrForeignMergeState when foreign state is present.
-// An attempt whose conclude may already have landed refuses with a *MergeGuardError
-// carrying the conclude-landed reason, before anything is reset.
-// The combined write lock is acquired before the record is read,
-// so the guard sees a conclude that lands while this call waits, rather than the reset destroying it.
+// It leaves in place a conclude that may already have landed, including one that lands while this call waits.
 func (f *Fabric) MergeAbort() (res fabriclayout.MergeResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { finalizeMergeResult(&res, rec) }()
@@ -136,7 +127,7 @@ func (f *Fabric) MergeAbort() (res fabriclayout.MergeResult, err error) {
 }
 
 // MergeInProgress reports whether fabric has a merge in progress on this pair.
-// It answers from fabric's own merge record alone, not from foreign plain-git merge state.
+// It does not count foreign plain-git merge state.
 func (f *Fabric) MergeInProgress() (bool, error) {
 	return f.mergeRecordExists()
 }

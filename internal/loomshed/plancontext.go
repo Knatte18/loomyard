@@ -43,7 +43,6 @@ const dependencyUndeclaredCheck = "dependency-undeclared"
 // An empty RenameTools reports every symbol Rename pair as missing a rename tool.
 type PlanContext struct {
 	// RenameTools is the hub's language.rename_tools list.
-	// A symbol Rename pair needs it non-empty.
 	RenameTools []string
 	// RefuseRaw is the hub's gate.refuse_raw list.
 	// A card Verify command opening with an entry is refused.
@@ -81,14 +80,12 @@ const (
 	docGoStage      = "doc.go check"
 )
 
-// planContextFindings returns the findings of the context checks over cards and plan, in the order they are appended.
-// The PATTERN findings of patternPlanFindings follow the mismatch findings.
-// They read PATTERN.md at pc.AnchorPath, and at worktreeRoot when the anchor holds none.
+// planContextFindings returns the findings of the context checks over cards and plan.
+// The PATTERN findings follow the mismatch findings.
+// The PATTERN checks read PATTERN.md at pc.AnchorPath, and at worktreeRoot when the anchor holds none.
 // The record comparison and the retired-section check are over plan, not cards.
 // An absent record adds nothing.
-// A read error is returned, and so is a record whose section is malformed, since the plan writer cannot fix the record.
-// The seam-test-unlisted and doc-go-unlisted findings resolve through index; the seam one reads pc.SeamTests once.
-// A reader or index error is returned, since a marker fault sits in a test file the plan writer cannot fix.
+// The seam-test-unlisted and doc-go-unlisted findings resolve through index.
 func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	var findings []planindex.Finding
 	if len(pc.RenameTools) == 0 {
@@ -150,8 +147,7 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 
 // undeclaredDependencyFindings returns the dependency-undeclared findings of cards.
 // Each names a card and an earlier card of cards its Intent names without an After entry.
-// A batcher orders cards by their refs and After entries alone, so such a card could run ahead of the card it names.
-// An earlier card outside cards, such as a done card, is never batched again, so naming it draws no finding.
+// An earlier card outside cards, such as a done card, draws no finding.
 func undeclaredDependencyFindings(plan *planparser.Plan, cards []planparser.Card) []planindex.Finding {
 	checked := make(map[int]bool, len(cards))
 	for _, card := range cards {
@@ -174,7 +170,7 @@ func undeclaredDependencyFindings(plan *planparser.Plan, cards []planparser.Card
 	return findings
 }
 
-// verifyLauncherWords are the command prefixes the verify checks read past to find the command they launch.
+// verifyLauncherWords are the command prefixes that launch the command following them.
 var verifyLauncherWords = []string{"env", "exec", "xargs", "sudo", "time"}
 
 // verifyLineFindings returns, per card, the findings of its Verify line.
@@ -214,8 +210,8 @@ func verifyLineFindings(cards []planparser.Card, refuseRaw []string) []planindex
 	return findings
 }
 
-// commandFields splits command into fields and drops the leading launcher words and environment assignments,
-// so the first field is the launched command.
+// commandFields returns the fields of command from the launched command on,
+// without the leading launcher words and environment assignments.
 func commandFields(command string) []string {
 	fields := strings.Fields(command)
 	for len(fields) > 0 && (slices.Contains(verifyLauncherWords, fields[0]) || isEnvironmentAssignment(fields[0])) {
@@ -237,7 +233,8 @@ func hasFieldPrefix(fields, prefix []string) bool {
 	return len(prefix) > 0 && len(fields) >= len(prefix) && slices.Equal(fields[:len(prefix)], prefix)
 }
 
-// patternChangeMismatches compares the plan's PATTERN changes with those of the decision record at recordPath.
+// patternChangeMismatches returns a finding for each PATTERN change
+// that only one of the plan and the decision record at recordPath declares.
 // An empty recordPath or an absent record returns nil.
 func patternChangeMismatches(plan *planparser.Plan, recordPath string) ([]planindex.Finding, error) {
 	if recordPath == "" {

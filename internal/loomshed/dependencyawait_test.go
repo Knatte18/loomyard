@@ -1,5 +1,5 @@
 // dependencyawait_test.go covers the DependencyAwait producer over a temp directory and fake seams.
-// It also covers the plan-ahead record's parser.
+// It also covers the plan-ahead record's parser and the plan gate's findings.
 
 package loomshed
 
@@ -20,8 +20,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// awaitCommit is what the CommitRecord fake saw at one call, and what the RecordRealign fake committed.
-// The record fields are the working record's at that moment; the counts are the other seams' calls made so far.
+// awaitCommit is one commit as the fixture's fakes saw it,
+// whether a commit of the record or a recording of re-align entries.
+// The record fields are the working record's at that moment;
+// the counts are the other seams' calls made so far.
 type awaitCommit struct {
 	message         string
 	parked          string
@@ -47,29 +49,34 @@ type awaitFixture struct {
 	mergeCalls  int
 	alignedTips []string
 
-	// recaptureReason is what Recapture answers, and recaptures holds the tips it was called with.
+	// recaptureReason is what the re-capture answers,
+	// and recaptures holds the tips it was called with.
 	recaptureReason string
 	recaptures      []string
-	// findings are the plan gate's findings, and gateRuns counts its runs.
+	// findings are the plan gate's findings,
+	// and gateRuns counts its runs.
 	findings []PlanGateFinding
 	gateRuns int
-	// proposal is what Realign answers, and realigns holds each request.
+	// proposal is what the re-align fixer answers,
+	// and realigns holds each request.
 	proposal RealignProposal
 	realigns []RealignRequest
 	// cap is the re-align cap.
 	cap int
-	// recordRefusal is what RecordRealign answers; recorded holds each recording's entries.
+	// recordRefusal is what a recording of re-align entries answers;
+	// recorded holds each recording's entries.
 	recordRefusal string
 	recorded      [][]RealignEntry
-	// recordErr is what RecordRealign fails with.
+	// recordErr is what a recording fails with.
 	recordErr error
-	// stucks is the number of Stucks the run's history holds; call records each one it returns.
+	// stucks is the number of Stucks the run's history holds;
+	// call records each one it returns.
 	stucks int
 }
 
 // newAwaitFixture returns a fixture with nothing pending, no committed record and a merge that lands at the tip "abc".
 // Its re-capture passes, its plan gate finds nothing, its fixer proposes no entry and its cap is 2 cards.
-// A recording that lands writes its titles into the plan amendment record and commits as the decision verb does.
+// A recording that lands writes its titles into the plan amendment record and commits.
 func newAwaitFixture(t *testing.T) *awaitFixture {
 	t.Helper()
 	root := t.TempDir()
@@ -181,7 +188,7 @@ func (f *awaitFixture) call(t *testing.T, name, phase string) (shedengine.Outcom
 	return outcome, pointer
 }
 
-// record reads the working plan-ahead record, failing the test on a read error.
+// record reads the working plan-ahead record.
 func (f *awaitFixture) record(t *testing.T) PlanAheadRecord {
 	t.Helper()
 	record, _, err := ReadPlanAhead(f.deps.RecordPath, f.deps.RecordLockPath)
@@ -200,7 +207,6 @@ func (f *awaitFixture) messages() []string {
 	return messages
 }
 
-// TestDependencyAwait_Call_IsDoneAtOnce covers the passes that end Done with no merge and no commit.
 func TestDependencyAwait_Call_IsDoneAtOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -237,8 +243,6 @@ func TestDependencyAwait_Call_IsDoneAtOnce(t *testing.T) {
 	}
 }
 
-// TestDependencyAwait_Call_ParksOnAPendingDependency covers the park mark's write and its single commit.
-// It also covers the mark's re-commit for another row.
 func TestDependencyAwait_Call_ParksOnAPendingDependency(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -293,8 +297,6 @@ func TestDependencyAwait_Call_ParksOnAPendingDependency(t *testing.T) {
 	})
 }
 
-// TestDependencyAwait_Call_MergesOnceNothingIsPending covers the commits of Ahead-Await's merge path, in order.
-// It checks each seam's call count at each commit.
 func TestDependencyAwait_Call_MergesOnceNothingIsPending(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -353,7 +355,6 @@ func TestDependencyAwait_Call_MergesOnceNothingIsPending(t *testing.T) {
 	}
 }
 
-// TestDependencyAwait_Call_MergeErrorIsTheCallsError covers a merge that fails rather than giving a reason.
 func TestDependencyAwait_Call_MergeErrorIsTheCallsError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -368,8 +369,6 @@ func TestDependencyAwait_Call_MergeErrorIsTheCallsError(t *testing.T) {
 	}
 }
 
-// TestDependencyAwait_Call_ReAligns covers Dependency-Await's steps after the merge:
-// the re-capture, the gate, the fixer, the recording, the merged mark and the route, and each re-entry's skips.
 func TestDependencyAwait_Call_ReAligns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -507,8 +506,6 @@ func TestDependencyAwait_Call_ReAligns(t *testing.T) {
 	})
 }
 
-// TestDependencyAwait_Call_Stucks reaches each Stuck of the rows on the engine and checks its way forward.
-// The merge refusals pass through the merge's own reason at both rows.
 func TestDependencyAwait_Call_Stucks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -737,8 +734,6 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 	}
 }
 
-// TestDependencyAwait_Call_RecordingErrorIsTheCallsError covers a recording that fails rather than being refused.
-// The realigned mark is put back.
 func TestDependencyAwait_Call_RecordingErrorIsTheCallsError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -757,8 +752,6 @@ func TestDependencyAwait_Call_RecordingErrorIsTheCallsError(t *testing.T) {
 	}
 }
 
-// TestDependencyAwait_Flow drives one run of the row over three passes:
-// it parks on a pending dependency, merges the parent once nothing is pending, and settles the record.
 func TestDependencyAwait_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -798,12 +791,12 @@ func TestDependencyAwait_Flow(t *testing.T) {
 	}
 }
 
-// TestDecideAwait covers the step each state of a pass leads to.
 func TestDecideAwait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// waiting is a found, unsettled record with a wait verdict, and merged is one whose merge has returned.
+	// waiting is a found, unsettled record with a wait verdict,
+	// and merged is one whose merge has returned.
 	waiting := awaitFacts{found: true, waitVerdict: true}
 	merged := awaitFacts{found: true, waitVerdict: true, pendingRead: true, mergeRan: true}
 	with := func(base awaitFacts, change func(*awaitFacts)) awaitFacts {
@@ -838,7 +831,6 @@ func TestDecideAwait(t *testing.T) {
 	}
 }
 
-// TestParsePlanAhead covers the record's known keys, an unknown key and invalid JSON.
 func TestParsePlanAhead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -865,8 +857,6 @@ func TestParsePlanAhead(t *testing.T) {
 	}
 }
 
-// TestPlanGateFindings covers the blocking findings' numbers and cards, with an informational finding left out.
-// It also covers a plan that does not parse, which is one finding naming no card, and a plan that cannot be read.
 func TestPlanGateFindings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -874,7 +864,8 @@ func TestPlanGateFindings(t *testing.T) {
 	type finding struct{ id, card, check string }
 	for _, tt := range []struct {
 		name string
-		// create and use are the targets of a one-card go plan; an empty create writes no plan through them.
+		// create and use are the targets of a one-card go plan;
+		// an empty create writes no plan through them.
 		create, use string
 		// overview is the raw overview of a plan that is not rendered.
 		overview string

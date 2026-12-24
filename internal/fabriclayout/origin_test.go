@@ -11,9 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOrigin_JSONRoundTrip asserts that Origin marshals and unmarshals its parent_branch and parent_worktree wire keys.
-// A record without the parent_worktree key still decodes, with that field empty.
-//
 //testtiming:keep Origin's parent_branch and parent_worktree wire keys round-tripping and a legacy record decoding with an empty ParentWorktree; coverage of its blocks by other tests does not show an assertion of this
 func TestOrigin_JSONRoundTrip(t *testing.T) {
 	tiergate.Require(t, 0)

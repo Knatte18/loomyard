@@ -1,7 +1,6 @@
-// sessionusage.go writes a session's usage record under a run's usage directory when the session ends:
-// its tokens split by kind and model, priced from its transcripts when the engine reads them.
-// It also builds the session-end hook that records each session of a run's worktree under the run's current row,
-// and the launch estimate that reads the hub's session history that hook adds to.
+// sessionusage.go writes an ended session's usage record, tokens by kind and model, under a run's usage directory.
+// It prices them when the engine reads transcripts, records each session of a run's worktree under its current row,
+// and estimates a launch from the hub's session history that this recording adds to.
 
 package shedadapters
 
@@ -29,20 +28,18 @@ type modelTally struct {
 
 // RecordSessionUsage writes the usage record of the session that end describes into dir, the run's usage directory.
 // row is the run row that spawned the session.
-// With a TranscriptReader in reads, it locates the session by end.SessionID and reads it with its forks.
-// It adds each message's four counts to its model's total and prices the message at its own model through reads.Pricer.
+// With a transcript reader in reads, the counts and cost are those of the session end.SessionID names, forks included,
+// and each message is priced at its own model by the pricer in reads.
 // A message whose model has no price, or no pricer at all, leaves the cost unknown.
 // The record's model is the one most of the main transcript's messages ran on,
 // or most of the forks' messages when the main transcript carries no usage,
 // and its models list is set only when more than one model ran.
-// Its counts and cost include the forks, and its forks list holds each fork transcript that carries usage apart:
+// Its forks list holds each fork transcript that carries usage apart:
 // its own counts, cost and model, under the session's role with "-fork", or "-subagent" for a fresh subagent.
 // A session with no role gives them the roles "fork" and "subagent".
-// With no TranscriptReader, or when locating or reading any transcript fails, the counts come from end.Usage;
-// each unknown when it is not split, and the cost is unknown.
-// A locate or read failure is logged at Warn.
-// A failed write is logged at Warn.
-// It returns nothing and stops nothing.
+// With no transcript reader, or when the session's transcripts cannot be had or carry no usage,
+// the counts come from end.Usage, each unknown when it is not split, and the cost is unknown.
+// A failure is only logged, at Warn.
 func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads) {
 	record := shedrun.SessionUsageRecord{
 		SessionID: end.SessionID,
@@ -63,10 +60,10 @@ func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shu
 
 // UsageRecorder returns the session-end hook of the run in l's worktree.
 // Each ended session is recorded into the run's usage directory under the run's current row.
-// The row is read from the run's status file when the session ends,
-// and it is empty when the status is absent or unreadable.
+// The row is the one current when the session ends,
+// and it is empty when the run's status is absent or unreadable.
 // A session's transcripts are read with the capabilities readers holds for its engine;
-// an engine with no entry is recorded from the counts shuttle read, its cost unknown.
+// an engine with no entry is recorded from the counts the session ended with, its cost unknown.
 // A session that ended done also adds its span to the hub's session history at historyPath.
 // A session already recorded in the usage directory keeps the earlier of its two starts, in the record and in the span.
 func UsageRecorder(l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {

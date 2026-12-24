@@ -1,7 +1,4 @@
-// export_test.go exposes to the package's broad tests the few unexported names they read.
-// Those are the lock-wait hook, the takeover landing's push hook, the local drop with its hook, and lock paths.
-// They also include the merge record, the hook sentinel and the run-records seam's paths.
-// The board squash's hooks are exposed too, and so is the batch size of the origin archive tag expiry.
+// export_test.go exposes unexported names of the package to its broad tests.
 
 package fabricengine
 
@@ -50,7 +47,7 @@ var PostCheckoutScriptForTest = postCheckoutScript
 const WeftPushLockFileForTest = weftPushLockFile
 
 // WeftWriteLockPathForTest returns the path of f's combined commit write lock file.
-// It creates the records lock directory if needed, so the package's external tests can hold the lock.
+// It creates the records lock directory if needed, so the lock can be held.
 func WeftWriteLockPathForTest(t *testing.T, f *Fabric) string {
 	t.Helper()
 

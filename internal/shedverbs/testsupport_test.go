@@ -1,7 +1,6 @@
 // testsupport_test.go is the one rig for every tier's tests in package shedverbs.
-// It holds the fake shed and its status seeds.
-// It also holds the step-record and step-trace helpers.
-// The step --until-stop loop fixture, with its fake children and clock, and the waiter's world are here too.
+// It holds the fake shed, its status seeds, the step-record and step-trace helpers,
+// and the step --until-stop loop fixture, with its fake children and clock, and the waiter's world.
 
 package shedverbs
 
@@ -48,8 +47,8 @@ func newTestPaths(t *testing.T) testPaths {
 }
 
 // seedStatus writes a status file at paths.StatusPath naming current as current_producer.
-// It exists because the engine never seeds one.
-// The run reads running unless halted names another state, and a halted run carries the error "stuck".
+// The run reads running unless halted names another state,
+// and a halted run carries the error "stuck".
 func seedStatus(t *testing.T, paths testPaths, current string, halted ...shedengine.State) {
 	t.Helper()
 	seeded := shedengine.Status{CurrentProducer: current, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{}}
@@ -62,7 +61,7 @@ func seedStatus(t *testing.T, paths testPaths, current string, halted ...shedeng
 }
 
 // stubRow returns a ProducerDef named name whose producer reports Done, terminal (empty OnDone):
-// the fake shed's ordinary, no-LLM, no-tmux, no-git happy-path row.
+// the fake shed's ordinary happy-path row, which needs no model and no external program.
 func stubRow(name string) shedengine.ProducerDef {
 	return shedengine.ProducerDef{Name: name, Producer: &funcProducer{
 		call: func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -74,13 +73,13 @@ func stubRow(name string) shedengine.ProducerDef {
 	}}
 }
 
-// funcProducer is a controllable fake ShedProducer for the cases a plain Stub row cannot drive: a
-// producer hard error or a Stuck outcome.
+// funcProducer is a controllable fake ShedProducer: its call field decides what Call returns,
+// such as a producer hard error or a Stuck outcome.
 type funcProducer struct {
 	call func(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error)
 }
 
-// Call implements shedengine.ShedProducer by delegating to the injected closure.
+// Call implements shedengine.ShedProducer.
 func (p *funcProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return p.call(ctx)
 }
@@ -95,7 +94,7 @@ func erroringRow(name string, callErr error) shedengine.ProducerDef {
 }
 
 // newFakeShed builds a *shedengine.Shed over producers and paths' three told fields, with no
-// CommitStatus -- the tier-1 fake every test in this package drives instead of a real hub.
+// CommitStatus -- the tier-1 fake that stands in for a real hub.
 func newFakeShed(paths testPaths, producers []shedengine.ProducerDef) *shedengine.Shed {
 	return &shedengine.Shed{
 		Producers:      producers,
@@ -105,8 +104,7 @@ func newFakeShed(paths testPaths, producers []shedengine.ProducerDef) *shedengin
 	}
 }
 
-// countingBuildShed wraps build in a call counter so a test can assert BuildShed was never called
-// on a path that must short-circuit before reaching it (a PreRun or PreStep error).
+// countingBuildShed returns build with its calls counted, and a pointer to the count.
 func countingBuildShed(build func() (*shedengine.Shed, error)) (func() (*shedengine.Shed, error), *int) {
 	calls := 0
 	wrapped := func() (*shedengine.Shed, error) {
@@ -116,9 +114,9 @@ func countingBuildShed(build func() (*shedengine.Shed, error)) (func() (*shedeng
 	return wrapped, &calls
 }
 
-// execEnvelope runs cmd through clihelp.Execute against a fresh buffer and decodes the LAST
-// non-empty printed line as the envelope JSON, tolerating any extra lines a test's own hooks or a
-// --watch poll might have printed before the final envelope.
+// execEnvelope runs cmd with args and returns the exit code and the envelope,
+// decoded as JSON from the LAST non-empty printed line.
+// Extra lines before it, such as those a test's own hooks or --watch might print, are tolerated.
 func execEnvelope(t *testing.T, cmd *cobra.Command, args []string) (map[string]any, int) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -132,10 +130,12 @@ func execEnvelope(t *testing.T, cmd *cobra.Command, args []string) (map[string]a
 	return env, code
 }
 
+// gotoTexts returns verb texts that fill in the goto verb alone, for the operator audience.
 func gotoTexts() VerbTexts {
 	return VerbTexts{Goto: VerbText{Use: "goto", Short: "move the fake shed onto a row", Audience: clihelp.AudienceOperator}}
 }
 
+// gotoSpec returns a spec over paths that routes two rows reporting Done, A and B, with A as the entry.
 func gotoSpec(paths testPaths) *Spec {
 	return &Spec{
 		StatusPath:     paths.StatusPath,
@@ -191,7 +191,8 @@ type loopFixture struct {
 // childScript plays one child: it writes what the child would leave behind and returns what Wait reports.
 type childScript func(fx *loopFixture, traceID string, req ChildRequest) error
 
-// fakeChild is the Child a scripted run returns; the script has already run when it is built.
+// fakeChild is the Child a scripted run returns;
+// the script has already run when it is built.
 type fakeChild struct{ waitErr error }
 
 func (c fakeChild) Wait() error             { return c.waitErr }
@@ -199,6 +200,7 @@ func (c fakeChild) Quit() error             { return nil }
 func (c fakeChild) Kill() error             { return nil }
 func (c fakeChild) Record() proc.TreeRecord { return proc.TreeRecord{PID: 4242} }
 
+// newLoopFixture returns a fixture whose status file reads running at A and whose Runner plays scripts in order.
 func newLoopFixture(t *testing.T, scripts ...childScript) *loopFixture {
 	t.Helper()
 	paths := newTestPaths(t)
@@ -234,7 +236,7 @@ func newLoopFixture(t *testing.T, scripts ...childScript) *loopFixture {
 	return fx
 }
 
-// run is the fixture's ChildRunner: it plays the next script under the trace id the loop put in the child's environment.
+// run is the fixture's ChildRunner: it plays the next script under the trace id req's environment carries.
 func (fx *loopFixture) run(_ context.Context, req ChildRequest) (Child, error) {
 	fx.t.Helper()
 	fx.mu.Lock()
@@ -247,7 +249,7 @@ func (fx *loopFixture) run(_ context.Context, req ChildRequest) (Child, error) {
 	return fakeChild{waitErr: fx.scripts[index](fx, traceIDOf(req), req)}, nil
 }
 
-// traceIDOf is the LYM_TRACE_ID the request's environment carries.
+// traceIDOf returns the LYM_TRACE_ID the request's environment carries.
 func traceIDOf(req ChildRequest) string {
 	for _, entry := range req.Env {
 		if id, found := strings.CutPrefix(entry, logger.TraceIDEnv+"="); found {
@@ -260,7 +262,7 @@ func traceIDOf(req ChildRequest) string {
 // detachedLoopID is the loop id the fixture's detached half runs under.
 const detachedLoopID = "loop-1"
 
-// detachedArgs is the command line of the detached loop process for loopID.
+// detachedArgs returns the command line of the detached loop process for loopID.
 func detachedArgs(loopID string) []string {
 	return []string{"--" + UntilStopFlag, "--" + LoopDetachedFlag + "=" + loopID}
 }
@@ -280,6 +282,7 @@ func (fx *loopFixture) childIDs() []string {
 	return ids
 }
 
+// historyOf returns a history of length entries, each of producer A reporting Done.
 func historyOf(length int) []shedengine.HistoryEntry {
 	history := make([]shedengine.HistoryEntry, length)
 	for i := range history {
@@ -288,7 +291,7 @@ func historyOf(length int) []shedengine.HistoryEntry {
 	return history
 }
 
-// setStatus rewrites the status file the way the engine would after a step.
+// setStatus rewrites the status file to current, st and a history of the given length, as after a step.
 func (fx *loopFixture) setStatus(current string, st shedengine.State, history int) {
 	fx.t.Helper()
 	if err := state.WriteJSON(fx.paths.StatusPath, fx.paths.StatusLockPath, shedengine.Status{CurrentProducer: current, State: st, History: historyOf(history)}); err != nil {
@@ -296,6 +299,7 @@ func (fx *loopFixture) setStatus(current string, st shedengine.State, history in
 	}
 }
 
+// readStatus returns the content of the status file, which must exist.
 func (fx *loopFixture) readStatus() shedengine.Status {
 	fx.t.Helper()
 	st, found, err := state.ReadJSON[shedengine.Status](fx.paths.StatusPath, fx.paths.StatusLockPath)
@@ -320,6 +324,7 @@ func (fx *loopFixture) writeRecord(traceID string, fields map[string]any) {
 	}
 }
 
+// writeSuccess stores the record of a child whose step succeeded with res.
 func (fx *loopFixture) writeSuccess(traceID string, res shedengine.StepResult) {
 	fx.t.Helper()
 	fields := StepEnvelope(res, "", fx.paths.StatusPath, "", StepLocations{TraceID: traceID, RunID: "run-1"}, nil)
@@ -327,6 +332,8 @@ func (fx *loopFixture) writeSuccess(traceID string, res shedengine.StepResult) {
 	fx.writeRecord(traceID, fields)
 }
 
+// writeError stores the record of a child whose step ended in an error of kind,
+// with the transient class transient and the text msg.
 func (fx *loopFixture) writeError(traceID, kind, transient, msg string) {
 	fx.t.Helper()
 	fields := stepErrFields(kind, transient, "", "", StepLocations{TraceID: traceID, RunID: "run-1"})
@@ -335,7 +342,7 @@ func (fx *loopFixture) writeError(traceID, kind, transient, msg string) {
 	fx.writeRecord(traceID, fields)
 }
 
-// continuing is a child whose step succeeded and left the run running at next.
+// continuing returns a child whose step succeeded and left the run running at next.
 func continuing(next string, history int) childScript {
 	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
 		fx.writeSuccess(traceID, shedengine.StepResult{Producer: "A", Outcome: shedengine.Done, Next: next, State: shedengine.StateRunning, History: historyOf(history)})
@@ -344,7 +351,7 @@ func continuing(next string, history int) childScript {
 	}
 }
 
-// halting is a child whose step succeeded and left the run in st, with reason.
+// halting returns a child whose step succeeded and left the run in st, with reason.
 func halting(st shedengine.State, reason string, history int) childScript {
 	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
 		fx.writeSuccess(traceID, shedengine.StepResult{Producer: "A", Outcome: shedengine.Done, Next: "B", State: st, Reason: reason, History: historyOf(history)})
@@ -353,7 +360,7 @@ func halting(st shedengine.State, reason string, history int) childScript {
 	}
 }
 
-// yielding is a child whose step yielded: it succeeded and left the status file running at the row it found.
+// yielding returns a child whose step yielded: it succeeded and left the status file running at the row it found.
 func yielding() childScript {
 	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
 		fx.writeSuccess(traceID, shedengine.StepResult{Producer: "A", Outcome: shedengine.Yield, Next: "A", State: shedengine.StateRunning, History: historyOf(0)})
@@ -361,7 +368,7 @@ func yielding() childScript {
 	}
 }
 
-// failing is a child whose step ended in an error of kind, leaving the status file running.
+// failing returns a child whose step ended in an error of kind, leaving the status file running.
 func failing(kind, transient, msg string) childScript {
 	return func(fx *loopFixture, traceID string, _ ChildRequest) error {
 		fx.writeError(traceID, kind, transient, msg)
@@ -379,7 +386,8 @@ func childArgvs(requests []ChildRequest) [][]string {
 }
 
 // fakeClock is a clock whose Sleep advances it at once, so a watch of minutes runs in no time.
-// Sleep advances the awake reading with wall time, and asleep moves wall time alone, the way a machine suspend does.
+// Sleep advances the awake reading with wall time,
+// and asleep moves wall time alone, the way a machine suspend does.
 // onAdvance, when set, runs after each advance with the time elapsed since the clock's start.
 type fakeClock struct {
 	mu        sync.Mutex
@@ -390,17 +398,20 @@ type fakeClock struct {
 	onAdvance func(elapsed time.Duration)
 }
 
+// newFakeClock returns a clock at a fixed start time with a zero awake reading.
 func newFakeClock() *fakeClock {
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	return &fakeClock{start: start, now: start}
 }
 
+// Now returns the wall-time reading.
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
 }
 
+// Sleep advances the wall and awake readings by delay without blocking.
 func (c *fakeClock) Sleep(ctx context.Context, delay time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -418,7 +429,7 @@ func (c *fakeClock) Sleep(ctx context.Context, delay time.Duration) error {
 	return ctx.Err()
 }
 
-// Awake is the awake-clock reading, which a sleep does not advance.
+// Awake returns the awake-clock reading, which a machine sleep does not advance.
 func (c *fakeClock) Awake() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -432,6 +443,7 @@ func (c *fakeClock) asleep(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// sleepCount returns the number of sleeps that advanced the clock.
 func (c *fakeClock) sleepCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -439,7 +451,8 @@ func (c *fakeClock) sleepCount() int {
 }
 
 // hangingChild is a child step that never exits until it is released.
-// Kill releases it, as does the test, and Quit does when exitOnQuit is set.
+// Kill releases it, as does the test,
+// and Quit does when exitOnQuit is set.
 type hangingChild struct {
 	exitOnQuit bool
 	mu         sync.Mutex
@@ -448,23 +461,28 @@ type hangingChild struct {
 	once       sync.Once
 }
 
+// newHangingChild returns an unreleased child with the given exitOnQuit.
 func newHangingChild(exitOnQuit bool) *hangingChild {
 	return &hangingChild{exitOnQuit: exitOnQuit, exit: make(chan struct{})}
 }
 
+// release lets the child exit; repeated calls are safe.
 func (c *hangingChild) release() { c.once.Do(func() { close(c.exit) }) }
 
+// record appends call to the recorded calls.
 func (c *hangingChild) record(call string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls = append(c.calls, call)
 }
 
+// Wait blocks until the child is released and returns a "signal: killed" error.
 func (c *hangingChild) Wait() error {
 	<-c.exit
 	return errors.New("signal: killed")
 }
 
+// Quit records "quit" and releases the child when exitOnQuit is set.
 func (c *hangingChild) Quit() error {
 	c.record("quit")
 	if c.exitOnQuit {
@@ -473,6 +491,7 @@ func (c *hangingChild) Quit() error {
 	return nil
 }
 
+// Kill records "kill" and releases the child.
 func (c *hangingChild) Kill() error {
 	c.record("kill")
 	c.release()
@@ -481,6 +500,7 @@ func (c *hangingChild) Kill() error {
 
 func (c *hangingChild) Record() proc.TreeRecord { return proc.TreeRecord{PID: 4242, PGID: 4242} }
 
+// recorded returns a copy of the calls recorded so far, in order.
 func (c *hangingChild) recorded() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -488,7 +508,8 @@ func (c *hangingChild) recorded() []string {
 }
 
 // waitWorld is a loop fixture armed for the waiter.
-// Spawning starts the detached half in a goroutine, and waiting records its sleeps.
+// Spawning starts the detached half beside the waiter,
+// and waiting records its sleeps.
 type waitWorld struct {
 	*loopFixture
 	mu     sync.Mutex
@@ -500,6 +521,8 @@ type waitWorld struct {
 	exits   sync.WaitGroup
 }
 
+// newWaitWorld returns a world whose loop plays scripts in order.
+// The test's cleanup waits for every detached half the world spawned.
 func newWaitWorld(t *testing.T, scripts ...childScript) *waitWorld {
 	t.Helper()
 	w := &waitWorld{loopFixture: newLoopFixture(t, scripts...)}
@@ -515,7 +538,7 @@ func newWaitWorld(t *testing.T, scripts ...childScript) *waitWorld {
 	return w
 }
 
-// loopIDOf is the loop id a spawned keeper's or loop's command line carries.
+// loopIDOf returns the loop id a spawned keeper's or loop's command line carries.
 func loopIDOf(argv []string) string {
 	for _, arg := range argv {
 		for _, flag := range []string{LoopKeeperFlag, LoopDetachedFlag} {
@@ -527,7 +550,8 @@ func loopIDOf(argv []string) string {
 	return ""
 }
 
-// spawnDetached is the fake Spawn: it runs the detached half in a goroutine and closes the channel when that returns.
+// spawnDetached is the fake Spawn: it starts the detached half without waiting for it,
+// and returns a channel that closes when that half returns.
 func (w *waitWorld) spawnDetached(argv []string) (<-chan struct{}, error) {
 	w.mu.Lock()
 	w.spawned = append(w.spawned, loopIDOf(argv))
@@ -565,19 +589,22 @@ func (w *waitWorld) sleep(ctx context.Context, delay time.Duration) error {
 	}
 }
 
+// recordedSleeps returns a copy of the waits recorded so far, in order.
 func (w *waitWorld) recordedSleeps() []time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]time.Duration(nil), w.sleeps...)
 }
 
+// spawnedIDs returns a copy of the loop ids spawned so far, in order.
 func (w *waitWorld) spawnedIDs() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]string(nil), w.spawned...)
 }
 
-// waitFor runs `step --until-stop` over spec and decodes the envelope it printed; it is safe to call from a goroutine.
+// waitFor runs `step --until-stop` over spec and decodes the envelope it printed;
+// it is safe to call from a goroutine.
 func waitFor(spec *Spec) (map[string]any, int, error) {
 	var buf bytes.Buffer
 	code := clihelp.Execute(stepCmd(stepTexts(), spec), &buf, []string{"--" + UntilStopFlag})
@@ -589,6 +616,8 @@ func waitFor(spec *Spec) (map[string]any, int, error) {
 	return env, code, nil
 }
 
+// wait runs `step --until-stop` over the world's spec and decodes the envelope it printed;
+// it must be called from the test's goroutine.
 func (w *waitWorld) wait() (map[string]any, int) {
 	w.t.Helper()
 	env, code, err := waitFor(w.spec)
@@ -598,7 +627,7 @@ func (w *waitWorld) wait() (map[string]any, int) {
 	return env, code
 }
 
-// envelopeAt is a halted loop's envelope describing st.
+// envelopeAt returns a halted loop's envelope describing st.
 func envelopeAt(st shedengine.Status) []byte {
 	var buf bytes.Buffer
 	obj := loopObject{Stop: LoopStopHalted, CurrentProducer: st.CurrentProducer, HistoryLength: len(st.History), State: string(st.State)}
@@ -613,6 +642,7 @@ type liveLoop struct {
 	held *lock.FileLock
 }
 
+// startLiveLoop returns a live loop under id, which holds the loop lock until it finishes or the test ends.
 func (w *waitWorld) startLiveLoop(id string) *liveLoop {
 	w.t.Helper()
 	held, locked, err := lock.TryAcquireWriteLock(w.spec.Loop.LockPath)
@@ -625,6 +655,7 @@ func (w *waitWorld) startLiveLoop(id string) *liveLoop {
 	return l
 }
 
+// writePID stores rec as the loop's pid file.
 func (w *waitWorld) writePID(rec LoopPIDRecord) {
 	w.t.Helper()
 	if err := WriteLoopPIDRecord(w.spec.Loop.PIDPath, rec); err != nil {
@@ -642,6 +673,7 @@ func (l *liveLoop) finish(envelope []byte) {
 	_ = l.held.Release()
 }
 
+// fileExists reports whether a file or directory exists at path.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -672,7 +704,7 @@ func runSecondWaiter(t *testing.T, spec *Spec) {
 	}
 }
 
-// deadLoopWorld is a world whose last loop died: the lock is free and its pid file stays.
+// deadLoopWorld returns a world whose last loop died: the lock is free and its pid file stays.
 // The recorded producer and history differ from the status file's, as after a step moved the run.
 func deadLoopWorld(t *testing.T) *waitWorld {
 	t.Helper()
@@ -697,7 +729,8 @@ func assertLoopStop(t *testing.T, w *waitWorld, env map[string]any, code int, ca
 	if deliberate {
 		wayForward = "lym ended the loop on purpose, so re-run lym shed step run-1 --until-stop only when the run is meant to go on"
 	}
-	// The teardown's mark stays in the pid file, and no re-run steps such a run.
+	// The teardown's mark stays in the pid file,
+	// and no re-run steps such a run.
 	if record, found, err := ReadLoopPIDRecord(w.spec.Loop.PIDPath); err == nil && found && record.LoopID == TeardownLoopID {
 		wayForward = "no re-run steps the run, since no loop runs until the pair is removed"
 	}

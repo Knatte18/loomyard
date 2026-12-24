@@ -19,6 +19,7 @@ import (
 
 var errReentryCommit = errors.New("commit failed")
 
+// countCalls returns how many of the calls in log equal name.
 func countCalls(log seamLog, name string) int {
 	count := 0
 	for _, call := range log.calls {

@@ -32,6 +32,7 @@ func InstallPushNotifier(n PushNotifier) (restore func()) {
 	return func() { installedPushNotifier.Store(previous) }
 }
 
+// installedNotifier returns the process's installed push notifier, nil when none is installed.
 func installedNotifier() PushNotifier {
 	if n := installedPushNotifier.Load(); n != nil {
 		return *n
@@ -39,6 +40,7 @@ func installedNotifier() PushNotifier {
 	return nil
 }
 
+// notifier returns o.Notifier, or the process's installed push notifier when o.Notifier is nil.
 func (o SyncOptions) notifier() PushNotifier {
 	if o.Notifier != nil {
 		return o.Notifier
@@ -46,6 +48,7 @@ func (o SyncOptions) notifier() PushNotifier {
 	return installedNotifier()
 }
 
+// failedPushDir returns the directory of the failed-push records of the hub at hubPath.
 func failedPushDir(hubPath string) string {
 	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.FailedPushDirName)
 }
@@ -55,6 +58,7 @@ func failedPushPath(hubPath, repo, branch string) string {
 	return filepath.Join(failedPushDir(hubPath), repo+"__"+url.PathEscape(branch)+".json")
 }
 
+// failedPushLockPath returns the lock file of the record file at path.
 func failedPushLockPath(path string) string {
 	return path + ".lock"
 }
@@ -85,6 +89,7 @@ func recordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time,
 	})
 }
 
+// readFailedPush returns the failed-push record of a repository side and branch, and reports whether one exists.
 func readFailedPush(hubPath, repo, branch string) (fabriclayout.FailedPush, bool, error) {
 	path := failedPushPath(hubPath, repo, branch)
 	record, found, err := state.ReadJSON[fabriclayout.FailedPush](path, failedPushLockPath(path))
@@ -146,7 +151,7 @@ func FailedPushesOwedBy(hubPath, slug string) ([]fabriclayout.FailedPush, error)
 	return fabriccore.OwedBy(records, slug), nil
 }
 
-// FailedPushFields renders the hub's failed-push records as the envelope rows a verb prints.
+// FailedPushFields renders the hub's failed-push records as envelope rows.
 // A hub with no records returns an empty list, never nil, so the field prints as [].
 func FailedPushFields(hubPath string) ([]map[string]any, error) {
 	records, err := ListFailedPushes(hubPath)
@@ -171,8 +176,7 @@ func FailedPushFields(hubPath string) ([]map[string]any, error) {
 }
 
 // lymVerbDir returns the anchored directory a lym verb of the code worktree at worktreeRoot must run in.
-// Every lym verb refuses another cwd.
-// The anchor is read when the line is built, so a record written before an anchor change names the current anchor.
+// The directory follows the current anchor, also for a record written before an anchor change.
 // A worktree with no readable marker runs its verbs at the root; an empty worktreeRoot stays empty.
 func lymVerbDir(worktreeRoot string) string {
 	if worktreeRoot == "" {
@@ -186,6 +190,7 @@ func lymVerbDir(worktreeRoot string) string {
 	return l.AnchorPath()
 }
 
+// verbDirsOf returns, for each non-empty path in worktrees, the directory a lym verb of that worktree must run in.
 func verbDirsOf(worktrees ...string) fabriccore.VerbDirs {
 	dirs := fabriccore.VerbDirs{}
 	for _, worktree := range worktrees {
@@ -201,11 +206,14 @@ func FailedPushWayForward(f fabriclayout.FailedPush) string {
 	return fabriccore.FailedPushWayForward(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
 }
 
-// codeDivergedWayForward's unmade names the commits on origin's branch that this machine did not make.
+// codeDivergedWayForward returns the way forward for a diverged code branch.
+// unmade names the commits on origin's branch that this machine did not make.
 func codeDivergedWayForward(worktree, branch string, prime bool, unmade ...string) string {
 	return fabriccore.CodeDivergedWayForward(worktree, branch, prime, verbDirsOf(worktree), unmade...)
 }
 
+// rewoundWayForward returns the way forward for a task branch that origin rewound to originHead.
+// dropped holds the commits the rewind removed from origin.
 func rewoundWayForward(worktree, branch, originHead string, dropped []string) string {
 	return fabriccore.RewoundWayForward(worktree, branch, originHead, dropped, verbDirsOf(worktree))
 }

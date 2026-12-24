@@ -55,7 +55,7 @@ func (f *Fabric) ReadTaskPatch(base string, skip []string) (fabriclayout.TaskPat
 }
 
 // ReadCommittedDiff returns the full diff of the commits from base to the warp checkout's HEAD.
-// It holds neither an uncommitted edit nor an untracked file, so it is the range a code review reads.
+// It holds neither an uncommitted edit nor an untracked file.
 func (f *Fabric) ReadCommittedDiff(base string) (string, error) {
 	diff, err := f.code.Patch(base, "HEAD", gitrepo.PatchQuery{Context: 3, Binary: true})
 	if err != nil {
@@ -67,7 +67,6 @@ func (f *Fabric) ReadCommittedDiff(base string) (string, error) {
 // CommittedFileDiffs lists the files that exist at base and change between base and the warp checkout's HEAD.
 // A file counts when the range modifies or deletes it, so a rename lists its old path and an added file is not listed.
 // Each entry carries that file's own committed diff, and the list is sorted by path.
-// A base that does not resolve is an error naming it.
 func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error) {
 	paths, err := f.code.ChangedPaths(base, "HEAD", gitrepo.DiffQuery{Filter: "MD"})
 	if err != nil {
@@ -86,6 +85,8 @@ func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error
 	return diffs, nil
 }
 
+// renderTaskDiff returns the diff of the warp working tree against base, followed by a new-file diff of each
+// untracked path, with context lines of context around each change.
 func (f *Fabric) renderTaskDiff(base string, untracked []string, context int) ([]byte, error) {
 	tracked, err := f.code.Patch(base, "", gitrepo.PatchQuery{Context: context, Binary: true})
 	if err != nil {

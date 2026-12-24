@@ -1,4 +1,4 @@
-// recordseed.go implements the Record-Seed producer, which is Record-Write in a stored-only mode.
+// recordseed.go implements the Record-Seed producer.
 // It seeds a loom run's decision record from its board entry's stored record and never from the entry's body.
 
 package loomshed
@@ -50,16 +50,15 @@ const SeedParentParam = "parent"
 const noStoredRecordReason = "the decision record is missing and the board entry holds no stored decision record, so there is no record to seed; "
 
 // NewRecordSeed returns the producer of the Record-Seed row, identified as name.
-// Its Call removes the torn temp files a crash left in the discussion directory.
-// It then writes whichever of the record and the support log is missing, and commits the pair.
-// A missing record is the board entry's stored record, written verbatim;
-// a missing support log is the stored-record log when the entry has a stored record.
-// With no stored record, the missing log is one that makes no claim about the record's source.
+// The producer writes whichever of the record and the support log is missing, and commits the pair.
+// It also removes the torn temp files a crash left in the discussion directory.
+// A missing record is the board entry's stored record, verbatim.
+// A missing support log is the stored-record log when the entry has a stored record,
+// and otherwise one that makes no claim about the record's source.
 // A file that exists is never overwritten, so an approved record and every entry added to it survive.
 // With the record missing and no stored record, the row is Stuck with nothing written.
-// The reason's way forward takes a run with a Discussion row back to it.
-// For a run with none it names the re-run as motif, whose Discussion stores the record.
-// It gives the steps for a pair batten made and for any other pair, with the seed's path, driver and parent filled in.
+// The reason's way forward takes a run with a Discussion row back to it,
+// and gives any other run the steps to run the task again under a recipe that discusses it first.
 func NewRecordSeed(name string, deps RecordSeedDeps) shedengine.ShedProducer {
 	return &recordWrite{
 		name: name,

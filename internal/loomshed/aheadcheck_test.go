@@ -95,7 +95,7 @@ func (f *aheadFixture) call(t *testing.T) (shedengine.Outcome, shedengine.Output
 	return outcome, pointer
 }
 
-// record reads the plan-ahead record, failing the test on a read error.
+// record reads the plan-ahead record.
 func (f *aheadFixture) record(t *testing.T) (PlanAheadRecord, bool) {
 	t.Helper()
 	record, found, err := ReadPlanAhead(f.deps.RecordPath, f.deps.RecordLockPath)
@@ -112,8 +112,6 @@ func aheadPlan(approved bool) map[string][]byte {
 	}}})
 }
 
-// TestAheadCheck_Call covers each way one pass of the check ends.
-// The cases are no record, a wait with no session, a Stuck tip, the unapproved-plan yields and a session's verdict.
 func TestAheadCheck_Call(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -304,7 +302,6 @@ func TestAheadCheck_Call(t *testing.T) {
 	})
 }
 
-// TestUpdatePlanAhead_KeepsAnUnknownKey pins that a record rewrite keeps a key its type does not declare.
 func TestUpdatePlanAhead_KeepsAnUnknownKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -337,8 +334,6 @@ func TestUpdatePlanAhead_KeepsAnUnknownKey(t *testing.T) {
 	}
 }
 
-// TestNewAheadVerdictGate pins that the check session's gate passes only on a valid verdict file.
-// A valid file parses against the snapshots.
 func TestNewAheadVerdictGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -382,7 +377,6 @@ func TestNewAheadVerdictGate(t *testing.T) {
 	}
 }
 
-// TestParseAheadVerdict covers the verdict file's accepted shape and each refusal.
 func TestParseAheadVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

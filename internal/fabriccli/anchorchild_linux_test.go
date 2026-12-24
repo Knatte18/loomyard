@@ -2,6 +2,7 @@
 
 // anchorchild_linux_test.go pins which live children of a dobby the anchor verb counts as a pass in flight.
 // A child registered as a push or board sync is spared, and any other child counts.
+// An in-process batten record of a dobby counts too.
 
 package fabriccli_test
 
@@ -56,7 +57,6 @@ func childOfFreshParent(t *testing.T) (parentPID, childPID int) {
 	return parent.Process.Pid, childPID
 }
 
-// TestInProcessPassOf pins that only an in-process batten record of one of the parents counts as a pass the dobby runs.
 func TestInProcessPassOf(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

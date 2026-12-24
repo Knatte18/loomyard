@@ -36,15 +36,8 @@ func names(t *testing.T, dir string) []string {
 	return got
 }
 
-// TestLand_HandsFrictionNotesOn asserts the hand-off the row makes before it takes the land lock.
-// The live notes alone land under the run's subdirectory, and the task worktree's notes stay.
-// A resume copies only the notes the mark lacks.
-// So a note it handed on that is gone from the hub is not copied again.
-// A run with the reflection off hands nothing on.
-// A failed copy and a friction lock still held past the bound warn and leave the row Done.
-// A pause during the friction wait is Stuck naming the goto.
-// It is serial: it captures the process-global logger.
 func TestLand_HandsFrictionNotesOn(t *testing.T) {
+	// Not parallel: it captures the process-global logger.
 	tiergate.Require(t, 0)
 
 	t.Run("CopiesLiveNotesOnceAcrossAResume", func(t *testing.T) {

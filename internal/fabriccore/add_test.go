@@ -44,7 +44,7 @@ func describeAction(action fabriccore.Action) string {
 	return strings.Join(parts, " ")
 }
 
-// walkAdd drives the rule from its first read with every action succeeding, producing what the engine's runners produce.
+// walkAdd drives the rule from its first read with every action succeeding and producing what a real run produces.
 // The resolve finds the records branch, and tracked is whether the fork's start point tracks run records.
 // Every read but the first must come under the lock.
 func walkAdd(t *testing.T, facts fabriccore.AddFacts, tracked bool) fabriccore.Snapshot {
@@ -301,7 +301,7 @@ func TestAddRollback(t *testing.T) {
 	all := []fabriccore.Action{undo("pt-weft", ""), unwire(""), remove, deleteBranch, prune}
 	moved := []fabriccore.Action{undo("pt-weft", "sub"), unwire("sub"), remove, deleteBranch, prune}
 
-	// failedAt walks the add and cuts it so that the action described is the last one run, and failed.
+	// failedAt returns the snapshot of an add in which the action described is the last one run, and failed.
 	failedAt := func(t *testing.T, change func(*fabriccore.AddFacts), at string) fabriccore.Snapshot {
 		t.Helper()
 		snapshot := walkAdd(t, forkingAdd(change), false)

@@ -1,5 +1,4 @@
 // linechange.go reads how a commit range changes a pair's code repository.
-// It holds LineChange and DiffSize.
 
 package fabricengine
 

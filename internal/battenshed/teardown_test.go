@@ -1,4 +1,4 @@
-// teardown_test.go covers the record NewWorktreeTeardown keeps of the session it abandoned.
+// teardown_test.go covers the record a worktree teardown keeps of the session it abandoned.
 
 package battenshed
 
@@ -14,9 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// TestRecordAbandonedSession asserts the abandoned-session record is written when a session was abandoned.
-// It also asserts that a teardown abandoning none clears the record, and that the Done path writes it.
-//
 //testtiming:keep pins the record's write, its clearing of a stale record and its write from the Done path, which the covering teardown tests never read
 func TestRecordAbandonedSession(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -40,7 +37,6 @@ func TestRecordAbandonedSession(t *testing.T) {
 	// Clearing an already-absent record is a no-op, never a reported failure.
 	recordAbandonedSession("Worktree-Teardown", "some-slug", "", scratchDir)
 
-	// The producer's own Done path writes the record.
 	producerScratchDir := t.TempDir()
 	deps := TeardownDeps{
 		Shutdown: func(ctx context.Context) (string, error) { return "lym-abandoned", nil },

@@ -20,12 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched covers the escalation itself.
-// It pins the Awaiting pointer, the record and notice it writes, and the cause it picks.
-// It also pins the accept-only offer at the hard cap.
-// A second Call returns the same pointer and leaves the record untouched.
-// A round in the soft-cap rule's window whose review does not parse escalates budget, even over a CIRCLING verdict.
-//
 //testtiming:keep pins the escalation's Awaiting pointer and reason, the record and notice it writes, the cause it picks, the accept-only offer at the hard cap and that a re-call leaves the record untouched
 func TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -41,6 +35,7 @@ func TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched(t *testing.T
 		wantUnreadable bool
 	}{
 		{name: "a spent budget over a CONTINUE", verdict: "CONTINUE", bounces: spentBounces, wantCause: EscalationBudget, wantUnreadable: true},
+		// A round in the soft-cap rule's window whose review does not parse escalates budget, even over a CIRCLING verdict.
 		{name: "a spent budget over a CIRCLING is budget", verdict: "CIRCLING", bounces: spentBounces, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "a guarded CIRCLING below budget is circling", verdict: "CIRCLING", bounces: belowBounces, wantCause: EscalationCircling},
 		{name: "a spent budget at the hard cap offers only accept", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, wantCause: EscalationBudget, wantUnreadable: true},
@@ -254,10 +249,6 @@ func TestBouncer_Escalation_MalformedRecordHaltsStuckNamingTheWayForward(t *test
 	}
 }
 
-// TestBouncer_HaltRunsTheHaltSeam covers BouncerConfig.OnHalt.
-// A new circling, budget or hard-cap record calls it once, before the record is written.
-// A decision or stalemate record, and a re-step over a recorded escalation, never call it.
-// A failing seam still escalates, and the brief names the way forward.
 func TestBouncer_HaltRunsTheHaltSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -317,15 +308,13 @@ func TestBouncer_AutoAccept(t *testing.T) {
 	tiergate.Require(t, 0)
 	gating := evidenceEntry{"alpha", "open", "design", "MEDIUM"}
 	tests := []struct {
-		name       string
-		verdict    string
-		harvest    bool
-		autoAccept bool
-		// blockingEscalates is BouncerConfig.BlockingEscalates.
+		name              string
+		verdict           string
+		harvest           bool
+		autoAccept        bool
 		blockingEscalates bool
-		// escalateDecisions is BouncerConfig.EscalateDecisions.
 		escalateDecisions bool
-		// hardCap is BouncerConfig.HardCap; 0 sets none.
+		// A hardCap of 0 sets none.
 		hardCap int
 		// report replaces round 2's review report; empty keeps the report with no findings.
 		report string
@@ -337,7 +326,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		wantOutcome shedengine.Outcome
 		// wantCause is the escalation cause an Awaiting row writes.
 		wantCause EscalationCause
-		// liveRed is BouncerConfig.LiveRed; nil tells none.
+		// A nil liveRed tells none.
 		liveRed func(round int) (bool, error)
 		// wantUnreadable, wantLiveRed and wantAtHardCap are marks the record of a wantCause row must carry.
 		wantUnreadable, wantLiveRed, wantAtHardCap bool
@@ -349,7 +338,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		wantExempt         bool
 		// wantJudgeKept expects round 2's verdict and ledger files still in place, so no rejudge archived them.
 		wantJudgeKept bool
-		// wantSnapshot expects round 2's decision snapshot on disk, which a carry-over reads.
+		// wantSnapshot expects round 2's decision snapshot on disk.
 		wantSnapshot bool
 		// wantCarried, when non-nil, is the keys of the findings the accept carries over, sorted.
 		wantCarried []string
@@ -539,8 +528,6 @@ func TestBouncer_AutoAccept(t *testing.T) {
 	}
 }
 
-// TestBouncer_BlockingEscalatesAnUnreadableLedger pins the escalation of a spent budget over an unreadable ledger.
-// The round escalates to the parent with cause budget, and the detail says the ledger could not be read.
 func TestBouncer_BlockingEscalatesAnUnreadableLedger(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -571,12 +558,13 @@ type softCapPath struct {
 	harvest, autoAccept bool
 }
 
-// softCapRuleRow is one case of TestBouncer_SoftCapRule, run once on each softCapPath.
+// softCapRuleRow is one case of the soft-cap rule.
+// Its expectations hold on both the harvest and the replay path.
 type softCapRuleRow struct {
 	name string
 	// verdict is round 2's verdict; empty is CONTINUE.
 	verdict string
-	// bounces is the Bounces seam; nil is spentBounces.
+	// A nil bounces is spentBounces.
 	bounces    func() (int, int, bool, error)
 	hardCap    int
 	prevLedger []taggedEntry
@@ -585,7 +573,7 @@ type softCapRuleRow struct {
 	prevDecision bool
 	// badReport overwrites round 2's report; badPrevLedger round 1's ledger.
 	badReport, badPrevLedger bool
-	// liveRed is BouncerConfig.LiveRed; nil tells none.
+	// A nil liveRed tells none.
 	liveRed func(round int) (bool, error)
 	// preRecord writes round 2's escalation record with this cause before the first Call.
 	preRecord EscalationCause
@@ -649,8 +637,8 @@ func TestBouncer_SoftCapRule(t *testing.T) {
 	}
 }
 
-// runSoftCapRuleRow runs one TestBouncer_SoftCapRule row on one path.
-// It Calls twice and checks the pointer, the records and the decision file.
+// runSoftCapRuleRow runs row on path,
+// and checks the pointer, the records, the decision file and the replay of the round.
 func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 	t.Helper()
 	verdict := row.verdict

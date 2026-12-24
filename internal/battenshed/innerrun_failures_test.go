@@ -65,7 +65,7 @@ func assertRepeatedFailureEpisode(t *testing.T, log, failure string) {
 	}
 }
 
-// failureLockSeams is a parent lock whose seams find no record and release nothing.
+// failureLockSeams returns a parent lock whose seams find no record and release nothing.
 func failureLockSeams() *ChildParentLock {
 	return &ChildParentLock{
 		Read:      func() (parentlock.Record, bool, error) { return parentlock.Record{}, false, nil },

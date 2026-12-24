@@ -16,14 +16,14 @@ import (
 )
 
 // implementerGuardsEntry is the name of the element of the row's "gates" list that carries the guard pass.
-// The element is the row's own and never reaches Weaver, whose gates run inside its sessions.
+// The element is the row's own and never reaches Weaver.
 const implementerGuardsEntry = "guards"
 
 // guardsElementKeys are the keys the guards element may carry.
 var guardsElementKeys = []string{"name", "attempts", gateFixerKey, gateGuardsKey}
 
 // implementerEntry is the Constructor for the "Implementer" registry row.
-// It builds the row with weaverEntry, which gets the row's Config bar the guards element of its "gates" list.
+// It builds the Weaver row from the row's Config bar the guards element of its "gates" list.
 // The built row runs the guard pass that element asks for once it reports Done, and then the format step,
 // so the pass's fixer works on the files as Weaver left them.
 func implementerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
@@ -55,9 +55,7 @@ type implementerGuards struct {
 // "fixer" and "guards" read as on any gate element that carries them.
 // They name the setting of the fixer's model-spec and the gate key of the pass.
 // A setting that holds "" turns the fixer off and so the pass, and the returned request is then nil.
-// A cfg with no such element comes back unchanged.
-// A malformed "gates" key is left for Weaver's own gate resolution to report.
-// Every refusal names the row and the way forward.
+// A cfg with no such element, or with a malformed "gates" key, comes back unchanged.
 func splitImplementerGuards(row RowIdentity, cfg Config, env Env) (Config, implementerGuards, error) {
 	elems, present, err := configMapList(cfg, "gates")
 	if err != nil || !present {
@@ -108,9 +106,7 @@ func splitImplementerGuards(row RowIdentity, cfg Config, env Env) (Config, imple
 // guardPassWhenDone returns producer with the row's guard pass run once it reports Done.
 // It returns producer as it is when guards asks for no pass or env.GateFixer is nil.
 // So it does when the hub declares no such gate key.
-// The pass is a gate entry whose own closure always passes.
-// It is handed to env.GateFixer with the guard tests as its guard pass.
-// The guard tests run once, and each failure goes to a cold fixer alone, within the entry's attempts.
+// The guard tests run once, and each failure goes to a cold fixer alone, within the guards element's attempts.
 // A failure the fixers leave is posted to the run's parent through env.NotifyParent, and the row is still Done.
 func guardPassWhenDone(producer shedengine.ShedProducer, row RowIdentity, guards implementerGuards, env Env) (shedengine.ShedProducer, error) {
 	if guards.request == nil || env.GateFixer == nil {

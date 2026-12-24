@@ -1,5 +1,5 @@
-// teardownchild.go builds the hidden `lym fabric remote-teardown` verb.
-// A parent command starts that verb as a detached child to run the remote steps of a teardown.
+// teardownchild.go builds the hidden `lym fabric remote-teardown` verb,
+// which runs the remote steps of a teardown as a detached child.
 
 package fabriccli
 
@@ -40,7 +40,7 @@ func warnWhenEnded(hubPath, slug string) (stop func()) {
 
 // teardownChildCmd builds the hidden teardown child verb.
 // It writes no envelope: its stdout carries the one line that tells the parent whether it holds the teardown lock,
-// and the parent stops reading after it.
+// and nothing after that line is read.
 func teardownChildCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         fabriclayout.TeardownChildVerb,

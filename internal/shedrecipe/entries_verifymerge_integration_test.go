@@ -21,9 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestVerifyGateEntry_MergesTheParentForItsCostBaselines drives the "verify" gate entry on one kind of result.
-// That is a budget-only result whose cost baselines the task branch lacks.
-// The steps run in order over one pair and share its verify record, so none is parallel.
 func TestVerifyGateEntry_MergesTheParentForItsCostBaselines(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -36,6 +33,8 @@ func TestVerifyGateEntry_MergesTheParentForItsCostBaselines(t *testing.T) {
 	gitkit.Git(t, parent, "branch", "--unset-upstream")
 	gitkit.CommitFile(t, parent, "landed.txt", "baselines\n", "land the baselines")
 
+	// The steps drive the "verify" gate entry on one kind of result:
+	// a budget-only result whose cost baselines the task branch lacks.
 	report := filepath.Join(t.TempDir(), "budget.txt")
 	budgetLine := gateslot.BudgetLine([]string{"example.com/m/a"}, nil, []string{"example.com/m/a"}, false)
 	if err := os.WriteFile(report, []byte(budgetLine+"\n"), 0o644); err != nil {
@@ -102,6 +101,7 @@ func TestVerifyGateEntry_MergesTheParentForItsCostBaselines(t *testing.T) {
 		}
 	}
 
+	// The steps run in order over one pair and share its verify record, so none is parallel.
 	if !t.Run("halts naming a merge that fails", func(t *testing.T) {
 		origin := gitkit.Git(t, task, "remote", "get-url", "origin")
 		gitkit.Git(t, task, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))

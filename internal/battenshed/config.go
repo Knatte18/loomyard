@@ -20,9 +20,8 @@ func ConfigTemplate() string {
 	return configTemplate
 }
 
-// Config is the resolved batten.yaml's tackler and arbiter keys, which a batten run passes through.
-// The Command rows' entry-gate and command keys are read one at a time through the setting lookups.
-// Config holds none of them.
+// Config is the resolved batten.yaml's tackler and arbiter keys.
+// It holds none of the Command rows' entry-gate and command keys.
 type Config struct {
 	// These keys override shed.yaml's keys of the same names for a batten run;
 	// an empty string, a zero or a null inherits shed.yaml,
@@ -83,8 +82,7 @@ func ConfigSpec() configengine.Spec {
 }
 
 // LoadConfig resolves batten.yaml from the layer stack under dirs.
-// An absent file in every layer resolves the template; a layer file that exists but is invalid is an error.
-// A resolved document holding a driver_kind key is refused, since batten's own driver is always go.
+// An absent file in every layer resolves the template.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {

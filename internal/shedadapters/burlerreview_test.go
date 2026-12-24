@@ -1,7 +1,6 @@
-// burlerreview_test.go pins BurlerReviewProducer and the pieces both half producers share over shedfake.BurlerHalfRunner:
-// It covers the round scan and hand-ons.
-// It covers the profile each round carries, and the accepted exit and its records.
-// It also covers every failure exit's archive set, cancellation, and probe and resume.
+// burlerreview_test.go pins BurlerReviewProducer and the pieces both half producers share:
+// the round scan and hand-ons, the profile each round carries, the accepted exit and its records,
+// every failure exit's archive set, cancellation, and probe and resume.
 
 package shedadapters
 
@@ -33,28 +32,38 @@ type halfProducerSpec struct {
 	opts    burlerengine.RunOpts
 	models  burlerengine.RoundModels
 	now     func() time.Time
-	// fans and requiresFans are the deps' per-round fan lists and fix-half requirement; the zero value records no names.
+	// fans and requiresFans are the deps' per-round fan lists and fix-half requirement;
+	// the zero value records no names.
 	fans         *RoundFans
 	requiresFans bool
-	// gateFindingsPath is the deps' told gate findings file; empty tells none.
+	// gateFindingsPath is the deps' told gate findings file;
+	// empty tells none.
 	gateFindingsPath string
-	// notifyParent is the deps' told parent notifier; nil tells none.
+	// notifyParent is the deps' told parent notifier;
+	// nil tells none.
 	notifyParent func(line string) error
-	// assist is the deps' assistant reviewer settings; the zero value runs no assistant.
+	// assist is the deps' assistant reviewer settings;
+	// the zero value runs no assistant.
 	assist AssistSettings
-	// parent is the deps' parent seat; nil asks the parent nothing.
+	// parent is the deps' parent seat;
+	// nil asks the parent nothing.
 	parent *ParentReviewSeat
 	// decisionsEscalated is the deps' flag that the segment's Bouncer escalates decision-class findings itself.
 	decisionsEscalated bool
-	// snapshot is the deps' target snapshot; nil records no target id.
+	// snapshot is the deps' target snapshot;
+	// nil records no target id.
 	snapshot *TargetSnapshot
-	// decisionRecordPath is the deps' decision record; empty records no added entries.
+	// decisionRecordPath is the deps' decision record;
+	// empty records no added entries.
 	decisionRecordPath string
-	// diff is the deps' diff reader; nil gives no diff.
+	// diff is the deps' diff reader;
+	// nil gives no diff.
 	diff func() (string, error)
-	// rubric is the deps' rubric reader; nil keeps the profile's rubric.
+	// rubric is the deps' rubric reader;
+	// nil keeps the profile's rubric.
 	rubric func(review shuttleengine.ModelChoice) (string, error)
-	// gotoVerb and resumeVerb are the deps' told goto and resume commands; empty names the loom verbs.
+	// gotoVerb and resumeVerb are the deps' told goto and resume commands;
+	// empty names the loom verbs.
 	gotoVerb, resumeVerb string
 }
 
@@ -63,7 +72,7 @@ func newHalfSpec() halfProducerSpec {
 	return halfProducerSpec{profile: simpleBurlerProfile(), now: fixedClock(archiveTestInstant)}
 }
 
-// newReviewProducer builds a BurlerReviewProducer over runDir, failing the test on constructor error.
+// newReviewProducer builds a BurlerReviewProducer over runDir.
 func newReviewProducer(t *testing.T, runDir string, runner *shedfake.BurlerHalfRunner, spec halfProducerSpec) *BurlerReviewProducer {
 	t.Helper()
 	p, err := NewBurlerReviewProducer("burler-review", BurlerHalfDeps{Runner: runner, Models: spec.models, Fans: spec.fans, RequiresFans: spec.requiresFans, GateFindingsPath: spec.gateFindingsPath, NotifyParent: spec.notifyParent, DecisionsEscalated: spec.decisionsEscalated, Assist: spec.assist, Parent: spec.parent, Snapshot: spec.snapshot, DecisionRecordPath: spec.decisionRecordPath, Diff: spec.diff, Rubric: spec.rubric}, spec.profile, spec.opts, runDir, spec.now)
@@ -73,16 +82,11 @@ func newReviewProducer(t *testing.T, runDir string, runner *shedfake.BurlerHalfR
 	return p
 }
 
-// reviewDone is an accepted review with the given digest.
+// reviewDone returns an accepted review with the given digest.
 func reviewDone(digest string) burlerengine.ReviewResult {
 	return burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDone, Digest: digest}
 }
 
-// TestBurlerReviewProducer_Call_RoundScan table-drives the run directory's state against the round this row works on:
-// a fresh round, the successor of a judged round, and stray names that are never adopted.
-// An unjudged highest complete round or an already accepted review is handed on without spawning;
-// the orphans are archived and reviewed again:
-// a review with no record, a record with no review, and a record naming another round or holding no digest.
 func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -223,12 +227,6 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_ProfileAndOpts proves the profile and options each review carries:
-// the round's own review and fixer-report paths and the focus file;
-// the template priors followed by the earlier complete rounds in order.
-// It also proves the cluster exclusions of an eligible focus file;
-// the round token, the picked models and the opts template.
-// A row with fan lists records the round's names before the spawn.
 func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -417,7 +415,8 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 		}
 	})
 
-	// Round 1 is complete and judged, and its record holds the id of a snapshot taken before the target was edited.
+	// Round 1 is complete and judged,
+	// and its record holds the id of a snapshot taken before the target was edited.
 	t.Run("round 2 gets an incremental round and a changes file of the edited target files", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -470,16 +469,13 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 	})
 }
 
-// TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded proves an accepted review hands on as a BudgetExempt Stuck.
-// The hand-on has the review as its Path, never Done.
-// It proves the acceptance record carries the result's digest,
-// and that the review half's usage, fan and lenses are merged into the round's usage record.
 func TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	runDir := t.TempDir()
 	spec := newHalfSpec()
-	// The record holds the fan the round was spawned under; the template's own fan, edited since, must not overwrite it.
+	// The record holds the fan the round was spawned under;
+	// the template's own fan, edited since, must not overwrite it.
 	spec.profile.ClusterFan = "edited"
 	if err := recordRoundFans(runDir, 1, spec.now, "fanX", ""); err != nil {
 		t.Fatalf("recordRoundFans() = %v; want nil", err)
@@ -536,11 +532,6 @@ func TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_FailureExits table-drives every way a review ends without an accepted review.
-// A retried died/timeout attempt gets its stale outputs archived and the token <n>b.
-// Two in a row, a runner error, an unrecognized outcome and a failed acceptance write are hard errors,
-// and each archives the round's review and acceptance record.
-// A reviewer that could not be stopped returns bare, with nothing archived and no retry.
 func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -551,7 +542,7 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 	mismatchErr := func(spawned int) error {
 		return fmt.Errorf("burler: %w (requested 2, spawned %d)", burlerengine.ErrClusterForksMissing, spawned)
 	}
-	// chairEnded is a done chair whose fork audit failed, as the review half returns it.
+	// chairEnded returns a done chair whose fork audit failed.
 	// It carries the strand and the states a halt note must name.
 	chairEnded := func(strand string, states ...shuttleengine.SessionState) burlerengine.ReviewResult {
 		return burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDone, Review: burlerengine.Half{StrandGUID: strand}, SessionStates: states}
@@ -591,7 +582,8 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 		},
 		{name: "a different fork violation is not retried", results: []burlerengine.ReviewResult{chairEnded("strand-a")}, errs: []error{errors.New("burler: a fork wrote a file")}, wantErr: "a fork wrote a file", wantCalls: 1, wantArchived: 1},
 		// Each attempt leaves a review file.
-		// The first is archived before the second attempt; the second is archived on the failure exit.
+		// The first is archived before the second attempt;
+		// the second is archived on the failure exit.
 		{name: "two died/timeout outcomes in a row", results: []burlerengine.ReviewResult{died, timeout}, wantErr: "two consecutive died/timeout outcomes", wantCalls: 2, wantArchived: 2},
 		{name: "two not-started deaths wrap ErrNotStarted", results: []burlerengine.ReviewResult{notStarted, notStarted}, wantErr: "two consecutive", wantErrIs: shuttleengine.ErrNotStarted, wantCalls: 2, wantArchived: 2},
 		{name: "two API-error stalls in a row name the stall", results: []burlerengine.ReviewResult{stalled, stalled}, wantErr: "two consecutive", wantErrAll: []string{"overloaded"}, wantErrIs: shuttleengine.ErrAgentDiedOnAPIError, wantCalls: 2, wantArchived: 2},
@@ -660,9 +652,6 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewProducer_Call_Cancellation proves a cancelled context returns the cancellation error.
-// It covers a context cancelled before the call, during a failing attempt, and after an accepted review.
-// A failing attempt archives the round; an accepted review keeps its review and record.
 func TestBurlerReviewProducer_Call_Cancellation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -711,12 +700,6 @@ func TestBurlerReviewProducer_Call_Cancellation(t *testing.T) {
 	})
 }
 
-// TestBurlerReviewProducer_Call_ProbeAndResume proves a live reviewer is probed before anything is archived.
-// A live reviewer is resumed rather than respawned.
-// A resumed done review is accepted like a spawned one, and a resumed death falls through to a fresh attempt.
-// A half that is not live proceeds to the spawn.
-// A probe error or an unstoppable reviewer returns bare, without archiving the stale review on disk.
-// Any other resume error archives the round.
 func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -799,7 +782,8 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 		})
 	}
 
-	// The round recorded fan-a when its reviewer was spawned; the list now says fan-b.
+	// The round recorded fan-a when its reviewer was spawned;
+	// the list now says fan-b.
 	fansRows := []struct {
 		name        string
 		resume      burlerengine.ReviewResult

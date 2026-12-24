@@ -13,14 +13,20 @@ import (
 )
 
 // CommitRecordsPaths stages and commits exactly relPaths, scoped under anchorRel, in the weft worktree at weftPath.
-// It takes the weft write lock itself, since independent callers would otherwise race on the git index lock.
+// It takes the weft write lock itself, so concurrent calls do not race on the git index lock.
 // It never pushes.
 // opts.SkipGit or an empty relPaths commits nothing, takes no lock and records nothing.
-// A landed commit is appended to rec; a caller with no verb outcome of its own passes a throwaway recorder.
+// A landed commit is appended to rec;
+// pass a throwaway recorder when there is no verb outcome to record it in.
 func CommitRecordsPaths(rec *Mutations, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
 	return commitRecordsPaths(rec, newSnapshotReader("", nil).repo(weftPath), weftPath, anchorRel, relPaths, msg, opts)
 }
 
+// commitRecordsPaths stages and commits exactly relPaths, scoped under anchorRel,
+// through weft, the repository of the weft worktree at weftPath.
+// It takes the weft write lock itself and never pushes.
+// opts.SkipGit or an empty relPaths commits nothing, takes no lock and records nothing.
+// A landed commit is appended to rec.
 func commitRecordsPaths(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
 	if opts.SkipGit {
 		return "", false, nil
@@ -65,7 +71,7 @@ func CommitAnchoredPaths(rec *Mutations, l *lymcwd.Location, relPaths []string, 
 // Matching content is either of two things:
 // a path the worktree's index tracks, even when deleted from disk, or an untracked, non-ignored file.
 // Git refuses a commit pathspec that matches nothing,
-// so a caller checks this before committing a possibly empty directory.
+// so check this before committing a possibly empty directory.
 func AnchoredPathHasContent(l *lymcwd.Location, relPath string) (bool, error) {
 	weftPath := RecordsWorktree(l)
 	return entryMatchesWeft(newSnapshotReader(l.HubPath, nil).repo(weftPath), weftPath, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])

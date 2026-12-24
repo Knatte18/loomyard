@@ -43,7 +43,8 @@ func binaryRestepAction(changed, recorded, dirty bool, attempts int) restepActio
 
 // awaitingFacts is what the awaiting arm read about a child halted at a human hand-off.
 type awaitingFacts struct {
-	// decided is whether a decision record exists, and identity is that decision's marker line.
+	// decided is whether a decision record exists,
+	// and identity is that decision's marker line.
 	decided  bool
 	identity string
 	// actedIdentity, actedLen and hasActedLen are the parsed marker of the decision last resumed on.
@@ -68,13 +69,11 @@ const (
 	awaitingResume
 )
 
-// awaitingActionOf resumes a child once per decision.
-// A decision already acted on is told apart by the child's history length against the length recorded at the resume:
-// an equal length means the resume was delivered,
-// and the child's driver has not re-stepped yet.
-// Any other length, or a marker with no length, means the child is awaiting again.
-// The length is a clock-free discriminator:
-// a re-await appends at least the child's own Awaiting entry, which the history fold never folds onto.
+// awaitingActionOf chooses what the awaiting arm does with a child, resuming it once per decision.
+// For a decision already acted on, a history length equal to the one recorded at the resume
+// means the resume was delivered, and the child's driver has not re-stepped yet.
+// Any other length, or a marker with no length, means the child is awaiting again,
+// since a re-await always adds at least the child's own Awaiting entry to the history.
 func awaitingActionOf(f awaitingFacts) awaitingAction {
 	switch {
 	case !f.decided:
@@ -127,8 +126,9 @@ const (
 	doneWait
 )
 
-// doneActionOf is the done wait for a driver to end.
-// known is whether the liveness read succeeded; a failed read never finishes on the driver's account.
+// doneActionOf chooses what the done wait for a driver to end does next.
+// known is whether the liveness read succeeded;
+// a failed read never finishes on the driver's account.
 // seen is when the child was first seen done, and is consulted only when seenRead.
 func doneActionOf(known, alive, seenRead bool, seen, now time.Time, grace time.Duration) doneAction {
 	if known && !alive {
@@ -179,7 +179,6 @@ type stopHoldFacts struct {
 }
 
 // stopHoldEligibleOf reports whether the stop can be held: a blocked or awaiting child whose arbiter facts can be read.
-// Error stops are therefore never held.
 func stopHoldEligibleOf(f stopHoldFacts) bool {
 	halted := f.state == shedengine.StateBlocked || f.state == shedengine.StateAwaiting
 	return halted && !f.unreadable

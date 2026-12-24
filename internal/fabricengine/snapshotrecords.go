@@ -1,7 +1,6 @@
 // snapshotrecords.go holds the exported read-only reads of another pair's records and of the archive tags.
-// They read a slug's archive and set-aside tags, and every archive tag of the records repository and its origin.
-// They also read one file of a records branch, a branch's upstream, and a pair's branch at its tip.
-// None writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
+// They read a slug's archive and set-aside tags, every archive tag of the records repository and its origin,
+// one file or the upstream of a records branch, and a pair's branch tip; none writes a branch, tag or remote-tracking ref.
 
 package fabricengine
 
@@ -21,7 +20,6 @@ import (
 )
 
 // ErrRecordsTipUnreadable marks a pair whose records branch tip cannot be read.
-// PairRecordsSnapshot returns an error wrapping it.
 var ErrRecordsTipUnreadable = errors.New("fabricengine: the records branch tip cannot be read")
 
 // RecordsSnapshot is the content of a pair's records branch at one tip.
@@ -74,6 +72,9 @@ func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, d
 	return snapshot, nil
 }
 
+// pairRecordsTip returns the snapshot of slug's records branch with its tip resolved and no files read.
+// The tip is the local branch's when slug's pair stands on a worktree here, and origin's otherwise.
+// An origin tip's commit that the repository lacks is fetched, writing no branch, tag or remote-tracking ref.
 func (t *Topology) pairRecordsTip(l *lymcwd.Location, reader *snapshotReader, recordsRoot, slug string) (RecordsSnapshot, error) {
 	repo := reader.repo(recordsRoot)
 	if pathPresent(WorktreePath(l, slug)) {
@@ -138,7 +139,7 @@ func recordsAnchorAt(l *lymcwd.Location, repo *gitrepo.Repo, recordsRoot, rev, w
 // SlugRecordsTags lists the tags that keep slug's records:
 // its archive tags on origin, and the records repository's local archive and set-aside tags.
 // Each tag carries the content of every path in anchoredRels that its commit holds, under that commit's own anchor.
-// A records repository with no origin lists local tags only; a failed ls-remote or fetch is returned.
+// A records repository with no origin lists local tags only.
 // The tags are ordered by committer time, then by name.
 func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]fabriclayout.RecordsTag, error) {
 	recordsRoot, err := RecordsRepoRoot(l)
@@ -199,13 +200,12 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 }
 
 // RecordsArchiveTags lists the archive tags of the records repository at recordsRoot:
-// its own and those only its origin holds, ordered by committer time, then by name.
+// its own and those only its origin holds, such as one deleted locally but kept on origin,
+// ordered by committer time, then by name.
 // With slugs given it lists only the tags of those slugs.
-// A tag deleted locally but kept on origin is still listed, from origin's copy.
-// The commits of the tags only origin holds that the repository lacks are fetched by their SHAs.
-// The fetch writes no branch, tag or remote-tracking ref.
-// A repository with no origin lists its own tags alone;
-// a failed read of the origin's config, ls-remote or fetch is returned.
+// A repository with no origin lists its own tags alone.
+// The commits of the tags only origin holds that the repository lacks are fetched from origin,
+// and the fetch writes no branch, tag or remote-tracking ref.
 func RecordsArchiveTags(recordsRoot string, slugs ...string) ([]gitrepo.TagRef, error) {
 	reader := newSnapshotReader("", nil)
 	repo := reader.repo(recordsRoot)

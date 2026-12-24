@@ -1,5 +1,5 @@
 // entries_multillm.go implements the "MultiLLM" registry row.
-// It builds the seatengine.Table of one lead and its named advisors from the row's Config.
+// It builds the seat table of one lead and its named advisors from the row's Config.
 
 package shedrecipe
 
@@ -17,10 +17,9 @@ import (
 )
 
 // multiLLMEntry is the Constructor for the "MultiLLM" registry row.
-// It validates cfg and env, builds the seat table the row describes, and checks that table against env.StencilsDir.
-// It returns a MultiLLM producer that keeps the row's gate findings file.
+// It returns a MultiLLM producer for the seat table the row describes, checked against env.StencilsDir.
+// The producer keeps the row's gate findings file.
 // A row with a "verify" gate runs the format step once it reports Done.
-// Table.Validate runs here, so a bad stencil, include or value fails at construction rather than at the first Call.
 func multiLLMEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	role, err := configString(cfg, "role", true)
 	if err != nil {
@@ -177,7 +176,7 @@ func multiLLMSeat(i int, cfg Config, env Env) (seatengine.Seat, error) {
 	}, nil
 }
 
-// resolveSeatPaths resolves each path of a seat's key under root, naming the seat's index on failure.
+// resolveSeatPaths resolves each path of a seat's key under root.
 func resolveSeatPaths(root, key string, i int, paths []string) ([]string, error) {
 	var resolved []string
 	for _, path := range paths {
@@ -192,7 +191,6 @@ func resolveSeatPaths(root, key string, i int, paths []string) ([]string, error)
 
 // resolveSeatModel parses the model-spec string of the i-th seat of entry and resolves it against reg.
 // It returns the resolved engine and provider model with the spec's effort and version parameters.
-// An unparsable spec and an unknown alias are errors naming the seat.
 func resolveSeatModel(entry string, i int, spec string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
 	parsed, err := modelspec.Parse(spec)
 	if err != nil {
@@ -206,8 +204,7 @@ func resolveSeatModel(entry string, i int, spec string, reg modelspec.Registry) 
 }
 
 // colorSegmentKey reads the optional color_segment key of cfg as the segment that colors a row's sessions.
-// An absent key returns the empty segment, which keeps the review color;
-// an unknown value is refused, naming the legal segments.
+// An absent key returns the empty segment, which keeps the review color.
 func colorSegmentKey(entry string, cfg Config) (segmentcolor.Segment, error) {
 	raw, err := configString(cfg, "color_segment", false)
 	if err != nil || raw == "" {
@@ -220,7 +217,7 @@ func colorSegmentKey(entry string, cfg Config) (segmentcolor.Segment, error) {
 	return segment, nil
 }
 
-// parseSegment returns raw as a loom segment, or an error naming entry and the legal segments.
+// parseSegment returns raw as a loom segment.
 func parseSegment(entry, raw string) (segmentcolor.Segment, error) {
 	segment := segmentcolor.Segment(raw)
 	if !slices.Contains(segmentcolor.Segments(), segment) {

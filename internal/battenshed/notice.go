@@ -1,6 +1,5 @@
-// notice.go renders the run notices that the Run-Shed row hands to InnerRunDeps.Notify.
-// It decides when a pending notice may go and keeps the episode bookkeeping that holds each condition to one notice.
-// The row notices a halted or awaiting child; the notices of a running child are its dobby's.
+// notice.go renders the Run-Shed row's notices for a halted or awaiting child, times them,
+// and sends each condition once per state episode.
 // A notice is informational: it never changes the row's outcome,
 // and the orch acts on it only through "lym batten status <slug>".
 
@@ -40,7 +39,8 @@ const noticeEpisodeFileSuffix = "-notice-episode"
 const noticeReportWait = 3 * time.Minute
 
 // noticeRelayWait is how long an awaiting child's notice waits for its driver's relay to the run's parent.
-// The wait counts from the stop report; once it passes with no decision record, the notice goes anyway.
+// The wait counts from the stop report;
+// once it passes with no decision record, the notice goes anyway.
 const noticeRelayWait = 10 * time.Minute
 
 // noticeMaxAttempts is how many times a notice that was not posted is tried before it is dropped.
@@ -114,8 +114,7 @@ func renderNotice(n noticeLine) string {
 }
 
 // pairRelative strips the pair directory prefix from every path in text that lies under it.
-// The prefix is stripped only where it starts a path;
-// a longer path that merely contains the pair directory is left whole.
+// The prefix is stripped only where it starts a path.
 func pairRelative(text, pairDir string) string {
 	pathUnderPair := regexp.MustCompile(`(^|[^\w./\\~-])` + regexp.QuoteMeta(pairDir+string(filepath.Separator)))
 	return pathUnderPair.ReplaceAllString(text, "${1}")
@@ -140,7 +139,7 @@ func haltText(status shedengine.Status) string {
 	return string(status.State) + " at " + status.CurrentProducer
 }
 
-// noticeKey renders the episode key of one condition from the condition, the child's state and the stamp.
+// noticeKey renders the episode key of one condition in a child state.
 // The stamp is the state episode's since, so a new episode of the same state gets a new key.
 func noticeKey(condition string, state shedengine.State, stampNanos int64) string {
 	return condition + "|" + string(state) + "|" + strconv.FormatInt(stampNanos, 10)
@@ -195,12 +194,13 @@ type noticeDelivery struct {
 }
 
 // noticeEpisode is the producer's record of the child's current state episode and of the delivery of its notices.
-// It rides in the memory record, so it outlives a pass, and ends when the child's state changes.
+// It outlives a pass, and ends when the child's state changes.
 type noticeEpisode struct {
 	known bool
 	state shedengine.State
 	// since is the status file's modification time at the first sight of the child in this state.
-	// A rewrite of the file in the same state does not move it; only a batten start reads it from the file.
+	// A rewrite of the file in the same state does not move it;
+	// only a batten start reads it from the file.
 	since time.Time
 	// arbiterOffAt is when a pass first saw the arbiter off while the stop was eligible in this episode; zero until then.
 	arbiterOffAt time.Time
@@ -272,11 +272,8 @@ func (p *innerRunProducer) noticeStep(ctx context.Context, w *childWait) {
 // noticeDriverBusy posts one orch notice as creel mail per stall on a busy driver pane.
 // It does nothing once one is posted, or when no Notify was wired.
 // The notice carries the fixed condition, the child's own status, then cause: the spawn error that refused the resume.
-// It is one line cut at noticeErrorMax, so the box text it quotes reaches the orch.
-// The notice key stays the condition, so one stall sends one notice.
-// Every failure is a Warn,
-// and the flag is set only once deliver reports the notice posted,
-// so a refused attempt is tried again on the next refusal.
+// cause is put on one line and cut to the length limit of a child error, so the box text it quotes reaches the orch.
+// A failure is only logged as a warning, and a refused attempt is tried again on the next refusal.
 func (p *innerRunProducer) noticeDriverBusy(ctx context.Context, w *childWait, cause error) {
 	if !p.notices || p.driverBusyNoticed {
 		return
@@ -296,8 +293,7 @@ func (p *innerRunProducer) noticeDriverBusy(ctx context.Context, w *childWait, c
 }
 
 // noticeCondition returns the condition the child is in, with the stamp of its episode key.
-// A done or running child is in no condition here:
-// a done child sends no notice, and a running child's notices are its dobby's.
+// A done or running child is in no condition here, and a done child sends no notice.
 // A halted or awaiting child reports its state change first.
 // Once that notice is among sent, it reports the driver-dead condition.
 // It does so when a revive of its driver strand failed in the episode.
@@ -320,25 +316,24 @@ const loomStartRemedy = `run "lym loom start" in the task worktree to bring a dr
 // It applies when a revive of the child's driver strand failed to bring it back.
 const driverNotRevivedText = "driver strand could not be revived; " + loomStartRemedy
 
-// reviveFailed reports whether the revive marker says the revive of the episode's driver strand failed.
+// reviveFailed reports whether the revive of the episode's driver strand failed.
 func (p *innerRunProducer) reviveFailed() bool {
 	result, _ := readReviveResult(p.scratchDir, p.name)
 	return result == reviveResultFailed
 }
 
-// stateChangeReady decides whether the state-changed notice may go now, and returns its report clause.
+// stateChangeReady reports whether the state-changed notice may go now, and returns its report clause.
 // The notice of a parked stop goes once a stop report written at or after the episode's since exists,
-// or the driver strand has ended, or noticeReportWait has passed since the episode's since.
-// A report older than since never qualifies, and a notice that goes without one says `report none yet`.
-// While this batten holds the watched marker, an awaiting child with a parent notice is left to its driver's own relay.
-// Its notice goes when the driver strand has ended.
-// It also goes when noticeReportWait has passed with no report.
-// It also goes when noticeRelayWait has passed since the report with no decision record.
-// A live arbiter or tackler in flight holds the notice of a halted or awaiting child.
-// It holds until its deadline plus noticeReportWait has passed.
-// After that, the eligible-stop hold holds the notice of an arbiter-eligible blocked or awaiting child.
-// It holds until the arbiter has handed on or the hold's backstop passes.
-// Once neither holds, noticeReportWait counts from the later of the episode's since and the eligible-stop hold's end,
+// the driver strand has ended, or the report wait has passed since the episode's since.
+// An older report never qualifies, and a notice that goes without one says `report none yet`.
+// While this batten holds the watched marker, an awaiting child with a parent notice is left to its driver's own relay:
+// its notice goes only when the driver strand has ended, the report wait has passed with no report,
+// or the relay wait has passed since the report with no decision record.
+// A live arbiter or tackler in flight holds the notice of a halted or awaiting child
+// until its deadline plus the report wait has passed.
+// After that, the eligible-stop hold holds the notice of an arbiter-eligible blocked or awaiting child
+// until the arbiter has handed on or the hold's backstop passes.
+// Once neither holds, the report wait counts from the later of the episode's since and the eligible-stop hold's end,
 // so a long hold does not leave the wait already spent.
 func (p *innerRunProducer) stateChangeReady(ctx context.Context, w *childWait) (ready bool, clause string) {
 	status := w.status
@@ -372,7 +367,7 @@ func (p *innerRunProducer) stateChangeReady(ctx context.Context, w *childWait) (
 	return qualifies || ended || waited, clause
 }
 
-// arbiterHolds reports whether a live arbiter or a live tackler is in flight within its deadline plus noticeReportWait.
+// arbiterHolds reports whether a live arbiter or a live tackler is in flight within its deadline plus the report wait.
 // A read error warns once per episode and holds nothing.
 func (p *innerRunProducer) arbiterHolds(ctx context.Context, now time.Time) bool {
 	arbiter, found, err := p.deps.ArbiterInFlight(ctx)
@@ -393,7 +388,8 @@ func (p *innerRunProducer) arbiterHolds(ctx context.Context, now time.Time) bool
 	return found && tackler.Alive && now.Before(tackler.Deadline.Add(noticeReportWait))
 }
 
-// stopReport reads the driver's stop report through deps.StopReport; an error warns once per episode and reads as none.
+// stopReport reads the driver's stop report.
+// An error warns once per episode and reads as none.
 func (p *innerRunProducer) stopReport() (path string, at time.Time, found bool) {
 	if p.deps.StopReport == nil {
 		return "", time.Time{}, false
@@ -421,7 +417,8 @@ func (p *innerRunProducer) undecided() bool {
 
 // deliver makes one attempt to send line, honouring the retry spacing, the missing orch strand and the attempt cap.
 // It reports whether the notice was posted as creel mail.
-// The attempts are spaced by noticeProbe; a notice not posted after noticeMaxAttempts is dropped with a Warn.
+// The attempts are spaced by the notice probe;
+// a notice still not posted at the attempt cap is dropped with a Warn.
 func (p *innerRunProducer) deliver(ctx context.Context, key, condition, line string) bool {
 	d := p.episode.deliveries[key]
 	if d == nil {

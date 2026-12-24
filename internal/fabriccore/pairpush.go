@@ -31,7 +31,7 @@ type RecordsLandingFacts struct {
 	LookupFailed bool
 }
 
-// RecordsSideLanding is the rule that pushes the records side until it lands.
+// RecordsSideLanding returns the next step of the rule that pushes the records side until it lands.
 // It pushes the side again, after each backoff delay in turn, while the side is unpushed and origin holds its branch.
 // A push that failed, a deferral and a failed lookup of the branch end it at once.
 func RecordsSideLanding(snapshot Snapshot) Answer {
@@ -74,7 +74,7 @@ func RecordsLandingVerdict(snapshot Snapshot) fabriclayout.PushFailureClass {
 }
 
 // BranchReading is a checked-out branch against its tracking ref, as last fetched.
-// The three ancestry answers are read only of a tracked upstream, and only the one a caller asks for.
+// The ancestry answers are read only of a tracked upstream, and only the one a caller asks for.
 type BranchReading struct {
 	// Tip is empty for a branch with no commits.
 	Tip      string

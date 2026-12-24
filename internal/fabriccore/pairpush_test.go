@@ -13,8 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRecordsSideLanding drives the rule with a backoff of two delays.
-// Every push ends in the row's class and every reading after it finds the row's facts.
 func TestRecordsSideLanding(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -80,7 +78,6 @@ func TestRecordsSideLanding(t *testing.T) {
 	}
 }
 
-// TestRunAhead covers RunAhead and TipsHeldOnOrigin over the same readings of a worktree's branches.
 func TestRunAhead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

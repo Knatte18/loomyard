@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// TestDecideRedFirstExempt covers the step each state of an exemption check leads to.
 func TestDecideRedFirstExempt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,7 +30,6 @@ func TestDecideRedFirstExempt(t *testing.T) {
 	}
 }
 
-// TestDecideRedFirstRun covers the verdict of each way a red-first run ends, and whether it is terminal.
 func TestDecideRedFirstRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,9 +1,5 @@
-// run.go implements (*Shed).Run and (*Shed).Step, which both drive one shared loop body.
-// stepLocked is that body.
-// It reads the status file and looks up the current producer.
-// It checks pause and cancellation, calls the producer, appends and persists the outcome, and routes on it.
-// Run loops stepLocked to a terminal state, and Step runs it once and returns one StepResult.
-// Everything a producer does past its own Call return value is invisible to this loop.
+// run.go implements (*Shed).Run and (*Shed).Step, which drive a run through its producers.
+// Run drives it until it stops, and Step drives one iteration and returns one StepResult.
 
 package shedengine
 
@@ -22,14 +18,14 @@ import (
 )
 
 // ReasonNoOnStuckTarget is the error a blocked halt persists when a Stuck row has no OnStuck
-// target and its producer supplied no OutputPointer.Reason.
+// target and its producer supplied no reason.
 const ReasonNoOnStuckTarget = "stuck with no OnStuck target"
 
-// ReasonBounceBudgetExhausted is the exact prefix of the error the budget-exhausted blocked arm persists, regardless
-// of any OutputPointer.Reason the producer supplied.
-// The persisted error continues with the exhausted row and the told resume clause as its way forward.
+// ReasonBounceBudgetExhausted is the exact prefix of a bounce budget blocked halt's reason,
+// regardless of any reason the producer supplied.
+// The reason continues with the exhausted row and the resume clause, told or default, as its way forward.
 // Between them it names the row and reason of the Stuck that brought the run into the halting visit.
-// The clause is left out when no Stuck did, or when it named no reason.
+// That part is left out when no Stuck did, or when it named no reason.
 // A reader therefore matches it with strings.HasPrefix, never equality.
 const ReasonBounceBudgetExhausted = "bounce budget exhausted"
 
@@ -77,7 +73,6 @@ func oneLine(text string) string {
 }
 
 // findProducer looks up name in producers, returning the matching definition and whether it was found.
-// It never guesses.
 // A caller that gets found == false must hard-error rather than fabricate a fallback.
 func findProducer(producers []ProducerDef, name string) (ProducerDef, bool) {
 	for _, p := range producers {
@@ -99,13 +94,11 @@ func RowAt(producers []ProducerDef, current string) string {
 }
 
 // StepResult reports one iteration of the run loop.
-// It lets a caller observe and control one iteration from outside.
-// Doing so gives up none of the loop's crash-safety or routing guarantees.
-// Each field holds the value the loop carries into its next iteration or returns to its caller.
+// Driving the loop one iteration at a time gives up none of its crash-safety or routing guarantees.
 type StepResult struct {
 	// Producer is the name of the producer this step called.
 	// It is empty when no producer was called this step.
-	// That covers the already-done short-circuit and the pause or cancel exit.
+	// That covers an already-done run and a pause or cancel stop.
 	Producer string
 	// Outcome is the verdict the called producer returned.
 	// It is empty when no producer returned a verdict this step:
@@ -135,16 +128,12 @@ type StepResult struct {
 	HaltReport string
 	// ParentNotice is the producer's one-line notice for the run's parent, populated only alongside StateAwaiting.
 	ParentNotice string
-	// History is the full persisted history as it stands when this step returns, not only the
-	// entry (if any) this step appended.
+	// History is the full persisted history as it stands when this step returns.
 	History []HistoryEntry
 }
 
-// preflight validates the Shed and creates both lock paths' parent directories before the run lock is acquired.
-//
-// internal/lock opens a lock file with O_CREATE but never creates its parent directory.
-// The paths are still told; preflight only ensures they are usable.
-// Callers cannot be assumed to have made the directories, so preflight runs on every call, not only the first.
+// preflight validates the Shed and creates both lock paths' parent directories before the run lock is acquired,
+// since opening a lock file does not create its parent directory.
 func (s *Shed) preflight() error {
 	if err := s.validate(); err != nil {
 		return err
@@ -207,7 +196,8 @@ func gotoCommand(runID, target string) string {
 	return fmt.Sprintf("\"lym shed goto %s --to %s\"", runID, target)
 }
 
-// budgetWayForward returns the trailing clause of a bounce-budget-exhausted halt, falling back to the run verb that resumes the row.
+// budgetWayForward returns the trailing clause of a bounce-budget-exhausted halt,
+// falling back to the run verb that resumes the row.
 func (s *Shed) budgetWayForward() string {
 	if s.BudgetWayForward != "" {
 		return s.BudgetWayForward
@@ -216,7 +206,7 @@ func (s *Shed) budgetWayForward() string {
 }
 
 // stepLocked runs one iteration of the loop body and reports it as a StepResult.
-// The caller must already hold the run lock, and stepLocked never acquires or releases it.
+// The caller must already hold the run lock.
 func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// The read gate: a missing status file is a hard error, since Shed never seeds one.
 	st, found, err := state.ReadJSON[Status](s.StatusPath, s.StatusLockPath)
@@ -237,17 +227,15 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	if st.State == StateDone {
 		return StepResult{Next: st.CurrentProducer, State: StateDone, History: st.History}, nil
 	}
-	// StateBlocked, StateFailed and StateAwaiting do not short-circuit.
-	// The loop proceeds and re-calls current_producer.
-	// That is how a human resumes, after fixing the cause of the halt or finishing the hand-off.
+	// StateBlocked, StateFailed and StateAwaiting do not short-circuit:
+	// re-calling current_producer is how a human resumes, after fixing the cause of the halt or finishing the hand-off.
 
-	// Step 2, the lookup.
 	// An empty current_producer is the run's start, the list's first row, so a seed never names a row the recipe lacks.
 	// Every write this step makes then names the row itself.
 	// A named row that is not found is a hard error that changes nothing on disk.
 	// Shed never guesses: it neither restarts from the first producer nor advances to the nearest match.
 	// Both fabricate a status nobody confirmed.
-	// started records whether the status on disk names a row yet, which step 3b reads.
+	// started records whether the status on disk names a row yet.
 	started := st.CurrentProducer != ""
 	st.CurrentProducer = RowAt(s.Producers, st.CurrentProducer)
 	def, ok := findProducer(s.Producers, st.CurrentProducer)
@@ -259,7 +247,6 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		return StepResult{}, fmt.Errorf("shedengine: current_producer %q in %q names no producer in the list; the producer list has changed since the file was last written; way forward: %s moves the run onto a row that exists; valid producers: %s", st.CurrentProducer, s.StatusPath, gotoCommand(s.RunID, "<producer>"), strings.Join(names, ", "))
 	}
 
-	// Step 3, the pause and cancellation check.
 	// An operator's Ctrl-C and a parent deadline are operational stops, not failures.
 	// Both resume exactly like an explicit pause request.
 	//
@@ -287,9 +274,8 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		return StepResult{Next: st.CurrentProducer, State: StatePaused, Reason: reason, History: st.History}, nil
 	}
 
-	// Step 3a, the entry evaluation.
-	// A gated row the run has not entered runs its gate here.
-	// A row whose gate does not hold is skipped, possibly several in a chain.
+	// Step 3a: a gated row the run has not entered is skipped when its gate does not hold,
+	// possibly several in a chain.
 	// After a skip the status holds the row to call, so it is read again.
 	gated := def.EntryGate != nil && st.EnteredRow != def.Name
 	def, ended, err := s.enter(st, def)
@@ -333,18 +319,15 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		}
 	}
 
-	// Step 4: call the looked-up definition's producer.
 	startedAt := nowRFC3339()
 	outcome, output, callErr := def.Producer.Call(ctx)
 
-	// Steps 5 and 6 are computed in memory, then committed with one persist call for this iteration.
+	// The history entry and the route are committed with one persist call for this iteration.
 	// Written as two writes, a crash between them leaves current_producer naming the producer that just finished.
 	// The next step would re-call it and append a duplicate history entry.
-	// That defeats the crash-safety that step 5 provides.
+	// That defeats crash-safety.
 	//
-	// The history entry is appended or folded (see appendOrFold) onto a copy of the history read at step 1.
-	// The read slice is never mutated in place.
-	// An outcome the producer never reached records nothing at all; see the skip below.
+	// The history read from the status file is never mutated in place.
 	// routedTo is the row a Stuck verdict's OnStuck edge bounced the run to.
 	// It is empty on every entry that routed nowhere.
 	appendHistory := func(routedTo string) []HistoryEntry {
@@ -405,8 +388,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 
 	switch arm {
 	case armCancelledPause:
-		// Non-nil error with a cancelled context: the pause exit, exactly as step 3 takes it.
-		// The predicate is ctx.Err() != nil, not an errors.Is check against a cancellation sentinel.
+		// An operator stop is judged by ctx.Err() != nil, not an errors.Is check against a cancellation sentinel.
 		// The context's own state is ground truth about whether an operator stopped the run.
 		// It stays correct even if a producer wraps or discards the sentinel.
 		// A producer whose own derived context times out returns a deadline error while the parent is healthy:
@@ -425,11 +407,8 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// Non-nil error with a healthy context: an engine-level failure, never a producer verdict.
 		// It is never routed anywhere, and a human resolves it.
 		// No further producer is called.
-		// A persist failure is joined onto the producer failure, not returned in its place.
-		// The producer error is why the step halted, and the persist error is a second, independent fault.
+		// The producer error is why the step halted, and a persist error is a second, independent fault.
 		// Replacing one with the other would hide the failure that stopped the step, the only one an operator can act on.
-		// A classified failure is wrapped with the transient mark, persisted with its class, and returned marked.
-		// A refusal the producer marked is persisted with its kind.
 		if s.Transient != nil {
 			callErr = MarkTransient(s.Transient(callErr), callErr)
 		}
@@ -443,7 +422,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		return s.rerouteStuck(st, def, output, startedAt, arm)
 
 	case armHalt:
-		// A Halt Stuck blocks at its own row whatever the row's OnStuck, and is budget-exempt through appendHistory.
+		// A Halt Stuck blocks at its own row whatever the row's OnStuck, and is budget-exempt.
 		nextHistory := appendHistory("")
 		reason := stuckReason(output.Reason)
 		kind, clearPauseAfter := "", false
@@ -533,7 +512,6 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// Coercing it to Done would advance past a producer that may not have done its work.
 		nextHistory := appendHistory("")
 		failErr := fmt.Errorf("shedengine: producer %q returned an unrecognised outcome %q", def.Name, outcome)
-		// The persist error is joined onto the failure, not returned in its place.
 		if persistErr := s.persist(st.CurrentProducer, StateFailed, failErr.Error(), nextHistory, false, ""); persistErr != nil {
 			return StepResult{}, errors.Join(failErr, persistErr)
 		}
@@ -541,22 +519,20 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	}
 }
 
-// Run walks the loop in one call, from wherever the status file's current_producer sits.
+// Run drives the run from wherever the status file's current_producer sits.
 // It stops on pause or cancellation, blocked, awaiting, done, a yield, or an error.
-// A yield ends the loop with RunYielded and persists no verdict.
-// A run resumed from a halt or at its start takes the resume write before its producer's call.
-// A yield there leaves its status running with the run lock free.
+// A yield returns RunYielded and persists no verdict.
+// It leaves the status running with the run lock free, also on a run resumed from a halt or at its start.
 // Result is valid only when the returned error is nil.
-// Every hard-error path returns an unpopulated Result alongside its error, so check the error before reading Outcome.
-// The producer list carries no routing meaning once Done routes by OnDone.
-// It is storage, the order validate iterates in, and cosmetic display order.
+// Done routes by OnDone, so past the start the producer list's order carries no routing meaning.
+// It is storage, validation order and cosmetic display order.
 func (s *Shed) Run(ctx context.Context) (Result, error) {
 	if err := s.preflight(); err != nil {
 		return Result{}, err
 	}
 
 	// An OS advisory lock is reclaimed on process death, so a killed run never bricks a later resume.
-	// internal/state's per-write lock does not substitute for it.
+	// The per-write status lock does not substitute for it.
 	// That lock is held only for one write, never across a whole Call.
 	// Two concurrent runs could therefore both read the same current_producer and both spawn it.
 	runLock, locked, err := lock.AcquireWriteLockWithin(s.LockPath, lock.ProbeGrace)
@@ -607,12 +583,10 @@ func (s *Shed) Run(ctx context.Context) (Result, error) {
 	}
 }
 
-// Step runs exactly one iteration of the loop.
+// Step drives the run through exactly one iteration.
 // It holds the run lock for this one call only, and releases it before returning.
 //
-// Between steps no driver runs, so a caller can drive a shed one step at a time from outside.
-// An external supervisor can pause between steps, and a CLI verb can run once per human action.
-// Step refuses with ErrShedBusy while another driver holds the lock, rather than racing it.
+// Between steps no driver runs, so a shed can be driven, and paused, one step at a time from outside.
 func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 	if err := s.preflight(); err != nil {
 		return StepResult{}, err
@@ -639,7 +613,7 @@ func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 }
 
 // restoreUnderRunLock runs Restore, which must be called with the run lock held.
-// A done run is left as it is, and so is one with no status file, which the step that follows refuses.
+// A done run is left as it is, and so is one with no status file.
 // A restore error persists a blocked halt at the current row with the history unchanged.
 // It returns that result with true, so no producer is called.
 func (s *Shed) restoreUnderRunLock() (StepResult, bool, error) {
@@ -678,34 +652,28 @@ func (s *Shed) refuseUnderRunLock() error {
 }
 
 // nowRFC3339 returns the current UTC time formatted as RFC3339, the format of every history[].at value.
-// It reads the clock directly.
-// Shed has no injectable clock field, since adding one would widen the struct shape the design pins.
-// Tests assert the value structurally rather than by literal.
+// Do not add an injectable clock field to Shed for it: that would widen the struct shape the design pins.
 func nowRFC3339() string {
 	return time.Now().UTC().Format(time.RFC3339)
 }
 
-// episodeStuckCount counts the Stuck entries authored by def within its current episode.
-// The episode runs from the most recent Done by def or by a producer sharing def's non-empty Segment.
-// The scan returns at the first such Done.
-// Otherwise it counts the entries whose Producer is def's name and whose Outcome is Stuck.
-// Entries authored by other producers are skipped and never end the scan.
-// A Burler-round row returns only Stuck, so its episode ends when its segment's Bouncer passes.
-// Otherwise every later rework round would add to one ever-growing count.
-// A done entry written by the hard-failure arm also ends the scan.
-// That is accepted rather than special-cased.
-// State "failed" halts the run, so every later continuation is a fresh human-initiated act.
+// episodeStuckCount returns the number of Stuck entries authored by def within its current episode.
+// The episode begins after the most recent Done by def or by a producer sharing def's non-empty Segment.
+// A row that returns only Stuck thus has its episode ended when another producer of its Segment is Done;
+// otherwise every later rework round would add to one ever-growing count.
 // A skipped entry ends the episode as a Done does.
-// A Stuck entry whose BudgetExempt is true is skipped and never counted.
-// An OutcomeGoto entry is skipped like any other non-Done entry, so a goto keeps the spent budget.
-// An OutcomeReroute entry ends the episode when its RoutedTo target shares def.Segment.
+// An OutcomeReroute entry ends it when its RoutedTo target shares def.Segment.
 // When def.Segment is empty, the target must be def itself.
 // A target no longer in the list ends no episode.
+// A Done entry recorded for a failed call also ends the episode.
+// That is accepted: State "failed" halts the run, so every later continuation is a fresh human-initiated act.
+// A Stuck entry whose BudgetExempt is true is never counted.
+// An OutcomeGoto entry ends no episode, so a goto keeps the spent budget.
 // A BudgetCapped Stuck entry of def is the one a budget-exhausted halt wrote.
-// It ends the scan uncounted, unless the entry right after it is an OutcomeGoto entry.
-// In that case it is counted and the scan goes on.
+// It ends the episode uncounted, unless the entry right after it is an OutcomeGoto entry.
+// In that case it is counted and the episode reaches further back.
 // A resume writes no entry, so it grants one more budget; a goto onto the halted run grants none.
-// A GenerationStart Stuck entry of def is counted and ends the scan.
+// A GenerationStart Stuck entry of def is counted and begins the episode.
 // The count therefore reads 1 right after a generation starts.
 func episodeStuckCount(history []HistoryEntry, def ProducerDef, producers []ProducerDef) int {
 	name := def.Name
@@ -875,7 +843,7 @@ func effectiveMaxBounces(def ProducerDef, shedMax int) int {
 
 // The two reasons of a paused stop that no pause condition fired:
 // an operator's pause request, and a cancelled context.
-// They are never condition reasons, so a reader that classifies condition stops by prefix does not see them as one.
+// A reader that classifies condition stops by prefix does not see either as one.
 const (
 	reasonPauseRequested = "pause requested"
 	reasonCancelled      = "cancelled"
@@ -896,7 +864,7 @@ func labelled(text, by string) string {
 
 // routedState returns the state a routed running outcome of def persists.
 // It is StatePaused when the status file's pause_after names def, and StateRunning otherwise.
-// pause_after is read fresh, since an outside actor may have recorded it while def ran.
+// A pause_after recorded while def ran counts.
 // The paused reason is the pause_after reason, followed by the condition's own label when one is set;
 // the running reason is empty.
 func (s *Shed) routedState(def ProducerDef) (State, string, error) {

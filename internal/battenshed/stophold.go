@@ -14,7 +14,7 @@ const failArbiterStop = "battenshed: arbiter stop unreadable; holding nothing"
 // It also reports when the hold ended otherwise.
 // The hold covers only a blocked or awaiting status, so error stops keep the marker hold alone.
 // It records arbiterOffAt at the first eligible reading with the arbiter off.
-// A seam error warns once per episode through seamFailed, holds nothing and ends at the episode's since.
+// A seam error is only logged, once per episode; it holds nothing and ends at the episode's since.
 // A later good read recovers the seam.
 func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, now, parkAt time.Time, parkFound bool) (holding bool, end time.Time) {
 	since := p.episode.since
@@ -51,8 +51,8 @@ func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, n
 // a park marker at or after since ends it at the marker's time;
 // a hand-over settle record at or after since, the Go driver's own, lets it run past that marker;
 // an attempt's hand-on at or after since ends it at that time;
-// the backstop ends it once now reaches since plus the timeout plus noticeReportWait;
-// with an attempt, it also waits for the attempt's deadline plus noticeReportWait.
+// the backstop ends it once now reaches since plus the timeout plus the wait for the driver's stop report;
+// with an attempt, it also waits for the attempt's deadline plus that wait.
 // Every end time comes from a record or the backstop, and none is before since.
 func StopHold(reading ChildArbiterStop, since, now, parkAt time.Time, parkFound bool, offSeen time.Time) (holding bool, end time.Time) {
 	if !reading.Eligible {

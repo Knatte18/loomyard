@@ -1,5 +1,6 @@
 // loopenvelope.go builds what the loop reports.
-// That is the `loop` object beside the stop step's short envelope, the detail of a stop, the record of an interrupted step and the report of an arming refusal of the --until-stop invocation itself.
+// That is the `loop` object beside the stop step's short envelope, the detail of a stop,
+// the record of an interrupted step and the report of an arming refusal of the --until-stop invocation itself.
 
 package shedverbs
 
@@ -36,7 +37,8 @@ type loopRestep struct {
 	Transient string
 }
 
-// loopObject is the `loop` object of the loop's envelope; its key set is closed at the keys fields lists.
+// loopObject is the `loop` object of the loop's envelope;
+// its key set is closed at the keys fields lists.
 type loopObject struct {
 	Steps           int
 	FirstProducer   string
@@ -89,7 +91,7 @@ func (o loopObject) fields() map[string]any {
 	return fields
 }
 
-// loopEnvelope is the stop step's short envelope fields plus the loop object under `loop`.
+// loopEnvelope returns the stop step's short envelope fields plus the loop object under `loop`.
 func loopEnvelope(step map[string]any, loop loopObject) map[string]any {
 	envelope := make(map[string]any, len(step)+1)
 	for key, value := range step {
@@ -100,7 +102,6 @@ func loopEnvelope(step map[string]any, loop loopObject) map[string]any {
 }
 
 // interruptedError returns the message of an interrupted stop and the way-forward clause that follows it.
-// The envelope and the status file's error both name that way forward.
 // For DeliberateStopCause the way forward says lym ended the loop on purpose,
 // so the run is stepped again only when it is meant to go on.
 // For ResumeStopCause it says the run's next driver re-steps the run.
@@ -122,8 +123,8 @@ func interruptedCauseText(cause string) string {
 }
 
 // ResumeStopFailure reports whether status is the failed stop of a loop lym ended for the run's next driver.
-// It reads the cause clause of the status's error, the one mark of that cause the status file keeps.
-// A driver that finds the run failed tells such a stop from every other failure by it, and re-steps it.
+// The cause clause of the status's error is the one mark of that cause the status file keeps.
+// A driver that finds the run failed with such a stop re-steps it.
 func ResumeStopFailure(status shedengine.Status) bool {
 	return status.State == shedengine.StateFailed && strings.Contains(status.Error, " "+interruptedCauseText(ResumeStopCause))
 }
@@ -163,8 +164,9 @@ func stdoutErrEnvelope(stdout []byte) (map[string]any, bool) {
 	return envelope, true
 }
 
-// stopDetail composes the detail of a stop: the step's error or reason, the transient class, a note on how the stop came about, then the WARN and ERROR lines of the told trace files and their last lines.
-// The detail is capped at detailLineBudget lines and detailByteBudget bytes.
+// stopDetail composes the detail of a stop: the step's error or reason, the transient class,
+// a note on how the stop came about, then the WARN and ERROR lines of the told trace files and their last lines.
+// The detail is capped at a line budget and a byte budget.
 func stopDetail(stepErr, reason, transient, note string, traceFiles []string) string {
 	var lines []string
 	if stepErr != "" {
@@ -203,7 +205,8 @@ func stopDetail(stepErr, reason, transient, note string, traceFiles []string) st
 	return capDetail(lines)
 }
 
-// capDetail joins lines, and when they pass the line or byte budget keeps the leading ones and ends the detail with a marker inside the budgets.
+// capDetail joins lines, and when they pass the line or byte budget
+// keeps the leading ones and ends the detail with a marker inside the budgets.
 func capDetail(lines []string) string {
 	const marker = "[detail truncated]"
 	joined := strings.Join(lines, "\n")
@@ -222,7 +225,7 @@ func capDetail(lines []string) string {
 	return strings.Join(append(kept, marker), "\n")
 }
 
-// ArmStop carries what ReportLoopArmError needs to stop a run whose --until-stop invocation failed to arm:
+// ArmStop carries what is needed to stop a run whose --until-stop invocation failed to arm:
 // the run's id, the paths of its status file and of the three locks that say who owns it, and the loop's pid and envelope files.
 // LoopID is the id the loop's keeper or the loop process was started with, and is empty for the waiter's own invocation.
 type ArmStop struct {
@@ -238,11 +241,13 @@ type ArmStop struct {
 
 // ReportLoopArmError prints the refusal err raised while a --until-stop step was being armed, and returns the exit code.
 // A KindlessRefusal prints a bare error line.
-// Any other error prints the bootstrap envelope of ReportArmError plus a loop object that stopped on error with no step run.
+// Any other error prints the bootstrap error envelope plus a loop object that stopped on error with no step run.
 // It also writes the status file failed when the file exists and no live loop holds the loop lock.
-// With the lock free and a pid file present it first kills the dead loop's recorded step tree, and it leaves the pid file for the next invocation to report as a dead loop.
-// A held loop lock, or another holder of the run lock, writes nothing and makes the stop busy.
-// With LoopID set and the stop not busy, the envelope is written as the loop envelope file under that id, for the waiter that spawned the loop to print, instead of being printed.
+// With the lock free and a pid file present it first kills the dead loop's recorded step tree,
+// and it leaves the pid file in place as the record of the dead loop.
+// When the status file exists, a held loop lock, or another holder of the run lock, writes nothing and makes the stop busy.
+// With LoopID set and the stop not busy,
+// the envelope is written as the loop envelope file under that id instead of being printed.
 func ReportLoopArmError(out io.Writer, stop ArmStop, err error) int {
 	var kindless KindlessRefusal
 	if errors.As(err, &kindless) {

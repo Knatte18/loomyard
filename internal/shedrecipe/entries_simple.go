@@ -1,5 +1,4 @@
-// entries_simple.go implements the constructors of the registry rows that take at most one Config key:
-// preflightEntry, finalizeEntry and stubEntry.
+// entries_simple.go implements the constructors of the registry rows that take at most one Config key.
 
 package shedrecipe
 
@@ -15,8 +14,8 @@ import (
 )
 
 // preflightEntry is the Constructor for the "Preflight" registry row.
-// It validates Env.Cwd and returns preflightshed.NewPreflightWithChecks(name, env.Cwd, checks);
-// its checks are the Env fields named Preflight<check>, one per field of preflightshed.Checks.
+// It takes no Config key and returns the row's producer over Env.Cwd, which must be absolute.
+// The producer's checks are the Env fields named Preflight<check>.
 func preflightEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
@@ -30,8 +29,6 @@ func preflightEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 
 // landingRowDeps returns a copy of env.Landing whose GateKey is the key the row's optional "gate_key" string names.
 // When the row names no key, or an empty one, GateKey is the row name in lower case.
-// The copy keeps Env run-wide: each landing row sets its own key on its own Deps.
-// A non-string "gate_key" is refused naming the entry, the row, the key and the way forward.
 // "gate_key" selects only which key of the hub's gate.yaml the row runs,
 // and the key's tiers and scope stay hub-file only.
 func landingRowDeps(entry string, row RowIdentity, cfg Config, env Env) (landingshed.Deps, error) {
@@ -50,18 +47,12 @@ func landingRowDeps(entry string, row RowIdentity, cfg Config, env Env) (landing
 	return deps, nil
 }
 
-// finalizeEntry is the Constructor for the "Finalize" registry row.
-// It returns landingshed.NewFinalize over a copy of env.Landing whose GateKey is the row's,
-// and it wraps that constructor's own error with this package's error-text prefix rather than surfacing it raw.
+// finalizeEntry builds the producer of the "Finalize" registry row
+// over a copy of env.Landing whose GateKey is the row's.
 //
 // The optional "gate_key" string names the key of the hub's gate.yaml the row runs after its merge-in.
 // Without it, or with an empty one, the key is the row name in lower case.
-// Finalize's own identity is the constant finalizeName in internal/landingshed.
-// The coverage-guard test in internal/loomrecipe/coverage_guard_test.go pins the registry key of this row:
-// the registry key "Finalize" must match that constant.
-//
-// It validates no Env field of its own:
-// landingshed.NewFinalize already rejects the nil closures in landingshed.Deps.
+// The registry key "Finalize" must match the producer's own identity, which a coverage-guard test pins.
 func finalizeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg, "gate_key"); err != nil {
 		return nil, err
@@ -78,7 +69,7 @@ func finalizeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 }
 
 // stubEntry is the Constructor for the "Stub" registry row.
-// It validates no Env field and returns loomshed.NewStub(name).
+// It takes no Config key, needs no Env field and returns a stub producer under the row's name.
 func stubEntry(row RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err

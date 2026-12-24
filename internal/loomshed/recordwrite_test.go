@@ -1,4 +1,5 @@
-// recordwrite_test.go covers the Record-Write producer over a temp directory and fake seams: the files it writes from the board entry body, what it leaves alone on a resume, and its stops.
+// recordwrite_test.go covers the Record-Write producer over a temp directory and fake seams:
+// the files it writes from the board entry body, what it leaves alone on a resume, and its stops.
 
 package loomshed
 
@@ -16,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// recordWriteFixture is a Record-Write producer over a temp discussion directory, with a counting commit seam and a stored-record seam that finds no record.
+// recordWriteFixture is a Record-Write producer over a temp discussion directory,
+// with a counting commit seam and a stored-record seam that finds no record.
 type recordWriteFixture struct {
 	producer    shedengine.ShedProducer
 	deps        RecordWriteDeps

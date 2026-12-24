@@ -1,6 +1,4 @@
 // step_fold_test.go covers the fold of consecutive identical budget-exempt Stucks through a real Shed.Step.
-// The fold lands inside the step's single persist.
-
 package shedengine
 
 import (

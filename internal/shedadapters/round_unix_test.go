@@ -13,10 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestResolveRound_NonNotExistStatErrorIsReturned arranges a stat failure that is not fs.ErrNotExist.
-// The failure is a permission error from an unsearchable run dir, and it must surface as an error.
-// Read as absence, it would truncate the scan or re-seed an already-judged segment.
-// Skipped when running as root, which bypasses directory permission checks.
 func TestResolveRound_NonNotExistStatErrorIsReturned(t *testing.T) {
 	tiergate.Require(t, 0)
 	if os.Geteuid() == 0 {
@@ -30,9 +26,11 @@ func TestResolveRound_NonNotExistStatErrorIsReturned(t *testing.T) {
 	}
 	writeRoundFileWith(t, filepath.Join(dir, reportName(1)), "report")
 
-	// Remove the directory's search (execute) bit, so a stat inside it fails with a permission error.
+	// A stat inside a directory without its search (execute) bit fails with a permission error.
 	permkit.Chmod(t, dir, 0o000)
 
+	// A stat error other than fs.ErrNotExist, read as absence, would truncate the scan
+	// or re-seed an already-judged segment.
 	got, err := ResolveRound(dir, reportName)
 	if err == nil {
 		t.Fatalf("ResolveRound(%q, ...) = %d, nil; want a non-nil error from the permission-denied stat", dir, got)

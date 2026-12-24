@@ -1,6 +1,6 @@
 // pushlockholder.go holds the holder record of fabric's records push lock, fabric.push.lock.
-// The process that holds the lock writes its pid and the time it took the lock beside it,
-// so a bounded push that gives up on the lock can name that holder.
+// The record, kept beside the lock, holds the holder's pid and the time it took the lock,
+// so that a busy report can name that holder.
 
 package fabricengine
 
@@ -20,15 +20,14 @@ import (
 // pushLockHolderFile is the name of the holder record kept beside fabric.push.lock in the lock directory.
 const pushLockHolderFile = "fabric.push.holder"
 
+// pushLockHolderPath returns the path of the push lock's holder record in lockDir.
 func pushLockHolderPath(lockDir string) string {
 	return filepath.Join(lockDir, pushLockHolderFile)
 }
 
 // holdPushLock writes this process's holder record beside the push lock in lockDir and returns the release of both.
-// The release removes the record before it releases the lock,
-// so a holder never removes the record of the holder after it.
-// A record that cannot be written or removed is logged at Warn and the lock is still held and released.
-// The record only feeds a busy report.
+// The release never removes the record of a later holder.
+// A failure to write or remove the record is only logged at Warn, since the record only feeds a busy report.
 func holdPushLock(held *lock.FileLock, lockDir string, now time.Time) func() error {
 	path := pushLockHolderPath(lockDir)
 	content, err := json.Marshal(fabriccore.PushLockHolder{PID: os.Getpid(), Since: now.UTC()})

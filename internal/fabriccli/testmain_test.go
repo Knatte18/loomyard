@@ -1,7 +1,5 @@
-// testmain_test.go wires the package's test binary into the hermetic git test environment.
-// gitkit.HermeticGitEnv() runs once before any test.
+// testmain_test.go wires the package's test binary into the hermetic git test environment and tmux isolation.
 // The git-spawning fixtures of fabriccli never inherit the operator's global gitconfig (see PATTERN-test-isolation).
-// The binary also runs under tmux isolation through testmain.Main.
 
 package fabriccli_test
 
@@ -24,8 +22,7 @@ import (
 // so no parallel verb repoints the sink in between.
 var traceSinkMu sync.RWMutex
 
-// TestMain runs gitkit.HermeticGitEnv() before any test spawns git, then runs the tests under testmain.Main.
-// The add verb's pair push runs in the foreground: a detached one would fork this test binary,
+// TestMain runs the tests with the add verb's pair push in the foreground: a detached one would fork this test binary,
 // and the tests read the pushed branches on the remote.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()

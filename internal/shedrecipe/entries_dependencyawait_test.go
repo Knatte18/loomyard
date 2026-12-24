@@ -37,9 +37,6 @@ func filledRealignSeams(env Env, snapshotsDir string, landingCommits func(from, 
 	return deps
 }
 
-// TestDependencyAwaitEntry_RealignFixer covers the re-align fixer seam:
-// the range starting at the merge record's task base, the findings and entries crossing between the two packages,
-// and each refusal naming what it lacks.
 func TestDependencyAwaitEntry_RealignFixer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -150,7 +147,6 @@ func (formatChecksPlanIndex) ValidateFormat(plan *planparser.Plan, worktreeRoot 
 	return findings, nil
 }
 
-// TestDependencyAwaitEntry_PlanGate covers the plan gate seam: the snapshot exemption set aside, and a nil index refused.
 func TestDependencyAwaitEntry_PlanGate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -176,6 +172,7 @@ func TestDependencyAwaitEntry_PlanGate(t *testing.T) {
 			t.Fatalf("write the plan-ahead record: %v", err)
 		}
 
+		// The plan gate sets the snapshot exemption aside, so the dependency's snapshot plan does not excuse the file.
 		findings, err := filledRealignSeams(env, "", nil).PlanGate()
 
 		missing := slices.ContainsFunc(findings, func(f loomshed.PlanGateFinding) bool {
@@ -197,7 +194,6 @@ func TestDependencyAwaitEntry_PlanGate(t *testing.T) {
 	})
 }
 
-// TestDependencyAwaitEntry covers the refusal of an unknown and of a missing phase.
 func TestDependencyAwaitEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -221,8 +217,6 @@ func TestDependencyAwaitEntry(t *testing.T) {
 	}
 }
 
-// TestDependencyAwaitEntry_RealignCap covers the re-align cap the after-plan row reads at call time:
-// the setting's value, a row naming no setting, and a value below 1, each refusal naming its way forward.
 func TestDependencyAwaitEntry_RealignCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -265,7 +259,6 @@ func TestDependencyAwaitEntry_RealignCap(t *testing.T) {
 	}
 }
 
-// TestRenderLandingCommits covers the line the fixer reads: each dependency in slug order, one with none named so.
 func TestRenderLandingCommits(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -275,8 +268,6 @@ func TestRenderLandingCommits(t *testing.T) {
 	}
 }
 
-// TestDependencyAwaitEntry_WritesTheMergeRecordAnew covers a row re-entered after its merged-tip mark.
-// A merge record that is gone or does not decode is written anew, and the row settles.
 func TestDependencyAwaitEntry_WritesTheMergeRecordAnew(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -297,6 +288,7 @@ func TestDependencyAwaitEntry_WritesTheMergeRecordAnew(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// The seeded plan-ahead record stands for a row re-entered after its merged-tip mark.
 			err := loomshed.UpdatePlanAhead(env.DependencyAwait.RecordPath, env.DependencyAwait.RecordLockPath, func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
 				return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictWait, MergedTip: "tip"}, nil
 			})

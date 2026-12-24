@@ -1,11 +1,5 @@
-// roleguard.go refuses the mutating `lym fabric` verbs from a sandboxed task-session role.
-// It classifies each subcommand as a reader that a sandboxed role may run, or as a verb it may not.
-// A merge task's writer and a sampler session may also run the merge verbs.
-// A research or driver run's darn writer may add and remove its own bench pairs.
-// Any sandboxed role may run every verb in a hub under its own worktree's sandbox root.
-// A push carrying the hidden path flags passes only for the role's own pair, a pair under that root,
-// or a bench pair its darn writer's run may touch.
-// The refusal text is built here as well.
+// roleguard.go guards the mutating `lym fabric` verbs against a sandboxed task-session role:
+// it decides which invocations such a role may run, and words the refusal of the others.
 
 package fabriccli
 
@@ -51,9 +45,8 @@ func verbTargetDir(cmd *cobra.Command) (string, error) {
 }
 
 // resolveThroughExistingAncestor returns path with the symlinks of its deepest existing ancestor resolved.
-// The part below that ancestor, which does not exist yet, is re-joined unchanged.
-// It reports false when no ancestor can be resolved.
-// It also reports false when a path on the way exists but cannot be resolved, such as a dangling link.
+// The part below that ancestor, which does not exist yet, is unchanged.
+// The boolean result reports whether path could be resolved.
 func resolveThroughExistingAncestor(path string) (string, bool) {
 	current := filepath.Clean(path)
 	var missing []string
@@ -92,11 +85,7 @@ func worktreeOwningRecordsDir(dir string) string {
 // The sandbox root is `.lym/harden-sandbox` at the worktree's anchor.
 // That worktree is named by the name's slug and sits in the hub whose recorded shortname is the name's shortname.
 // dir is judged where it lands, with the symlinks of its deepest existing ancestor resolved.
-// A link therefore counts where it points.
 // A clone's destination that does not exist yet counts where it would be made.
-// A worktree's `.lym` is a link into its records sibling.
-// A dir in its resolved form therefore maps back to the worktree it belongs to.
-// The sandbox root the worktree itself holds must be the directory dir lies under.
 func inOwnSandboxRoot(dir string, name agentname.Name) bool {
 	current, ok := resolveThroughExistingAncestor(dir)
 	if !ok {
@@ -134,8 +123,8 @@ func isOwnSandboxRoot(root string, name agentname.Name) bool {
 	}
 }
 
-// strandHubWorktree returns the location of worktree and reports whether it passes three checks.
-// worktree is a worktree root, its name passes named, and its hub records the strand name's shortname.
+// strandHubWorktree returns the location of worktree and reports whether worktree is a worktree root,
+// its name passes named, and its hub records the strand name's shortname.
 func strandHubWorktree(worktree string, name agentname.Name, named func(worktreeName string) bool) (*lymcwd.Location, bool) {
 	location, err := lymcwd.ResolveWorktree(worktree)
 	if err != nil || !named(location.WorktreeName) || location.WorktreePath() != worktree {
@@ -182,9 +171,7 @@ var benchPairProfiles = []string{runprofile.ResearchProfile, runprofile.DriverPr
 // benchPairAdmitted reports whether the run of the task worktree at task may touch the bench pair benchSlug.
 // It may when the run's identity record there names the darn recipe and the research or driver profile,
 // and no batten run directory on the prime names benchSlug, which would make the pair another run's.
-// The run's seed writes the record with the profile the run took.
-// That is the entry's own, else light for a discussed entry, else the recipe's default.
-// The board is not read, so a slug that only a board entry names is not caught.
+// A slug that only a board entry names is not caught.
 // A non-nil error says why an otherwise admitted run is barred from the pair, or which read failed.
 func benchPairAdmitted(task *lymcwd.Location, benchSlug string) (bool, error) {
 	run, found, err := shedrun.ReadRunUsageRecord(shedrun.UsageDir(task))
@@ -212,7 +199,7 @@ func benchPairAdmitted(task *lymcwd.Location, benchSlug string) (bool, error) {
 	return true, nil
 }
 
-// primeThroughGit returns the location of the hub's prime worktree, as git's own worktree list names it.
+// primeThroughGit returns the location of the hub's prime worktree.
 func primeThroughGit(location *lymcwd.Location) (*lymcwd.Location, error) {
 	name, err := fabricengine.PrimeName(location)
 	if err != nil {
@@ -298,7 +285,7 @@ func benchPairVerb(cmd *cobra.Command, name agentname.Name) (bool, error) {
 	return benchPairAdmitted(location, args[0])
 }
 
-// benchPairWayForward is the clause a darn writer's refused add or remove carries.
+// benchPairWayForward returns the clause a darn writer's refused add or remove carries.
 // It names the bench pairs the writer may make itself.
 func benchPairWayForward(taskSlug string) string {
 	return fmt.Sprintf("; a darn writer on a run with profile %s adds and removes its own bench pairs itself: "+
@@ -306,7 +293,7 @@ func benchPairWayForward(taskSlug string) string {
 		strings.Join(benchPairProfiles, " or "), taskSlug+darnengine.BenchPairSlugInfix, taskSlug+darnengine.BenchPairSlugInfix, taskSlug+darnengine.BenchPairSlugInfix)
 }
 
-// taskSessionRefusal is the refusal of `lym fabric <verb>` from the task session strandName, naming its ways forward.
+// taskSessionRefusal returns the refusal of `lym fabric <verb>` from the task session strandName, naming its ways forward.
 func taskSessionRefusal(verb, strandName string) string {
 	return fmt.Sprintf("lym fabric %s is refused from the task session %s outside a hub under its worktree anchor's %s; "+
 		"build a scratch hub as a hubforge test fixture instead, or run it in a hub made with `lym harden sandbox new` under <anchor>/%s, "+
@@ -316,7 +303,6 @@ func taskSessionRefusal(verb, strandName string) string {
 
 // mergeTaskVerb reports whether this invocation of cmd is one a merge in the session's own worktree needs:
 // merge-in, merge-stage, and merge in its --continue and --abort forms.
-// The merge form that takes a branch is not one of them: a run's Finalize performs it.
 func mergeTaskVerb(cmd *cobra.Command) bool {
 	switch cmd.Name() {
 	case "merge-in", "merge-stage":
@@ -351,18 +337,17 @@ func readerVerb(cmd *cobra.Command) bool {
 // It returns "" when the invocation may go on.
 // A sandboxed role is a name that parses with a slug and a role other than the driver and the orch.
 // An unset, empty, unparseable or slug-free name passes.
-// A push child carrying the hidden path flags inherits the strand name of the process that spawned it.
-// So a push passes when every path it names is the role's own worktree, that worktree's records sibling,
-// or a path under the role's own sandbox root; a path flag on any other subcommand is refused.
-// The hidden teardown child a removal spawns inherits the strand name the same way, so it passes too.
-// A merge task's writer passes on the verbs its work is, since the merge of the parent branch is that task.
-// A sampler session passes on the same verbs, since it takes its parent branch in itself.
+// A push carrying the hidden path flags passes when every path it names is the role's own worktree,
+// that worktree's records sibling, or a path under the role's own sandbox root;
+// a path flag on any other subcommand is refused.
+// The hidden teardown child of a removal passes.
+// A merge task's writer and a sampler session pass on the merge verbs.
 // A darn writer on a research or driver run passes on adding and removing its own bench pairs from its task worktree.
-// It also passes on a push of such a pair, so a bench or trial makes its pairs without the orch.
-// Any verb passes when the directory it acts in lies under the sandbox root of the role's own worktree,
-// so a hardener round drives its own sandbox hubs while a verb aimed at the real hub stays refused.
-// The guard reads the strand name and the paths the call names, so it stops a mistaken call.
-// It does not stop a session that rewrites the variable or makes a sandbox root of its own.
+// It also passes on a push of such a pair.
+// Without a path flag, any verb passes when the directory it acts in lies under
+// the sandbox root of the role's own worktree.
+// The guard stops a mistaken call.
+// It does not stop a session that rewrites the variable holding its strand name or makes a sandbox root of its own.
 func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 	name, err := agentname.Parse(strandName)
 	if err != nil || name.Slug == "" {

@@ -1,6 +1,5 @@
 // registry.go declares the registry of recipe-row engine names and the Lookup and Names functions over it.
-// The registry is one map[string]Constructor literal, and it declares every engine name a recipe row can name.
-// Lookup and Names are the only two ways a caller reaches it.
+// It declares every engine name a recipe row can name.
 
 package shedrecipe
 
@@ -9,16 +8,13 @@ import (
 	"sort"
 )
 
-// registry is the single place every recipe row's engine name is declared.
-// It maps each name to the Constructor that builds it.
-// BlockGates is a second closed table: the checks a block row's gate is chosen from.
-// No registry entry builds them.
-//
-// Any new entry's coverage is checked in exactly one place:
-// the coverage guard in this package's external test package.
-//
-// init() self-registration was rejected: the entries live in packages this one imports directly.
-// Registering them from init would depend on link-time blank imports, an indirection with no benefit here.
+// registry maps each engine name a recipe row can name to the Constructor that builds it,
+// and is the single place every recipe row's engine name is declared.
+// The checks a block row's gate is chosen from form a second closed table, and no entry here builds them.
+// A new entry's coverage is checked in exactly one place: the coverage guard in this package's external test package.
+// Never register an entry from init():
+// the entries live in packages this one imports directly,
+// and registering from init would depend on link-time blank imports, an indirection with no benefit here.
 var registry = map[string]Constructor{
 	enginePreflight:       preflightEntry,
 	engineDarnWrite:       darnWriteEntry,
@@ -59,7 +55,7 @@ var registry = map[string]Constructor{
 	"RaddleFile":          raddleFileEntry,
 }
 
-// The registry's engine names that code outside the registry also reads.
+// Engine names of the registry.
 const (
 	enginePreflight       = "Preflight"
 	engineDarnWrite       = "DarnWrite"
@@ -97,9 +93,6 @@ var LoomBuildEngines = []string{"Implementer", "DarnWrite", "BeamAwait", "Sample
 const LoomFinalizeEngine = "Finalize"
 
 // Lookup resolves name against the registry, returning its Constructor.
-//
-// An empty name is an error, not a default.
-// No default engine makes sense here: every recipe row must name one explicitly.
 func Lookup(name string) (Constructor, error) {
 	if name == "" {
 		return nil, fmt.Errorf("shedrecipe: engine name must not be empty")
@@ -112,10 +105,6 @@ func Lookup(name string) (Constructor, error) {
 }
 
 // Names returns every registered engine name, sorted, in a freshly allocated slice each call.
-// Mutating the returned slice never affects a later call or the registry itself.
-//
-// It gives the coverage guard and the future recipe loader a stable enumeration.
-// Neither reaches into registry directly.
 func Names() []string {
 	names := make([]string, 0, len(registry))
 	for name := range registry {

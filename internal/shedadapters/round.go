@@ -16,10 +16,9 @@ import (
 	"strings"
 )
 
-// ResolveRound returns the highest round N for which reportName(N) names an existing file inside runDir.
-// It scans upward from 1 and stops at the first absent round.
+// ResolveRound returns the highest round N such that reportName(n) names an existing file inside runDir
+// for every n from 1 to N.
 // It returns 0 when reportName(1) does not exist, which is a non-error answer meaning no round has been run yet.
-// The return value is the round to judge, and the round to write is that value plus one.
 func ResolveRound(runDir string, reportName func(round int) string) (int, error) {
 	info, err := os.Stat(runDir)
 	if err != nil {
@@ -63,21 +62,20 @@ func ledgerPath(runDir string, round int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-bouncer-ledger.md", round))
 }
 
-// factsPath returns the path of the per-round facts file for round inside runDir.
-// The file is an input the judge reads, regenerated before every judge call,
-// so it is not one of the judge's declared outputs.
+// factsPath returns the path of the facts file for round inside runDir.
+// The file is an input to the judge, not one of its declared outputs.
 func factsPath(runDir string, round int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-facts.md", round))
 }
 
 // circlingDecisionPath returns the path of the circling decision file for round inside runDir.
-// The file lives in the run directory, so it is committed with the run.
+// The file is committed with the run.
 func circlingDecisionPath(runDir string, round int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-circling-decision.md", round))
 }
 
 // escalationPath returns the path of the escalation brief file for round inside runDir.
-// The file lives in the run directory, so it is committed with the run.
+// The file is committed with the run.
 func escalationPath(runDir string, round int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-escalation.md", round))
 }
@@ -100,9 +98,8 @@ func parentNoticePath(runDir string, round int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-parent-notice.md", round))
 }
 
-// judgeOutputs returns the three files one judge pass for round declares as its shuttle run's OutputFiles:
+// judgeOutputs returns the output files of one judge pass for round:
 // the verdict, the ledger, and the next round's focus file, in the order the judge prompt's markers are filled from.
-// The set is built in one place because shuttleengine.Attach set-matches a persisted run.json against it.
 // The judge spawn and every probe for a live judge must name byte-identical paths.
 // Otherwise a probe silently matches nothing, which at the call site looks the same as having no live agent.
 func judgeOutputs(runDir string, round int) []string {
@@ -115,8 +112,7 @@ func judgeOutputs(runDir string, round int) []string {
 
 // FocusPath returns the path of the focus file for round inside runDir.
 // round is the round the file targets, not the round that wrote it.
-// A judge call for round N writes round-<N+1>-focus.md,
-// so the round producer reads its own round's focus file with no off-by-one reasoning.
+// A judge call for round N writes round-<N+1>-focus.md.
 func FocusPath(runDir string, round int) string {
 	return filepath.Join(runDir, fmt.Sprintf("round-%d-focus.md", round))
 }
@@ -170,7 +166,6 @@ func OutputRound(path string) (int, bool) {
 
 // ReviewRounds summarizes one review segment's directory from the file names directly in it.
 // A round is a round number that has a `round-<N>-review.md`.
-// A numbered round holding only a focus file does not count.
 // Outcome is the last such round's, and EscalatedRounds lists, ascending, every round number holding an escalation file.
 // A name it does not recognise is ignored.
 func ReviewRounds(names []string) RoundSummary {

@@ -48,7 +48,7 @@ type RemoveFacts struct {
 	Worktree string
 	// TaskPath is where the pair's task worktree sits.
 	TaskPath string
-	// Rerun is the command that retries the removal, empty when its caller named none.
+	// Rerun is the command that retries the removal, empty when none was named.
 	Rerun        string
 	OriginRemote string
 	// DiscardTask has the removal's remote job discard the slug's task branch after its own steps, landed or not.
@@ -242,11 +242,12 @@ func (f RemoveFacts) ownTaggedTip() string {
 	return f.OwnRecordsTip
 }
 
-// Removal is the rule of a removal that passed its refusals and holds the pair's teardown lock.
-// It commits the pending records, then tags the records tip and removes the worktrees and the local task branch.
+// Removal answers the next read or actions of a removal that passed its refusals and holds the pair's teardown lock.
+// It lists the commit of the pending records,
+// then the tag of the records tip and the removals of the worktrees and the local task branch.
 // A pair a checkout left on another branch has the slug's own records tip tagged before any removal too,
 // and the slug's own local records and code branches deleted after the task branch.
-// Outside local mode it then hands the remote steps over.
+// Outside local mode it then lists the hand-over of the remote steps.
 // A failed action ends the removal, with the exceptions that follow.
 // A failed sibling removal that left no sibling worktree behind does not end it.
 // A failed prune of the records registrations does not either: the sibling removal is still run after it.
@@ -274,7 +275,7 @@ func Removal(snapshot Snapshot) Answer {
 		}
 		return Answer{Actions: removalWorktreeActions(facts), Reread: []Field{FieldRemovedPair}}
 	case ActionWorktreeRemove, ActionWorktreePrune:
-		// A failed prune ended its list ahead of the sibling removal, which resolves the records repository itself.
+		// A failed prune ended its list ahead of the sibling removal, which does not depend on the prune.
 		if !done && last.Action.Kind == ActionWorktreePrune && last.Action.Store == StoreRecords {
 			return Answer{Actions: []Action{removalSibling(facts)}, Reread: []Field{FieldRemovedPair}}
 		}
@@ -349,7 +350,7 @@ func (f RemoveFacts) landedOn() string {
 }
 
 // removalTaskBranch answers the delete of the local task branch, when there is one.
-// The gate keeps the branch unless its work is on another ref or landed on the recorded parent.
+// The branch is kept unless its work is on another ref or landed on the recorded parent.
 // A pair that lands by ancestry has its branch kept unless its commits are on another ref.
 func removalTaskBranch(snapshot Snapshot) Answer {
 	facts := snapshot.Remove
@@ -378,7 +379,7 @@ func removalOwnBranches(snapshot Snapshot) Answer {
 }
 
 // removalOwnBranchActions returns the deletes of the slug's own local branches.
-// The code branch goes through the same gate as the task branch.
+// The code branch is kept on the same terms as the task branch.
 func removalOwnBranchActions(facts RemoveFacts) []Action {
 	if facts.ownBranch() == "" {
 		return nil

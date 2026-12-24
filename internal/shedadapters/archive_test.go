@@ -1,3 +1,5 @@
+// archive_test.go tests the archiving of stale output files and of a whole run directory.
+
 package shedadapters
 
 import (
@@ -9,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// fixedClock returns a clock that always reads instant.
 func fixedClock(instant time.Time) func() time.Time {
 	return func() time.Time { return instant }
 }
@@ -19,7 +22,6 @@ var archiveTestInstant = time.Date(2026, 8, 16, 15, 13, 26, 0, time.UTC)
 func TestArchiveStaleOutputs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// Each step creates its files, then archives its listed names.
 	// A listed name that was never created is an absent entry.
 	type step struct {
 		create  []string

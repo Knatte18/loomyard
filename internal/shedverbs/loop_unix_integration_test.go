@@ -1,8 +1,7 @@
 //go:build !windows
 
-// loop_unix_integration_test.go holds the loop tests that rely on Unix processes:
-// the one that kills the child tree through its process group, which Windows replaces with a named job,
-// and those that run the loop's keeper over real shell processes and signals.
+// loop_unix_integration_test.go holds the loop and keeper tests
+// that rely on real Unix processes, process groups and signals.
 
 package shedverbs
 
@@ -28,8 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoopIntegration_ProcessTree runs the loop and its keeper over real processes.
-// It pins that no step tree outlives its loop and that every process exit is marked.
 func TestLoopIntegration_ProcessTree(t *testing.T) {
 	tiergate.Require(t, 1)
 	tests := []struct {
@@ -214,6 +211,8 @@ func (c groupChild) Quit() error             { return nil }
 func (c groupChild) Kill() error             { return nil }
 func (c groupChild) Record() proc.TreeRecord { return c.record }
 
+// assertPanicKillsTheInFlightStepTree checks that a loop that panics with a step child in flight
+// stops as interrupted and kills the child's process tree.
 func assertPanicKillsTheInFlightStepTree(t *testing.T) {
 	sleeper := execkit.Command("sleep", "60")
 	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -246,7 +245,10 @@ func assertPanicKillsTheInFlightStepTree(t *testing.T) {
 	waitUntil(t, 30*time.Second, "the panicked loop's in-flight step tree to be killed", func() bool { return processEnded(pid) })
 }
 
-// A lym end signals the loop and its step child together, and the child can be reaped first.
+// assertSignalledChildStaysRecorded checks that a step child ended by a terminating signal stays recorded,
+// and that one that exited on its own is cleared.
+// A lym end signals the loop and its step child together,
+// and the child can be reaped first.
 func assertSignalledChildStaysRecorded(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -299,6 +301,9 @@ func openLoopLog(t *testing.T, spec *Spec) *os.File {
 	return log
 }
 
+// assertKeeperWaitsThroughASignal checks that a keeper that receives a terminating signal
+// keeps waiting for its loop process,
+// and then returns 1 and marks the process's exit status 3 in the loop log.
 func assertKeeperWaitsThroughASignal(t *testing.T) {
 	spec := helperSpec(t.TempDir(), "/bin/sh")
 	log := openLoopLog(t, spec)
@@ -340,6 +345,9 @@ func assertKeeperWaitsThroughASignal(t *testing.T) {
 	}
 }
 
+// assertProcessExitsAreMarked checks that the loop log marks how a keeper or a loop process exited,
+// and marks a loop process that did not start.
+// Where a keeper runs a loop process, it also checks the keeper's return value and the number of OnStart runs.
 func assertProcessExitsAreMarked(t *testing.T) {
 	// spawnAndReap runs script as a keeper the waiter's spawn starts and reaps.
 	spawnAndReap := func(t *testing.T, spec *Spec, script string, wantCode, wantStarts int) {
@@ -369,7 +377,8 @@ func assertProcessExitsAreMarked(t *testing.T) {
 		// script is the shell script the marked process runs.
 		script string
 		run    func(t *testing.T, spec *Spec, script string, wantCode, wantStarts int)
-		// wantCode and wantStarts are the keeper's return value and the number of OnStart runs; the waiter's spawn has neither.
+		// wantCode and wantStarts are the keeper's return value and the number of OnStart runs;
+		// the waiter's spawn has neither.
 		wantCode, wantStarts int
 		want                 *regexp.Regexp
 	}{

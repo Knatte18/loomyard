@@ -1,5 +1,5 @@
-// broadmerge_test.go drives landing a pair on its parent, handing a run's tips over, and taking a run over, on real hubs.
-// Each asserts through refs on both sides and on origin, files, the verbs' errors and the mutation kinds they record.
+// broadmerge_test.go drives landing a pair on its parent, handing a run's tips over, taking a run over
+// and dropping a pair's local commits, on real hubs.
 
 package fabricengine_test
 
@@ -56,17 +56,6 @@ func requireBroadTagOnOrigin(t *testing.T, bare, tag, base string) {
 	}
 }
 
-// TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver drives Merge, MergeIn, MergeContinue and MergeAbort.
-// It also drives the push of the landing tip and HandOverTips.
-// A merge with NoFastForward lands the pair on the prime as a merge commit that carries the landing trailer.
-// The landing tip is pushed without the commits past it, and a push over a moved origin is refused and recorded.
-// A pair that conflicts with its parent makes Merge refuse and leave the parent untouched.
-// MergeIn then reports the conflict in the pair, and MergeAbort restores it.
-// A resolved MergeIn is concluded by MergeContinue.
-// The next Merge fast-forwards the parent onto the pair.
-// A hand-over archives the pair's unpushed code and records tips and the landing merge under owner tags on origin.
-// It resets the parent to its upstream and writes the hand-over mark.
-// A tip the run's last transition names is pushed to origin's code branch.
 func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -416,7 +405,7 @@ func broadHeldContext(t *testing.T, slug string) (context.Context, *bool) {
 	return pauserecord.WithGate(context.Background(), gate), &held
 }
 
-// broadStatusRecord is the keys of a run's status record the takeover test reads.
+// broadStatusRecord is the part of a run's status record that holds the kept key and the takeover entry.
 type broadStatusRecord struct {
 	Kept     string                      `json:"kept"`
 	Takeover *fabriclayout.TakeoverEntry `json:"takeover"`
@@ -433,7 +422,7 @@ type broadTakeoverHub struct {
 	statusRel          string
 }
 
-// newBroadTakeoverHub copies a hub whose pair holds a run record, pushed, on both records branches.
+// newBroadTakeoverHub returns a copy of a hub whose pair holds a run record, pushed, on both records branches.
 func newBroadTakeoverHub(t *testing.T) *broadTakeoverHub {
 	t.Helper()
 	const slug = hubforge.TemplatePairSlug
@@ -493,12 +482,6 @@ func (b *broadTakeoverHub) requireNoEntryOnOrigin(t *testing.T) {
 	}
 }
 
-// TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved drives TakeOverRun over a pair and the prime.
-// A teardown lock held on the run's pair or on the parent refuses with ErrPairPushRunning before anything moves.
-// A re-anchored records branch refuses with ErrAnchorChange before any entry is written.
-// The takeover then writes the entry beside the record's other keys on both records branches and pushes them.
-// It archives the pair's unpushed code tip under an owner tag and moves the local branches onto origin's tips.
-// It drops this machine's hand-over mark, with no code branch pushed.
 func TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -612,10 +595,6 @@ func TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved(t *testing.
 	})
 }
 
-// TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected drives TakeOverRun over a pair and the prime.
-// A commit lands on both records branches on origin before each of the first two pushes of the takeover's landings.
-// The first landing's pushes are both rejected, and the second landing's first push is rejected over the same commits.
-// Each retry reads origin's fresh tip, so each branch ends with the last pushed commit under the entry.
 func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel: the hook before the landing's push is process-global.
@@ -658,16 +637,13 @@ func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing
 			t.Errorf("origin's run record on %s = %+v; want the entry %+v", branch, record, want)
 		}
 	}
+	// Each commit the hook pushes goes to both branches,
+	// so the second landing's first push is rejected over the same commits as the first landing's.
 	if wantRetries := pushedBefore + 1; res.Retries != wantRetries {
 		t.Errorf("TakeOverRun() Retries = %d; want %d, two for the first landing and one for the second", res.Retries, wantRetries)
 	}
 }
 
-// TestDropLocal_KeepsACommitMadeAfterItTaggedTheTip drives DropLocal over a pair with a code commit origin lacks.
-// An archive tag already standing on that tip is kept and not recorded as created.
-// A commit made after the tip was tagged refuses the move, and both commits stay on the branch.
-// The next drop tags the new tip and moves the branch onto origin's tip.
-// A commit made after the last read of the tip is moved off the branch, and is tagged, recorded and reported.
 func TestDropLocal_KeepsACommitMadeAfterItTaggedTheTip(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel: the hook after the drop reads the tip again is process-global.

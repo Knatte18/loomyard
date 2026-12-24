@@ -1,6 +1,6 @@
 // pause_test.go covers the generic pause body: PauseRequested is set on the persisted status,
-// both told absent-file wordings are reported, the bare success envelope carries exactly the one
-// key status_file, and the --before, --after and --clear conditions.
+// the told absent-file wordings are reported, the bare success envelope carries exactly the one key status_file,
+// and the --before, --after and --clear conditions.
 
 package shedverbs
 
@@ -17,12 +17,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// pauseTexts returns the verb texts of a fake shed, with only Pause set.
 func pauseTexts() VerbTexts {
 	return VerbTexts{Pause: VerbText{Use: "pause", Short: "pause the fake shed"}}
 }
 
-// TestPauseCmd_SetsPauseRequested asserts PauseRequested is set true on the persisted status, and
-// the success envelope carries exactly the one key status_file.
 func TestPauseCmd_SetsPauseRequested(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -82,8 +81,6 @@ func TestPauseCmd_SetsPauseRequested(t *testing.T) {
 	}
 }
 
-// TestPauseCmd_AbsentFile covers both shipped absent-file wordings: pause reports the told message verbatim when the status file does not exist.
-// With EnsureStatusLockDir over a never-created lock parent, the parent is created and the call proceeds to the told message rather than failing in lock acquisition.
 func TestPauseCmd_AbsentFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -128,7 +125,6 @@ func TestPauseCmd_AbsentFile(t *testing.T) {
 	}
 }
 
-// TestPauseCmd_Conditions drives --before, --after and --clear through pauseCmd, asserting each row's envelope keys and the status file re-read after the verb.
 func TestPauseCmd_Conditions(t *testing.T) {
 	tiergate.Require(t, 0)
 	const (

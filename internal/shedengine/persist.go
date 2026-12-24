@@ -1,5 +1,5 @@
 // persist.go implements the run loop's status-file writes: one merge write per transition of the run,
-// and the thin wrappers that fix which marks each kind of transition records.
+// and which marks each kind of transition records.
 
 package shedengine
 
@@ -9,58 +9,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// persist is the single write path for the loop.
-// It runs one state.UpdateJSON call whose mutate overwrites the Shed-owned fields:
-// current_producer, state, error, history, and activity.
-// composeActivity recomputes activity from the values being written.
-// When consumePause is true, persist also writes pause_requested as false;
-// otherwise pause_requested is left as re-read.
-// persist never touches product.
-//
-// routedTo is the row a Stuck verdict was just routed to, and it is empty for every other write.
-// It selects the "<producer> → bounced to <routedTo>" wording of activity.last.
-// A persist that appends or folds a history entry recomposes activity.last.
-// A persist that records no verdict carries the file's existing activity.last forward, read inside the mutate.
-// Those are the pause writes and the step-3b resume write.
-// So a pause right after a bounce keeps the bounce wording, and a resume after a halt keeps "<producer> → stuck".
-//
-// The merge exists rather than a whole-file rewrite from an in-memory copy because Shed is not the
-// status file's only writer: a pause requested during a long producer call, and an external
-// product update, must both survive.
-// The merge is safe against a concurrent external writer that takes the same StatusLockPath.
-// It is safe against no other writer, because internal/state's lock is advisory and keyed on the caller-supplied path.
-//
-// The found guard is not defensive noise.
-// state.UpdateJSON treats a missing file as a non-error and writes whatever the mutate returns.
-// Without the guard, a status file deleted mid-run would be silently re-created from a zero value.
-// That would contradict the rule that Shed never seeds a status file.
-//
-// The persist keeps every key its type does not know, through internal/state.
-// A key an external actor wrote, or a newer binary added, survives each write.
-// Malformed JSON still fails loud on this path.
-//
-// persist calls s.CommitStatus only after the write, once UpdateJSON has returned and released StatusLockPath.
-// It passes the transition's nextCurrentProducer and string(nextState).
-// It never calls CommitStatus from inside the mutate callback.
-// A synchronous network push made while StatusLockPath is held would block every ReadJSON reader on that path.
-// Such a push would stall "lym loom status --watch" for its duration, which is the observability the seam serves.
-// A nil CommitStatus is a no-op.
-// A non-nil error the closure returns propagates out of persist and so halts Run,
-// but the status-file write has already happened and is durable; that ordering is load-bearing.
-// The accepted cost is a millisecond-scale window in which a reader sees the new state on disk
-// before git carries it.
-//
-// The engine calls CommitStatus on every persist and never skips a call.
-// It does not skip one because nextCurrentProducer equals the producer that just ran.
-// State, history and error can all change while current_producer does not,
-// and the pause and resume writes happen outside any producer call.
-// Whether a closure skips some of its calls is the caller's decision, outside this package's guarantee.
-// The batten seam (`internal/battencli`) skips its commit when the (producer, state) pair is unchanged,
-// so it is blind to a call whose history or error changed while producer and state did not.
-// That blindness is safe there because the one transition it skips is the still-running self-bounce.
-// That is `battenrecipe.NameRunShed`, whose error is empty by construction:
-// it is a Stuck verdict rather than a hard error.
-// The history it leaves behind is committed by the next transition that changes producer or state.
+// persist writes one transition of the run to the status file: current_producer, state, error, history and activity.
+// It clears the transient class, refusal kind, halt kind, parent notice and pause_reason.
+// When consumePause is true, it also clears pause_requested and pause_requested_by.
+// routedTo is the row a Stuck verdict was just routed to, and it is empty for every other write;
+// it selects the "<producer> → bounced to <routedTo>" wording of activity.last.
+// A write that appends or folds no history entry keeps the file's activity.last,
+// so a pause right after a bounce keeps the bounce wording, and a resume after a halt keeps "<producer> → stuck".
+// The product field, keys Status does not know and, unless consumePause is true, a concurrent pause request survive.
+// A concurrent writer is safe only if it takes the same StatusLockPath, because that lock is advisory.
+// Every write then calls CommitStatus, when set, with nextCurrentProducer and nextState,
+// even when current_producer is unchanged, since state, history and error can change without it.
 func (s *Shed) persist(nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause bool, routedTo string) error {
 	return s.persistTransient(nextCurrentProducer, nextState, nextError, nextHistory, consumePause, false, routedTo, "", "", "")
 }
@@ -79,8 +38,8 @@ func recordedVerdict(cur, next []HistoryEntry) bool {
 
 // persistTransient writes the status file, recording the transient class and the parent notice.
 // Every write sets Transient and ParentNotice, so a later step never carries a stale class or notice.
-// clearConditions is true only for the write that records paused for a fired condition;
-// every other write through here carries a recorded condition through unchanged.
+// Set clearConditions only for the write that records paused for a fired condition;
+// when it is false, a recorded condition is carried through unchanged.
 // A write that appends a history entry hands the pending caller label to the appended entry and clears it;
 // a write that appends none carries the label through.
 // pauseReason is recorded as pause_reason when nextState is StatePaused.
@@ -114,7 +73,6 @@ func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHi
 // persistMarked writes the status file for one transition of the run.
 // When markResume is true, it records ResumedBy as the pending caller label.
 // It does so only over a blocked, failed or awaiting status with no label pending.
-// The first label of a resumed run therefore stands, and a resume from paused records nothing.
 // A write recording StatePaused sets pause_reason to pauseReason, and every other write clears it.
 // Every write sets the refusal kind to refusal and the halt kind to haltKind, so a later write never carries a stale one.
 // Consuming pause_requested also clears pause_requested_by.
@@ -123,7 +81,10 @@ func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHi
 // clearEntered clears the entered row in the same write.
 // clearPauseAfter clears pause_after and its label, only while pause_after names nextCurrentProducer.
 func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, refusal RefusalKind, parentNotice, pauseReason string, clearEntered bool, haltKind string, clearPauseAfter bool) error {
+	// Never write the status file from an in-memory copy: it has other writers, whose changes must survive.
 	err := state.UpdateJSON(s.StatusPath, s.StatusLockPath, func(cur Status, found bool) (Status, error) {
+		// Without this guard, a status file deleted mid-run would be silently re-created from a zero value,
+		// and Shed never seeds a status file.
 		if !found {
 			return Status{}, fmt.Errorf("shedengine: status file %q vanished mid-run; Shed refuses to create one", s.StatusPath)
 		}
@@ -167,6 +128,11 @@ func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextSt
 	if err != nil {
 		return err
 	}
+	// Never call CommitStatus from inside the callback above:
+	// a synchronous network push made while StatusLockPath is held would block every reader of the status file,
+	// and stall "lym loom status --watch" for its duration.
+	// The status write must be durable before CommitStatus runs,
+	// at the cost of a brief window in which a reader sees the new state on disk before it is committed.
 	if s.CommitStatus == nil {
 		return nil
 	}

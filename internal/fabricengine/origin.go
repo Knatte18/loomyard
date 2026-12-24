@@ -28,7 +28,7 @@ func OriginRecordPathFor(l *lymcwd.Location, slug string) string {
 }
 
 // originLockPath returns the origin record's lock file path within weftPath's .weft lock directory.
-// It avoids the usual path+".lock" idiom, which would leave a never-tracked ".lock" file beside a tracked record.
+// The lock must not be path+".lock", which would leave a never-tracked ".lock" file beside a tracked record.
 func originLockPath(weft *gitrepo.Repo, weftPath string) (string, error) {
 	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
@@ -39,7 +39,7 @@ func originLockPath(weft *gitrepo.Repo, weftPath string) (string, error) {
 
 // ReadOrigin reads the origin record for l's worktree pair.
 // A false second return means no record exists for this worktree and is not an error.
-// It creates no directory and seeds no exclude, so a hub reader polling a pair still being built leaves nothing behind.
+// It creates no directory and seeds no exclude, so reading a pair still being built leaves nothing behind.
 func ReadOrigin(l *lymcwd.Location) (fabriclayout.Origin, bool, error) {
 	lockPath := filepath.Join(fabriclayout.RecordsLockDirPath(RecordsWorktree(l)), originRecordLockFileName)
 	return state.ReadJSON[fabriclayout.Origin](OriginRecordPath(l), lockPath)
@@ -47,7 +47,6 @@ func ReadOrigin(l *lymcwd.Location) (fabriclayout.Origin, bool, error) {
 
 // ReadOriginFor reads the origin record of slug's worktree pair, for a caller that runs outside that pair.
 // A false second return means an absent weft worktree or record, and is not an error.
-// A record whose weft worktree lacks its .weft lock directory is an error naming `lym fabric reconcile`.
 // It creates no directory and seeds no exclude, so reading a half-present pair never recreates a path it has lost.
 func ReadOriginFor(l *lymcwd.Location, slug string) (fabriclayout.Origin, bool, error) {
 	pair, err := lymcwd.NamedWorktree(l.HubPath, slug)
@@ -85,11 +84,13 @@ func ReadOriginFor(l *lymcwd.Location, slug string) (fabriclayout.Origin, bool, 
 }
 
 // WriteOrigin writes the origin record o for slug's worktree pair, then records KindFileWritten in rec.
-// A repair of a worktree's own record passes the worktree's own name.
+// To repair a worktree's own record, pass that worktree's name as slug.
 func WriteOrigin(rec *Mutations, l *lymcwd.Location, slug string, o fabriclayout.Origin) error {
 	return writeOrigin(rec, newSnapshotReader(l.HubPath, nil), l, slug, o)
 }
 
+// writeOrigin writes the origin record o for slug's worktree pair, reading git through reader,
+// then records KindFileWritten in rec.
 func writeOrigin(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, o fabriclayout.Origin) error {
 	pair, err := lymcwd.NamedWorktree(l.HubPath, slug)
 	if err != nil {
@@ -113,7 +114,6 @@ const beamMarkSubjectPrefix = "fabric: mark beam "
 // MarkBeam writes the beam mark into the origin record of slug's pair, keeping the record's parent fields.
 // It then commits that one path on the pair's records branch, and pushes nothing.
 // It reports false and writes nothing when the record already carries the mark.
-// A pair with no origin record is refused: a mark on a missing record would invent its parents.
 func MarkBeam(rec *Mutations, l *lymcwd.Location, slug string) (bool, error) {
 	pair, err := lymcwd.NamedWorktree(l.HubPath, slug)
 	if err != nil {
@@ -146,6 +146,9 @@ func MarkBeam(rec *Mutations, l *lymcwd.Location, slug string) (bool, error) {
 	return true, nil
 }
 
+// missingOriginRecordError returns the error for a mark on slug's pair
+// when its records worktree at weftPath, or the origin record in it, is missing.
+// The message gives the way forward.
 func missingOriginRecordError(l *lymcwd.Location, slug, weftPath string) error {
 	if _, err := os.Stat(weftPath); err != nil {
 		return fmt.Errorf("pair %q has no records worktree at %s, so its origin record cannot be marked; way forward: run `lym fabric reconcile`, which recreates the records worktree, then re-run the verb", slug, weftPath)

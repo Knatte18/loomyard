@@ -108,7 +108,8 @@ func anchorNamePathspecs(anchor string, names []string) []string {
 }
 
 // refuseUnsettledMoveSource refuses a weft with an uncommitted change under anchor's wired names or in its marker.
-// An untracked path under the wired names counts as a change; `.lym` is excluded because no commit holds it.
+// An untracked path under the wired names counts as a change;
+// `.lym` is excluded because no commit holds it.
 func refuseUnsettledMoveSource(weft *gitrepo.Repo, weftPath, slug, anchor string, names []string) error {
 	specs := append(anchorNamePathspecs(anchor, names), lymcwd.AnchorFileName)
 	for i, spec := range specs {
@@ -177,7 +178,6 @@ func refuseUnaccountedMoveChanges(weft *gitrepo.Repo, weftPath, slug, from, to, 
 }
 
 // fileStagesAs reports whether the checkout under root holds at rel a file or link that git would stage as blob.
-// An absent path and anything else report false.
 // repo is the handle on that checkout.
 func fileStagesAs(repo *gitrepo.Repo, root *os.Root, rel, blob string) (bool, error) {
 	info, err := root.Lstat(rel)

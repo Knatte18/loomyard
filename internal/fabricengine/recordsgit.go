@@ -21,10 +21,12 @@ import (
 const (
 	// weftWriteLockFile names the write lock inside the records lock directory.
 	weftWriteLockFile = "weft.write.lock"
-	// weftPushLockFile names the push lock held for the whole loop-until-clean push window.
+	// weftPushLockFile names the push lock held for the whole push window.
 	weftPushLockFile = "fabric.push.lock"
 )
 
+// ensureWeftLockDir creates the .weft lock directory of f's weft worktree and returns its path.
+// It also seeds the git-exclude entries for fabric's lock artifacts.
 func (f *Fabric) ensureWeftLockDir() (string, error) {
 	return ensureWeftLockDirAt(f.records, f.weftPath)
 }
@@ -43,7 +45,7 @@ func ensureWeftLockDirAt(weft *gitrepo.Repo, weftPath string) (string, error) {
 }
 
 // HoldRecordsWriteLock takes the combined records write lock of the records worktree at recordsWorktreePath exclusively.
-// Committers take the same lock, so a holder keeps a records commit from running while it works.
+// Holding it keeps a records commit from running.
 // It waits at most wait; when that runs out, it returns a nil release and held false.
 // A wait of zero reports held false without trying.
 func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (release func() error, held bool, err error) {
@@ -63,12 +65,12 @@ func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (relea
 
 // seedWeftArtifactExcludes adds the weft repo's never-tracked operational artifacts to its .git/info/exclude.
 // Without them a weft worktree reports the artifacts as untracked dirt.
-// The temp-file line opens with **/ so it matches under every anchor, since _lym can sit below an anchor subdirectory.
 // Each missing entry is appended idempotently.
 // The exclude file lives in the common gitdir, so one seeding covers every linked weft worktree.
 // It cannot untrack files that a prior sync already committed.
 func seedWeftArtifactExcludes(weft *gitrepo.Repo, weftPath string) error {
 	_, _, err := mutateGitExclude(weft, weftPath, func(content string) (string, error) {
+		// The line opens with **/ so it matches under every anchor, since _lym can sit below an anchor subdirectory.
 		keptTempLine := "**/" + lymdirs.LymDirName + "/" + lymdirs.KeptDirName + "/**/.tmp-*"
 		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/", keptTempLine}), nil
 	})
@@ -132,8 +134,6 @@ func (f *Fabric) commitEmptySnapshot(commitMessage, warpSHA string) (sha string,
 // The trailers follow in order.
 // Any other path staged in the weft index stays out of the commit.
 // It takes the weft write lock and never pushes.
-// A trailer with a key outside [A-Za-z][A-Za-z0-9-]*, or an empty value or one holding a line break, is refused first.
-// git refuses a relPath that matches no tracked or present file.
 // opts.SkipGit returns ("", false, nil).
 func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
 	for _, trailer := range trailers {
@@ -207,11 +207,11 @@ func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty 
 	return sha, true, nil
 }
 
-// recordPushIfAdvanced records KindBranchPushed for repo's current branch after a push call already made.
+// recordPushIfAdvanced records on rec a push of the checked-out branch of repo, after a push call already made.
 // It records only when the unpushed state went from true to false across that call.
 // A nil return from the push is not enough evidence: a push with nothing to push also returns nil,
 // and a detached push can leave a rejection unreported.
-// If either HasUnpushed sample or CurrentBranch errors, nothing is recorded and the error is not propagated.
+// A failure to read the unpushed state or the branch records nothing.
 func recordPushIfAdvanced(rec *Mutations, repo *gitrepo.Repo, side, repoPath string, hasUnpushedBefore bool, hasUnpushedErr error) {
 	if hasUnpushedErr != nil || !hasUnpushedBefore {
 		return
@@ -250,7 +250,7 @@ func (f *Fabric) PullWeft(opts SyncOptions) error {
 // commitWeftAt stages everything at weftPath and commits it, with no warp branch or Warp-SHA trailer.
 // It returns ("", false, nil) when opts.SkipGit is true.
 // It does not acquire the weft write lock; the caller synchronizes.
-// It seeds the weft artifact excludes first, so the stage-all never sweeps up machine-local scratch.
+// It seeds the weft artifact excludes, so machine-local scratch stays out of the commit.
 func commitWeftAt(weft *gitrepo.Repo, weftPath, message string, opts SyncOptions) (sha string, committed bool, err error) {
 	if opts.SkipGit {
 		return "", false, nil

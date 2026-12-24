@@ -1,7 +1,5 @@
-// interruptpolicy_test.go covers InterruptPolicyFor's own contract and the table's closed value
-// vocabulary. It does not check the table against loom's assembled rows -- that agreement is
-// internal/loomrecipe's interruptpolicy_meta_test.go, the only place that can see both the table and
-// the unexported row-to-engine mapping the meta-test cross-checks it against.
+// interruptpolicy_test.go covers InterruptPolicyFor's own contract and the table's closed value vocabulary.
+// It does not check the table against loom's assembled rows: internal/loomrecipe's interruptpolicy_meta_test.go does.
 
 package loomshed
 
@@ -35,8 +33,6 @@ func TestInterruptPolicyFor(t *testing.T) {
 	}
 }
 
-// TestInterruptPolicies_ClosedVocabulary asserts every value in InterruptPolicies is one of the two declared constants, so a typo'd third policy word cannot ship.
-//
 //testtiming:keep pins that every policy value is a declared constant, which TestArchivedRunRecordDirs never asserts
 func TestInterruptPolicies_ClosedVocabulary(t *testing.T) {
 	tiergate.Require(t, 0)

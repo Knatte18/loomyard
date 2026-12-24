@@ -45,6 +45,7 @@ type darnFixture struct {
 	emptyReport bool
 }
 
+// newDarnFixture returns a fixture over a new temporary directory, whose fake session reports Done.
 func newDarnFixture(t *testing.T) *darnFixture {
 	t.Helper()
 	dir := t.TempDir()
@@ -78,13 +79,17 @@ func newDarnFixture(t *testing.T) *darnFixture {
 	return f
 }
 
+// session returns the fixture's fake session and adds told to the fixture's told texts.
 func (f *darnFixture) session(told DarnTold) shedengine.ShedProducer {
 	f.told = append(f.told, told)
 	return darnSession{f: f}
 }
 
+// darnSession is the fake session of one darnFixture.
 type darnSession struct{ f *darnFixture }
 
+// Call returns the fixture's outcome, pointer and session error.
+// It also adds a "session" event, and writes the stop markers and the empty description file the fixture asks for.
 func (s darnSession) Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	s.f.events = append(s.f.events, "session")
 	if s.f.writeMarker {

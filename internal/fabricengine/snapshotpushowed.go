@@ -1,5 +1,6 @@
 // snapshotpushowed.go holds the snapshot reader's local reads that judge whether a worktree still owes origin a push,
-// and the exported reads built on them; none makes a network call.
+// and the exported reads built on them;
+// none makes a network call.
 
 package fabricengine
 
@@ -123,6 +124,7 @@ func (r *snapshotReader) heldCeiling(path, hold string) (string, error) {
 	return parents[0], nil
 }
 
+// checkedOutBranch returns the branch that HEAD of the worktree at dir is on.
 func (r *snapshotReader) checkedOutBranch(dir string) (string, error) {
 	branch, detached, err := r.headRef(dir)
 	if err != nil {
@@ -185,7 +187,7 @@ func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 
 // PairRefusalStands reports whether a refused-push record that holds a pair's pusher stands for a branch of the pair l.
 // A refusal of a branch origin moved past this machine's tip, rewound or no longer has holds none:
-// the pusher then pushes the pair's tips to rescue branches.
+// the pair's tips then go to rescue branches.
 func PairRefusalStands(l *lymcwd.Location) (bool, error) {
 	return refusedPushStands(l, true)
 }

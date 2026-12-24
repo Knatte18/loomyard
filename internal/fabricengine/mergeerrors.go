@@ -65,7 +65,7 @@ func (e *MergeGuardError) withDirt(checkout string, paths []string) *MergeGuardE
 	return e
 }
 
-// newMergeGuardError builds a *MergeGuardError from reasons, sorting and deduplicating them first
+// newMergeGuardError returns a *MergeGuardError holding reasons sorted and deduplicated,
 // so the reported list never reveals evaluation order or arity.
 func newMergeGuardError(reasons []string) *MergeGuardError {
 	return &MergeGuardError{Reasons: fabriccore.MergeGuardReasons(reasons)}

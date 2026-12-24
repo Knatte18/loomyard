@@ -1,6 +1,6 @@
 // multillm_fixture_test.go proves the recipe path end to end against fakes:
-// the fixture recipe is parsed and built through shedbuild, its one MultiLLM row is called, and the seat table the fake seat runner records is checked.
-// It lives in the external test package because shedbuild imports shedrecipe.
+// it covers the fixture recipe's one MultiLLM row and the seat table the fake seat runner records.
+// It stays in the external test package to avoid an import cycle.
 
 package shedrecipe_test
 
@@ -116,7 +116,7 @@ func TestMultiLLMFixtureRecipe_BuildsAndRunsAgainstFakeSeats(t *testing.T) {
 	}
 }
 
-// callExhaustedChair builds recipe over env with a seat runner answering result, calls its one row and returns the Stuck reason.
+// callExhaustedChair returns the Stuck reason of recipe's one row, built over env with a seat runner that answers result.
 func callExhaustedChair(t *testing.T, recipe shedbuild.Recipe, env shedrecipe.Env, result seatengine.Result) string {
 	t.Helper()
 	env.Seats = &shedfake.SeatRunner{Results: []seatengine.Result{result}}
@@ -131,7 +131,7 @@ func callExhaustedChair(t *testing.T, recipe shedbuild.Recipe, env shedrecipe.En
 	return pointer.Reason
 }
 
-// writeFixtureStencil writes body as the stencil name in dir, where stencilstore reads it from.
+// writeFixtureStencil writes body as the stencil name in the stencils directory dir, at the path it is read from.
 func writeFixtureStencil(t *testing.T, dir, name, body string) {
 	t.Helper()
 	path := stencilstore.Path(dir, name)

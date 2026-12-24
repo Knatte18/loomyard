@@ -1,8 +1,6 @@
-// gates.go holds the gate closures of loomshed: NewDiscussionGate, NewPlanGate and NewLensReviewPlanGate.
-// It also holds ValidateReworkPlan, the check that `lym loom validate-plan --rework` runs.
-// Each gate calls the same check as its self-check verb.
-// The verb and the automated gate can therefore never disagree about what is valid.
-// This is the gate half of the Gate Self-Check Parity Invariant.
+// gates.go holds loomshed's discussion and plan gates and their checks, `lym loom validate-plan --rework`'s included.
+// A gate and its self-check verb run the same check, so they never disagree about what is valid:
+// this is the gate half of the Gate Self-Check Parity Invariant.
 
 package loomshed
 
@@ -26,9 +24,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// formatDiscussionFindings renders findings as one semicolon-separated list.
-// Each finding renders through its own Error method.
-// The log line and the verb's output therefore describe a violation identically.
+// formatDiscussionFindings returns findings as one semicolon-separated list.
+// Each finding reads as its Error text,
+// so that no second copy of the format can drift from it.
 func formatDiscussionFindings(findings []discussionparser.Finding) string {
 	parts := make([]string, len(findings))
 	for i, f := range findings {
@@ -37,10 +35,9 @@ func formatDiscussionFindings(findings []discussionparser.Finding) string {
 	return strings.Join(parts, "; ")
 }
 
-// formatPlanFindings renders findings as one semicolon-separated list.
-// Each finding renders through its own Error method, which carries its check, card, detail and severity.
-// The log line and the validate-plan output therefore describe a violation identically.
-// Calling Error keeps the two renderings identical by construction rather than by two copies of one format agreeing.
+// formatPlanFindings returns findings as one semicolon-separated list.
+// Each finding reads as its Error text, which carries its check, card, detail and severity,
+// so that no second copy of the format can drift from it.
 func formatPlanFindings(findings []planindex.Finding) string {
 	parts := make([]string, len(findings))
 	for i, f := range findings {
@@ -68,11 +65,10 @@ func writeInformationalFindings(dir, gateName string, findings []planindex.Findi
 
 // hasBlockingFinding reports whether findings holds at least one entry that is not informational.
 //
-// It tests not-informational rather than blocking, because planindex.Severity is an open string type.
-// A value the code does not recognize, and the zero value a hand-built Finding carries, must count as blocking:
-// treated as informational, such a finding logs a warning and lets the run advance past a defect the gate saw.
-// Failing closed costs at most a spurious bounce on a severity nobody has defined yet;
-// failing open costs a dispatched batch over a defect the gate saw.
+// A severity is an open string,
+// so a value the code does not recognize, and the zero value a hand-built finding carries, must count as blocking.
+// That costs at most a spurious bounce on a severity nobody has defined yet;
+// treating such a finding as informational logs a warning and dispatches a batch over a defect the gate saw.
 func hasBlockingFinding(findings []planindex.Finding) bool {
 	for _, f := range findings {
 		if f.Severity != planindex.SeverityInformational {
@@ -101,18 +97,17 @@ type DiscussionCheck struct {
 	Citations bool
 }
 
-// NewDiscussionGate returns the gate closure of a loom record:
-// a shuttleengine.Gate that calls ValidateDiscussion(check) once and maps the result onto the gate contract.
+// NewDiscussionGate returns the discussion gate of a loom record:
+// a gate that checks the discussion artifacts check names.
 // It commits nothing.
 //
-// A non-nil error from ValidateDiscussion is returned with the zero shuttleengine.GateResult.
-// The gate could not read the artifact, so it found no defect to re-prompt over: the error is an infrastructure fault,
-// and it must never burn an attempt or reach the LLM.
-// A non-empty findings slice produces GateResult{Passed: false, Findings: ...} and a nil error.
-// It logs a logger.Warn with the gate name, the decision record path and the same formatted findings.
-// That warn line is the only durable record of why the artifact was refused.
-// The findings file lives in the ephemeral run directory that finalize deletes on the Done cleanup.
-// An empty slice produces GateResult{Passed: true} and a nil error.
+// An artifact the gate could not read is an infrastructure fault, not a defect to re-prompt over:
+// it must never burn an attempt or reach the LLM.
+// A check with findings fails the gate, with Findings set to them as one semicolon-separated list.
+// The gate logs a warning with the gate name, the decision record path and the same formatted findings.
+// That warning is the only durable record of why the artifact was refused,
+// since the findings file lives in the ephemeral run directory, which is deleted on the Done cleanup.
+// A check with no findings passes the gate.
 func NewDiscussionGate(check DiscussionCheck) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		findings, err := ValidateDiscussion(check)
@@ -129,20 +124,19 @@ func NewDiscussionGate(check DiscussionCheck) shuttleengine.Gate {
 	}
 }
 
-// ValidateDiscussion is the discussion check every loom record runs.
-// It runs discussionparser.Validate's section check over the record and support log.
-// It then runs discussionparser.CheckDecisionIDs' decision id and acceptance check and the history check.
-// With check.Citations set, it also runs the citation check and discussionparser.CheckRelevant's relevant list check.
+// ValidateDiscussion checks the discussion artifacts of one loom record and returns the defects it finds.
+// It checks the sections of the record and support log, the record's decision ids and acceptance, and its history.
+// With check.Citations set, it also checks the record's citations and the relevant list.
 // The history check runs only when the section check is clean.
 // A missing or section-less record has no history worth comparing yet.
 // The history check refuses a record that dropped an `Added after Discussion` entry.
 // It also refuses one that dropped an appended PATTERN bullet its committed versions held.
 // The citation check tests the record's cited paths against the worktree and its cited symbols through the index.
 // Every other check runs even when an earlier one finds defects, so one re-prompt names every defect.
-// The findings come in the order the checks run, each stamped with its path.
+// The findings come in the order section, decision id and acceptance, history, citation and relevant list,
+// each stamped with its path.
 // A missing decision record adds no decision id or citation finding.
 // A missing relevant list adds no relevant finding.
-// A read error, a history error and a quarry outage are returned as is, with nil findings.
 func ValidateDiscussion(check DiscussionCheck) ([]discussionparser.Finding, error) {
 	findings, err := discussionparser.Validate(check.RecordPath, check.SupportLogPath)
 	if err != nil {
@@ -199,37 +193,27 @@ func stampFindings(findings []discussionparser.Finding, path string) []discussio
 	return findings
 }
 
-// NewPlanGate returns the gate closure of the Plan-Write row.
-// It is a shuttleengine.Gate that parses the plan through planparser.ParsePlan(planparser.PlanDir(anchorPath)).
-// It then runs ValidatePlan(plan, anchorPath, worktreeRoot, index, pc) and maps the result onto the gate contract.
+// NewPlanGate returns the plan gate of the Plan-Write row:
+// a gate that checks the plan under anchorPath against the tree at worktreeRoot, over index and pc.
 //
-// The two path parameters are separate because planparser.PlanDir and the run record take the anchor path.
-// index.ValidateFormat takes the worktree root.
+// It must not demand `require_approved`:
+// both plan gate sites run before the Plan-Review approve seam writes the approval flag,
+// so demanding that flag would fail every fix round.
 //
-// It calls ValidateFormat and not the validation that demands `require_approved`.
-// Both plan gate sites run before the Plan-Review approve seam writes the approval flag.
-// Demanding that flag would fail every fix round.
-//
-// The ParsePlan error set is split by shape rather than treated whole.
-// An error satisfying errors.As(err, new(*fs.PathError)) is a returned error.
-// ParsePlan wraps its file read faults with %w, and every other error it returns is a plain fmt.Errorf value.
-// Every other ParsePlan error produces GateResult{Passed: false, Findings: err.Error()} and a nil error.
-//
-// Those errors describe the bytes the agent wrote, the most LLM-fixable defect class there is:
+// A plan that does not parse fails the gate with the error text as its findings, a read failure aside.
+// Such an error describes the bytes the agent wrote, the most LLM-fixable defect class there is:
 // the live session that wrote the file still holds its full context, so it can be asked to fix the plan.
-// discussionparser.Validate reports a missing file as a finding.
-// It returns only other read failures as errors, and the plan gate matches it.
 //
-// An index error is always returned as an error, never as a finding.
-// A resolve or quarry failure means the gate could not read the code, not that it found a defect,
+// A resolve or quarry failure must never become a finding:
+// it means the gate could not read the code, not that it found a defect,
 // and re-prompting over a missing quarry binary would hide the real fault.
 //
-// A findings slice with no blocking entry passes.
-// The pass is logged as a logger.Warn that names the findings informational.
+// Findings with no blocking entry pass the gate.
+// The pass is logged as a warning that names the findings informational.
 // A create-new-unit finding on a brand-new package is something the writer cannot fix.
 // Re-prompting on it would burn the whole budget on a condition that was never wrong.
-// A slice with at least one blocking entry fails the gate, with Findings set to formatPlanFindings(findings).
-// The gate logs the same formatted text in a logger.Warn.
+// At least one blocking entry fails the gate, with Findings set to all the findings as one semicolon-separated list.
+// The gate logs the same formatted text in a warning.
 //
 // A finding with an unrecognized or zero-valued severity counts as blocking.
 //
@@ -241,16 +225,14 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 	})
 }
 
-// ValidatePlan checks plan with index.ValidateFormat.
-// The index is told the done cards from the run record under anchorPath.
-// A run moved back to plan review after Weaver executed batches keeps its run record,
-// and a done card's work is already in the tree, so the index skips its tree-dependent checks for those cards.
+// ValidatePlan checks the format of plan against the tree at worktreeRoot and returns its findings.
+// The cards the run record under anchorPath has as done skip the tree-dependent checks:
+// a run moved back to plan review after Weaver executed batches keeps its run record,
+// and a done card's work is already in the tree.
 // With no run record, every card is checked.
-// A run record that cannot be read is a returned error, never a finding.
 //
 // A done card whose file no longer hashes to what its batch recorded at begin is one blocking done-card-edited finding.
 // A done card is frozen, so any change to its file is reported.
-// It reads the record and the card bytes alone; an unreadable card file is a returned error.
 //
 // Once a batch has begun, 00-overview.md outside its Card Index is frozen too.
 // That part carries the plan's integration verify.
@@ -264,7 +246,6 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 // A ref a dependency's snapshot plan creates counts as present: it passes path-missing and the glyph resolve pass.
 // This holds while the plan-ahead record under anchorPath exists and is not marked merged.
 // pc.SkipAheadSnapshots sets that aside.
-// An unreadable record or snapshot is a returned error naming the way forward.
 func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	if err := setAheadScope(plan, anchorPath, pc.SkipAheadSnapshots); err != nil {
 		return nil, err
@@ -317,7 +298,6 @@ func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index 
 // PlanGateFindings runs the plan gate's checks over the plan under anchorPath and returns its blocking findings.
 // They are numbered F1 on, in the order the checks give them, each carrying the card it names and its rendered text.
 // A plan that does not parse is one finding naming no card.
-// A read failure of the plan and an error of the checks are returned.
 func PlanGateFindings(anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]PlanGateFinding, error) {
 	plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
 	if err != nil {
@@ -340,20 +320,18 @@ func PlanGateFindings(anchorPath, worktreeRoot string, index planindex.Index, pc
 	return blocking, nil
 }
 
-// doneCardEditedCheck names the finding ValidatePlan appends for an edited done card.
+// doneCardEditedCheck names the check of a finding that reports an edited done card.
 const doneCardEditedCheck = "done-card-edited"
 
-// overviewFrameEditedCheck names the finding for an overview edited outside its Card Index after a batch began.
+// overviewFrameEditedCheck names the check of a finding that reports an overview edited outside its Card Index
+// after a batch began.
 const overviewFrameEditedCheck = "overview-frame-edited"
 
 // overviewFrameEditedFindings returns one blocking overview-frame-edited finding, or none.
-// It looks only at a st holding a begun batch.
-// It reads that state's recorded overview frame with runplan.RecordedOverviewFrame from runDir.
+// The overview frame is the one recorded for st, which runDir's baseline copy supplies when st lacks it.
 // With a frame, the finding comes when planDir's 00-overview.md no longer has it.
 // With none, it comes when the overview differs from the one st recorded.
-// The rebaseline then refuses any overview change.
 // A nil st, a record with no begun batch and a record with no overview hash give none.
-// An unreadable overview or baseline copy is a returned error.
 func overviewFrameEditedFindings(planDir, runDir string, st *runplan.State) ([]planindex.Finding, error) {
 	if st == nil || len(st.Batches) == 0 {
 		return nil, nil
@@ -401,11 +379,10 @@ func unframedOverviewFindings(planDir, cause string, st *runplan.State) ([]plani
 	}}, nil
 }
 
-// NewLensReviewPlanGate returns the plan gate closure for a twill-spawned Plan-Write run.
-// Shuttle chooses it from the run's recorded fork authorization.
-// It parses the plan under anchorPath and checks it with ValidatePlanLensReview over index.
+// NewLensReviewPlanGate returns the plan gate of a twill-spawned Plan-Write run:
+// a gate that checks the plan under anchorPath against the tree at worktreeRoot, over index and pc.
 //
-// A parse failure fails the gate with its error text, except a read failure, which is returned as an error.
+// A plan that does not parse fails the gate with the error text as its findings, a read failure aside.
 // An informational pass is logged, and only a blocking finding fails the gate.
 // It adds one refusal to the plan checks: a writer that never records the lens review spends the re-prompt budget.
 func NewLensReviewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.Index, pc PlanContext) shuttleengine.Gate {
@@ -417,10 +394,8 @@ func NewLensReviewPlanGate(anchorPath, worktreeRoot, scratchDir string, index pl
 // ValidatePlanLensReview checks plan for a twill Plan-Write run.
 // It runs the plan checks and adds one blocking lens-review-missing finding.
 // That finding is added when the plan directory's lens review file is absent or holds only whitespace.
-// An error from the plan checks is returned unchanged.
 // The file is checked for presence and for non-whitespace content only;
 // it is never parsed, and its timing is not checked.
-// A read error other than not-exist is returned, never a finding.
 func ValidatePlanLensReview(plan *planparser.Plan, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	findings, err := ValidatePlan(plan, anchorPath, worktreeRoot, index, pc)
 	if err != nil {
@@ -452,7 +427,7 @@ var planFindingHead = regexp.MustCompile(`(?:^|; )([a-z][a-z0-9-]*)(?:/[^\[;\s]+
 // and every blocking finding is the missing lens review.
 // The text is the gate's findings joined by "; ", each rendered as check[/card][severity]: detail.
 // Such a failure is the writer's own to clear, since only the writer records the lens review.
-// A finding that is informational is not counted, and a text with no blocking finding is false.
+// A finding that is informational is not counted.
 func LensReviewOnly(findings string) bool {
 	blocking := false
 	for _, head := range planFindingHead.FindAllStringSubmatch(findings, -1) {
@@ -467,10 +442,9 @@ func LensReviewOnly(findings string) bool {
 	return blocking
 }
 
-// ValidateReworkPlan checks the whole new plan with index.ValidateRework:
+// ValidateReworkPlan checks the whole new plan:
 // the format checks, and the check that first_card equals one past the highest card of the plan committed at HEAD.
 // readCommitted returns an anchor-relative file as committed at HEAD, with found false when HEAD has no such file.
-// A plan that cannot be read as committed at HEAD is a returned error.
 // The findings of the plan context checks over pc, run over every card of the fresh generation, follow.
 func ValidateReworkPlan(plan *planparser.Plan, worktreeRoot string, index planindex.Index, readCommitted func(anchorRel string) ([]byte, bool, error), pc PlanContext) ([]planindex.Finding, error) {
 	pc.Progress.Report(reworkHeadStage)
@@ -489,8 +463,7 @@ func ValidateReworkPlan(plan *planparser.Plan, worktreeRoot string, index planin
 	return append(findings, contextFindings...), nil
 }
 
-// planGate builds a plan gate closure named gateName in its log lines.
-// It parses the plan in planDir, runs validate over it, and maps the result onto a shuttleengine.GateResult.
+// planGate returns a plan gate, named gateName in its log lines, that checks the plan in planDir with validate.
 // On an informational pass it records the findings in a file under scratchDir and logs their count and the file's path;
 // with no scratchDir, or when the file cannot be written, the log line carries the findings inline.
 func planGate(gateName, planDir, scratchDir string, validate func(*planparser.Plan) ([]planindex.Finding, error)) shuttleengine.Gate {

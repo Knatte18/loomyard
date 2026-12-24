@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
-// ErrSpawnUnderTest is returned by SpawnDetachedPush in a test binary, where forking the binary would re-run the suite.
+// ErrSpawnUnderTest marks a detached push not spawned in a test binary, where forking the binary would re-run the suite.
 var ErrSpawnUnderTest = errors.New("fabricengine: detached push not spawned under test")
 
 // SpawnDetachedPush launches the detached, windowless pusher of the worktree req names.
@@ -54,7 +54,6 @@ var hostedPusherStart atomic.Pointer[func(flags fabriclayout.PusherFlags) error]
 
 // InstallHostedPusher makes every later start of a worktree's pusher call start instead of spawning a process.
 // The flags start receives are the ones the spawned pusher would have been given.
-// It serves a long-lived process that runs its pushers inside itself.
 // It returns the function that restores what stood before.
 func InstallHostedPusher(start func(flags fabriclayout.PusherFlags) error) (uninstall func()) {
 	previous := hostedPusherStart.Swap(&start)
@@ -101,6 +100,7 @@ func pushSpawnFlags(req fabriclayout.PushSpawn) fabriclayout.PusherFlags {
 	return flags
 }
 
+// absoluteOrAsGiven returns the absolute form of path, or path as given when that form cannot be resolved.
 func absoluteOrAsGiven(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -121,6 +121,7 @@ func SpawnStatusPush(l *lymcwd.Location, gateSlug string) (fabriclayout.SpawnRes
 	return fabriclayout.SpawnResult{Request: req, Spawned: true}, spawnDetachedPushFn(req)
 }
 
+// statusPushRequest returns the request of the pusher of the status records at l.
 func statusPushRequest(l *lymcwd.Location) (fabriclayout.PushSpawn, error) {
 	isPrime, err := IsPrimeWorktree(l)
 	if err != nil {

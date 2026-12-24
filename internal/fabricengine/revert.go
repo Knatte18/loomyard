@@ -26,7 +26,7 @@ func classifyCorrespondence(ix *corrIndex, targetSeq int, targetSHA string) (rev
 }
 
 // resolveRevertTarget resolves warpSHA to the weft SHA that a diff since warpSHA bridges to.
-// On a stale hit it rebuilds the index once and resolves again.
+// On a stale hit it rebuilds the index.
 // It returns a wrapped ErrStaleSHA when the resolved weft SHA still does not exist after the rebuild.
 func (f *Fabric) resolveRevertTarget(warpSHA string, targetSeq int) (revertResolution, error) {
 	path, err := f.corrIndexPath()

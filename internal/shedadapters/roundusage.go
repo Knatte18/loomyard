@@ -45,7 +45,7 @@ func roundFan(fans []string, round int) string {
 // FixLenses and FixForks are set only for a twill fixer; FixForks is a pointer so a single round carries no count.
 // Review and Fix stay nil until the round's Burler completes;
 // a record has a review half exactly when its round is complete.
-// Seed and Judge list the Bouncer's passes for the round, one entry per pass.
+// Seed and Judge list the Bouncer's passes for the round.
 type roundUsage struct {
 	Round        int      `yaml:"round"`
 	Fan          string   `yaml:"fan"`
@@ -64,7 +64,7 @@ type roundUsage struct {
 	Judge  []halfUsage `yaml:"judge,omitempty"`
 	// Attempt is the token the round's review table last spawned under: the round number, plus b on a retry.
 	// Assist and AssistFan are the assistant's model choice and fan it spawned with; Assist is nil with no assistant.
-	// A record without Attempt, from a binary that predates the field, reads as no assistant and the bare round.
+	// A record without Attempt reads as no assistant and the bare round.
 	Attempt   string        `yaml:"attempt,omitempty"`
 	Assist    *assistRecord `yaml:"assist,omitempty"`
 	AssistFan string        `yaml:"assist_fan,omitempty"`
@@ -187,8 +187,8 @@ func writeRoundUsage(runDir string, round int, u roundUsage) error {
 	return nil
 }
 
-// mergeRoundUsage is the one write path of a round's usage record, shared by every writer of a part of it:
-// it reads the record if present, calls apply on it and writes the result.
+// mergeRoundUsage changes round's usage record under runDir through apply and writes it.
+// It is the one write path of the record.
 // A missing record starts from the zero value.
 // A record that does not decode is archived aside and logged,
 // and the write starts over with only this writer's part.
@@ -224,8 +224,6 @@ func recordRoundFans(runDir string, round int, now func() time.Time, fan, fixFan
 }
 
 // readRecordedFans returns the reviewer and fixer fan names recorded for round.
-// A missing record, an undecodable one and one without the flag are errors:
-// a record a binary wrote before the names existed decodes the reviewer's fan as the empty string.
 func readRecordedFans(runDir string, round int) (fan, fixFan string, err error) {
 	u, err := readRoundUsage(runDir, round)
 	if err != nil {
@@ -238,7 +236,6 @@ func readRecordedFans(runDir string, round int) (fan, fixFan string, err error) 
 }
 
 // readRoundUsage decodes round's usage record under runDir.
-// A missing or malformed record is an error.
 func readRoundUsage(runDir string, round int) (roundUsage, error) {
 	path := roundUsagePath(runDir, round)
 	content, err := os.ReadFile(path)
@@ -273,7 +270,6 @@ func roundReviewStart(runDir string, round int) time.Time {
 }
 
 // readCompletedRoundUsage decodes round's usage record under runDir and requires its Burler half.
-// A record with no review half is an error naming the round, since only the Bouncer has written to it.
 func readCompletedRoundUsage(runDir string, round int) (roundUsage, error) {
 	u, err := readRoundUsage(runDir, round)
 	if err != nil {

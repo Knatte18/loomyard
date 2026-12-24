@@ -25,6 +25,7 @@ type budgetRig struct {
 	clock     *budgetClock
 }
 
+// newBudgetRig returns a rig whose budget clock has the given limit and whose told clock starts at a fixed instant.
 func newBudgetRig(limit time.Duration) *budgetRig {
 	r := &budgetRig{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
 	r.clock = &budgetClock{site: "Darn-Write gate", budget: VerifyBudget{
@@ -39,10 +40,6 @@ func newBudgetRig(limit time.Duration) *budgetRig {
 	return r
 }
 
-// TestVerifyBudget pins when a spent budget notices the run's parent.
-// The notice goes once, at an arrival past the limit or when a run's armed timer fires.
-// It names the attempt and every failed run so far, the latest first, and is cut to its byte cap on a rune boundary.
-// A cancelled timer and a budget that is off send none.
 func TestVerifyBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

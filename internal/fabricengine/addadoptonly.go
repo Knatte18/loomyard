@@ -15,7 +15,8 @@ import (
 var ErrPairNotLive = errors.New("fabricengine: the pair is not live")
 
 // ErrNotLive is the refusal of an adopt-only re-make of a pair whose branch is not live.
-// It is returned before any mutation, and errors.Is matches it against ErrPairNotLive.
+// It is returned before any mutation,
+// and errors.Is matches it against ErrPairNotLive.
 type ErrNotLive struct {
 	// Branch is the branch that is not live, prefix and suffix included.
 	Branch string
@@ -23,6 +24,7 @@ type ErrNotLive struct {
 	Records bool
 }
 
+// Error implements the error interface, naming the branch and why it is not live.
 func (e *ErrNotLive) Error() string {
 	if e.Records {
 		return fmt.Sprintf("records branch %q is not live: it is absent locally and on origin, or origin's tip is covered by an archive tag, so the pair cannot be re-made over it", e.Branch)
@@ -40,6 +42,7 @@ type ErrRecordsWorktreeNotPair struct {
 	Path string
 }
 
+// Error implements the error interface, naming the directory that stands.
 func (e *ErrRecordsWorktreeNotPair) Error() string {
 	return fmt.Sprintf("weft worktree directory already exists: %s", e.Path)
 }
@@ -57,6 +60,7 @@ type ErrAdoptLocalCheckedOut struct {
 	slug string
 }
 
+// Error implements the error interface, naming the branch, the worktree that holds it and the way forward.
 func (e *ErrAdoptLocalCheckedOut) Error() string {
 	if e.Records {
 		return fmt.Sprintf("--adopt-local: records branch %q is checked out in the records worktree %s; way forward: in %s switch off it, back to its own pair's records branch with `git switch <records branch>`, or detached with `git switch --detach` when it belongs to no pair, then re-run `lym fabric add %s --adopt-local`", e.Branch, e.Path, e.Path, e.slug)
@@ -71,9 +75,11 @@ type ErrTaskPathTaken struct {
 	Path string
 }
 
+// Error implements the error interface, naming the path and the ways out.
 func (e *ErrTaskPathTaken) Error() string {
 	// A directory here is not always a live pair.
-	// A leftover a late writer refilled after a remove is no worktree, and only `lym fabric prune` reports it.
+	// A leftover a late writer refilled after a remove is no worktree,
+	// and only `lym fabric prune` reports it.
 	// The message therefore offers both recoveries.
 	return fmt.Sprintf(
 		"worktree path %q already exists and fabric does not delete it, since fabric deletes only a directory of git-ignored output; if it is a live pair, use a different slug; if it is a leftover directory that is not a worktree, which `lym fabric prune` reports, save anything worth keeping from it, delete it and retry",
@@ -81,7 +87,7 @@ func (e *ErrTaskPathTaken) Error() string {
 }
 
 // PruneRegistrations runs `git worktree prune` in the code and records repositories of l.
-// A caller re-making a pair whose worktree directories were deleted by hand runs it first,
+// Run it before re-making a pair whose worktree directories were deleted by hand,
 // so a stale registration holds no branch.
 func PruneRegistrations(l *lymcwd.Location) error {
 	recordsRoot, err := RecordsRepoRoot(l)

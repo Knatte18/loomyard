@@ -1,7 +1,7 @@
 // bouncerfacts.go computes and renders the per-round facts file for the judge.
 // The file holds counts per round by severity and class, and the finding keys that recur across the ledgers.
-// The judge reads it as an input in place of the review and fixer artifacts, and never declares it as an output.
-// The counts come from burlerengine.ParseReview, never a second parser,
+// It is an input for the judge in place of the review and fixer artifacts, and never a declared output of the judge.
+// The counts never come from a second review parser,
 // and the file records no review's own top-level verdict, so the judge decides from the findings alone.
 
 package shedadapters
@@ -77,11 +77,10 @@ type lensFacts struct {
 // roundFacts is everything the facts file for Round records.
 // EarlierOpen lists every key open in at least one ledger before Round, with the ledger rounds it was open in,
 // and EarlierLedgerErrs names each earlier ledger that is missing or fails to parse.
-// A degraded read therefore never empties the list silently.
 // Lenses is set only for a fanned segment.
 // UsageNote is non-empty when the round's recorded fan names could not be read.
 // Such a round counts as solo for lens exclusions.
-// Section is a caller's text rendered under its own heading after everything else; empty renders none.
+// Section is text rendered under its own heading after everything else; empty renders none.
 type roundFacts struct {
 	Round             int
 	Rows              []roundFactsRow
@@ -93,10 +92,9 @@ type roundFacts struct {
 	Section           string
 }
 
-// computeLensFacts reads the fan and the lenses that round ran from its usage record.
-// It counts the round's review by origin through burlerengine.ParseReview,
-// and it names the lenses already excluded for the round's next judgment.
-// A missing usage record or an unparseable review is recorded on the result and never fails the function.
+// computeLensFacts returns the fan and the lenses that round ran, the counts of the round's review by origin,
+// and the lenses already excluded for the round's next judgment.
+// A missing usage record or an unparseable review is recorded on the result.
 // Every lens the round ran has an origin row, even with no findings.
 func computeLensFacts(name, runDir string, round int, reportName func(int) string) lensFacts {
 	var facts lensFacts
@@ -146,10 +144,10 @@ func computeLensFacts(name, runDir string, round int, reportName func(int) strin
 	return facts
 }
 
-// computeRoundFacts reads rounds 1..round's review files and rounds 1..round-1's ledgers inside runDir.
+// computeRoundFacts returns the facts for round,
+// from rounds 1..round's review files and rounds 1..round-1's ledgers inside runDir.
 // A review that is missing or fails to parse yields a row carrying the error text,
 // and a ledger that fails to parse is skipped from the key lists and named in EarlierLedgerErrs.
-// The function never fails.
 func computeRoundFacts(runDir string, round int, reportName func(int) string) roundFacts {
 	facts := roundFacts{Round: round}
 	for n := 1; n <= round; n++ {
@@ -174,7 +172,7 @@ func computeRoundFacts(runDir string, round int, reportName func(int) string) ro
 	return facts
 }
 
-// reviewFactsRow counts one round's review file, or records why it could not.
+// reviewFactsRow returns the counts of one round's review file, or the error that kept them from being computed.
 func reviewFactsRow(runDir string, round int, reportName func(int) string) roundFactsRow {
 	row := roundFactsRow{Round: round}
 	raw, err := os.ReadFile(filepath.Join(runDir, reportName(round)))
@@ -215,7 +213,7 @@ type keyHistory struct {
 	reopened   bool
 }
 
-// ledgerHistories reads ledgers 1..last inside runDir and returns each key's keyHistory.
+// ledgerHistories returns each key's keyHistory over ledgers 1..last inside runDir.
 // The rounds are the ledgers' own round numbers, never the entry's judge-written rounds list.
 // An unreadable or unparseable ledger contributes nothing.
 func ledgerHistories(runDir string, last int) map[string]*keyHistory {
@@ -251,7 +249,7 @@ func ledgerHistories(runDir string, last int) map[string]*keyHistory {
 	return histories
 }
 
-// recurringKeys collects the keys that ledgers 1..last have open in two or more distinct rounds.
+// recurringKeys returns the keys that ledgers 1..last have open in two or more distinct rounds.
 // A key is reopened when an earlier ledger has it resolved and a later ledger has it open.
 func recurringKeys(runDir string, last int) []recurringKey {
 	var out []recurringKey
@@ -305,7 +303,6 @@ func circlingEvidence(runDir string, round int) []string {
 // a heading, one table with a row per round, and the recurring-keys list.
 // The keys open in an earlier round come next, with a parse-error line per unreadable earlier ledger.
 // Severities and classes keep their constant order, and keys are sorted.
-// Two renders of the same facts are therefore byte-identical.
 func renderRoundFacts(f roundFacts) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Round %d facts\n\n", f.Round)
@@ -458,12 +455,11 @@ func escapeCell(s string) string {
 	return strings.ReplaceAll(s, "|", `\|`)
 }
 
-// writeRoundFacts computes the round's facts, renders them, and writes them to factsPath, overwriting any earlier file.
-// The lens section is computed only when clusterExcludes is true, so a solo segment's file carries none.
+// writeRoundFacts writes the round's facts file inside runDir, overwriting any earlier file.
+// The lens section is written only when clusterExcludes is true, so a solo segment's file carries none.
 // Its warnings identify the section as name.
 // A non-empty usageNote is rendered as one line saying the round's recorded fan names could not be read.
-// A non-nil section is called for the round, and its text is rendered under its own heading after everything else;
-// its error fails the call.
+// A non-nil section is called for the round, and its text is rendered under its own heading after everything else.
 func writeRoundFacts(name, runDir string, round int, reportName func(int) string, clusterExcludes bool, usageNote string, section func(int) (string, error)) error {
 	facts := computeRoundFacts(runDir, round, reportName)
 	facts.UsageNote = usageNote

@@ -2,14 +2,15 @@ package shedengine
 
 // Routing is the producer graph of a recipe, projected to the fields that a run's progress and bounce count read.
 // Only each ProducerDef's Name, OnDone, OnStuck, Segment, MaxBounces, SkipTo and Block are read.
-// Producer may therefore be nil, and no engine needs building to project a recipe.
-// SkipTo and Block matter to goto and re-launch only when the caller passes the producer table to them.
+// Producer may therefore be nil,
+// and no engine needs building to project a recipe.
 type Routing struct {
 	// Entry is the name of the first row of the main line.
 	Entry string
 	// Producers is the recipe's producer table.
 	Producers []ProducerDef
-	// MaxBounces is the bounce budget a row inherits when its own is zero, and zero here means the package default.
+	// MaxBounces is the bounce budget a row inherits when its own is zero,
+	// and zero here means the package default.
 	MaxBounces int
 }
 
@@ -31,8 +32,9 @@ type progressStep struct {
 	rows []string
 }
 
-// mainLine follows OnDone from Entry until an empty OnDone or a revisited or unknown name.
-// It collapses consecutive rows sharing a non-empty Segment into one step named after the segment.
+// mainLine returns the main line's steps, whose rows run from Entry along OnDone
+// until an empty OnDone or a revisited or unknown name.
+// Consecutive rows sharing a non-empty Segment form one step named after the segment.
 func (r Routing) mainLine() []progressStep {
 	byName := make(map[string]ProducerDef, len(r.Producers))
 	for _, def := range r.Producers {

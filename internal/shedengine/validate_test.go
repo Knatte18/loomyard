@@ -12,9 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// stubProducer is a trivial in-test ShedProducer stub used only for validate_test.go's non-nil
-// Producer fields. The shared funcProducer fake arrives in batch 2 and must not be anticipated
-// here.
+// stubProducer is a trivial ShedProducer stub that always reports Done, for non-nil Producer fields.
 type stubProducer struct{}
 
 func (stubProducer) Call(ctx context.Context) (Outcome, OutputPointer, error) {
@@ -89,10 +87,9 @@ func TestShed_Validate(t *testing.T) {
 			wantErr: "OnStuck",
 		},
 		{
-			// Both rows keep the base fixture's default Segment: "", so this
-			// also pins that an OnStuck pairing between two producers that
-			// both carry the empty Segment is legal — the existing loom
-			// shape, preserved as one implicit standalone group.
+			// Both rows keep the base fixture's default Segment: "",
+			// so this also pins that an OnStuck pairing between two producers that both carry the empty Segment is legal:
+			// they form one implicit standalone group.
 			name: "forward OnStuck reference is accepted",
 			mutate: func(s *Shed) {
 				s.Producers[0].OnStuck = s.Producers[1].Name

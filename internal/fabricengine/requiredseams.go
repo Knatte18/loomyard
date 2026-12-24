@@ -61,8 +61,8 @@ var (
 	installedStatusCodec    atomic.Pointer[StatusCodec]
 )
 
-// SetRunRecordPaths stores paths as the process's run-records paths.
-// It returns a function that puts back the value before.
+// SetRunRecordPaths stores paths as the process's run-records paths
+// and returns a function that puts back the value before.
 // A nil argument unsets the seam.
 func SetRunRecordPaths(paths *RunRecordPaths) (restore func()) {
 	previous := installedRunRecordPaths.Swap(paths)

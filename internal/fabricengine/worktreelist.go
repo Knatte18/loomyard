@@ -20,8 +20,6 @@ const detachedBranch = "(detached)"
 
 // List returns every worktree of the repository holding sourceDir, an absolute path anywhere inside a worktree.
 // The main worktree comes first with Main=true.
-// It reads the repository's files and starts no git process, except for a repository whose refs are not files.
-// A sourceDir that does not exist, a bare repository and a directory in no repository are errors.
 func List(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	worktrees, err := dotgit.ListWorktrees(sourceDir)
 	if errors.Is(err, dotgit.ErrRefStorage) {
@@ -54,7 +52,7 @@ func entriesFromWorktrees(worktrees []dotgit.Worktree) []fabriclayout.WorktreeEn
 	return entries
 }
 
-// listFromPorcelain lists the worktrees through git; a bare repository is an error.
+// listFromPorcelain returns every worktree of repo.
 func listFromPorcelain(repo *gitrepo.Repo, sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	worktrees, err := repo.Worktrees()
 	if err != nil {
@@ -81,7 +79,6 @@ func listFromPorcelain(repo *gitrepo.Repo, sourceDir string) ([]fabriclayout.Wor
 
 // OpenParent opens the Fabric paired with parentBranch.
 // It performs no wiring and creates nothing.
-// It returns a plain error naming parentBranch when no live entry matches, and wraps every other failure.
 func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 	entries, err := List(l.AnchorPath())
 	if err != nil {
@@ -93,7 +90,7 @@ func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 		return nil, fmt.Errorf("fabricengine: no live pair for parent branch %q", parentBranch)
 	}
 
-	// The matched path is a worktree root, not an acting cwd, which Resolve's strict cwd gate would reject.
+	// The matched path is a worktree root, not an acting cwd, so a strict cwd check would reject it.
 	parentLoc, err := lymcwd.ResolveWorktree(matchPath)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: open parent fabric for branch %q at %q: %w", parentBranch, matchPath, err)

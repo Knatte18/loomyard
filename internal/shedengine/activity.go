@@ -1,22 +1,18 @@
-// activity.go implements composeActivity, which fills Activity from data Shed already holds on every persist.
+// activity.go implements composeActivity, which fills Activity from data Shed already holds.
 
 package shedengine
 
 import "fmt"
 
-// composeActivity fills Activity mechanically from data Shed already holds: currentProducer, history, st, and errText.
+// composeActivity returns the Activity for currentProducer, history, st and errText.
 // Now is currentProducer verbatim.
 // Last is the empty string when history is empty.
 // Otherwise Last is the latest entry, exactly "<producer> → <outcome>".
-// When routedTo is non-empty, the latest entry reads exactly "<producer> → bounced to <routedTo>" instead.
-// Wait is errText when st is StateBlocked, StateFailed or StateAwaiting, and the empty string for every other state.
+// routedTo is non-empty when a Stuck verdict is routed to another row, or back to the same row;
+// the latest entry then reads exactly "<producer> → bounced to <routedTo>" instead.
 // A latest entry that is a reroute composes as exactly "<producer> → rerouted to <target>", whatever routedTo is.
 // A latest entry that is a skipped entry composes as exactly "<producer> → skipped", whatever routedTo is.
-//
-// routedTo is set by the caller that routes a Stuck verdict to another row, or back to the same row.
-// It is passed in because the activity line is composed in the same persist that records the bounce.
-//
-// The Last format is exact because a test asserts it.
+// Wait is errText when st is StateBlocked, StateFailed or StateAwaiting, and the empty string for every other state.
 func composeActivity(currentProducer string, history []HistoryEntry, st State, errText string, routedTo string) Activity {
 	last := ""
 	if len(history) > 0 {

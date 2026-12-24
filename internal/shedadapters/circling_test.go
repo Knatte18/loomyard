@@ -102,8 +102,6 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 	}
 }
 
-// TestWithdrawCirclingDecision pins that withdrawing a pending decision leaves the round a pending escalation,
-// and that a settled decision is refused and stays.
 func TestWithdrawCirclingDecision(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -142,8 +140,6 @@ func TestWithdrawCirclingDecision(t *testing.T) {
 	}
 }
 
-// TestRecordHardCapGrant pins the one grant a segment takes at a pending escalation, its refusals,
-// and that a new generation carries it.
 func TestRecordHardCapGrant(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -245,7 +241,6 @@ func TestRecordHardCapGrant(t *testing.T) {
 	}
 }
 
-// TestRecordInScopeContinue pins the pending continue an in-scope ruling records, and its refusals, which write nothing.
 func TestRecordInScopeContinue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -375,8 +370,6 @@ func TestReadCirclingDecision(t *testing.T) {
 // escalationRecord is a well-formed round-1 escalation record.
 const escalationRecord = "---\nround: 1\ncause: budget\n---\nbrief\n"
 
-// TestPendingCirclingDecision pins PendingCirclingDecision over each layout of the latest round.
-// It pins PendingEscalation and DecidedEscalation over the same layouts.
 func TestPendingCirclingDecision(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

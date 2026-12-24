@@ -1,8 +1,6 @@
-// land.go implements the land row, which lands a finished child run into the prime.
-// It first hands the run's friction notes on (landfriction.go).
-// It pulls the prime, runs the hub-wide deploy command once origin holds the landed tip, and prunes the board.
-// When the pull's records side stopped, the row tells the orch.
-// A child run that landed no code only prunes the board.
+// land.go implements the land row, which lands a finished child run into the prime,
+// with the friction hand-off, the pull, the hub-wide deploy once origin holds the landed tip and the board prune.
+// It tells the orch of a stopped records side of the pull; a child run that landed no code only prunes the board.
 
 package battenshed
 
@@ -47,7 +45,7 @@ type DeployResult struct {
 }
 
 // LandDeps carries every outside effect a landing needs, each behind a seam.
-// The seams keep this package from importing the effects, and the caller supplies every path and command.
+// The caller supplies every path and command.
 type LandDeps struct {
 	// ChildLanded reports whether the child run landed code, which only a run that finished a Finalize did.
 	// A child that landed nothing is neither pulled for nor deployed, and posts no landing notice.
@@ -81,8 +79,8 @@ type LandDeps struct {
 	FrictionHandOff FrictionHandOff
 	// PauseRequested reports a pending `lym batten pause`; nil reads as never paused.
 	PauseRequested func() (bool, error)
-	// Sleep is the pause between two polls; a test replaces it to keep the waits out of real time.
-	// A nil Sleep resolves to waitOrCancel.
+	// Sleep is the pause between two polls.
+	// A nil Sleep waits in real time and returns early when ctx ends.
 	Sleep func(ctx context.Context, d time.Duration)
 	// Now is the clock the dirty-prime bound is measured on; a nil Now resolves to time.Now.
 	Now func() time.Time
@@ -104,12 +102,10 @@ var _ shedengine.ShedProducer = (*landProducer)(nil)
 
 // NewLand returns a shedengine.ShedProducer that lands the task worktree identified by slug.
 // Under the land lock it pulls the prime, runs the deploy command and prunes the board.
-// The deploy waits until origin holds the landed tip, which the row asks the landing pusher to push at once.
+// The deploy waits until origin holds the landed tip, which the row asks to have pushed at once.
 // The row's only notice is posted when the pull's records side stopped.
 // A child that landed no code only prunes the board.
-// A failed step ends the row as Stuck naming the step, except a pull that failed transiently, which is its error.
 // A pause seen during a wait ends it as Stuck naming the goto that clears the pause.
-// Neither posts a notice: the driver's hand-back tells the orch of a stop the stop chain did not settle.
 func NewLand(name, slug string, deps LandDeps, primeLock PrimeLock, scratchDir string) shedengine.ShedProducer {
 	if deps.Sleep == nil {
 		deps.Sleep = waitOrCancel
@@ -131,7 +127,7 @@ func NewLand(name, slug string, deps LandDeps, primeLock PrimeLock, scratchDir s
 }
 
 // stop returns the Stuck verdict for a failed step, or the cancelled-during-run error when ctx ended first.
-// It records the reason and posts no notice: the orch hears of the stop only if the stop chain gives it back.
+// It records the reason and posts no notice.
 func (p *landProducer) stop(ctx context.Context, reason string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return p.stuck(ctx, reason, reportStuck)
 }
@@ -143,7 +139,8 @@ func (p *landProducer) pause(ctx context.Context, reason string) (shedengine.Out
 	return p.stuck(ctx, reason, reportWait)
 }
 
-// stuck records reason through record and returns the Stuck verdict.
+// stuck returns the Stuck verdict for reason, or the cancelled-during-run error when ctx ended first.
+// It records the reason with record.
 func (p *landProducer) stuck(ctx context.Context, reason string, record func(producer, reason, scratchDir string, attrs ...any)) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if cerr := cancelErr(ctx, p.name); cerr != nil {
 		return "", shedengine.OutputPointer{}, cerr
@@ -152,7 +149,8 @@ func (p *landProducer) stuck(ctx context.Context, reason string, record func(pro
 	return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
 }
 
-// failure returns the Stuck verdict for a step that failed with err.
+// failure returns the Stuck verdict for a step that failed with err,
+// or the cancelled-during-run error when ctx ended first.
 func (p *landProducer) failure(ctx context.Context, step string, err error) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return p.stop(ctx, fmt.Sprintf("%s failed: %s", step, err.Error()))
 }
@@ -160,9 +158,9 @@ func (p *landProducer) failure(ctx context.Context, step string, err error) (she
 // PauseHonouredPrefix leads the reason of a Land Stuck that honours a pause request seen while it waited.
 const PauseHonouredPrefix = "pause honoured"
 
-// pausedReason is the reason of a Stuck that honours a pause request seen while waiting for what.
-// Shed's blocked persist leaves the pause flag set,
-// so the way forward clears it with a goto before the run re-enters the row.
+// pausedReason returns the reason of a Stuck that honours a pause request seen while waiting for what.
+// The pause flag stays set while the run is blocked,
+// so the reason's way forward clears it with a goto before the run re-enters the row.
 func (p *landProducer) pausedReason(what string) string {
 	return fmt.Sprintf("%s: a pause was requested while waiting for %s; batten stays blocked at %s, so run \"lym batten goto %s --to %s\" and then \"lym batten run %s\"",
 		PauseHonouredPrefix, what, p.name, p.slug, p.name, p.slug)
@@ -191,11 +189,10 @@ func (p *landProducer) waitLandedOnOrigin(ctx context.Context, parent string) (r
 
 // Call implements shedengine.ShedProducer.
 // It first hands the run's friction notes on, outside the land lock, whether or not the child landed code.
-// It then runs, under the land lock, the prime check, the pull, the deploy, the board prune and the records-stop notice.
+// It then lands the child run under the land lock.
 // Each step is idempotent, so a resume re-runs the row from the top.
 // A child that landed nothing skips all but the board prune.
-// Every failed step, a seam read error included, is Stuck naming the step; a failed hand-off only warns.
-// A cancelled context and a pull error carrying a transient class are the hard errors.
+// A failed hand-off only warns.
 func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -292,8 +289,7 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 
 // pull pulls the prime under the prime lock.
 // A non-empty reason is the Stuck reason of a failed lock or pull.
-// A non-empty recordsStop is the records side's stop message from a pull that otherwise succeeded;
-// the deploy runs regardless.
+// A non-empty recordsStop is the records side's stop message from a pull that otherwise succeeded.
 // A non-nil err is the cancelled-during-run diagnosis, or a pull error carrying a transient class.
 func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, err error) {
 	release, lockReason, err := acquirePrimeLock(ctx, p.name, p.slug, p.primeLock)
@@ -324,7 +320,6 @@ func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, er
 // It first waits until origin's parent holds the landed tip, since the deploy refuses a tip origin lacks.
 // A deploy that fails while origin's parent still lacks the tip waits for it again and runs once more.
 // A non-empty reason is the Stuck reason of the failed step; paused tells a pause honoured in a wait from the failures.
-// A non-nil err is the cancelled-during-run diagnosis.
 func (p *landProducer) deploy(ctx context.Context, parent string) (reason string, paused bool, err error) {
 	settings, err := p.deps.Landing()
 	if err != nil {
@@ -377,8 +372,7 @@ func (p *landProducer) deploy(ctx context.Context, parent string) (reason string
 // recordsStopped posts the notice of a records side that did not pull in a landing, once per batten run.
 // The notice names the landed slug and the stop of the prime's records side.
 // It posts nothing when recordsStop is empty, since the landing then needs nothing from the orch.
-// The marker line is written only once the notice was posted,
-// and a notice that could not be posted is held back or dropped with a Warn, never retried.
+// A failure to post the notice is only logged.
 func (n rowNotifier) recordsStopped(ctx context.Context, landed, recordsStop string) {
 	if recordsStop == "" || n.deps.Notify == nil || ctx.Err() != nil {
 		return

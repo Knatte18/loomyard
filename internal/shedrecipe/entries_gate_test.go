@@ -372,7 +372,7 @@ func refusedGateCases() []gateSpecCase {
 		{name: "FixerOnARowThatReadsNone", cfg: Config{"gates": []any{map[string]any{"name": "plan", "attempts": 1, "fixer": "arras.plan.gate_fixer"}}}, refusal: []string{"fixer"}},
 	}
 
-	// The retired rework-plan and parent-review names are unknown names like any other.
+	// The rework-plan and parent-review names are unknown names like any other.
 	for _, unknown := range []string{"bogus", "rework-plan", "parent-review"} {
 		cases = append(cases, gateSpecCase{
 			name:    "unknown name " + unknown,

@@ -1,7 +1,6 @@
-// bouncerstalemate.go holds the Bouncer's stalemate checks.
-// It records the review target's id as a round's fix left it, and judges whether a round left the target unchanged.
-// It counts the unchanged rounds in a row against BouncerConfig.StalemateRounds.
-// It also finds a carried finding that the fixer deferred in two rounds in a row.
+// bouncerstalemate.go holds the Bouncer's stalemate checks: it records the review target's id as a round's fix left it,
+// counts the rounds in a row that left the target unchanged against the configured stalemate limit,
+// and finds a carried finding that the fixer deferred in two rounds in a row.
 
 package shedadapters
 
@@ -17,9 +16,7 @@ import (
 // redeferredCarriedDetail returns the stalemate escalation detail of a round whose fixer deferred a carried finding.
 // Such a finding is MEDIUM or BLOCKING in round's review and carries a finding of the round before.
 // The fixer reports of both rounds defer it.
-// A fixer defers what lies outside its write surface, such as a parent's decision, so another round defers it once more.
-// It returns "" when round holds no such finding, or when a review of either round does not read,
-// so the round settles as it would without this check.
+// It returns "" when round holds no such finding.
 func redeferredCarriedDetail(runDir string, round int) string {
 	if round < 2 {
 		return ""
@@ -53,10 +50,10 @@ func redeferredCarriedDetail(runDir string, round int) string {
 }
 
 // recordPostFixTargetID records the target's id as round's fix left it, when the round's record holds none.
-// The id comes from a copy of the configured Snapshot whose scope and paths are the round record's.
-// A later settle of the round, a replay included, reads the recorded id, so a target edited since changes no verdict.
-// A missing record, an unset Snapshot, a failed id read and a failed write record nothing.
-// The failures are logged, and the round counts as changed.
+// The id is taken over the scope and paths the round's record holds.
+// A recorded id stays, so a target edited since changes no verdict of the round, a replay included.
+// Without a round record or a configured snapshot it records nothing.
+// A failure is only logged, and the round then counts as changed.
 func (b *Bouncer) recordPostFixTargetID(round int) {
 	if b.cfg.Snapshot == nil {
 		return
@@ -89,8 +86,6 @@ func (b *Bouncer) recordPostFixTargetID(round int) {
 // roundUnchanged reports whether round's fix left the review target as the round found it.
 // It holds only when the round's record holds equal target and post-fix ids,
 // and a fixer that was spawned answered every finding of the round's review in its fixer-report.
-// A round with no record or no post-fix id, a skipped fixer,
-// and an unparseable or incomplete report all count as changed.
 func (b *Bouncer) roundUnchanged(round int) bool {
 	record, found, err := readRoundSnapshot(b.cfg.RunDir, round)
 	if err != nil || !found || record.TargetID == "" || record.TargetID != record.PostFixTargetID || record.DecisionsRouted == nil {
@@ -112,15 +107,13 @@ func (b *Bouncer) roundUnchanged(round int) bool {
 }
 
 // stalemated reports whether round escalates with cause stalemate.
-// A round whose own escalation record holds that cause always does.
-// So a replay escalates again, whatever StalemateRounds now is.
-// A round whose record holds another cause, or a record that cannot be read, never does.
-// Otherwise it needs StalemateRounds above 0.
-// In an open window it yields when the round's ledger holds no design-wrong entry or cannot be read,
-// so the soft-cap rule settles the round as it would without this check.
-// Last, it holds when the unchanged rounds in a row ending at round number at least StalemateRounds.
-// The count stops at the first changed round.
-// It also stops at the latest earlier round whose escalation record holds cause stalemate.
+// A round whose own escalation record holds that cause always does,
+// so a replay escalates again, whatever StalemateRounds now is.
+// A round whose record holds another cause never does.
+// A round without a record does when StalemateRounds is above 0
+// and at least that many rounds in a row, ending at round, are unchanged.
+// Only the rounds after the latest earlier escalation with cause stalemate count.
+// In an open window the round's ledger must also hold a design-wrong entry.
 func (b *Bouncer) stalemated(round int, windowOpen bool) bool {
 	if cause, _, exists, err := readEscalation(b.cfg.RunDir, round); err != nil || exists {
 		return err == nil && cause == EscalationStalemate

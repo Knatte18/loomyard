@@ -1,5 +1,5 @@
 // amendment.go owns the plan amendment record, the tracked file recording that a decision amends the approved plan.
-// It reads and writes the record at a path the caller passes and resolves no geometry.
+// It reads and writes the record at a path the caller passes.
 
 package loomshed
 
@@ -24,7 +24,6 @@ type AmendmentRecord struct {
 
 // ReadAmendment decodes the amendment record at path and reports false for an absent file.
 // Unknown keys are read and dropped.
-// A file that does not decode is an error that names the path and the way forward; every reader returns it unchanged.
 func ReadAmendment(path string) (AmendmentRecord, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -72,7 +71,7 @@ func RemoveAmendment(path string) error {
 
 // AmendmentSettledBy reports whether an approved settle whose judged round started at roundStart carried the amendment.
 // It is true exactly when roundStart is non-zero and after the record's write time, compared as instants.
-// A zero roundStart, a settle with no known round start, keeps the record.
+// A zero roundStart stands for a settle with no known round start.
 // The write time keeps full precision while a round start is floored to the second,
 // so an amendment written in the second its round started reads as after the start and is kept:
 // the floor costs at most an extra round and never loses an amendment.

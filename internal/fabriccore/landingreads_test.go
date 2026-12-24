@@ -12,10 +12,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// landing returns the commit sha with a message that carries the landing trailer of run.
 func landing(sha, run string) fabriccore.LogCommit {
 	return fabriccore.LogCommit{SHA: sha, Message: "land " + run + "\n\nLym-Landing: " + run}
 }
 
+// plain returns the commit sha with a message that carries no landing trailer.
 func plain(sha string) fabriccore.LogCommit {
 	return fabriccore.LogCommit{SHA: sha, Message: "a hand commit"}
 }

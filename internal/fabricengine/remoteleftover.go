@@ -1,4 +1,4 @@
-// remoteleftover.go holds the read-only probes that Add runs against both origins before its first mutation.
+// remoteleftover.go holds the probes of both origins that come before Add's first mutation.
 // It also holds RecordsBranchLive, which answers Add's weft liveness test alone.
 // Every probe is read-only git: the fetches write FETCH_HEAD only.
 
@@ -60,7 +60,7 @@ func (e *ErrRemoteLeftover) Error() string {
 // fastForwardTo is the origin tip a live pair's local weft branch advances to, empty when no advance is needed.
 // tip and tag are the remote weft tip and the archive tag covering it, set only for a replaceable archived leftover.
 // originAbsent is true when origin holds no such weft branch.
-// When no probe runs, only live is set, so originAbsent stays false and nothing is dropped.
+// When no probe runs, only live is set, so originAbsent stays false.
 type weftLeftover struct {
 	live          bool
 	fastForwardTo string
@@ -72,7 +72,6 @@ type weftLeftover struct {
 // RecordsBranchLive reports whether slug's weft branch is live by the test Add adopts a pair's weft branch by.
 // A local branch decides alone, with no origin read.
 // Under opts.SkipGit or opts.SkipPush nothing is probed and an absent local branch reads not live.
-// A failed origin read is returned as the error.
 func (t *Topology) RecordsBranchLive(l *lymcwd.Location, slug string, opts AddOptions) (bool, error) {
 	weftBranch := fabriclayout.RecordsBranchName(t.cfg.BranchPrefix + slug)
 	reader := newSnapshotReader(l.HubPath, nil)
@@ -145,7 +144,7 @@ func probeWeftLeftover(reader *snapshotReader, l *lymcwd.Location, slug, weftBra
 	}
 }
 
-// probeLiveLocalWeft decides what a live pair's existing local weftBranch needs given the origin tip it found there.
+// probeLiveLocalWeft decides what a live pair's existing local weftBranch needs, given originTip, its tip on origin.
 // The origin tip is fetched into FETCH_HEAD only when it is not already an ancestor of the local tip.
 func probeLiveLocalWeft(reader *snapshotReader, weftRoot, slug, weftBranch, originTip string) (weftLeftover, error) {
 	weft := reader.repo(weftRoot)
@@ -190,6 +189,7 @@ func probeLiveLocalWeft(reader *snapshotReader, weftRoot, slug, weftBranch, orig
 	}
 }
 
+// weftLeftoverOf returns verdict as a weftLeftover.
 func weftLeftoverOf(verdict fabriccore.WeftLeftoverVerdict) weftLeftover {
 	return weftLeftover{
 		live:          verdict.Live,
@@ -200,7 +200,7 @@ func weftLeftoverOf(verdict fabriccore.WeftLeftoverVerdict) weftLeftover {
 	}
 }
 
-// judgeWarpLeftover judges tip, the origin tip of warpBranch as the caller read it; "" means origin lacks the branch.
+// judgeWarpLeftover judges tip, the origin tip of warpBranch; "" means origin lacks the branch.
 // It returns the origin tip to adopt, or "" to fork from HEAD, and onOrigin, whether origin holds the branch at all.
 // It refuses with *ErrRemoteLeftover a tip that cannot be adopted or replaced.
 // It touches no remote; code is the handle on the worktree whose HEAD the tip is judged against.
@@ -244,7 +244,7 @@ func remoteArchiveTags(reader *snapshotReader, weftRoot, slug string) (map[strin
 }
 
 // remoteTagsUnder maps each archive tag on dir's origin whose name starts with namePrefix to its commit.
-// It prefers a peeled ^{} line, so an annotated tag maps to the commit it names.
+// An annotated tag maps to the commit it names.
 // A positive deadline bounds the read of origin; zero leaves git's usual remote bound.
 func remoteTagsUnder(reader *snapshotReader, dir, namePrefix string, deadline time.Duration) (map[string]string, error) {
 	_, commits, err := remoteTagRefsUnder(reader, dir, namePrefix, deadline)

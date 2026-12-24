@@ -157,9 +157,9 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 	}
 }
 
-// TestInnerRunFailureFlow_SeamErrorsCancelsAndTheRespawnCap captures the process-global logger, so it is not parallel.
 func TestInnerRunFailureFlow_SeamErrorsCancelsAndTheRespawnCap(t *testing.T) {
 	tiergate.Require(t, 0)
+	// The test captures the process-global logger, so it is not parallel.
 	logs := logcapture.CaptureVerbose(t)
 
 	clock := &fakeClock{}
@@ -284,7 +284,7 @@ func TestNoticeFlow_StateChangesHandBacksAndHolds(t *testing.T) {
 		h.leaveRunning(p, parked(shedengine.StateBlocked))
 		h.writeReport(h.clock.Now())
 	}
-	// inFlight is a live agent whose hold ends noticeReportWait after a deadline two minutes into the stop.
+	// inFlight returns a live agent whose hold ends noticeReportWait after a deadline two minutes into the stop.
 	inFlight := func() ChildArbiter {
 		return ChildArbiter{Deadline: h.touched.Add(2 * time.Minute), Alive: true}
 	}

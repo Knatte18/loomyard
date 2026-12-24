@@ -38,12 +38,12 @@ type citationItem struct {
 }
 
 // citationFindings tests the citations of a loom decision record against the tree at worktreeRoot.
-// It returns the findings in record order, with an empty Path that the caller stamps.
+// It returns the findings in record order, with Path left empty for the caller to set.
 // A marked citation and a token holding whitespace or `<` are not tested.
 // Each remaining token is a path, a glyph, a qualified symbol, or none of these, and then it is not tested.
 // languages names the source files a glyph's unit may be.
-// It also names the files and fixture directories of the Go package walk a qualified symbol reads.
-// All glyphs and qualified symbols are resolved in one index call, and its error is returned as is.
+// It also names the source files and fixture directories that decide which Go packages a qualified symbol may name.
+// index resolves the glyphs and qualified symbols.
 func citationFindings(languages langtable.Table, worktreeRoot string, index planindex.Index, citations []discussionparser.Citation) ([]discussionparser.Finding, error) {
 	var trackedRoots map[string]bool
 	var packageDirs []string
@@ -242,7 +242,8 @@ func isIdentifier(s string) bool {
 
 // goPackageDirs returns every directory under worktreeRoot that holds a source file of a go-packages row of languages.
 // The directories are sorted and slash-separated, and the root itself is never one.
-// The walk skips a fixture directory of those rows and any directory whose name starts with `_` or `.`.
+// A fixture directory of those rows and any directory whose name starts with `_` or `.` are left out,
+// with everything below them.
 func goPackageDirs(languages langtable.Table, worktreeRoot string) ([]string, error) {
 	extensions := languages.SourceExtensionsOf(langtable.ScopeGoPackages)
 	fixtureDirs := languages.FixtureDirsOf(langtable.ScopeGoPackages)

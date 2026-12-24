@@ -51,7 +51,7 @@ const (
 	RepoCode = "code"
 	// RepoRecords is the Repo of a branch of a pair's records repository.
 	RepoRecords = "records"
-	// RepoBolt is the Repo of a branch of the records repository's board branch.
+	// RepoBolt is the Repo of the records repository's board branch.
 	RepoBolt = "bolt"
 )
 
@@ -113,8 +113,8 @@ type FailedPush struct {
 // It is the base name of the pair's code worktree, which the hub names by its slug.
 // The prime's code branch, the board branch and a records branch with no paired code worktree answer empty.
 // A records branch with a paired code worktree answers that worktree's name.
-// That includes the prime's, since a records record never marks the prime.
-// No pair's teardown shares the prime's name, so none drops that mail.
+// That includes the prime's records branch.
+// No pair's teardown shares the prime's name, so no teardown drops that branch's notice.
 func (f FailedPush) PairSlug() string {
 	switch {
 	case f.Repo == RepoRecords && f.CodeWorktree != "":
@@ -138,17 +138,16 @@ type PushNotice struct {
 }
 
 // StatusPushLockWait is the wait for the push lock and for the pair's teardown lock.
-// A worktree's pusher, the board's pusher and Worktree-Teardown pass it.
 // It is also the default for a pair's teardown lock.
 // It is long enough to ride out a detached push child, and short enough that a stuck holder never stalls a run.
 const StatusPushLockWait = 30 * time.Second
 
-// LockWaitUnbounded is the lockWait value that blocks until the push lock is free.
+// LockWaitUnbounded is the lock wait that blocks until the push lock is free.
 const LockWaitUnbounded time.Duration = 0
 
 // MachineNames carries the names that read as this machine.
 // Current is the machine's present name and Former the names it carried before.
-// The caller fills it, since fabric reads no board.
+// The caller fills it.
 // The zero value turns the takeover read off.
 type MachineNames struct {
 	Current string
@@ -207,8 +206,8 @@ type SpawnResult struct {
 }
 
 // PushResult carries the mutation record of a push.
-// Every push returns this type, whatever side it pushes and whatever primitive it uses.
-// That lets a composed push verb concatenate homogeneous records.
+// Every push returns this type, whatever side it pushes,
+// so the records of several pushes concatenate.
 //
 // CodePushSkipped is non-empty only when the push ran in the hub's prime,
 // and it left the code side's unpushed commits alone.

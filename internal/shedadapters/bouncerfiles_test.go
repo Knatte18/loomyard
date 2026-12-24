@@ -26,9 +26,6 @@ var bouncerFileParsers = map[string]func(content []byte) (summary, prose string,
 	},
 }
 
-// TestParseCommonRules exercises the frontmatter-delimiter rules shared by all three file contracts.
-// It drives each of the three top-level parsers, so a regression in the shared
-// splitFrontmatter/frontmatterProse helpers is caught whichever parser exposed it.
 func TestParseCommonRules(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -168,8 +165,6 @@ func TestParseLedgerSpecific(t *testing.T) {
 	}
 }
 
-// TestRecordedVerdict_LedgerRoundMustMatchItsOwnFilename pins this rule:
-// a ledger file whose round: field disagrees with its filename's round is not trusted as "this round has been judged".
 func TestRecordedVerdict_LedgerRoundMustMatchItsOwnFilename(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("MatchingRoundIsTrusted", func(t *testing.T) {

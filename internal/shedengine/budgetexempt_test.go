@@ -11,8 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStep_GenerationStartSkipsBudgetComparison pins that a Stuck carrying GenerationStart bounces over a spent episode,
-// and its entry carries the mark and no budget_capped.
 func TestStep_GenerationStartSkipsBudgetComparison(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -43,8 +41,6 @@ func TestStep_GenerationStartSkipsBudgetComparison(t *testing.T) {
 	}
 }
 
-// TestStep_StuckCauseOnItsEntry pins that a halting Stuck's cause is recorded on its history entry,
-// and that two halts at a row fold into one entry only when their causes match.
 func TestStep_StuckCauseOnItsEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -89,8 +85,6 @@ func TestStep_StuckCauseOnItsEntry(t *testing.T) {
 	}
 }
 
-// BenchmarkStep_LongHistory steps a self-bouncing row over a 5000-entry history.
-// It measures the per-step cost of rewriting a long status file on every exempt bounce.
 func BenchmarkStep_LongHistory(b *testing.B) {
 	tiergate.Require(b, 0)
 	shed, statusPath, _, statusLockPath := newTestShed(b)
@@ -114,9 +108,6 @@ func BenchmarkStep_LongHistory(b *testing.B) {
 	}
 }
 
-// TestEpisodeStuckCount_SegmentDoneEndsEpisode covers a Burler-round row, which only ever returns Stuck:
-// its segment's Bouncer passing ends its episode, while a standalone row counts on.
-//
 //testtiming:keep pins that a segment Bouncer's done ends a Burler-round row's episode and segmentEnders of a standalone row is nil, which its covering tests do not
 func TestEpisodeStuckCount_SegmentDoneEndsEpisode(t *testing.T) {
 	tiergate.Require(t, 0)

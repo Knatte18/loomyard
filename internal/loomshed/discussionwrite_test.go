@@ -1,5 +1,5 @@
 // discussionwrite_test.go covers the rows that write and commit an artifact:
-// each one to Done and to Stuck, and the errors of the two rows that wrap a session producer.
+// each one to Done and to Stuck, and each way a commit is skipped or fails in the rows that wrap a session producer.
 
 package loomshed
 
@@ -36,8 +36,6 @@ type writeRow struct {
 	build func(*testing.T) writeRowCase
 }
 
-// TestWriteRows drives each row that writes and commits an artifact once to Done and once to Stuck.
-// The rows that wrap a session producer also take each way their commit is skipped or fails.
 func TestWriteRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

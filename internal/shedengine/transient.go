@@ -1,7 +1,6 @@
-// transient.go declares the transient mark: the class a producer boundary attaches to an error,
-// so a caller can tell an infrastructure failure that one re-step may clear from every other stop.
-// The mark imports only the standard library (Shed Producer-Seam Invariant);
-// the classifier that decides which failure gets which class is handed to Shed and never imported here.
+// transient.go declares the transient mark, a class attached to an error.
+// It tells an infrastructure failure that one re-step may clear from every other stop.
+// The mark imports only the standard library (Shed Producer-Seam Invariant), never the classifier that picks the class.
 
 package shedengine
 
@@ -40,7 +39,7 @@ const (
 	TransientAgentAPIError TransientClass = "agent-api-error"
 )
 
-// DriverBounded reports whether the Go driver's rule table settles a failure of class c itself, within its bound.
+// DriverBounded reports whether the Go driver settles a failure of class c itself, within its bound.
 // Such a failure of a Go-driven run takes no other automatic retry, so that the bound counts every fresh start.
 func (c TransientClass) DriverBounded() bool {
 	switch c {
@@ -51,8 +50,7 @@ func (c TransientClass) DriverBounded() bool {
 }
 
 // transientError carries a class beside the error it wraps.
-// Error and Unwrap pass the wrapped error through untouched,
-// so the status file's error text and every errors.Is match come from the wrapped error alone.
+// Its error text and every errors.Is match come from the wrapped error alone.
 type transientError struct {
 	class TransientClass
 	err   error

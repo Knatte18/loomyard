@@ -8,13 +8,11 @@ package fabriclayout
 
 import "encoding/json"
 
-// Kind names the fixed, closed vocabulary of mutation kinds a Mutation entry can carry.
+// Kind names the closed vocabulary of mutation kinds a Mutation entry can carry.
 // Its string values are part of fabric's public JSON contract, so an existing constant's spelling must never change.
 type Kind string
 
 // The fixed set of mutation kinds fabric records.
-// The kinds the destruction gate performs are auto-recorded by its executors;
-// the rest are hand-recorded at their success sites, since no chokepoint covers them.
 const (
 	// KindPathRemoved records a deletion of a single path or a directory tree.
 	KindPathRemoved Kind = "path_removed"
@@ -26,18 +24,16 @@ const (
 	KindBranchDeleted Kind = "branch_deleted"
 	// KindRemoteBranchDeleted records a `git push <remote> --delete`.
 	// It is recorded only for a delete that observably removed a ref on the remote.
-	// It has its own kind because only the local deletion is recoverable,
-	// and the remote copy is gone for good once pushed away.
-	// A consumer switching on kind must be able to tell the two deletions apart.
+	// It has its own kind so that a consumer switching on kind can tell it from a local deletion:
+	// only the local deletion is recoverable.
 	KindRemoteBranchDeleted Kind = "remote_branch_deleted"
 	// KindRemoteBranchUpdated records a leased push once it observably moved a task branch on the remote.
 	// A leased push that moved the board branch is recorded the same way.
 	// Its Target is the remote ref (`<remote>/<branch>`) and its Detail is the commit the branch was moved to.
-	// The remote ref survives and only its tip moves.
 	KindRemoteBranchUpdated Kind = "remote_branch_updated"
 	// KindWorktreeReset records a worktree reset of either kind, hard or keep.
 	KindWorktreeReset Kind = "worktree_reset"
-	// KindDirCreated records a directory creation at a success site, including the exclusive mint of a new directory.
+	// KindDirCreated records a directory creation, including the exclusive mint of a new directory.
 	// It is recorded only for a directory that was absent beforehand.
 	KindDirCreated Kind = "dir_created"
 	// KindPathRenamed records a rename that moved a directory tree into place.
@@ -45,23 +41,23 @@ const (
 	KindPathRenamed Kind = "path_renamed"
 	// KindWorktreeCreated records a `git worktree add`.
 	KindWorktreeCreated Kind = "worktree_created"
-	// KindBranchCreated records a verb success site that created a branch.
+	// KindBranchCreated records a branch a verb created.
 	// Its Detail is "side=<code|records> repo=<abs path>".
 	KindBranchCreated Kind = "branch_created"
-	// KindBranchPushed records a verb success site that pushed a branch.
+	// KindBranchPushed records a branch a verb pushed.
 	// Its Detail is "side=<code|records> repo=<abs path> remote=<name>", with remote omitted when unknown.
 	KindBranchPushed Kind = "branch_pushed"
-	// KindCommitCreated records a verb success site that landed a commit.
+	// KindCommitCreated records a commit a verb landed.
 	KindCommitCreated Kind = "commit_created"
-	// KindLinkCreated records a verb success site that created a link.
+	// KindLinkCreated records a link a verb created.
 	// It includes the create half of a repoint.
 	KindLinkCreated Kind = "link_created"
-	// KindFileWritten records a verb success site that rewrote a file (.git/info/exclude, config).
+	// KindFileWritten records a file a verb rewrote (.git/info/exclude, config).
 	KindFileWritten Kind = "file_written"
 	// KindPushSpawned records that a push was launched in a detached child process.
 	// The current process does not observe that push run to completion.
 	KindPushSpawned Kind = "push_spawned"
-	// KindWorktreeSwitched records Checkout's `git switch` sites.
+	// KindWorktreeSwitched records a `git switch` by Checkout.
 	KindWorktreeSwitched Kind = "worktree_switched"
 	// KindRepoAdvanced records a repo advance: a weft pull, a warp advance, or a weft branch brought up to its origin.
 	//
@@ -69,10 +65,8 @@ const (
 	// For a behind weft branch, Detail is the branch and its new tip.
 	// The word repo is side-agnostic on purpose.
 	// The weft pull and the warp advance share this kind, and Target tells them apart.
-	// The Fabric Vocabulary Invariant polices host-compounded phrases, not the bare word "repo".
-	// The use is therefore neither a build break nor a naming lapse.
 	KindRepoAdvanced Kind = "repo_advanced"
-	// KindMergeStaged records a merge verb's MergeStart call that observably changed a checkout's state.
+	// KindMergeStaged records a merge verb's start of a merge that observably changed a checkout's state.
 	// It is recorded for a staged, conflicted or fast-forwarded checkout, never for an already-up-to-date no-op.
 	KindMergeStaged Kind = "merge_staged"
 	// KindMergeResolvedStaged records one side's staging of agent-resolved conflict paths.
@@ -92,13 +86,13 @@ const (
 	// KindCommitsDropped records commits dropped from a checkout, once HEAD observably moved.
 	// Its Target is the checkout and its Detail is the dropped commits' SHAs, space-separated.
 	KindCommitsDropped Kind = "commits_dropped"
-	// KindTagCreated records the write of a local set-aside tag, recorded only after the tag exists.
+	// KindTagCreated records the write of a local set-aside tag, only after the tag exists.
 	// Its Target is the repository root and its Detail is the tag name.
 	KindTagCreated Kind = "tag_created"
 )
 
 // Mutation is one flat entry in a mutation record: one primitive that observably changed state on disk or in git.
-// Ordering across entries is carried by array order alone; there is no sequence field.
+// Ordering across entries is carried by array order alone.
 type Mutation struct {
 	// Kind names which primitive was performed.
 	Kind Kind `json:"kind"`
@@ -122,14 +116,14 @@ func MutationsOf(entries []Mutation) Mutations {
 }
 
 // Entries returns a copy of the record, in order.
-// It never returns nil: an empty record returns an empty non-nil slice.
+// An empty record returns an empty non-nil slice.
 func (m Mutations) Entries() []Mutation {
 	out := make([]Mutation, len(m.entries))
 	copy(out, m.entries)
 	return out
 }
 
-// Len reports the number of entries in the record, so a caller can test "record non-empty" without copying the slice.
+// Len reports the number of entries in the record.
 func (m Mutations) Len() int {
 	return len(m.entries)
 }
@@ -143,8 +137,7 @@ func (m Mutations) MarshalJSON() ([]byte, error) {
 	return json.Marshal(entries)
 }
 
-// MutationRecord is the carrier every mutating result type embeds,
-// so a heterogeneous result can be read for its record through one accessor.
+// MutationRecord is the carrier of a result's record, for a mutating result type to embed.
 type MutationRecord struct {
 	// Mutations holds the record accumulated over the call this result reports.
 	Mutations Mutations `json:"mutations"`

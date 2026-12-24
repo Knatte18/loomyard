@@ -105,7 +105,8 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"ARunTheJudgmentMissedStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked = nil }), nil), end, stale},
 		{"AnUpstreamMovedSinceTheJudgmentStartsAgain", bolt(upstreamMoved, nil), end, stale},
 		{"AStampChangedSinceTheJudgmentStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked["run"] = "older" }), nil), end, stale},
-		// The judgment at the older upstream ended the run; the last attempt replays it as not ended all the same.
+		// The judgment at the older upstream ended the run;
+		// the last attempt replays it as not ended all the same.
 		{"OnTheLastAttemptAnUnjudgedRunIsReplayedAsLive", bolt(func(f *fabriccore.BoltPullFacts) {
 			upstreamMoved(f)
 			f.Early.Ended, f.LastAttempt = map[string]string{"run": fabriccore.EndedDone}, true

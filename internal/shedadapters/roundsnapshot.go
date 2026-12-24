@@ -1,7 +1,6 @@
 // roundsnapshot.go implements the per-round snapshot record, round-<n>-snapshot.json in the run directory.
-// The review producer writes the round's start into it.
-// The fix producer adds whether decisions were routed, why its fixer ran again, and that a failed gate retired the round.
-// The record is tracked with the run, and every write goes through internal/state so unknown keys survive.
+// It holds the round's start, whether decisions were routed, why its fixer ran again and that a failed gate retired it.
+// The record is tracked with the run, and unknown keys survive every write.
 
 package shedadapters
 
@@ -61,7 +60,7 @@ func readRoundSnapshot(runDir string, n int) (roundSnapshot, bool, error) {
 	return state.ReadJSON[roundSnapshot](path, lock.TrackedFileLockPath(path, roundSnapshotLockSuffix))
 }
 
-// updateRoundSnapshot is a locked read-modify-write over round n's record under runDir.
+// updateRoundSnapshot changes round n's record under runDir through mutate and writes it, locked.
 // mutate receives the record as it stands and whether it existed; an absent record starts as the zero value.
 // The write keeps every key of the file the record's type does not know.
 func updateRoundSnapshot(runDir string, n int, mutate func(rec *roundSnapshot, found bool)) error {

@@ -1,6 +1,5 @@
 // entries_darnwrite.go implements darnWriteEntry, the Constructor for the "DarnWrite" registry row.
-// The row runs the told one-seat table of the darn writer on a gated shedadapters.MultiLLMProducer.
-// The producer sits inside loomshed.NewDarnWrite's commit decorator.
+// The row runs the told one-seat table of the darn writer under a gate and commits the writer's work.
 
 package shedrecipe
 
@@ -12,17 +11,15 @@ import (
 )
 
 // darnWriteEntry is the Constructor for the "DarnWrite" registry row.
-// It resolves the row's "gates" key, so its "verify" gate runs the "gate_key" key and reads as "<row> gate".
-// It validates Env.DarnTable, Env.Seats, the absolute paths of Env.Darn and its seams.
-// It then builds a seat-table producer behind loomshed.NewDarnWrite.
-// Env.Shuttle is never read: the writer runs through Env.Seats.
+// The "verify" gate of its "gates" key runs the "gate_key" key and reads as "<row> gate".
+// The writer runs through Env.Seats, never Env.Shuttle.
 //
-// The table arrives as an injected func(loomshed.DarnTold), evaluated with the values each built session is told.
-// The resolved gate is stamped onto each table it returns, so the row's "gates" key guards the writer.
+// Env.DarnTable gives the writer's seat table for the values each built session is told.
+// The row's "gates" key guards the writer.
 // Each gate entry re-prompts with the darn line, which names Env.DecisionRecordPath,
 // so a recorded decision wins over a finding it forbids fixing.
 //
-// A "fixer" key on a gate element is read first, and the fixer is applied once every entry carries its re-prompt line.
+// A gate element may carry a "fixer" key.
 // An exhausted drift entry is left to the run's parent.
 // The parent's amendment of the expectation is admitted only at the row's halt.
 // The built row runs the format step once it reports Done.

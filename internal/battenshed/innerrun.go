@@ -1,9 +1,5 @@
-// innerrun.go implements NewInnerRun, the producer that spawns the inner shed run in the task worktree.
-// The producer spawns the run only if it has not spawned yet.
-// It then checks the child's persisted status once per Call,
-// and it ends the Call with a verdict only when something worth a history entry happens:
-// the child's state changes, its arm's own event fires, batten is paused, or the child's status file cannot be stat'ed.
-// A check that ends nothing yields, and what the next check needs to know rides in the memory record.
+// innerrun.go implements NewInnerRun, the producer that spawns the inner shed run in the task worktree
+// and watches its persisted status.
 
 package battenshed
 
@@ -26,11 +22,6 @@ import (
 const pollFloor = time.Second
 
 // waitOrCancel pauses for d, returning as soon as ctx is cancelled if that happens first.
-// It is the production sleep, used when a caller supplies none.
-// A caller driving a producer under a cancellable context gets it back promptly.
-// The lym CLI itself never cancels its context:
-// an operator's Ctrl-C ends the process outright;
-// "lym batten pause" is read between rows, so it waits out the current interval.
 func waitOrCancel(ctx context.Context, d time.Duration) {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
@@ -40,9 +31,8 @@ func waitOrCancel(ctx context.Context, d time.Duration) {
 	}
 }
 
-// haltedWaitReason renders the stuck reason of a halted child's wait.
-// Nothing on the prime side resumes the child's own driver,
-// so the reason names the operator's resume command and says this run keeps watching.
+// haltedWaitReason renders the stuck reason of a halted child's wait,
+// which names the operator's resume command and says this run keeps watching.
 // startFallback adds `lym loom start`, for a child with no driver strand to wake or whose revive failed.
 func haltedWaitReason(status shedengine.Status, startFallback bool) string {
 	resume := `run "lym loom resume" in the task worktree to resume it`
@@ -122,18 +112,14 @@ const awaitingHandOff = "at a review segment's escalation run \"lym loom circlin
 
 // innerRunProducer spawns the inner shed run for a task worktree once.
 // Each Call then checks the child's persisted status.
-// A Call returns Stuck, always budget-exempt, only when the check has something to record;
-// shedengine's on_stuck self-route then re-enters it as a new bounce.
-// A check with nothing to record returns Yield, which persists nothing.
-// Everything a Call remembers for the next one is in the memory record:
-// it is loaded at the start of a Call and saved at every return.
+// Everything a Call remembers for the next one is in the memory record.
 type innerRunProducer struct {
 	name string
 	slug string
 	deps InnerRunDeps
 	// noticeProbe is deps.NoticeProbe: how rarely a check does anything costing a process or a multiplexer round trip.
 	noticeProbe time.Duration
-	// cur is the wait state of the Call in progress, loaded from the memory record by loadMemory.
+	// cur is the wait state of the Call in progress, loaded from the memory record.
 	cur *childWait
 	// watched is whether the batten holds the marker, per deps.MarkWatched; watchedAnswer is how it was reached.
 	watched       bool
@@ -217,15 +203,12 @@ func logAttempt(first bool, msg string, args ...any) {
 	logger.Debug(msg, args...)
 }
 
-// NewInnerRun returns a shedengine.ShedProducer that resolves the task worktree's status path.
-// The first Call that finds no status file spawns the inner shed run through deps.Spawn.
-// Each later Call checks the child once and yields when the check ends nothing.
+// NewInnerRun returns a shedengine.ShedProducer that spawns the inner shed run through deps.Spawn and watches it.
 // A pollInterval below one second draws one Warn naming poll_interval_s, and no wait reads it.
 //
 // driverExitGrace bounds the wait for a done child's driver strand to end before the row returns Done anyway.
 //
-// A nil deps.Now resolves to time.Now, once here rather than on every Call.
-// A test's fixed clock is the only substitute for it.
+// A nil deps.Now resolves to time.Now.
 // A nil deps.Notify resolves to a no-op and switches the notice step off.
 // A nil deps.OrchStrandRecorded resolves to reporting a strand recorded.
 // A nil deps.StopReport resolves to reporting no stop report.
@@ -323,110 +306,67 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 
 // Call implements shedengine.ShedProducer.
 //
-// It reads the child's status before doing anything else.
-// It spawns only when that status is absent.
-// It also spawns only when the status is running with no spawn confirmed by this batten process and no driver at work.
-// The child's status file alone cannot say whether a spawn happened:
-// the child's bootstrap seeds it as running before it starts the driver,
-// so a bootstrap that failed or was killed after seeding leaves a running status with no driver behind it.
-// The confirmation is a marker under scratchDir (SpawnConfirmedFile) holding the pid of the process that wrote it.
-// The marker is cleared before every spawn attempt and written only once deps.Spawn returns success.
-// A spawn refused with ErrChildDriverStarting or ErrChildParked writes no marker and yields, counted as a respawn.
+// Apart from resumes and re-steps, it spawns only when the child's status is absent,
+// or is running with no spawn confirmed by this batten process and no driver at work,
+// since a running status does not show that a driver was started.
+// A spawn is confirmed only once deps.Spawn returns success.
+// A spawn refused with ErrChildDriverStarting or ErrChildParked confirms nothing and yields, counted as a respawn.
 // The former left a live driver that has not taken its driver lock yet, which a later Call adopts once it holds it.
 // The latter found the run parked at a dependency wait row, and reports the park as the wait reason.
-// A marker naming another pid reads as unconfirmed.
-// Batten's own run lock means a pid other than this process's belongs to an earlier, dead batten process.
 // An unconfirmed running child is adopted, not spawned, when deps.DriverStrand reports a live or retiring driver.
-// It is also adopted when deps.ChildRunLockHeld reports a held run lock.
-// Adoption records the confirmation for this process and spawns nothing.
-// Re-spawning a running child with neither is safe.
-// The bootstrap it runs launches no driver beside a live driver strand, a held run lock or a held driver lock.
-// A live Go driver that holds neither lock yet may get a second driver process started beside it.
-// Whichever of the two loses the driver lock refuses at once and exits, so at most one drives the run.
-// The respawn cap bounds how many are started.
-// A running child with no driver at work gets at most respawnCap respawns while its status file is unwritten.
-// A write to the child's progress record (deps.ChildProgress) counts as a status write.
-// That holds for a write made while the spawn runs too.
-// The count lives in the memory record.
-// After that nothing is spawned until either is written or the child's state changes.
-// The dobby's resume pass of a parked run, deps.ResumeParked, resets the count once in each process of the pass.
-// That pass therefore spawns whatever the count said.
-// The dobby's driver-dead notice names the cap.
-// A halted or done child is never re-spawned, marker or not.
-// The outer run watches the child's own run and never restarts it.
+// It is also adopted when deps.ChildRunLockHeld or deps.ChildDriverLockHeld reports a held lock.
+// Re-spawning a running child with no driver at work is safe:
+// a second driver process may start beside one that holds no lock yet, but at most one of them drives the run.
+// Such a child gets a capped number of respawns while its status file is unwritten.
+// A write to the child's progress record (deps.ChildProgress) counts as a status write,
+// also one made while the spawn runs.
+// After the cap nothing is spawned until either is written or the child's state changes.
+// The dobby's resume pass of a parked run, deps.ResumeParked, resets the count once in each process of the pass,
+// so that pass spawns whatever the count said.
 //
-// The full disposition table is evaluated top to bottom.
-// A spawn as above logs two lines around deps.Spawn, then reads the status once more.
-// An error from deps.Spawn other than ErrChildDriverStarting or ErrChildParked is a hard error, not Stuck:
-// a failed spawn is a mechanism failure, not an ordinary wait.
-// The next Call retries it.
-// A successful spawn that leaves no status file is a hard error: the spawn returned success without producing one.
 // A spawn that a covering pause or a standing owner holds ends the pass at once with a Yield carrying the hold's reason.
 // It spawns on the first pass that finds neither.
-// A spawn refused with a ChildOwnedElsewhereError is not a failed spawn.
-// For an unconfirmed running child's respawn, the run is paused and Call returns a budget-exempt Stuck naming the owner.
+// For an unconfirmed running child's respawn refused with a ChildOwnedElsewhereError,
+// the run is paused and Call returns a budget-exempt Stuck naming the owner.
 // The next Call spawns nothing while the owner stands.
-// Any Call that finds the child in a state other than done first removes a leftover done-seen marker.
-// So a marker from an earlier run of the same slug never shortens a later wait.
-// Any Call that finds the child out of a halted state likewise removes the halt-warned marker, ending the halt episode.
-// Call runs one pass of the child's check, loading the memory record first and saving it on every return.
-// The memory's episode, when it holds one, is the state this Call begins with; without one, it is the state read.
-// A child whose state differs from that state ends the Call at once with a Stuck naming the change,
-// before any arm runs, even when the status file's modification time did not move since.
-// Once the child's state is settled, the notice step runs.
-// It is informational only: one notice per condition per episode, never changing the outcome.
-// Then, by state, each arm does its actions once in this Call:
-//   - running reports its wait reason, naming the reviewer the child waits on when there is one;
-//   - awaiting first revives the driver strand once per episode; with no decision record it reports the hand-off;
-//   - awaiting with a decision not yet acted on spawns the child's driver again;
-//     the child's own bootstrap resumes an approved or rejected run;
-//     the decision is recorded in the decision-acted marker only once the spawn succeeded,
-//     and the arm goes on waiting until the child leaves awaiting;
-//     a spawn refused with `ErrChildNotParked` records nothing and is retried at most once per `noticeProbe`;
-//     until the driver parks or the state changes;
-//     a spawn refused with `ErrChildDriverBusy` is retried the same way and posts one orch notice per stall;
-//   - awaiting with an acted-on decision does not spawn while the child's history is unchanged since that resume;
-//     the arm reports that the resume was delivered and the child's driver has not re-stepped yet;
-//   - awaiting with an acted-on decision does not spawn when the child's history is longer;
-//     an old-layout marker is treated the same, and the arm reports the recovery of deciding again;
-//   - done records the first-sight time in the done-seen marker;
-//     it returns Done once the driver strand is gone or `driverExitGrace` has elapsed since first sight;
-//     otherwise it reports the wait for the driver to finish its stop report;
-//   - blocked, paused or failed never spawns or resumes the child, except for the binary re-step and the resume re-step;
-//     the arm logs one Info line per halt episode and revives a dead driver strand once per episode;
-//     it reports the child's State, Error and CurrentProducer and the resume command;
-//     a resumed child is then read as running again;
-//   - any other value is a hard error naming the unrecognised state.
 //
-// A Call returns a verdict only when:
-//   - the child's State differs from the one the Call began with:
-//     a Stuck names the change in its Path and Reason, as `child running → blocked at Plan-Review`;
-//     each change is its own history entry, so equal entries never fold across changes;
-//   - the arm's own event fires: the done arm's Done, or an awaiting child's decision;
-//     an awaiting decision is acted on and then waited out;
-//   - batten's own status carries pause_requested: a Stuck whose Path is `pause requested at <time>`;
-//     the engine then pauses at the row boundary;
-//   - the stat of the child's status file fails: a Stuck naming the file;
-//     the next Call's status read decides;
-//   - the context is cancelled or the status file does not decode: hard errors.
+// The state a Call begins with is that of the current state episode, or the state read when there is none.
+// A child whose state differs from that state ends the Call at once, before any arm runs, with a Stuck naming the change,
+// as`child running → blocked at Plan-Review`, even when the status file's modification time did not move since.
+// Each change is its own history entry, so equal entries never fold across changes.
+// Notices are informational: one per condition per episode, never changing the outcome.
 //
-// A Call that ends nothing returns Yield with an empty pointer, which persists nothing and ends the pass;
-// it is logged at Debug.
-// The next pass runs the Call again.
-// A file that ends a wait between passes, such as a stop report or a strand's end, is seen at that pass.
+// A running child's wait reason names the reviewer the child waits on when there is one.
 //
-// Every Stuck this Call returns routes back to this row: the row's OnStuck is a fixed per-producer value naming the row.
-// Every such Stuck is exempt from the bounce budget and follows a real event,
-// so a loop of them can never spend the budget before a halt.
+// An awaiting child gets a dead driver strand revived once per episode, and with no decision record the hand-off is reported.
+// A decision not yet acted on spawns the child's driver again, which resumes an approved or rejected run.
+// The decision counts as acted on only once the spawn succeeded, and the wait goes on until the child leaves awaiting.
+// A spawn refused with `ErrChildNotParked` records nothing and is retried at most once per notice probe,
+// until the driver parks or the state changes.
+// A spawn refused with `ErrChildDriverBusy` is retried the same way and posts one orch notice per stall.
+// An acted-on decision does not spawn again.
+// While the child's history is unchanged since that resume,
+// the wait reason says that the resume was delivered and the child's driver has not re-stepped yet.
+// When the history is longer, or the record of the resume is in the old layout, it says to decide again.
+//
+// A done child returns Done once the driver strand is gone or the driver-exit grace has elapsed since first sight;
+// until then the wait is for the driver to finish its stop report.
+//
+// A blocked, paused or failed child is never spawned or resumed, except for the binary re-step and the resume re-step.
+// A dead driver strand is revived once per halt episode,
+// and the wait reason gives the child's State, Error and CurrentProducer and the resume command.
+// A done child is never re-spawned.
+//
+// When batten's own status carries pause_requested, Call returns a Stuck whose Path is `pause requested at <time>`.
+// A child's status file that cannot be stat'ed returns a Stuck naming the file, and the next Call's status read decides.
+// Every Stuck is exempt from the bounce budget.
+// A Call returns a verdict only when something worth a history entry happens.
+// A Call that ends nothing returns Yield with an empty pointer, which persists nothing in batten's status.
 //
 // A running child has no time limit of its own.
 // `lym batten pause`, honoured within one check, cancellation and the notices bound its wait.
 // A running child whose driver is dead and whose status file does not change yields on every Call;
 // its driver-dead notice is the only signal.
-//
-// Errors from `ResolveStatus` and from `ReadStatus` are hard errors, not verdicts:
-// the task worktree is required to exist by the time this row runs,
-// and a status file that exists but does not decode, or a status lock that cannot be taken, is a mechanism failure.
 func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -580,7 +520,6 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		}
 	}
 
-	// The state this Call begins with is the episode's state when the memory holds one, otherwise the state just read.
 	begun := status.State
 	if p.episode.known {
 		begun = p.episode.state
@@ -610,8 +549,6 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 }
 
 // statusModTime returns the modification time of the status file at path, or the zero time when it cannot be stat'ed.
-// A zero baseline differs from any real time, so the first check decodes the file,
-// and a stat failure is the check's own to report.
 func statusModTime(path string) time.Time {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -622,7 +559,6 @@ func statusModTime(path string) time.Time {
 
 // progressTime returns the later of statusTime and the modification time of the child's progress record.
 // A zero statusTime reads the progress record's time alone.
-// A read error of the progress record is returned as a hard error, and the next Call retries.
 func (p *innerRunProducer) progressTime(statusTime time.Time) (time.Time, error) {
 	progress, err := p.deps.ChildProgress()
 	if err != nil {
@@ -638,7 +574,6 @@ func (p *innerRunProducer) progressTime(statusTime time.Time) (time.Time, error)
 // a live or retiring driver strand, a held child run lock, or a held Go driver lock.
 // A retiring strand counts as live, since someone already asked to remove it and `lym loom start` replaces it.
 // A held driver lock is a Go driver settling between steps, when the run lock is free.
-// A read error from any seam is returned as a hard error, and the next Call retries.
 func (p *innerRunProducer) driverAtWork(ctx context.Context) (bool, error) {
 	strand, err := p.deps.DriverStrand(ctx)
 	if err != nil {
@@ -732,16 +667,16 @@ func (p *innerRunProducer) exemptEnd(text string) *waitEnd {
 	return stuckWaitEnd(text)
 }
 
-// failedEnd is the verdict of a check that ends because a read of the child failed.
-// It ends the check with a budget-exempt Stuck whose Path and Reason both carry text.
-// The verdict logs at Warn.
+// failedEnd ends the check with a budget-exempt Stuck whose Path and Reason both carry text,
+// for a check that ends because a read of the child failed.
+// It logs at Warn.
 func (p *innerRunProducer) failedEnd(text string) *waitEnd {
 	reportStuck(p.name, text, p.scratchDir, "slug", p.slug)
 	p.cur.reason = text
 	return stuckWaitEnd(text)
 }
 
-// stuckWaitEnd is the budget-exempt Stuck verdict whose Path and Reason both carry text.
+// stuckWaitEnd returns the budget-exempt Stuck verdict whose Path and Reason both carry text.
 func stuckWaitEnd(text string) *waitEnd {
 	return &waitEnd{outcome: shedengine.Stuck, pointer: shedengine.OutputPointer{Path: text, Reason: text, BudgetExempt: true}}
 }
@@ -750,7 +685,6 @@ func stuckWaitEnd(text string) *waitEnd {
 // so `lym batten status` shows what the child is waited on for.
 // It logs the reason at Info only the first time key is seen,
 // so a reason whose text only counts up logs once per state of the child.
-// An arm can alternate between reasons, so a set of keys, not the last key, keeps each from logging on every check.
 // key is the reason with its counters, countdowns and error tails left out.
 func (p *innerRunProducer) report(w *childWait, reason, key string) {
 	if reason == w.reason {
@@ -778,12 +712,9 @@ func (e *waitEnd) results() (shedengine.Outcome, shedengine.OutputPointer, error
 	return e.outcome, e.pointer, e.err
 }
 
-// once runs the one check of a Call: the arm's step and everything around it.
+// once runs the one check of a Call, the arm's step included.
 // It ends the Call when the check ends something, and it yields when the check ends nothing.
-// File stats and small file reads run on every check;
-// anything costing a process or a multiplexer round trip runs only on a probe check.
-// A probe check is due when the memory holds no probe or the last one is noticeProbe old.
-// A yield persists nothing in batten's status, so the next pass checks again.
+// A yield persists nothing in batten's status.
 func (p *innerRunProducer) once(ctx context.Context, w *childWait, step armStep) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	now := p.deps.Now()
 	w.probeDue = w.lastProbe.IsZero() || now.Sub(w.lastProbe) >= p.noticeProbe
@@ -798,10 +729,8 @@ func (p *innerRunProducer) once(ctx context.Context, w *childWait, step armStep)
 	return shedengine.Yield, shedengine.OutputPointer{}, nil
 }
 
-// check is one check of the child.
-// It reads the child's status file and runs the owner check when it is due.
-// On a probe check it also runs the watched-marker refresh and the parent lock step.
-// Then it runs the notice step and the arm's step, and last it checks batten's own pause flag.
+// check is one check of the child, the arm's step included.
+// A requested pause of batten ends a check that nothing else ended.
 // It returns nil when the check ends nothing.
 // While the pause record covers the slug, a state change still ends the check and a halted child's notice still goes,
 // but the arm's step does not run.
@@ -830,10 +759,9 @@ func (p *innerRunProducer) check(ctx context.Context, w *childWait, step armStep
 	return nil
 }
 
-// checkChild stats the child's status file.
-// It decodes the file again when its modification time moved since the Call decoded it.
-// It ends the check when the stat fails or the child's state is no longer the one the Call began with.
-// A decode error is a hard error, and a status file that vanished between the stat and the read is a stat failure.
+// checkChild brings w's status up to date with the child's status file.
+// It ends the check when that file cannot be stat'ed or is gone,
+// or when the child's state is no longer the one the Call began with.
 func (p *innerRunProducer) checkChild(ctx context.Context, w *childWait) *waitEnd {
 	info, err := os.Stat(w.statusPath)
 	if err != nil {
@@ -898,7 +826,7 @@ func (p *innerRunProducer) runningStep(ctx context.Context, w *childWait) *waitE
 // It reports the resume command the operator runs.
 // It never spawns or resumes the child, bar two re-steps.
 // One re-steps a driverless go child on a new lym build.
-// The other, ahead of the revive, re-steps a failed child whose loop lym ended for the run's next driver.
+// The other re-steps a failed child whose loop lym ended for the run's next driver.
 // The child is waited on until its state changes.
 func (p *innerRunProducer) haltedStep(ctx context.Context, w *childWait) *waitEnd {
 	if err := p.warnHaltEpisode(w.status); err != nil {
@@ -918,12 +846,10 @@ func (p *innerRunProducer) haltedStep(ctx context.Context, w *childWait) *waitEn
 }
 
 // warnHaltEpisode logs one Info line per halt episode.
-// An episode ends when the child is seen out of a halted state, which removes the halt-warned marker.
-// It also ends when the child's history length differs from the length the marker recorded at the last logged line:
-// a re-halt after an observed resume logs again even at the same history length;
+// An episode ends when the child is seen out of a halted state.
+// It also ends when the child's history length differs from the length recorded at the last logged line.
+// A re-halt after an observed resume logs again even at the same history length,
 // since a hard producer error or a mid-call pause appends no history entry.
-// The checks within one episode stay quiet.
-// A marker read or write failure is a hard error, as the other markers' are.
 func (p *innerRunProducer) warnHaltEpisode(status shedengine.Status) error {
 	markerPath := haltWarnedFile(p.scratchDir, p.name)
 	raw, err := os.ReadFile(markerPath)
@@ -1001,11 +927,10 @@ func (p *innerRunProducer) awaitingStep(ctx context.Context, w *childWait) *wait
 	return nil
 }
 
-// resumeAwaitingChild resumes an awaiting child through the spawn dependency, and reports whether the resume landed.
+// resumeAwaitingChild resumes an awaiting child, and reports whether the resume landed.
 // subject names what the resume answers, for the wait reasons ("the approve at <time>").
 // A spawn refused because the child is not parked or its driver is busy leaves subject unacted:
 // it is retried at most once per notice probe, reporting the refusal as the wait reason.
-// Any other spawn error is a hard error.
 // A resume that landed has recorded the spawn and opened the terminal window once,
 // and it leaves the wait reason to the caller.
 func (p *innerRunProducer) resumeAwaitingChild(ctx context.Context, w *childWait, subject string) (resumed bool, end *waitEnd) {
@@ -1049,7 +974,6 @@ func (p *innerRunProducer) resumeAwaitingChild(ctx context.Context, w *childWait
 		if !retry {
 			return false, hardEnd(fmt.Errorf("battenshed: %s: resume awaiting inner shed run (resuming this run retries the spawn): %w", p.name, spawnErr))
 		}
-		// The resume stays unacted and is retried at most once per noticeProbe.
 		w.resumeRetryAt = p.deps.Now().Add(p.noticeProbe)
 		if kind == resumeNotParked {
 			// The child's driver is between its stop and its park.
@@ -1139,9 +1063,8 @@ func (p *innerRunProducer) doneStep(ctx context.Context, w *childWait) *waitEnd 
 }
 
 // driverAlive reports whether the child has a live driver: a live driver strand, or a held driver lock or run lock.
-// It reads them at most once per probe and reuses the answer on the checks between.
-// known is false when the strand read failed;
-// the done arm then treats the driver as live, and the notice step skips what needs the answer.
+// The answer may date from the last probe check.
+// known is false when the strand read failed.
 // A lock read error reads as alive.
 // A failed strand or lock read warns once per episode.
 func (p *innerRunProducer) driverAlive(ctx context.Context, w *childWait) (alive, known bool) {

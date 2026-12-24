@@ -17,25 +17,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// funcProducer adapts a closure onto ShedProducer, so a test's fake producer is one struct
-// literal rather than a bespoke named type per scenario.
+// funcProducer is a fake ShedProducer whose behaviour is the closure a test supplies.
 type funcProducer struct {
-	// fn has Call's own signature, so a test supplies exactly the behaviour it needs.
 	fn func(ctx context.Context) (Outcome, OutputPointer, error)
 	// calls counts every invocation of Call.
 	calls int
 }
 
-// Call implements ShedProducer by recording the call and delegating to fn. It has a pointer
-// receiver so calls survives across every call made through the same *funcProducer.
+// Call implements ShedProducer with the test's closure and counts every call.
 func (p *funcProducer) Call(ctx context.Context) (Outcome, OutputPointer, error) {
 	p.calls++
 	return p.fn(ctx)
 }
 
-// fixedOutcomeProducer returns a *funcProducer that always reports outcome, a nil error, and an
-// OutputPointer naming outputPath, so the common "this producer just succeeds" case is one line
-// at each call site.
+// fixedOutcomeProducer returns a producer that always reports outcome, a nil error and an OutputPointer naming outputPath.
 func fixedOutcomeProducer(outcome Outcome, outputPath string) *funcProducer {
 	return &funcProducer{
 		fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
@@ -44,12 +39,10 @@ func fixedOutcomeProducer(outcome Outcome, outputPath string) *funcProducer {
 	}
 }
 
-// newTestShed builds a Shed wired to a fresh t.TempDir(): StatusPath under a durable
-// subdirectory (whose parent this helper creates, since Shed never creates it) and both lock
-// paths under a separate ephemeral subdirectory, with distinct file names. The lock parents are
-// deliberately left uncreated, so the ordinary test path exercises Run's own MkdirAll.
-// Returns the Shed (with no Producers set -- callers fill that in) and the three paths, so a
-// test can seed, inspect, and corrupt them.
+// newTestShed returns a Shed with no Producers set, and its three paths, all under a fresh t.TempDir().
+// statusPath is in a durable subdirectory, which exists, since Shed never creates it.
+// lockPath and statusLockPath are in a separate ephemeral subdirectory, with distinct file names.
+// That subdirectory is left uncreated, so that a test exercises Run's own MkdirAll.
 func newTestShed(t testing.TB) (shed *Shed, statusPath, lockPath, statusLockPath string) {
 	t.Helper()
 
@@ -72,12 +65,9 @@ func newTestShed(t testing.TB) (shed *Shed, statusPath, lockPath, statusLockPath
 	return shed, statusPath, lockPath, statusLockPath
 }
 
-// seedStatus writes want to statusPath/statusLockPath via state.WriteJSON, failing the test on
-// error.
-// Unlike Shed itself, seedStatus stands in for an external seeder, which -- per the
-// external-writer-lock-contract decision -- is already expected to ensure its own lock path is
-// usable before writing; state.WriteJSON creates statusPath's parent but not statusLockPath's, so
-// this helper creates the latter itself rather than pushing that bookkeeping onto every call site.
+// seedStatus writes want to statusPath/statusLockPath, failing the test on error.
+// It creates statusLockPath's parent directory,
+// since it stands in for an external seeder, which is expected to ensure its own lock path is usable before writing.
 func seedStatus(t testing.TB, statusPath, statusLockPath string, want Status) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
@@ -88,8 +78,7 @@ func seedStatus(t testing.TB, statusPath, statusLockPath string, want Status) {
 	}
 }
 
-// readStatus reads the status file at statusPath/statusLockPath via state.ReadJSON, failing
-// the test if the read errors or the file is missing.
+// readStatus reads the status file at statusPath/statusLockPath.
 func readStatus(t *testing.T, statusPath, statusLockPath string) Status {
 	t.Helper()
 	got, found, err := state.ReadJSON[Status](statusPath, statusLockPath)
@@ -102,8 +91,8 @@ func readStatus(t *testing.T, statusPath, statusLockPath string) Status {
 	return got
 }
 
-// commonSeed builds the common status-file seed -- a given current_producer, StateRunning, no
-// error, no pause, empty history -- so each test states only what it varies.
+// commonSeed builds the common status-file seed:
+// a given current_producer, StateRunning, no error, no pause, empty history.
 func commonSeed(currentProducer string) Status {
 	return Status{
 		CurrentProducer: currentProducer,
@@ -129,12 +118,9 @@ func assertRFC3339UTC(t *testing.T, at string) {
 	}
 }
 
-// linearChain builds one ProducerDef per name, in order, pairing each with the matching entry in
-// producers, and wires OnDone to reproduce today's sequential advance: each entry's OnDone names
-// the next entry, and the last entry's OnDone is left empty, which is what finishes the run. It
-// exists so a scenario that only needs "these producers, in this order" does not restate the chain
-// by hand.
-// It fails loud rather than guessing when names and producers differ in length.
+// linearChain returns one ProducerDef per name, in order, pairing each with the matching entry in producers.
+// Each entry's OnDone names the next entry,
+// and the last entry's OnDone is left empty, which is what finishes the run.
 func linearChain(t *testing.T, names []string, producers []ShedProducer) []ProducerDef {
 	t.Helper()
 	if len(names) != len(producers) {
@@ -182,10 +168,8 @@ func outcomeSequence(outcomes ...Outcome) *funcProducer {
 	}
 }
 
-// gatedOutcomeProducer returns a *funcProducer that always reports outcome.
-// Its OutputPointer names outputPath, gateAttempts and gateSpans.
-// A test uses it to drive Step through a gated producer's exact return shape.
-// No real shuttleengine/shedadapters dependency is involved.
+// gatedOutcomeProducer returns a producer that always reports outcome, a nil error
+// and an OutputPointer naming outputPath, gateAttempts and gateSpans.
 func gatedOutcomeProducer(outcome Outcome, outputPath string, gateAttempts *int, gateSpans []GateSpan) *funcProducer {
 	return &funcProducer{
 		fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
@@ -194,7 +178,7 @@ func gatedOutcomeProducer(outcome Outcome, outputPath string, gateAttempts *int,
 	}
 }
 
-// scriptedRerouteProducer returns the scripted outcomes in order, repeating the last one.
+// scriptedRerouteProducer returns a producer that reports the scripted outcomes in order and repeats the last one.
 func scriptedRerouteProducer(script []rerouteOutcome) *funcProducer {
 	i := 0
 	return &funcProducer{fn: func(context.Context) (Outcome, OutputPointer, error) {
@@ -207,6 +191,7 @@ func scriptedRerouteProducer(script []rerouteOutcome) *funcProducer {
 	}}
 }
 
+// failingProducer returns a producer that always reports an empty Outcome, an empty OutputPointer and an error.
 func failingProducer() *funcProducer {
 	return &funcProducer{fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
 		return "", OutputPointer{}, errors.New("push failed")
@@ -236,9 +221,8 @@ func readRawStatus(t *testing.T, statusPath string) map[string]json.RawMessage {
 	return raw
 }
 
-// externalUpdate applies mutate to the status file through state.UpdateJSON against a lenient map[string]any.
+// externalUpdate applies mutate to the status file, as an external writer mutating it under a running Shed.
 // It takes the same statusLockPath the Shed under test was told, as every external writer must.
-// It stands in for a product's pause verb or spawn-time seeder mutating the file under a running Shed.
 func externalUpdate(t *testing.T, statusPath, statusLockPath string, mutate func(cur map[string]any)) {
 	t.Helper()
 	err := state.UpdateJSON(statusPath, statusLockPath, func(cur map[string]any, found bool) (map[string]any, error) {
@@ -283,6 +267,7 @@ func enteredSeed(s State, currentProducer, enteredRow string) *Status {
 	return seed
 }
 
+// statusJSON returns st encoded as JSON, failing the test on error.
 func statusJSON(t *testing.T, st Status) string {
 	t.Helper()
 	b, err := json.Marshal(st)
@@ -292,6 +277,7 @@ func statusJSON(t *testing.T, st Status) string {
 	return string(b)
 }
 
+// gotoShed returns a Shed with the rows "A" and "B", and the producers of those two rows, which report Done.
 func gotoShed(t *testing.T) (*Shed, *funcProducer, *funcProducer) {
 	t.Helper()
 	shed, _, _, _ := newTestShed(t)
@@ -301,6 +287,7 @@ func gotoShed(t *testing.T) (*Shed, *funcProducer, *funcProducer) {
 	return shed, a, b
 }
 
+// tailShed returns a Shed with the rows of a recipe's tail, its status file seeded with current, state and history.
 func tailShed(t *testing.T, current string, state State, history []HistoryEntry) *Shed {
 	t.Helper()
 	shed, _, _, _ := newTestShed(t)
@@ -364,6 +351,7 @@ func scriptedStuckShed(t *testing.T, maxBounces int, exempt []bool) (shed *Shed,
 	return shed, statusPath, statusLockPath
 }
 
+// validShed returns a fully valid Shed with two rows.
 func validShed() *Shed {
 	return &Shed{
 		Producers: []ProducerDef{
@@ -377,6 +365,8 @@ func validShed() *Shed {
 	}
 }
 
+// gotoTestProducers returns rows with no Producer set:
+// "A1" and "A2" in segment "Seg", "B" in segment "Other", and "Solo" in the empty segment.
 func gotoTestProducers() []ProducerDef {
 	return []ProducerDef{
 		{Name: "A1", Segment: "Seg"},
@@ -386,7 +376,7 @@ func gotoTestProducers() []ProducerDef {
 	}
 }
 
-// tailProducers is shaped like the tapestry recipe's tail: a segment with an offshoot, then the approval rows.
+// tailProducers returns a list shaped like a recipe's tail: a segment with an offshoot, then the approval rows.
 func tailProducers() []ProducerDef {
 	return []ProducerDef{
 		{Name: "Weaver", Segment: "Code-Review", OnDone: "Code-Bouncer", OnReroute: "Finalize"},
@@ -417,6 +407,7 @@ func blockShapedList(outer, inner *fakeGate) (producers []ProducerDef, in1, in2,
 	return producers, in1, in2, exit
 }
 
+// stuckHistory returns one Stuck history entry per name, in order.
 func stuckHistory(names ...string) []HistoryEntry {
 	var h []HistoryEntry
 	for _, n := range names {
@@ -425,7 +416,7 @@ func stuckHistory(names ...string) []HistoryEntry {
 	return h
 }
 
-// historyOf concatenates entry groups into one history, so a table row reads as the sequence it pins.
+// historyOf concatenates entry groups into one history.
 func historyOf(groups ...[]HistoryEntry) []HistoryEntry {
 	var history []HistoryEntry
 	for _, group := range groups {
@@ -434,10 +425,12 @@ func historyOf(groups ...[]HistoryEntry) []HistoryEntry {
 	return history
 }
 
+// exemptStuck returns a budget-exempt Stuck history entry with the given producer, output and time.
 func exemptStuck(producer, output, at string) HistoryEntry {
 	return HistoryEntry{Producer: producer, Outcome: Stuck, Output: output, At: at, BudgetExempt: true}
 }
 
+// intPtr returns a pointer to a copy of v.
 func intPtr(v int) *int { return &v }
 
 // cloneHistory deep-copies history, including GateAttempts pointees and GateSpans lists.

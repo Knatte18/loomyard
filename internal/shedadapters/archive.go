@@ -62,8 +62,7 @@ func archiveStaleOutput(path string, now func() time.Time) (string, error) {
 }
 
 // archiveRunDir renames runDir to a timestamped sibling beside it and recreates runDir as an empty directory.
-// It carries the settle record, its patch and the generation record into the recreated directory,
-// so the Bouncer's own generation archive keeps them.
+// It carries the settle record, its patch and the generation record into the recreated directory.
 // now resolves the archive stamp; the caller is responsible for defaulting a nil now to time.Now.
 // The recreate is required: a missing run directory makes the next round a hard error, not a fresh seed.
 func archiveRunDir(runDir string, now func() time.Time) error {
@@ -107,7 +106,7 @@ func ArchivedRunDirSegment(dirName string) (string, bool) {
 // SegmentRan reports whether the review segment whose run directory is reviewsDir/segment has run.
 // A round review, a generation record or a settle record in that directory shows that it has.
 // So does an archived sibling of the directory.
-// An absent directory is no run, and any other read failure is an error.
+// An absent directory is no run.
 func SegmentRan(reviewsDir, segment string) (bool, error) {
 	entries, err := os.ReadDir(reviewsDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -140,9 +139,8 @@ func SegmentRan(reviewsDir, segment string) (bool, error) {
 	return round > 0, err
 }
 
-// firstFreeArchivePath returns the first path that candidate builds and that does not exist.
-// It tries the suffixes "", "-1", "-2", and so on, in that order.
-// Any os.Stat error other than not-exist is returned as-is.
+// firstFreeArchivePath returns the first path that does not exist among those candidate builds
+// for the suffixes "", "-1", "-2", and so on, in that order.
 func firstFreeArchivePath(candidate func(suffix string) string) (string, error) {
 	for n := 0; ; n++ {
 		suffix := ""

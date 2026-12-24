@@ -22,7 +22,6 @@ import (
 )
 
 // reconcilePairAt returns the outcome the sweep reported for the code worktree at path.
-// It fails the test when the sweep reported none.
 func reconcilePairAt(t *testing.T, res fabriclayout.ReconcileResult, path string) fabriclayout.ReconcilePairResult {
 	t.Helper()
 	want := filepath.ToSlash(path)
@@ -35,7 +34,7 @@ func reconcilePairAt(t *testing.T, res fabriclayout.ReconcileResult, path string
 	return fabriclayout.ReconcilePairResult{}
 }
 
-// judgedBranch returns the outcome the report holds for the branch of repo side, failing the test when it has none.
+// judgedBranch returns the outcome the report holds for the branch of repo side.
 func judgedBranch(t *testing.T, report fabriclayout.OriginReport, repo, branch string) fabriclayout.BranchOutcome {
 	t.Helper()
 	for _, outcome := range report.Branches {
@@ -67,18 +66,6 @@ func readTrimmedFile(t *testing.T, path string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// TestReconcile_RepairsALocalHubAndSettlesItAgainstOrigin drives Reconcile and ReconcileOrigin on two hubs.
-// The first hub holds three drifts.
-// One pair's records worktree was deleted by hand, leaving its git registration behind.
-// Another has a missing _lym junction beside a stale junction of fabric's own and a user's symlink.
-// A third pair's code worktree is gone.
-// Reconcile recreates the records worktree, re-points the junction and removes only the stale junction.
-// It reports the gone pair as vanished and the rest as healthy, and it records the repairs it made.
-// A second pass reports every repaired pair healthy.
-// A binding that differs from the code origin is reported as diverged and left as it was.
-// The second hub has one pair origin moved ahead and one pair whose branches origin dropped.
-// A judge-only ReconcileOrigin reads fast_forward and gone and moves nothing, and a run scope judges its own pair alone.
-// A moving one fast-forwards the moved pair and leaves the dropped pair's branches where they were.
 func TestReconcile_RepairsALocalHubAndSettlesItAgainstOrigin(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -333,14 +320,6 @@ func TestReconcile_RepairsALocalHubAndSettlesItAgainstOrigin(t *testing.T) {
 	})
 }
 
-// TestCloneHub_BuildsAHubFromItsOriginAndReplacesAStandingOne drives CloneHub over a hub's origin repositories.
-// A fresh clone into an empty directory makes the prime's code and records worktrees on their branches.
-// It also makes the board checkout, the board's warp binding and a committed anchor marker at the requested subpath.
-// It wires no junction.
-// After origin takes the prime's records branch, a clone with no subpath adopts that branch with its upstream.
-// It adopts the anchor the branch records as well.
-// A clone over the standing hub is refused, and a reset clone is refused over work origin lacks, which stays in place.
-// Only a reset that accepts the loss of that work replaces the hub, and it rebuilds the hub from origin.
 func TestCloneHub_BuildsAHubFromItsOriginAndReplacesAStandingOne(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

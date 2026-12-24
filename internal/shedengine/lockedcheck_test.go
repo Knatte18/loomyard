@@ -16,12 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLockedCheck_RefusesUnderTheRunLock covers Run and Step alike.
-// A check error is returned matching both ErrLockedCheckRefused and the check's own error.
-// It calls no producer, leaves the status bytes unchanged, and the check sees the run lock held.
-// A restore runs once before the producer under that lock.
-// A restore error blocks the run, and a done run calls no restore.
-// A nil check and a nil restore drive the producer.
 func TestLockedCheck_RefusesUnderTheRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

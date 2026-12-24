@@ -25,7 +25,6 @@ import (
 )
 
 // bouncerFixtureStampHash is a fake but well-formed sha256 hash of 64 lowercase hex digits.
-// The fixture stamps every stencil file with it through stencilstore.ApplyStamp.
 const bouncerFixtureStampHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 const (
@@ -43,6 +42,7 @@ type bouncerFixture struct {
 	StencilsDir string
 }
 
+// bouncerFixtureSpec holds the choices a bouncerFixture is built from.
 type bouncerFixtureSpec struct {
 	rubricName string
 	rubricBody string
@@ -56,6 +56,7 @@ type bouncerFixtureSpec struct {
 	escalation bool
 }
 
+// bouncerFixtureOpt changes a bouncerFixtureSpec.
 type bouncerFixtureOpt func(*bouncerFixtureSpec)
 
 // withRubricName names the rubric stencil and keeps the default body.
@@ -76,15 +77,17 @@ func withStencilOverrides(files map[string]string) bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.overrides = files }
 }
 
-// withoutStencils removes the named stencils after seeding, for the tests that need one absent.
+// withoutStencils removes the named stencils after seeding.
 func withoutStencils(names ...string) bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.absent = names }
 }
 
+// withShuttle sets cfg.Shuttle.
 func withShuttle(shuttle Shuttle) bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.shuttle = shuttle }
 }
 
+// withClock sets cfg.Now.
 func withClock(now func() time.Time) bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.clock = now }
 }
@@ -95,8 +98,8 @@ func withNestedRunDir() bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.nestedRun = true }
 }
 
-// withEscalationInputs sets the slug, worktree root and decision record path that the escalation brief render needs.
-// It makes an escalation render its brief and notice.
+// withEscalationInputs sets the slug, worktree root and decision record path,
+// so that an escalation renders its brief and notice.
 func withEscalationInputs() bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.escalation = true }
 }
@@ -107,6 +110,9 @@ func withBareConfig() bouncerFixtureOpt {
 	return func(s *bouncerFixtureSpec) { s.bare = true }
 }
 
+// newBouncerFixture returns a fixture over a fresh run dir and seeded stencils, as changed by opts.
+// By default the config holds seed and judge models, a fixed clock and no shuttle,
+// and it names round reports round-<n>-report.md.
 func newBouncerFixture(t *testing.T, opts ...bouncerFixtureOpt) *bouncerFixture {
 	t.Helper()
 
@@ -187,9 +193,7 @@ func (fx *bouncerFixture) Build() (*Bouncer, BouncerConfig) {
 }
 
 // writeBouncerStencils writes each named stencil body on top of the seeded stencils in dir.
-// Each body lands at the path stencilstore.RelPath returns.
-// ApplyStamp merges into an existing leading comment instead of nesting a second one,
-// so a body with its own leading comment still ends with one banner, which stencil.Fill strips.
+// A body with its own leading comment still ends with one banner.
 func writeBouncerStencils(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 
@@ -215,7 +219,7 @@ type carryOverRecorder struct {
 	onCall  func()
 }
 
-// install sets the three carry-over fields on cfg, anchoring entry paths at the parent of RunDir.
+// install sets the carry-over fields on cfg, anchoring entry paths at the parent of RunDir.
 func (r *carryOverRecorder) install(cfg *BouncerConfig) {
 	cfg.Segment = "Plan-Review"
 	cfg.AnchorPath = filepath.Dir(cfg.RunDir)
@@ -234,7 +238,7 @@ func (r *carryOverRecorder) install(cfg *BouncerConfig) {
 // decisionBouncer builds a Bouncer over a two-round run directory with EscalateDecisions set.
 // Round 1 is CONTINUE over an empty ledger; round 2 is laid out from review, verdict and ledger.
 // An empty verdict or ledger leaves round 2 unjudged.
-// The fixture tells the brief render its slug, worktree root and decision record path;
+// The config holds a slug, worktree root and decision record path;
 // the decision record itself is not written.
 func decisionBouncer(t *testing.T, verdict, review, ledger string, tweak func(*BouncerConfig)) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
 	t.Helper()
@@ -282,7 +286,7 @@ func judgedDecisionBouncer(t *testing.T, review string, tweak func(*BouncerConfi
 }
 
 // decisionBouncerFor builds a Bouncer whose round 2 is judged verdict over ledger.
-// It lays the round out on disk, or has the Bouncer's judge spawn it when verdict is CONVERGED.
+// When verdict is CONVERGED, round 2 stays unjudged until the Bouncer's own judge spawns it.
 func decisionBouncerFor(t *testing.T, verdict, review, ledger string, tweak func(*BouncerConfig)) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
 	t.Helper()
 	if verdict == "CONVERGED" {
@@ -293,10 +297,10 @@ func decisionBouncerFor(t *testing.T, verdict, review, ledger string, tweak func
 
 // escalationBouncer builds a Bouncer over a run directory with rounds 1 and 2 judged: round 1 CONTINUE, round 2 verdict.
 // A gating key is open in both rounds, so a CIRCLING at round 2 is earned.
-// The fixture tells the brief render its slug, worktree root and decision record path.
+// The config holds a slug, worktree root and decision record path.
 // It overwrites round 2's report at cfg.ReportName(2) with `not a review`.
-// That puts its rounds in the soft-cap rule's window wherever its callers spend the budget,
-// and an unparseable report keeps their cause budget through the rule's first step.
+// That puts its rounds in the soft-cap rule's window wherever the budget is spent,
+// and an unparseable report keeps their cause budget.
 func escalationBouncer(t *testing.T, verdict string, tweak func(*BouncerConfig), opts ...bouncerFixtureOpt) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
 	t.Helper()
 	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
@@ -335,6 +339,8 @@ type circlingSeams struct {
 	commitErr error
 }
 
+// install sets Approve and Commit on cfg.
+// Each appends its name to order, and Commit fails with commitErr when set.
 func (s *circlingSeams) install(cfg *BouncerConfig) {
 	cfg.Approve = func() error { s.order = append(s.order, "approve"); return nil }
 	cfg.Commit = func() error { s.order = append(s.order, "commit"); return s.commitErr }
@@ -379,7 +385,7 @@ func layoutCirclingBouncer(t *testing.T, checkpoint, round int, tweak func(*Boun
 
 // reentry is a Bouncer over a nested run directory.
 // The test steers its Subject, clock, Commit and Bounces seams through its fields.
-// Review reports are named as the recipe names them, so the settle record's liveness reads them.
+// Its review reports are named round-<n>-review.md, so the settle record's liveness reads them.
 type reentry struct {
 	t       *testing.T
 	b       *Bouncer
@@ -400,8 +406,11 @@ type reentry struct {
 	spawnsBefore int
 }
 
+// reentryOption changes a reentry or its config before the Bouncer is built.
 type reentryOption func(h *reentry, cfg *BouncerConfig)
 
+// newReentry returns a reentry over shuttle, as changed by opts.
+// By default Subject answers a document, Approve and Commit succeed and Bounces reports no budget.
 func newReentry(t *testing.T, shuttle *shedfake.Shuttle, opts ...reentryOption) *reentry {
 	t.Helper()
 	h := &reentry{
@@ -436,6 +445,7 @@ func newReentry(t *testing.T, shuttle *shedfake.Shuttle, opts ...reentryOption) 
 	return h
 }
 
+// call returns the result of one Call on the Bouncer under a background context.
 func (h *reentry) call() (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return h.b.Call(context.Background())
 }
@@ -458,6 +468,7 @@ func (h *reentry) resume() {
 	h.spawnsBefore = len(h.shuttle.Specs)
 }
 
+// requireNoSpawn fails the test when the shuttle ran since the last resume.
 func (h *reentry) requireNoSpawn() {
 	h.t.Helper()
 	if got := len(h.shuttle.Specs); got != h.spawnsBefore {
@@ -465,6 +476,7 @@ func (h *reentry) requireNoSpawn() {
 	}
 }
 
+// settleRecord returns the run directory's settle record, and fails the test when there is none.
 func (h *reentry) settleRecord() settleRecord {
 	h.t.Helper()
 	record, found, err := readSettleRecord(h.cfg.RunDir)
@@ -474,6 +486,7 @@ func (h *reentry) settleRecord() settleRecord {
 	return record
 }
 
+// requireNoRecords fails the test when the run directory holds a settle record or a generation record.
 func (h *reentry) requireNoRecords() {
 	h.t.Helper()
 	for _, name := range []string{settleRecordFile, generationRecordFile} {
@@ -501,6 +514,7 @@ func (h *reentry) layoutSettledRound1(subject Subject, patch []byte) {
 	}
 }
 
+// generation returns the run directory's generation record, and fails the test when there is none.
 func (h *reentry) generation() generationRecord {
 	h.t.Helper()
 	generation, found, err := readGenerationRecord(h.cfg.RunDir)
@@ -681,7 +695,7 @@ func layoutBouncerRun(t *testing.T, cfg BouncerConfig, fixtures []bouncerJudgeFi
 
 // layoutApprovedGeneration writes a full, already-settled generation for round into cfg.RunDir.
 // It writes the Bouncer's report, CONVERGED verdict and ledger.
-// It also writes the Burler rows' own review and fixer-report pair, their artifacts.
+// It also writes the round's review and fixer-report pair.
 // Together they are the complete on-disk state a clear must move as one unit.
 func layoutApprovedGeneration(t *testing.T, cfg BouncerConfig, round int) {
 	t.Helper()
@@ -700,9 +714,9 @@ func layoutApprovedGeneration(t *testing.T, cfg BouncerConfig, round int) {
 	}
 }
 
-// judgeFakeShuttle returns a shedfake.Shuttle whose DuringRun writes to the spec's declared OutputFiles.
-// It writes the verdict and the ledger, and a next-round focus file unless the caller omits it.
-// It then reports OutcomeDone.
+// judgeFakeShuttle returns a shuttle whose judge run writes the verdict and the ledger,
+// and the next round's focus file when writeFocus is set.
+// Each run reports OutcomeDone.
 func judgeFakeShuttle(round int, verdictBody, ledgerBody string, writeFocus bool) *shedfake.Shuttle {
 	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 	shuttle.DuringRun = func() {
@@ -773,9 +787,10 @@ func spentBounces() (int, int, bool, error) { return 3, 3, true, nil }
 func belowBounces() (int, int, bool, error) { return 1, 3, true, nil }
 
 // seamLog is the call log that the Approve and Commit closures append a marker to.
-// It is one shared log, because two independent booleans cannot distinguish the two orderings.
+// It is one shared log, so that it records the order of the calls.
 type seamLog struct{ calls []string }
 
+// approve returns an Approve closure that appends "approve" to the log and returns err.
 func (l *seamLog) approve(err error) func() error {
 	return func() error {
 		l.calls = append(l.calls, "approve")
@@ -783,6 +798,7 @@ func (l *seamLog) approve(err error) func() error {
 	}
 }
 
+// commit returns a Commit closure that appends "commit" to the log and returns err.
 func (l *seamLog) commit(err error) func() error {
 	return func() error {
 		l.calls = append(l.calls, "commit")
@@ -861,6 +877,7 @@ func requireEscalation(t *testing.T, cfg *BouncerConfig, want EscalationCause) s
 	return notice
 }
 
+// requireNoEscalation fails the test when round 2 carries an escalation record.
 func requireNoEscalation(t *testing.T, cfg *BouncerConfig) {
 	t.Helper()
 	if _, err := os.Stat(escalationPath(cfg.RunDir, 2)); !errors.Is(err, os.ErrNotExist) {
@@ -892,6 +909,7 @@ func requireEscalationState(t *testing.T, cfg *BouncerConfig, want escalationSta
 	}
 }
 
+// requireReasonContains fails the test unless reason holds each of wants.
 func requireReasonContains(t *testing.T, reason string, wants ...string) {
 	t.Helper()
 	for _, want := range wants {

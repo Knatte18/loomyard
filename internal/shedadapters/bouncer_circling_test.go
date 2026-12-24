@@ -15,9 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBouncer_Circling_AcceptCallsCarryOverBeforeSettling pins the CarryOver seam call for a pending accept.
-// The call passes CarryOverAccepted while the decision is still unsettled.
-// A failing seam leaves it unsettled and unapproved, so the re-call retries the write.
 func TestBouncer_Circling_AcceptCallsCarryOverBeforeSettling(t *testing.T) {
 	tiergate.Require(t, 0)
 	seams := &circlingSeams{}

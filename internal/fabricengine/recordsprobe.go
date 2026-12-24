@@ -1,7 +1,7 @@
 // recordsprobe.go implements the pre-hub weft probe: a shallow, throwaway clone of the weft candidate.
 // The clone is read to tell a real weft from an accidental warp before any hub directory exists.
-// It also holds the weft-branch fetch helper shared with the --reset subpath check,
-// and the probe of a code origin's default branch root that a one-repository clone makes.
+// It also holds the weft-branch fetch,
+// and the probe of a code origin's default branch root for a one-repository clone.
 
 package fabricengine
 
@@ -23,7 +23,7 @@ import (
 const warpProbeDirPrefix = ".lym-clone-probe-"
 
 // cloneProbeDir shallow-clones url into a new throwaway directory under cwd and returns its path.
-// The caller removes the directory; a failed clone removes it here.
+// The caller removes the returned directory.
 // The probe lives in cwd, never os.TempDir(), since cwd is writable and avoids system-temp variance across platforms.
 func cloneProbeDir(workdir *gitrepo.Repo, cwd, url string) (string, error) {
 	probeDir, err := os.MkdirTemp(cwd, warpProbeDirPrefix)
@@ -65,6 +65,8 @@ func probeWeftBinding(reader *snapshotReader, cwd, weftURL string) (fabriccore.W
 	}
 }
 
+// readWeftProbeField reads field from probe into facts and marks it read.
+// probe is a clone of weftURL, and field is a weft probe field.
 func readWeftProbeField(weftURL string, probe *gitrepo.Repo, field fabriccore.Field, facts *fabriccore.WeftProbeFacts) (err error) {
 	switch field {
 	case fabriccore.FieldProbeUnborn:
@@ -102,6 +104,8 @@ func readWeftProbeField(weftURL string, probe *gitrepo.Repo, field fabriccore.Fi
 	return fmt.Errorf("fabricengine: a weft probe has no field %q", field)
 }
 
+// probeFileAtHead returns the content of path in the HEAD commit of probe, a clone of weftURL.
+// present is false, and content empty, when that commit has no such file.
 func probeFileAtHead(weftURL string, probe *gitrepo.Repo, path string) (content string, present bool, err error) {
 	data, present, err := probe.FileAt("HEAD", path)
 	if err != nil {
@@ -113,6 +117,7 @@ func probeFileAtHead(weftURL string, probe *gitrepo.Repo, path string) (content 
 	return string(data), true, nil
 }
 
+// probeTreeHasPath reports whether path is present in the tree of rev in probe, a clone of weftURL.
 func probeTreeHasPath(weftURL string, probe *gitrepo.Repo, rev, path string) (bool, error) {
 	present, err := probe.TreeHasPath(rev, path)
 	if err != nil {
@@ -123,7 +128,7 @@ func probeTreeHasPath(weftURL string, probe *gitrepo.Repo, rev, path string) (bo
 
 // probeMainWeftHasPath reports whether path is present at the root of the candidate's main-weft branch.
 // A hub's prime weft carries its anchor marker on that branch, while the candidate's HEAD may name another.
-// A candidate without the branch answers false, and any other git failure is an error.
+// A candidate without the branch answers false.
 func probeMainWeftHasPath(weftURL string, probe *gitrepo.Repo, path string) (bool, error) {
 	present, err := fetchWeftBranchTip(weftURL, probe, fabriclayout.RecordsBranchName("main"), gitrepo.RefNamespace{})
 	if err != nil || !present {
@@ -168,7 +173,7 @@ func probeCodeOriginRoot(reader *snapshotReader, cwd, url string) (bindingFound,
 
 // fetchWeftBranchTip reports whether origin carries branch under ns, the origin ref namespace of the branch.
 // When it does, it fetches the tip of branch into FETCH_HEAD of clone, one commit deep.
-// A remote without the branch answers false with nothing fetched, and any git failure is an error.
+// A remote without the branch answers false with nothing fetched.
 func fetchWeftBranchTip(weftURL string, clone *gitrepo.Repo, branch string, ns gitrepo.RefNamespace) (bool, error) {
 	branchRef := ns.Branch(branch)
 	listing, err := clone.ListRemote("origin", gitrepo.RemoteQuery{Patterns: []string{branchRef}})

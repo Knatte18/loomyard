@@ -1,5 +1,5 @@
 // innerrun_binaryrestep.go implements the halted arm's binary re-step.
-// After its Go driver hands back and exits, a deploy of a new lym re-steps the halted child once through its bootstrap.
+// After its Go driver hands back and exits, a deploy of a new lym re-steps the halted child once.
 // The re-step lands a fix without a parent turn.
 
 package battenshed
@@ -52,24 +52,25 @@ func restepStopKey(status shedengine.Status) string {
 	return fmt.Sprintf("%s|%s|%d", status.State, status.CurrentProducer, len(status.History))
 }
 
-// binaryRestep re-steps a halted driverless go child once per halt and build, through the child's bootstrap.
+// binaryRestep re-steps w's halted driverless go child once per halt and build.
+// It returns how the wait ends, or nil when the wait goes on.
 // It acts only when every condition holds:
 // the child is blocked or failed;
-// its halt is not one that deps.HandBack marks as a landing, decision, tapestry, arras, darn or sampler escalate halt;
-// its reed state holds no driver strand;
+// its halt is not a hand-back halt;
+// it has no driver strand;
 // neither its run lock nor its driver lock is held;
 // the on-disk build differs from the child's last step's,
 // and the task pair has no uncommitted path outside the run's records;
 // and the marker does not already name this halt and this build.
 // A blocked or failed halt it never acts on, with the re-step unwired or a hand-back halt, is recorded as off,
-// so a reader outside the row knows no check of that halt is ever due.
+// so no check of that halt is ever due.
 // It spawns nothing while another machine owns the run,
 // and a spawn refused as owned elsewhere pauses the run and writes no marker.
 // The marker is written only after the spawn returns success, so a batten restart repeats nothing.
-// A refused spawn writes no marker and is retried at the next due check, at most binaryRestepAttemptCap times,
-// and a dirty tree is retried the same way; neither fails the row.
-// The build and the dirty paths cost a process each, so the check runs once per interval.
-// The interval starts at the notice probe and doubles up to binaryRestepCeiling while the halt and build stay the same.
+// A refused spawn writes no marker and is retried at the next due check, up to a cap on attempts,
+// and a dirty tree is retried at the next due check too; neither fails the row.
+// A check runs once per interval.
+// The interval starts at the notice probe and doubles up to a ceiling while the halt and build stay the same.
 // It returns to the probe on a change.
 func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *waitEnd {
 	status := w.status

@@ -8,10 +8,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// ActionKind is the kind of one action; the set is closed.
+// ActionKind is the kind of one action;
+// the set is closed.
 type ActionKind string
 
-// Each kind's comment names the fields of an action that the kind reads, and it reads no other.
+// Each kind's comment names the fields of an action that the kind reads,
+// and it reads no other.
 const (
 	// ActionRefCreate creates the branch Ref at SHA on origin from Store's repository of the verb's pair:
 	// Store, Origin, Ref and SHA.
@@ -21,7 +23,8 @@ const (
 	ActionRefMove ActionKind = "ref_move"
 	// ActionRefDelete deletes the branch Ref of Store, on origin when Origin is set, through the engine's gate:
 	// Store, Origin, Ref, Expect (the lease on origin), Owner, Parent, Dirt, LandedOn, MergedHead and Tag.
-	// It produces Reached, and on origin Deleted and LeaseLost; a refusal of the gate produces Refusal.
+	// It produces Reached, and on origin Deleted and LeaseLost;
+	// a refusal of the gate produces Refusal.
 	// With Tracking it deletes only the local tracking ref of the branch Ref in the checkout at Path:
 	// Store, Path, Ref and Tracking.
 	ActionRefDelete ActionKind = "ref_delete"
@@ -43,7 +46,8 @@ const (
 	ActionTakeoverPush ActionKind = "takeover_push"
 	// ActionTakeoverReplay drops the entry commit and replays the other local commits onto origin's tip:
 	// Path, SHA (the tip the entry was committed onto), Ref (origin's tip), Commits and Paths.
-	// Paths are those that differ from origin's tip, and the replay refuses to overwrite them while they hold changes.
+	// Paths are those that differ from origin's tip,
+	// and the replay refuses to overwrite them while they hold changes.
 	ActionTakeoverReplay ActionKind = "takeover_replay"
 	// ActionTakeoverEntryDrop moves the branch back to the tip it held before the entry commit: Path and SHA.
 	ActionTakeoverEntryDrop ActionKind = "takeover_entry_drop"
@@ -86,7 +90,7 @@ const (
 	ActionWorktreeRemove ActionKind = "worktree_remove"
 	// ActionLeftoverRemove removes the directory at Path that a late writer refilled after the worktree there was removed:
 	// Store, Path and Slug.
-	// An absent path, and one its repository registers as a worktree, are left alone; a directory not removed fails it.
+	// An absent path, and one its repository registers as a worktree, are left alone.
 	ActionLeftoverRemove ActionKind = "leftover_remove"
 	// ActionAnchorWrite writes the anchor marker of the worktree at Path: Path and Paths.
 	ActionAnchorWrite ActionKind = "anchor_write"
@@ -118,7 +122,8 @@ const (
 	// The worktree made seam is told of the code worktree at Path.
 	ActionSeamCall ActionKind = "seam_call"
 	// ActionMergeRecordWrite writes the merge record: Record and Ref.
-	// A Ref is the conclude commit that the record now holds, and writing it reports that commit.
+	// A Ref is the conclude commit that the record now holds,
+	// and writing it reports that commit.
 	ActionMergeRecordWrite ActionKind = "merge_record_write"
 	// ActionMergeRecordDelete removes the merge record and reads no field.
 	ActionMergeRecordDelete ActionKind = "merge_record_delete"
@@ -260,7 +265,8 @@ const (
 	// OwnedPairCode is exactly the pair's code branch Ref, which is never Parent.
 	OwnedPairCode Ownership = "pair_code"
 	// OwnedPairRecords is exactly the records branch of the pair's code branch CodeBranch.
-	// The records scheme constructs that name, and it is never the primary records branch.
+	// The records scheme constructs that name,
+	// and it is never the primary records branch.
 	OwnedPairRecords Ownership = "pair_records"
 )
 
@@ -283,7 +289,8 @@ const (
 	// or that holds commits no other ref holds unless merging it into a non-empty LandedOn changes nothing.
 	DirtyUnlandedWork Dirtiness = "unlanded_work"
 	// DirtyArchived refuses a branch whose tip the archive tag Tag does not cover:
-	// locally the tip must be the tag's commit or an ancestor of it, and on origin the delete is leased by Expect.
+	// locally the tip must be the tag's commit or an ancestor of it,
+	// and on origin the delete is leased by Expect.
 	DirtyArchived Dirtiness = "archived"
 )
 
@@ -323,7 +330,7 @@ func countRun(snapshot Snapshot, match func(Action) bool) int {
 	return count
 }
 
-// OutcomeClass is the class an action's result falls in, which a rule decides on.
+// OutcomeClass is the class an action's result falls in.
 type OutcomeClass string
 
 const (
@@ -356,12 +363,14 @@ type Outcome struct {
 	Produced Produced
 }
 
-// Produced holds the facts a runner produces beside its outcome, for the rule, an inverse action and a verdict to read.
-// Each field's comment names the kinds that set it, and a kind sets no other.
+// Produced holds the facts a runner produces beside its outcome.
+// Each field's comment names the kinds that set it,
+// and a kind sets no other.
 type Produced struct {
 	// Reached reports that an ActionRefDelete found its store's repository, so a failure is the delete's own.
 	Reached bool
-	// Deleted reports that an ActionRefDelete on origin deleted the branch; a branch origin did not hold is not deleted.
+	// Deleted reports that an ActionRefDelete on origin deleted the branch;
+	// a branch origin did not hold is not deleted.
 	Deleted bool
 	// Refusal is the reason the gate refused an ActionRefDelete, empty when it did not refuse.
 	Refusal string
@@ -398,7 +407,8 @@ type Produced struct {
 	// ScratchDetail is the note an ActionScratchLink left.
 	RepointedDetail string
 	ScratchDetail   string
-	// Report is what the ActionSeamCall of SeamTeardown reported; its Error is the error the teardown ended in.
+	// Report is what the ActionSeamCall of SeamTeardown reported;
+	// its Error is the error the teardown ended in.
 	Report *fabriclayout.TeardownReport
 	// RemoteRan reports that the ActionSeamCall of SeamTeardownChild ran the remote steps in process.
 	// RemoteHandedOff reports that it handed them to a detached child.

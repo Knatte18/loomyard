@@ -18,10 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestVerifyGate_DarnFormRunsTheFailedTestsAloneFirst pins the arrivals after a failed darn-form run.
-// After a run whose report names failed tests, the next arrival runs those tests alone first.
-// Tests that fail again end it with their findings, and the full command does not run.
-// Tests that pass alone hand it to the full command, and a run that names no failed test keeps nothing.
 // The steps share one gate closure and run in order.
 // It is not parallel: t.Setenv puts the stand-in `lym` first on PATH, which is process-global state.
 func TestVerifyGate_DarnFormRunsTheFailedTestsAloneFirst(t *testing.T) {
@@ -133,9 +129,8 @@ func TestVerifyGate_DarnFormRunsTheFailedTestsAloneFirst(t *testing.T) {
 		return
 	}
 
-	// keepTestA commits a new file, so no pass recorded on an earlier tree skips a run.
-	// It then fails the full command naming TestA.
-	// The next arrival then runs TestA alone first.
+	// keepTestA leaves a failed full run naming TestA behind, so the next arrival runs TestA alone first.
+	// It commits a new file, so no pass recorded on an earlier tree skips a run.
 	commits := 0
 	keepTestA := func(t *testing.T) {
 		t.Helper()

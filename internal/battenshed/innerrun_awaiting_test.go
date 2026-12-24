@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// awaitingStatusWithHistory is an awaiting child whose history holds n entries.
+// awaitingStatusWithHistory returns an awaiting child whose history holds n entries.
 func awaitingStatusWithHistory(n int) statusResult {
 	return statusResult{
 		status: shedengine.Status{
@@ -30,12 +30,11 @@ func awaitingStatusWithHistory(n int) statusResult {
 	}
 }
 
-// TestInnerRun_AwaitingAgainAfterResumeGetsReapproveHint asserts the decide-again hint and no second resume.
-// The child awaits again after a resume; the wait sees it as a longer history in the same state.
 func TestInnerRun_AwaitingAgainAfterResumeGetsReapproveHint(t *testing.T) {
 	tiergate.Require(t, 0)
 	scratchDir := t.TempDir()
 	clock := &fakeClock{}
+	// The child awaits again after a resume; the wait sees it as a longer history in the same state.
 	statuses := []statusResult{awaitingStatusWithHistory(4), awaitingStatusWithHistory(5)}
 	_, spawnCalls, deps := newInnerRunDeps(t, nil, nil, statuses, clock)
 	clock.watchReason(scratchDir)
@@ -98,11 +97,6 @@ func TestInnerRun_AwaitingSpawnErrorWritesNoMarkerAndRetries(t *testing.T) {
 	}
 }
 
-// TestInnerRun_AwaitingRefusedResumeRetriesWithoutMarkerThenResumes asserts a refused resume leaves the decision open.
-// The refusals, as not parked yet or as a busy pane, are retried at most once per notice probe;
-// it is acted on once the driver takes it.
-// A busy pane reports the draft and the remedy:
-// it queues one orch notice per stall, which quotes the refusal's draft text.
 func TestInnerRun_AwaitingRefusedResumeRetriesWithoutMarkerThenResumes(t *testing.T) {
 	tiergate.Require(t, 0)
 	const draft = "half-typed operator draft"
@@ -151,6 +145,13 @@ func TestInnerRun_AwaitingRefusedResumeRetriesWithoutMarkerThenResumes(t *testin
 	}
 }
 
+// testInnerRunRefusedResume checks a watch over an awaiting child whose resume is refused before it lands.
+// refusals answers the resume attempts in order, nil for one that lands, and the last answer repeats.
+// secondStall switches to a new decision after the first resume landed.
+// The watch is paused from sleep number checks, which is above zero.
+// wantAttempts holds the time of each resume attempt since the start,
+// wantReason is text the first wait reason must contain,
+// and wantNotices is the number of driver-busy notices, each of which must quote draft.
 func testInnerRunRefusedResume(t *testing.T, draft string, refusals []error, secondStall bool, checks int, wantAttempts []time.Duration, wantReason string, wantNotices int) {
 	scratchDir := t.TempDir()
 	clock := &fakeClock{}

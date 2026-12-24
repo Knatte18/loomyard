@@ -34,7 +34,7 @@ const (
 )
 
 // CheckoutFacts is what a checkout is handed and reads, and what its actions record about what they made.
-// Each read keeps its own error, so the caller returns it unchanged.
+// Each read keeps its own error, to be returned unchanged.
 type CheckoutFacts struct {
 	// Branch is the code branch to switch to.
 	Branch string
@@ -64,7 +64,7 @@ type CheckoutFacts struct {
 	CodeBranchErr error
 }
 
-// CheckoutRule is the flow of a checkout.
+// CheckoutRule returns the answer the flow of a checkout gives to snapshot.
 // It refuses before anything is switched, then lists the switch of both sides, the wiring and the index refresh.
 // A failed records switch or wiring lists the inverse switches and the delete of a records branch it created.
 // A failed inverse action ends its list, and the next answer lists the rest.

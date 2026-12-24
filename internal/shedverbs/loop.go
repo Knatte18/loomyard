@@ -1,5 +1,4 @@
-// loop.go implements step's --until-stop mode: the loop that runs one child step after another and returns at the first stop.
-// It declares the loop's arming (LoopSpec), the child seam, the closed stop vocabulary and runLoop.
+// loop.go implements step's --until-stop mode, which runs one child step after another and returns at the first stop.
 // The envelope the loop prints, and the arming refusal of the --until-stop invocation itself, live in loopenvelope.go.
 
 package shedverbs
@@ -34,12 +33,11 @@ import (
 // UntilStopFlag is the name of step's flag that runs steps in a loop until a stop.
 const UntilStopFlag = "until-stop"
 
-// ArbiterAttemptFlag is the name of step's flag that names the arbiter attempt the waiter consumes before it starts the loop.
+// ArbiterAttemptFlag is the name of step's flag that names the arbiter attempt
+// the waiter consumes before it starts the loop.
 const ArbiterAttemptFlag = "arbiter-attempt"
 
 // LoopDetachedFlag is the name of step's hidden flag that marks the loop process itself and carries its loop id.
-// It only selects runLoop in the process the loop's keeper started.
-// The loop refuses to step over a dead loop's record whatever process it runs in.
 const LoopDetachedFlag = "loop-detached"
 
 // LoopKeeperFlag is the name of step's hidden flag that marks the loop's keeper and carries the loop id.
@@ -47,7 +45,7 @@ const LoopDetachedFlag = "loop-detached"
 const LoopKeeperFlag = "loop-keeper"
 
 // LoopSpec is the told arming of step's --until-stop mode.
-// Every path is told by the arming module; the loop reads and copies only the paths it is handed.
+// The caller provides every path in it.
 // A zero EnvelopePath means the recipe arms no loop.
 type LoopSpec struct {
 	// LockPath is the loop's liveness lock.
@@ -64,11 +62,13 @@ type LoopSpec struct {
 	StopFiles func(traceID string) (traceCopy, stderr string)
 	// TraceFiles lists the trace files of the child that ran under traceID, oldest first.
 	TraceFiles func(traceID string) ([]string, error)
-	// LoopTraceFile names the loop process's own trace file, which holds a child start's failure and is the trace file of an interrupted stop whose child left no trace file and no stderr; nil names none.
+	// LoopTraceFile names the loop process's own trace file, which holds a child start's failure
+	// and is the trace file of an interrupted stop whose child left no trace file and no stderr;
+	// nil names none.
 	LoopTraceFile func() string
 	// Runner starts a child step; nil selects the production runner, which ties the child to the loop.
 	Runner ChildRunner
-	// ReadStatus is the read of the status file at the top of each iteration; nil selects readStatusAt.
+	// ReadStatus is the read of the status file at the top of each iteration; nil selects the production reader.
 	// It reports found false with a nil error for an absent file.
 	ReadStatus func(statusPath, statusLockPath string) (shedengine.Status, bool, error)
 	// Executable is the program a child runs, and the program the loop's keeper and the loop process itself are.
@@ -84,12 +84,17 @@ type LoopSpec struct {
 	IdleTimeout time.Duration
 	// Activity reports the newest agent activity of the run, and false when it knows of none.
 	Activity func() (time.Time, bool, error)
-	// Awake reports the time the machine has been awake since an origin of its own, which the watchdog reads against Now to see a sleep; nil selects pauserecord.MonotonicAwake().
+	// Awake reports the time the machine has been awake since an origin of its own,
+	// which the watchdog reads against Now to see a sleep;
+	// nil selects the machine's monotonic awake clock.
 	Awake func() time.Duration
 	// Pause reports what the pause record says about the run at now; nil never covers.
-	// While it reports the run covered the watchdog never kills the child, and its covered intervals do not count as idle time.
+	// While it reports the run covered the watchdog never kills the child,
+	// and its covered intervals do not count as idle time.
 	Pause func(now time.Time) (pauserecord.Coverage, error)
-	// OnWatchdogKill runs once after the watchdog killed a child, before the loop reads back what the child left, and returns a note the interrupted cause ends with; nil is skipped.
+	// OnWatchdogKill runs once after the watchdog killed a child, before the loop reads back what the child left,
+	// and returns a note the interrupted cause ends with;
+	// nil is skipped.
 	OnWatchdogKill func(kill WatchdogKill) string
 	// OnStepOrphaned runs for a step whose process is gone without an envelope and that the watchdog did not kill.
 	// It runs once per such child the loop reads back, and once for the step a panic or a dead loop leaves in flight.
@@ -103,13 +108,12 @@ type LoopSpec struct {
 	// It reads that from what those steps left, not from how the last stop was recorded.
 	// It returns a note for the loop log naming what it did; a nil hook is skipped, and an empty note writes nothing.
 	ReconcileOrphanedSteps func() string
-	// OnStart runs once in runLoop after the pid file is written and the start is logged, and before the first step; nil is skipped.
-	// A loop that refuses before its first step never runs it.
-	// The loop's keeper also runs it once after it has started the loop process, whether or not that loop then refuses;
-	// only the loop's own run is skipped on a refusal.
-	// A loop that runs in its waiter's process never runs it, since that process is registered already as what it is.
+	// OnStart runs once in the loop after the pid file is written and the start is logged,
+	// and before the first step; nil is skipped.
+	// The loop's keeper also runs it once after it has started the loop process, even one that then refuses.
 	OnStart func()
-	// OnExit runs once in runLoop after the stop is final, with the stop and the status file as it then reads, and before the envelope is written; nil is skipped.
+	// OnExit runs once in the loop after the stop is final, with the stop and the status file as it then reads,
+	// and before the envelope is written; nil is skipped.
 	// A loop that refuses before its first step, or that a terminating signal ends while it steps, never runs it.
 	OnExit func(stop LoopStop, st shedengine.Status)
 	// OnWake runs on every wake of the child watch; nil is skipped.
@@ -118,24 +122,29 @@ type LoopSpec struct {
 	// Delivered is the path of the delivered record of a loop id, where a retired envelope of that loop lands.
 	Delivered func(loopID string) string
 	// Spawn starts the loop's keeper with the given command line after the executable.
-	// It returns a channel closed when the keeper exits; nil selects spawnLoop, or the in-process loop under InProcess.
+	// It returns a channel closed when the keeper exits; nil selects the production spawner, or the in-process loop under InProcess.
 	Spawn func(argv []string) (<-chan struct{}, error)
 	// InProcess runs a loop the waiter starts in the waiter's own process, with no keeper and no loop process.
 	// It suits a waiter that is itself a detached process of the run, which the run's ends signal as they would the loop.
 	// Such a loop and its waiter end together, so a loop the waiter finds already running is still adopted and waited on.
 	// It is not for Windows, where releasing the loop's named job ends the process that holds it.
 	InProcess bool
-	// Watch reports file events in dir for the named entries through the channel it returns, with the function that stops watching; nil selects fswatch.
-	// An error makes the waiter poll on its timer alone.
+	// Watch reports file events in dir for the named entries through the channel it returns,
+	// with the function that stops watching; nil selects the production watcher.
+	// An error leaves the waiter waking on its timer alone.
 	Watch func(dir string, names ...string) (<-chan struct{}, func(), error)
 	// Sleep waits for the given duration, and replaces the waiter's timer wait when set.
 	Sleep func(ctx context.Context, delay time.Duration) error
 	// BeatPath is the file the waiter rewrites at its start and at each wake, so its modification time shows a waiter alive.
 	// Empty writes no beat.
 	BeatPath string
-	// Signals reports the terminating signals the loop receives through the channel it returns, with the function that stops reporting; nil selects SIGINT, SIGTERM and SIGHUP through os/signal.
+	// Signals reports the terminating signals the loop receives through the channel it returns,
+	// with the function that stops reporting;
+	// nil selects SIGINT, SIGTERM and SIGHUP through os/signal.
 	Signals func() (<-chan os.Signal, func())
-	// Raise ends the loop process by sig once the loop has recorded it in the loop log; nil restores sig's default action and sends it to the process again, and exits with status 128 plus sig's number if the process outlives a second.
+	// Raise ends the loop process by sig once the loop has recorded it in the loop log;
+	// nil ends the process by sig itself,
+	// and exits with status 128 plus sig's number if the process outlives a second.
 	Raise func(sig os.Signal)
 	// EndedBy names the lym end of the run's processes that signalled the loop.
 	// It reports false when no such end named the loop, and nil reports false.
@@ -144,7 +153,7 @@ type LoopSpec struct {
 	// LockGrace is how long the loop waits for the loop lock before it ends without an envelope.
 	// Zero selects the default of a few seconds.
 	LockGrace time.Duration
-	// BootID reports the id of the machine's current boot, and false when it cannot tell; nil selects proc.BootID.
+	// BootID reports the id of the machine's current boot, and false when it cannot tell; nil selects the operating system's boot id.
 	BootID func() (string, bool)
 	// LeavesToDriver reports whether the run's driver settles a failure of class itself, so the loop makes no re-step of it.
 	// Nil re-steps every transient class.
@@ -228,7 +237,8 @@ const resumedByLymMarkText = " from lym's end of the run's processes for its nex
 const outsideLymMarkText = " from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill,"
 
 // childResult is what one child iteration left behind.
-// It holds the step's full envelope and the path it was read from, or the cause the child is reported interrupted for when it left none.
+// It holds the step's full envelope and the path it was read from,
+// or the cause the child is reported interrupted for when it left none.
 type childResult struct {
 	traceID string
 	full    map[string]any
@@ -236,7 +246,8 @@ type childResult struct {
 	cause   string
 	// note is a line the stop's detail carries, such as what the watchdog saw.
 	note string
-	// statusStop is set when the iteration stopped on its status read, and statusErr is that read's error, nil for an absent file.
+	// statusStop is set when the iteration stopped on its status read,
+	// and statusErr is that read's error, nil for an absent file.
 	statusStop bool
 	statusErr  error
 }
@@ -247,27 +258,12 @@ func (r childResult) ok() bool {
 	return r.full != nil && succeeded
 }
 
-// runLoop is the loop, run in a detached process of its own or in its waiter's.
-// It holds the loop lock and the named job for its life and records itself in the pid file.
-// It runs child steps until one stops the run, writes the loop's one envelope under loopID and prints it on out.
+// runLoop runs child steps until one stops the run, writes the loop's one envelope under loopID and prints it on out.
 // It returns the stop step's exit code.
 // argv is the child's command line after the executable, the loop's own without the flag that selects the loop.
-// A transient error gets one immediate re-step, unless LoopSpec.LeavesToDriver claims its class.
-// An error or interrupted stop on a run still reading running writes it failed.
-// When that write fails, the envelope's error names the write's error, the status file and the loop log,
-// and it ends with a way forward to the run's parent.
-// The envelope then carries no kind and no transient class, so a driver hands the stop back instead of re-launching it.
-// The exception is a stop on the status read at an iteration's top, absent or unreadable: nothing can be written without destroying the evidence, so the file is left as found.
-// A read error that is not a decode failure gets the same one re-step, as a re-read.
-// LoopSpec.OnStart runs once in the loop after the start is logged and before the first step.
-// LoopSpec.OnExit runs once at every stop kind but a terminating signal's while the loop steps, after the stop is final and before the envelope is written.
-// A loop that cannot take the lock within the grace period, or that finds the teardown's mark, an undelivered envelope or a dead loop's pid file, returns 1 at once, before any step and without an envelope.
-// It marks the reason in the loop log, as it marks a failed write of its envelope.
-// The pid file records the boot the loop started in, by LoopSpec.BootID.
-// A terminating signal is recorded in the loop log and then ends the process without an envelope, for the waiter's dead-loop stop to report;
-// the loop writes no failed stop and runs no interrupt hook once it has seen the signal.
-// It first waits for a signal that a lym end has named it in but not yet delivered.
-// A panic outside the stepping, in a hook or in the code after it, is not recovered and also ends the loop without an envelope.
+// A loop that refuses to start, or that a terminating signal ends while it steps, returns 1 without an envelope.
+// The loop must write no failed stop and run no interrupt hook once it has seen the signal.
+// A stop on an absent or unreadable status file writes nothing to it, since that would destroy the evidence.
 func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out io.Writer) int {
 	loop := spec.Loop
 	stopRecordingSignals, endedBySignal := recordTerminatingSignals(loop, loopID)
@@ -451,9 +447,9 @@ type steppedRun struct {
 	stopReason string
 }
 
-// stepUntilStop runs child steps from the status file first read until one stops the run, writing each child's start and exit into pid and counting the steps and a re-step into obj.
-// A panic while stepping is recovered as an interrupted stop with the cause loop-panicked: <value>, after the in-flight child's step tree is killed, so the loop still writes its envelope.
-// The cause then ends with the note LoopSpec.OnStepOrphaned returns for that child.
+// stepUntilStop runs child steps from the status file first read until one stops the run,
+// writing each child's start and exit into pid and counting the steps and a re-step into obj.
+// A panic while stepping is recovered as an interrupted stop, so the loop still writes its envelope.
 func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string, pid *LoopPIDRecord, first shedengine.Status, obj *loopObject) (run steppedRun) {
 	loop := spec.Loop
 	idleWindow := idleWindowOf(loop)
@@ -563,13 +559,10 @@ func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string
 }
 
 // recordTerminatingSignals watches for a terminating signal until the function it returns first is called.
-// A signal that arrives is written to the loop log as a mark of loopID, and then ends the process through LoopSpec.Raise.
-// The mark names the lym process LoopSpec.EndedBy reports as the sender, or says the sender was outside lym's ends.
-// Such a signal comes from whatever ends the run's processes, as a cancel, a teardown or a reap does, and it reaches the step child too, so the loop writes no envelope and leaves the stop to the waiter's dead-loop stop, which reads the mark.
-// The second function reports whether a signal has arrived; once one has, it waits for Raise to return before it answers true, so the caller leaves the ending of the process to Raise.
+// A signal that arrives is written to the loop log as a mark of loopID, and then ends the process.
+// The second function reports whether a signal has arrived.
+// The caller must then leave the ending of the process to the watch, and write no envelope.
 // The step child can be seen dead before the loop's own signal is delivered.
-// LoopSpec.EndedBy can report an end before the signal is delivered.
-// The second function then first waits a few seconds for the signal.
 func recordTerminatingSignals(loop LoopSpec, loopID string) (stop func(), signalled func() bool) {
 	signals := loop.Signals
 	if signals == nil {
@@ -647,11 +640,12 @@ func notifyTerminatingSignals() (<-chan os.Signal, func()) {
 	return received, func() { signal.Stop(received) }
 }
 
-// raiseGrace is how long raiseSignal waits for the process to end by the signal it sent itself.
+// raiseGrace is how long the process has to end by the signal it sent itself.
 const raiseGrace = time.Second
 
-// raiseSignal is the production Raise: it restores sig's default action and sends sig to this process again, so the process ends by the signal its sender sent.
-// A process that outlives the grace, as one whose signal was inherited as ignored does, exits with status 128 plus the signal's number, and with status 1 where the platform cannot send sig to a process.
+// raiseSignal is the production Raise: it ends this process by sig, the signal its sender sent.
+// A process that outlives the grace, as one whose signal was inherited as ignored does,
+// exits with status 128 plus the signal's number, and with status 1 where the platform cannot send sig to a process.
 func raiseSignal(sig os.Signal) {
 	signal.Reset(sig)
 	status := 1
@@ -665,7 +659,7 @@ func raiseSignal(sig os.Signal) {
 }
 
 // endWithoutEnvelope logs reason, why loop loopID ends before its first step without an envelope.
-// It also marks the reason in the loop log, where a waiter's stop reads it.
+// It also marks the reason in the loop log.
 // It returns the loop's exit code, 1.
 func endWithoutEnvelope(loop LoopSpec, loopID, reason string) int {
 	logger.Warn("shed: loop ends without an envelope", "loop_id", loopID, "reason", reason)
@@ -674,7 +668,8 @@ func endWithoutEnvelope(loop LoopSpec, loopID, reason string) int {
 }
 
 // loopStartRefusal names the reason a loop that holds the loop lock must not step, or the empty string when it may.
-// The teardown's mark bars every loop, a pid file with no envelope is a dead loop's record the next waiter reports, and an undelivered envelope is a finished loop's result a waiter has not printed.
+// The teardown's mark bars every loop, a pid file with no envelope is a dead loop's record,
+// and an undelivered envelope is a finished loop's result a waiter has not printed.
 func loopStartRefusal(loop LoopSpec) string {
 	record, hasRecord, err := ReadLoopPIDRecord(loop.PIDPath)
 	if err != nil {
@@ -693,10 +688,7 @@ func loopStartRefusal(loop LoopSpec) string {
 }
 
 // runChild runs one child step under a fresh trace id and reads back what it left.
-// The child's own record, <StepsDir>/<traceID>.json, is its full envelope;
-// a child that refused before its step body ran left an error envelope on stdout instead;
-// a child that left neither is reported interrupted for the cause its exit gives, followed by its command line and an excerpt of its captured stderr, or for the cause the watchdog's kill renders when the idle watch killed it, which ends with the note OnWatchdogKill returned.
-// The exit cause ends with the note OnStepOrphaned returned for the child's trace id, when it returned one.
+// A child that left no envelope is reported interrupted with a cause.
 // record is told the child's process tree when it starts and the zero record when it has exited.
 // idleWindow is the window of the child's idle watch, and zero disarms it.
 func runChild(ctx context.Context, spec *Spec, argv []string, traceID string, idleWindow time.Duration, record func(proc.TreeRecord)) childResult {
@@ -789,7 +781,7 @@ func endedByTerminatingSignal(waitErr error) bool {
 	return signalled == syscall.SIGINT || signalled == syscall.SIGTERM || signalled == syscall.SIGHUP
 }
 
-// childEnvironment is the process environment with LYM_TRACE_ID set to traceID, so the child keeps its own trace group.
+// childEnvironment returns the process environment with LYM_TRACE_ID set to traceID, so the child keeps its own trace group.
 func childEnvironment(traceID string) []string {
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
@@ -817,7 +809,8 @@ func readStatusAt(statusPath, statusLockPath string) (shedengine.Status, bool, e
 }
 
 // statusStopWayForward returns the trailing `way forward:` clause of a stop on an absent or unreadable status file.
-// A nil readErr is an absent file, which the recipe's own reseed answers; a decode error and any other read error each get their own clause.
+// A nil readErr is an absent file, which the recipe's own reseed answers;
+// a decode error and any other read error each get their own clause.
 func statusStopWayForward(spec *Spec, readErr error) string {
 	switch {
 	case readErr == nil:
@@ -830,15 +823,13 @@ func statusStopWayForward(spec *Spec, readErr error) string {
 }
 
 // unrecordedStopError returns the error of a failed stop that could not be written into the status file.
-// That file then records no stop and may still read running with no loop behind it.
-// The error names writeErr and the status file, then stopText, the error the status file would have recorded.
-// It ends with a way forward that names the loop log and sends the stop to the run's parent before any re-run.
+// stopText is the error the status file would have recorded.
 func unrecordedStopError(spec *Spec, stopText string, writeErr error) string {
 	return fmt.Sprintf("shedverbs: could not record the failed stop of run %s, so status file %s does not record it: %v; unrecorded stop: %s; way forward: report the stop to the run's parent with the status file and the loop log %s before any re-run of lym shed step %s --until-stop",
 		spec.RunID, spec.StatusPath, writeErr, stopText, spec.Loop.LogPath, spec.RunID)
 }
 
-// traceFilesOf lists the trace files of the child under traceID, or none when the arming module told no lister or it failed.
+// traceFilesOf lists the trace files of the child under traceID, or none when they cannot be listed.
 func traceFilesOf(loop LoopSpec, traceID string) []string {
 	if loop.TraceFiles == nil {
 		return nil
@@ -851,7 +842,9 @@ func traceFilesOf(loop LoopSpec, traceID string) []string {
 	return files
 }
 
-// interruptedTraceFile returns the first trace file of the child under traceID, or its captured stderr when it left no trace file and the capture is not empty, or "" when it left neither.
+// interruptedTraceFile returns the first trace file of the child under traceID,
+// or its captured stderr when it left no trace file and the capture is not empty,
+// or "" when it left neither.
 // A child that died before its logger wrote leaves no trace, and its stderr then holds what it said.
 func interruptedTraceFile(loop LoopSpec, traceID string) string {
 	if files := traceFilesOf(loop, traceID); len(files) > 0 {
@@ -870,7 +863,8 @@ func interruptedTraceFile(loop LoopSpec, traceID string) string {
 // stderrExcerptLines caps the lines of a child's stderr an interrupted cause carries.
 const stderrExcerptLines = 3
 
-// goCrashPrefixes open the line a Go program writes to stderr when it panics or dies of a runtime fatal error, which exits with status 2.
+// goCrashPrefixes open the line a Go program writes to stderr when it panics or dies of a runtime fatal error,
+// which exits with status 2.
 var goCrashPrefixes = []string{"panic: ", "fatal error: ", "runtime: "}
 
 // stderrExcerpt returns the excerpt of the stderr file at path, or "" when it is empty or unreadable.
@@ -882,7 +876,8 @@ func stderrExcerpt(path string) string {
 	return outputExcerpt(strings.Split(string(data), "\n"))
 }
 
-// outputExcerpt returns at most stderrExcerptLines of the non-empty lines of a process's output, joined with " | ", or "" when there are none.
+// outputExcerpt returns at most stderrExcerptLines of the non-empty lines of a process's output,
+// joined with " | ", or "" when there are none.
 // A Go crash's lines are taken from its first crash line on, since the goroutine stacks that follow it name no cause;
 // otherwise the last lines are taken.
 func outputExcerpt(output []string) string {
@@ -968,12 +963,14 @@ func appendLoopChildOutput(path, traceID string, stdout []byte) {
 	appendLoopLog(path, []byte(lines.String()))
 }
 
-// appendLoopLogMark appends mark to the loop log at path on a line of its own, even when the log's last line of output has no newline.
+// appendLoopLogMark appends mark to the loop log at path on a line of its own,
+// even when the log's last line of output has no newline.
 func appendLoopLogMark(path, mark string) {
 	appendLoopLog(path, []byte(newlineIfUnterminated(path)+mark))
 }
 
-// newlineIfUnterminated returns "\n" when the file at path is non-empty and does not end in a newline, and "" otherwise, including when it cannot be read.
+// newlineIfUnterminated returns "\n" when the file at path is non-empty and does not end in a newline,
+// and "" otherwise, including when it cannot be read.
 func newlineIfUnterminated(path string) string {
 	file, err := os.Open(path)
 	if err != nil {
@@ -991,7 +988,7 @@ func newlineIfUnterminated(path string) string {
 	return "\n"
 }
 
-// errorText is err's text, or the empty string for a nil error.
+// errorText returns err's text, or the empty string for a nil error.
 func errorText(err error) string {
 	if err == nil {
 		return ""

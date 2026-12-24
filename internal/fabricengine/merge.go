@@ -23,17 +23,20 @@ import (
 // An atomic pointer lets parallel tests read it without a race.
 var lockWaitHook atomic.Pointer[func(lockPath string)]
 
+// acquireWeftWriteLock takes the weft write lock in lockDir.
+// It waits while another holder has the lock.
 func acquireWeftWriteLock(lockDir string) (*lock.FileLock, error) {
 	return acquireHookedLock(context.Background(), filepath.Join(lockDir, weftWriteLockFile))
 }
 
-// acquireHookedLock takes the lock at lockPath, after signalling lockWaitHook.
+// acquireHookedLock takes the lock at lockPath and reports that path to the test hook first.
 // It waits while another holder has the lock, until ctx ends.
 func acquireHookedLock(ctx context.Context, lockPath string) (*lock.FileLock, error) {
 	signalLockWait(lockPath)
 	return lock.AcquireWriteLockContext(ctx, lockPath)
 }
 
+// signalLockWait reports lockPath to the test hook, when one is set.
 func signalLockWait(lockPath string) {
 	if hook := lockWaitHook.Load(); hook != nil {
 		(*hook)(lockPath)
@@ -41,11 +44,11 @@ func signalLockWait(lockPath string) {
 }
 
 // mergeNoConflicts is the empty, non-nil Conflicts value of a MergeResult with no conflicts.
-// It keeps a caller's JSON from ever seeing a "null" conflicts field.
+// It keeps the conflicts field from encoding to JSON as "null".
 var mergeNoConflicts = []string{}
 
 // finalizeMergeResult stamps the mutation record and a non-nil Conflicts slice on res.
-// It runs deferred on every return, error returns included, which would otherwise marshal "conflicts": null.
+// An error result needs them too, since its nil Conflicts would marshal as "conflicts": null.
 func finalizeMergeResult(res *fabriclayout.MergeResult, rec *Mutations) {
 	res.Mutations = rec.Snapshot()
 	if res.Conflicts == nil {
@@ -63,7 +66,6 @@ func (f *Fabric) MergeIn(source string) (res fabriclayout.MergeResult, err error
 
 // MergeInAt merges the commit warpSHA into f's current pair's warp checkout.
 // The code side takes warpSHA instead of the pick made for source, which still names the merge in the merge state.
-// A warpSHA that names no commit in the pair's code repository fails the source-not-found guard and merges nothing.
 func (f *Fabric) MergeInAt(source, warpSHA string) (res fabriclayout.MergeResult, err error) {
 	_, res, err = f.runMerge(fabriclayout.MergeVerbMergeIn, source, warpSHA, fabriclayout.MergeOptions{})
 	return res, err
@@ -75,15 +77,12 @@ func (f *Fabric) MergeInAt(source, warpSHA string) (res fabriclayout.MergeResult
 // A warp-side conflict aborts the warp side back to its pre-merge SHA and returns *ErrMergeInRequired,
 // to be resolved by MergeIn in the source pair's worktree.
 // Before merging, it fetches and fast-forwards the target's warp side to its upstream, so a merely-behind target merges.
-// The not-synced check runs again after the fetch, since the guard stage cannot see a divergence not yet fetched.
-// The fetch runs before the weft write lock is taken; the check and fast-forward run inside it.
-// The fast-forward mutates the warp checkout while no merge record exists, and only the lock serializes it.
 func (f *Fabric) Merge(source string, opts fabriclayout.MergeOptions) (res fabriclayout.MergeResult, err error) {
 	_, res, err = f.runMerge(fabriclayout.MergeVerbMerge, source, "", opts)
 	return res, err
 }
 
-// mergeRun reads what a merge flow asks for, and takes its lock.
+// mergeRun is one run of a merge flow, the source of what that flow reads and of its lock.
 type mergeRun struct {
 	f   *Fabric
 	rec *Mutations
@@ -91,6 +90,7 @@ type mergeRun struct {
 	facts fabriccore.MergeFacts
 }
 
+// run runs the merge flow of rule, beginning with start, and returns the flow's last snapshot.
 func (m *mergeRun) run(rule fabriccore.Rule, start fabriccore.Answer) (fabriccore.Snapshot, error) {
 	reader := m.reader()
 	env := newRunEnv(nil, nil, m.rec, reader)
@@ -98,6 +98,7 @@ func (m *mergeRun) run(rule fabriccore.Rule, start fabriccore.Answer) (fabriccor
 	return runRule(rule, start, reader, m.lock, env, nil)
 }
 
+// runMerge runs the merge verb on source and returns the flow's last snapshot and the merge's result.
 // toldSHA is the commit the code side merges instead of the source's own pick, empty for that pick.
 func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeOptions) (snapshot fabriccore.Snapshot, res fabriclayout.MergeResult, err error) {
 	run := &mergeRun{f: f, rec: NewMutations(filepath.Dir(f.warpPath))}
@@ -165,6 +166,8 @@ func (f *Fabric) stopError(verdict fabriccore.MergeOutcome, source string) error
 	return nil
 }
 
+// lock takes the weft write lock for the under-lock phase and returns the function that releases it.
+// In every other phase it takes no lock, and the returned function does nothing.
 func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
@@ -181,9 +184,8 @@ func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 }
 
 // reader returns the reader of the merge's fields.
-// A field of the pair's own state is read into the early pair before the write lock and the locked pair under it,
-// so a read made before the wait never decides what is mutated.
-// The conclude and the lost-merge probes are cursors, since each ask reads the next answer a judgement needs.
+// A read of the pair's own state made before the wait for the write lock never decides what is mutated.
+// Each ask for a conclude or lost-merge probe reads the next answer a judgement needs.
 func (m *mergeRun) reader() *snapshotReader {
 	reader := newSnapshotReader("", nil)
 	pair := func() *fabriccore.MergePairFacts {
@@ -227,6 +229,7 @@ func (m *mergeRun) reader() *snapshotReader {
 	return reader
 }
 
+// readGeometry reads the merge geometry of the code checkout into the facts.
 func (m *mergeRun) readGeometry() error {
 	warpPath := m.f.warpPath
 	l, err := lymcwd.ResolveWorktree(warpPath)
@@ -241,6 +244,7 @@ func (m *mergeRun) readGeometry() error {
 	return nil
 }
 
+// readRecord reads the pair's merge record into pair.
 func (m *mergeRun) readRecord(pair *fabriccore.MergePairFacts) error {
 	record, err := m.f.loadMergeState()
 	if err != nil {
@@ -250,6 +254,7 @@ func (m *mergeRun) readRecord(pair *fabriccore.MergePairFacts) error {
 	return nil
 }
 
+// readForeign reads the probes for foreign merge state into pair.
 func (m *mergeRun) readForeign(pair *fabriccore.MergePairFacts) error {
 	probes, err := m.f.readForeignProbes()
 	if err != nil {
@@ -259,6 +264,7 @@ func (m *mergeRun) readForeign(pair *fabriccore.MergePairFacts) error {
 	return nil
 }
 
+// readDirty reads the code checkout's tracked dirty paths into pair.
 func (m *mergeRun) readDirty(reader *snapshotReader, pair *fabriccore.MergePairFacts) error {
 	_, paths, err := pairDirtyReasonThrough(reader, m.f)
 	if err != nil {
@@ -286,6 +292,7 @@ func (m *mergeRun) readUpToDate(reader *snapshotReader) error {
 	return nil
 }
 
+// readStarts reads each checkout's HEAD commit into the facts as the merge's start, along with the start time.
 func (m *mergeRun) readStarts(reader *snapshotReader) error {
 	codeStart, err := reader.headCommit(m.f.warpPath)
 	if err != nil {
@@ -300,6 +307,7 @@ func (m *mergeRun) readStarts(reader *snapshotReader) error {
 	return nil
 }
 
+// wrapMergeSyncRead adds the sync-before-merge context to err, and returns nil for a nil err.
 func wrapMergeSyncRead(err error) error {
 	if err == nil {
 		return nil
@@ -307,6 +315,7 @@ func wrapMergeSyncRead(err error) error {
 	return wrapMergeSyncError(err)
 }
 
+// readConflicts reads the code checkout's conflicted files into the facts.
 func (m *mergeRun) readConflicts() error {
 	conflicts, err := m.f.code.ConflictedFiles()
 	if err != nil {
@@ -316,6 +325,7 @@ func (m *mergeRun) readConflicts() error {
 	return nil
 }
 
+// readConclude reads into the facts the next answer that judging an adoption of the conclude needs, if any.
 func (m *mergeRun) readConclude(reader *snapshotReader) error {
 	side := &m.facts.Conclude
 	// A continue concludes the recorded merge; a merge, which holds no record at its recheck, its own attempt.
@@ -331,6 +341,7 @@ func (m *mergeRun) readConclude(reader *snapshotReader) error {
 	return readConcludeAnswer(reader, m.f.warpPath, ask, side)
 }
 
+// readHeads reads each checkout's HEAD commit after the merge into the facts.
 func (m *mergeRun) readHeads(reader *snapshotReader) error {
 	wrap := func(err error) error {
 		if m.facts.Verb == fabriccore.MergeVerbContinue {
@@ -350,6 +361,7 @@ func (m *mergeRun) readHeads(reader *snapshotReader) error {
 	return nil
 }
 
+// readBothConflicts reads the conflicted files of both checkouts into the facts.
 func (m *mergeRun) readBothConflicts() error {
 	wrap := func(err error) error {
 		if m.facts.Verb == fabriccore.MergeVerbStageResolved {
@@ -369,26 +381,32 @@ func (m *mergeRun) readBothConflicts() error {
 	return nil
 }
 
+// readRecorded reads into the facts the next answer that judging a lost recorded merge needs.
+// The merge record must have been read under the lock.
 func (m *mergeRun) readRecorded(reader *snapshotReader) error {
 	m.facts.Recorded = m.facts.Locked.Record.CodeSide(m.facts.Recorded)
 	_, ask := fabriccore.JudgeRecordedMergeGone(m.facts.Recorded)
 	return readRecordedMergeAnswer(reader, m.f.warpPath, ask, &m.facts.Recorded)
 }
 
+// readLanded reads into the facts the next answer that judging whether the code side's conclude landed needs.
+// The merge record must have been read under the lock.
 func (m *mergeRun) readLanded(reader *snapshotReader) error {
 	m.facts.Conclude = m.facts.Locked.Record.CodeSide(m.facts.Conclude)
 	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.Conclude)
 	return readConcludeAnswer(reader, m.f.warpPath, ask, &m.facts.Conclude)
 }
 
+// readRecordsLanded reads into the facts the next answer that judging whether the records side's conclude landed needs.
+// The merge record must have been read under the lock.
 func (m *mergeRun) readRecordsLanded(reader *snapshotReader) error {
 	m.facts.RecordsConclude = m.facts.Locked.Record.RecordsSide(m.facts.RecordsConclude)
 	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.RecordsConclude)
 	return readConcludeAnswer(reader, m.f.weftPath, ask, &m.facts.RecordsConclude)
 }
 
-// readGuards reads the head's attachment first and the source commits last.
-// A merge into a target reads the pre-fetch sync state between the two.
+// readGuards reads the head's attachment and the source commits for the merge guards.
+// For a merge into a target, it also reads the sync state as it stands before the source fetch.
 func (m *mergeRun) readGuards(reader *snapshotReader) error {
 	f := m.f
 	detached, err := detachedHeadReasonThrough(reader, f)
@@ -433,6 +451,7 @@ func (m *mergeRun) fetchForSync(reader *snapshotReader) error {
 	return nil
 }
 
+// readSync reads the code checkout's sync class and upstream SHA into the facts.
 func (m *mergeRun) readSync(reader *snapshotReader) error {
 	f := m.f
 	upstream, hasUpstream, err := reader.upstream(f.warpPath)
@@ -460,7 +479,7 @@ func runMergeRecordWrite(env *runEnv, action fabriccore.Action) (fabriccore.Prod
 }
 
 // runMergeStart starts, in the code checkout of the run's pair, the merge of the code source its Record names.
-// It produces the MergeOutcome string the start ended in; a failed start is logged, since the flow then undoes it.
+// It produces the MergeOutcome string the start ended in; a failed start is logged and not undone here.
 func runMergeStart(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	source := action.Record.WarpSource
@@ -482,7 +501,6 @@ func runMergeStart(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 }
 
 // runMergeConclude commits the started merge in the code checkout of the run's pair and produces the commit.
-// A failed conclude rolls nothing back and fails with *ErrMergeIncomplete; the record stays for a continue.
 func runMergeConclude(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	if err := f.code.MergeConclude(action.Message); err != nil {
@@ -497,10 +515,12 @@ func runMergeConclude(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{Commit: sha}, nil
 }
 
+// runMergeRecordDelete deletes the merge record of the run's pair.
 func runMergeRecordDelete(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, env.fabric.deleteMergeState()
 }
 
+// runStageResolved stages the action's resolved paths in the checkout of the run's pair that its Store names.
 func runStageResolved(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	repo, checkout := f.code, f.warpPath
@@ -514,6 +534,7 @@ func runStageResolved(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{}, nil
 }
 
+// runStageTracked stages the tracked changes in the code checkout of the run's pair.
 func runStageTracked(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	if err := f.code.StageTrackedChanges(); err != nil {
@@ -523,6 +544,7 @@ func runStageTracked(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, err
 	return fabriccore.Produced{}, nil
 }
 
+// wrapMergeSyncError adds the sync-before-merge context to err.
 func wrapMergeSyncError(err error) error {
 	return fmt.Errorf("fabricengine: sync checkout before merge: %w", err)
 }

@@ -1,5 +1,5 @@
 // taskbranchdiscard.go implements DiscardTaskBranch, which archives and deletes a task branch locally and on origin.
-// It holds the reads of both halves of the discard flow; their actions run through the runner registry.
+// It holds the reads of both halves of the discard flow.
 
 package fabricengine
 
@@ -19,21 +19,20 @@ import (
 // With no local branch of the pair's names, the first name origin holds is taken.
 // A pair made before the branch prefix changed is therefore discarded by its own branch.
 // It tags the local tip archive/<slug>/<first 12 hex> and deletes the local branch under that tag.
-// It then hands the remote half to the holder of the slug's teardown lock and returns without waiting on it.
+// The deletion on origin may still be running when it returns.
 // A remote failure is logged and mailed to the hub's orch with its way forward.
 // rerun is the command that runs the discard again, such as `lym batten cancel <slug> --remove`;
 // an empty rerun names that command by description.
-// A failed local tag deletes nothing and wraps ErrArchiveFailed, and a refused gate is an error naming the branch.
-// ArchiveTags names the local tip's tag, or, when the remote half ran in process, the tags it pushed.
-// Before its first tip read it takes the slug's teardown lock exclusive, held until the remote half ends.
-// It waits at most the topology's teardown wait;
-// when that runs out it returns an error wrapping ErrPairPushRunning, with nothing archived or deleted.
+// ArchiveTags names the local tip's tag, or, when the deletion on origin ran before the return, the tags pushed to origin.
+// It takes the slug's teardown lock exclusive and holds it until the deletion on origin ends.
+// It waits at most the topology's teardown wait for that lock.
 func (t *Topology) DiscardTaskBranch(l *lymcwd.Location, slug, rerun string) (res fabriclayout.DiscardResult, err error) {
 	_, _, res, err = t.discardTaskBranch(l, slug, rerun)
 	return res, err
 }
 
-// discardTaskBranch also returns the snapshot each half ended on; origin's is empty when that half did not run here.
+// discardTaskBranch also returns the snapshot each half ended on;
+// origin's is empty when that half did not run here.
 func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -87,12 +86,13 @@ type discardRead struct {
 	topology *Topology
 	location *lymcwd.Location
 	facts    fabriccore.DiscardFacts
-	// originInLocal is whether origin's tip is held by the local one, read with whether origin holds the local tip.
+	// originInLocal is whether origin's tip is held by the local one.
 	originInLocal bool
 }
 
-// run drives rule, recording on rec; sleep is called between a tag push's attempts, nil sleeps for real.
-// A failed delete on origin names the branch and origin, and a failed archive wraps ErrArchiveFailed.
+// run drives rule, recording on rec;
+// sleep is called between a tag push's attempts, nil sleeps for real.
+// A failed archive wraps ErrArchiveFailed.
 func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
 	reader := s.reader()
 	env := newRunEnv(s.topology, s.location, rec, reader)
@@ -113,7 +113,6 @@ func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabric
 }
 
 // reader returns the reader of the discard's fields.
-// The ancestry is a cursor, since its second ask answers the reverse direction of the first.
 func (s *discardRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.location.HubPath, nil)
 	facts := &s.facts
@@ -135,6 +134,8 @@ func (s *discardRead) reader() *snapshotReader {
 	return reader
 }
 
+// readOrigin reads whether there is an origin, fetches the task branch's tip from it,
+// and reads whether the local tip holds a publishable commit.
 func (s *discardRead) readOrigin(reader *snapshotReader) error {
 	repoDir, branch := s.location.WorktreePath(), s.facts.Branch
 	repo := reader.repo(repoDir)

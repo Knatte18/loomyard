@@ -25,21 +25,19 @@ func slugOfBranch(cfg Config, branch string) string {
 }
 
 // PairTaskBranch returns the task branch of slug's pair.
-// It reads the pair itself, not the current branch prefix alone,
-// so a pair made under any earlier prefix stays recognised.
-// A worktree on an unrelated branch is not read, so a teardown is never handed that branch.
-// When nothing local names the pair, it is the current prefix's name.
-// It reads locally and makes no network call; a worktree list or branch lookup that fails is returned.
+// A pair made under any earlier branch prefix stays recognised.
+// An unrelated branch checked out in the pair's worktree is never returned.
+// When nothing local names the pair, it returns the current prefix's name.
+// It makes no network call.
 func (t *Topology) PairTaskBranch(l *lymcwd.Location, slug string) (string, error) {
 	branch, _, err := t.pairTaskBranchLocal(l, slug)
 	return branch, err
 }
 
 // PairTaskBranchOrOrigin returns the task branch of slug's pair, read locally first.
-// It asks origin only when nothing local names the pair, so a pair the local read names makes no network call.
-// More than one origin branch under another prefix is an error.
+// It makes a network call to origin only when nothing local names the pair.
 // It returns the current prefix's name when origin holds none.
-// A repository with no origin remote is not asked, and a failed lookup on a configured origin is returned.
+// A repository with no origin remote is not asked.
 func (t *Topology) PairTaskBranchOrOrigin(l *lymcwd.Location, slug string) (string, error) {
 	snapshot, err := t.runPairBranch(l, slug, fabriccore.PairBranchOrOrigin)
 	if err != nil {
@@ -62,7 +60,6 @@ func (t *Topology) pairTaskBranchLocal(l *lymcwd.Location, slug string) (branch 
 
 // runPairBranch reads the branch slug's pair stands on in the places mode names and returns the snapshot it ended on.
 // It takes no lock and changes nothing.
-// More than one branch under another prefix is an error naming every candidate.
 func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccore.PairBranchMode) (fabriccore.Snapshot, error) {
 	facts := fabriccore.PairBranchFacts{Mode: mode, Prefix: t.cfg.BranchPrefix, Slug: slug, Read: map[fabriccore.Field]bool{}}
 
@@ -78,7 +75,7 @@ func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccor
 }
 
 // pairBranchReader returns the reader of the pair branch fields, which copies facts into the snapshot after every read.
-// A field read that succeeds is marked in facts as read, so the rule asks it once.
+// A field read that succeeds is marked in facts as read.
 func (t *Topology) pairBranchReader(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) *snapshotReader {
 	names := pairBranchNames(t.cfg, slug)
 	reader := newSnapshotReader(l.HubPath, nil)
@@ -121,6 +118,8 @@ func (t *Topology) pairBranchReader(l *lymcwd.Location, slug string, facts *fabr
 	return reader
 }
 
+// readPairTaskWorktree reads the branch checked out in slug's task worktree into facts.
+// For a branch outside names, it also reads whether that branch has a records branch.
 func readPairTaskWorktree(reader *snapshotReader, l *lymcwd.Location, slug string, names []string, facts *fabriccore.PairBranchFacts) error {
 	target := WorktreePath(l, slug)
 	if !pathPresent(target) {
@@ -163,6 +162,7 @@ func readPairRecordsWorktree(reader *snapshotReader, l *lymcwd.Location, slug st
 	return nil
 }
 
+// firstLocalPairName returns the first of names that has a local branch on either side, or "" when none has.
 func firstLocalPairName(reader *snapshotReader, l *lymcwd.Location, names []string) (string, error) {
 	for _, name := range names {
 		exists, err := localBranchExists(reader, l.WorktreePath(), name)

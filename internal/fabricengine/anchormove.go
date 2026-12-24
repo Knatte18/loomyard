@@ -16,17 +16,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// anchorSeams stands in for failures of a weft move; its zero value is production.
+// anchorSeams stands in for failures of a weft move;
+// its zero value is production.
 type anchorSeams struct {
 	// fail stands in for a failure of the move's commit or of the integration's branch move.
 	// It is called with afterCommit false before the commit or the branch move, and with afterCommit true after it.
 	fail func(afterCommit bool) error
-	// weftHead reads the commit the weft worktree at weftPath is on; nil reads it from git.
+	// weftHead reads the commit the weft worktree at weftPath is on;
+	// nil reads it from git.
 	weftHead func(weftPath string) (string, error)
-	// weftLockFail is called in place of taking the weft write lock when set, and its error is that failure.
+	// weftLockFail is called in place of taking the weft write lock when set,
+	// and its error is that failure.
 	weftLockFail func() error
 }
 
+// runFail returns the stand-in failure for the side of the commit that afterCommit names, or nil when there is none.
 func (s anchorSeams) runFail(afterCommit bool) error {
 	if s.fail == nil {
 		return nil
@@ -34,6 +38,7 @@ func (s anchorSeams) runFail(afterCommit bool) error {
 	return s.fail(afterCommit)
 }
 
+// headSHA returns the commit the weft worktree at weftPath is on.
 func (s anchorSeams) headSHA(weft *gitrepo.Repo, weftPath string) (string, error) {
 	if s.weftHead != nil {
 		return s.weftHead(weftPath)
@@ -133,6 +138,7 @@ func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to stri
 	return true, seams.runFail(true)
 }
 
+// requireAbsent returns nil when nothing stands at rel under the weft root, and an error when something does.
 func requireAbsent(root *os.Root, rel string) error {
 	_, err := root.Lstat(rel)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

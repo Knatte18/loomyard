@@ -1,4 +1,4 @@
-// redfirstgate_test.go exercises NewRedFirstGate against a real scratch repo and real shell processes.
+// redfirstgate_test.go exercises the red-first gate against a real scratch repo and real shell processes.
 
 package loomshed
 
@@ -16,10 +16,6 @@ import (
 const noTestSeamRecord = validDecisionRecord +
 	"\n### Added after Discussion (parent, 2026-11-19): No test seam: the bug lives in a tmux race\n\nDecision text.\n"
 
-// TestRedFirstGate_GitCases covers the red-first answers that rest on real git and a real check run:
-// the HEAD tree a hold judged, the paths a diff from the merge base changes and a check log that names a crashed runner.
-// Each row runs its steps in order over one scratch repo.
-// The check prints the log and exits with the code the step last wrote.
 func TestRedFirstGate_GitCases(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -44,14 +40,15 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 		// wantSendHas is a substring of the line to the writer.
 		wantSendHas  string
 		wantFindings string
-		// deliver reports the pending answer's line as delivered, as the loop does after a send that landed.
+		// deliver reports the pending answer's line as delivered, as after a send that landed.
 		deliver  bool
 		wantRuns int
 	}
 
 	tests := []struct {
 		name string
-		// changed are the files committed on top of the merge base; a row without any wires no merge base reader.
+		// changed are the files committed on top of the merge base;
+		// a row without any wires no merge base reader.
 		changed []string
 		steps   []redFirstStep
 	}{

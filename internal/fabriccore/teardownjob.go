@@ -23,8 +23,7 @@ const (
 	TeardownKindDiscard TeardownKind = "discard"
 )
 
-// TeardownJob is the remote half of one teardown.
-// The command writes it, and the holder of the slug's teardown lock runs it.
+// TeardownJob is the remote half of one teardown command, run under the slug's teardown lock.
 type TeardownJob struct {
 	Kind TeardownKind `json:"kind"`
 	Slug string       `json:"slug"`
@@ -34,7 +33,8 @@ type TeardownJob struct {
 	// since the pair's worktrees are gone when the job runs.
 	WeftBranch string `json:"weft_branch,omitempty"`
 	// WeftTip is the local weft tip the command tagged before it deleted the branch.
-	// It is empty when no local branch was left, so the child reads origin's.
+	// It is empty when no local branch was left,
+	// and origin's tip is then read instead.
 	WeftTip string `json:"weft_tip,omitempty"`
 	// OriginOnlyTip is the tip a sweep listed for a records branch that only origin holds, empty for any other job.
 	// A branch origin moved off that tip is another process's, so the job neither archives nor deletes it.
@@ -60,11 +60,11 @@ type TeardownJob struct {
 	// Then is the job run next under the same lock, nil for none.
 	// A removal of a pair a checkout left on another branch sets it to the job of the slug's own branches.
 	Then *TeardownJob `json:"then,omitempty"`
-	// DiscardTask asks the holder to archive and delete the slug's task branch, locally and on origin, landed or not.
+	// DiscardTask asks for the archive and delete of the slug's task branch, locally and on origin, landed or not.
 	// The discard runs under the same lock once the job and its follow-up ran with no failure that stopped them.
 	DiscardTask bool `json:"discard_task,omitempty"`
 	// ExemptPause is set when the command that wrote the job runs exempt from every pause;
-	// so the child's remote steps pass under a pause as the command's own did.
+	// the job's remote steps then pass under a pause, as the command's own did.
 	ExemptPause bool `json:"exempt_pause,omitempty"`
 }
 
@@ -156,7 +156,8 @@ func rerunWayForward(job TeardownJob) string {
 // FailedTeardownSteps returns every failed remote step of job's outcome, in the order the steps ran.
 // A step that stopped the job leaves the later steps unrun, so their outcome fields are empty.
 // push is the hand push of the tip job tagged locally, the fallback after the re-run of the failed archive.
-// It is nil when job carries no such tip or its store cannot be named, and the way forward is then the re-run alone.
+// It is nil when job carries no such tip or its store cannot be named,
+// and the way forward is then the re-run alone.
 func FailedTeardownSteps(job TeardownJob, out TeardownOutcome, push *ArchiveTagPush) []TeardownStepFailure {
 	var failures []TeardownStepFailure
 	switch {
@@ -234,11 +235,11 @@ type SettleFacts struct {
 	OnOrigin string
 }
 
-// SettleGonePair is the rule that drops the pending record of a pair gone locally and on origin.
-// The record is read before any lock, so a slug with none takes no lock.
-// A pair with any part left keeps its record.
+// SettleGonePair returns the next answer of the rule that drops the pending record of a pair gone locally and on origin.
+// A slug with no record takes no lock,
+// and a pair with any part left keeps its record.
 // The unfinished teardown of a gone pair may hold archive tags on this machine alone.
-// The rule therefore pushes the slug's owed tags before it clears the record, so a failed push keeps it.
+// The slug's owed tags are therefore pushed before the record is cleared, so a failed push keeps it.
 func SettleGonePair(snapshot Snapshot) Answer {
 	facts := snapshot.Settle
 	switch {

@@ -37,8 +37,6 @@ func TestWeftWarpSlug(t *testing.T) {
 	}
 }
 
-// TestArchiveTagSlug covers the accepted archive/<slug>/<sha> shape.
-// It also covers the names that carry the prefix without a slug or tip, and those with another prefix.
 func TestArchiveTagSlug(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -65,8 +63,6 @@ func TestArchiveTagSlug(t *testing.T) {
 	}
 }
 
-// TestOwnerArchiveTagName pins the owner archive tag's name,
-// and that no archive tag reader takes it for an archived run.
 func TestOwnerArchiveTagName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

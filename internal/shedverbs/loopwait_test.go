@@ -1,8 +1,4 @@
-// loopwait_test.go drives step's --until-stop waiter through stepCmd.
-// The detached loop is the same stepCmd run in a goroutine, started by a fake Spawn.
-// Its fake runner is in testsupport_test.go;
-// a fake Watch emits nothing and a fake Sleep records the waiter's waits.
-// The tables of the pure rules run in parallel.
+// loopwait_test.go drives step's --until-stop waiter and tables the pure rules.
 // No test that runs a waiter is parallel: the waiters and loops log through the process-global logger.
 
 package shedverbs
@@ -37,9 +33,13 @@ func TestUntilStop_SecondWaiterAdoptsTheLiveLoop(t *testing.T) {
 	t.Run("a waiter that sleeps through its loop's delivery prints that loop's envelope", func(t *testing.T) {
 		tests := []struct {
 			name string
-			// scripts are the children the loops run: the later loop's alone where the first loop is played by hand, else the first loop's then the later one's.
+			// scripts are the children the loops run:
+			// the later loop's alone where the first loop is played by hand,
+			// else the first loop's then the later one's.
 			scripts []childScript
-			// arrange makes the world in which the first waiter's loop L1 has finished, its envelope has gone stale and a later waiter has run a second loop to its end, before the first waiter looks again.
+			// arrange makes the world in which the first waiter's loop L1 has finished,
+			// its envelope has gone stale and a later waiter has run a second loop to its end,
+			// before the first waiter looks again.
 			arrange func(w *waitWorld, secondWaiter *Spec)
 		}{
 			{
@@ -102,8 +102,6 @@ func TestUntilStop_SecondWaiterAdoptsTheLiveLoop(t *testing.T) {
 	})
 }
 
-// TestWaiterFlow runs the waiter over its world: it starts a loop, adopts a live one, and reports a dead one.
-// The adopting rows also hold that a live waiter rewrites its beat before every wait.
 func TestWaiterFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -195,7 +193,6 @@ func TestWaiterFlow(t *testing.T) {
 	}
 }
 
-// TestDecideExitEvidence covers what a gone loop's marks and boot ids say about its exit.
 func TestDecideExitEvidence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -234,7 +231,6 @@ func TestDecideExitEvidence(t *testing.T) {
 	}
 }
 
-// TestJudgeSnapshot covers what the waiter does over each snapshot of a loop.
 func TestJudgeSnapshot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -291,7 +287,8 @@ func TestUntilStop_EnvelopeCurrency(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name string
-		// status is the run's status file when the invocation starts; the envelope describes a blocked run at B after one step.
+		// status is the run's status file when the invocation starts;
+		// the envelope describes a blocked run at B after one step.
 		status       shedengine.State
 		producer     string
 		history      int
@@ -511,7 +508,8 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 			// wantCause is what the cause carries after the loop log clause.
 			wantCause string
 			wantFile  func(w *waitWorld) string
-			// wantTraceCopy is whether loop.trace_copy names a copy holding the trace files joined; false wants it empty.
+			// wantTraceCopy is whether loop.trace_copy names a copy holding the trace files joined;
+			// false wants it empty.
 			wantTraceCopy bool
 		}{
 			{

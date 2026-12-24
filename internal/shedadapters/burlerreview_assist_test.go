@@ -1,6 +1,5 @@
 // burlerreview_assist_test.go pins the assistant reviewer and the attempt record of BurlerReviewProducer:
-// the record written before each attempt spawns;
-// the probe built from that record;
+// the record written before each attempt spawns, the probe built from that record,
 // and the assistant copy archived before a retry.
 
 package shedadapters
@@ -33,12 +32,6 @@ func assistTestSettings() AssistSettings {
 	}
 }
 
-// TestBurlerReviewProducer_Call_RecordsAttempt proves each attempt is recorded before it spawns:
-// the record holds token 1 with the assistant before attempt 1, and token 1b with the same assistant before attempt 2.
-// Its DuringReview hook reads the record, so each token proves the write came first.
-// It also proves the assistant's copy beside the review is archived before attempt 2.
-// The accepted attempt records its assistant's ending and the lenses it returned no report for.
-// A failed record write is a failure exit that spawns nothing and archives the round.
 func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -117,10 +110,6 @@ func TestBurlerReviewProducer_Call_RecordsAttempt(t *testing.T) {
 	})
 }
 
-// TestBurlerReviewProducer_Call_ProbeFromAttemptRecord proves the probe takes its options from the usage record;
-// never from the deps' current assistant settings.
-// A recorded retry token and assistant are probed as recorded.
-// A record without the attempt key is probed as the bare round with no assistant.
 func TestBurlerReviewProducer_Call_ProbeFromAttemptRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

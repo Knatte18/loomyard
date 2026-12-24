@@ -14,7 +14,7 @@ import (
 // Unwire reverses every warp junction wired for the worktree at cwd, and their warp `.git/info/exclude` entries.
 // With apply false it is a dry run: the result reports what an applied run would remove, with Applied false.
 // A dry run still takes the exclude-file lock, creating the info directory and the lock file when they are absent.
-// The junction names come from a full on-disk scan, so stale junctions outside the repo-wide pathspec are removed too.
+// Stale junctions outside the repo-wide pathspec are removed too.
 // Ownership is decided by where a link resolves, so a hand-authored symlink checked into the warp repo is never removed.
 // The anchor's `.scratch` link, every weft-side directory and every `.lym-anchor` marker are left intact,
 // so a later `lym fabric reconcile` can rewire the worktree.

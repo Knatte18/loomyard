@@ -32,12 +32,14 @@ type SecretHit struct {
 }
 
 // CommitFacts is what a commit is handed and reads.
-// Each read keeps its own error, so the caller returns it unchanged.
+// Each read keeps its own error unchanged.
 type CommitFacts struct {
-	// Files are the paths the commit names, and Message is its message.
+	// Files are the paths the commit names,
+	// and Message is its message.
 	Files   []string
 	Message string
-	// Tags are the snapshot tags, and Trailers end the weft commit's message.
+	// Tags are the snapshot tags,
+	// and Trailers end the weft commit's message.
 	Tags     []string
 	Trailers []fabriclayout.Trailer
 	// SkipGit leaves the weft side out.
@@ -66,11 +68,8 @@ func (f CommitFacts) WeftSide() bool {
 	return (len(f.WeftFiles) > 0 || len(f.Tags) > 0) && !f.SkipGit
 }
 
-// CommitRule is the flow of a commit.
-// It refuses a never-committed path, then a secret file, before any lock.
-// Under the lock it commits the warp side, then the weft side.
-// It records the correspondence of a weft commit made on a born warp.
-// A read that failed and an action that failed answer nothing.
+// CommitRule answers the next step of a commit.
+// A commit takes the warp side before the weft side and records the correspondence of a weft commit made on a born warp.
 func CommitRule(snapshot Snapshot) Answer {
 	facts := snapshot.Commit
 	ask := func(field Field) Answer { return Answer{Phase: PhasePreLock, Read: []Field{field}} }
@@ -160,7 +159,8 @@ func CommitWeftMessage(message, warpSHA string, unborn bool, tags []string, trai
 
 // CommitOutcome is what a commit ended in.
 type CommitOutcome struct {
-	// Result holds what landed on each side; its mutation record is empty.
+	// Result holds what landed on each side;
+	// its mutation record is empty.
 	Result fabriclayout.CommitResult
 	// WarpFailed reports a failed warp commit, after which nothing landed.
 	WarpFailed bool

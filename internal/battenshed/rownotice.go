@@ -1,5 +1,5 @@
-// rownotice.go implements the notice the driver sends the orch when it hands back a stop at a row after Run-Shed.
-// It also owns the per-run markers, which batten clears where it seeds a fresh status.
+// rownotice.go implements the notice sent to the orch when a stop at a row after Run-Shed is handed back.
+// It also owns the per-run markers.
 
 package battenshed
 
@@ -28,7 +28,6 @@ const rowNoticeRetrySpacing = 30 * time.Second
 const rowNoticeHandBackPrefix = "handback "
 
 // runMarkerSuffixes lists the file-name suffixes of every marker that must last exactly one batten run.
-// Batten removes these markers where it seeds a fresh status.
 var runMarkerSuffixes = []string{
 	rowNoticeFileSuffix,
 	innerRunMemoryFileSuffix,
@@ -71,8 +70,8 @@ type RowNoticeDeps struct {
 	// BattenHistoryLen returns the length of batten's own status history.
 	// The length tells one failure episode of a row from the next.
 	BattenHistoryLen func() (int, error)
-	// Sleep is the pause between two delivery attempts; a test replaces it to keep the spacing out of real time.
-	// A nil Sleep resolves to waitOrCancel.
+	// Sleep is the pause between two delivery attempts.
+	// A nil Sleep waits d, or less when ctx is cancelled.
 	Sleep func(ctx context.Context, d time.Duration)
 }
 
@@ -133,7 +132,6 @@ func (n rowNotifier) setMarkerLine(prefix, line string) {
 // The stop was handed back with the report at reportPath, and historyLen is the history length of its stop key.
 // The line names the row, the reason cut to one line, the report and the way forward, and ends with haltStamp.
 // A stop is noticed once, told apart by haltKey, or by historyLen when haltKey is empty.
-// A second notice for the same stop sends nothing.
 func RowStopNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, producer, reason, reportPath string, historyLen int, haltKey, haltStamp string) bool {
 	line := fmt.Sprintf("%s %s: %s failed: %s; report %s; way forward: fix the cause, then run \"lym batten run %s\"%s",
 		noticePrefix, slug, producer, oneLine(reason, noticeErrorMax), reportPath, slug, haltStamp)
@@ -143,7 +141,7 @@ func RowStopNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, pr
 // HandBackNotice sends line for a stop at the batten row producer, and reports whether the line was posted.
 // The stop is told apart by haltKey, or by historyLen, its stop key's history length, when haltKey is empty.
 // It sends nothing for a stop already handed back, as the marker records it.
-// The line is retried on failure, and a posted line records the stop in the marker.
+// A posted line records the stop in the marker.
 // A nil deps.Notify or a cancelled context sends nothing.
 func HandBackNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, producer string, historyLen int, haltKey, line string) bool {
 	if deps.Notify == nil || ctx.Err() != nil {
@@ -166,7 +164,7 @@ func HandBackNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, p
 }
 
 // send posts line and reports whether it was posted.
-// With no orch strand recorded, or an unreadable orch state, it does not call Notify and warns once.
+// With no orch strand recorded, or an unreadable orch state, it posts nothing and warns once.
 func (n rowNotifier) send(ctx context.Context, line string) bool {
 	if n.deps.OrchStrandRecorded != nil {
 		recorded, err := n.deps.OrchStrandRecorded()
@@ -183,8 +181,7 @@ func (n rowNotifier) send(ctx context.Context, line string) bool {
 }
 
 // deliver posts line through notify and reports whether it was posted.
-// It makes at most noticeMaxAttempts attempts, rowNoticeRetrySpacing apart.
-// A line still unposted after the attempts is dropped with a Warn.
+// A line still unposted after the last attempt is dropped with a Warn.
 func (n rowNotifier) deliver(ctx context.Context, line string, notify func(ctx context.Context, line string) (bool, error)) bool {
 	for attempt := 1; attempt <= noticeMaxAttempts; attempt++ {
 		queued, err := notify(ctx, line)

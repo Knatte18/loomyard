@@ -30,14 +30,17 @@ func (h fakeHistory) reachable(tip string) []string {
 	return order
 }
 
+// isAncestor reports whether commit is reachable from of.
 func (h fakeHistory) isAncestor(commit, of string) (bool, error) {
 	return slices.Contains(h.reachable(of), commit), nil
 }
 
+// ancestry reports whether a is reachable from b, and whether b is reachable from a.
 func (h fakeHistory) ancestry(a, b string) (aInB, bInA bool, err error) {
 	return slices.Contains(h.reachable(b), a), slices.Contains(h.reachable(a), b), nil
 }
 
+// commitsNotIn returns the commits reachable from tip and not from base.
 func (h fakeHistory) commitsNotIn(tip, base string) ([]string, error) {
 	held := h.reachable(base)
 	var only []string

@@ -35,11 +35,10 @@ type FrictionHandOff struct {
 
 // handOffFriction copies the run's live friction notes the mark lacks to the hub friction directory.
 // It runs only when the seam is wired and the run's reflection is on.
-// It waits for the hub friction lock as for the land lock, for at most frictionLockWaitBound.
+// It waits for the hub friction lock as for the land lock, but only for a bounded time.
 // Every name the copy puts in place is added to the mark at once, so a resume repeats no copy.
 // A failed read, a wait given up and a failed copy only warn: the reflection never changes a run's outcome.
 // A non-empty pauseReason is a pause honoured during the wait.
-// A non-nil err is the cancelled-during-run diagnosis.
 func (p *landProducer) handOffFriction(ctx context.Context) (pauseReason string, err error) {
 	handOff := p.deps.FrictionHandOff
 	if handOff.Copy == nil {

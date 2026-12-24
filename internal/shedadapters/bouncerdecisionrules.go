@@ -1,10 +1,10 @@
 // bouncerdecisionrules.go decides how a Bouncer round with a finding the parent rules on is routed.
 // It also decides how a recorded accept or continue for that round settles.
-// Each rule answers the next read its caller makes or the ending it acts on, and does no I/O.
+// Each rule answers the next read or the ending, and does no I/O.
 
 package shedadapters
 
-// decisionRouteFacts is what the caller has read to route a judged round to the parent.
+// decisionRouteFacts is what has been read to route a judged round to the parent.
 // Each Read flag reports whether the values below it were read.
 type decisionRouteFacts struct {
 	escalateDecisions bool
@@ -41,7 +41,7 @@ const (
 	decisionRouteAccept
 )
 
-// decideDecisionRoute reports whether a judged round goes to the parent, and how.
+// decideDecisionRoute returns the next read or the ending of the routing of a judged round.
 // The round is passed over when decision escalation is off.
 // It is also passed over when its review holds no finding the parent rules on or cannot be read.
 // The same holds when its escalation record cannot be read or has another cause.
@@ -76,7 +76,7 @@ func decideDecisionRoute(facts decisionRouteFacts) decisionRouteStep {
 	return decisionRouteAccept
 }
 
-// decisionAcceptFacts is what the caller has read to settle a recorded accept of a decision escalation.
+// decisionAcceptFacts is what has been read to settle a recorded accept of a decision escalation.
 type decisionAcceptFacts struct {
 	// refusal says why the accept does not pass the round yet, and is empty when it does.
 	refusal string
@@ -105,7 +105,7 @@ const (
 	decisionAcceptHalt
 )
 
-// decideDecisionAccept settles a recorded accept.
+// decideDecisionAccept returns the next read or the ending of a recorded accept.
 // An admitted accept passes the round.
 // A CONTINUE or CIRCLING verdict with open BLOCKING keys of another class holds it instead.
 // A refused accept is re-judged below the budget.
@@ -128,7 +128,7 @@ func decideDecisionAccept(facts decisionAcceptFacts) decisionAcceptStep {
 	return decisionAcceptHalt
 }
 
-// decisionContinueFacts is what the caller has read to settle a recorded continue of a decision escalation.
+// decisionContinueFacts is what has been read to settle a recorded continue of a decision escalation.
 type decisionContinueFacts struct {
 	// refusal says why the round is re-judged instead of continued, and is empty when it continues.
 	refusal string
@@ -149,7 +149,7 @@ const (
 	decisionContinueNextRound
 )
 
-// decideDecisionContinue settles a recorded continue.
+// decideDecisionContinue returns the next read or the ending of a recorded continue.
 // A refused continue is re-judged.
 // At or past the hard cap the continue is retired and the round escalates again;
 // below it the next round starts.

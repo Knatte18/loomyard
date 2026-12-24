@@ -1,17 +1,6 @@
 // housekeeping.go keeps the hub's two object stores compact without letting git compact them under live steps.
-// It disables git's automatic gc and maintenance, and after a pair's removal it compacts each store in the foreground.
-// Compacting a store deletes the local archive tags past their retention that origin holds at the same commit.
-// With the origin retention on, compacting the records store also deletes the local copies of the tags origin expired.
-// It then repacks: a full gc when no other pair is live, else a geometric repack that deletes no object.
-// It also holds the daily expiry of the records store's archive tags on origin, whose leased deletes are irreversible.
-// A store is compacted once its last compaction is a day old.
-// It is also compacted once its last full gc is that old and no other pair is live.
-// Between those runs, a removal with no other pair live runs `git gc --auto`.
-// After a Bolt realigns onto a rewritten board history, it also expires the reflog entries that name the old history.
-// gc deletes only unreachable objects older than a day and expired reflog entries.
-// The realign's expiry drops at once the entries a ref's own tip no longer reaches, and for HEAD those no ref reaches.
-// It prunes no object.
-// So neither step deletes anything the destruction gate protects.
+// It also expires archive tags, locally and irreversibly on origin, and the board's reflogs after a realign.
+// Neither compaction nor reflog expiry deletes anything the destruction gate protects.
 
 package fabricengine
 
@@ -41,11 +30,13 @@ import (
 // defaultGCAutoThreshold is git's default gc.auto, the loose-object estimate above which `gc --auto` packs.
 const defaultGCAutoThreshold = 6700
 
+// namedStore is one of the hub's object stores: its name among them and the path of a checkout of it.
 type namedStore struct {
 	name string
 	path string
 }
 
+// hubStores returns the hub's code store and records store, in that order.
 func hubStores(l *lymcwd.Location) ([]namedStore, error) {
 	recordsPath, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -63,8 +54,8 @@ const recordsStoreName = "records"
 var autoGCOffSettings = [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}}
 
 // disableStoreAutoGC sets gc.auto=0 and maintenance.auto=false in the shared config of both stores.
-// A store whose own config already holds a setting's value gets no write of it, so a repeated call starts no git.
-// It attempts both stores whatever one returns, and its error joins every failure.
+// A store whose own config already holds a setting's value gets no write of it.
+// It attempts both stores whatever one returns.
 func disableStoreAutoGC(l *lymcwd.Location) error {
 	stores, err := hubStores(l)
 	if err != nil {
@@ -87,7 +78,7 @@ func disableStoreAutoGC(l *lymcwd.Location) error {
 
 // localConfigValues maps each key the repository config of the checkout at dir sets to the value git reads for it.
 // Only the repository's own file counts, the one `git config <key> <value>` writes.
-// A config that cannot be read yields an empty map, so the caller writes every setting.
+// A config that cannot be read yields an empty map.
 func localConfigValues(dir string) map[string]string {
 	entries, err := gitexec.RepositoryConfig(nil, dir)
 	if err != nil {
@@ -107,10 +98,11 @@ func localConfigValues(dir string) map[string]string {
 const gcPruneExpire = "1.day.ago"
 
 // InFlightProbe answers, for the pair slug being removed, the live reed sessions that belong to other pairs.
-// An empty answer means no other pair is mid-step; an error means the answer is unknown.
+// An empty answer means no other pair is mid-step;
+// an error means the answer is unknown.
 type InFlightProbe func(slug string) ([]string, error)
 
-// archiveTagListDeadline bounds the read of origin's archive tags, which a removal waits for in the foreground.
+// archiveTagListDeadline bounds each foreground read of origin's archive tags and records branches.
 const archiveTagListDeadline = 30 * time.Second
 
 // compactionStamp is a store's record of its last daily compactions, kept in the hub's machine-local scratch directory.
@@ -127,13 +119,15 @@ func compactionStampPath(hubPath, store string) string {
 }
 
 // housekeepStores disables auto gc in both stores, then compacts each in the foreground.
+// slug names the pair being removed.
 // A store whose last compaction is a day old or more, or never ran, gets the daily compaction.
 // So does one whose last full gc is that old, while no other pair is live.
+// The daily compaction is a full gc while no other pair is live, else a geometric repack, which deletes no object.
 // Any other is gc'ed with `git gc --auto` while no other pair is live.
-// Another pair counts as live when t's in-flight probe reports one of its sessions or fails:
+// Another pair counts as live when t reports one of its sessions or cannot tell:
 // a live step may hold objects no ref reaches yet, so no object is pruned then.
 // It never prunes a worktree's admin entry, which stays under the destruction gate.
-// It is best-effort: a failure is logged as a warning and never fails the caller.
+// A failure is only logged.
 func housekeepStores(l *lymcwd.Location, reader *snapshotReader, slug string, t *Topology) {
 	if err := disableStoreAutoGC(l); err != nil {
 		logger.Warn("fabricengine: disabling store auto gc failed (non-fatal)", "error", err)
@@ -201,8 +195,7 @@ func otherPairsLive(slug string, probe InFlightProbe) bool {
 
 // compactStore deletes the store's expired archive tags that tags allows, then repacks the store.
 // It reports whether the repack succeeded.
-// With geometric it runs a geometric repack, which rolls loose objects and small packs into larger packs.
-// That repack writes a multi-pack index and deletes no object, so concurrent git work loses nothing.
+// With geometric it runs a geometric repack, which deletes no object, so concurrent git work loses nothing.
 // Otherwise it runs a full gc, which also prunes unreachable objects older than a day.
 func compactStore(reader *snapshotReader, store namedStore, geometric bool, tags archiveTagDrop, now time.Time) bool {
 	dropExpiredArchiveTags(reader, store, tags, now)
@@ -224,7 +217,7 @@ func compactStore(reader *snapshotReader, store namedStore, geometric bool, tags
 	return true
 }
 
-// archiveTagDrop is what a store's compaction reads to choose the local archive tags it deletes.
+// archiveTagDrop holds the terms on which a store's compaction deletes local archive tags.
 type archiveTagDrop struct {
 	// retention is how long a local tag origin holds at the same commit is kept.
 	retention time.Duration
@@ -240,7 +233,7 @@ type archiveTagDrop struct {
 // It deletes only a tag origin holds at the same commit, so the tag stays fetchable from origin.
 // With tags.originOn it also deletes the local tags dated past the origin retention that origin no longer holds.
 // A pending or running teardown, the removal itself or an origin records branch of their slug keeps such tags.
-// It reads origin only when a tag is past a retention, and an origin it cannot read keeps every tag.
+// An origin it cannot read keeps every tag.
 func dropExpiredArchiveTags(reader *snapshotReader, store namedStore, tags archiveTagDrop, now time.Time) {
 	local, err := localArchiveTagCopies(reader.repo(store.path))
 	if err != nil {
@@ -291,10 +284,10 @@ func localArchiveTagCopies(repo *gitrepo.Repo) ([]fabriccore.ArchiveTagCopy, err
 	return local, nil
 }
 
-// archiveCopyKeeps reads what keeps the local archive tags of the records store at dir that origin no longer holds.
-// pastOrigin are the local tags past the origin retention: only their slugs' teardown locks are probed.
-// onOrigin maps origin's archive tags, already listed, by name to their commits.
-// A failed read of origin's records branches or of the pending teardowns leaves the keeps unread, which keeps every tag.
+// archiveCopyKeeps returns what keeps the local archive tags of the records store at dir that origin no longer holds.
+// pastOrigin are the local tags past the origin retention, and the result covers running teardowns only for their slugs.
+// onOrigin maps origin's archive tags by name to their commits.
+// After a failed read of origin's records branches or of the pending teardowns, the result keeps every tag.
 func archiveCopyKeeps(reader *snapshotReader, dir, hubPath, removedSlug string, pastOrigin []fabriccore.ArchiveTagCopy, onOrigin map[string]string) fabriccore.ArchiveTagKeeps {
 	keeps := fabriccore.ArchiveTagKeeps{OnOrigin: onOrigin, RemovedSlug: removedSlug, LockedSlugs: map[string]bool{}}
 	stems, err := originRecordsBranchStems(reader, dir, archiveTagListDeadline)
@@ -317,8 +310,8 @@ func archiveCopyKeeps(reader *snapshotReader, dir, hubPath, removedSlug string, 
 }
 
 // teardownLockHeld reports whether a process holds slug's teardown lock exclusive.
-// It probes the lock shared, and only when its file exists, so no lock file is made for a long-gone slug.
-// A probe that fails reads as held.
+// It makes no lock file for a long-gone slug.
+// A lock that cannot be checked counts as held.
 func teardownLockHeld(hubPath, slug string) bool {
 	path := fabriclayout.TeardownLockPath(hubPath, slug)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
@@ -417,14 +410,10 @@ type OriginArchiveTagExpiry struct {
 }
 
 // ExpireOriginArchiveTags deletes, on origin, the records store's archive tags dated before now less retention.
-// A tag's date is the committer date of the commit it names; a commit only origin holds is fetched by its SHA to read it.
-// It lists origin's archive tags, then its records branches.
-// It keeps every tag of a slug with a records branch there, whatever prefix that branch was made under.
-// A tag whose date cannot be read is kept, and a failed read of one tag's date keeps that tag alone.
-// The deletes go out in leased batches through the records store's push round.
-// Origin refuses a tag that moved since it was read, and a refused tag fails no other.
-// proceed runs before each batch, and an error from it stops the expiry and is returned.
-// An origin that cannot be listed deletes nothing and returns the error, with Listed false.
+// A tag's date is the committer date of the commit it names; a commit only origin holds is fetched to read it.
+// It keeps every tag of a slug with a records branch on origin, whatever prefix that branch was made under.
+// It also keeps a tag that moved since it was read, and a tag whose date cannot be read, that tag alone.
+// proceed runs before each batch of deletes, and an error from it stops the expiry and is returned.
 // A records store with no origin lists nothing and deletes nothing.
 // The deletes are irreversible: a run whose tag goes keeps its records only where a local copy remains.
 func ExpireOriginArchiveTags(l *lymcwd.Location, now time.Time, retention time.Duration, proceed func() error) (OriginArchiveTagExpiry, error) {
@@ -487,7 +476,7 @@ func ExpireOriginArchiveTags(l *lymcwd.Location, now time.Time, retention time.D
 }
 
 // dateOriginArchiveTags dates each of origin's archive tags by its commit's committer time, in name order.
-// It fetches the commits repo lacks by their SHAs, in fetches of a bounded count of commits that write no ref.
+// It fetches the commits repo lacks, writing no ref.
 // A tag whose commit its fetch failed to bring, or whose commit cannot be read, keeps a zero date.
 func dateOriginArchiveTags(repo *gitrepo.Repo, onOrigin map[string]string) []fabriccore.ArchiveTagCopy {
 	names := make([]string, 0, len(onOrigin))
@@ -528,9 +517,9 @@ func dateOriginArchiveTags(repo *gitrepo.Repo, onOrigin map[string]string) []fab
 // In the two-repository layout it also covers the symbolic ref origin's HEAD, whose own log is empty.
 // It drops only entries the ref's current tip no longer reaches, and for HEAD only entries no ref reaches,
 // so the entry naming each tip stays for the next realign's read.
-// It prunes no object: the compaction of housekeepStores does, with its prune expiry.
-// It is best-effort: a failure is logged as a warning and never fails the realign.
-// The checkout stands on a branch, since a realign has a base only on one.
+// It prunes no object.
+// A failure is only logged.
+// The checkout must stand on a branch.
 func expireRealignedReflogs(repo *gitrepo.Repo, boltDir string) {
 	branch, _, err := repo.HeadRef()
 	if err != nil {

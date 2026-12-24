@@ -70,10 +70,9 @@ type BouncerConfig struct {
 	// It is distinct from RunDir/ReportName, which name the round producer's report, a document about the subject.
 	// Every entry must be an absolute path.
 	// Only the seed pass reads it.
-	// The judge reads the round facts, the latest review and the previous ledger, never the artifacts.
 	ArtifactPaths []string
-	// ReportName renders the round producer's report filename for a given round, resolved
-	// relative to RunDir.
+	// ReportName renders the round producer's report filename for a given round,
+	// resolved relative to RunDir.
 	ReportName func(round int) string
 	// StencilsDir is the absolute stencils directory this Bouncer reads its prompt templates from.
 	// The rubric is read from there too.
@@ -101,20 +100,17 @@ type BouncerConfig struct {
 	// An error fails the seed prompt with it.
 	// Nil is the absent value and fills no seed_brief marker.
 	SeedBrief func() (string, error)
-	// Models holds the already-resolved seed and judge pairs, threaded verbatim into the shuttleengine.Spec of each pass.
-	// They are resolved at the caller's own config-load time.
+	// Models holds the already-resolved seed and judge pairs.
 	Models BouncerModels
 	// Shuttle is the seam this Bouncer drives its seed and judge calls through.
 	Shuttle Shuttle
-	// Approve is the injected closure the loop owner calls to mark the reviewed artifacts approved.
-	// It runs on the approved branch of settle, before Commit.
+	// Approve is the injected closure that marks the reviewed artifacts approved.
+	// It runs on an approved settle, before Commit.
 	// Nil is the absent value and means approve nothing.
-	// A segment with no seam configured therefore changes nothing.
 	Approve func() error
-	// Commit is the injected closure the loop owner calls to commit the reviewed artifacts.
-	// It runs on the approved branch of settle, before Done is returned.
+	// Commit is the injected closure that commits the reviewed artifacts.
+	// It runs on an approved settle, before Done is returned.
 	// Nil is the absent value and means commit nothing.
-	// A segment with no seam configured therefore changes nothing.
 	Commit func() error
 	// Now is the injected clock.
 	// It resolves only the same-second collision suffix of the archive filename.
@@ -131,7 +127,6 @@ type BouncerConfig struct {
 	// Skip is the optional seam a caller provides to say the artifact under review may need no review at all.
 	// True settles the segment as approved without a seed or judge spawn; false reviews as usual.
 	// An error warns and reviews as usual, since the seam is an optimisation.
-	// A guard that does not protect correctness warns rather than halts.
 	// Nil is the absent value and reviews as usual.
 	// The seam can only approve what its caller already classified: it cannot reject, re-route, or touch the run directory.
 	Skip func() (bool, error)
@@ -139,7 +134,7 @@ type BouncerConfig struct {
 	// Empty means no slug argument, and the escalation brief, which names the task by it, degrades.
 	Slug string
 	// ParentName is the name of the session this Bouncer's spawned roles escalate to.
-	// The seed, judge and verify prompts render it through parentdirective.HandBack; empty renders its no-parent variant.
+	// The seed, judge and verify prompts render it; empty renders the no-parent variant.
 	ParentName string
 	// Parent is the segment's parent seat.
 	// A seat that asks before the judge has each round's judge call ask the run's parent orch to review the round.
@@ -169,7 +164,7 @@ type BouncerConfig struct {
 	// Neither the auto-accept nor the soft-cap rule's accept then passes the round:
 	// a recorded decision on the escalation accepts it or orders another round.
 	// A round that EscalateDecisions would escalate with cause decision is escalated the same way.
-	// The exception is a round whose open BLOCKING entries are all of class decision, which the arbiter may rule on.
+	// The exception is a round whose open BLOCKING entries are all of class decision.
 	// Before escalating the round, a verifier pass on the judge's model checks the fix commits.
 	// It checks the open BLOCKING entries whose findings the round's fixer reported fixed.
 	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open are escalated.
@@ -192,7 +187,7 @@ type BouncerConfig struct {
 	// FirstRaisedGates makes a gating finding hold convergence in every round.
 	// That includes a key first raised in the latest round.
 	// False lets such a key converge from round 2 on, carried into the decision record's `## Open risks`.
-	// A hardener campaign sets it, since a fix its closing round made is behaviour no round has driven.
+	// It suits a segment where a fix the closing round made is behaviour no round has driven.
 	FirstRaisedGates bool
 	// StalemateRounds is how many unchanged-target rounds in a row escalate with cause stalemate.
 	// 0, which is also the zero value, turns the check off.
@@ -212,10 +207,10 @@ type BouncerConfig struct {
 	// It is called with CarryOverAccepted before the settle write of a pending circling accept.
 	// The entry has no findings when the round left none, which asks the seam to remove the segment's entry.
 	// An error blocks the settle: neither Approve nor Commit runs.
-	// The skip seam never calls it, since no round ran.
-	// Nil is the absent value and leaves every row behaving exactly as before.
+	// A skipped review never calls it, since no round ran.
+	// Nil is the absent value and carries nothing over.
 	CarryOver func(discussionparser.CarryOver) error
-	// ColorSegment is the segment the seed and judge sessions, and the probes that attach to them, are colored by.
+	// ColorSegment is the segment the seed and judge sessions are colored by.
 	// The zero value keeps segmentcolor.Review.
 	ColorSegment segmentcolor.Segment
 	// RolePrefix leads the seed and judge sessions' roles, as `<RolePrefix>-bouncer-seed` and `<RolePrefix>-bouncer-judge`.
@@ -265,19 +260,16 @@ type BouncerConfig struct {
 	OnHalt func() error
 }
 
-// Bouncer is the generic review-gate producer.
-// It composes its own prompts from a rubric stencil the caller names.
-// It drives a shuttle seam through a seed pass and repeated judge passes.
-// It maps the recorded verdict onto the shedengine.ShedProducer contract.
+// Bouncer is the generic review-gate producer:
+// a seed pass and repeated judge passes under a rubric stencil the caller names.
 type Bouncer struct {
 	cfg BouncerConfig
 }
 
 // NewBouncer returns a Bouncer built from cfg.
-// It validates every field before returning, and it probes cfg.RubricStencil and a named cfg.SeedStencil eagerly,
-// so a wiring typo fails at construction rather than mid-run.
+// It reads cfg.RubricStencil, and cfg.SeedStencil when named, at construction.
 //
-// Budget rule: a Bouncer whose segment MaxBounces is N gets N judged rounds,
+// Budget rule: a Bouncer whose segment MaxBounces is N gets N judged rounds in each generation,
 // and the Nth blocks the run if it comes back CONTINUE.
 // The seed call's unconditional Stuck permanently consumes one unit of that budget.
 // The count restarts only when a seed Stuck marked GenerationStart opens a new generation.
@@ -285,8 +277,6 @@ type Bouncer struct {
 // An amendment generation spends cfg.AmendAllowance instead of the perch's budget, clamped to it.
 // Its hard cap is the allowance plus one.
 // A full generation keeps the perch's budget and hard cap.
-// The count here is the segment's whole budget on judged rounds in the current generation.
-// The round producer hands back every completed or unjudged round as BudgetExempt.
 // Only the Stuck returns of this producer are counted.
 // Every degrade exit is counted here.
 // These are the seed and re-bounce Stuck, a CONTINUE with no decision, and a circling-cause continue.
@@ -295,10 +285,6 @@ type Bouncer struct {
 // An escalation returns Awaiting, which is never counted.
 // No round at or past cfg.HardCap is ever continued.
 // The soft-cap rule's automatic continue is exempt as well.
-// With cfg.AutoAccept set, a spent budget turns a freshly judged CONTINUE or CIRCLING round into an automatic accept.
-// Such a round returns Done instead of running the soft-cap rule.
-// cfg.BlockingEscalates changes that over an open BLOCKING entry.
-// A spent budget then escalates with cause budget instead, unless a verifier pass confirms the round's fix closed it.
 // A judge that never recovers halts within MaxBounces counted Stucks.
 // A continue past the soft cap buys exactly one judged round.
 //
@@ -364,17 +350,11 @@ func NewBouncer(cfg BouncerConfig) (*Bouncer, error) {
 	}
 
 	// This probe is deliberate I/O in a constructor.
-	// stencilstore.Read never falls back to a shipped default.
-	// The once-per-process seed pass only seeds registry-registered names.
-	// So an unregistered or mistyped rubric name would degrade every judge call to Stuck.
-	// The whole segment's bounce budget is then spent on those Stucks.
-	// Probing the rubric and a named seed template is enough.
-	// The two generic templates are registry-guaranteed and covered by contracts/stencils/registry_test.go,
-	// so the caller-supplied names are the only ones that can be wrong.
-	// This stays a bare stencilstore.Read rather than a ReadRubric call.
-	// It is a construction-time readability check that discards the bytes, so it needs no fill.
-	// Converting it would make construction fail on an empty SpecsDir for a rubric with no marker at all.
-	// That would be a new failure mode rather than a tightening.
+	// An unregistered or mistyped rubric name has no shipped default to fall back to,
+	// so every judge call would degrade to Stuck and spend the segment's whole bounce budget.
+	// The two generic templates are registry-guaranteed, so only the caller-supplied names can be wrong.
+	// Never turn this into a ReadRubric call: the bytes are discarded and need no fill,
+	// and construction would then fail on an empty SpecsDir for a rubric with no marker at all.
 	if _, err := stencilstore.Read(cfg.StencilsDir, cfg.RubricStencil); err != nil {
 		return nil, fmt.Errorf("shedadapters: NewBouncer: RubricStencil %q: %w", cfg.RubricStencil, err)
 	}
@@ -390,16 +370,10 @@ func NewBouncer(cfg BouncerConfig) (*Bouncer, error) {
 var _ shedengine.ShedProducer = (*Bouncer)(nil)
 
 // Call runs one Bouncer iteration and maps its result onto shedengine's contract.
-// It checks the context, honors the skip seam, and handles re-entry over a settled verdict.
-// It then resolves the round to act on and branches into one of four modes: seed, re-bounce, judge, or replay.
 //
-// A recorded verdict needs two files and the judge spawn declares three, so the writing judge may still be live.
-// The probe runs before the clear or the replay acts on the verdict.
-// An attached judge's judgment is harvested by this call and settles the segment, never clearing it.
-// With no live judge, both modes act on the state as it always was.
+// A judge still live over a recorded verdict is waited for before that verdict is acted on,
+// and the judgment it leaves settles the segment, never clearing it.
 //
-// A judged round whose verdict is CONVERGED was settled by an earlier call,
-// and so was a round whose recorded decision is a settled accept, whatever its verdict.
 // A Bouncer told a Subject seam keeps a settle record and a generation record in the run directory,
 // and re-entry tells four cases apart:
 // 1. A live settle record whose subject equals the live subject, checked at entry at any round, including 0:
@@ -412,10 +386,8 @@ var _ shedengine.ShedProducer = (*Bouncer)(nil)
 // A settle record that is not live takes the round-by-round path:
 // a settled verdict is settled again and never cleared.
 //
-// The clear archives the run directory aside and recreates it empty.
-// The old verdict must not gate an artifact that was written again.
-// The round is re-resolved to 0, and the same call falls through into the seed branch below,
-// and it seeds because the empty directory holds no round 1 focus.
+// The clear archives the run directory aside, recreates it empty and seeds round 1 in the same call,
+// since the old verdict must not gate an artifact that was written again.
 // The clear does not fire on an undecided escalated round,
 // so a segment re-entered after `lym loom goto` to an earlier row halts Awaiting again on that round,
 // and a `continue` then sends the rewritten artifact to a fresh review round.
@@ -463,32 +435,26 @@ func (b *Bouncer) Call(ctx context.Context) (shedengine.Outcome, shedengine.Outp
 	if n > 0 && b.judged(n) {
 		// A verdict and ledger on disk show the judge wrote two of its three declared outputs, not that it finished.
 		// A driver crash between the ledger write and the focus write leaves a live judge still holding all three paths.
-		// Both branches below would then act destructively over that judge:
+		// Never clear or replay over that judge without probing for it first:
 		// the clear archives the run directory out from under it,
-		// and the replay writes a synthetic focus file at a path the judge declared as an output.
-		// Neither respawn could later attach to that judge.
-		// Attaching matches on the OutputFiles set alone; the seed and Burler specs name sets that differ.
-		//
-		// So the probe runs first, on the judge spec's own OutputFiles: attach to a live judge, else respawn, never both.
-		// The seed and judge passes already follow that rule,
-		// and this probe applies it to the two paths that reach a verdict without spawning.
+		// the replay writes a synthetic focus file at a path the judge declared as an output,
+		// and neither the seed nor the Burler spawn could later attach to it,
+		// since attaching matches on the OutputFiles set alone and their specs name sets that differ.
 		attachedResult, attached, err := b.awaitLiveJudge(n)
 		if err != nil {
 			return b.degrade(ctx, "shedadapters: bouncer entry-time judge attach probe failed", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", err)
 		}
 		if attached {
 			b.recordPass(n, false, attachedResult)
-			// Re-checked after the wait, against what the attached judge has now written.
-			// A judgment that landed inside this call is harvested here, so this call settles it.
-			// It is never the clear below, which presumes a verdict an earlier call already settled.
+			// A judgment that landed inside this call is this call's to settle,
+			// never the clear below, which presumes a verdict an earlier call already settled.
 			if verdict, ledger, ok := recordedVerdict(b.cfg.RunDir, n); ok {
 				return b.settleUnlessRefused(ctx, n, verdict, ledger, true)
 			}
 		}
-		// Falling through covers both remaining cases without special-casing.
-		// Either nothing was live, and the clear and replay branches act on unchanged state.
-		// Or the attached judge left no verdict and ledger that parse:
-		// judged(n) is false, and judgeCall re-judges the round with a fresh spawn.
+		// Both remaining cases fall through on purpose.
+		// With nothing live, the state is unchanged;
+		// an attached judge that left no verdict and ledger that parse leaves the round to be judged by a fresh spawn.
 	}
 
 	if n > 0 {
@@ -523,17 +489,13 @@ func (b *Bouncer) Call(ctx context.Context) (shedengine.Outcome, shedengine.Outp
 
 	if n == 0 {
 		if b.round1FocusSeeded() {
-			// Re-bounce: the segment was already seeded, and the round producer returned without producing round 1's report.
-			// Spawn nothing, touch nothing.
-			//
-			// The probe runs first, as in every other mode:
-			// a parsing focus file shows the seed agent wrote its one declared output, not that it finished.
-			// shuttle's Wait polls for bare existence at that path.
-			// A driver killed before the agent exits lands here with a live seed still holding round-1-focus.md.
+			// Re-bounce: the segment was already seeded, and round 1's report was never produced.
+			// Spawn nothing, touch nothing, but probe first:
+			// a parsing focus file shows the seed agent wrote its one declared output, not that it finished,
+			// so a driver killed before the agent exits leaves a live seed still holding round-1-focus.md.
 			// Handing back Stuck without waiting would abandon that seed in its pane,
 			// and the round producer would read a focus file the seed may still be rewriting.
-			// Waiting costs nothing when nothing is live, since Attach reports not-found at once,
-			// and the branch then acts on the state it always did.
+			// The probe costs nothing when nothing is live.
 			attachedResult, attached, err := b.awaitLiveSeed()
 			if err != nil {
 				return b.degrade(ctx, "shedadapters: bouncer re-bounce seed attach probe failed", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", 1, "cause", err)
@@ -559,11 +521,10 @@ func (b *Bouncer) Call(ctx context.Context) (shedengine.Outcome, shedengine.Outp
 	return b.judgeCall(ctx, n)
 }
 
-// approveWithoutReview settles a skipped segment as approved, with no review.
-// When the Subject seam answers a subject, it writes the generation record when the run directory holds none;
-// then it writes the round-0 settle record.
-// It then calls Approve and Commit, then marks the settle record settled when one was written;
-// it returns Done with an empty pointer, because no ledger exists to point at.
+// approveWithoutReview settles a skipped segment as approved through Approve and Commit, with no review.
+// It returns Done with an empty pointer, because no ledger exists to point at.
+// When the Subject seam answers a subject, it also writes a generation record where the run directory holds none,
+// and a round-0 settle record, marked settled only after Approve and Commit.
 func (b *Bouncer) approveWithoutReview() (shedengine.Outcome, shedengine.OutputPointer, error) {
 	subject, recorded, err := b.liveSubject()
 	if err != nil {
@@ -603,8 +564,7 @@ func (b *Bouncer) approveAndCommit() error {
 }
 
 // liveSubject reads the live subject through the Subject seam.
-// It reports false when the seam is nil or answers that the segment has no subject;
-// a seam error comes back wrapped with the bouncer's name and engine label.
+// It reports false when the seam is nil or answers that the segment has no subject.
 func (b *Bouncer) liveSubject() (Subject, bool, error) {
 	if b.cfg.Subject == nil {
 		return Subject{}, false, nil
@@ -639,7 +599,7 @@ func (b *Bouncer) startGeneration() error {
 // recordSettle writes the settle record for round over subject.
 // It stamps the record with the run directory's current generation and the time now.
 // When the round's usage record holds a review start, the record keeps it as the round's review start.
-// Settled is false, and for a code subject the full diff is written beside the record.
+// For a code subject the full diff is written beside the record.
 // The record stays unsettled until the settle completes,
 // so a settle that dies before Commit returns is told apart from a finished one.
 func (b *Bouncer) recordSettle(round int, subject Subject) error {
@@ -708,7 +668,8 @@ func (b *Bouncer) finishSettle(recorded bool) error {
 	return b.markSettled()
 }
 
-// recordJudgeSubject writes the live subject, its base and the spawn time into the generation record, as the judge's subject, before a judge spawn.
+// recordJudgeSubject writes the live subject, its base and the spawn time into the generation record,
+// as the judge's subject, before a judge spawn.
 // It writes nothing when the Subject seam is nil or answers no subject.
 func (b *Bouncer) recordJudgeSubject() error {
 	subject, ok, err := b.liveSubject()
@@ -771,14 +732,13 @@ func (b *Bouncer) reenterUnchanged(ctx context.Context) (outcome shedengine.Outc
 	return outcome, ptr, true, err
 }
 
-// resettle settles record's round again without a review.
-// It re-runs the carry-over for the settled round;
-// then it calls Approve and Commit and marks the record settled, keeping its settle time.
+// resettle settles record's round again without a review and returns Done.
+// It carries the round over, calls Approve and Commit and marks the record settled, keeping its settle time.
 // The closing is accepted when the round's decision is an accept, which is first settled when still pending;
 // otherwise it is converged.
-// A round-0 record, which the skip seam writes and whose settle never carried over, skips the carry-over.
-// It returns Done with the settled round's ledger as the pointer when the ledger exists,
-// and it spawns nothing, so it spends no budget.
+// A round-0 record, which a skipped review writes, carries nothing over.
+// The pointer is the settled round's ledger when the ledger exists.
+// It spawns nothing, so it spends no budget.
 func (b *Bouncer) resettle(record settleRecord) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	var ptr shedengine.OutputPointer
 	if record.Round >= 1 {
@@ -861,9 +821,8 @@ func (b *Bouncer) settledEntry() (action int, settled settleRecord, base string,
 }
 
 // round1FocusSeeded reports whether round 1's focus file exists and parses.
-// That tells a seed call from a re-bounce.
-// Parsing is required, not mere presence.
-// A present but unparseable focus file with no report on disk is still a seed call.
+// That tells a seed call from a re-bounce:
+// a present but unparseable focus file with no report on disk is still a seed call.
 func (b *Bouncer) round1FocusSeeded() bool {
 	content, err := os.ReadFile(FocusPath(b.cfg.RunDir, 1))
 	if err != nil {
@@ -874,7 +833,7 @@ func (b *Bouncer) round1FocusSeeded() bool {
 }
 
 // judged reports whether round's verdict and ledger files both exist and parse under this Bouncer's run directory.
-// It reports only whether a judgment happened, for callers that do not act on which way it went.
+// It reports only whether a judgment happened, not which way it went.
 func (b *Bouncer) judged(round int) bool {
 	_, _, ok := recordedVerdict(b.cfg.RunDir, round)
 	return ok
@@ -884,16 +843,6 @@ func (b *Bouncer) judged(round int) bool {
 // That holds for a CONVERGED verdict, or for any verdict whose decision is a settled accept.
 // A round whose decision escalation no settled accept has closed is not settled, even over a CONVERGED verdict.
 // A decision file that fails to parse is not a settled accept.
-//
-// What a Bouncer does over such a verdict depends on the records it keeps beside the verdict, when it has a Subject:
-// 1. A live settle record over an unchanged subject re-settles with no spawn;
-// the check runs at call entry, before any round is resolved.
-// 2. A live settle record over a changed subject starts a new generation.
-// 3. With no settle record, a generation record settles the verdict as a harvest
-// when the live subject equals its judge subject;
-// when the live subject differs, it starts a new generation.
-// 4. With neither record, the run directory is cleared and re-seeded.
-// A settle record that is not live settles the verdict on the round-by-round path and never clears.
 func (b *Bouncer) settledGeneration(round int) bool {
 	verdict, _, ok := recordedVerdict(b.cfg.RunDir, round)
 	if !ok {
@@ -919,7 +868,6 @@ func (b *Bouncer) colorSegment() segmentcolor.Segment {
 }
 
 // role returns base led by the configured RolePrefix, or base alone when there is none.
-// Every spawn and probe spec names its role through it, so a spawn and its probe always carry the same role.
 func (b *Bouncer) role(base string) string {
 	if b.cfg.RolePrefix == "" {
 		return base
@@ -927,19 +875,12 @@ func (b *Bouncer) role(base string) string {
 	return b.cfg.RolePrefix + "-" + base
 }
 
-// awaitLiveJudge probes for a still-live judge run for round.
-// When it finds one, it waits on that run and returns its result with true.
-// A probe that finds no run returns false.
-// An attach error is returned, not swallowed.
-// A probe that could not determine liveness must never read as nothing running.
+// awaitLiveJudge waits for a still-live judge run for round and returns its result with true, or false when none is live.
+// An attach error is returned, not swallowed:
+// a probe that could not determine liveness must never read as nothing running.
 //
-// The result is for the caller's usage record only.
+// The result is for the usage record only.
 // The verdict is what the judge wrote to disk, never what the run reported.
-// Each caller therefore re-reads the files afterwards instead of branching on an outcome value.
-//
-// The probe spec carries the OutputFiles the attach matches a persisted run.json against, plus Role and Round.
-// Role and Round are identity fields the attach never matches on; they are filled so a logged attach is attributable.
-// Building the full judge spec here would mean filling the whole judge prompt for a probe that never spawns anything.
 func (b *Bouncer) awaitLiveJudge(round int) (shuttleengine.Result, bool, error) {
 	spec := shuttleengine.Spec{
 		OutputFiles: judgeOutputs(b.cfg.RunDir, round),
@@ -959,14 +900,11 @@ func (b *Bouncer) awaitLiveJudge(round int) (shuttleengine.Result, bool, error) 
 	return result, true, nil
 }
 
-// awaitLiveSeed probes for a still-live seed run for round 1.
-// When it finds one, it waits on that run and returns its result with true.
-// A probe that finds no run returns false.
-// An attach error is returned, not swallowed.
-// A probe that could not determine liveness must never read as nothing running.
+// awaitLiveSeed waits for a still-live seed run for round 1 and returns its result with true, or false when none is live.
+// An attach error is returned, not swallowed:
+// a probe that could not determine liveness must never read as nothing running.
 //
-// The probe spec carries the seed pass's OutputFiles, which the attach matches on, plus Role and Round for attribution.
-// It must stay byte-identical to the seed pass's spawn spec in those three fields;
+// Its probe spec must stay byte-identical to the seed pass's spawn spec in OutputFiles, Role and Round;
 // otherwise a logged attach could become unattributable.
 func (b *Bouncer) awaitLiveSeed() (shuttleengine.Result, bool, error) {
 	spec := shuttleengine.Spec{
@@ -990,7 +928,7 @@ func (b *Bouncer) awaitLiveSeed() (shuttleengine.Result, bool, error) {
 // recordPass appends one seed or judge pass to the usage record of the round it ran in.
 // A seed pass lands in round 1's seed list with the seed model;
 // a judge pass lands in the round's judge list with the judge model.
-// A failed write logs a warning and never changes the outcome of the call that recorded it.
+// A failed write is only logged, as a warning.
 func (b *Bouncer) recordPass(round int, seed bool, result shuttleengine.Result) {
 	model, usageRound := b.cfg.Models.Judge, round
 	if seed {
@@ -1009,10 +947,9 @@ func (b *Bouncer) recordPass(round int, seed bool, result shuttleengine.Result) 
 	}
 }
 
-// degrade is the single exit for every judge-call failure that degrades the round rather than failing the call.
-// It first returns a cancellation error for ctx, if there is one, with an empty outcome and pointer.
-// Otherwise it logs args via logger.Warn and returns shedengine.Stuck with the Reason set to msg and a nil error.
-// It never returns shedengine.Done.
+// degrade degrades the round rather than failing the call:
+// it logs msg and args as a warning and returns shedengine.Stuck with the Reason set to msg and a nil error.
+// When ctx is cancelled, it returns the cancellation error instead, with an empty outcome and pointer.
 func (b *Bouncer) degrade(ctx context.Context, msg string, args ...any) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {
 		return "", shedengine.OutputPointer{}, cerr
@@ -1022,16 +959,13 @@ func (b *Bouncer) degrade(ctx context.Context, msg string, args ...any) (shedeng
 }
 
 // ensureFocus guarantees round's focus file exists and parses by the time it returns.
-// When the file is absent, or present but rejected by parseFocus, it archives whatever is there.
-// It then writes a synthetic focusFile{Round: round} with both lists empty.
-// The file is archived rather than overwritten.
-// A focus file the judge wrote but the parser rejected is evidence of the malformed output.
-// Overwriting it with two empty lists would erase the only record.
+// An absent file, or one that does not parse, gives way to a synthetic one with both lists empty.
+// What was there is archived rather than overwritten:
+// a focus file the judge wrote that does not parse is the only record of the malformed output.
 // A present, parsing file is left byte-identical.
 //
-// ensureFocus returns nothing: a failure to archive or write is logged via logger.Warn and swallowed.
-// A failure to write the next round's targeting hint must not retract a verdict already decided,
-// so it never reaches the caller.
+// A failure to archive or write is only logged:
+// a failure to write the next round's targeting hint must not retract a verdict already decided.
 func (b *Bouncer) ensureFocus(round int) {
 	path := FocusPath(b.cfg.RunDir, round)
 	content, err := os.ReadFile(path)
@@ -1054,13 +988,12 @@ func (b *Bouncer) ensureFocus(round int) {
 }
 
 // settleUnlessRefused settles round's judgment unless the judgment is refused, in which case the round is re-judged.
-// It first records the round's post-fix target id, so a round that routing decisions take records it too.
-// It then settles the parent-review ask the round holds before its judge.
-// A judge that ruled leaves that ask done or timed out.
+// It also records the round's post-fix target id, for a round that routing decisions take too,
+// and settles the parent-review ask the round holds before its judge.
 // A round that routing decisions take is settled there instead, ahead of the refusal check.
 // The refusal covers the parent's findings as well as the judgment's own ledger and review,
 // so a judgment found on disk by a restarted call is refused as a fresh harvest is.
-// verdict and ledger are round's judgment as the verdict reader parsed them.
+// verdict and ledger are round's parsed judgment.
 func (b *Bouncer) settleUnlessRefused(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	b.recordPostFixTargetID(round)
 	asker := b.parentAsker()
@@ -1098,7 +1031,7 @@ func (b *Bouncer) standsAsRecorded(round int) bool {
 // It is also refused when the review does not parse or carries a BLOCKING finding.
 // Any verdict of round 2 or later is refused when its ledger drops a key of the previous round's ledger.
 // Only keys are compared; a previous ledger that cannot be read or parsed is warned about and skips that check.
-// It reads only on-disk state under the run directory, so a harvest and a later replay of the same round agree.
+// A harvest and a later replay of the same round agree.
 func (b *Bouncer) judgmentRefusal(round int, verdict bouncerVerdict, ledger ledgerFile) string {
 	return b.refusalLeavingOut(round, verdict, ledger, "")
 }
@@ -1193,11 +1126,9 @@ func (b *Bouncer) droppedKeyRefusal(round int, ledger ledgerFile) string {
 
 // rejudge retires a refused judgment: it archives the round's three judge outputs, so the round reads as unjudged.
 // It archives the round's fix verification too, since that ruled on the retired ledger's keys.
-// It then degrades with a Reason naming the verdict and the cause, and the next call re-judges the round.
-// rejudge itself writes none of those files.
+// It returns a Stuck with a Reason naming the verdict and the cause, and the next call re-judges the round.
 // The Stuck spends one counted bounce unit, is never BudgetExempt and never escalates,
 // so a segment at its budget halts on it.
-// A failed archive degrades naming that failure instead.
 func (b *Bouncer) rejudge(ctx context.Context, round int, verdict bouncerVerdict, cause string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	retired := append(judgeOutputs(b.cfg.RunDir, round), verificationPath(b.cfg.RunDir, round))
 	if err := archiveStaleOutputs(retired, b.cfg.Now); err != nil {
@@ -1206,26 +1137,22 @@ func (b *Bouncer) rejudge(ctx context.Context, round int, verdict bouncerVerdict
 	return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer refused round %d's %s judgment: %s; way forward: the round is re-judged", round, verdict, cause), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "verdict", verdict)
 }
 
-// settle reads round's verdict file and maps its verdict onto shedengine's contract.
-// judged(round) has already proved the file parses.
+// settle maps the verdict in round's verdict file onto shedengine's contract.
+// The round must already be judged.
 //
-// On verdictConverged, settle first calls b.cfg.CarryOver when non-nil, with the round's open findings;
-// a failure of that seam is returned as settle's own error, before Approve and Commit.
-// It then calls b.cfg.Approve when non-nil, then b.cfg.Commit when non-nil,
+// A CONVERGED verdict calls CarryOver with the round's open findings, then Approve, then Commit, each when non-nil,
 // and returns shedengine.Done with the round's ledger as the pointer.
-// A non-nil error from either seam is returned as settle's own error, never routed through degrade:
-// degrade only ever returns shedengine.Stuck, and no caller of it returns shedengine.Done,
-// so a seam failure sent through it would silently turn an approval into a rejection.
-// Approve runs before Commit, and a failing Approve skips Commit.
+// A failing CarryOver skips Approve and Commit, and a failing Approve skips Commit.
+// Never turn such an error into shedengine.Stuck: that would silently turn an approval into a rejection.
 //
 // A round that has not converged commits nothing: an unapproved artifact must not be committed,
 // and a blocked run has already escalated to a human, who is the right party to judge the partial fixes.
 // An escalation spawns nothing, and a re-call over the same on-disk state returns the same Awaiting.
 //
-// All three returns survive cancellation: a parsed verdict is the one case cancelErr never applies to.
-// That rule says a parsed verdict is never retracted because the context was cancelled.
-// It does not mean the branch performs no side effects:
-// the approved branch's approve and commit attempts are made even under an already-cancelled context.
+// Done, Stuck and Awaiting all survive cancellation:
+// a parsed verdict is never retracted because the context was cancelled.
+// That does not mean there are no side effects:
+// Approve and Commit are attempted even under an already-cancelled context.
 func (b *Bouncer) settle(ctx context.Context, round int, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	content, err := os.ReadFile(verdictPath(b.cfg.RunDir, round))
 	if err != nil {
@@ -1258,7 +1185,7 @@ func (b *Bouncer) settle(ctx context.Context, round int, spawned bool) (shedengi
 		}
 		return shedengine.Done, ptr, nil
 	case settleVerdictReadDecision:
-		// The step of a CIRCLING verdict, which may yet be read as CONTINUE.
+		// A CIRCLING verdict may yet be read as CONTINUE.
 		if reason := b.unearnedCircling(round); reason != "" {
 			logger.Warn("shedadapters: bouncer read an unearned CIRCLING verdict as CONTINUE", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "reason", reason)
 			verdict = verdictContinue
@@ -1292,7 +1219,8 @@ func (b *Bouncer) unearnedCircling(round int) string {
 	}
 }
 
-// settleUnconverged settles a CONTINUE or CIRCLING round on its recorded decision, or on the undecided path.
+// settleUnconverged settles a CONTINUE or CIRCLING round on its recorded decision,
+// or as an undecided round when it has none.
 // A Stuck over a recorded continue is BudgetExempt when the decision's cause is budget or the budget is reached.
 // A malformed decision file degrades with the read error as the Reason.
 func (b *Bouncer) settleUnconverged(ctx context.Context, round int, verdict bouncerVerdict, spawned bool, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -1323,11 +1251,11 @@ func (b *Bouncer) settleUnconverged(ctx context.Context, round int, verdict boun
 	}
 }
 
-// retireContinue moves round's escalation record, parent notice and decision file aside, in that order.
-// Each goes through archiveStaleOutputs to the timestamped sibling it names, which no reader opens.
+// retireContinue moves round's escalation record, parent notice and decision file aside, in that order,
+// each to a timestamped sibling that no reader opens.
 // Absent files are skipped.
-// A crash between the moves leaves a state the next call finishes.
-// The decision file is still there, so the continue is retired again.
+// A crash between the moves leaves a state the next call finishes:
+// while the decision file is still there, the continue is retired again.
 // A replay after the moves, before the fresh record, finds no decision file and no record.
 // It settles as an undecided round.
 func (b *Bouncer) retireContinue(round int) error {
@@ -1339,8 +1267,8 @@ func (b *Bouncer) retireContinue(round int) error {
 }
 
 // atHardCap reports whether round is at or past the hard cap as the segment's hard-cap grant raises it.
-// It reads the round number alone, never Shed's count.
-// A new generation resets that count, while round numbers carry on.
+// It goes by the round number alone, never the bounce count:
+// a new generation resets that count, while round numbers carry on.
 // In an amendment the cap is AmendAllowance + 1, clamped to HardCap when HardCap is set.
 // The soft-cap rule thus runs at the allowance's last round, and a CONTINUE one round later escalates.
 func (b *Bouncer) atHardCap(round int) bool {
@@ -1354,11 +1282,10 @@ func (b *Bouncer) atHardCap(round int) bool {
 	return hardCap > 0 && round >= grantedHardCap(b.cfg.RunDir, hardCap)
 }
 
-// acceptRound passes round on a recorded accept decision, a parent's or an automatic one.
-// It calls the CarryOver seam with CarryOverAccepted and settles the decision record.
-// It then approves and commits through approveAndCommit, and returns Done with ptr.
-// A failed carry-over leaves the accept pending, so its re-call retries the write;
-// a failed settle write is returned before Approve runs.
+// acceptRound passes round on a recorded accept decision, a parent's or an automatic one, and returns Done with ptr.
+// It calls the CarryOver seam with CarryOverAccepted, settles the decision record, and then calls Approve and Commit.
+// A failed carry-over leaves the accept pending, so its re-call retries the write.
+// Approve runs only once the decision record is settled.
 func (b *Bouncer) acceptRound(round int, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	recorded, err := b.beginSettle(round)
 	if err != nil {
@@ -1518,7 +1445,6 @@ func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class
 
 // openBlockingKeys returns the keys of round's ledger entries that are open at severity BLOCKING, in ledger order.
 // It leaves out the entries of class leftOut; an empty leftOut counts every class.
-// A ledger that cannot be read or parsed is an error.
 func (b *Bouncer) openBlockingKeys(round int, leftOut burlerengine.Class) ([]string, error) {
 	ledger, err := readLedger(b.cfg.RunDir, round)
 	if err != nil {
@@ -1563,10 +1489,9 @@ func (b *Bouncer) softCapWindowOpen(round int) bool {
 }
 
 // budgetReached reports whether the segment's bounce budget is spent.
-// The comparison is count >= budget, the same one Shed applies to the history it read before appending.
+// The comparison is count >= budget.
 // In an amendment the budget is AmendAllowance, clamped to the seam's own budget.
-// An unwired seam, an unknown count and an errored read each report false,
-// so a CONTINUE then takes Shed's generic budget block, which applies the perch's budget.
+// An unwired seam, an unknown count and an errored read each report false.
 func (b *Bouncer) budgetReached(round int) bool {
 	if b.cfg.Bounces == nil {
 		return false
@@ -1588,7 +1513,8 @@ func (b *Bouncer) escalate(round int, cause EscalationCause, ptr shedengine.Outp
 	return b.escalateWith(round, cause, "", cause == EscalationBudget, ptr)
 }
 
-// escalateWith escalates round as escalateRecording does, reading the record's state when the record is written.
+// escalateWith hands round to the run's parent with detail and returns the outcome of that hand-off.
+// The record's state is read only when the record is written.
 // unreadable marks an escalation raised over an input that could not be read.
 func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, unreadable bool, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return b.escalateRecording(round, cause, detail, func() escalationState { return b.escalationState(round, unreadable) }, ptr)
@@ -1597,13 +1523,12 @@ func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, 
 // escalateRecording hands round to the run's parent and returns Awaiting with the ledger pointer and the parent notice.
 // A round that already carries an escalation record rewrites nothing;
 // it returns the same Awaiting, built from the record's cause and notice.
-// Otherwise it renders the brief and the one-line notice, and writes the record through writeEscalation.
-// The record carries the marks state returns, called only for a new record, and the hard-cap mark.
-// The brief carries the detail in its cause_detail marker.
-// A new record with cause circling, budget or hard-cap first calls the OnHalt seam, so a campaign reaps as it halts.
+// A new record carries the marks state returns, called only for a new record, and the hard-cap mark.
+// Its brief carries the detail in its cause_detail marker.
+// A new record with cause circling, budget or hard-cap first calls the OnHalt seam.
 // A failing OnHalt warns and adds its way forward to the detail, and the escalation goes on.
 // A failed render warns and degrades to the plain Reason with no notice, while the record frontmatter is still written.
-// It calls ensureFocus(round + 1) so a continue resumes into a prepared round.
+// It prepares round+1's focus file, so a continue resumes into a prepared round.
 func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail string, state func() escalationState, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	recordedCause, notice, exists, err := readEscalation(b.cfg.RunDir, round)
 	if err != nil {
@@ -1763,15 +1688,12 @@ func (b *Bouncer) escalationReason(round int, cause EscalationCause, briefPath s
 	return reason + fmt.Sprintf("; %sdecide with `lym loom circling accept%s` or `lym loom circling continue%s`, then run `lym loom resume` in the task worktree to resume", recordAnswer, verbSuffix, verbSuffix)
 }
 
-// seedCall runs the Bouncer's seed pass for round 1.
-// It archives round 1's stale focus file and attempts the seed spawn.
-// Each of the spawn's steps degrades no further than logging on failure.
-// It then calls ensureFocus(1) regardless of what the spawn attempt reported.
-// It returns shedengine.Stuck with an empty path.
-// It consults cancelErr first, since a seed Stuck is not a verdict.
+// seedCall runs the Bouncer's seed pass for round 1 and returns shedengine.Stuck with an empty path.
+// Round 1 gets a focus file whatever the seed spawn reported.
+// A cancelled context returns its error instead, since a seed Stuck is not a verdict.
 // When the generation record names a generation past 1, the Stuck is marked GenerationStart.
 // That mark restarts the row's bounce count.
-// A degraded seed returns before that point and never carries the mark.
+// A degraded seed never carries the mark.
 func (b *Bouncer) seedCall(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	path := FocusPath(b.cfg.RunDir, 1)
 
@@ -1796,7 +1718,6 @@ func (b *Bouncer) seedCall(ctx context.Context) (shedengine.Outcome, shedengine.
 
 	// ensureFocus keys on the focus file's state rather than on the spawn's outcome.
 	// So a spawn that wrote real targeting and then hit a run error keeps its file.
-	// The file is not replaced with two empty lists.
 	b.ensureFocus(1)
 
 	if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {
@@ -1822,21 +1743,16 @@ func (b *Bouncer) rubricNotes() RubricNotes {
 	return notes
 }
 
-// runSeedSpawn attempts one seed pass writing focusPath.
-// It probes for a still-live seed run and waits on that when one is found.
-// Otherwise it archives the stale focus file and spawns a fresh seed.
-// Each step logs a logger.Warn and returns without further action on failure.
-// That leaves whatever ensureFocus(1) later finds on disk, or does not find, as the caller's only signal.
+// runSeedSpawn attempts one seed pass writing focusPathValue,
+// waiting on a still-live seed run instead when there is one.
+// A failure is only logged, which leaves what is on disk at that path as the only signal of it.
 //
-// The one exception is the archive step: its failure is returned, so the caller can degrade.
-// A failed archive leaves a stale focus file at the spawn's declared output path.
-// Shuttle's own spec validation then rejects that spawn.
-// Continuing would spend the segment's budget on a spawn that cannot start.
+// The one exception is a failed archive of the stale focus file, which is returned.
+// The stale file then sits at the spawn's declared output path, so the spawn is rejected,
+// and continuing would spend the segment's budget on a spawn that cannot start.
 //
-// The probe runs before the archive.
-// Archiving renames the very file a live seed agent is about to write.
-// Shuttle's Wait polls for bare existence at that path.
-// Archiving first would therefore make an attached seed unable to ever classify done.
+// Never archive before probing for a live seed: archiving renames the very file that seed is about to write,
+// and a run is done only once that file exists, so an attached seed could never classify done.
 func (b *Bouncer) runSeedSpawn(focusPathValue string) error {
 	engine := b.cfg.Shuttle.EngineName(b.cfg.Models.Seed)
 	prompt, err := b.RenderSeedPrompt(engine, focusPathValue)
@@ -1882,14 +1798,16 @@ func (b *Bouncer) runSeedSpawn(focusPathValue string) error {
 	return nil
 }
 
-// promptRenderError is a prompt render failure carrying the degrade reason its caller logs.
+// promptRenderError is a prompt render failure carrying its degrade reason.
 type promptRenderError struct {
 	reason string
 	err    error
 }
 
+// Error implements error, joining the degrade reason and the underlying error's text.
 func (e *promptRenderError) Error() string { return e.reason + ": " + e.err.Error() }
 
+// Unwrap returns the underlying error, for errors.Is and errors.As.
 func (e *promptRenderError) Unwrap() error { return e.err }
 
 // renderFailureReason returns the degrade reason of a prompt render error, or its text when it carries none.
@@ -1920,7 +1838,6 @@ const seedBriefMarker = "seed_brief"
 // The prompt names focusPath as the file the seed writes and carries the rubric, the artifacts and the directives,
 // and the seed brief when SeedBrief is set.
 // The template, the rubric and the edit directive are read for engine.
-// It fails when the template, rubric, seed brief or a directive cannot be read or filled.
 func (b *Bouncer) RenderSeedPrompt(engine, focusPath string) (string, error) {
 	seedStencil := b.cfg.SeedStencil
 	if seedStencil == "" {
@@ -1991,8 +1908,7 @@ func (b *Bouncer) excludesLenses(round int) (bool, string) {
 // RenderJudgePrompt fills the judge pass's prompt for round for the named engine.
 // The prompt carries the rubric, the round's facts file, the previous ledger when it parses, and the directives.
 // The template, the rubric and the edit directive are read for engine.
-// It writes the round's facts file, which the prompt names, and so fails when that file cannot be written.
-// It also fails when the template, rubric, a directive or the declared PATTERN changes cannot be read or filled.
+// It writes the round's facts file, which the prompt names.
 func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
 	reportPath := filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round))
 
@@ -2083,7 +1999,6 @@ func (b *Bouncer) parentAsker() *parentAsker {
 }
 
 // renderParentReviewBlock returns the section of the judge's prompt that tells the judge to await the parent's review.
-// It fails when the parent-review fragment cannot be read or filled.
 func (b *Bouncer) renderParentReviewBlock(engine string) (string, error) {
 	fragment, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, engine, "bouncer-fragment-parent-review")
 	if err != nil {
@@ -2097,10 +2012,8 @@ func (b *Bouncer) renderParentReviewBlock(engine string) (string, error) {
 }
 
 // judgeCall runs the Bouncer's per-round judge pass for round n.
-// It reads the round's report and resolves the previous-ledger marker.
-// When its seat asks before the judge, it sends the round's ask to the parent.
-// The judge's prompt then tells the judge to wait for the answer.
-// It then runs the judge spawn and harvests whatever the spawn produced.
+// When its seat asks before the judge, it sends the round's ask to the parent,
+// and the judge is told to wait for the answer.
 // A judge that never gave a verdict spends no bounce budget.
 func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	reportPath := filepath.Join(b.cfg.RunDir, b.cfg.ReportName(n))
@@ -2182,8 +2095,7 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 		b.recordPass(n, false, result)
 	}
 
-	// Harvest: evaluate judged(n) against what is now on disk before classifying the run's own outcome.
-	// When it holds, act on a judgment that provably happened regardless of what the run reported.
+	// A judgment now on disk provably happened, so act on it regardless of what the run reported.
 	verdict, ledger, recorded := recordedVerdict(b.cfg.RunDir, n)
 	switch decideJudgeEnd(judgeEndFacts{recorded: recorded, runErr: runErr, outcome: result.Outcome}) {
 	case judgeEndSettle:
@@ -2193,7 +2105,7 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 			return "", shedengine.OutputPointer{}, cerr
 		}
 		logger.Warn("shedadapters: bouncer judge shuttle run failed", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", runErr)
-		// Wrapped so the driver can still class the start failure, such as a spawn the host refused for now.
+		// Wrapped so the start failure can still be classed, such as a spawn the host refused for now.
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): judge run: %w", b.cfg.Name, bouncerEngineLabel, runErr)
 	case judgeEndDied:
 		if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {

@@ -1,4 +1,4 @@
-// anchor_test.go covers `lym fabric anchor` over a fake anchorDeps.
+// anchor_test.go covers `lym fabric anchor` over fake dependencies.
 // It tests what refuses a move, what a move waits for before it ends a dobby, which failed step stops it,
 // and that a change record left standing starts no dobby.
 
@@ -19,8 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// anchorFake is an in-memory hub for changeAnchor:
-// it answers every seam from its fields, logs the actions in order and models the engine's move record.
+// anchorFake is an in-memory hub that logs the actions in order and models the move record.
 type anchorFake struct {
 	calls []string
 
@@ -63,6 +62,8 @@ type anchorFake struct {
 	finishErr error
 }
 
+// newAnchorFake returns a linux hub with the prime, the beams beam1 and beam2 and the pair pair1,
+// each anchored at ".", with beam1 as the acting worktree.
 func newAnchorFake() *anchorFake {
 	return &anchorFake{
 		acting:    "beam1",
@@ -76,11 +77,12 @@ func newAnchorFake() *anchorFake {
 	}
 }
 
+// log appends one action to calls, formatted as by fmt.Sprintf.
 func (f *anchorFake) log(format string, args ...any) {
 	f.calls = append(f.calls, fmt.Sprintf(format, args...))
 }
 
-// fakeChange is the engine's AnchorChange as the fake models it.
+// fakeChange is a change of an anchor in the fake hub.
 type fakeChange struct {
 	f    *anchorFake
 	from string
@@ -90,13 +92,17 @@ type fakeChange struct {
 func (c *fakeChange) NoOp() bool   { return false }
 func (c *fakeChange) From() string { return c.from }
 func (c *fakeChange) To() string   { return c.to }
-func (c *fakeChange) Close()       { c.f.log("close") }
 
+// Close logs the call.
+func (c *fakeChange) Close() { c.f.log("close") }
+
+// Apply logs the call and reports the change as landed, even when it returns applyErr.
 func (c *fakeChange) Apply(*fabricengine.Mutations) (bool, error) {
 	c.f.log("apply")
 	return true, c.f.applyErr
 }
 
+// Finish logs the call and returns finishErr; when that is nil, it clears the move record.
 func (c *fakeChange) Finish(*fabricengine.Mutations) error {
 	c.f.log("finish")
 	if c.f.finishErr == nil {
@@ -105,6 +111,7 @@ func (c *fakeChange) Finish(*fabricengine.Mutations) error {
 	return c.f.finishErr
 }
 
+// deps returns dependencies that read and change the fake hub.
 func (f *anchorFake) deps() anchorDeps {
 	return anchorDeps{
 		GOOS:   f.goos,

@@ -1,5 +1,6 @@
 // correspondence.go holds the rules of the correspondence index, the cache of warp<->weft SHA pairs:
-// how it is rebuilt from the scanned trailers, and how a surviving entry is found after warp was rewritten.
+// how it is rebuilt from the scanned trailers,
+// and how a surviving entry is found after warp was rewritten.
 
 package fabriccore
 
@@ -9,7 +10,8 @@ import "sort"
 type CorrespondenceEntry struct {
 	WarpSHA string
 	WeftSHA string
-	// WarpSeq is the warp commit's first-parent commit count, the order of the index; 0 means unknown.
+	// WarpSeq is the warp commit's first-parent commit count, the order of the index;
+	// 0 means unknown.
 	WarpSeq int
 }
 
@@ -24,7 +26,7 @@ type ScannedTrailer struct {
 // scanned lists the commits newest first in topological order.
 // A warp SHA recorded by several weft commits keeps the newest one.
 // seqs holds each warp SHA's sequence.
-// A warp SHA missing from it, such as one a history rewrite removed, takes the sequence 0 rather than being dropped.
+// A warp SHA missing from it, such as one a history rewrite removed, is kept and takes the sequence 0.
 // Entries of equal sequence keep the order their warp SHAs were first recorded in, oldest first.
 func RebuiltCorrespondence(scanned []ScannedTrailer, seqs map[string]int) []CorrespondenceEntry {
 	// A warp SHA is often recorded by more than one weft commit.
@@ -48,9 +50,8 @@ func RebuiltCorrespondence(scanned []ScannedTrailer, seqs map[string]int) []Corr
 	return entries
 }
 
-// ReachableAnchor walks entries from newest to oldest and returns the first one whose warp SHA reachable reports true.
+// ReachableAnchor returns the newest of entries, which are ordered oldest first, whose warp SHA reachable reports true.
 // reachable must answer ancestry, not object existence.
-// The walk stops at the first error from reachable and returns it unchanged.
 // When no entry is reachable, it returns a zero entry, false, and nil.
 func ReachableAnchor(entries []CorrespondenceEntry, reachable func(warpSHA string) (bool, error)) (CorrespondenceEntry, bool, error) {
 	for i := len(entries) - 1; i >= 0; i-- {

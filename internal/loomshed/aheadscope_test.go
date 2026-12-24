@@ -52,7 +52,7 @@ func seedAheadRun(t *testing.T, anchorPath string, record, merged bool) string {
 	return snapshotDir
 }
 
-// validateAheadPlan parses the plan under anchorPath and checks it with ValidatePlan over pc.
+// validateAheadPlan returns the result of checking the plan under anchorPath against worktreeRoot under pc.
 func validateAheadPlan(t *testing.T, anchorPath, worktreeRoot string, pc PlanContext) ([]planindex.Finding, error) {
 	t.Helper()
 	plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
@@ -62,7 +62,6 @@ func validateAheadPlan(t *testing.T, anchorPath, worktreeRoot string, pc PlanCon
 	return ValidatePlan(plan, anchorPath, worktreeRoot, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)
 }
 
-// TestValidatePart_AheadSnapshots pins that the part check shares the plan gate's exemption.
 func TestValidatePart_AheadSnapshots(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -101,9 +100,6 @@ func TestValidatePart_AheadSnapshots(t *testing.T) {
 	}
 }
 
-// TestValidatePlan_AheadSnapshotRead pins how the plan gate reads the record and the snapshots.
-// A snapshot holding no plan file or no plan directory adds nothing.
-// A record or snapshot that cannot be read fails the check with the way forward.
 func TestValidatePlan_AheadSnapshotRead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

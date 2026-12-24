@@ -47,7 +47,7 @@ type DiscardFacts struct {
 	LocalTipWithheld bool
 }
 
-// DiscardRule is the flow of a discard's local half, under the slug's teardown lock.
+// DiscardRule returns the next step of the flow of a discard's local half, under the slug's teardown lock.
 // It reads the task branch and its local tip, tags the tip and deletes the local branch under that tag.
 // With no local tip it asks which of the pair's names origin holds, and lists nothing.
 // A failed tag ends the list before the delete.
@@ -68,7 +68,7 @@ func DiscardRule(snapshot Snapshot) Answer {
 	}}
 }
 
-// DiscardOriginRule is the flow of a discard's half on origin.
+// DiscardOriginRule returns the next step of the flow of a discard's half on origin.
 // It tags and pushes the tips the discard must keep: the containing tip alone when one holds the other.
 // A withheld local tip is left out, so origin gets no tag of it.
 // It then deletes the branch on origin, leased on the tip read.
@@ -142,7 +142,7 @@ type DiscardOutcome struct {
 	ArchiveTags   []string
 	LocalDeleted  bool
 	OriginDeleted bool
-	// ArchiveFailed reports that a tag or its push failed, so the error wraps the archive failure.
+	// ArchiveFailed reports that a tag or its push failed.
 	ArchiveFailed bool
 }
 

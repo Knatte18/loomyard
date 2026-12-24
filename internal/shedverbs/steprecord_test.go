@@ -22,8 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestStepCmd_InflightRecordExistsWhileProducerRuns has the producer inspect StepsDir from inside
-// Call: the in-flight record must already be there, and no envelope record yet.
 func TestStepCmd_InflightRecordExistsWhileProducerRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -63,10 +61,6 @@ func TestStepCmd_InflightRecordExistsWhileProducerRuns(t *testing.T) {
 	}
 }
 
-// TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord runs a success and a refusal without and with
-// --full, each against its own steps dir.
-// Without --full stdout carries the short key set and the record path; with --full stdout equals the
-// record; the record and exit code are the same either way, and status's last_step names the same record.
 func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -178,12 +172,11 @@ func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 	}
 }
 
-// TestStepCmd_RecordWriteFailureLeavesEnvelopeUnchanged points StepsDir at a path under a regular
-// file, so every record write fails; the envelope and exit code are unaffected.
 func TestStepCmd_RecordWriteFailureLeavesEnvelopeUnchanged(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
 	seedStatus(t, paths, "Only")
+	// A StepsDir under a regular file makes every record write fail.
 	blocker := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -206,8 +199,6 @@ func TestStepCmd_RecordWriteFailureLeavesEnvelopeUnchanged(t *testing.T) {
 	}
 }
 
-// TestStatusCmd_LastStep walks last_step through no record, an unfinished record and a finished
-// one, and checks the newest record wins.
 func TestStatusCmd_LastStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	stepsDir := filepath.Join(t.TempDir(), "steps")
@@ -267,9 +258,6 @@ func TestStatusCmd_LastStep(t *testing.T) {
 	}
 }
 
-// TestLastStepOf_BuildIdentity has a recorder write its identity, and checks lastStepOf reports it back with binary_changed false for the same running identity and true for a different known one;
-// a hand-written record without identity fields never reports a change.
-//
 //testtiming:keep pins binary_changed for a different identity and a legacy record without identity fields, which its covering tests do not
 func TestLastStepOf_BuildIdentity(t *testing.T) {
 	tiergate.Require(t, 0)

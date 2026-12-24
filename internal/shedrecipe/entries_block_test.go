@@ -1,4 +1,5 @@
-// entries_block_test.go covers the closed table of block gate checks: a check's lookup, its gate and the refusal of a name the table lacks.
+// entries_block_test.go covers the closed table of block gate checks:
+// a check's lookup, its gate and the refusal of a name the table lacks.
 
 package shedrecipe
 

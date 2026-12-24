@@ -12,10 +12,10 @@ import (
 )
 
 // createWeftWorktreeDroppingRuns creates a weft worktree on branch, forked from startPoint.
-// The run-records root, runsRootRel under l's anchor, stays out of the working tree.
+// The entries of the run-records root, runsRootRel under l's anchor, stay tracked in the index
+// but are never written to disk.
+// Do not replace this with a full checkout and a removal afterwards: run records are read from disk.
 // It reports whether startPoint tracks anything under that root, so the caller's first commit has deletions to stage.
-// The root's entries stay tracked in the index but are never written to disk.
-// Run records are read from disk, so a removal after a full checkout would not do.
 func createWeftWorktreeDroppingRuns(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch, startPoint, runsRootRel string) (rootTracked bool, err error) {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRepoRoot, err := RecordsRepoRoot(l)

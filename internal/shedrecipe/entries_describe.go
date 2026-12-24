@@ -1,6 +1,5 @@
 // entries_describe.go implements describeEntry, the Constructor for the "Describe" registry row.
-// The row runs the told one-seat table of the Describe lead on a shedadapters.MultiLLMProducer.
-// The producer sits behind loomshed.NewDiscussionWrite's commit decorator.
+// The row runs the told one-seat table of the Describe lead.
 // The loop owner commits the change description once the gate passes.
 
 package shedrecipe
@@ -16,20 +15,18 @@ import (
 )
 
 // describeEntry is the Constructor for the "Describe" registry row.
-// It resolves the row's "gates" key and validates Env.DescribeTable, Env.CommitDescription and Env.Seats.
-// It returns the seat-table producer wrapped in loomshed.NewDiscussionWrite's commit decorator.
+// Env must provide DescribeTable, CommitDescription and Seats.
+// It returns a seat-table producer under the commit decorator.
 // Env.Shuttle is never read: the lead runs through Env.Seats.
 //
-// The commit decorator commits the description when the pointer it is given is non-empty.
+// The producer commits the description when its output pointer is non-empty.
 // On gate exhaustion it commits the refused file, so a halted run leaves a clean, diagnosable tree.
-// The seat producer archives a stale description before a fresh spawn.
 //
-// The table arrives as an injected shedadapters.TableSource closure.
-// Building it needs the fabric's landing geometry.
-// The Shed Recipe Registry Invariant bars this package from deriving that geometry.
-// The resolved gate is put ahead of the gate entries each table the source returns carries,
-// so the row's "gates" key guards the lead before the table's own entries are consulted.
-// A "clean" entry of the key runs loomshed.NewUndoCleanGate, since the lead never commits.
+// The table arrives as Env.DescribeTable:
+// building it needs the fabric's landing geometry,
+// and the Shed Recipe Registry Invariant bars this package from deriving that geometry.
+// The row's "gates" key guards the lead before the table's own gate entries are consulted.
+// A "clean" entry of the key tells the lead to undo a stray edit, since the lead never commits.
 // A fresh spawn first resets what an earlier session recorded about its review.
 func describeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	gate, err := resolveGateSpec("Describe", cfg, env)

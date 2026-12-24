@@ -1,4 +1,4 @@
-// syncstatus.go computes a hub's sync field, the line reed's status bar draws for how long the hub has been unpushed.
+// syncstatus.go computes a hub's sync field, the status-bar line for how long the hub has been unpushed.
 
 package fabriccli
 
@@ -24,7 +24,7 @@ const syncStatusUnread = "sync: ?"
 // The seconds are the push interval the prime's configuration sets.
 // It returns the empty string for a directory with no Bolt checkout.
 // It returns `sync: ?` when the configuration or the ledger does not read, and logs that failure at Debug.
-// Reed's watchdog computes it for the status bar, so it touches no network and only reads.
+// It touches no network and only reads.
 func SyncStatusLine(hubPath string, now time.Time) string {
 	line, err := readSyncStatusLine(hubPath, now)
 	if err != nil {

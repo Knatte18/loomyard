@@ -12,7 +12,6 @@ import (
 )
 
 // EscalationFacts is what a review segment's latest escalated round holds.
-// The arbiter's rules for a `budget` escalation decide from it.
 type EscalationFacts struct {
 	// Round is the escalated round.
 	Round int
@@ -49,7 +48,7 @@ type EscalationFacts struct {
 	FixerReportPath string
 }
 
-// GrantedHere reports that the segment's extra round was granted at this escalated round, in this generation.
+// GrantedHere reports whether the segment's extra round was granted at this escalated round, in this generation.
 func (f EscalationFacts) GrantedHere() bool {
 	return f.GrantRound != 0 && f.GrantRound == f.Round && !f.GrantCarried
 }
@@ -66,7 +65,6 @@ type DeferredFinding struct {
 
 // ReadEscalationFacts reads the facts of runDir's latest round, whether or not a decision answers its escalation.
 // found is false when the run directory holds no round or the latest carries no escalation record.
-// A malformed escalation record, or a circling decision that does not read, is an error.
 // A review, ledger or earlier decision that does not read is a fact, named in Unreadable.
 func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err error) {
 	round, err := LatestRound(runDir)
@@ -135,8 +133,8 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 }
 
 // deferredBlockingFindings returns the BLOCKING findings of round's review that round's fixer report marks deferred.
-// A review that does not read or parse is an error.
-// A report that deferredReviewFindings reads as deferring nothing defers nothing.
+// A report that is missing, unparseable or older than the review defers nothing,
+// and so does one written for a fixer never spawned.
 func deferredBlockingFindings(runDir string, round int) ([]DeferredFinding, error) {
 	deferred, err := deferredReviewFindings(runDir, round)
 	if err != nil {
@@ -160,10 +158,9 @@ type deferredReviewFinding struct {
 
 // deferredReviewFindings returns the findings of round's review that round's fixer report marks deferred.
 // They come in review order.
-// A review that does not read or parse is an error.
 // A missing or unparseable report defers nothing.
 // The same holds for a report last written before the review.
-// It also holds for a report the engine wrote for a fixer it never spawned.
+// It also holds for a report written for a fixer never spawned.
 // The age is the files' modification times, since a report records nothing of the review it answers.
 // A checkout or restore that rewrites both files can therefore make a stale report read as current.
 func deferredReviewFindings(runDir string, round int) ([]deferredReviewFinding, error) {
@@ -213,8 +210,7 @@ func deferredReviewFindings(runDir string, round int) ([]deferredReviewFinding, 
 
 // budgetContinueSpent reports whether the segment's one continue past a spent budget is spent before round.
 // It is spent when an earlier round of runDir holds a continue with cause budget that is not automatic.
-// An automatic continue is the kind a Bouncer's soft-cap rule records.
-// An earlier decision file that does not read is an error.
+// An automatic continue is one a Bouncer recorded itself under its soft-cap rule.
 func budgetContinueSpent(runDir string, round int) (bool, error) {
 	for earlier := 1; earlier < round; earlier++ {
 		decision, cause, _, automatic, exists, err := readCirclingFile(runDir, earlier)

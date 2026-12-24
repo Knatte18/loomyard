@@ -82,7 +82,7 @@ type CleanupOrphanFacts struct {
 }
 
 // PrimaryWeftFacts is what is read to name the records branch paired with the repository's primary code branch.
-// The reads run in field order and stop at the first failure.
+// Every field after the first one that holds a failure is zero.
 type PrimaryWeftFacts struct {
 	// RootError is why the records store could not be resolved.
 	RootError  string
@@ -103,7 +103,6 @@ type PrimaryWeftFacts struct {
 // PrimaryWeftBranch returns the records branch no sweep may take, or why none can be named.
 // A two-repository hub's is paired with the board checkout's branch.
 // A one-repository hub's board is on a fixed branch, so its records store's key names it instead.
-// Every unreadable or unusable source refuses, since a branch delete cannot be undone.
 func PrimaryWeftBranch(facts PrimaryWeftFacts) (string, *Refusal) {
 	const refusing = "refusing to enumerate orphan weft branches"
 	refuse := func(format string, args ...any) (string, *Refusal) {
@@ -284,7 +283,8 @@ func OriginOnlySkippedReason(facts CleanupFacts) string {
 	return fmt.Sprintf("weft branches only %q holds were not listed and are kept: %s", facts.OriginRemote, facts.OriginOnlyError)
 }
 
-// CleanupOrphan is the rule of the current orphan, asked once its teardown lock was tried.
+// CleanupOrphan returns the next steps of sweeping the current orphan.
+// Before the orphan's teardown lock was tried, it asks for what is read under that lock.
 // A lock not taken, a failed or live re-read and a failed archive list nothing.
 // Otherwise it tags the tip and deletes the local branch, and then hands the remote steps over.
 // A records store with no origin gets no tag and no remote steps.

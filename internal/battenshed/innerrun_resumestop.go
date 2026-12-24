@@ -1,6 +1,6 @@
 // innerrun_resumestop.go implements the halted arm's resume re-step:
-// a failed child whose loop lym ended for the run's next driver is re-stepped once per stop through its bootstrap.
-// A caller outside a Go driver that reports such a dead loop first leaves the child failed, with no driver to re-step it.
+// a failed child whose loop lym ended for the run's next driver is re-stepped once per stop.
+// Such a child may have no driver left to re-step it.
 
 package battenshed
 
@@ -27,13 +27,14 @@ type resumeRestepWatch struct {
 	spawned bool
 	// attempts counts this stop's refused or failed spawns that count toward the cap.
 	attempts int
-	// interval is the wait after the next check, and nextAt is when that check is due.
+	// interval is the wait after the next check,
+	// and nextAt is when that check is due.
 	interval time.Duration
 	nextAt   time.Time
 }
 
 // resumeRestepOwed reports whether a stop the resume re-step is for still owes a spawn:
-// none returned success yet and the attempts are below resumeRestepAttemptCap.
+// none returned success yet and the attempts are below the cap.
 func resumeRestepOwed(spawned bool, attempts int) bool {
 	return !spawned && attempts < resumeRestepAttemptCap
 }
@@ -41,15 +42,13 @@ func resumeRestepOwed(spawned bool, attempts int) bool {
 // resumeRestep re-steps a failed child once per stop when deps.ResumeStop marks its status.
 // Such a status records a loop lym ended for the run's next driver.
 // A status file written again at the same halt is a new stop.
-// It spawns unless the child's run lock or driver lock is held.
-// A driver strand never holds it back: the bootstrap starts a driver or resumes a parked one, and refuses a working one.
+// It spawns unless the child's run lock or driver lock is held; a driver strand alone never holds it back.
 // It spawns nothing while another machine owns the run,
 // and a spawn refused as owned elsewhere holds the run for the owner.
-// The interval between checks starts at the notice probe and doubles up to binaryRestepCeiling.
-// A refused or failed spawn is retried at the next due check, at most resumeRestepAttemptCap times.
+// A refused or failed spawn is retried up to a cap, at intervals that double from the notice probe to a ceiling.
 // A refusal because the driver has not parked or is busy is retried with no limit, since that driver clears on its own.
 // It never fails the row.
-// It reports whether a spawn returned success in this check, so the halted arm leaves the child to the driver it started.
+// It reports whether a spawn returned success in this check, which leaves the child to the driver that spawn started.
 // A nil deps.ResumeStop switches the re-step off.
 func (p *innerRunProducer) resumeRestep(ctx context.Context, w *childWait) (bool, *waitEnd) {
 	status := w.status

@@ -1,4 +1,4 @@
-// innerrun_haltquiet.go reads, for a reader outside the Run-Shed row, whether a halted child's pass has work yet.
+// innerrun_haltquiet.go reads from a run's records whether a halted child's pass has work yet.
 // It also holds the revive of a halted child's dead driver strand and the revived marker that reading rests on.
 
 package battenshed
@@ -18,15 +18,13 @@ import (
 )
 
 // DriverRecords names the records a child's driver writes.
-// A reader that spawns no process tells from them when the driver last showed itself.
+// They tell, with no process spawned, when the driver last showed itself.
 type DriverRecords struct {
 	// Beat is the path of the beat the child's --until-stop waiter rewrites at its start and at every wake.
-	// A Go driver runs that waiter in its own process;
-	// an llm driver runs it from its session, or through the strand broker when the driver is tented.
 	Beat string
 	// Session returns the newest time the child's llm driver session wrote that session's run files.
 	// Its found is false when no such session left them.
-	// The session's hooks write them as it works: at its start, at each prompt and turn end, and after each tool call.
+	// They are written as it works: at its start, at each prompt and turn end, and after each tool call.
 	// A session whose provider keeps a session beat also writes that on a timer while it is open.
 	// So they show a session that handles a stop with no waiter running, through a long tool call too,
 	// and a session that came up and died before its first waiter.
@@ -35,8 +33,7 @@ type DriverRecords struct {
 }
 
 // writtenWhen reports whether either record was written at a time accepts takes.
-// The session is read only when the beat does not decide,
-// so a session that does not read never hides a beat that does.
+// A session that does not read never hides a beat written at such a time.
 func (d DriverRecords) writtenWhen(accepts func(at time.Time) bool) (bool, error) {
 	at, found, err := shedverbs.ReadDriverBeat(d.Beat)
 	if err != nil {
@@ -68,7 +65,7 @@ func DriverLive(driver DriverRecords, now time.Time) (bool, error) {
 // strandSeenSinceNone reports whether a record of driver is newer than the revived marker of producer.
 // The marker lies under scratchDir.
 // Such a record shows that a driver strand ran after a pass recorded that the child had none.
-// A marker gone since it was read reads true, so the caller reads the halt as having work.
+// A marker gone since it was read reads true: the halt then has work.
 func strandSeenSinceNone(scratchDir, producer string, driver DriverRecords) (bool, error) {
 	marker, err := os.Stat(revivedFile(scratchDir, producer))
 	gone := os.IsNotExist(err)
@@ -116,22 +113,21 @@ func (p *innerRunProducer) writeRevivedMarker(result string) {
 }
 
 // HaltQuiet reports whether the record under scratchDir shows nothing for a pass of producer to do at now.
-// child is the blocked or failed child's status as the reader read it,
+// child is the blocked or failed child's status,
 // and childModified is the modification time of the status file it was read from.
 // driver names the records the child's driver writes.
-// A scheduler that reads it true can hold the next pass until the child's status is written or the reading turns false.
-// It reads true only when every one of these holds:
-//   - a pass saw this halt: the record's episode is in child's state and the halt-warned marker holds child's history length;
-//   - no other machine stands as the run's owner and no owner check is due;
-//   - the episode's revive is spent: it was tried, or the child had no driver strand to revive
-//     and no driver record was written since a pass recorded that;
-//   - the episode's state-changed notice went or was dropped, and so did its driver-dead notice after a failed revive;
-//   - the binary re-step of this halt is off, or its next check is due after now;
-//   - no resume re-step of this halt is owed by now: the halt is no resume stop,
-//     or the status file was not written since the re-step saw it,
-//     and its spawn went, its attempts ran out or its next check is due after now.
-//
-// A missing record or marker reads as false, and a read that fails for another reason is returned.
+// While it reads true, the next pass can be held until the child's status is written or the reading turns false.
+// It reads true only when every one of the following holds.
+// A pass saw this halt: the record's episode is in child's state and the halt-warned marker holds child's history length.
+// No other machine stands as the run's owner and no owner check is due.
+// The episode's revive is spent: it was tried, or the child had no driver strand to revive
+// and no driver record was written since a pass recorded that.
+// The episode's state-changed notice went or was dropped, and so did its driver-dead notice after a failed revive.
+// The binary re-step of this halt is off, or its next check is due after now.
+// No resume re-step of this halt is owed by now: the halt is no resume stop,
+// or the status file was not written since the re-step saw it,
+// and its spawn went, its attempts ran out or its next check is due after now.
+// A missing record or marker reads as false.
 func HaltQuiet(scratchDir, producer string, child shedengine.Status, childModified time.Time, driver DriverRecords, now time.Time) (bool, error) {
 	if child.State != shedengine.StateBlocked && child.State != shedengine.StateFailed {
 		return false, nil

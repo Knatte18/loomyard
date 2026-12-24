@@ -1,3 +1,6 @@
+// goto_test.go covers Goto, Relaunch and the rows a goto admits,
+// and what Step does with an unknown current producer and after a bounce-budget halt.
+
 package shedengine
 
 import (
@@ -14,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// gotoRequest returns a request to move shed's run to target.
 func gotoRequest(shed *Shed, target string) GotoRequest {
 	return GotoRequest{
 		StatusPath:     shed.StatusPath,
@@ -138,7 +142,6 @@ func TestGoto_RunLockHeldRefusesAndLeavesFile(t *testing.T) {
 	}
 }
 
-// TestGoto_RefusalNamesWayForward pins that a refused goto names its way forward and leaves the status file untouched, and that taking the way forward (where one exists) moves the run.
 func TestGoto_RefusalNamesWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -181,7 +184,6 @@ func TestGoto_RefusalNamesWayForward(t *testing.T) {
 	}
 }
 
-// TestGoto_MissingStatusFileWayForward pins that goto over a missing status file names seeding the run (a told clause replaces the generic seed advice), after which goto moves the seeded run.
 func TestGoto_MissingStatusFileWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -258,8 +260,6 @@ func TestStep_UnknownCurrentProducerNamesGoto(t *testing.T) {
 	}
 }
 
-// TestStep_BudgetHaltResumeGrantsOneBudget pins the budget halt's reason and way forward, that a resume bounces once more before halting again,
-// and that a goto onto the halted run grants no budget.
 func TestStep_BudgetHaltResumeGrantsOneBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -321,6 +321,8 @@ func TestStep_BudgetHaltResumeGrantsOneBudget(t *testing.T) {
 	})
 }
 
+// assertGotoRefused returns the error from a goto of shed's run to target,
+// and fails the test when the goto succeeds or changes the status.
 func assertGotoRefused(t *testing.T, shed *Shed, target string) error {
 	t.Helper()
 	before := readStatus(t, shed.StatusPath, shed.StatusLockPath)
@@ -334,8 +336,6 @@ func assertGotoRefused(t *testing.T, shed *Shed, target string) error {
 	return err
 }
 
-// TestGoto_Guard pins that a told guard refuses or, when it cannot decide, refuses too, each leaving the file unchanged.
-// An admitting guard lets the goto move the run, and the guard is never asked about a target Shed's own checks refused.
 func TestGoto_Guard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -541,7 +541,6 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 	}
 }
 
-// TestRelaunch pins each refusal Relaunch makes before it writes, that Admit runs only after every check passed, and that a valid goto keeps a human's pause conditions where Goto clears them.
 func TestRelaunch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -699,7 +698,6 @@ func TestRelaunch(t *testing.T) {
 	}
 }
 
-// TestGotoAdmitted covers which run states and target rows admit a goto.
 func TestGotoAdmitted(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

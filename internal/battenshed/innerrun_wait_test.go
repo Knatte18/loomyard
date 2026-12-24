@@ -18,8 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInnerRun_WaitEndsOnlyOnAnEvent drives a running child through the events that end a pass.
-// It also covers the writes the pass must notice.
 func TestInnerRun_WaitEndsOnlyOnAnEvent(t *testing.T) {
 	tiergate.Require(t, 0)
 	running := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Plan-Review"}
@@ -185,9 +183,6 @@ func TestInnerRun_WaitEndsOnlyOnAnEvent(t *testing.T) {
 	})
 }
 
-// TestInnerRun_RecordsWhetherItHoldsTheWatchedMarker asserts the producer keeps the batten-watched marker's answer.
-// The producer asks once at the start of every pass.
-// An error reads as not held, with one Warn per change of answer across passes, and a nil seam reads as not held.
 func TestInnerRun_RecordsWhetherItHoldsTheWatchedMarker(t *testing.T) {
 	tiergate.Require(t, 0)
 	// passesUntilPause runs one fresh producer per pass until the pause ends the run, and returns the last producer.

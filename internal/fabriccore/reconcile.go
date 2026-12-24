@@ -1,5 +1,4 @@
 // reconcile.go holds the flow of the reconcile sweep over the code worktrees, and the rules it calls.
-// One walk over a pair's facts and outcomes gives both the next step and the pair's result.
 
 package fabriccore
 
@@ -44,7 +43,7 @@ const (
 	// It produces BranchExists and BranchFromOrigin.
 	ActionWeftBranchResolve ActionKind = "weft_branch_resolve"
 	// ActionWorktreePrune prunes the stale worktree registrations of Store's repository: Store and Path.
-	// A failed prune leaves a stale registration that a later prune clears, so only an unresolved repository fails it.
+	// A registration it fails to prune is no failure, since a later prune clears it.
 	// A set Path is the worktree whose registration the prune records as removed, when the prune is what removed it.
 	ActionWorktreePrune ActionKind = "worktree_prune"
 	// ActionDormantWeftCreate creates an unwired records worktree for the raw code worktree at Path of the pair Slug:
@@ -69,7 +68,7 @@ const (
 	// ActionScratchLink links the scratch directory of the pair Slug, whose code worktree is at Path: Path and Slug.
 	// It produces ScratchDetail.
 	ActionScratchLink ActionKind = "scratch_link"
-	// ActionJunctionRemove removes one junction of the pair Slug, whose code worktree is at Path, through the engine's gate:
+	// ActionJunctionRemove removes one junction of the pair Slug, whose code worktree is at Path:
 	// Path, Slug and Ref, its name.
 	ActionJunctionRemove ActionKind = "junction_remove"
 )

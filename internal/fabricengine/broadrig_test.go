@@ -1,18 +1,6 @@
-// broadrig_test.go is the shared rig of the engine's broad tests.
-// It copies each test's hub from a hub template and adds the pairs a template lacks.
-// It parks a verb on a lock its test holds and keeps the counting run's per-call trace directories.
-// It also holds the reads and assertions over refs, worktrees, junctions, files and mutation kinds.
-// The package's registered hub templates, for each start hub beyond the closed shape set, live here too.
-//
-// A counting run counts the git processes each verb call starts.
-// It sets the variable countingRunRootEnv names to an absolute directory.
-// It runs the broad tests one at a time, with -parallel 1.
-// Each verb call a broad test makes through traced then writes git's trace2 event files to a directory of its own.
-// The directory is <root>/<test name>/<call number>-<verb>, set for that call alone.
-// A detached child the call starts inherits it.
-// Git processes a fixture runs carry gitkit.FixtureGitEnv, which the trace records,
-// so the counting run can leave them out.
-// With the variable unset, traced only makes the call.
+// broadrig_test.go is the shared rig of the engine's broad tests: test hubs, parked verbs, reads and assertions.
+// It holds the package's registered hub templates, for each start hub beyond the closed shape set,
+// and the trace directories of a counting run, which counts the git processes each verb call starts.
 
 package fabricengine_test
 
@@ -40,6 +28,11 @@ import (
 
 // countingRunRootEnv names the variable that turns a run of the broad tests into a counting run.
 // Its value is the absolute directory the per-call trace directories are made under.
+// Run a counting run with -parallel 1, because each call's trace directory is set process-wide.
+// Each traced verb call writes git's trace2 event files to <root>/<test name>/<call number>-<verb>,
+// and a detached child the call starts inherits that directory.
+// The trace records gitkit.FixtureGitEnv, which a fixture's git processes carry,
+// so the counting run can leave them out.
 const countingRunRootEnv = "FABRICENGINE_TRACE2_ROOT"
 
 // Git's trace2 variables: the event target, and the variables each event file records.
@@ -76,7 +69,8 @@ func traced[R any](t *testing.T, verb string, call func() (R, error)) (R, error)
 	return call()
 }
 
-// tracedErr is traced for a verb call that returns only an error.
+// tracedErr makes one verb call of the test t, named verb, that returns only an error, and returns that error.
+// In a counting run it points git's trace2 events at a fresh directory for the length of the call alone.
 func tracedErr(t *testing.T, verb string, call func() error) error {
 	t.Helper()
 	_, err := traced(t, verb, func() (struct{}, error) { return struct{}{}, call() })
@@ -84,7 +78,7 @@ func tracedErr(t *testing.T, verb string, call func() error) error {
 }
 
 // setEnvForCall sets the process variable key to value and returns the function that puts back its value before.
-// It goes through os.Setenv rather than t.Setenv, which a parallel test may not call;
+// Unlike t.Setenv, it may be called from a parallel test;
 // a counting run runs one test at a time, so no other test sees the value.
 func setEnvForCall(t *testing.T, key, value string) (restore func()) {
 	t.Helper()
@@ -220,7 +214,8 @@ func addBroadPair(t testing.TB, h *hubforge.Hub, slug string) (*lymcwd.Location,
 	return addBroadPairWith(t, h, slug, fabricengine.AddOptions{})
 }
 
-// addBroadPairWith is addBroadPair with the options of the add.
+// addBroadPairWith adds slug to h with the options opts and pushes both of its branches.
+// It returns the location of the pair's code worktree and the pair's code branch.
 func addBroadPairWith(t testing.TB, h *hubforge.Hub, slug string, opts fabricengine.AddOptions) (*lymcwd.Location, string) {
 	t.Helper()
 	added := hubforge.AddPairWith(t, h, slug, opts)
@@ -464,7 +459,7 @@ func headBranch(t testing.TB, dir string) string {
 	return branch
 }
 
-// repoAt returns a handle on the repository at dir, bare or a checkout, as gitArgsFor tells them apart.
+// repoAt returns a handle on the repository at dir, bare or a checkout.
 func repoAt(dir string) *gitrepo.Repo {
 	if len(gitArgsFor(dir, nil)) > 0 {
 		return gitrepo.NewBare(dir)
@@ -486,7 +481,6 @@ func gitArgsFor(dir string, args []string) []string {
 }
 
 // refAt returns the commit ref names in the repository at repo, peeling a tag, or "" when ref names nothing.
-// The rig reads a ref after nearly every step, so it reads in process wherever the ref resolves.
 func refAt(t *testing.T, repo, ref string) string {
 	t.Helper()
 	handle := repoAt(repo)
@@ -557,7 +551,7 @@ func requireMutations(t *testing.T, verb string, got fabriclayout.Mutations, wan
 }
 
 // parkOnHeldLock runs verb on a goroutine while the test holds the lock at lockPath.
-// It returns once the lock-wait test hook shows verb waiting on that lock.
+// It returns once verb is waiting on that lock.
 // It fails the test when verb returns first.
 // The returned function releases the lock through release, then returns verb's error once verb has run on.
 // A test that fails before calling it has the lock released and verb ended at its cleanup.

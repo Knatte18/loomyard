@@ -24,7 +24,6 @@ const postCheckoutHookName = "post-checkout"
 
 // InstallPostCheckoutHook installs the embedded post-checkout drift-warning hook into lym's own git hooks directory.
 // A hook that already holds the embedded script and is executable is left as it is.
-// It fails when the hooks directory cannot be resolved or the hook cannot be written.
 func InstallPostCheckoutHook() error {
 	hooksDir, err := gitexec.HooksDir()
 	if err != nil {

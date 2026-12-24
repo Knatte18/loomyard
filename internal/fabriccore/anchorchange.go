@@ -37,7 +37,7 @@ const (
 	// ActionMovePathsRestore puts the paths a move rewrites back to HEAD: Path, Paths, FromAnchor and Anchor.
 	// The move is that of the junction set Paths from the anchor FromAnchor to the anchor Anchor.
 	// The paths are those of the records worktree at Path.
-	// Message is the cause of the undo when no action's error is, which the engine's runner does not read.
+	// Message is the cause of the undo when no action's error is.
 	ActionMovePathsRestore ActionKind = "move_paths_restore"
 	// ActionMoveRecordWrite writes MoveRecord as the move record of the records worktree at Path: Path and MoveRecord.
 	ActionMoveRecordWrite ActionKind = "move_record_write"
@@ -99,7 +99,7 @@ func (f AnchorChangeFacts) MovesLymDir() bool {
 	return filepath.Clean(f.From) != filepath.Clean(f.To)
 }
 
-// kind is the standing record's kind when one stands, and the kind the facts give otherwise.
+// kind returns the standing record's kind when one stands, and the kind the facts give otherwise.
 func (f AnchorChangeFacts) kind() string {
 	if f.RecordStanding {
 		return f.Record.Kind
@@ -112,12 +112,12 @@ func (f AnchorChangeFacts) Rerun() string {
 	return fmt.Sprintf("`lym fabric anchor %s --set %s`", f.Slug, f.To)
 }
 
-// recordsAction is an action of kind on the records content the change moves between its anchors.
+// recordsAction returns an action of kind on the records content the change moves between its anchors.
 func (f AnchorChangeFacts) recordsAction(kind ActionKind) Action {
 	return Action{Kind: kind, Path: f.WeftPath, FromAnchor: f.From, Anchor: f.To, Paths: f.WiredNames}
 }
 
-// AnchorChangeKind is the kind of a new change.
+// AnchorChangeKind returns the kind of a new change.
 // It is fabriclayout.MoveKindIntegrate when the upstream adds commits and the two tips carry different anchors.
 // Otherwise it is fabriclayout.MoveKindMove when the anchors the change moves between differ by path.
 // Any other change has no kind.
@@ -261,9 +261,10 @@ func AnchorWireRule(snapshot Snapshot) Answer {
 	}}
 }
 
-// AnchorRollback is the inverse list of a failure before the records commit or branch move.
+// AnchorRollback returns the inverse list of a failure before the records commit or branch move.
 // It restores the moved paths and then moves the never-tracked directory back when the new anchor holds it,
-// or the look under it failed; a failed look under the old anchor does not count.
+// or the look under it failed;
+// a failed look under the old anchor does not count.
 // Last it rewires the old anchor and removes the move record.
 func AnchorRollback(snapshot Snapshot) []Action {
 	facts := snapshot.AnchorChange

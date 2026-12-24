@@ -31,11 +31,12 @@ type fakeClock struct {
 	now        time.Time
 	// t fails a run of passes that never ends.
 	t *testing.T
-	// statusPath is the fake child's status file, which newInnerRunDeps writes, and statusBumps counts the bumpStatus calls.
+	// statusPath is the fake child's status file, written when the fake deps are built,
+	// and statusBumps counts the bumpStatus calls.
 	statusPath  string
 	statusBumps int
 	// pauseAtSleep is the number of Sleep calls from which the fake batten status carries pause_requested; zero means never.
-	// newInnerRunDeps sets it to 1, so passes that nothing else ends return at the first pass after a Sleep.
+	// Building the fake deps sets it to 1, so passes that nothing else ends return at the first pass after a Sleep.
 	pauseAtSleep int
 	// onSleep runs at every Sleep, between two passes, with the number of Sleep calls so far.
 	onSleep func(call int)
@@ -51,7 +52,7 @@ const testGrace = 10 * time.Minute
 // maxFakeSleeps bounds the passes of one test, so passes nothing ends fail instead of hanging.
 const maxFakeSleeps = 500
 
-// Now is the fake clock's time, moved by advance and Sleep.
+// Now returns the fake clock's time, moved by advance and Sleep.
 func (c *fakeClock) Now() time.Time {
 	if c.now.IsZero() {
 		c.now = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -62,6 +63,7 @@ func (c *fakeClock) Now() time.Time {
 // advance moves the fake clock forward by d.
 func (c *fakeClock) advance(d time.Duration) { c.now = c.Now().Add(d) }
 
+// Sleep counts the call, moves the fake clock forward by d without blocking and runs onSleep when set.
 func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) {
 	c.sleepCalls++
 	c.advance(d)
@@ -124,7 +126,7 @@ func (c *fakeClock) watchReason(scratchDir string) {
 	c.reasonFile = StuckReasonFile(scratchDir, "innerrun")
 }
 
-// lastReason is the wait reason in force at the end of the newest check.
+// lastReason returns the wait reason in force at the end of the newest check.
 func (c *fakeClock) lastReason() string {
 	if len(c.reasons) == 0 {
 		return ""
@@ -132,7 +134,7 @@ func (c *fakeClock) lastReason() string {
 	return c.reasons[len(c.reasons)-1]
 }
 
-// pauseRequested is the fake batten status's pause_requested.
+// pauseRequested returns the fake batten status's pause_requested.
 // When reasonFile is set and readable, it also appends the file's content to reasons.
 func (c *fakeClock) pauseRequested() (bool, error) {
 	if raw, err := os.ReadFile(c.reasonFile); err == nil {
@@ -141,7 +143,7 @@ func (c *fakeClock) pauseRequested() (bool, error) {
 	return c.pauseAtSleep > 0 && c.sleepCalls >= c.pauseAtSleep, nil
 }
 
-// bumpStatus moves the fake child's status file modification time, which makes the wait decode it.
+// bumpStatus moves the fake child's status file modification time, so the status counts as changed.
 func (c *fakeClock) bumpStatus() {
 	c.t.Helper()
 	c.statusBumps++
@@ -154,7 +156,7 @@ func (c *fakeClock) bumpStatus() {
 // newInnerRunDeps builds an InnerRunDeps whose ReadStatus returns the next entry of statuses on each call.
 // Once the entries run out, ReadStatus keeps returning the last one.
 // Its Spawn returns spawnErr and counts its calls.
-// The fake child keeps a real status file, since the wait stats it,
+// The fake child keeps a real status file,
 // and the deps' pause seam ends the wait at its first check unless the clock says otherwise.
 func newInnerRunDeps(t *testing.T, spawnErr error, resolveErr error, statuses []statusResult, clock *fakeClock) (*int, *int, InnerRunDeps) {
 	t.Helper()
@@ -199,6 +201,7 @@ func newInnerRunDeps(t *testing.T, spawnErr error, resolveErr error, statuses []
 	return &readCalls, &spawnCalls, deps
 }
 
+// statusResult is one reading of a child's status: the status, whether one was found, and the read error.
 type statusResult struct {
 	status shedengine.Status
 	found  bool
@@ -208,6 +211,7 @@ type statusResult struct {
 // pidMarker renders a spawn-confirmation marker holding pid.
 func pidMarker(pid int) []byte { return []byte(strconv.Itoa(pid) + "\n") }
 
+// awaitingStatus returns the readings of a child that is awaiting review.
 func awaitingStatus() []statusResult {
 	return []statusResult{{
 		status: shedengine.Status{State: shedengine.StateAwaiting, Error: "waiting on review", CurrentProducer: "Publish"},
@@ -215,10 +219,12 @@ func awaitingStatus() []statusResult {
 	}}
 }
 
+// doneStatus returns the readings of a child that is done.
 func doneStatus() []statusResult {
 	return []statusResult{{status: shedengine.Status{State: shedengine.StateDone}, found: true}}
 }
 
+// haltedStatus returns the reading of a child halted in state, with a history of historyLen empty entries.
 func haltedStatus(state shedengine.State, historyLen int) statusResult {
 	return statusResult{
 		status: shedengine.Status{
@@ -237,6 +243,7 @@ type waitChild struct {
 	reads   int
 }
 
+// read returns current as a found status and counts the call in reads.
 func (c *waitChild) read(string, string) (shedengine.Status, bool, error) {
 	c.reads++
 	return c.current, true, nil
@@ -291,8 +298,8 @@ func newRestepHarness(t *testing.T) *restepHarness {
 	return h
 }
 
-// producer builds a producer over the harness's scratch directory;
-// a new one is built for each pass, so only the memory record carries state from one pass to the next.
+// producer builds a new producer over the harness's scratch directory;
+// only the memory record carries state from one pass to the next.
 func (h *restepHarness) producer() shedengine.ShedProducer {
 	if h.deps == nil {
 		_, _, deps := newInnerRunDeps(h.t, nil, nil, []statusResult{{found: true}}, h.clock)
@@ -358,7 +365,7 @@ func (h *restepHarness) call(checks int) {
 	}
 }
 
-// marker is the binary re-step marker's content, empty when there is none.
+// marker returns the binary re-step marker's content, empty when there is none.
 func (h *restepHarness) marker() string {
 	raw, err := os.ReadFile(binaryRestepFile(h.scratchDir, "innerrun"))
 	if err != nil {
@@ -508,7 +515,7 @@ type respawnHarness struct {
 	notified []string
 }
 
-// newRespawnHarness builds a harness whose spawn rewrites the child's status file, as the bootstrap does.
+// newRespawnHarness builds a harness whose spawn rewrites the child's status file.
 func newRespawnHarness(t *testing.T) *respawnHarness {
 	t.Helper()
 	h := &respawnHarness{t: t, clock: &fakeClock{}, scratchDir: t.TempDir(), driverUp: true, strand: ChildDriverNone}
@@ -600,6 +607,9 @@ type noticeHarness struct {
 	poll  time.Duration
 }
 
+// newNoticeHarness returns a harness over a running child with a live driver, a recorded orch strand
+// and a status file written at the clock's time.
+// Its notices are queued, and its poll interval is one second.
 func newNoticeHarness(t *testing.T) *noticeHarness {
 	t.Helper()
 	dir := t.TempDir()
@@ -637,7 +647,7 @@ func (h *noticeHarness) setStatus(status shedengine.Status) {
 	h.touch(h.clock.Now())
 }
 
-// parked is a child halted in state, with a history of two entries.
+// parked returns a child halted in state, with a history of two entries.
 func parked(state shedengine.State) shedengine.Status {
 	return shedengine.Status{State: state, Error: "stuck", CurrentProducer: "Publish", History: make([]shedengine.HistoryEntry, 2)}
 }
@@ -833,6 +843,7 @@ type landFixture struct {
 	deployedCommands   []string
 }
 
+// newLandFixture returns a fixture whose parent and prime branches are main, with a deploy command set for main.
 func newLandFixture(t *testing.T) *landFixture {
 	t.Helper()
 	return &landFixture{
@@ -844,6 +855,7 @@ func newLandFixture(t *testing.T) *landFixture {
 	}
 }
 
+// sleep records d in slept, moves now forward by d without blocking and runs onSleep when set.
 func (f *landFixture) sleep(ctx context.Context, d time.Duration) {
 	f.slept = append(f.slept, d)
 	f.now = f.now.Add(d)
@@ -852,6 +864,7 @@ func (f *landFixture) sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// deps returns Land seams that answer from the fixture's fields and record into them.
 func (f *landFixture) deps() LandDeps {
 	return LandDeps{
 		ChildLanded:  func() (bool, error) { return !f.childLandedNothing, f.childLandedErr },
@@ -933,6 +946,7 @@ func (f *landFixture) deps() LandDeps {
 	}
 }
 
+// producer returns the Land row over the fixture's seams and a fake prime lock.
 func (f *landFixture) producer() shedengine.ShedProducer {
 	primeLock := PrimeLock{
 		Path: "/lock/prime",
@@ -982,7 +996,7 @@ func newFrictionFixture(t *testing.T) *frictionFixture {
 	return f
 }
 
-// writeNote writes a note at path, creating its directory, failing the test on any error.
+// writeNote writes a note at path, creating its directory.
 func writeNote(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -1044,7 +1058,6 @@ func fakePrimeLock(path string, ok bool, acquireErr error, releaseErr error, rel
 }
 
 // holdingCreate returns a create closure that takes the prime lock through its hold and then runs work.
-// work never runs when the hold fails.
 func holdingCreate(work func() error) func(context.Context, HoldPrimeLock) error {
 	return func(_ context.Context, hold HoldPrimeLock) error {
 		if _, err := hold(); err != nil {
@@ -1054,6 +1067,8 @@ func holdingCreate(work func() error) func(context.Context, HoldPrimeLock) error
 	}
 }
 
+// readStuckFile returns the content of producer's stuck-reason file in scratchDir.
+// It marks the test failed unless ptr.Reason is non-empty and, with a newline added, equals that content.
 func readStuckFile(t *testing.T, scratchDir, producer string, ptr shedengine.OutputPointer) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(scratchDir, producer+stuckFileSuffix))
@@ -1075,6 +1090,8 @@ type teardownCallRecorder struct {
 	levelFalseReads int
 }
 
+// deps returns teardown seams that record each call in calls.
+// Shutdown returns abandonedSession with shutdownErr, and Remove returns removeErr.
 func (r *teardownCallRecorder) deps(shutdownErr error, abandonedSession string, removeErr error) TeardownDeps {
 	return TeardownDeps{
 		Shutdown: func(ctx context.Context) (string, error) {
@@ -1119,8 +1136,8 @@ func recordingPrimeLock(rec *teardownCallRecorder) PrimeLock {
 }
 
 // seedChildCalls records what each closure of a SeedChildDeps received.
-// A test asserts the two-source split (recipe from the Board, driver from ChildDriver) against it.
-// A single combined value would hide the split.
+// It keeps the two-source split (recipe from the Board, driver from ChildDriver);
+// never record the two as a single combined value, which would hide the split.
 type seedChildCalls struct {
 	driverRecipe string
 	writeRecipe  string
@@ -1141,6 +1158,8 @@ func withNoRunSettings(deps SeedChildDeps) SeedChildDeps {
 	return deps
 }
 
+// newSeedChildDeps returns seed-child seams that answer with the given values and report no run settings,
+// along with the record of what they received.
 func newSeedChildDeps(boardType string, boardErr error, driver string, driverErr error, writeErr error, commitErr error, pushErr error) (*seedChildCalls, SeedChildDeps) {
 	calls := &seedChildCalls{}
 	deps := SeedChildDeps{

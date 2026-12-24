@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The fixer reports and verifications the rows of TestBouncer_FixVerification write.
+// The fixer reports and verifications of the fix-verification cases.
 const (
 	fixedF1Report              = "---\ndispositions:\n  - id: F1\n    disposition: fixed\n---\nfixed in one commit\n"
 	fixedDifferentlyF1Report   = "---\ndispositions:\n  - id: F1\n    disposition: fixed-differently\n---\n"
@@ -39,16 +39,6 @@ const (
 	duplicateHardClosedAndOpen = "---\nround: 2\nentries:\n  - key: hard\n    status: closed\n    finding: F1\n  - key: hard\n    status: open\n---\n"
 )
 
-// TestBouncer_FixVerification covers a BlockingEscalates round at a spent budget.
-// Its ledger holds an open BLOCKING entry.
-// When the fixer reported that entry's finding fixed, a verifier pass checks it first.
-// A closed entry mapped to a finding the fixer reported fixed is resolved in the ledger.
-// The round then settles without the parent.
-// An entry left open, a closed entry mapped to another finding, or a check that fails, escalates with cause budget.
-// Only the keys still open reach the parent.
-// A round whose fixer did not report the finding fixed, or whose fix left the target unchanged, spawns no verifier.
-// A re-call over the escalation spawns no verifier either.
-//
 //testtiming:keep pins the fix verification's spawn, its spec and how its ruling closes ledger entries, which no other test reaches
 func TestBouncer_FixVerification(t *testing.T) {
 	tiergate.Require(t, 0)

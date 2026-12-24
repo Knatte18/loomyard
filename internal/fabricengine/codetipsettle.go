@@ -22,7 +22,6 @@ import (
 var ErrFetchFailedLocally = errors.New("origin answers, so the fetch failed in the local repository")
 
 // FetchPairTips fetches the code branch and the records branch of the pair at pair from origin.
-// A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
 // Each fetch goes through the network gate ctx carries, ahead of the process's installed gate.
 // The end of ctx also ends a remote git call that runs under it.
@@ -40,8 +39,6 @@ func FetchPairTips(ctx context.Context, pair *lymcwd.Location) error {
 }
 
 // FetchRecords fetches the records store of the worktree at l from origin, the prime's own when l is the prime.
-// A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched;
-// a raw fetch there would fetch nothing and succeed.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
 // The fetch goes through the network gate ctx carries, ahead of the process's installed gate.
 // The end of ctx also ends a remote git call that runs under it.
@@ -51,6 +48,9 @@ func FetchRecords(ctx context.Context, l *lymcwd.Location) error {
 	return fetchRecords(reader, l)
 }
 
+// fetchRecords fetches the records store of the worktree at l from origin through reader.
+// Never fetch that store without reading its origin layout first:
+// on a store whose layout cannot be read, a raw fetch fetches nothing and succeeds.
 func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 	recordsDir := RecordsWorktree(l)
 	records := reader.repo(recordsDir)
@@ -66,7 +66,8 @@ func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 // fetchFailure returns the error of a fetch in dir that failed with fetchErr.
 // A transport failure, and a fetch a cancel ended, are returned as they are.
 // Any other fetch folds git's exit into its message and names no cause,
-// so origin is asked once more to tell a local cause from an unreachable origin.
+// so whether origin answers tells a local cause from an unreachable origin,
+// and an unreachable one leaves fetchErr as it is.
 // When origin answers, the error wraps ErrFetchFailedLocally and names each local ref whose tip commit does not read,
 // as a hard crash can leave one with an empty object file.
 func fetchFailure(repo *gitrepo.Repo, dir string, fetchErr error) error {
@@ -146,7 +147,7 @@ type codeTipSettleRead struct {
 	facts      fabriccore.CodeTipSettleFacts
 }
 
-// reader returns the reader of the flow's fields, which copies the facts into the snapshot after every read.
+// reader returns the reader of the flow's fields.
 func (s *codeTipSettleRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.pair.HubPath, nil)
 	reader.field(fabriccore.FieldCodeTipTransitions, func(*fabriccore.Snapshot) error { return s.readTransitions(reader) })
@@ -187,6 +188,8 @@ func (s *codeTipSettleRead) readTransitions(reader *snapshotReader) error {
 	return nil
 }
 
+// readStatus reads the run's status record as the previous transition left it, and its path under the pair's anchor.
+// The facts must already hold two transitions.
 func (s *codeTipSettleRead) readStatus(reader *snapshotReader) error {
 	slug, sha := s.facts.Slug, s.facts.Transitions[1].SHA
 	names, err := RepoWiredNames(s.pair)

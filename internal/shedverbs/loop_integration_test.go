@@ -23,10 +23,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// helperDirEnv names the directory a helper-role process works in; its presence is what makes the test binary run as a helper.
+// helperDirEnv names the directory a helper-role process works in;
+// its presence is what makes the test binary run as a helper.
 const helperDirEnv = "SHEDVERBS_HELPER_DIR"
 
-// helperSpec is the spec the helper-role processes arm, anchored in dir.
+// helperSpec returns the spec of the helper-role processes, anchored in dir.
 func helperSpec(dir, executable string) *Spec {
 	steps := filepath.Join(dir, "steps")
 	return &Spec{
@@ -46,8 +47,8 @@ func helperSpec(dir, executable string) *Spec {
 	}
 }
 
-// runHelperRole runs this binary as one of the helper processes of a process-tree test.
-// It reports whether the binary was started as one.
+// runHelperRole runs this binary as one of the process-tree helper processes.
+// It returns the exit code and reports whether the binary was started as one.
 // A command line carrying the keeper flag is the keeper and one carrying the detached flag is the loop;
 // `step` alone is a step child, and anything else is the waiter.
 func runHelperRole() (int, bool) {
@@ -130,7 +131,8 @@ func startHelperWaiter(t *testing.T, dir string) (*exec.Cmd, *bytes.Buffer) {
 	return cmd, &out
 }
 
-// waitUntil polls cond every 50ms and fails the test when it is still false after limit.
+// waitUntil returns once cond is true,
+// and fails the test when it is still false after limit.
 func waitUntil(t *testing.T, limit time.Duration, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(limit)
@@ -142,7 +144,8 @@ func waitUntil(t *testing.T, limit time.Duration, what string, cond func() bool)
 	}
 }
 
-// processEnded reports whether pid no longer runs; a zombie that nothing has reaped yet counts as ended.
+// processEnded reports whether pid no longer runs;
+// a zombie that nothing has reaped yet counts as ended.
 func processEnded(pid int) bool {
 	if state, ok := testmain.ProcState(pid); ok {
 		return state == "Z"

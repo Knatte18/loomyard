@@ -14,27 +14,23 @@ type Shed struct {
 	StatusPath string
 	// LockPath is the run lock, held non-blocking for the whole of one Run.
 	LockPath string
-	// StatusLockPath is the lock internal/state takes itself. It must name a file other than LockPath.
-	// internal/state acquires it in blocking form,
+	// StatusLockPath is the status file's lock, which each read and write of that file takes itself.
+	// It must name a file other than LockPath.
+	// It is acquired in blocking form,
 	// so a shared path would hang on the first persist rather than fail.
 	StatusLockPath string
 	// MaxBounces is the default that a ProducerDef.MaxBounces of 0 inherits.
 	// A 0 here falls back to defaultMaxBounces.
-	// The budget is per producer and per episode, counted from the persisted history.
-	//
-	// The count is persisted rather than held in memory,
-	// so that a crash-restart loop cannot be handed a fresh budget on each restart.
-	//
-	// A run-wide counter held in memory would reset on every Run call and so lose this bound.
-	// The persisted per-producer count is kept instead.
+	// The budget is per producer and per episode, counted from the persisted history,
+	// so a crash-restart loop gets no fresh budget on each restart.
 	MaxBounces int
-	// CommitStatus is the injected closure that persist calls after every successful status-file write.
-	// Nil means commit nothing, so a product that wires no seam commits nothing.
+	// CommitStatus is called after every successful status-file write.
+	// The caller supplies it; nil means commit nothing.
 	// It receives the transition's current_producer and state as plain strings, not State.
 	// The owner can therefore build a per-transition commit message.
 	// A caller in another package thereby never has to import this engine's enum type.
 	//
-	// It is called outside internal/state's write lock, never inside the mutate callback.
+	// It is called outside the status file's write lock, and must never be called inside it.
 	// A synchronous network push inside that lock would block every reader of the status file.
 	// Such a push would stall "lym loom status --watch" for its duration.
 	CommitStatus func(producer, state string) error
@@ -70,7 +66,6 @@ type Shed struct {
 	// LockedCheck is called once Run or Step holds the run lock, before the status file is read or written.
 	// A non-nil error refuses the drive and is returned wrapped by ErrLockedCheckRefused.
 	// The refusal calls no producer and leaves the status file untouched.
-	// It can only stop a drive, never route one.
 	// The error's own trailing "way forward:" clause stays last after the wrap.
 	// The caller supplies it; nil means no check.
 	LockedCheck func() error
@@ -90,7 +85,6 @@ type RunOutcome string
 
 // The legal RunOutcome values.
 // The first four have the same string values as State's four clean-exit values.
-// Mapping between the two is therefore the identity, never a lookup table.
 // RunYielded has no State twin: the run ended on a step that yielded, and it stays at the same row, still running.
 const (
 	RunDone     RunOutcome = "done"
@@ -101,10 +95,8 @@ const (
 )
 
 // Result is what Run reports on a clean exit.
-// A caller must branch on Outcome before reading Reason, which is populated only alongside
-// RunBlocked and RunAwaiting.
+// A caller must branch on Outcome before reading Reason.
 // Result is meaningless unless the returned error is nil.
-// Every hard-error path returns an unpopulated Result alongside its error.
 // The zero RunOutcome is the empty string, which is not one of the legal values.
 type Result struct {
 	Outcome RunOutcome
@@ -118,7 +110,7 @@ type Result struct {
 	// A reroute-cap halt quotes its halting producer.
 	HaltReport string
 	// History is the full persisted history as it stands when Run returns.
-	// It includes the entries that earlier invocations appended, not only this invocation's.
+	// It includes the entries that earlier invocations appended.
 	History []HistoryEntry
 }
 

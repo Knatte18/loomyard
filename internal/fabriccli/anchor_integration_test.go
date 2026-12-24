@@ -1,7 +1,6 @@
-// anchor_integration_test.go drives `lym fabric anchor` through clihelp.ExecuteIn over hubforge hubs.
+// anchor_integration_test.go tests `lym fabric anchor`.
 // It covers the print and the move of a pair and the refusal of a verb from the moved pair's records sibling.
 // It also covers the integration of a prime's move on a second clone.
-// Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
@@ -67,8 +66,6 @@ func requireAnchorOK(t *testing.T, cwd string, args ...string) envelope.Envelope
 	return envelope.RequireOK(t, output)
 }
 
-// TestCommand_Anchor drives the anchor verb over two hubs that run in parallel:
-// one moves a pair, and on the other a second clone integrates the prime's move.
 func TestCommand_Anchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -12,8 +12,7 @@ import (
 // rerouteCap is how many times a row reroutes since its latest Done or reroute-cap halt before the next reroute halts the run.
 const rerouteCap = 3
 
-// rerouteCount counts row's OutcomeReroute entries, newest first.
-// It stops at the first Done or RerouteCapped entry of row, walking back from the newest.
+// rerouteCount counts row's OutcomeReroute entries in history after its latest Done or RerouteCapped entry.
 func rerouteCount(history []HistoryEntry, row string) int {
 	count := 0
 	for i := len(history) - 1; i >= 0; i-- {

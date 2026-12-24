@@ -32,7 +32,6 @@ var testMemberPrefixes = []string{"Test", "Benchmark", "Fuzz", "Example"}
 // a non-Go file and test code are not Go code of the package.
 // A card covers the doc.go when a ref in its groups or its Uses names the file or is the package self glyph;
 // or when a later card names the file under Edit or Extends.
-// Every member ref of cards is resolved in one index call, which is made only when there are members.
 func docGoFindings(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string, index planindex.Index) ([]planindex.Finding, error) {
 	var members []string
 	for _, card := range cards {

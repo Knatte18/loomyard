@@ -101,9 +101,6 @@ func TestNewBouncer_ValidationRules(t *testing.T) {
 	}
 }
 
-// TestNewBouncer_AcceptedConfigs pins that NewBouncer accepts empty seed and judge pairs.
-// It also accepts an artifact path that does not exist yet, and it defaults a nil clock.
-//
 //testtiming:keep pins the config shapes NewBouncer accepts: empty seed and judge pairs, a nil clock that defaults, and an artifact path that does not exist yet
 func TestNewBouncer_AcceptedConfigs(t *testing.T) {
 	tiergate.Require(t, 0)

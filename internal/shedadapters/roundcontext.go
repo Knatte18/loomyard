@@ -1,5 +1,5 @@
 // roundcontext.go builds the round context a review after the first round is judged against.
-// It also holds the round changes file the review producer writes at an incremental round's start,
+// It also holds the round changes file written at an incremental round's start,
 // and the lookup of the report of a round's parent-review ask.
 
 package shedadapters
@@ -83,7 +83,7 @@ func roundParentReportPath(runDir string, round int, files burlerengine.ParentRe
 	return files.ReportPath(ask.Number)
 }
 
-// RoundContextSources names what BuildRoundContext reads beyond the run directory.
+// RoundContextSources names the sources of a round context beyond the run directory.
 // An empty path or a nil reader reads nothing.
 type RoundContextSources struct {
 	// DecisionRecordPath is the decision record whose added entries the context lists.
@@ -96,8 +96,8 @@ type RoundContextSources struct {
 	HardenerRound bool
 }
 
-// amendingEntryTexts returns the full text of every added entry of the decision record whose title amendmentTitles lists.
-// It covers all added entries, in record order, not only those added since an earlier round.
+// amendingEntryTexts returns the full text of every added entry of the decision record whose title amendmentTitles lists,
+// in record order, not only of those added since an earlier round.
 func amendingEntryTexts(recordPath string, amendmentTitles func() ([]string, error)) ([]string, error) {
 	if amendmentTitles == nil {
 		return nil, nil
@@ -138,9 +138,9 @@ func amendingEntryTexts(recordPath string, amendmentTitles func() ([]string, err
 // It holds the rulings recorded since round-1 started, so a ruling that narrows an in-scope call reaches the review.
 // It holds the files the fixes changed.
 // It returns nil, with a nil error, when round-1 is not complete:
-// round is 1; round-1's review is absent or does not parse; its snapshot record is absent or holds no `decisions_routed`;
+// round is 1; round-1's review is absent or does not parse;
+// its snapshot record is absent or does not say whether findings were routed to the parent;
 // or its fixer-report is neither one the engine wrote itself nor a fixer-written one that passes the fix check.
-// A read error other than an absence is returned.
 // The round is incremental unless the run directory's generation is an amendment.
 // An empty paths.AnchorPath leaves ParentReportPath empty.
 func BuildRoundContext(runDir string, round int, paths RoundContextSources) (*burlerengine.RoundContext, error) {
@@ -286,7 +286,7 @@ func rulingsSincePreviousSnapshot(recordPath string, recorded []string) ([]strin
 }
 
 // withParentReportPath sets the report path of the round's parent-review ask on profile's round context, when it has one.
-// The context is copied first, since the profile may share it with another.
+// The context itself is not modified, since the profile may share it with another.
 func withParentReportPath(profile *burlerengine.Profile, reportPath string) {
 	if profile.Round == nil {
 		return

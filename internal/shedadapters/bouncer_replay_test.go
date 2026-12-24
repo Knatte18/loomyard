@@ -1,6 +1,4 @@
 // bouncer_replay_test.go covers Bouncer.Call's replay mode, focus synthesis over a malformed file, and cancellation.
-// The other bouncer test files cover the seed call and the re-bounce;
-// the judge call's happy paths and degradations, harvest, and debris handling.
 
 package shedadapters
 
@@ -87,7 +85,6 @@ func TestBouncer_Replay_Blocking(t *testing.T) {
 
 // TestBouncer_FocusSynthesis_OverUnparseableFile covers an unparseable focus file at the path the call writes.
 // It is archived byte-identical beside the original, and a well-formed, empty focus file for the round replaces it.
-// The judge's replay synthesizes round 2's file; the seed path synthesizes round 1's.
 //
 //testtiming:keep pins that an unparseable focus file is archived byte-identical and replaced by a well-formed empty one, on both the replay and the seed path
 func TestBouncer_FocusSynthesis_OverUnparseableFile(t *testing.T) {
@@ -207,8 +204,8 @@ func TestBouncer_Cancellation_ReturnsErrorAndEmptyPointer(t *testing.T) {
 	}{
 		{name: "AlreadyCancelled", alreadyCancelled: true},
 		{name: "DuringRun_SeedCall"},
-		// DuringRun cancels without writing anything usable, so judged(1) stays false;
-		// the run's own outcome, OutcomeDone with no verdict or ledger written, degrades.
+		// DuringRun cancels with no verdict or ledger written, so judged(1) stays false;
+		// the run's own outcome, OutcomeDone, degrades.
 		{name: "DuringRun_DegradedJudgePath", judge: true},
 	}
 	for _, tt := range tests {

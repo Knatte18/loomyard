@@ -1,6 +1,5 @@
-// step.go implements the generic `step` verb body -- the single-producer primitive an external
-// supervisor drives one call at a time -- and declares the closed refusal-kind vocabulary its
-// envelope's "kind" field reports.
+// step.go implements the generic `step` verb body, the single-producer primitive that runs one step per call,
+// and declares the closed refusal-kind vocabulary its envelope's "kind" field reports.
 
 package shedverbs
 
@@ -20,9 +19,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The closed refusal-kind vocabulary step reports on the envelope's "kind" field. This set is
-// closed at six: StepKinds below lists all of them, and a test asserts the set is exactly this and
-// no larger.
+// The refusal-kind vocabulary step reports on the envelope's "kind" field.
+// This set is closed at six.
 // The driver stencil (contracts/stencils/shed/shed-template-driver.md) is the single place a driver's
 // disposition per kind is stated.
 const (
@@ -31,9 +29,9 @@ const (
 	// or a check the spec runs before the drive, under the run lock or in its seeding.
 	// Such a check refuses because the run is held elsewhere, no longer seeded or not released.
 	KindBusy = "busy"
-	// KindUnseeded means the status file specifically -- not seed.json, which "lym shed seed"
-	// writes and this vocabulary never reports on -- could not be seeded: the bootstrap's status
-	// sub-step failed for a reason other than the file already existing.
+	// KindUnseeded means the status file could not be seeded, for a reason other than the file already existing.
+	// That is the status file specifically, not seed.json, which "lym shed seed" writes
+	// and this vocabulary never reports on.
 	KindUnseeded = "unseeded"
 	// KindOwnership means the seeded status file belongs to a different task's slug.
 	KindOwnership = "ownership"
@@ -46,13 +44,11 @@ const (
 	KindInterrupted = "interrupted"
 )
 
-// StepKinds lists every value step's RunE can emit as the envelope's "kind" field. A test asserts
-// this set is exactly the six declared constants above, so an undeclared seventh kind cannot ship
-// silently.
+// StepKinds lists every value step can emit as the envelope's "kind" field.
 var StepKinds = []string{KindBusy, KindUnseeded, KindOwnership, KindBootstrap, KindProducer, KindInterrupted}
 
 // KindlessRefusal wraps an arming error whose envelope must carry no kind.
-// ReportArmError prints it as a bare error line on every verb, step included.
+// Such an error is printed as a bare error line on every verb, step included.
 type KindlessRefusal struct {
 	Err error
 }
@@ -63,7 +59,7 @@ func (r KindlessRefusal) Error() string { return r.Err.Error() }
 // Unwrap returns the wrapped error.
 func (r KindlessRefusal) Unwrap() error { return r.Err }
 
-// armWayForward is the way-forward clause ReportArmError appends to a step arming refusal that names none of its own.
+// armWayForward is the way-forward clause for a step arming refusal that names none of its own.
 const armWayForward = "way forward: fix the cause this error names, then run the step again, escalating when the fix lies outside the repair verbs"
 
 // ReportArmError prints the refusal err raised while verb was being armed, and returns the exit code.
@@ -80,7 +76,7 @@ func ReportArmError(out io.Writer, verb string, err error) int {
 	return output.ErrFields(out, msg, map[string]any{"kind": KindBootstrap, "trace_file": logger.TraceFile()})
 }
 
-// bootstrapMessage is err's text followed by the generic way-forward clause, unless the text names a way forward already.
+// bootstrapMessage returns err's text followed by the generic way-forward clause, unless the text names a way forward already.
 func bootstrapMessage(err error) string {
 	msg := err.Error()
 	if !strings.Contains(msg, "way forward:") {
@@ -89,7 +85,8 @@ func bootstrapMessage(err error) string {
 	return msg
 }
 
-// childArgv builds the command line of a loop's child, after the executable, from where cmd sits in the command tree and its positional arguments:
+// childArgv builds the command line of a loop's child, after the executable,
+// from where cmd sits in the command tree and its positional arguments:
 // the subcommand names below the root, then the arguments, and no flag.
 func childArgv(cmd *cobra.Command, args []string) []string {
 	var names []string
@@ -99,31 +96,18 @@ func childArgv(cmd *cobra.Command, args []string) []string {
 	return append(names, args...)
 }
 
-// StepEnvelope builds step's full success envelope, held by the step record and printed under --full or when no record is kept, from res -- the StepResult shed.Step returned -- alongside nextPolicy (spec.Hooks.InterruptPolicyFor(res.Next), or the empty string when the hook is nil), statusFile (the shed's own StatusPath), friction (Hooks.AfterStep's return, or the empty string when the hook is nil) and progress (the recipe progress for res.Next, or nil when none is known).
-// The returned map carries exactly the documented keys below;
-// the key set is closed -- a key outside them has no test and no documented meaning:
+// StepEnvelope returns step's full success envelope for the step result res.
+// nextPolicy is what Hooks.InterruptPolicyFor returns for res.Next, and friction is what Hooks.AfterStep returns;
+// each is the empty string when its hook is nil.
+// statusFile is the shed's own status path, and progress is the recipe progress for res.Next, or nil when none is known.
 //
-//   - producer: res.Producer
-//   - outcome: string(res.Outcome)
-//   - output: res.Output
-//   - next: res.Next
-//   - state: string(res.State)
-//   - reason: res.Reason
-//   - continue: derived as res.State == shedengine.StateRunning && res.Outcome != shedengine.Yield
-//   - history_length: len(res.History)
-//   - next_interrupt_policy: nextPolicy
-//   - status_file: statusFile
-//   - friction: friction
-//   - trace_file: loc.TraceFile
-//   - friction_dir: loc.FrictionDir
-//   - scratch_dir: loc.ScratchDir
-//   - trace_id: loc.TraceID
-//   - run_id: loc.RunID
-//   - progress: the compact form of progress -- step, steps and name, without the remaining steps and without any empty key -- or nil
-//   - parent_notice: res.ParentNotice, present only when it is non-empty (an awaiting halt that carries one)
-//
-// "continue" is derived here, rather than left to the caller, so a thin external supervisor skill never carries its own copy of the State vocabulary -- it only ever branches on this one boolean.
-// A yielded step reports state running and continue false: the run is left as it was, and the loop that stepped it ends without a halt.
+// The key set is closed at: producer, outcome, output, next, state, reason, continue, history_length,
+// next_interrupt_policy, status_file, friction, trace_file, friction_dir, scratch_dir, trace_id, run_id and progress,
+// plus parent_notice only when res.ParentNotice is non-empty (an awaiting halt that carries one).
+// The progress key holds step, steps and name, without the remaining steps and without any empty key, or nil.
+// The continue key is true when res.State is running and res.Outcome is not a yield,
+// so branching on it needs no copy of the State vocabulary.
+// A yielded step reports state running and continue false: the run is left as it was, without a halt.
 func StepEnvelope(res shedengine.StepResult, nextPolicy, statusFile, friction string, loc StepLocations, progress *shedengine.Progress) map[string]any {
 	var progressValue any
 	if compact := compactProgress(progress); compact != nil {
@@ -155,7 +139,7 @@ func StepEnvelope(res shedengine.StepResult, nextPolicy, statusFile, friction st
 }
 
 // compactProgress maps p to the step envelope's progress object: step, steps and name, each omitted when zero or empty.
-// It drops the remaining steps, which only the status envelope carries, and returns nil for a nil p.
+// It drops the remaining steps and returns nil for a nil p.
 func compactProgress(p *shedengine.Progress) map[string]any {
 	if p == nil {
 		return nil
@@ -186,11 +170,11 @@ type StepLocations struct {
 	RunID       string
 }
 
-// stepErrFields builds an error envelope's extra fields: kind, transient, refusal, friction and the five location keys.
+// stepErrFields builds an error envelope's extra fields: kind, transient, refusal, friction and the location keys.
 // friction is the AfterStep hook's status, or the empty string where no step ran.
-// transient is the class name shedengine.TransientOf reports for the failure, or the empty string when it is not transient;
+// transient is the failure's transient class name, or the empty string when it is not transient;
 // it is a key, not a kind.
-// refusal is the kind shedengine.RefusalOf reports for it, or the empty string when it is no marked refusal.
+// refusal is the failure's refusal kind, or the empty string when it is no marked refusal.
 func stepErrFields(kind, transient, refusal, friction string, loc StepLocations) map[string]any {
 	return map[string]any{
 		"kind":         kind,
@@ -224,7 +208,7 @@ func shortStepEnvelope(full map[string]any, envelopePath string) map[string]any 
 // shortStepErrFields builds the short error envelope's extra fields from the full ones and the record's path.
 // The key set is closed at: kind, transient, refusal, run_id, trace_file and envelope_path.
 // A non-empty friction adds its key.
-// The error message travels beside them as output.ErrFields' own "error" key.
+// The error message travels beside them under the "error" key.
 func shortStepErrFields(full map[string]any, envelopePath string) map[string]any {
 	short := map[string]any{"envelope_path": envelopePath}
 	for _, key := range []string{"kind", "transient", "refusal", "run_id", "trace_file"} {
@@ -236,12 +220,13 @@ func shortStepErrFields(full map[string]any, envelopePath string) map[string]any
 	return short
 }
 
-// emitStep renders the full envelope, hands its bytes to rec, and only then prints to out.
-// ok selects output.Ok or output.ErrFields (msg is the error message); fields are the full envelope's;
-// shorten builds the short envelope's fields from them and the record's path.
+// emitStep hands the full envelope to rec before it prints on out,
+// and returns the full envelope's exit code in every case.
+// ok selects a success envelope or an error envelope, and msg is the error message.
+// fields are the full envelope's;
+// shorten returns the short envelope's fields for them and the record's path.
 // When the record was written and full is false, the short envelope is printed;
-// otherwise the full envelope bytes are, identical to the record.
-// It returns the full envelope's exit code in every case.
+// otherwise the full envelope is, identical to the record.
 func emitStep(out io.Writer, rec *stepRecorder, full, ok bool, msg string, fields map[string]any, shorten func(map[string]any, string) map[string]any) int {
 	var buf bytes.Buffer
 	var code int
@@ -272,22 +257,25 @@ func progressOf(routing shedengine.Routing, current string) *shedengine.Progress
 	return &p
 }
 
-// refuseArbiterAttempt prints the bootstrap refusal of a --arbiter-attempt flag on out, carrying the attempt it names, and returns the exit code.
+// refuseArbiterAttempt prints the bootstrap refusal of a --arbiter-attempt flag on out,
+// carrying the attempt it names, and returns the exit code.
 func refuseArbiterAttempt(out io.Writer, attempt, msg string) int {
 	logger.Warn("shed: step refused", "kind", KindBootstrap, "error", msg)
 	return output.ErrFields(out, msg, map[string]any{"kind": KindBootstrap, "trace_file": logger.TraceFile(), "arbiter_attempt": attempt})
 }
 
-// refuseUnarmedLoop prints the bootstrap refusal of --until-stop on a recipe that arms no loop on out, and returns the exit code.
+// refuseUnarmedLoop prints the bootstrap refusal of --until-stop on a recipe that arms no loop on out,
+// and returns the exit code.
 func refuseUnarmedLoop(out io.Writer) int {
 	msg := "shedverbs: this recipe arms no loop; way forward: run the step without --" + UntilStopFlag
 	logger.Warn("shed: step refused", "kind", KindBootstrap, "error", msg)
 	return output.ErrFields(out, msg, map[string]any{"kind": KindBootstrap, "trace_file": logger.TraceFile()})
 }
 
-// RunUntilStop is the body of `step --until-stop` after its flags are parsed, the entry an in-process driver calls and the cobra verb runs.
-// It refuses a recipe that arms no loop; for a non-empty attempt it consumes the arbiter attempt through Hooks.ConsumeAttempt before anything is read or spawned, refusing a nil hook, a busy run and a hook error with the attempt on the envelope; and then waits on the loop.
-// Before the loop is spawned it records by, the caller label, as the pending label of a halted run; a failure to record is logged and the loop is spawned anyway, since the label is for reports only.
+// RunUntilStop runs `step --until-stop` after its flags are parsed.
+// For a non-empty attempt it consumes the arbiter attempt through Hooks.ConsumeAttempt before anything is read or spawned.
+// Before the loop is spawned it records by, the caller label, as the pending label of a halted run;
+// a failure to record is logged and the loop is spawned anyway, since the label is for reports only.
 // It prints the one envelope on out and returns the exit code.
 func RunUntilStop(ctx context.Context, spec *Spec, argv []string, attempt, by string, out io.Writer) int {
 	if spec.Loop.EnvelopePath == "" {
@@ -313,7 +301,6 @@ func RunUntilStop(ctx context.Context, spec *Spec, argv []string, attempt, by st
 
 // DetachedLoopID returns the loop id that cmd's hidden flags carry in the loop's keeper or in the loop process itself.
 // It returns "" in any other invocation.
-// An arming refusal in either process reports with it, so the refusal reaches the waiter as the loop's envelope.
 func DetachedLoopID(cmd *cobra.Command) string {
 	if loopID, _ := cmd.Flags().GetString(LoopKeeperFlag); loopID != "" {
 		return loopID
@@ -322,9 +309,8 @@ func DetachedLoopID(cmd *cobra.Command) string {
 	return loopID
 }
 
-// stepCmd builds the generic `step` subcommand: the single-producer primitive an external
-// supervisor drives. This body owns nothing above shed.Step -- any run-lock probe, bootstrap, or
-// status-strand work a module needs belongs entirely to its own PreStep hook.
+// stepCmd builds the generic `step` subcommand, the single-producer primitive.
+// Any run-lock probe, bootstrap or status-strand work a module needs belongs to its own PreStep hook.
 func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         texts.Step.Use,
@@ -344,8 +330,7 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				return nil
 			}
 
-			// The loop branch returns before the in-flight record is written.
-			// The invocation carrying the flag therefore keeps no record of its own, and last_step only ever names a child's step.
+			// The invocation carrying the flag keeps no record of its own, and last_step only ever names a child's step.
 			if untilStop {
 				if spec.Loop.EnvelopePath == "" {
 					clihelp.SetExit(ctx, refuseUnarmedLoop(cmd.OutOrStdout()))

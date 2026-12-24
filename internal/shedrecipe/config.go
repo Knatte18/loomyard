@@ -1,5 +1,5 @@
-// config.go implements the typed Config accessors that every entry extracts its keys through.
-// It also implements configRejectUnknown, the unknown-key check every entry ends its extraction with.
+// config.go implements the typed Config accessors.
+// It also implements configRejectUnknown, the unknown-key check.
 
 package shedrecipe
 
@@ -14,8 +14,6 @@ import (
 // configString extracts key from cfg as a string.
 // A key that is missing, or present with an empty string, counts as absent:
 // an error when required, otherwise the zero value with a nil error.
-// A present value of any other type is an error naming key, the expected shape, and the actual type.
-// This holds whether or not key is required.
 func configString(cfg Config, key string, required bool) (string, error) {
 	raw, ok := cfg[key]
 	if !ok {
@@ -39,7 +37,6 @@ func configString(cfg Config, key string, required bool) (string, error) {
 
 // configStringSlice extracts key from cfg as a []string.
 // It accepts both a []string and a []any whose every element is a string.
-// A []any with a non-string element is an error naming key and the offending element's index.
 // A missing key, or a present empty slice of either shape, counts as absent.
 func configStringSlice(cfg Config, key string, required bool) ([]string, error) {
 	raw, ok := cfg[key]
@@ -78,7 +75,7 @@ func configStringSlice(cfg Config, key string, required bool) ([]string, error) 
 
 // configBool extracts key from cfg as a bool.
 // A missing key counts as absent: an error when required, otherwise the zero value with a nil error.
-// A bool has no empty-value absence case: false is a legitimate present value, not an absence signal.
+// A present false is a legitimate value.
 func configBool(cfg Config, key string, required bool) (bool, error) {
 	raw, ok := cfg[key]
 	if !ok {
@@ -96,8 +93,6 @@ func configBool(cfg Config, key string, required bool) (bool, error) {
 
 // configInt extracts key from cfg as an int.
 // It accepts an int, and a float64 with an integral value.
-// Decoders for different formats yield different numeric types, so the package accepts both.
-// A fractional float64 is an error naming key.
 // A missing key counts as absent: an error when required, otherwise the zero value with a nil error.
 // Zero is a legitimate present value, not an absence signal.
 func configInt(cfg Config, key string, required bool) (int, error) {
@@ -123,7 +118,6 @@ func configInt(cfg Config, key string, required bool) (int, error) {
 
 // configStringMap extracts key from cfg as a map[string]string.
 // It accepts a map[string]any whose every value is a string.
-// A non-string value is an error naming both the outer key and the offending inner key.
 // A missing key, or a present empty map, counts as absent.
 func configStringMap(cfg Config, key string, required bool) (map[string]string, error) {
 	raw, ok := cfg[key]
@@ -179,11 +173,9 @@ func configMap(cfg Config, key string, required bool) (Config, error) {
 }
 
 // configMapList extracts key from cfg as a []Config, so each element can be read with the same typed accessors.
-// It accepts a []any whose every element is a map[string]any, and a []map[string]any;
-// an element of any other type is an error naming key and the element's index.
+// It accepts a []any whose every element is a map[string]any, and a []map[string]any.
 // present reports whether key is in cfg.
-// A present empty list is not absent: it returns an empty slice with present true,
-// so a caller can tell an author mistake from a missing key.
+// A present empty list is not absent: it returns an empty slice with present true.
 func configMapList(cfg Config, key string) (out []Config, present bool, err error) {
 	raw, ok := cfg[key]
 	if !ok {
@@ -214,7 +206,7 @@ func configMapList(cfg Config, key string) (out []Config, present bool, err erro
 // so the message is deterministic across runs.
 // A cfg with only recognized keys, and a nil or empty cfg, both return nil.
 //
-// It is also called on nested maps, not only the outer one, so each nested level rejects its own unknown keys.
+// It checks only the keys of cfg itself, not those of nested maps.
 func configRejectUnknown(cfg Config, known ...string) error {
 	if len(cfg) == 0 {
 		return nil

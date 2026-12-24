@@ -1,7 +1,4 @@
-// prrework.go declares the rework round layout that a run's earlier PR-Rework rounds leave on disk;
-// it also reads the plan committed at HEAD for those rounds.
-//
-// The round layout is declared once here, by the constants below:
+// prrework.go declares the disk layout of a run's earlier PR-Rework rounds and reads their plan committed at HEAD.
 // round-<N>/ holds record.json and prior-generation/,
 // and prior-generation/ holds plan/, weaver/ and reviews/<run_subdir>/.
 
@@ -59,7 +56,7 @@ type roundRecord struct {
 }
 
 // ParseCommittedPlan parses the plan at planDir as committed at HEAD;
-// it reads every plan file through readCommitted, which takes an anchor-relative path.
+// readCommitted takes an anchor-relative path.
 // The plan it returns is the generation a rework round archives:
 // every card it carries was planned, built and committed before that round began.
 // A plan file absent at HEAD is an error wrapping fs.ErrNotExist.
@@ -78,8 +75,8 @@ func ParseCommittedPlan(planDir string, readCommitted func(anchorRel string) ([]
 }
 
 // NextReworkCardNumber returns the number a rework round's first new card takes:
-// one past the highest card of the plan committed at HEAD.
-// It reads planDir as committed at HEAD, through readCommitted;
+// one past the highest card of the plan at planDir as committed at HEAD.
+// readCommitted takes an anchor-relative path;
 // a file absent at HEAD is an error wrapping fs.ErrNotExist.
 func NextReworkCardNumber(planDir string, readCommitted func(anchorRel string) ([]byte, bool, error)) (int, error) {
 	committed, err := ParseCommittedPlan(planDir, readCommitted)

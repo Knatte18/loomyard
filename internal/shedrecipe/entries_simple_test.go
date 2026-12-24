@@ -16,11 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// nilFabricOpener is a landingshed pair-opener closure fake. It returns a typed-nil
-// *fabricengine.Fabric and a nil error, which legally satisfies NewFinalize -- it
-// constructs its resolver from the interface value the fabric handle is stored behind, and a nil
-// check on an interface holding a typed-nil pointer still passes -- without ever dereferencing the
-// handle.
+// nilFabricOpener is a fake landing pair opener that returns a typed-nil *fabricengine.Fabric and a nil error.
+// It serves a test that never dereferences the handle.
 func nilFabricOpener() (*fabricengine.Fabric, error) {
 	return nil, nil
 }
@@ -102,7 +99,7 @@ func zeroEnvField(env Env, field string) Env {
 func TestSimpleEntries_HappyPath(t *testing.T) {
 	tiergate.Require(t, 0)
 
-	// A block row's producer does no work: it returns Done at once.
+	// A block row's producer does no work.
 	t.Run("Block producer returns Done", func(t *testing.T) {
 		producer, err := blockEntry(RowIdentity{Name: "Motif"}, Config{}, Env{})
 		if err != nil {
@@ -114,7 +111,7 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 		}
 	})
 
-	// The Preflight row hands Env.PreflightStencils to its producer, so a failing check halts the row.
+	// A failing check halts the row.
 	t.Run("Preflight forwards the stencils check", func(t *testing.T) {
 		env := newTestEnv(t)
 		env.PreflightStencils = func() error { return errors.New("marker x that no value fills") }
@@ -128,7 +125,7 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 		}
 	})
 
-	// The Preflight row hands Env.PreflightDrift to its producer, so a failing check halts the row.
+	// A failing check halts the row.
 	t.Run("Preflight forwards the drift check", func(t *testing.T) {
 		env := newTestEnv(t)
 		env.PreflightDrift = func() error { return errors.New("the capture holds a retired placeholder") }
@@ -142,7 +139,7 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 		}
 	})
 
-	// The landing rows run the gate key their config or row name picks, read from the producer's told Deps.
+	// The landing rows run the gate key their config or row name picks.
 	landingRows := []struct {
 		name    string
 		entry   func(RowIdentity, Config, Env) (shedengine.ShedProducer, error)

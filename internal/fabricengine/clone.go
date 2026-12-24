@@ -24,8 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// staleFabricAnchorName is the pre-rename marker filename.
-// CloneHub refuses it rather than re-anchor at the wrong subpath.
+// staleFabricAnchorName is the old marker filename, which a clone refuses rather than re-anchor at the wrong subpath.
 const staleFabricAnchorName = lymcwd.StaleAnchorFileName
 
 const movedHubSuffix = ".old"
@@ -33,6 +32,7 @@ const movedHubSuffix = ".old"
 // DiscardWorkFlag is the clone flag that lets --reset remove a hub whose stores hold work origin lacks.
 const DiscardWorkFlag = fabriccore.CloneDiscardWorkFlag
 
+// hubWorkWayForward spells the way forward of a clone run from cwd into hubPath that is refused over work.
 func hubWorkWayForward(cwd, hubPath string, opts fabriclayout.CloneOptions, work fabriccore.HubWork) string {
 	return fabriccore.HubWorkWayForward(cwd, moveAsideWayForward(hubPath), opts, work)
 }
@@ -48,10 +48,12 @@ func hubCloneCompleted(reader *snapshotReader, hubPath string) bool {
 	return err == nil && marked
 }
 
+// primeNameOfHub returns the name of the prime worktree of the hub at hubPath.
 func primeNameOfHub(hubPath string) string {
 	return strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix)
 }
 
+// linkedWorktreeNames returns the names of the linked worktrees directly in hubPath.
 func linkedWorktreeNames(hubPath string) ([]string, error) {
 	entries, err := os.ReadDir(hubPath)
 	if err != nil {
@@ -99,7 +101,7 @@ func moveAsideWayForward(hubPath string) string {
 }
 
 // oldLayoutHub reports whether the hub at hubPath holds the old layout's board directory beside its pairs.
-// The caller has found no Bolt checkout in it.
+// hubPath must hold no Bolt checkout.
 func oldLayoutHub(hubPath string) bool {
 	info, err := os.Stat(filepath.Join(hubPath, lymdirs.OldLayoutBoardDirName))
 	return err == nil && info.IsDir()
@@ -114,7 +116,7 @@ func oldLayoutCause(hubPath string) string {
 // oldLayoutWayForward states, for the hub of l when it holds the old layout, why it has no board dir and the way forward:
 // the --reset clone that replaces the hub, or a move aside and a fresh clone.
 // It returns the empty string for any other hub.
-// It reads no work of the hub, so the clone it names never discards any; that clone's own refusal names such work.
+// The clone it names never discards any work of the hub.
 func oldLayoutWayForward(l *lymcwd.Location) string {
 	if !oldLayoutHub(l.HubPath) {
 		return ""
@@ -165,8 +167,7 @@ func hubReplacementClone(reader *snapshotReader, l *lymcwd.Location, discardsWor
 // A killed clone leaves a hub so, and so does the old layout, whose board directory sits beside the pairs.
 // The refusal names which of the two it found and the --reset clone that replaces the hub.
 // It also names the work that clone would lose.
-// Any failure to read the layout or the hub's work is carried on the refusal,
-// and an unreadable URL is named by a placeholder.
+// An unreadable URL is named by a placeholder.
 func RefuseHubWithoutBolt(l *lymcwd.Location) error {
 	boltDir := fabriclayout.BoltDir(l.HubPath)
 	if _, err := os.Lstat(filepath.Join(boltDir, ".git")); err == nil {
@@ -203,8 +204,8 @@ func RefuseHubWithoutBolt(l *lymcwd.Location) error {
 	return refused
 }
 
-// CloneResult carries the geometry that CloneHub returns once the clone, board worktree and anchor are set up.
-// It holds only git and geometry values; the CLI layer drives config materialization and junction wiring from it.
+// CloneResult carries the geometry of a hub whose clone, board worktree and anchor are set up.
+// It holds only git and geometry values.
 type CloneResult struct {
 	fabriclayout.MutationRecord
 	// HubPath is the created <name>-LYMHUB container directory.
@@ -228,9 +229,9 @@ type CloneResult struct {
 	// Warning is non-empty when the clone succeeded but left something the operator must do.
 	Warning string
 	// SeamWarning is the warning text of a failed worktree event for the prime, naming the render verb that repairs it.
-	// CloneHub leaves it empty; the wiring that follows the clone sets it.
+	// CloneHub leaves it empty.
 	SeamWarning string
-	// seed is set only by a SingleRepo clone, and marks the result for PushCloneBoard and AbandonSeededClone.
+	// seed is set only by a SingleRepo clone, and marks the result as a seeded one.
 	seed *cloneSeed
 }
 
@@ -252,12 +253,11 @@ type cloneSeed struct {
 
 // CloneHub clones the warp and weft repositories into a new hub directory and returns the resolved geometry.
 // opts.WeftURL is required; an empty opts.WarpURL is resolved from the warp binding recorded on the weft.
-// Reset removes an existing hub only after the probe has checked every argument,
+// Reset removes an existing hub only after every argument has been checked,
 // so a refused argument leaves it untouched.
-// A one-URL clone reads origin's layout first.
-// It joins an origin holding the board, or seeds one holding none under opts.SingleRepo.
-// A seeded clone sets CloneResult's seed mark, and PushCloneBoard then pushes it.
-// Any clone or worktree-add failure tears the half-built hub down;
+// A one-URL clone joins an origin holding the board, or seeds one holding none under opts.SingleRepo.
+// The caller pushes a seeded clone with PushCloneBoard.
+// Any clone or worktree-add failure removes the half-built hub;
 // if removal also fails, the error names both the original failure and the residual hub path.
 func CloneHub(cwd string, opts fabriclayout.CloneOptions) (CloneResult, error) {
 	_, res, err := runClone(cwd, opts)
@@ -277,7 +277,6 @@ func validatedRecordedAnchor(markerData []byte, source string) (string, error) {
 
 // checkedOutBranch returns the branch checked out at dir, born or unborn.
 // role names dir in the error.
-// It refuses a detached HEAD, which names no branch to pair with.
 func checkedOutBranch(repo *gitrepo.Repo, dir, role string) (string, error) {
 	var branch string
 	var detached bool
@@ -296,8 +295,8 @@ func checkedOutBranch(repo *gitrepo.Repo, dir, role string) (string, error) {
 	return branch, nil
 }
 
-// refStorageIsNotFiles reports whether the repository at dir keeps refs in a storage the in-process reads cannot parse.
-// Any other failure to read the repository reports false, and the in-process read then reports it.
+// refStorageIsNotFiles reports whether the repository at dir keeps refs in a storage that cannot be parsed in-process.
+// Any other failure to read the repository reports false.
 func refStorageIsNotFiles(dir string) bool {
 	_, err := dotgit.ListWorktrees(dir)
 	return errors.Is(err, dotgit.ErrRefStorage)
@@ -322,7 +321,7 @@ func remoteBranchNames(repo *gitrepo.Repo, dir, remote string) ([]string, error)
 	return names, nil
 }
 
-// suffixWeftPrimaryBranch checks the freshly cloned weft primary at weftPath out onto RecordsBranchName(warpBranch).
+// suffixWeftPrimaryBranch checks the freshly cloned weft primary at weftPath out onto the records branch of warpBranch.
 // When origin already carries that branch, as on a re-clone, it is adopted as a tracking local branch:
 // without the upstream, the first push would diverge permanently from an untracked fork.
 // Otherwise the branch is created fresh at the current HEAD.
@@ -412,7 +411,7 @@ func refuseUncheckedOutWarpClone(warp *gitrepo.Repo, warpWorktreePath, warpURL s
 
 // resetHub implements --reset: it removes an existing hub at hubPath, but only once it has established it is one.
 // The hub name is derived and never typed, so an unconditional removal could delete any directory that shares the name.
-// cwd is the parent directory the removal must stay inside, the only containment anchor available this early.
+// cwd is the parent directory the removal must stay inside.
 // An absent path is a silent no-op, so --reset stays idempotent.
 func resetHub(rec *Mutations, reader *snapshotReader, cwd, hubPath string, opts fabriclayout.CloneOptions) error {
 	present, err := checkResetTarget(reader, cwd, hubPath, opts)
@@ -476,7 +475,7 @@ func checkResetTarget(reader *snapshotReader, cwd, hubPath string, opts fabricla
 // hubWorkOriginLacks names the work in the hub at hubPath that a replacement would lose and origin does not hold.
 // Each linked worktree but the Bolt checkout, and each unfinished teardown, puts the hub in use.
 // The records store's commits include the board's branches, since the Bolt checkout is one of its worktrees;
-// commits only the Bolt checkout's HEAD holds are read there.
+// commits only the Bolt checkout's HEAD holds are named under that checkout.
 func hubWorkOriginLacks(reader *snapshotReader, hubPath string) (fabriccore.HubWork, error) {
 	linked, err := linkedWorktreeNames(hubPath)
 	if err != nil {
@@ -661,6 +660,10 @@ func ignoredPaths(repo *gitrepo.Repo, dir string, collapseDirs bool, pathspec ..
 	return paths, nil
 }
 
+// mayHoldWork reports whether the ignored path entry of the checkout at dir may hold work.
+// A link holds none, nor does a path lym itself writes, among them those in written.
+// With mayHoldEarlierLocks neither does a lock file an earlier layout left.
+// entry is slash-separated and relative to dir, and a directory ends in a slash.
 func mayHoldWork(dir, entry string, written []string, mayHoldEarlierLocks bool) bool {
 	if !fabriccore.IgnoredPathIsWork(entry, written, mayHoldEarlierLocks) {
 		return false
@@ -671,7 +674,6 @@ func mayHoldWork(dir, entry string, written []string, mayHoldEarlierLocks bool) 
 }
 
 // countCommitsOriginLacks counts the commits reachable from HEAD, the branches and the tags that origin lacks.
-// A remote-tracking ref covers no tag, so when the tracking refs leave a commit over, origin is asked what it advertises.
 // An origin that cannot be read holds nothing more than the tracking refs do.
 // A local tag counts as pushed when origin holds a tag of the same name whose commit records the same tree.
 // A rewrite of origin's history leaves such tags.
@@ -726,6 +728,7 @@ func tagsOriginLacksByTree(store *gitrepo.Repo, originTags map[string]string) ([
 	if err != nil {
 		return nil, err
 	}
+	// commitPair holds the commits one tag name stands for, here and on origin.
 	type commitPair struct{ local, origin string }
 	// differing maps a local tag that origin names under another commit to the two commits.
 	differing := map[string]commitPair{}
@@ -808,6 +811,7 @@ func teardownHub(rec *Mutations, cwd, hubPath string, tok createdToken, cause er
 	return cause
 }
 
+// residualHubError returns cause wrapped with the path of the hub left behind, to be removed by hand.
 func residualHubError(cause error, hubPath string) error {
 	return fmt.Errorf("%w; residual hub left at %s; remove it manually before retrying", cause, hubPath)
 }
@@ -881,8 +885,7 @@ func readJoinedBoardRecords(records *gitrepo.Repo, url string) (warp string, war
 }
 
 // PushCloneBoard pushes a clone's board to origin once its first commit is made.
-// A SingleRepo clone's result carries the seed mark,
-// and its push is the leased, ordered seed of origin's records namespace.
+// For a seeded SingleRepo clone, the push is the leased, ordered seed of origin's records namespace.
 // A failed seed push has already removed the hub, or kept it while origin may still take a pushed ref;
 // its error names the way forward.
 func PushCloneBoard(res CloneResult, rec *Mutations) error {
@@ -892,10 +895,10 @@ func PushCloneBoard(res CloneResult, rec *Mutations) error {
 	return pushCloneSeed(rec, newSnapshotReader(res.HubPath, nil), res.seed)
 }
 
-// AbandonSeededClone is the recovery for a SingleRepo clone that fails after CloneHub and before PushCloneBoard.
-// With the seed mark it removes the hub, so no hub is left for a reconcile to push unleased.
-// It then returns cause with the same clone as its way forward.
-// Without the mark it returns cause unchanged.
+// AbandonSeededClone recovers from a SingleRepo clone that fails after CloneHub and before PushCloneBoard.
+// For a seeded clone it removes the hub, so no hub is left to be pushed unleased,
+// and returns cause with the same clone as its way forward.
+// For any other clone it returns cause unchanged.
 func AbandonSeededClone(res CloneResult, rec *Mutations, cause error) error {
 	if res.seed == nil {
 		return cause

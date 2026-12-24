@@ -18,7 +18,8 @@ type ChainLink struct {
 	TaskHead string
 	// Message is the whole landing commit message, its landing trailer included.
 	Message string
-	// TrueMerge keeps TaskHead as a second parent of the landing commit; otherwise the landing squashes.
+	// TrueMerge keeps TaskHead as a second parent of the landing commit;
+	// otherwise the landing squashes.
 	TrueMerge bool
 	// MergeTask marks a link whose work is the merge itself, so only the history holds it.
 	MergeTask bool
@@ -116,8 +117,7 @@ func (f *Fabric) MergesClean(base, source string) (bool, error) {
 
 // MoveCodeTo fast-forwards the checked-out code branch and its worktree from base to tip, and reports whether it did.
 // A branch whose head is not base is left as it is, and the records side is never moved.
-// A detached HEAD, or tracked uncommitted changes, are refused with a *MergeGuardError.
-// A tip that does not descend from base is an error.
+// A refused move returns a *MergeGuardError.
 func (f *Fabric) MoveCodeTo(base, tip string) (bool, error) {
 	fail := func(err error) (bool, error) {
 		return false, fmt.Errorf("fabricengine: move the code branch from %s to %s: %w", base, tip, err)

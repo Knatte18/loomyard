@@ -1,6 +1,4 @@
 // entries_drift.go implements the Drift registry entries, one per Drift engine.
-// Each reads its keys and checks the Env.Drift seams its producer reads.
-// It hands the producer a copy of Env.Drift filled with the run-wide seat runner and clock.
 
 package shedrecipe
 
@@ -16,7 +14,7 @@ const (
 	driftKeyWayForward     = "way forward: remove the key; the on and off switch of a Drift row is its entry_gate"
 )
 
-// driftSeams are the Env.Drift seams a Drift entry checks before it builds its producer.
+// driftSeams are Env.Drift seams, each with the name of its field.
 type driftSeams []struct {
 	field string
 	seam  any
@@ -40,7 +38,7 @@ func driftDepsFrom(env Env) driftengine.Deps {
 	return deps
 }
 
-// driftSubject reads the row's required subject key and refuses a value outside the two the Drift agents read a task from.
+// driftSubject returns the task source the row's required subject key names: decision-record or board-entry.
 func driftSubject(entry string, row RowIdentity, cfg Config) (string, error) {
 	subject, err := configString(cfg, "subject", true)
 	if err != nil {
@@ -54,7 +52,7 @@ func driftSubject(entry string, row RowIdentity, cfg Config) (string, error) {
 
 // driftBaselineEntry is the Constructor for the "DriftBaseline" registry row.
 // The row's required "subject" is decision-record or board-entry.
-// The producer spawns no agent, so it checks only the Env.Drift seams it reads.
+// The producer spawns no agent, so Env needs only the Env.Drift seams the producer reads.
 func driftBaselineEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "DriftBaseline"
 	if err := configRejectUnknown(cfg, "subject"); err != nil {
@@ -88,8 +86,8 @@ func driftBaselineEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPr
 // driftExpectEntry is the Constructor for the "DriftExpect" registry row.
 // The row's required "subject" is decision-record or board-entry,
 // and its required "gates" holds exactly one entry, named expectation, which the agent's table runs at each turn end.
-// It checks Env.Seats and the Env.Drift seams the producer reads.
-// It fills the producer's seat runner, clock and gate findings file from Env.
+// Env needs Seats and the Env.Drift seams the producer reads.
+// The producer takes its seat runner, clock and gate findings file from Env.
 func driftExpectEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "DriftExpect"
 	if err := configRejectUnknown(cfg, "subject", "gates"); err != nil {
@@ -128,7 +126,8 @@ func driftExpectEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 }
 
 // driftAwaitEntry is the Constructor for the "DriftAwait" registry row.
-// The row takes no config key and spawns nothing, so it checks only the Env.Drift seams the producer reads.
+// The row takes no config key.
+// The producer spawns nothing, so Env needs only the Env.Drift seams the producer reads.
 func driftAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "DriftAwait"
 	if err := configRejectUnknown(cfg); err != nil {
@@ -150,10 +149,9 @@ func driftAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProdu
 
 // driftVerifyEntry is the Constructor for the "DriftVerify" registry row.
 // The row's required "subject" is decision-record or board-entry,
-// and its required "gates" holds exactly one entry, named judgement, which the judge's table runs at each turn end;
-// "gate_key" and every other key is refused.
-// It checks Env.Seats and the Env.Drift seams the producer reads, bar Drift.ReviewBase, whose nil lists no file.
-// It fills the producer's seat runner, clock and gate findings file from Env.
+// and its required "gates" holds exactly one entry, named judgement, which the judge's table runs at each turn end.
+// Env needs Seats and the Env.Drift seams the producer reads, bar Drift.ReviewBase, whose nil lists no file.
+// The producer takes its seat runner, clock and gate findings file from Env.
 func driftVerifyEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "DriftVerify"
 	if err := configRejectUnknown(cfg, "subject", "gates"); err != nil {

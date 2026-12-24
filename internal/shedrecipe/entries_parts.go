@@ -1,6 +1,6 @@
 // entries_parts.go holds the Constructors of the "PartsWrite" and "PartsPlanWrite" registry rows.
-// It also holds resolvePartGates, which builds the per-part gates of the PartsPlanWrite row's "part_gates" key.
-// Both entries run a told seat table on a MultiLLM producer behind loomshed.NewPlanWrite's commit decorator.
+// It also builds the per-part gates of the PartsPlanWrite row's "part_gates" key.
+// Both rows run a seat table that Env supplies, and commit once Done.
 
 package shedrecipe
 
@@ -15,10 +15,10 @@ import (
 )
 
 // PartSeats holds the per-part hooks of a PartsPlanWrite table, each keyed by a part's name.
-// Only the entry can build them; Env.PartsPlanTable receives them.
-// The table builder wires one gate, one Accept and one findings path to each writer seat.
+// Only the PartsPlanWrite entry can build them.
+// Each writer seat takes one gate spec, one Accept hook and one findings path.
 type PartSeats struct {
-	// Gates returns the gate spec of the writer seat for the named part; an error fails the table.
+	// Gates returns the gate spec of the writer seat for the named part.
 	Gates func(part string) (shuttleengine.GateSpec, error)
 	// Accept returns the hook that accepts the writer seat's result for the named part.
 	Accept func(part string) func(shuttleengine.Result) error
@@ -26,14 +26,12 @@ type PartSeats struct {
 	FindingsPath func(part string) string
 }
 
-// partsWriteEntry is the Constructor for the "PartsWrite" registry row.
-// It validates Env.PartsTable, Env.CommitParts, Env.Seats and Env.AnchorPath.
-// It resolves the row's "gates" Config key through resolveGateSpec.
-// It builds a seat-table producer with loomshed.NewPartsDirRotator as its fresh-spawn preparation.
-// The producer sits behind loomshed.NewPlanWrite's post-Done commit decorator.
-// The table arrives as a shedadapters.TableSource closure, evaluated once per Call.
-// The resolved gate is stamped onto each table it returns.
+// partsWriteEntry builds the producer of the "PartsWrite" registry row,
+// which runs the seat table Env.PartsTable supplies and commits through Env.CommitParts once Done.
 // The row carries exactly one Config key, "gates".
+// Env.PartsTable is called once per Call, and the resolved gate is stamped onto each table it returns.
+// Before a fresh spawn the producer rotates the parts directory.
+// Env.PartsTable, Env.CommitParts and Env.Seats must be non-nil, and Env.AnchorPath absolute.
 func partsWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg, "gates"); err != nil {
 		return nil, err
@@ -67,15 +65,14 @@ func partsWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProdu
 	return loomshed.NewPlanWrite(row.Name, inner, env.CommitParts), nil
 }
 
-// partsPlanWriteEntry is the Constructor for the "PartsPlanWrite" registry row.
-// It validates Env.PartsPlanTable, Env.CommitPartsPlan, Env.Seats, Env.PlanIndex and Env.Rework.ArchiveRunRecord.
-// It also requires the absolute Env.AnchorPath, Env.WorktreeRoot and Env.StencilsDir.
-// It resolves the row's "gates" key through resolveGateSpec and its "part_gates" key through resolvePartGates.
-// It builds a seat-table producer with loomshed.NewPartsPlanRotator as its fresh-spawn preparation.
-// The producer sits behind loomshed.NewPlanWrite's post-Done commit decorator.
-// The table source passes the per-part hooks to Env.PartsPlanTable.
-// It stamps the "gates" gate onto the chair of each table it returns.
+// partsPlanWriteEntry builds the producer of the "PartsPlanWrite" registry row,
+// which runs the seat table Env.PartsPlanTable supplies and commits through Env.CommitPartsPlan once Done.
 // The row carries the Config keys "gates" and "part_gates".
+// Env.PartsPlanTable receives the per-part hooks,
+// and the "gates" gate is stamped onto the chair of each table it returns.
+// Before a fresh spawn the producer rotates the earlier parts plan aside.
+// Env.PartsPlanTable, Env.CommitPartsPlan, Env.Seats, Env.PlanIndex and Env.Rework.ArchiveRunRecord must be non-nil,
+// and Env.AnchorPath, Env.WorktreeRoot and Env.StencilsDir absolute.
 func partsPlanWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg, "gates", "part_gates"); err != nil {
 		return nil, err
@@ -134,12 +131,10 @@ func partsPlanWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedP
 }
 
 // resolvePartGates reads the row's "part_gates" Config key and returns the closure that builds a part's gate spec.
-// The list is validated once, when the row is built.
-// An absent key returns a closure that gates no part; a present empty list is an error.
+// An absent key returns a closure that gates no part.
 // The one legal gate name is "plan-part".
-// It requires the absolute env.AnchorPath and env.WorktreeRoot and a non-nil env.PlanIndex.
-// Any other name is refused, and the error names it.
-// Each element yields, for a part, one shuttleengine.GateEntry whose gate is loomshed.NewPartPlanGate over that part.
+// A present list requires the absolute env.AnchorPath and env.WorktreeRoot and a non-nil env.PlanIndex.
+// Each element yields, for a part, one shuttleengine.GateEntry whose gate checks that part's plan.
 func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shuttleengine.GateSpec, error), error) {
 	elems, present, err := configMapList(cfg, "part_gates")
 	if err != nil {
@@ -151,6 +146,7 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 	if len(elems) == 0 {
 		return nil, fmt.Errorf("shedrecipe: %s: config key %q must not be an empty list; way forward: list a %q gate or remove the key", entry, "part_gates", "plan-part")
 	}
+	// element is one parsed entry of the "part_gates" list.
 	type element struct {
 		name      string
 		attempts  int

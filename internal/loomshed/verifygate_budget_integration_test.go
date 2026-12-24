@@ -1,7 +1,6 @@
 //go:build !windows
 
 // verifygate_budget_integration_test.go drives NewVerifyGate with a told time budget over a real scratch repo and shell.
-// It pins that the gate feeds its budget clock at each arrival, around each verify command and at each failure.
 
 package loomshed
 
@@ -13,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestVerifyGate_NoticesTheParentOnceItsBudgetIsSpent runs a failing verify command through three arrivals.
-// The first arrival arms the notice timer for the whole budget and cancels it once the command returns.
-// The arrival past the limit sends one notice naming the attempt and the failed run, and a later arrival sends none.
 func TestVerifyGate_NoticesTheParentOnceItsBudgetIsSpent(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

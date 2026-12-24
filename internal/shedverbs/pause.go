@@ -26,7 +26,8 @@ type pauseFlags struct {
 	by string
 }
 
-// conditional reports whether a condition flag is present; --by alone is a label, not a condition.
+// conditional reports whether a condition flag is present;
+// --by alone is a label, not a condition.
 func (f pauseFlags) conditional() bool {
 	return f.before != "" || f.after != "" || f.clear
 }
@@ -35,7 +36,6 @@ func (f pauseFlags) conditional() bool {
 // --before and --after record the condition in their slot, replacing a recorded one, and leave pause_requested alone.
 // Each also stores the --by label in its own slot, replacing the recorded label with its condition.
 // --clear removes both conditions and their labels and leaves pause_requested alone.
-// A contradictory flag set, or a target naming no producer, is an error and nothing is applied.
 func applyPauseConditions(cur shedengine.Status, flags pauseFlags, producers []shedengine.ProducerDef) (shedengine.Status, map[string]any, error) {
 	if flags.clear && (flags.before != "" || flags.after != "") {
 		return cur, nil, errors.New("shedverbs: pause --clear cannot be combined with --before or --after; way forward: run pause --clear alone, then pause --before or --after")
@@ -85,8 +85,9 @@ func applyPauseConditions(cur shedengine.Status, flags pauseFlags, producers []s
 	return cur, extras, nil
 }
 
-// pauseCmd builds the generic `pause` subcommand. pause never calls spec.BuildShed -- a nil one is
-// legal here, exactly as on status.
+// pauseCmd builds the generic `pause` subcommand from texts (build-time help text) and spec.
+// spec must be filled before the command runs;
+// a nil spec.BuildShed is legal.
 func pauseCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 	var flags pauseFlags
 	cmd := &cobra.Command{

@@ -22,7 +22,7 @@ const (
 	snapshotTaskDir = "warp"
 	// snapshotRecordsDir holds the weft worktree's uncommitted paths outside the record pathspec.
 	snapshotRecordsDir = "weft"
-	// snapshotTagMessage is the message of a snapshot tag; SnapshotTagged finds those tags by their object type.
+	// snapshotTagMessage is the message of a snapshot tag.
 	snapshotTagMessage = "snapshot of the uncommitted paths of a pair set aside before its local removal"
 )
 
@@ -37,9 +37,9 @@ type snapshotEntry struct {
 // It keeps them under a local annotated `set-aside/<slug>/<sha>` tag,
 // and it returns that tag and the paths it holds.
 // Untracked paths are included.
-// The snapshot is one parentless commit built from loose blobs, so it moves no branch and touches neither index.
-// It takes the weft write lock by one attempt,
-// and it returns an error wrapping ErrPairBusy, with nothing written, when another writer holds it.
+// The snapshot is one parentless commit, so it moves no branch and touches neither index.
+// It does not wait for the weft write lock:
+// while another writer holds it, it returns an error wrapping ErrPairBusy and writes nothing.
 // With nothing uncommitted it writes nothing and returns an empty tag.
 func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug string) (tag string, paths []string, err error) {
 	reader := newSnapshotReader(l.HubPath, nil)
@@ -154,12 +154,13 @@ type snapshotTreeNode struct {
 	dirs  map[string]*snapshotTreeNode
 }
 
+// newSnapshotTreeNode returns an empty directory of a snapshot tree.
 func newSnapshotTreeNode() *snapshotTreeNode {
 	return &snapshotTreeNode{blobs: map[string][2]string{}, dirs: map[string]*snapshotTreeNode{}}
 }
 
-// commitSnapshot writes the blobs of entries into repo, the repository at repoRoot, and assembles them into a tree.
-// It commits the tree with no parent, records the commit in rec, and returns the commit's SHA.
+// commitSnapshot commits the content of entries with no parent into repo, the repository at repoRoot.
+// It records the commit in rec, and returns the commit's SHA.
 func commitSnapshot(rec *Mutations, repo *gitrepo.Repo, repoRoot, slug string, entries []snapshotEntry) (string, error) {
 	root := newSnapshotTreeNode()
 	for _, entry := range entries {
@@ -225,7 +226,7 @@ func writeSnapshotBlob(repo *gitrepo.Repo, filePath string) (mode, blob string, 
 	return mode, blob, nil
 }
 
-// writeSnapshotTree writes node and every directory under it into repo, bottom up,
+// writeSnapshotTree writes node and every directory under it into repo,
 // and it returns node's tree SHA.
 func writeSnapshotTree(repo *gitrepo.Repo, node *snapshotTreeNode) (string, error) {
 	var entries []gitrepo.TreeObjectEntry

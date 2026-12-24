@@ -1,47 +1,38 @@
 // Package loomshed owns loom's producer constructors and its durable row names.
-// It also owns loom's status seeder and its cancellation helpers.
+// It also owns loom's status seeder.
 // Loom's producer lists live in the recipe files under contracts/recipes.
 // Tapestry's is composed from the motif and arras recipes through block rows.
-// internal/loomrecipe assembles a *shedengine.Shed from a recipe.
-// It takes told absolute paths and has no direct production import of internal/lymcwd -- see PATTERN-cwd-resolution.
 //
 // The stops its gate rows halt on each name a way forward, as contracts/specs/refusal-spec.md defines one.
-// The Weaver row reads the run record first, so a state file that cannot be read stops it without spawning anything.
 //
 // Its plan gates and the discussion gate's citation check resolve refs and symbols through a told planindex.Index,
 // so the package links no tree-sitter grammar.
-// A quarry outage in the citation check is a returned error, never a finding.
 //
-// ValidateDiscussion is shared by the following:
-// every loom record row's gate, `lym loom validate-discussion` and Darn-Write's post-session guard.
-// NewDiscussionGate maps it onto the gate contract and commits nothing.
-// The plan gate and `lym loom validate-plan` share ValidatePlan.
-// A twill Plan-Write run's gate and `lym loom validate-plan --lens-review` share ValidatePlanLensReview.
+// NewDiscussionGate maps ValidateDiscussion onto the gate contract and commits nothing.
+// ValidatePlan is the plan check, and ValidatePlanLensReview is its lens-review form.
 // Cards of batches the run record holds done are history, so their tree-dependent checks are skipped.
 // A done card is also frozen:
 // ValidatePlan appends a blocking `done-card-edited` finding when its file's hash differs from the one its batch stored.
-// An unreadable card file is a returned error.
 // Once a batch has begun, 00-overview.md outside its Card Index is frozen as well.
 // An overview whose frame differs from the one the run recorded gets a blocking `overview-frame-edited` finding.
 //
 // A split plan has checks of its own.
-// NewPartsGate maps partsparser.Validate onto the gate contract for the Parts-Write row.
-// ValidatePart is the part check of `lym loom validate-plan --part`, and the part plan gate and Accept run it too.
+// NewPartsGate is the Parts-Write row's gate over the parts.
+// ValidatePart is the check of one part's plan.
 // JoinParts re-runs it on every part before joining the parts' plans.
 //
 // Every plan gate and every `validate-plan` mode also takes a PlanContext.
-// It adds the blocking checks outside planparser,
+// It adds the blocking checks beyond the plan format's own,
 // and the PATTERN checks that read `PATTERN.md` and the base overview from PlanContext.PatternBase.
 // contracts/specs/loom-plan-checks-spec.md defines each finding.
 // The zero PlanContext skips the checks whose context field it leaves unset.
 // PlanContext.Progress, when set, is told the name of each stage of the checks as it starts.
 // A worktree with no `PATTERN.md`, or a nil PatternBase, runs no PATTERN check and reads no base.
 //
-// ValidatePlan and the part check read what the dependencies' snapshot plans create as present.
-// They read it through planparser's ahead scope.
-// They do so while the run's plan-ahead record exists and is not marked merged.
+// ValidatePlan and the part check read what the dependencies' snapshot plans create as present,
+// while the run's plan-ahead record exists and is not marked merged.
 // PlanContext.SkipAheadSnapshots sets that aside.
-// AheadSnapshotDirs names the snapshot directories, which Plan-Write reads as design context.
+// AheadSnapshotDirs names the snapshot directories, which are design context for Plan-Write.
 //
 // A plan gate that passes on informational findings alone writes them to a file under the run's told scratch directory.
 // The file is `<gate>-informational-findings.txt`.
@@ -52,7 +43,7 @@
 // The run is not halted at a later row.
 // NewUndoCleanGate fails on the same paths for a session that must never commit, and asks it to undo each change instead.
 //
-// The verify gate (NewVerifyGate) is told its verify command by the recipe's wiring and never parses the plan itself.
+// The verify gate (NewVerifyGate) runs the verify command it is told.
 // The command is the row's own `lym gate test --wait --gate <key>` call,
 // so each fix row and writer runs its own key and shares no pass with Weaver's plan-level verify.
 // The gate judges the files as the row's agent wrote them, and no step rewrites them while that agent may still edit.
@@ -60,8 +51,7 @@
 // WithFormatStepOnFix does so once a fix row hands on a finished fix, which it does as a budget-exempt Stuck.
 // A failed step is logged and changes neither verdict.
 // Told a tree scope reader, it takes the darn form; otherwise it takes the round form.
-// The form is a told reader, never inferred from the merge base reader's presence.
-// Both forms lint headroom, notebooks and comments before any test, then run the told command through verifytree.Verify.
+// Both forms lint headroom, notebooks and comments before any test, then run the told command.
 // The notebook lint fails a Jupyter notebook the branch changed that still holds outputs.
 // It never judges another notebook.
 // The gate runs no flake rerun, and the key lists the tiers it runs.
@@ -71,13 +61,12 @@
 // The darn form requires the merge base reader and has no skip path.
 // A tree-scoped diff is one wholly under the hub's configured non-production trees.
 // For one, an empty tree-scoped command runs nothing and passes, so an empty tree scope never falls back.
-// An empty told command is the gate's returned error, and so is a read error of the command, merge base or tree scope.
 // An impact-scoped pass lets through a break only the whole module shows;
 // Finalize's whole run catches it for every diff touching production code.
 // In the darn form a failed run naming failed tests alone keeps them, and the next arrival runs them alone first.
 // A told VerifyBudget notices the run's parent once the gate has run past its limit, and stops nothing.
 // Told a parent merge, a budget-only result behind its cost baselines merges the parent once and arrives again.
-// Bound: the kept tests and the budget's clock live in the gate, so a restarted driver starts both afresh.
+// Bound: a restarted driver starts the kept tests and the budget's clock afresh.
 //
 // The red-first gate (NewRedFirstGate) holds a darn writer's handoff on a bug fix until its test is shown red first.
 // An entry without the `bug` label (gateslot.BugLabel) passes at once and runs nothing.
@@ -90,19 +79,14 @@
 // A diff that adds or changes no test holds the run without spending an attempt.
 // The hold lasts until a new commit or the parent's record.
 // Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.
-// A labels or record read error is the gate's returned error.
 //
 // The Plan-Write rotation archives the prior plan and the run record,
 // so the next Weaver run starts over the new plan instead of refusing the old record's plan drift.
-// A run holding Weaver's run lock refuses the archive before any plan file moves.
 // `_lym/plan/`'s top-level files hold exactly one plan generation.
 // A retired generation lives in the rotation's archive or under `round-<N>/prior-generation/` in the rework round.
 // This package declares the round layout once.
 // The run record and the Plan-Review and Code-Review run directories are generation-scoped:
 // they move into the round with the plan, so the next generation starts with none.
-//
-// The Discussion-Write and Darn-Write producers share runAndCommit.
-// A nil commit seam is refused by name, and a commit failure is a returned error, never Stuck.
 //
 // The Darn-Write row's producer (NewDarnWrite) wraps the gated darn writer session.
 // The decision record Record-Write wrote is the writer's scope.
@@ -121,7 +105,7 @@
 // Every restore keeps each `Added after Discussion` entry the record held.
 //
 // The Sampler-Session row's producer (NewSamplerSession) keeps one interactive agent session in the run's worktree.
-// It waits in process, with no timeout, for the done flag `lym loom sampler-done` writes into the sampler record.
+// It waits, with no timeout, for the done flag `lym loom sampler-done` writes into the sampler record.
 // Judging a flag stops the session, then reads the code checkout:
 // uncommitted paths clear the flag and bring the session back;
 // a decision record with findings is Stuck with Halt; an intact record on a clean checkout is Done.
@@ -129,8 +113,8 @@
 // Every verdict, Stuck or error stops a live session, but a cancelled context leaves it running.
 //
 // OperatorWaitRows lists the rows at which a running child waits on something outside it with no agent working.
-// WaitsOnOperator reads the list.
-// Dobby and the loop's step watchdog read a step at a listed row as active, so neither ends a wait on the operator.
+// WaitsOnOperator reports whether a row is one of them.
+// A step at a listed row counts as active, so no watchdog ends a wait on the operator.
 // A wedged step there is ended only by `lym batten cancel` or the row's own halts.
 //
 // The Record-Write row's producer (NewRecordWrite) writes a darn run's decision record and support log with no agent.
@@ -165,7 +149,7 @@
 // While a dependency of the run's board entry is pending, the row yields, and its park mark in the record says so.
 // The mark names the row.
 // It is committed before the first such yield, since a yield persists nothing of its own.
-// Once none is pending, the row commits the mark's clear alone and merges the parent through its told seam.
+// Once none is pending, the row commits the mark's clear alone and merges the parent.
 // Ahead-Await then sets the merge record's aligned tip to the merged tip and clears the board's mark.
 // Last, it marks the record merged and settled.
 // Dependency-Await instead re-aligns the plan onto what landed.
@@ -183,12 +167,13 @@
 // A realigned mark whose recording did not land is cleared instead, and the fixer runs again.
 //
 // A raddle run's state is RaddleState, the run's `state.json`.
-// It is read and updated through internal/state under one lock, so a key it does not declare survives a rewrite.
-// CheckRaddleProposal is the one D6 check of a proposal on disk, and RecheckRaddleBoard is the one D8 re-check.
+// It is read and updated under one lock, and a key it does not declare survives a rewrite.
+// CheckRaddleProposal is the one check of a proposal on disk,
+// and RecheckRaddleBoard is the one re-check of it against the board as it is now.
 // NewRaddleGate maps the check onto the gate contract.
 // StoreColdProposal stores the run's first passing proposal as the cold proposal once and never overwrites it.
 //
-// The Raddle-Write row's producer (NewRaddleWrite) wraps the table-driven raddle session.
+// The Raddle-Write row's producer (NewRaddleWrite) wraps the raddle session.
 // The run's first call records its mode, and every later call and Raddle-File read it from the state.
 // The Raddle-File row's producer (NewRaddleFile) is a Go row with no agent.
 // A proposal that fails its checks goes back to Raddle-Write, and the failure after two returns halts the run.
@@ -207,7 +192,6 @@
 // each spawns no agent and is idempotent.
 // The agent Drift rows are reinvoke too: each probes for a live chair and reattaches to it.
 //
-// It declares its own unexported cancellation helpers (entryErr/cancelErr in ctx.go).
-// With them every producer written here honours two obligations that Shed cannot enforce:
+// Every producer written here honours two obligations that Shed cannot enforce:
 // it returns exactly Done, Stuck or Awaiting, and it surfaces context cancellation as a non-nil error, never as Stuck.
 package loomshed

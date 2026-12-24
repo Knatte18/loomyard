@@ -23,13 +23,13 @@ import (
 // so a pause holds a pusher only while it holds no lock that other pushers wait on.
 const pushLockGateOp = "push-lock"
 
-// coalescePush runs step under one absorbing lock, looping while step reports progressed=true.
+// coalescePush runs step under one absorbing lock until step reports progressed=false or an error,
+// and releases the lock before it returns.
 // It waits at most lockWait for the lock, and fabriclayout.LockWaitUnbounded waits until the lock is free.
 // A lock still held once the wait runs out returns an error wrapping ErrPushLockBusy, with step never run.
-// It returns on the first false or error from step and releases the lock.
 // It stays admitted through the pause gate ctx carries, else the process's, until the release.
-// A wait there that the carried gate's context ends returns that context's error, with no lock taken.
-// The end of ctx ends an unbounded wait for the lock the same way.
+// The end of the carried gate's context ends a wait at that gate, with no lock taken.
+// The end of ctx ends an unbounded wait for the lock.
 func coalescePush(ctx context.Context, lockPath string, lockWait time.Duration, step func() (progressed bool, err error)) error {
 	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
 	if err != nil {
@@ -101,7 +101,7 @@ func pushSideDetached(rec *Mutations, hubPath, side, path string, opts SyncOptio
 }
 
 // CoalescePushBothAt pushes warp and weft under fabric's absorbing push lock.
-// It loops until neither side's HEAD advances, and it honors SkipGit and SkipPush.
+// It returns once neither side's HEAD advances, and it honors SkipGit and SkipPush.
 // weftPath must be non-empty, since the lock lives under its .weft/ directory.
 // warpPath may be empty, in which case only the weft side is pushed.
 // It blocks until the lock is free.
@@ -110,8 +110,7 @@ func CoalescePushBothAt(warpPath, weftPath string, opts SyncOptions) (res fabric
 }
 
 // CoalescePushRequest pushes the sides req carries under fabric.push.lock.
-// When the lock is held, it returns nil at once with nothing pushed.
-// It leaves its commits to the lock holder through the pending flags it marked first.
+// When the lock is held, it returns nil at once with nothing pushed, and leaves its commits to the lock holder.
 // req.WeftPath must be non-empty, since the lock lives under the records worktree.
 // A takeover entry of a machine here does not hold returns a *TakeoverError, with no side pushed after the rejection.
 func CoalescePushRequest(req fabriclayout.PushSpawn, opts SyncOptions, here fabriclayout.MachineNames) (res fabriclayout.PushResult, err error) {
@@ -119,12 +118,11 @@ func CoalescePushRequest(req fabriclayout.PushSpawn, opts SyncOptions, here fabr
 }
 
 // coalescePushSides runs the two-sided rebase-free push of req under fabric.push.lock.
-// It takes the lock through acquire and flags the sides req carries as owed.
+// acquire takes that lock, and when it reports the lock held, the sides req carries stay flagged as owed.
 // A rejected records push reads on origin the run req.TeardownSlug names, or req.PauseSlug for the prime.
-// caller names the public entry point in the error for a missing weft path.
-// A process that supplied no run-records paths, or with non-zero here no status codec, is refused before the lock.
-// For the duration of the call it installs a gate deferral:
-// a pause at the gate before an acquire of the lock puts the flags of the owed sides back, and the process exits.
+// caller is the name error messages give the public entry point.
+// During the call, a pause at the gate before an acquire of the lock puts the flags of the owed sides back,
+// and the process exits.
 func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabriclayout.MachineNames, caller string, acquire func(lockPath string) (*lock.FileLock, bool, error)) (res fabriclayout.PushResult, err error) {
 	warpPath, weftPath := req.WarpPath, req.WeftPath
 	hubRoot := ""
@@ -190,7 +188,6 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 			return false, err
 		}
 
-		// The records side goes first, and the code side only once the records side landed.
 		recordsLanded := true
 		if before[pushSideRecords] != "" {
 			recordsOpts := opts

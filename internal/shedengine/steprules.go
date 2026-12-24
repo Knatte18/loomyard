@@ -72,7 +72,7 @@ func decideOutcome(facts outcomeFacts) outcomeArm {
 		// An exempt Stuck skips the budget comparison.
 		// Comparing would block the first exempt one, since the count already reads N after N counted Stucks.
 		// A generation-start Stuck is counted but never halts: it opens a new episode whose count reads 1.
-		// The boundary is exact: a budget of three performs three bounce-backs and blocks on the fourth Stuck.
+		// A budget of three performs three bounce-backs and blocks on the fourth Stuck.
 		case !facts.budgetExempt && !facts.generationStart && facts.stuckCount >= facts.budget:
 			return armBudgetHalt
 		}

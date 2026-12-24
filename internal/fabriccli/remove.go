@@ -17,13 +17,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 )
 
-// The repository sides a branch outcome names, as the reconcile fills them.
+// The repository sides a branch outcome names.
 const (
 	sideRecords = "records"
 	sideBolt    = "bolt"
 )
 
-// localReading is what the local board says about a slug's run, read when origin cannot judge it.
+// localReading is what the local board says about a slug's run.
 // ownedElsewhere is whether the entry's effective owner is another machine.
 // done is whether the entry's task status is done.
 type localReading struct {
@@ -31,35 +31,34 @@ type localReading struct {
 	done           bool
 }
 
-// remover carries the seams `lym fabric remove` wires and its test fakes.
-// exemptAll lets every live pause entry pass this process's network gate and returns the restore.
-// gone reports whether the slug's task worktree is gone.
-// reconcile runs the run-scope origin reconcile of the slug.
-// local reads what the local board says about the slug.
-// teardown removes the pair.
-// settle drops the slug's pending-teardown record once nothing of its pair remains.
-// It reports whether it dropped one, with the removal result of that settling,
-// and its refusal of a held lock names rerun.
+// remover carries the fakeable seams of `lym fabric remove`.
 type remover struct {
+	// exemptAll lets every live pause entry pass this process's network gate and returns the restore.
 	exemptAll func() (restore func())
-	gone      func(slug string) (bool, error)
+	// gone reports whether the slug's task worktree is gone.
+	gone func(slug string) (bool, error)
+	// reconcile runs the run-scope origin reconcile of the slug.
 	reconcile func(slug string) (fabriclayout.OriginReport, error)
-	local     func(slug string) (localReading, error)
-	teardown  func(ctx context.Context, req pairteardown.Request) (pairteardown.Result, error)
-	settle    func(slug, rerun string) (fabriclayout.RemoveResult, bool, error)
+	// local reads what the local board says about the slug.
+	local func(slug string) (localReading, error)
+	// teardown removes the pair.
+	teardown func(ctx context.Context, req pairteardown.Request) (pairteardown.Result, error)
+	// settle drops the slug's pending-teardown record once nothing of its pair remains.
+	// It reports whether it dropped one, with the removal result of that settling,
+	// and its refusal of a held lock names rerun.
+	settle func(slug, rerun string) (fabriclayout.RemoveResult, bool, error)
 }
 
 // run removes the pair of slug.
-// The gate exemption is taken first and restored on return, so the removal's own network calls pass under any pause.
+// The gate exemption lasts only for this call, so the removal's own network calls pass under any pause.
 // A pair whose task worktree is gone takes no reconcile, since there is no pair worktree to reconcile:
 // the local board decides its verdict, as for an unreachable origin.
 // An ended or owned_elsewhere verdict removes the pair locally.
 // A requested --remote is dropped, and the result names it.
 // Any other verdict removes it with the quiet wait, passing force and remote through unchanged.
 // A pair whose agents are idle at a question skips that wait.
-// A refusal or a reconcile error returns before the removal starts.
 // With remote, a slug of which nothing remains settles the unfinished teardown a pending record names,
-// and the result's one step is that settling; with no record to settle, the removal's pair-not-found refusal stands.
+// and the result's one step is that settling.
 func (r remover) run(ctx context.Context, slug string, force, remote bool) (pairteardown.Result, error) {
 	restore := r.exemptAll()
 	defer restore()
@@ -121,7 +120,6 @@ func (r remover) run(ctx context.Context, slug string, force, remote bool) (pair
 }
 
 // settleGonePair settles the unfinished teardown of slug, of whose pair nothing remains.
-// A pending record names this removal as its re-run while nothing is left for the removal itself to do.
 // notFound is the removal's refusal, returned unchanged when no record is settled.
 func (r remover) settleGonePair(slug string, notFound error) (pairteardown.Result, error) {
 	rerun := "lym fabric remove " + slug + " --remote"
@@ -170,10 +168,10 @@ func removeVerdict(report fabriclayout.OriginReport, slug string, local localRea
 	return "", nil
 }
 
-// stoppedRemoveRefusal builds the refusal for a stopped entry from the first branch that stops it.
+// stoppedRemoveRefusal returns the refusal for a stopped entry from the first branch that stops it.
 // It returns nil when no branch refuses the removal.
 // The entry's own way forward is never used: it can hold the gone branch's text, which names the refused verb.
-// A busy records branch of the slug and a busy shared branch stop nothing here, as the reconcile judges them.
+// A busy records branch of the slug and a busy shared branch stop nothing here.
 func stoppedRemoveRefusal(slug string, branches []fabriclayout.BranchOutcome) error {
 	for _, branch := range branches {
 		if !stopsRemoval(branch.State) {
@@ -207,7 +205,6 @@ func stopsRemoval(state fabriclayout.BranchState) bool {
 
 // readLocalReading reads the local board for slug.
 // It reports whether the effective owner of the entry is another machine, and whether the entry reads done.
-// An unreadable board, or an owner the board cannot resolve, is returned as an error.
 func readLocalReading(prime *lymcwd.Location, slug string) (localReading, error) {
 	options := pairteardown.HubSeamOptions(prime)
 	machine, err := options.Machine()
@@ -237,10 +234,9 @@ func readLocalReading(prime *lymcwd.Location, slug string) (localReading, error)
 }
 
 // reconcileForRemove runs the run-scope origin reconcile of slug from the prime.
-// It uses the seams pairteardown builds for a hub and logs each entry of the report's mutation record.
+// It logs each entry of the report's mutation record.
 // A hub whose warp or weft repository has no origin remote has nothing to judge against,
 // so it reads as an unreachable origin and the local board decides.
-// Any other failure to read the remote, such as a config git cannot parse, fails the removal.
 // The run scope tears no pair down, so the report never shows the slug's pair already removed.
 func reconcileForRemove(prime *lymcwd.Location, td *pairteardown.Teardown, slug string) (fabriclayout.OriginReport, error) {
 	recordsRoot, err := fabricengine.RecordsRepoRoot(prime)

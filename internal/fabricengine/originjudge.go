@@ -20,7 +20,7 @@ type reconcileReader struct {
 }
 
 // reader returns the snapshot reader of the reconcile's fields.
-// Only a transport failure of the read of origin is a *fieldReadError, so that alone is retried.
+// Only a transport failure of the read of origin is retried.
 func (r *reconcileReader) reader() *snapshotReader {
 	reader := newSnapshotReader(r.l.HubPath, nil)
 	reader.network = r.opts.Context
@@ -38,6 +38,7 @@ func (r *reconcileReader) reader() *snapshotReader {
 	return reader
 }
 
+// readTargets fills facts with the reconcile's scope, retry settings and targets, and keeps the targets on r.
 func (r *reconcileReader) readTargets(reader *snapshotReader, facts *fabriccore.ReconcileFacts) error {
 	targets, pairs, warpDir, recordsDir, pairAbsent, err := originTargets(reader, r.l, r.scope)
 	if err != nil {
@@ -67,6 +68,8 @@ func (r *reconcileReader) readTargets(reader *snapshotReader, facts *fabriccore.
 	return nil
 }
 
+// readOriginHeads fills snapshot with the branch heads on origin for both repositories and for each target.
+// The targets must have been read first.
 func (r *reconcileReader) readOriginHeads(snapshot *fabriccore.Snapshot) error {
 	codeDir, recordsDir := snapshot.Reconcile.CodeDir, snapshot.Reconcile.RecordsDir
 	warpHeads, recordsHeads, err := lsRemoteOnce(r.reads.repo(codeDir), r.reads.repo(recordsDir), codeDir, recordsDir, r.opts)
@@ -111,6 +114,8 @@ func (r *reconcileReader) fetchMoved(facts *fabriccore.ReconcileFacts) error {
 	return nil
 }
 
+// readBranches fills each target in facts with what its branch is judged on, and marks facts as judged.
+// The targets must have been read first.
 func (r *reconcileReader) readBranches(reader *snapshotReader, facts *fabriccore.ReconcileFacts) error {
 	for i, target := range r.targets {
 		r.opts.verdictHook()

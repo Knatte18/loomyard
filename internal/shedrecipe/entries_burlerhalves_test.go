@@ -25,7 +25,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// writeFixRound writes the accepted round 1 a fix row works on into runDir: the review, its acceptance record and the usage record.
+// writeFixRound writes the accepted round 1 a fix row works on into runDir:
+// the review, its acceptance record and the usage record.
 func writeFixRound(t *testing.T, runDir string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("review\n"), 0o644); err != nil {
@@ -42,7 +43,7 @@ func writeFixRound(t *testing.T, runDir string) {
 
 // writeJudgedRoundOne writes the files of a complete round 1 the segment's Bouncer judged CONTINUE into runDir,
 // so the next review call builds a round-2 context.
-// The fixer-report is the one the engine writes itself when no fixer is spawned.
+// The fixer-report is that of a round where no fixer is spawned.
 func writeJudgedRoundOne(t *testing.T, runDir string) {
 	t.Helper()
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
@@ -63,10 +64,9 @@ func writeJudgedRoundOne(t *testing.T, runDir string) {
 	}
 }
 
-// captureReview constructs a BurlerReview entry from cfg and env, drives one Call so env.Burler's shedfake.BurlerHalfRunner records the Profile and RunOpts it was handed, and returns them.
-// Call's own return values are ignored:
-// the unscripted fake returns a zero burlerengine.ReviewResult with a nil error, which the producer's outcome switch does not recognise, so Call itself returns a non-nil error on every path here.
-// That error is not this helper's concern, only what the runner recorded is.
+// captureReview returns the Profile and RunOpts that one Call of a BurlerReview entry,
+// built from cfg and env for the row name, hands to env.Burler for Review.
+// env.Burler must be a *shedfake.BurlerHalfRunner.
 func captureReview(t *testing.T, name string, cfg Config, env Env) (burlerengine.Profile, burlerengine.RunOpts) {
 	t.Helper()
 	producer, err := burlerReviewEntry(reviewRow(name), cfg, env)
@@ -83,7 +83,11 @@ func captureReview(t *testing.T, name string, cfg Config, env Env) (burlerengine
 	return fake.GotReviewProfiles[0], fake.GotReviewOpts[0]
 }
 
-// captureFix constructs a BurlerFix entry from cfg and env, accepts a round-1 review in the run directory the row's run_subdir names, with a usage record of recorded fans, so the producer reaches its runner, drives one Call and returns the Profile and RunOpts env.Burler's fake recorded for Fix.
+// captureFix returns the Profile and RunOpts that one Call of a BurlerFix entry,
+// built from cfg and env for the row name, hands to env.Burler for Fix.
+// env.Burler must be a *shedfake.BurlerHalfRunner.
+// Before the Call it writes an accepted round 1, with a usage record of recorded fans,
+// into the run directory that cfg's run_subdir names.
 func captureFix(t *testing.T, name string, cfg Config, env Env) (burlerengine.Profile, burlerengine.RunOpts) {
 	t.Helper()
 	producer, err := burlerFixEntry(reviewRow(name), cfg, env)
@@ -323,9 +327,6 @@ func TestBurlerReviewEntry_ProfileMapping(t *testing.T) {
 	})
 }
 
-// TestBurlerReviewEntry_RubricStencil covers the profile.rubric_stencil key:
-// resolving a seeded stencil's content into Profile.Rubric, stripping a leading stamp banner from it, the rubric/rubric_stencil mutual-exclusivity rule, an unseeded stencil name,
-// and the empty-Env.StencilsDir construction error being scoped to the rubric_stencil path only.
 func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 	tiergate.Require(t, 0)
 	stencilCfg := Config{
@@ -457,10 +458,6 @@ func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 	})
 }
 
-// TestBurlerHalfEntries_EnvFallback covers the model and timeout_s resolution both entries share:
-// each half's model is the first pick of its list in its row's segment and a row has no key to change it;
-// a row omitting timeout_s takes env.ReviewTimeout and a row setting it overrides the Env value;
-// both absent with an empty Env leaves the zero values.
 func TestBurlerHalfEntries_EnvFallback(t *testing.T) {
 	tiergate.Require(t, 0)
 	halves := []struct {
@@ -545,9 +542,6 @@ func TestBurlerHalfEntries_EnvFallback(t *testing.T) {
 	}
 }
 
-// TestBurlerReviewEntry_ClusterFan covers how a review row's per-round fan lists form from the settings the row names and the recipe profile's fans:
-// round 1's profile carries the list's first entry, the round's usage record carries both names, and a setting's list naming a fan beside the recipe's own is a construction error.
-// It also covers the row's segment's review key reaching the reviewer's model key.
 func TestBurlerReviewEntry_ClusterFan(t *testing.T) {
 	tiergate.Require(t, 0)
 	type recordedFans struct {
@@ -555,7 +549,8 @@ func TestBurlerReviewEntry_ClusterFan(t *testing.T) {
 		FixFan       string `yaml:"fix_fan"`
 		FansRecorded bool   `yaml:"fans_recorded"`
 	}
-	// A settings key present in a row's settings map makes the row name that setting: loom.reviewer_fan under reviewer_fan_setting, loom.fixer_fan under fixer_fan_setting.
+	// A settings key present in a row's settings map makes the row name that setting:
+	// loom.reviewer_fan under reviewer_fan_setting, loom.fixer_fan under fixer_fan_setting.
 	tests := []struct {
 		name         string
 		settings     map[string]any
@@ -637,10 +632,6 @@ func TestBurlerReviewEntry_ClusterFan(t *testing.T) {
 	})
 }
 
-// TestBurlerHalfEntries_ColorSegment covers the optional per-half keys that map onto the profile, color_segment, role_prefix and language-skills:
-// an absent color_segment keeps the zero segment, which the engine reads as the review color, a legal segment reaches the profile, and an unknown one is refused naming the key and the legal segments.
-// A role_prefix reaches the profile, an absent one leaves it empty, and a value that is no role is refused naming the key and the value.
-// language-skills true reaches the profile, and a non-boolean value is refused naming the key.
 func TestBurlerHalfEntries_ColorSegment(t *testing.T) {
 	tiergate.Require(t, 0)
 	entries := []struct {
@@ -803,8 +794,6 @@ func TestBurlerHalfEntries_RunDirectory(t *testing.T) {
 	})
 }
 
-// TestBurlerFixEntry_RoutesDecisionFindingsThroughEnvNotifyParent proves a BurlerFix row built under an Env carrying a NotifyParent posts the accepted review's decision-class finding through it and routes the finding out of the fixer's work.
-// It proves a row with decisions_escalated set posts nothing and still routes the finding out of the fixer's work.
 func TestBurlerFixEntry_RoutesDecisionFindingsThroughEnvNotifyParent(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -851,8 +840,6 @@ func TestBurlerFixEntry_RoutesDecisionFindingsThroughEnvNotifyParent(t *testing.
 	}
 }
 
-// TestBurlerFixEntry_GateConfig covers the "gates" Config key burlerFixEntry resolves through resolveRowGateSpec into RunOpts.Gate:
-// a "gates" list is accepted at row level and selects the matching validator.
 func TestBurlerFixEntry_GateConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("RowLevelGatesAccepted", func(t *testing.T) {
@@ -928,7 +915,8 @@ func TestBurlerFixEntry_GateConfig(t *testing.T) {
 		}
 	})
 
-	// A round with no usage record is refused by a row naming a fixer fan setting whatever its value, and run solo by a row naming none.
+	// A round with no usage record is refused by a row naming a fixer fan setting whatever its value,
+	// and run solo by a row naming none.
 	t.Run("NamedSettingRequiresTheRecordedRound", func(t *testing.T) {
 		tests := []struct {
 			name    string
@@ -1033,11 +1021,10 @@ func TestBurlerHalfEntries_ConstructionFailures(t *testing.T) {
 	})
 }
 
-// TestBurlerHalfEntries_FileSetErrorsNameTheirOwnMap pins the entry/field qualification on profile.target and profile.fasit errors.
-// The two maps carry identical key sets, so without it a recipe author with a typo in one of them is told which key and never which map.
-// The two error strings are byte-identical.
 func TestBurlerHalfEntries_FileSetErrorsNameTheirOwnMap(t *testing.T) {
 	tiergate.Require(t, 0)
+	// profile.target and profile.fasit carry identical key sets,
+	// so an error that leaves out the map name does not tell a recipe author which of the two holds a typo.
 	tests := []struct {
 		name    string
 		profile map[string]any

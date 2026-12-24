@@ -12,11 +12,9 @@ import (
 )
 
 // NewCleanGate returns a must-pass shuttleengine.Gate.
-// The gate fails while git reports an uncommitted or untracked path in worktreeRoot; ignored files do not count.
+// The gate fails while worktreeRoot has an uncommitted or untracked path; ignored files do not count.
 // It exists so a writing session cannot end with a stray file, such as a shell redirect's output.
-// Such a file would halt a later row, such as Finalize.
 // The findings name every path and ask the session to commit what belongs to its change and delete the rest.
-// A failure to read git is a returned error, since it is no defect the session can fix.
 func NewCleanGate(worktreeRoot string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		dirty, err := verifytree.DirtyPaths(worktreeRoot)
@@ -30,8 +28,9 @@ func NewCleanGate(worktreeRoot string) shuttleengine.Gate {
 	}
 }
 
-// NewUndoCleanGate returns a must-pass shuttleengine.Gate that fails on the same paths as NewCleanGate.
-// It serves a session that must never commit, such as the Describe lead, whose edit would land after code review.
+// NewUndoCleanGate returns a must-pass shuttleengine.Gate.
+// The gate fails while worktreeRoot has an uncommitted or untracked path; ignored files do not count.
+// It serves a session that must never commit.
 // The findings name every path.
 // They ask the session to put each changed file back as the task branch holds it.
 // They also ask it to delete each file it created, and never to commit.

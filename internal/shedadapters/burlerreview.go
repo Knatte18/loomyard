@@ -1,8 +1,4 @@
 // burlerreview.go implements BurlerReviewProducer, the shedadapters adapter over a round's review half.
-// It resolves the round to review from disk and hydrates prior rounds into the profile.
-// It runs one reviewer session with a bounded retry on died or timeout.
-// It records the accepted review in the round's acceptance record.
-// It hands off to the segment's fix row as a routine Stuck, never Done.
 // It also declares BurlerHalfRunner and BurlerHalfDeps, the seam and collaborators both halves' producers share.
 
 package shedadapters
@@ -29,7 +25,7 @@ const (
 	burlerFixEngineLabel    = "burler-fix"
 )
 
-// BurlerHalfRunner is the narrow seam the review and fix producers drive one half of a burler round through.
+// BurlerHalfRunner is the narrow seam through which one half of a burler round, review or fix, is driven.
 // Review and Fix spawn a half.
 // ProbeReview and ProbeFix report what became of a previous session's half.
 // ResumeReview and ResumeFix complete a half that is still live.
@@ -51,7 +47,7 @@ type BurlerHalfDeps struct {
 	Runner BurlerHalfRunner
 	// Models holds the per-round review and fix model lists; each round runs on the pick for its number.
 	Models burlerengine.RoundModels
-	// Fans holds the segment's per-round reviewer and fixer fan lists, read by the review producer.
+	// Fans holds the segment's per-round reviewer and fixer fan lists, for the review half.
 	// Nil is a row that records no names and runs its profile's own ClusterFan.
 	Fans *RoundFans
 	// RequiresFans makes the fix producer read the review producer's recorded fan names and refuse a round with none.
@@ -61,17 +57,17 @@ type BurlerHalfDeps struct {
 	// Empty keeps no findings file.
 	GateFindingsPath string
 	// NotifyParent posts one line to the run's parent.
-	// The fix producer sends a round's decision-class findings through it, keeping them out of the fixer's work.
+	// On the fix half, a round's decision-class findings go through it and are kept out of the fixer's work.
 	// Nil sends nothing and keeps every finding as fixer work.
 	NotifyParent func(line string) error
 	// DecisionsEscalated marks a fix row whose segment's Bouncer escalates decision-class findings to the parent itself.
 	// Such a row keeps the findings out of the fixer's work and posts no notice of its own.
 	DecisionsEscalated bool
-	// Assist is the segment's assistant reviewer settings, read by the review producer; the zero value runs no assistant.
+	// Assist is the segment's assistant reviewer settings, for the review half; the zero value runs no assistant.
 	Assist AssistSettings
-	// Parent is the segment's parent seat, read by the review producer; nil asks the parent nothing.
+	// Parent is the segment's parent seat, for the review half; nil asks the parent nothing.
 	Parent *ParentReviewSeat
-	// Snapshot names the round's review target by an id, read by the review producer.
+	// Snapshot names the round's review target by an id, for the review half.
 	// Nil records no target id, so every round counts as changed and no changes file is built.
 	Snapshot *TargetSnapshot
 	// DecisionRecordPath is the decision record whose added entries the round's start records; empty records none.
@@ -83,14 +79,14 @@ type BurlerHalfDeps struct {
 	// HardenerRound marks a hardener segment's review.
 	// Its round check holds no finding to the BLOCKING or changed-file rules.
 	HardenerRound bool
-	// GotoVerb is the command, short of its --to flag, that sends the run back to a row, read by the fix producer.
-	// The producer's refusals name it in their way forward.
+	// GotoVerb is the command, short of its --to flag, that sends the run back to a row, for the fix half.
+	// A refusal on the fix half names it in its way forward.
 	// Empty names the loom verb.
 	GotoVerb string
-	// ResumeVerb is the command that resumes the run, read by the fix producer for the way forward of a halt.
+	// ResumeVerb is the command that resumes the run, named in the way forward of a halt on the fix half.
 	// Empty names the loom verb.
 	ResumeVerb string
-	// Diff reads the unified diff a spawned reviewer is given in pieces, read by the review producer once per spawning call.
+	// Diff reads the unified diff a spawned reviewer is given in pieces, once per call that spawns one.
 	// Nil gives no diff, and so does a failed read, which is logged.
 	Diff func() (string, error)
 	// Rubric reads the rubric a round's reviewers are given, rendered for the round's review model choice.
@@ -101,11 +97,14 @@ type BurlerHalfDeps struct {
 	Rubric func(review shuttleengine.ModelChoice) (string, error)
 }
 
-// AssistSettings is one review segment's assistant reviewer seat: the per-round model and fan lists, the keys they came from and the assistant's run bound.
+// AssistSettings is one review segment's assistant reviewer seat:
+// the per-round model and fan lists, the keys they came from and the assistant's run bound.
 type AssistSettings struct {
-	// Models holds one model choice per round, the last entry serving every later round; an entry with no model runs no assistant that round.
+	// Models holds one model choice per round, the last entry serving every later round;
+	// an entry with no model runs no assistant that round.
 	Models []shuttleengine.ModelChoice
-	// Fans holds one fan name per round in the fan-list grammar, the last entry serving every later round; an empty entry runs the assistant solo.
+	// Fans holds one fan name per round in the fan-list grammar, the last entry serving every later round;
+	// an empty entry runs the assistant solo.
 	Fans []string
 	// ModelKey and FanKey name the config keys the two lists came from.
 	ModelKey shuttleengine.ModelKey
@@ -131,8 +130,8 @@ func (a AssistSettings) pick(round int) (shuttleengine.ModelChoice, string) {
 	return choice, roundFan(a.Fans, round)
 }
 
-// checkHalfProducerArgs returns the constructor error of a half producer named name under label, or nil.
-// It is a distinct error for each of: a nil runner, an empty name, an empty runDir and a runDir that is not absolute.
+// checkHalfProducerArgs returns nil when haveRunner is true, name is not empty and runDir is an absolute path,
+// and otherwise the constructor error of a half producer named name under label.
 func checkHalfProducerArgs(name, label string, haveRunner bool, runDir string) error {
 	switch {
 	case !haveRunner:
@@ -151,12 +150,8 @@ func checkHalfProducerArgs(name, label string, haveRunner bool, runDir string) e
 //
 // Call returns shedengine.Stuck on every successful review and never shedengine.Done.
 // That Stuck is a routine hand-off to the segment's fix row via the row's OnStuck, never a real stuck condition.
-// A review that was not accepted after the bounded retry is a hard error rather than Stuck.
-// The Bouncer tells its seed call from its judge call by the round artifacts on disk,
-// so a failed review returning Stuck with no review written would be misread as a seed call.
 //
-// Every hand-back is BudgetExempt:
-// the segment's budget on judged rounds is the Bouncer row's own check, and this row has no counted exit.
+// Every hand-back is BudgetExempt, since this row has no counted exit.
 type BurlerReviewProducer struct {
 	name   string
 	runner BurlerHalfRunner
@@ -192,9 +187,7 @@ var _ shedengine.ShedProducer = (*BurlerReviewProducer)(nil)
 // profile is a template; each round overwrites its per-round fields, such as ReviewPath and FocusDirective.
 // When deps.Rubric is set, it overwrites Rubric too, with that seam's answer.
 // opts is a template whose Round, Review and Fix fields are overwritten per attempt, the last two from deps.Models.
-// A nil now defaults to time.Now.
-// The injected clock resolves the archive filename's same-second collision suffix and stamps a parent-review ask.
-// It returns a distinct error for each of: a nil runner, an empty name, an empty runDir and a runDir that is not absolute.
+// now is the producer's clock, and a nil now defaults to time.Now.
 // It never stats, creates or otherwise touches runDir; creating it is Call's job.
 func NewBurlerReviewProducer(name string, deps BurlerHalfDeps, profile burlerengine.Profile, opts burlerengine.RunOpts, runDir string, now func() time.Time) (*BurlerReviewProducer, error) {
 	if err := checkHalfProducerArgs(name, burlerReviewEngineLabel, deps.Runner != nil, runDir); err != nil {
@@ -208,13 +201,13 @@ func NewBurlerReviewProducer(name string, deps BurlerHalfDeps, profile burlereng
 }
 
 // recordRoundStart writes round's snapshot record when none exists yet.
-// It fills the fix scope and target paths from the stored profile.
-// It fills the target id from the snapshot, and the digests of the added decisions and rulings from the decision record.
+// The record holds the fix scope, the target paths and id,
+// and the digests of the decision record's added decisions and rulings.
 // A record already there is kept.
 // A retried attempt, a resumed reviewer or a half run again therefore never moves the round's start.
 // The start stays before a dead fixer's partial edits.
-// A failed id or digest read leaves that field empty and a failed write is logged;
-// neither fails the round, since a round with no record or no target id only counts as changed.
+// A failed id or digest read leaves that field empty, and a failure is only logged;
+// it never fails the round, since a round with no record or no target id only counts as changed.
 // It also writes the round's changes file when the round's start allows one.
 func (p *BurlerReviewProducer) recordRoundStart(round int) {
 	p.recordRoundChanges(round)
@@ -302,33 +295,25 @@ func (p *BurlerReviewProducer) roundProfile(round int, fan, rubric string) burle
 }
 
 // Call runs one review.
-// It resolves the round to review from disk.
-// When that round is already reviewed or still unjudged, it hands control on without spawning.
-// Otherwise it builds the round's profile and runs at most two attempts.
-// A second attempt runs only after a died or timeout first attempt, or one whose chair spawned the wrong fork count.
-// The outcome is mapped onto shedengine's contract.
-//
 // The round to review is the highest complete round's successor;
-// it is taken only when that round carries a parsing Bouncer verdict and ledger.
+// it is taken only when that complete round carries a verdict and ledger that parse.
 // Otherwise this call hands the review of the round still owed a verdict straight on, spawning nothing.
-// The hand-back is BudgetExempt, so the fix row passes it to the Bouncer.
 // A round whose review already carries an acceptance record is handed on the same way,
 // so a restart with the fixer pending resumes at the fix row without re-running the reviewer;
 // that hand-on first settles the round's parent-review ask, as an accepted review does.
+// Any other round gets at most two attempts.
+// A second attempt runs only after a died or timeout first attempt, or one whose chair spawned the wrong fork count.
 //
-// A row with a parent seat asks the run's parent orch before the probe and before any spawn.
-// A seat that asks before the judge leaves its asks to the segment's Bouncer.
-// It tells the round's table the ask's number.
+// A row with a parent seat asks the run's parent orch before the probe and before any spawn,
+// except that a seat that asks before the judge does not ask here.
 // A live reviewer is probed before anything is archived, since archiving renames the file it is about to write.
-// On a row with fan lists, the round's reviewer and fixer fan names go into its usage record before the first spawn;
-// a failed write is a failure exit with nothing spawned.
+// On a row with fan lists, the round's reviewer and fixer fan names go into its usage record before the first spawn.
 // Every return without an accepted review archives the round's review, fixer report and acceptance record first.
 // Two exits archive nothing.
 // The first is a reviewer that could not be stopped, since a live session may still be writing its files.
 // The second is a cancellation observed after the review was accepted and recorded.
 //
-// No mid-run cancellation bridge is installed, because burlerengine exposes no pause seam:
-// a cancel is observed only once the review reaches a terminal outcome or its own timeout elapses.
+// A cancel is observed only once the review reaches a terminal outcome or its own timeout elapses.
 func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name, burlerReviewEngineLabel); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -432,8 +417,8 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 			}
 		}
 
-		// A leftover file at the round's own paths is renamed to a stamped sibling;
-		// passing it to a run would fail that run's spec validation, which rejects a pre-existing output file.
+		// A run's output files must not exist when it starts,
+		// so a leftover file at the round's own paths has to be moved out of the way.
 		if err := archiveStaleOutputs(paths, p.now); err != nil {
 			if cerr := cancelErr(ctx, p.name, burlerReviewEngineLabel); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr
@@ -524,8 +509,7 @@ func (p *BurlerReviewProducer) readDiff(round int) string {
 
 // forkMismatchError builds the failure of a round whose two attempts both failed, one of them on the chair's fork count.
 // It names each attempt by its error, or by its outcome when it has none.
-// The message carries the chair's strand and the session states the chair passed through,
-// so the halt note says how the chair ended.
+// The message carries the chair's strand and the session states the chair passed through.
 // The result wraps secondErr when it is set.
 func forkMismatchError(name string, round int, first, second burlerengine.ReviewResult, firstErr, secondErr error) error {
 	describeAttempt := func(attempt int, result burlerengine.ReviewResult, err error) string {
@@ -573,15 +557,13 @@ func (p *BurlerReviewProducer) unstoppedExit(ctx context.Context, err error) (sh
 }
 
 // acceptedExit maps a review that reached `OutcomeDone` to the round's result, whether it was spawned or resumed.
-// It records the accepted review's digest in the round's acceptance record.
+// It records the accepted review's digest in the round's acceptance record;
+// a review with no record would be reviewed again on resume.
 // It then settles the round's parent-review ask numbered parentAsk, 0 for none.
 // It merges the lenses and the review half's usage into the round's usage record;
 // it leaves the fan names the spawn recorded as they are.
 // It returns Stuck with the review as Path, BudgetExempt.
-// A failed acceptance write is a hard error with the round's paths archived.
-// A review with no record would be reviewed again on resume.
-// A cancellation observed after the record was written still yields an error,
-// but the accepted review and its record survive.
+// The accepted review and its record survive a cancellation observed after the record was written.
 func (p *BurlerReviewProducer) acceptedExit(ctx context.Context, round int, result burlerengine.ReviewResult, parentAsk int, archiveRound func()) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := writeAcceptance(p.runDir, round, result.Digest); err != nil {
 		archiveRound()
@@ -648,11 +630,11 @@ func reviewHalfUsage(model shuttleengine.ModelChoice, half burlerengine.Half) ha
 // It never builds that table from config edited since that attempt.
 // A round with no recorded attempt is probed as the bare round with no assistant.
 //
-// It reports handled=false whenever the caller should proceed to its ordinary archive-then-spawn path:
-// the reviewer is not live, or the resumed reviewer had already died, timed out, or failed on the fork count.
-// The resumed-reviewer cases fall through to a fresh attempt 1.
+// It reports handled=false when the reviewer is not live,
+// or the resumed reviewer had already died, timed out, or failed on the fork count;
+// the round's files are then still to be archived and a fresh attempt 1 spawned.
 // Every other case reports handled=true along with the outcome, output pointer and error to return.
-// A live reviewer is resumed and mapped the same way as a spawned one.
+// A resumed reviewer's result is mapped the same way as a spawned one's.
 //
 // A probe error and a resume error wrapping `burlerengine.ErrHalfNotStopped` are returned without archiving the round.
 // A reviewer that may still be live may be mid-write on the round's files, so archiving them is most dangerous there.

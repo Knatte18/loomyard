@@ -1,6 +1,5 @@
-// aheadscope.go reads the snapshots of the dependencies a run plans ahead of, for its Plan rows.
-// Plan-Write reads the snapshot directories as design context,
-// and the plan checks read what the snapshot plans create as present.
+// aheadscope.go reads the snapshots of the dependencies a run plans ahead of:
+// their directories, and what their plans create, which counts as present in a plan check.
 
 package loomshed
 
@@ -21,8 +20,7 @@ const retakeSnapshots = `run "lym loom goto --to ` + NameAheadCheck + `" to take
 // AheadSnapshotDirs returns the snapshot directories under anchorPath in slug order.
 // There is one per dependency the run plans ahead of.
 // It returns none when no plan-ahead record exists there or the record is marked merged:
-// the dependencies' work is then in the tree, and the plan reads it there.
-// A record or snapshot directory that cannot be read is an error naming the way forward.
+// the dependencies' work is then in the tree.
 func AheadSnapshotDirs(anchorPath string) ([]string, error) {
 	recordPath := loomengine.PlanAheadRecordAt(anchorPath)
 	record, found, err := ReadPlanAhead(recordPath, loomengine.PlanAheadRecordLockAt(anchorPath))
@@ -61,9 +59,9 @@ func setAheadScope(plan *planparser.Plan, anchorPath string, skip bool) error {
 	return err
 }
 
-// aheadScope returns what the snapshot plans under anchorPath create, nil when AheadSnapshotDirs returns none.
+// aheadScope returns what the snapshot plans under anchorPath create.
+// It returns nil when no plan-ahead record exists there, the record is marked merged or there is no snapshot.
 // A snapshot holding no plan file adds nothing.
-// A snapshot plan that cannot be listed or parsed is an error whose way forward takes the snapshots again.
 func aheadScope(anchorPath string) (*planparser.AheadScope, error) {
 	dirs, err := AheadSnapshotDirs(anchorPath)
 	if err != nil || len(dirs) == 0 {

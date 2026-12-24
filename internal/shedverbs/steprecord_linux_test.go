@@ -1,5 +1,4 @@
 // steprecord_linux_test.go covers a failed step envelope write, forced by a file size limit only Linux sets.
-// A child of the test binary makes the limited write, so the limit binds no other write of the test process.
 
 package shedverbs
 
@@ -19,6 +18,7 @@ import (
 // writeStepEnvelopeOperation names the child operation that writes step aaaa's envelope record in its steps directory.
 const writeStepEnvelopeOperation = "write-step-envelope"
 
+// init registers the child operation named by writeStepEnvelopeOperation.
 func init() {
 	fsizekit.Register(writeStepEnvelopeOperation, func(dir string) error {
 		if _, wrote := newStepRecorder(dir, "aaaa", buildvcs.Identity{}).write([]byte(`{"ok":true,"outcome":"done"}`)); !wrote {
@@ -28,8 +28,6 @@ func init() {
 	})
 }
 
-// TestStepRecorder_FailedEnvelopeWriteLeavesTheStepUnfinished fails a step's envelope record write part-way.
-// The step still reads as running with this process's pid, and the last step reads as unfinished.
 func TestStepRecorder_FailedEnvelopeWriteLeavesTheStepUnfinished(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -48,7 +46,7 @@ func TestStepRecorder_FailedEnvelopeWriteLeavesTheStepUnfinished(t *testing.T) {
 }
 
 // runUnderFileSizeLimit runs the operation registered as name on dir in a child of the test binary.
-// The child runs under a file size limit of limitBytes.
+// The child runs under a file size limit of limitBytes, which binds no other write of the test process.
 // It returns the text of the error the operation returned, empty for nil.
 func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
 	t.Helper()

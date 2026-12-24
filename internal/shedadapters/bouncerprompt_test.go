@@ -103,8 +103,6 @@ func TestBouncer_JudgePromptOffersCirclingOnlyFromTheCheckpoint(t *testing.T) {
 	}
 }
 
-// The rubric carries the run_record and gate_tiers markers.
-//
 //testtiming:keep pins that the exclude_lenses text reaches the judge prompt exactly when ClusterExcludes is set, and that the RunRecord note reaches the rubric in both
 func TestBouncer_ClusterExcludesReachesSeedAndJudgePrompts(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -150,7 +148,7 @@ func TestBouncer_ClusterExcludesReachesSeedAndJudgePrompts(t *testing.T) {
 		})
 	}
 
-	// A judge call of round 1 over a record written the way the review row leaves it:
+	// The record is written the way the review row leaves it:
 	// the spawn's names, then the review half merged.
 	recordedFan := func(t *testing.T, runDir string) {
 		t.Helper()

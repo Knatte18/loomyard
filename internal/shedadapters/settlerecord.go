@@ -1,8 +1,6 @@
-// settlerecord.go implements the Bouncer's two durable records beside its run directory's round files:
-// the settle record, which says a segment's verdict settled over which subject;
-// and the generation record, which numbers the review generations.
-// It also holds the subject identity both records carry and the settle record's liveness test.
-// It also holds the carry of the records across a run-directory archive.
+// settlerecord.go implements the settle record, which says a segment's verdict settled over which subject,
+// and the generation record, which numbers the review generations, both durable beside a run directory's round files.
+// It also holds their subject identity, the settle record's liveness test and their carry across a run-directory archive.
 
 package shedadapters
 
@@ -22,8 +20,7 @@ const (
 	settleRecordFile     = "settle-record.json"
 	settlePatchFile      = "settle-record.patch"
 	generationRecordFile = "generation-record.json"
-	// recordLockSuffix ends the name of each record's lock;
-	// lock.TrackedFileLockPath places that lock outside the tracked run directory.
+	// recordLockSuffix ends the name of each record's lock, which sits outside the tracked run directory.
 	recordLockSuffix = ".lock"
 )
 
@@ -36,7 +33,6 @@ const (
 )
 
 // Subject is the identity of what a review segment judges.
-// It tells a re-entry over an unchanged subject from one over a changed subject.
 // Kind is "document" or "code".
 // Hash is a document's identity-text hash.
 // MergeBase, Head, FullHash and PatchID describe a code segment:
@@ -44,7 +40,7 @@ const (
 // Base is the amendment base read with the subject:
 // the record head a document settled at, or a code segment's merge base.
 // Patch is a code segment's full diff.
-// Base and Patch are never encoded: a record holds them beside the subject.
+// Base and Patch are never encoded.
 type Subject struct {
 	Kind      string `json:"kind"`
 	Hash      string `json:"hash,omitempty"`
@@ -61,12 +57,10 @@ type Subject struct {
 // A code segment is unchanged when its merge base is the settled one and its FullHash is equal.
 // It is also unchanged when the merge base moved, mergeInOnly(settled.Head) reports only merge-ins since then,
 // and the PatchID is equal.
-// A nil mergeInOnly reads a moved merge base as changed, and a mergeInOnly error is returned.
+// A nil mergeInOnly reads a moved merge base as changed.
 //
-// Bound: a moved merge base with a merge-in-only history and an equal patch-id reads as unchanged.
-// That lets through, unreviewed by this segment, a parent change;
-// it interacts with the task's change without sharing a line with it.
-// The verify tiers bound it.
+// So this segment leaves unreviewed a parent change that interacts with the task's change
+// without sharing a line with it; the verify tiers bound that gap.
 func (s Subject) Unchanged(settled Subject, mergeInOnly func(since string) (bool, error)) (bool, error) {
 	if s.Kind != settled.Kind {
 		return false, nil
@@ -95,7 +89,7 @@ func (s Subject) Unchanged(settled Subject, mergeInOnly func(since string) (bool
 // SettledAt is the settle time in RFC 3339.
 // RoundStartedAt is the start of the review half of the round the settle judged, in whole seconds of RFC 3339 UTC.
 // It is empty when the start is unknown.
-// Settled is true once the segment's Commit returned;
+// Settled is true once the segment's commit returned;
 // a record with it false is a settle that was interrupted before the commit.
 // A code segment's full diff lives beside it in settle-record.patch.
 // A Generation below 1 reads as 1.
@@ -140,7 +134,7 @@ func readRecord[T any](path string) (T, bool, error) {
 	return record, found, nil
 }
 
-// writeRecord writes the JSON record at path through internal/state under its lock;
+// writeRecord writes the JSON record at path under its lock;
 // the lock sits outside the tracked run directory.
 func writeRecord[T any](path string, record T) error {
 	if err := state.WriteJSON(path, lock.TrackedFileLockPath(path, recordLockSuffix), record); err != nil {
@@ -216,7 +210,6 @@ func liveSettleRecord(runDir string) (settleRecord, bool, error) {
 
 // SettleLive reports whether the run directory holds a live settle record, and when that record settled.
 // A record is live when it names the directory's current generation and no later round's review is on disk.
-// A live record whose settle time does not parse is an error.
 func SettleLive(runDir string) (settledAt time.Time, live bool, err error) {
 	record, live, err := liveSettleRecord(runDir)
 	if err != nil || !live {
@@ -229,13 +222,9 @@ func SettleLive(runDir string) (settledAt time.Time, live bool, err error) {
 	return settledAt, true, nil
 }
 
-// SettleRoundStart returns the round start the run directory's live settle record holds, and true.
+// SettleRoundStart returns the UTC round start the run directory's live settle record holds, and true.
 // It returns the zero time and false when no record is live or the live record has no or a zero round start.
-// A round start that does not parse reads as an absent one and is logged at Warn,
-// so a caller keeps its amendment when the start is unknown.
-// SettleRoundStart returns the UTC time the settle record's round started, and reports whether that time is known.
-// It reports false when the record is not live, has no start, or has an unparseable one.
-// The error is set only when the settle record cannot be read.
+// A round start that does not parse reads as an absent one and is logged at Warn.
 func SettleRoundStart(runDir string) (time.Time, bool, error) {
 	record, live, err := liveSettleRecord(runDir)
 	if err != nil || !live || record.RoundStartedAt == "" {
@@ -255,8 +244,8 @@ func SettleRoundStart(runDir string) (time.Time, bool, error) {
 // CarryRecords copies the records a new generation keeps from fromDir into toDir, byte for byte.
 // They are the settle record, its patch, the hard-cap grant and the generation record.
 // An absent file is skipped, and an absent fromDir holds none.
-// It copies nothing when toDir already holds a generation record, which every seed and settle with a subject writes.
-// The generation record is copied last, so a carry that failed part way leaves none and a repeat completes it.
+// It copies nothing when toDir already holds a generation record.
+// A carry that failed part way leaves no generation record, and a repeat completes it.
 func CarryRecords(fromDir, toDir string) error {
 	generationPath := filepath.Join(toDir, generationRecordFile)
 	if _, err := os.Stat(generationPath); err == nil {

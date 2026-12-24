@@ -1,5 +1,5 @@
 // cleanupremotewarp.go implements the sweep of leftover task branches on the warp repo's origin.
-// The caller passes in the set of open pull request heads and the lookup of a merged pull request.
+// It also lists the archive tags under origin's plain refs/tags/.
 
 package fabricengine
 
@@ -20,10 +20,10 @@ import (
 type MergedPRLookup func(branch, tip string) (int, error)
 
 // CleanupRemoteWarp classifies the warp origin's branches and, with apply, deletes the leftover task branches.
-// The core rules decide which branches are fabric-managed and which are kept, each kept entry carrying its reason.
-// Without apply nothing is deleted.
-// With apply, each candidate goes through the destructive gate, leased to the tip observed at enumeration.
-// It is tried only when its slug's teardown lock is taken on one try and no worktree has it checked out under the lock.
+// The result tells which branches are fabric-managed and which are kept, each kept entry carrying its reason.
+// With apply, a candidate is deleted only while origin still has it at the tip the call first read.
+// A candidate is left alone when its slug's teardown lock is busy, which is not waited for,
+// or when a worktree has it checked out once the lock is held.
 // A branch whose tip is the head commit of a merged pull request counts as landed.
 // mergedPR is asked only about a tip that otherwise fails the landed check.
 // A failed lookup keeps the branch and is named in its reason, and a nil mergedPR finds none.
@@ -123,6 +123,7 @@ func (r *remoteWarpRun) parent() string {
 	return originRemoteName + "/" + r.facts.DefaultBranch
 }
 
+// candidates returns the names of the branches that are candidates for deletion.
 func (r *remoteWarpRun) candidates() []string {
 	var branches []string
 	for _, entry := range fabriccore.RemoteWarpEntries(r.facts) {
@@ -133,6 +134,9 @@ func (r *remoteWarpRun) candidates() []string {
 	return branches
 }
 
+// sweep deletes the candidate branch unless a check keeps it, and records the outcomes in the candidate's facts.
+// The caller must hold the teardown lock of the branch's slug,
+// or have recorded in the candidate's facts why it does not.
 func (r *remoteWarpRun) sweep(branch string) error {
 	r.facts.Current = branch
 	reader := newSnapshotReader(r.location.HubPath, nil)
@@ -151,7 +155,6 @@ func (r *remoteWarpRun) sweep(branch string) error {
 }
 
 // readCandidate reads the current candidate; a failed read is a fact of the candidate.
-// The checkouts are read again, since the sweep's earlier read may predate an Add of the slug.
 func (r *remoteWarpRun) readCandidate(reader *snapshotReader, snapshot *fabriccore.Snapshot) {
 	branch := r.facts.Current
 	candidate := r.facts.Candidates[branch]
@@ -159,6 +162,7 @@ func (r *remoteWarpRun) readCandidate(reader *snapshotReader, snapshot *fabricco
 	switch {
 	case candidate.LockBusyReason != "" || candidate.LockError != "":
 	case len(snapshot.Outcomes) == 0:
+		// The checkouts are read again, since the sweep's earlier read may predate an Add of the slug.
 		checkedOut, err := checkedOutBranches(repoDir)
 		if err != nil {
 			candidate.CheckoutError = err.Error()
@@ -171,6 +175,7 @@ func (r *remoteWarpRun) readCandidate(reader *snapshotReader, snapshot *fabricco
 	r.facts.Candidates[branch] = candidate
 }
 
+// checkedOutBranches returns the set of branches checked out in the worktrees of the repository at repoDir.
 func checkedOutBranches(repoDir string) (map[string]bool, error) {
 	worktrees, err := List(repoDir)
 	if err != nil {
@@ -221,7 +226,7 @@ func (r *remoteWarpRun) readUnlanded(repo *gitrepo.Repo, branch string, localBra
 	return reason
 }
 
-// unlandedReason runs the landed check of tip against parent and returns why it failed, "" when the work is landed.
+// unlandedReason returns why the landed check of tip against parent failed, "" when the work is landed.
 // With localBranchesDoNotHold, a commit that only a local branch also holds counts as held nowhere else.
 func unlandedReason(repo *gitrepo.Repo, repoDir, branch, tip, parent string, localBranchesDoNotHold bool) string {
 	err := checkUnlandedRemoteTip(remoteBranchRequest{
@@ -242,7 +247,7 @@ func unlandedReason(repo *gitrepo.Repo, repoDir, branch, tip, parent string, loc
 	return err.Error()
 }
 
-// remoteBranchTips maps every branch of dir's records namespace on originRemoteName to its tip SHA.
+// remoteBranchTips maps every branch of dir's records namespace on origin to its tip SHA.
 // A branch outside the namespace, such as a code branch in a one-repository hub, is not listed.
 func remoteBranchTips(repo *gitrepo.Repo, dir string) (map[string]string, error) {
 	ns, err := originNamespaceAt(repo, dir)
@@ -262,7 +267,7 @@ func remoteBranchTips(repo *gitrepo.Repo, dir string) (map[string]string, error)
 	return tips, nil
 }
 
-// remoteTagRefs lists the local refs/tags/ names of the tags on originRemoteName that match pattern.
+// remoteTagRefs lists the local refs/tags/ names of the tags on origin that match pattern.
 // pattern is relative to the tags prefix, so the same pattern serves a code store and a one-repository records store.
 func remoteTagRefs(repo *gitrepo.Repo, dir, pattern string) ([]string, error) {
 	ns, err := originNamespaceAt(repo, dir)
@@ -330,6 +335,7 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 	return tags, nil
 }
 
+// remoteDefaultBranch returns the name of origin's default branch, without the refs/heads/ prefix.
 func remoteDefaultBranch(repo *gitrepo.Repo) (string, error) {
 	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Symrefs: true, Patterns: []string{"HEAD"}})
 	if err != nil {

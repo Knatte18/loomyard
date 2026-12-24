@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestGotoCmd_MovesBlockedRunOntoRow asserts a blocked run lands paused on the target and the file is updated.
 func TestGotoCmd_MovesBlockedRunOntoRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -81,7 +80,6 @@ func TestGotoCmd_MovesBlockedRunOntoRow(t *testing.T) {
 	})
 }
 
-// TestGotoCmd_RefusesMissingOrUnknownTarget asserts both refusals end in a way forward listing the valid producer names.
 func TestGotoCmd_RefusesMissingOrUnknownTarget(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -120,7 +118,6 @@ func TestGotoCmd_RefusesMissingOrUnknownTarget(t *testing.T) {
 	}
 }
 
-// TestGotoCmd_RefusesHeldRunLock asserts a held run lock names lym shed pause --after <current_producer>.
 func TestGotoCmd_RefusesHeldRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -143,8 +140,6 @@ func TestGotoCmd_RefusesHeldRunLock(t *testing.T) {
 	}
 }
 
-// TestGotoCmd_PassesToldGuard asserts a told GotoGuard sees the target.
-// Its refusal leaves the status file unchanged.
 func TestGotoCmd_PassesToldGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
@@ -174,7 +169,6 @@ func TestGotoCmd_PassesToldGuard(t *testing.T) {
 	}
 }
 
-// TestGotoCmd_PreGotoRefusalLeavesStatusUntouched asserts a refusing PreGoto hook puts its message on the envelope and leaves the status file byte-identical.
 func TestGotoCmd_PreGotoRefusalLeavesStatusUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)

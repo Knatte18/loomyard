@@ -1,4 +1,4 @@
-// commitguard.go holds the rule of which merge state refuses a commit before it classifies or locks anything.
+// commitguard.go holds the rule of which merge state refuses a commit.
 
 package fabriccore
 

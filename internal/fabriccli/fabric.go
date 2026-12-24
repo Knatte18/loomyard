@@ -1,11 +1,5 @@
-// fabric.go holds the cobra Command() entry point for the fabric module.
-// Command builds the "fabric" parent command and its hub-scoped topology verbs.
-// Each topology verb drives fabricengine.Topology for the warp↔weft worktree pairing.
-// The weft-git content-sync verbs are wired in by weft_verbs.go.
-// That file extends the Command() build with the hidden --weft-path and --warp-path flags and a PersistentPreRunE.
-// That pre-run opens with the sandboxed-role guard of roleguard.go.
-// The guard refuses a task session's mutating verbs before they run.
-// It lets one pass when the directory the verb acts in lies under its own worktree's sandbox root.
+// fabric.go holds the cobra Command() entry point for the fabric module:
+// the "fabric" parent command and its hub-scoped topology verbs for the warp↔weft worktree pairing.
 
 package fabriccli
 
@@ -32,7 +26,7 @@ import (
 )
 
 // Command builds the cobra command tree for the fabric module.
-// The parent command carries no persistent flags for topology verbs; each verb resolves its own layout and config.
+// The parent command carries no persistent flags for topology verbs.
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fabric",
@@ -107,9 +101,9 @@ Example:
 	cloneCmd.Flags().String("shortname", "", "the repo's shortname, 2-6 characters matching [a-z][a-z0-9]{1,5}; required when the weft is bound for the first time, recorded as "+fabriclayout.ShortnameFileName)
 	cloneCmd.Flags().Bool("reset", false, "remove an existing hub before cloning, unless it is in use or holds work origin lacks")
 	cloneCmd.Flags().Bool(fabricengine.DiscardWorkFlag, false, "with --reset, remove a hub whose stores hold work origin lacks, losing that work")
-	// The default is empty, not ".": only an empty default lets CloneHub tell an omitted --subpath from an explicit one.
-	// CloneHub normalises empty to the "." root anchor.
-	// An explicit "." against a hub recorded at a real subpath is refused like any other disagreeing value.
+	// The default is empty, not ".": only an empty default tells an omitted --subpath from an explicit one.
+	// Empty stands for the "." root anchor.
+	// An explicit "." disagrees with a hub recorded at a real subpath, like any other differing value.
 	cloneCmd.Flags().String("subpath", "", `anchor lym at this subdirectory of the warp repo (default ".", the repo root)`)
 	cloneCmd.Flags().String("into", "", "directory the new hub is created in; a relative value resolves against the current working directory (default: the current working directory)")
 	cloneCmd.Flags().Bool("force-bootstrap", false, "bypass the weft-candidate guard when bootstrapping a brand-new weft remote")
@@ -220,7 +214,6 @@ Example:
   lym fabric remove --force my-task
   lym fabric remove --remote my-task`,
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
-			// The --force and --remote flags are read from removeCmd's flag set, which this closure captures.
 			force, _ := removeCmd.Flags().GetBool("force")
 			remote, _ := removeCmd.Flags().GetBool("remote")
 			return runRemoveWithFlag(ctx, out, args, force, remote)
@@ -460,19 +453,17 @@ Example:
 
 	cmd.AddCommand(anchorCommand())
 
-	// The weft-git content-sync verbs get their own --weft-path bypass flag and a scoped PersistentPreRunE.
 	addWeftVerbs(cmd)
 
 	return cmd
 }
 
-// resolveWarpLocation resolves the cwd carried on ctx, or the process cwd if none is carried, into the acting Location.
-// It refuses any cwd that resolves to something other than a warp worktree.
+// resolveWarpLocation returns the cwd carried on ctx, or the process cwd if none is carried,
+// and the acting Location, that of a warp worktree.
 //
-// Every topology verb resolves through it rather than calling lymcwd.Resolve directly.
-// lymcwd cannot tell a warp worktree from a weft sibling or the hub's own Bolt checkout,
+// A topology verb must not rely on `lymcwd.Resolve` alone:
+// it cannot tell a warp worktree from a weft sibling or the hub's own Bolt checkout,
 // so a cwd in either would resolve cleanly and drive the verb against geometry that does not exist.
-// It returns cwd alongside the Location for the verbs that pass cwd straight to a git invocation.
 func resolveWarpLocation(ctx context.Context) (cwd string, l *lymcwd.Location, err error) {
 	cwd, err = lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -482,9 +473,9 @@ func resolveWarpLocation(ctx context.Context) (cwd string, l *lymcwd.Location, e
 	l, err = lymcwd.Resolve(cwd)
 	if err != nil {
 		// On a gate failure the generic error can misdirect the operator.
-		// From a weft sibling's non-anchored directory, it names the weft's anchored directory as the place to stand.
-		// RequireWarpWorktree then refuses there anyway.
-		// Classify the worktree ungated and prefer the specific weft/board refusal when it applies.
+		// From a weft sibling's non-anchored directory, it names the weft's anchored directory as the place to stand,
+		// where the verb is refused anyway.
+		// The specific weft/board refusal is therefore preferred when it applies.
 		if worktreeLocation, worktreeErr := lymcwd.ResolveWorktree(cwd); worktreeErr == nil {
 			if refusal := fabricengine.RequireWarpWorktree(worktreeLocation); refusal != nil {
 				return "", nil, refusal
@@ -501,7 +492,7 @@ func resolveWarpLocation(ctx context.Context) (cwd string, l *lymcwd.Location, e
 }
 
 // runAdd executes the fabric add subcommand.
-// Under cobra, args[0] is the slug.
+// args[0] is the slug.
 func runAdd(ctx context.Context, out io.Writer, args []string, opts fabricengine.AddOptions) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
 	_, l, err := resolveWarpLocation(ctx)
@@ -520,7 +511,6 @@ func runAdd(ctx context.Context, out io.Writer, args []string, opts fabricengine
 		return output.Err(out, "usage: lym fabric add <slug>")
 	}
 
-	// args[0] is the slug; cobra has already consumed "add" from the argument list.
 	slug := args[0]
 	r, err := top.Add(l, slug, opts)
 	if err != nil {
@@ -531,7 +521,7 @@ func runAdd(ctx context.Context, out io.Writer, args []string, opts fabricengine
 		}
 		return errWithRecord(out, r.Mutated(), err)
 	}
-	// Add pushes nothing: the new pair's branches go out through a detached push, so the verb does not wait on the remote.
+	// The new pair's branches go out through a detached push, so the verb does not wait on the remote.
 	// A failed spawn leaves the pair whole with its branches local,
 	// and the pair's next detached push carries them, so it is reported but never fails the verb.
 	rec := fabricengine.NewMutations(l.HubPath)
@@ -579,7 +569,7 @@ func runList(ctx context.Context, out io.Writer, _ []string) int {
 }
 
 // runCheckout executes the fabric checkout subcommand.
-// When no branch is supplied, it resolves the current warp branch and performs an in-place re-checkout:
+// When no branch is supplied, it performs an in-place re-checkout of the current warp branch:
 // it re-points junctions and re-syncs weft.
 func runCheckout(ctx context.Context, out io.Writer, args []string) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
@@ -595,7 +585,6 @@ func runCheckout(ctx context.Context, out io.Writer, args []string) int {
 		branchOut, runErr := gitexec.Run([]string{"branch", "--show-current"}, l.WorktreePath())
 		if runErr != nil {
 			// A *GitError means git ran and rejected the command, so it is recovered as "no current branch to infer".
-			// An exec-level failure is a distinct case and keeps its own diagnostic below.
 			var gitErr *gitexec.GitError
 			if errors.As(runErr, &gitErr) {
 				return output.Err(out, "usage: lym fabric checkout <branch>")
@@ -649,12 +638,11 @@ func runPairs(ctx context.Context, out io.Writer, _ []string) int {
 	})
 }
 
-// runReconcile executes the fabric reconcile subcommand, walking and repairing all warp↔weft pairs.
-// The engine compares the recorded warp-URL binding with the warp origin once per hub and reports it as warp_binding.
-// A commit or push failure of the hub-wide config fails the verb with the envelope kept.
-// A heal skipped because the Bolt checkout could not be brought up to date is reported under hub_config_detail;
+// runReconcile executes the fabric reconcile subcommand, repairing all warp↔weft pairs.
+// It reports as warp_binding how the recorded warp-URL binding compares with the warp origin, compared once per hub.
+// A hub-wide config heal skipped because the Bolt checkout could not be brought up to date
+// is reported under hub_config_detail;
 // it is no failure.
-// A pair failure takes precedence over these as the error the verb returns.
 func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
 	_, l, err := resolveWarpLocation(ctx)
@@ -677,8 +665,6 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 
 	// Reconcile is the repair verb, so it heals a missing hub-wide config here rather than reporting it.
 	// The strict config loader names reconcile as the remedy, so reconcile reporting the gap would be circular.
-	// ReconcileHubWideAt seeds absent hub files sparse, keeping any key the template lacks.
-	// It never rewrites a recorded pathspec and strips no present base file.
 	// A PrimeName failure means no prime is resolvable, not an error: the seed falls back to the template.
 	boltDir := fabriclayout.BoltDir(l.HubPath)
 	primeBaseDir := ""
@@ -690,9 +676,8 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 		primeBaseDir = filepath.Join(l.HubPath, primeName, primeLoc.AnchorRel)
 	}
 
-	// The Bolt checkout is pulled first, and the files are written and committed there under the board write lock.
-	// A skipped heal writes nothing and is reported under hub_config_detail without failing the verb.
-	// A commit or push failure leaves the file for the next board sync and fails the verb once the envelope is built.
+	// The files are written and committed under the board write lock.
+	// A commit or push failure leaves the file for the next board sync.
 	var hubWideResults []configsync.Result
 	var reconcileErr error
 	hubConfigBolt := fabricengine.NewBolt(boltDir)
@@ -713,7 +698,7 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 		return errWithRecord(out, rec.Snapshot(), reconcileErr)
 	}
 	if commitErr != nil && hubWideResults == nil {
-		// The write step never ran: the board write lock could not be taken, or the pull failed outright.
+		// The write step never ran.
 		return errWithRecord(out, rec.Snapshot(), commitErr)
 	}
 	heal := hubConfigHeal{results: hubWideResults, commitErr: commitErr}
@@ -753,7 +738,7 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	return okWithRecord(out, rec.Snapshot(), envelope)
 }
 
-// runPruneWithFlags executes the prune logic with the resolved apply and force flags.
+// runPruneWithFlags executes the fabric prune subcommand with the resolved apply and force flags.
 func runPruneWithFlags(ctx context.Context, out io.Writer, apply, force bool) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
 	_, l, err := resolveWarpLocation(ctx)
@@ -782,7 +767,8 @@ func runPruneWithFlags(ctx context.Context, out io.Writer, apply, force bool) in
 	})
 }
 
-// runRemoveWithFlag executes the remove logic with the resolved force and remote flags.
+// runRemoveWithFlag executes the fabric remove subcommand with the resolved force and remote flags.
+// args[0] is the slug.
 func runRemoveWithFlag(ctx context.Context, out io.Writer, args []string, force, remote bool) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
 	_, l, err := resolveWarpLocation(ctx)
@@ -796,7 +782,6 @@ func runRemoveWithFlag(ctx context.Context, out io.Writer, args []string, force,
 	}
 	top := fabricengine.NewTopology(cfg)
 
-	// args[0] is the slug; cobra has already consumed "remove" from the argument list.
 	if len(args) < 1 {
 		return output.Err(out, "usage: lym fabric remove [--force] [--remote] <slug>")
 	}
@@ -828,8 +813,7 @@ func runRemoveWithFlag(ctx context.Context, out io.Writer, args []string, force,
 	// so the same configuration never gets two verdicts across the two verbs.
 	if r.RemoteBranchError != "" {
 		weftBranch := r.SiblingBranch
-		// "origin" is hardcoded here rather than referencing the unexported `originRemoteName` of `fabricengine`.
-		// Exporting that name only to spell this one error string would widen the engine's API for no caller that needs it.
+		// "origin" is hardcoded here: `originRemoteName` of `fabricengine` is unexported.
 		synthesised := fmt.Errorf(
 			"weft branch %q was deleted locally, but its copy on %q was not: %s",
 			weftBranch, "origin", r.RemoteBranchError)
@@ -839,7 +823,7 @@ func runRemoveWithFlag(ctx context.Context, out io.Writer, args []string, force,
 }
 
 // removeFields builds the envelope fields for a remove result.
-// The map is hand-built, not reflected, so a field added to `RemoveResult` must be listed here explicitly.
+// A field added to `RemoveResult` must be listed here explicitly.
 // An optional key appears only when its value is set: a non-empty string, or a true flag.
 // ended_processes lists the {pid, role} of each registered process that the session end ended;
 // it is always present, empty when none.

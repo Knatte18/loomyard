@@ -23,7 +23,8 @@ type ScratchFacts struct {
 	Tracked bool
 	// EntryPresent reports whether anything stands at Link.
 	EntryPresent bool
-	// IsLink reports whether the entry is a link, and RawTarget is what it names.
+	// IsLink reports whether the entry is a link,
+	// and RawTarget is what it names.
 	IsLink    bool
 	RawTarget string
 	// IsDir reports whether the entry is a directory.
@@ -51,7 +52,8 @@ const (
 	ScratchLeave ScratchStep = "leave"
 )
 
-// JudgeScratchLink says what the `.scratch` entry needs; the text is non-empty only for ScratchLeave.
+// JudgeScratchLink says what the `.scratch` entry needs;
+// the text is non-empty only for ScratchLeave.
 // The facts are weighed in the order they are listed, so a caller may stop reading at a leave.
 // TargetExists matters only to an entry that is a link to Target or a directory.
 // Nothing is created while the weft worktree is absent.

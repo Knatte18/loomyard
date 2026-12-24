@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecideEntry covers what each state of a call over a settled verdict leads to.
 func TestDecideEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,7 +55,6 @@ func TestDecideEntry(t *testing.T) {
 	}
 }
 
-// TestDecideJudgeEnd covers what each ending of a judge run comes to.
 func TestDecideJudgeEnd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -83,7 +81,6 @@ func TestDecideJudgeEnd(t *testing.T) {
 	}
 }
 
-// TestDecideSettleVerdict covers how each verdict settles, the narrowing of CIRCLING included.
 func TestDecideSettleVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

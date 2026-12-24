@@ -1,8 +1,6 @@
-// bouncer_judge_test.go covers Bouncer.Call's judge mode.
-// It covers the judge's spec and prompt, the judgments Go refuses and every judge-call degradation.
-// It also covers harvest, debris handling and stale-output archival.
-// The seed call and the re-bounce are covered by bouncer_seed_test.go.
-// Replay, focus synthesis, pointer discipline and cancellation are covered by bouncer_replay_test.go.
+// bouncer_judge_test.go covers Bouncer.Call's judge mode: spec, prompt, refusals, degradations, harvest and debris.
+// bouncer_seed_test.go covers the seed call and the re-bounce;
+// bouncer_replay_test.go covers replay, focus synthesis, pointer discipline and cancellation.
 
 package shedadapters
 
@@ -28,12 +26,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// bouncerReport and bouncerVerdictContent return minimal well-formed file bodies.
-// They cover the report and verdict contracts, and the judge-call fixtures share them.
+// bouncerReport returns a minimal well-formed report file body for round.
 func bouncerReport(round int) string {
 	return fmt.Sprintf("---\nround: %d\nverdict: APPROVED\nfindings: []\n---\nfindings for round %d\n", round, round)
 }
 
+// bouncerVerdictContent returns a minimal well-formed verdict file body holding verdict.
 func bouncerVerdictContent(verdict string) string {
 	return fmt.Sprintf("---\nverdict: %s\nrationale: because reasons\n---\n", verdict)
 }
@@ -52,9 +50,6 @@ func writeJudgePattern(t *testing.T) string {
 	return root
 }
 
-// TestBouncer_JudgeCall_PatternDirective asserts the judge prompt carries the RoleJudge directive ahead of the rubric.
-// It is present when PATTERN.md exists at the configured worktree root and omitted when it is absent.
-// It never inlines the overview: the judge reads PATTERN.md only for an entry a finding cites.
 func TestBouncer_JudgeCall_PatternDirective(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -85,6 +80,7 @@ func TestBouncer_JudgeCall_PatternDirective(t *testing.T) {
 			if tt.bullet != "" && strings.Index(prompt, tt.bullet) < strings.Index(prompt, "## Constraints") {
 				t.Errorf("judge prompt lacks the declared bullet %q after the directive heading", tt.bullet)
 			}
+			// The directive never inlines the overview: the judge reads PATTERN.md only for an entry a finding cites.
 			if strings.Contains(prompt, patternMarkerLine) {
 				t.Error("judge prompt inlines the PATTERN overview; want the directive to point at PATTERN.md instead")
 			}
@@ -108,9 +104,6 @@ func writePatternRecord(t *testing.T, body string) string {
 	return path
 }
 
-// TestBouncer_JudgeCall_RefusedJudgment covers the judgments Go refuses and the rounds it leaves as recorded:
-// a refused round archives its three judge outputs.
-// It returns a counted Stuck whose Reason names the cause, and it runs no seam and escalates nothing.
 func TestBouncer_JudgeCall_RefusedJudgment(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -283,22 +276,23 @@ func TestBouncer_JudgeCall_PromptReadsFactsNotArtifacts(t *testing.T) {
 }
 
 // bouncerJudgeTestClock is the fixed instant the bouncer fixture resolves cfg.Now to.
-// It makes archive-sibling filenames computable rather than discovered by directory scan.
+// It makes archive-sibling filenames computable.
 var bouncerJudgeTestClock = time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 
-// TestBouncer_JudgeCall_Degradations covers every input, stencil, probe and output failure that degrades a judge call.
 func TestBouncer_JudgeCall_Degradations(t *testing.T) {
 	tiergate.Require(t, 0)
 	done := shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}
 	tests := []struct {
 		name string
 		opts []bouncerFixtureOpt
-		// shuttle is the judge's shuttle; nil reports Done and writes nothing.
+		// shuttle is the judge's shuttle;
+		// nil reports Done and writes nothing.
 		shuttle *shedfake.Shuttle
 		config  func(t *testing.T, cfg *BouncerConfig)
 		// layout replaces the well-formed round 1 report.
 		layout func(t *testing.T, cfg BouncerConfig)
-		// wantLog is text the warning log must hold; every row must log something.
+		// wantLog is text the warning log must hold;
+		// every row must log something.
 		wantLog string
 	}{
 		{name: "UnreadableReportFile", layout: func(t *testing.T, cfg BouncerConfig) {
@@ -355,8 +349,6 @@ func TestBouncer_JudgeCall_Degradations(t *testing.T) {
 	}
 }
 
-// TestBouncer_JudgeCall_Harvest covers the harvest, which is keyed on the judged files and not on the run's report.
-//
 //testtiming:keep pins that the harvest is keyed on judged(N): a written verdict settles the round whatever the run reported, and a non-completion with nothing written degrades
 func TestBouncer_JudgeCall_Harvest(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -405,10 +397,6 @@ func TestBouncer_JudgeCall_Harvest(t *testing.T) {
 	})
 }
 
-// TestBouncer_JudgeCall_ADiedJudgeIsAnInfrastructureFailure pins that a judge with no verdict fails the call.
-// It covers a judge that died and one whose run errored.
-// The call returns no outcome, so the round spends no bounce budget,
-// and the error names a judge that never came up apart from one that died after it started.
 func TestBouncer_JudgeCall_ADiedJudgeIsAnInfrastructureFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	startRefused := errors.New("spawn refused: resource temporarily unavailable")
@@ -434,6 +422,7 @@ func TestBouncer_JudgeCall_ADiedJudgeIsAnInfrastructureFailure(t *testing.T) {
 			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
 
 			outcome, ptr, err := b.Call(context.Background())
+			// With no outcome, the round spends no bounce budget.
 			if outcome != "" || !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
 				t.Errorf("Call() = %q, %+v; want no outcome and an empty pointer", outcome, ptr)
 			}
@@ -444,10 +433,6 @@ func TestBouncer_JudgeCall_ADiedJudgeIsAnInfrastructureFailure(t *testing.T) {
 	}
 }
 
-// TestBouncer_JudgeCall_DebrisIsNotJudged covers stale or half-written judge outputs in the run dir before the spawn.
-// They are never mistaken for judged(N), and they are archived byte-identical beside the original on the way in,
-// and the spawn recreates each path.
-//
 //testtiming:keep pins that stale or half-written judge outputs are archived byte-identical before the spawn and never mistaken for a judged round
 func TestBouncer_JudgeCall_DebrisIsNotJudged(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -12,7 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// ignoredPathsNamed caps the ignored paths a refusal names for one store; the rest are counted.
+// ignoredPathsNamed caps the ignored paths a refusal names for one store;
+// the rest are counted.
 const ignoredPathsNamed = 5
 
 // CloneDiscardWorkFlag is the clone flag, without its dashes, that lets --reset remove a hub holding work origin lacks.
@@ -61,7 +62,8 @@ func CloneResetCommand(cwd string, opts fabriclayout.CloneOptions) string {
 
 // HubWork names the work in a hub that a replacement of the hub would lose and origin does not hold.
 type HubWork struct {
-	// InUse names the pair worktrees and unfinished teardowns that use the hub; no flag lets --reset remove them.
+	// InUse names the pair worktrees and unfinished teardowns that use the hub;
+	// no flag lets --reset remove them.
 	InUse []string
 	// Stores names the work the hub's stores hold, which a clone that discards work removes.
 	Stores []string
@@ -121,15 +123,18 @@ func NamedIgnoredWork(dir string, ignored []string) string {
 }
 
 // IsEarlierLayoutLockFile reports whether the ignored path entry is a file named as a lock file an earlier layout left.
-// entry is slash-separated, and a directory, which ends in a slash, is none.
+// entry is slash-separated,
+// and a directory, which ends in a slash, is none.
 func IsEarlierLayoutLockFile(entry string) bool {
 	return !strings.HasSuffix(entry, "/") && slices.Contains(earlierLayoutLockFiles, path.Base(entry))
 }
 
 // IgnoredPathIsWork reports whether the ignored path entry of a checkout may hold work, judged by its name.
 // A never-tracked cache directory, a records lock directory and a path in written are lym's own.
-// With mayHoldEarlierLocks so is a lock file an earlier layout left; a directory of such a name is none.
-// entry is slash-separated, and a directory ends in a slash.
+// With mayHoldEarlierLocks so is a lock file an earlier layout left;
+// a directory of such a name is none.
+// entry is slash-separated,
+// and a directory ends in a slash.
 func IgnoredPathIsWork(entry string, written []string, mayHoldEarlierLocks bool) bool {
 	trimmed := strings.TrimSuffix(entry, "/")
 	if mayHoldEarlierLocks && IsEarlierLayoutLockFile(entry) {
@@ -146,7 +151,8 @@ func IgnoredPathIsWork(entry string, written []string, mayHoldEarlierLocks bool)
 }
 
 // ResolveShortname decides the repo shortname a clone takes from the record and the supplied value.
-// recorded and found are the record at the probed weft, and supplied is a valid --shortname value or empty.
+// recorded and found are the record at the probed weft,
+// and supplied is a valid --shortname value or empty.
 // freshBind is true when the weft carries neither the warp binding nor the anchor marker.
 // It returns the effective shortname and whether the caller must write a new record.
 // It also returns a warning for a bound weft that has no shortname, and a refusal of the request.

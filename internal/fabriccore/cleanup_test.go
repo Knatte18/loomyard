@@ -61,7 +61,7 @@ func TestPrimaryWeftBranch(t *testing.T) {
 	}
 }
 
-// walkCleanup drives CleanupOrphan over the current orphan of facts.
+// walkCleanup drives the cleanup rule over the current orphan of facts.
 // It returns one line per action, the job handed over, nil for none, and the facts holding the actions' outcomes.
 // An action whose line is fails ends its list failed with the detail "refused",
 // and the handover produces remote.

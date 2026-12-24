@@ -1,3 +1,5 @@
+// progress_test.go covers the progress position and the bounce count and budget that a routing reports.
+
 package shedengine
 
 import (
@@ -7,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// segmentedRouting returns a routing whose "Review" segment holds the rows bouncer, burn and burler.
 func segmentedRouting() Routing {
 	return Routing{
 		Entry:      "write",

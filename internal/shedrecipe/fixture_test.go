@@ -42,7 +42,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// noopSamplerSessions is a loomshed.SamplerSessions that starts and stops nothing.
+// noopSamplerSessions is a sampler session seam that starts and stops nothing.
 type noopSamplerSessions struct{}
 
 func (noopSamplerSessions) StartSession(shuttleengine.Spec) (shuttleengine.OpenResult, error) {
@@ -174,10 +174,12 @@ var fakeWeaverRun shedadapters.WeaverRunner = func(weaverengine.RunDeps) (weaver
 	return weaverengine.RunResult{}, nil
 }
 
-// placeholderIndex is a non-nil planindex.Index for constructor checks: it panics if a method is called, which no test here does.
+// placeholderIndex is a non-nil planindex.Index for constructor checks, with no method implemented.
 type placeholderIndex struct{ planindex.Index }
 
-// noFindingsPlanIndex is a planindex.Index whose ValidateFormat and ValidateRework, the methods the plan gates call, answer no findings and a nil error, and whose ResolveGlyphs finds every glyph; any other method panics.
+// noFindingsPlanIndex is a planindex.Index whose ValidateFormat and ValidateRework answer no findings and a nil error,
+// and whose ResolveGlyphs finds every glyph;
+// it implements no other method.
 type noFindingsPlanIndex struct{ planindex.Index }
 
 func (noFindingsPlanIndex) ValidateFormat(*planparser.Plan, string, []planparser.Card) ([]planindex.Finding, error) {
@@ -188,7 +190,7 @@ func (noFindingsPlanIndex) ValidateRework(*planparser.Plan, string, int) ([]plan
 	return nil, nil
 }
 
-// ResolveGlyphs answers every glyph GlyphFound with no declaring files, so a gate row holds a marked struct through its own glyph and never calls the nil embedded index.
+// ResolveGlyphs answers every glyph GlyphFound with no declaring files.
 func (noFindingsPlanIndex) ResolveGlyphs(_ string, glyphs []string) ([]planindex.GlyphAnswer, error) {
 	answers := make([]planindex.GlyphAnswer, len(glyphs))
 	for i, g := range glyphs {
@@ -214,10 +216,10 @@ func symbolRenamePlan() plankit.Plan {
 	}
 }
 
-// testReviewSegment is the segment every Bouncer, BurlerReview and BurlerFix test row belongs to.
+// testReviewSegment is the segment of the review test rows.
 const testReviewSegment = "Test-Review"
 
-// fakeSetting returns a setting lookup answering values["module.key"], and an error naming the reference for one values lacks.
+// fakeSetting returns a setting lookup answering values["module.key"].
 func fakeSetting(values map[string]any) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
 		reference := module + "." + key
@@ -445,7 +447,7 @@ func lookupEntry(t *testing.T, name string) Constructor {
 	return constructor
 }
 
-// callProducer calls producer once and returns its pointer and outcome, failing t on an error.
+// callProducer calls producer once and returns its pointer and outcome.
 func callProducer(t *testing.T, producer shedengine.ShedProducer) (shedengine.OutputPointer, shedengine.Outcome) {
 	t.Helper()
 	outcome, pointer, err := producer.Call(context.Background())
@@ -455,12 +457,12 @@ func callProducer(t *testing.T, producer shedengine.ShedProducer) (shedengine.Ou
 	return pointer, outcome
 }
 
-// gatesCfg builds a row Config carrying a one-entry "gates" list, the shape every shipped gated row has.
+// gatesCfg returns a row Config carrying a one-entry "gates" list.
 func gatesCfg(name string, attempts int) Config {
 	return Config{"gates": []any{map[string]any{"name": name, "attempts": attempts}}}
 }
 
-// validLandingDeps returns a landingshed.Deps with a synthetic-but-valid told value in every field NewFinalize requires.
+// validLandingDeps returns a landingshed.Deps with a synthetic-but-valid told value in every field finalizing requires.
 // Every path derives from t.TempDir().
 func validLandingDeps(t *testing.T) landingshed.Deps {
 	t.Helper()
@@ -487,7 +489,7 @@ func validLandingDeps(t *testing.T) landingshed.Deps {
 	}
 }
 
-// writeStencil writes content into baseDir at name's stencilstore path, creating parent directories as needed.
+// writeStencil writes content into baseDir as the stencil called name, creating parent directories as needed.
 func writeStencil(t *testing.T, baseDir, name, content string) {
 	t.Helper()
 	path := stencilstore.Path(baseDir, name)
@@ -500,7 +502,7 @@ func writeStencil(t *testing.T, baseDir, name, content string) {
 }
 
 // writeMultiLLMStencils seeds the shipped seat blocks into env's stencils directory.
-// It also writes the lead and advisor stencils validMultiLLMConfig names.
+// It also writes the lead and advisor stencils the valid multi-LLM config names.
 func writeMultiLLMStencils(t *testing.T, env Env) {
 	t.Helper()
 	stencilkit.SeedInto(t, env.StencilsDir)
@@ -509,9 +511,7 @@ func writeMultiLLMStencils(t *testing.T, env Env) {
 }
 
 // judgeSeamShuttle returns a shedfake.Shuttle whose Run writes round 1's CONVERGED verdict and ledger.
-// The files go to the spec's declared OutputFiles, and Run reports shuttleengine.OutcomeDone,
-// so a bouncerEntry-built producer's judge call harvests and settles within the same Call that produced them.
-// It is the harvest vehicle the commit-seam subtests drive.
+// The files go to the spec's declared OutputFiles, and Run reports shuttleengine.OutcomeDone.
 func judgeSeamShuttle() *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
@@ -527,9 +527,8 @@ func judgeSeamShuttle() *shedfake.Shuttle {
 }
 
 // circlingSeamShuttle returns a shedfake.Shuttle whose Run writes round 2's CIRCLING verdict and ledger.
-// The files go to the spec's declared OutputFiles,
-// so a bouncerEntry-built producer settles on an undecided circling round within one Call.
-// The ledger holds the gating key layoutBouncerCirclingRounds left open in round 1, which earns the verdict.
+// The files go to the spec's declared OutputFiles.
+// The ledger holds the gating key left open in round 1, which earns the verdict.
 func circlingSeamShuttle() *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
@@ -543,10 +542,9 @@ func circlingSeamShuttle() *shedfake.Shuttle {
 	}
 }
 
-// continueSeamShuttle returns a shedfake.Shuttle whose Run writes round 2's CONTINUE verdict.
-// The verdict goes to the spec's declared OutputFiles.
-// It also writes the open ledger that layoutBouncerCirclingRounds expects.
-// A bouncerEntry-built producer then settles on a judged CONTINUE within one Call.
+// continueSeamShuttle returns a shedfake.Shuttle whose Run writes round 2's CONTINUE verdict and ledger.
+// The files go to the spec's declared OutputFiles.
+// The ledger is the open one that the circling-rounds layout expects.
 func continueSeamShuttle() *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
@@ -560,7 +558,8 @@ func continueSeamShuttle() *shedfake.Shuttle {
 }
 
 // minimalBouncerConfig returns a Config carrying only the required Bouncer keys.
-// It names a rubric stencil this function writes into env.StencilsDir.
+// It writes into env.StencilsDir the rubric stencil the Config names, a parent directive stencil
+// and an edit directive stencil.
 func minimalBouncerConfig(t *testing.T, env Env) Config {
 	t.Helper()
 	writeStencil(t, env.StencilsDir, "bouncer-rubric", "BLOCKING: a bug.\n")
@@ -630,7 +629,7 @@ func darnTestEnv(t *testing.T) Env {
 	return env
 }
 
-// newDescribeTestEnv returns newTestEnv's Env with the Describe fields filled.
+// newDescribeTestEnv returns newTestEnv(t) with the Describe fields filled.
 func newDescribeTestEnv(t *testing.T) Env {
 	t.Helper()
 	env := newTestEnv(t)
@@ -647,7 +646,7 @@ func newDescribeTestEnv(t *testing.T) Env {
 	return env
 }
 
-// partsWriteTestEnv returns a newTestEnv with the PartsWrite entry's seams filled.
+// partsWriteTestEnv returns newTestEnv(t) with the PartsWrite entry's seams filled.
 // Its table writes the parts file under the anchor.
 func partsWriteTestEnv(t *testing.T) Env {
 	t.Helper()
@@ -664,7 +663,7 @@ func partsWriteTestEnv(t *testing.T) Env {
 	return env
 }
 
-// partsPlanWriteTestEnv returns a newTestEnv with the PartsPlanWrite entry's seams filled.
+// partsPlanWriteTestEnv returns newTestEnv(t) with the PartsPlanWrite entry's seams filled.
 // Its table has a chair writing the join record and one writer seat for the part "whole".
 // The returned slice records every PartSeats the table source was handed.
 func partsPlanWriteTestEnv(t *testing.T) (Env, *[]PartSeats) {
@@ -686,7 +685,7 @@ func partsPlanWriteTestEnv(t *testing.T) (Env, *[]PartSeats) {
 	return env, handed
 }
 
-// hardenTestEnv returns newTestEnv's Env with a test campaign set.
+// hardenTestEnv returns newTestEnv(t) with a test campaign set.
 func hardenTestEnv(t *testing.T) Env {
 	t.Helper()
 	env := newTestEnv(t)
@@ -761,7 +760,7 @@ func reworkTestEnv(t *testing.T) Env {
 
 // newRecordedCommandTestEnv returns newTestEnv(t) with the Command seams filled for a Command row,
 // and a pointer to the timeout the filled Run seam last received.
-// ExecutableSetting is left nil, as the entry takes the lookup from the Env field at build time only.
+// ExecutableSetting is left nil.
 func newRecordedCommandTestEnv(t *testing.T) (Env, *time.Duration) {
 	t.Helper()
 	env := newTestEnv(t)
@@ -780,14 +779,14 @@ func newRecordedCommandTestEnv(t *testing.T) (Env, *time.Duration) {
 	return env, &gotTimeout
 }
 
-// newCommandTestEnv is newRecordedCommandTestEnv for a caller that reads no timeout.
+// newCommandTestEnv returns newTestEnv(t) with the Command seams filled for a Command row.
 func newCommandTestEnv(t *testing.T) Env {
 	t.Helper()
 	env, _ := newRecordedCommandTestEnv(t)
 	return env
 }
 
-// dependencyAwaitTestEnv returns a filled Env with a landing env.
+// dependencyAwaitTestEnv returns newTestEnv(t) with Landing filled.
 func dependencyAwaitTestEnv(t *testing.T) Env {
 	t.Helper()
 	env := newTestEnv(t)
@@ -795,7 +794,7 @@ func dependencyAwaitTestEnv(t *testing.T) Env {
 	return env
 }
 
-// aheadCheckTestEnv returns a filled Env whose setting lookup answers aheadCheckTestSettings.
+// aheadCheckTestEnv returns newTestEnv(t) with a setting lookup that answers the ahead-check test settings.
 func aheadCheckTestEnv(t *testing.T) Env {
 	t.Helper()
 	env := newTestEnv(t)

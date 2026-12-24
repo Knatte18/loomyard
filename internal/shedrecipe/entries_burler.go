@@ -18,7 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// hasFanName reports whether any entry of the fan list names a fan; a nil list and a list of "" entries name none.
+// hasFanName reports whether any entry of the fan list names a fan;
+// a nil list and a list of "" entries name none.
 func hasFanName(fans []string) bool {
 	for _, fan := range fans {
 		if fan != "" {
@@ -36,7 +37,8 @@ func seatEngine(choice shuttleengine.ModelChoice, defaultEngine string) string {
 	return defaultEngine
 }
 
-// effectiveFanList returns the per-round fan list a row runs: the wiring's list when it names a fan, else the recipe profile's one fan, else the wiring's list.
+// effectiveFanList returns the per-round fan list a row runs:
+// the wiring's list when it names a fan, else the recipe profile's one fan, else the wiring's list.
 func effectiveFanList(wiring []string, profileFan string) []string {
 	switch {
 	case hasFanName(wiring):
@@ -47,7 +49,8 @@ func effectiveFanList(wiring []string, profileFan string) []string {
 	return wiring
 }
 
-// burlerRowTimeout returns the round deadline of a row whose timeout_s Config key read timeoutS: the row's own value, else env.ReviewTimeout.
+// burlerRowTimeout returns the round deadline of a row whose timeout_s Config key read timeoutS:
+// the row's own value, else env.ReviewTimeout.
 // Zero marks an absent key, because a zero timeout has no meaning.
 func burlerRowTimeout(timeoutS int, env Env) time.Duration {
 	if timeoutS == 0 {
@@ -56,12 +59,11 @@ func burlerRowTimeout(timeoutS int, env Env) time.Duration {
 	return time.Duration(timeoutS) * time.Second
 }
 
-// reviewTargetSnapshot returns the target snapshot a review segment's rows read the review target through.
+// reviewTargetSnapshot returns the target snapshot of a review segment.
 // Its scope and paths are unset.
 // Its overlay target paths resolve against the anchor path, the root the round's reviewers and fixer read them under.
 // The id therefore hashes the files those agents edit, on a hub anchored to a subpath too.
 // Its overlay copies live in the anchor's `.lym`, one directory per run_subdir.
-// Its source reads come from the Env tree closures.
 func reviewTargetSnapshot(env Env, runSubdir string) shedadapters.TargetSnapshot {
 	return shedadapters.TargetSnapshot{
 		WorktreeRoot:  env.AnchorPath,
@@ -72,19 +74,16 @@ func reviewTargetSnapshot(env Env, runSubdir string) shedadapters.TargetSnapshot
 }
 
 // burlerReviewEntry is the Constructor for the "BurlerReview" registry row.
-// It takes no "gates" key: its only gate is the engine's review-parse entry.
-// The optional "stage_diff" key, set true, gives each spawned reviewer the task's committed diff from Env.CodeDiff.
-// burlerengine writes that diff out in per-package pieces.
-// A nil Env.CodeDiff then refuses the row when it is built.
-// Its producer records each round's target id, through a snapshot over the profile's fix scope and target paths.
+// It takes no "gates" key: its only gate is the review-parse entry.
+// The optional "stage_diff" key, set true, gives each spawned reviewer the task's committed diff from Env.CodeDiff,
+// in per-package pieces.
+// Its producer records each round's target id, over the profile's fix scope and target paths.
 // Its models, review key, assistant and parent seat come from its segment's settings.
 // The fan lists come from the settings named by reviewer_fan_setting and fixer_fan_setting.
 // Without such a setting, they come from the recipe profile's cluster-fan and fix-fan.
-// A setting's list that names a fan beside the profile's own fan is a construction error.
 // A row that names a setting or sets a profile fan records its round's fans;
 // a row with neither runs solo and records nothing.
-// The optional bool key "harden_round", set true, refuses a nil Env.Harden.
-// It then wraps the producer in the campaign's round row.
+// The optional bool key "harden_round", set true, wraps the producer in the campaign's round row.
 func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	runSubdir, err := configString(cfg, "run_subdir", true)
 	if err != nil {
@@ -184,7 +183,7 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 			Review: effectiveFanList(clusterList, profile.ClusterFan),
 			Fix:    effectiveFanList(fixList, profile.FixFan),
 		}
-		// The producer picks each round's fans from the lists, so the profile carries none.
+		// Each round's fans come from the lists, so the profile carries none.
 		profile.ClusterFan, profile.FixFan = "", ""
 	}
 
@@ -219,9 +218,6 @@ func amendmentTitlesAt(path string) func() ([]string, error) {
 }
 
 // reviewRubricNotes gathers the notes that fill a review row's rubric stencil from env and the run directory's records.
-// The row calls it at build and again at each round.
-// The amendment note follows the generation record.
-// A failed review base read is an error naming row.
 func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.RubricNotes, error) {
 	notes := shedadapters.RubricNotes{
 		GateTiers: env.GateTiers,
@@ -241,9 +237,8 @@ func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.Ru
 }
 
 // burlerFixEntry is the Constructor for the "BurlerFix" registry row.
-// The "gates" key selects its validator, since every fix row shares this constructor.
-// The code-review and Darn fix rows name the "verify" gate, so a round that changed code ends with a passing verify;
-// the review segments name their own validators.
+// The "gates" key selects its validator.
+// With the "verify" gate, a round that changed code ends with a passing verify.
 // The optional "gate_key" string names the hub's gate.yaml key that the "verify" gate runs.
 // Without it, the key is the row name in lower case.
 // Its models and fix key come from its segment's settings.
@@ -261,8 +256,8 @@ func burlerFixEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 // burlerFixKeys are the keys a BurlerFix row's config may carry.
 var burlerFixKeys = []string{"run_subdir", "review_row", "profile", "timeout_s", "gates", "gate_key", "color_segment", "role_prefix", "fixer_fan_setting", "decisions_escalated"}
 
-// newBurlerFixProducer builds a fix row from cfg: the producer of a BurlerFix row, whose gates resolveGate returns.
-// resolveGate is read once the row's own keys are, and keys are the only keys cfg may carry.
+// newBurlerFixProducer builds the producer of a BurlerFix row from cfg, with the gates resolveGate returns.
+// keys are the only keys cfg may carry.
 // A row with a "verify" gate runs the format step once it hands on a finished fix.
 func newBurlerFixProducer(row RowIdentity, cfg Config, env Env, resolveGate func() (shuttleengine.GateSpec, error), keys []string) (shedengine.ShedProducer, error) {
 	runSubdir, err := configString(cfg, "run_subdir", true)
@@ -334,10 +329,9 @@ func newBurlerFixProducer(row RowIdentity, cfg Config, env Env, resolveGate func
 	return producer, nil
 }
 
-// burlerRunDir checks the Env fields a burler half row reads.
-// It then joins and creates the run directory runSubdir names under env.RunRoot.
+// burlerRunDir checks the Env fields a burler half row reads,
+// and creates and returns the run directory runSubdir names under env.RunRoot.
 // A segment's Bouncer, review and fix rows share one run_subdir value, which puts all three in one directory.
-// That directory is where the Bouncer looks for the review, and where shedadapters' roundComplete finds it.
 func burlerRunDir(entry, runSubdir string, env Env) (string, error) {
 	if err := requireAbsRoot(entry, "RunRoot", env.RunRoot); err != nil {
 		return "", err
@@ -356,11 +350,9 @@ func burlerRunDir(entry, runSubdir string, env Env) (string, error) {
 }
 
 // burlerRoundFileSet maps the target or fasit sub-map of a profile onto a burlerengine.FileSet.
-// It recognises exactly paths and instructions and rejects any other key.
+// It recognises exactly paths and instructions.
 //
 // entry and field qualify every error it returns.
-// Without them the target and fasit maps report identical errors,
-// and a stray key never says which map it is in.
 func burlerRoundFileSet(entry, field string, cfg Config) (burlerengine.FileSet, error) {
 	qualify := func(err error) error {
 		return fmt.Errorf("shedrecipe: %s: config key %q: %w", entry, field, err)
@@ -383,29 +375,25 @@ func burlerRoundFileSet(entry, field string, cfg Config) (burlerengine.FileSet, 
 // burlerRoundProfile maps cfg's profile map onto a burlerengine.Profile.
 // It recognises target, fasit, rubric, rubric_stencil, fix-scope, tool-use, cluster-fan, fix-fan and language-skills.
 // Each is optional here.
-// Exactly one of rubric and rubric_stencil must be non-empty:
-// both set, or both empty, is a construction error that names both keys.
+// Exactly one of rubric and rubric_stencil must be non-empty.
 //
-// Every key except rubric_stencil duplicates the kebab-case shape of internal/burlercli's profileYAML on purpose,
-// so a human who has written a burler profile file reads a recipe row without a second vocabulary.
+// Every key except rubric_stencil is spelled in kebab-case as in a burler profile file, on purpose,
+// so a human who has written such a file reads a recipe row without a second vocabulary.
 // review-path, fixer-report-path, prior-reviews, prior-fixer-reports and cluster-exclude are left out on purpose:
-// shedadapters.NewBurlerReviewProducer overwrites those profile fields on every round,
-// so a recipe author who set one would set a value the producer discards.
+// every review round overwrites those profile fields,
+// so a recipe author who set one would set a value that is discarded.
 //
-// rubric_stencil names a stencilstore rubric stencil, read and filled by shedadapters.ReadRubric.
-// Its filled text sets Profile.Rubric in place of a literal rubric string.
-// That text is the template's rubric.
-// A review row's producer sets the rubric among the round's own fields.
-// It takes the rubric from the answer of its Rubric seam, which refills the stencil at each round.
-// The stencil route fills specs_dir and the optional notes at read time;
-// the literal route passes rubric through unfilled.
+// rubric_stencil names a rubric stencil, whose filled text is the profile's rubric in place of a literal rubric string.
+// That text is the template's rubric: a review row refills the stencil at each round.
+// A rubric stencil is filled with specs_dir and the optional notes;
+// a literal rubric passes through unfilled.
 // That asymmetry is deliberate: a literal rubric is author-written prose.
 // Filling it would turn any bare {{ into a parse-template error, and impose specs-directory semantics on it.
 //
 // The rubric stencil is read for engine, the engine the first round's reviewer runs on.
 //
-// Beyond that exclusivity rule, burlerengine.Profile.validate checks the profile's inner required fields.
-// Repeating those checks here would drift from it.
+// Do not check the profile's inner required fields here: the engine's own validation does,
+// and a second copy of those checks would drift from it.
 func burlerRoundProfile(cfg Config, stencilsDir, engine, specsDir string, notes shedadapters.RubricNotes) (burlerengine.Profile, error) {
 	targetCfg, err := configMap(cfg, "target", false)
 	if err != nil {
@@ -447,8 +435,7 @@ func burlerRoundProfile(cfg Config, stencilsDir, engine, specsDir string, notes 
 		return burlerengine.Profile{}, err
 	}
 
-	// Check the exclusivity here: burlerengine.Profile.validate rejects an empty Rubric,
-	// but its error names neither key.
+	// Check the exclusivity here, so that the error names both keys.
 	switch {
 	case rubric != "" && rubricStencil != "":
 		return burlerengine.Profile{}, fmt.Errorf("shedrecipe: BurlerReview: config keys \"rubric\" and \"rubric_stencil\" are mutually exclusive")
@@ -481,10 +468,9 @@ func burlerRoundProfile(cfg Config, stencilsDir, engine, specsDir string, notes 
 	}
 
 	// profile.target.paths and profile.fasit.paths are the one exception to the relative-Config-path rule:
-	// they pass through relative and unjoined, with no resolveUnderRoot call and no absolute-path check.
-	// burlerengine.Profile.validate resolves them against the told worktree root and stats each entry.
-	// Joining here would resolve them twice, or hand validate an absolute path it did not resolve itself.
-	// An absolute path there therefore gets validate's behaviour, not this package's.
+	// they pass through relative and unjoined, and an absolute path there is not rejected here.
+	// Do not join them here: they are resolved later against the told worktree root, where each entry must exist,
+	// so joining would resolve them twice, or hand that later step an absolute path it did not resolve itself.
 
 	return burlerengine.Profile{
 		Target:         target,
@@ -500,9 +486,8 @@ func burlerRoundProfile(cfg Config, stencilsDir, engine, specsDir string, notes 
 
 // burlerFixProfile maps cfg's profile map onto the burlerengine.Profile of a fix row.
 // It recognises target, fix-scope and language-skills, each optional here.
-// The fixer holds no fasit, rubric, cluster fan or fix fan, so those keys are rejected as unrecognised.
-// Its target.paths stay relative and unjoined:
-// burlerengine.Profile.validate resolves them against the told worktree root.
+// The fixer holds no fasit, rubric, cluster fan or fix fan.
+// Its target.paths stay relative and unjoined, to be resolved against the told worktree root.
 func burlerFixProfile(cfg Config) (burlerengine.Profile, error) {
 	targetCfg, err := configMap(cfg, "target", false)
 	if err != nil {

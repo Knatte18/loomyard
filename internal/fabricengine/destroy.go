@@ -40,7 +40,7 @@ const (
 	CheckDirtiness Check = "dirtiness"
 )
 
-// destructiveRefusal is the gate's one error type; every refusal is returned as one, so errors.As finds it.
+// destructiveRefusal is the gate's one error type, so errors.As finds every refusal.
 type destructiveRefusal struct {
 	Check  Check
 	What   string
@@ -53,8 +53,8 @@ func (e *destructiveRefusal) Error() string {
 	return fmt.Sprintf("refusing to %s: %s check failed for %s: %s", e.What, e.Check, e.Target, e.Reason)
 }
 
-// surfaceRefusal returns err when it carries a *destructiveRefusal, and nil otherwise,
-// so a best-effort call site discards operational failures but never a gate refusal.
+// surfaceRefusal returns err when it carries a *destructiveRefusal, and nil otherwise.
+// It keeps a gate refusal from being discarded along with a best-effort act's operational failures.
 func surfaceRefusal(err error) error {
 	if errors.As(err, new(*destructiveRefusal)) {
 		return err
@@ -82,21 +82,22 @@ func RefusalOf(err error) (Refusal, bool) {
 	return Refusal{Check: refusal.Check, What: refusal.What, Target: refusal.Target, Reason: refusal.Reason}, true
 }
 
-// slugSpec holds the slug check's inputs; a nil slugSpec on a pathRequest skips the check.
+// slugSpec holds the slug check's inputs;
+// a nil slugSpec on a pathRequest skips the check.
 type slugSpec struct {
 	name          string
 	junctionNames []string
 }
 
 // createdToken is the unforgeable proof that the gate itself created a path or a git worktree.
-// The bypass guard in cmd/lym/destructiveguard_test.go bans the literal `createdToken{` outside this file.
+// Never write the literal `createdToken{` outside this file, since a token written elsewhere would prove nothing.
 type createdToken struct {
 	path     string
 	worktree bool
 }
 
 // createdBranchToken is the unforgeable proof that a `git worktree add -b <branch>` created the branch locally.
-// The bypass guard in cmd/lym/destructiveguard_test.go bans the literal `createdBranchToken{` outside this file.
+// Never write the literal `createdBranchToken{` outside this file, since a token written elsewhere would prove nothing.
 type createdBranchToken struct {
 	branch string
 }
@@ -133,7 +134,7 @@ type branchRequest struct {
 	ownership branchOwnership
 	// dirtiness is the probe run against branch.
 	dirtiness branchDirtiness
-	// force is reserved: every construction hardcodes it false, and no gate consults it.
+	// force is reserved: it is always false, and no gate consults it.
 	// Even a gate that consulted it could not waive the checked-out-branch check.
 	force bool
 }
@@ -159,12 +160,12 @@ type remoteBranchRequest struct {
 	// localBranchesDoNotHold makes the unlanded-tip check pass over local branches:
 	// only remote-tracking refs and tags then count as holding the tip's commits.
 	localBranchesDoNotHold bool
-	// force is reserved: every construction hardcodes it false, and no gate consults it.
+	// force is reserved: it is always false, and no gate consults it.
 	force bool
 }
 
 // remoteBranchUpdateRequest is the gate's request for the leased push that moves a task pair's own branch on a remote.
-// Its pathReq runs the path checks over the pair's warp checkout before the push.
+// Its pathReq is the path request over the pair's warp checkout, which must pass before the push.
 type remoteBranchUpdateRequest struct {
 	pathReq pathRequest
 	// repo is the pair's warp checkout, the repository the push runs from.
@@ -277,12 +278,14 @@ func ownedFabricHub() pathOwnership {
 	return pathOwnership{kind: pathOwnershipFabricHub}
 }
 
-// ownedFreshlyCreatedPath declares target as owned when tok, minted by createExclusiveDir, covers exactly this path.
+// ownedFreshlyCreatedPath declares target as owned when tok is the proof that the gate created a directory
+// at exactly this path.
 func ownedFreshlyCreatedPath(tok createdToken) pathOwnership {
 	return pathOwnership{kind: pathOwnershipFreshlyCreatedPath, tok: tok}
 }
 
-// ownedFreshlyCreatedWorktree declares target as owned when tok is the token createGitWorktree minted for this path.
+// ownedFreshlyCreatedWorktree declares target as owned when tok is the proof that the gate added a git worktree
+// at this path.
 func ownedFreshlyCreatedWorktree(tok createdToken) pathOwnership {
 	return pathOwnership{kind: pathOwnershipFreshlyCreatedWorktree, tok: tok}
 }
@@ -342,7 +345,8 @@ func ownedPairWarpBranch(warpBranch, parentBranch string) branchOwnership {
 
 // ownedPairWeftBranch declares branch as owned when it is exactly RecordsBranchName(warpBranch).
 // WeftWarpSlug must also accept it, and it must not be l's primary weft branch.
-// It has no checked-out test: while Add builds the pair, the replacement branch is checked out at the new weft worktree.
+// It has no checked-out test: while a pair is being built,
+// the replacement branch is checked out at the new weft worktree.
 // An empty warpBranch matches nothing.
 func ownedPairWeftBranch(reader *snapshotReader, l *lymcwd.Location, warpBranch string) branchOwnership {
 	return branchOwnership{kind: branchOwnershipPairWeft, location: l, reads: reader, warpBranch: warpBranch}
@@ -377,7 +381,7 @@ type pathDirtiness struct {
 	ownPaths []string
 	// onPaths serves dirtyTrackedOn only: worktree-relative, slash-separated.
 	onPaths []string
-	// repo is the handle on the target worktree whose status is read; a dirtinessNA declaration leaves it nil.
+	// repo is the handle on the target worktree, nil for dirtinessNA.
 	repo *gitrepo.Repo
 }
 
@@ -434,7 +438,7 @@ type branchDirtiness struct {
 	parentBranch string
 	// mergedHead is the head commit of a merged pull request from the remote branch, empty for none.
 	mergedHead string
-	// archiveTag is the archive/<slug>/* tag the pre-flight proved covers the branch's tip.
+	// archiveTag is the archive/<slug>/* tag proved to cover the branch's tip.
 	archiveTag string
 	// repo is the handle on the repository holding the branch, which the archived-tip and unlanded probes read.
 	repo *gitrepo.Repo
@@ -448,7 +452,7 @@ func dirtyArchivedTip(repo *gitrepo.Repo, archiveTag string) branchDirtiness {
 }
 
 // dirtyArchivedOnRemote declares that the remote branch's tip is covered by the archive tag archiveTag.
-// The caller's pre-flight proved that the tag reaches the tip.
+// The caller must already have proved that the tag reaches the tip.
 // It applies to remote branches only, and an empty archiveTag is refused.
 func dirtyArchivedOnRemote(archiveTag string) branchDirtiness {
 	return branchDirtiness{kind: branchDirtinessArchivedOnRemote, archiveTag: archiveTag}
@@ -476,10 +480,9 @@ func dirtyCheckedOutBranch() branchDirtiness {
 }
 
 // checkPathRequest runs the gate's checks against req and returns the first refusal.
-// The request's shape is validated before the absent-target rule, so a missing declaration refuses whether or not
-// the target exists.
-// An absent target is then a no-op success, so idempotent removals do not fail on it.
-// os.Lstat decides "absent", so a dangling link still reaches the checks.
+// A missing declaration is refused whether or not the target exists.
+// Otherwise an absent target passes, so idempotent removals do not fail on it.
+// "Absent" is as os.Lstat sees it, so a dangling link still reaches the checks.
 func checkPathRequest(req pathRequest) error {
 	if req.ownership.kind == pathOwnershipUnset {
 		return &destructiveRefusal{Check: CheckOwnership, What: req.what, Target: req.target, Reason: "no ownership kind declared"}
@@ -513,12 +516,10 @@ func checkPathRequest(req pathRequest) error {
 }
 
 // checkPathDirtiness runs the dirtiness step for a pathRequest.
-// req.force is consulted only here, so no flag can answer a containment or ownership refusal.
-// A probe that cannot run is a refusal, not a pass.
+// req.force waives this step only, so no flag can answer a containment or ownership refusal.
 //
 // The probe is not atomic with the act it gates: no lock spans the two, so a write landing in that window is destroyed.
 // The exposure stays narrow: git re-checks its own removal and reset.
-// The RemoveAll fallbacks fire only after git declined.
 func checkPathDirtiness(req pathRequest) error {
 	if req.dirtiness.kind == pathDirtinessNA {
 		return nil
@@ -573,6 +574,7 @@ func checkTrackedPathDirtiness(req pathRequest) error {
 	return nil
 }
 
+// dirtyPathsOutside returns the paths in dirty that ownPaths does not list.
 func dirtyPathsOutside(dirty, ownPaths []string) []string {
 	own := make(map[string]bool, len(ownPaths))
 	for _, p := range ownPaths {
@@ -587,7 +589,7 @@ func dirtyPathsOutside(dirty, ownPaths []string) []string {
 	return foreign
 }
 
-// checkBranchRequest runs the gate's ownership and dirtiness checks against req; containment has no meaning for a ref.
+// checkBranchRequest runs the gate's ownership and dirtiness checks against req.
 func checkBranchRequest(req branchRequest) error {
 	if req.ownership.kind == branchOwnershipUnset {
 		return &destructiveRefusal{Check: CheckOwnership, What: req.what, Target: req.branch, Reason: "no ownership kind declared"}
@@ -771,12 +773,12 @@ func checkRemoteBranchRequest(req remoteBranchRequest) error {
 	return checkedOutBranchDirtiness(req.ownership.reads, req.ownership.location, req.what, req.branch)
 }
 
-// removeContainedPath removes target through an os.Root rooted at container,
-// so a symlink flipped at an intermediate segment after a check cannot carry the unlink outside container.
+// removeContainedPath removes target.
+// A symlink flipped at an intermediate segment after a check cannot carry the unlink outside container.
 // A final-component link is removed as a link, never followed.
 // recursive selects RemoveAll over Remove.
 // It reports whether an entry was removed, false for an already-absent target, and whether that entry was a directory.
-// container must be a strict ancestor of target; anything else is returned as an error.
+// container must be a strict ancestor of target.
 func removeContainedPath(container, target string, recursive bool) (removed, wasDir bool, err error) {
 	rel, relErr := filepath.Rel(filepath.Clean(container), filepath.Clean(target))
 	if relErr != nil {
@@ -926,9 +928,8 @@ func finishGitWorktreeRemoval(rec *Mutations, repoDir, container, target string,
 // RemoveStrayTaskPath deletes the stray directory at slug's task worktree path and reports whether it deleted anything.
 // A stray directory is one no registered linked worktree owns.
 // The caller's ownership proof is its own knowledge that a pair of slug stood there.
-// It refuses a registered linked worktree and a directory holding a `.git` entry.
 // No dirtiness check runs and no force applies, since what stands there is no worktree.
-// A delete that fails after the late-writer retries returns an error wrapping ErrStrayPathKept and leaves the path.
+// A delete that fails returns an error wrapping ErrStrayPathKept and leaves the path.
 func (t *Topology) RemoveStrayTaskPath(l *lymcwd.Location, slug string) (bool, error) {
 	if err := validateWorktreeSlug(slug, t.cfg.Dirs()); err != nil {
 		return false, err
@@ -961,7 +962,7 @@ func (t *Topology) RemoveStrayTaskPath(l *lymcwd.Location, slug string) (bool, e
 // The proof is git's own answer for the repository checked out at l.
 // It reports false for a registered worktree, a directory holding a `.git` entry at any depth,
 // and a file git does not ignore.
-// A step that fails proves nothing, so it reports false and logs the failure.
+// A failure reports false and is logged.
 func ignoredTaskPathDeletable(reader *snapshotReader, l *lymcwd.Location, target string) bool {
 	keep := func(cause error) bool {
 		logger.Warn("fabricengine: the files at a task worktree path could not be judged as git-ignored, so the path is kept", "path", target, "cause", cause)
@@ -995,9 +996,10 @@ func ignoredTaskPathDeletable(reader *snapshotReader, l *lymcwd.Location, target
 	return ignored
 }
 
-// removeIgnoredTaskPath deletes the directory at target that ignoredTaskPathDeletable approved.
+// removeIgnoredTaskPath deletes the directory at target, which the caller must have found to hold only
+// files git ignores.
 // No dirtiness check runs.
-// A delete that fails after the retries returns an error wrapping ErrStrayPathKept and leaves the path on disk.
+// A delete that fails returns an error wrapping ErrStrayPathKept and leaves the path on disk.
 func (t *Topology) removeIgnoredTaskPath(rec *Mutations, hubPath, target string) error {
 	if err := removeWorktreeLeftover(rec, hubPath, target, t.leftover); err != nil {
 		return fmt.Errorf("%w: %w; way forward: stop whatever writes into it, such as a build or language server, then delete it", ErrStrayPathKept, err)
@@ -1006,7 +1008,7 @@ func (t *Topology) removeIgnoredTaskPath(rec *Mutations, hubPath, target string)
 }
 
 // filesUnderTaskPath returns the slash paths, relative to root, of every non-directory under root.
-// It stops at the first `.git` entry and reports it as holdsRepository.
+// A `.git` entry under root sets holdsRepository, and files is then incomplete.
 func filesUnderTaskPath(root string) (files []string, holdsRepository bool, err error) {
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -1085,7 +1087,7 @@ func pruneWorktreeRegistrations(repoDir string) error {
 
 // unstageTree removes every index entry under root, a repository-relative slash path, of the checkout at repoDir.
 // It leaves the files on disk.
-// Its caller holds the weft write lock, or runs it on a worktree it just added with no checkout.
+// The caller must hold the weft write lock, or have just added the worktree with no checkout.
 func unstageTree(repoDir, root string) error {
 	_, err := gitexec.Run([]string{"rm", "-r", "--cached", "-q", "--", root}, repoDir)
 	return err
@@ -1093,7 +1095,7 @@ func unstageTree(repoDir, root string) error {
 
 // readHeadIntoIndex replaces the index of the checkout at dir with HEAD's tree, leaving the working tree alone.
 // With merge, entries whose stat data still matches keep it, as `read-tree -m` does.
-// Its caller runs it on a worktree it just added with no checkout.
+// The caller must have just added the worktree with no checkout.
 func readHeadIntoIndex(dir string, merge bool) error {
 	args := []string{"read-tree", "HEAD"}
 	if merge {
@@ -1104,21 +1106,21 @@ func readHeadIntoIndex(dir string, merge bool) error {
 }
 
 // writeIndexToWorktree writes every index entry of the checkout at dir to its working tree.
-// Its caller runs it on a worktree with no files yet.
+// The worktree must have no files yet.
 func writeIndexToWorktree(dir string) error {
 	_, err := gitexec.Run([]string{"checkout-index", "-a", "-u"}, dir)
 	return err
 }
 
 // deleteLocalRef deletes the full ref name ref of the repository at repoDir, whatever it points at.
-// Its caller deletes only a ref of a removed pair.
+// ref must belong to a removed pair.
 func deleteLocalRef(repoDir, ref string) error {
 	_, err := gitexec.Run([]string{"update-ref", "-d", ref}, repoDir)
 	return err
 }
 
 // updateLocalRef points the full ref name ref of the repository at repoDir at target, whatever it pointed at before.
-// Its caller writes only the held-records ref of a run.
+// ref must be the held-records ref of a run.
 func updateLocalRef(repoDir, ref, target string) error {
 	_, err := gitexec.Run([]string{"update-ref", ref, target}, repoDir)
 	return err
@@ -1151,12 +1153,13 @@ func switchWorktree(rec *Mutations, dir, branch string) error {
 }
 
 // checkoutNewBranchFrom creates branch at start in the checkout at repoDir and checks it out, its upstream set to start.
-// Its caller runs it on a records checkout the clone just made, which holds no work.
+// repoDir must be a records checkout the clone just made, which holds no work.
 func checkoutNewBranchFrom(repoDir, branch, start string) error {
 	_, err := gitexec.Run([]string{"checkout", "-b", branch, start}, repoDir)
 	return err
 }
 
+// sideName returns "warp" for the code store and "weft" for any other.
 func sideName(store fabriccore.Store) string {
 	if store == fabriccore.StoreCode {
 		return "warp"
@@ -1194,7 +1197,7 @@ func pathDirtinessOf(reader *snapshotReader, action fabriccore.Action) pathDirti
 
 // runWorktreeRemove removes the worktree at action.Path from its store's repository through the gate.
 // Under Fallback, the directory is removed directly when git declines a worktree the repository still registers.
-// That removal uses the same request.
+// That removal is gated the same way.
 // A registration that vanished after the ownership check, say to a concurrent prune, deletes nothing:
 // an unregistered path is never fabric's to remove.
 func runWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
@@ -1415,7 +1418,7 @@ func runHubTeardown(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 }
 
 // runStrayPathRemove deletes the directory of ignored output at the task worktree path Path.
-// The earlier judgement can be a network round old, so the path is judged again just before the delete.
+// The judgement it deletes on is a fresh one, since an earlier one can be a network round old.
 func runStrayPathRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if !ignoredTaskPathDeletable(env.reader, env.location, action.Path) {
 		return fabriccore.Produced{}, &ErrTaskPathTaken{Path: action.Path}
@@ -1427,6 +1430,7 @@ func runStrayPathRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produ
 	return fabriccore.Produced{}, nil
 }
 
+// runMoveRecordRemove removes the move record of the records worktree at the action's Path.
 func runMoveRecordRemove(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, RemoveMoveRecord(action.Path)
 }
@@ -1442,7 +1446,7 @@ func runRecordsWorktreeUndo(env *runEnv, action fabriccore.Action) (fabriccore.P
 }
 
 // runJunctionsUnwire removes the junctions of the new pair Slug.
-// An unreadable repo-wide config gives no names, which removes nothing rather than guessing a wiring set.
+// With an unreadable repo-wide config it removes nothing, rather than guessing a wiring set.
 func runJunctionsUnwire(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	names, err := RepoWiredNames(env.location)
 	if err != nil {
@@ -1455,6 +1459,7 @@ func runJunctionsUnwire(env *runEnv, action fabriccore.Action) (fabriccore.Produ
 	return fabriccore.Produced{}, removeWarpJunction(env.rec, at, action.Slug, names)
 }
 
+// runDropLocal moves the local branches of the pair Ref to the tips origin last held for them.
 func runDropLocal(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	_, err := DropLocal(env.rec, env.reader, env.location, action.Ref)
 	return fabriccore.Produced{}, err
@@ -1472,6 +1477,8 @@ func runTakeoverReplay(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 	return fabriccore.Produced{}, nil
 }
 
+// runTakeoverEntryDrop moves the branch of the records worktree at the action's Path back to SHA,
+// dropping the entry commit.
 func runTakeoverEntryDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	repo := env.reader.repo(action.Path)
 	req := replayRequest(repo, action.Path, ownedWarpCheckout(action.Path), nil)
@@ -1501,7 +1508,7 @@ func runJunctionRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 }
 
 // removeLink runs the gate, then removes the link req.target.
-// The removal is rooted at req.container, so a symlink planted in the link's ancestry is refused at act time.
+// A symlink planted in the link's ancestry after the checks cannot carry the removal outside req.container.
 // It appends KindLinkRemoved to rec only when the link was there.
 func removeLink(rec *Mutations, req pathRequest) error {
 	if err := checkPathRequest(req); err != nil {
@@ -1519,8 +1526,7 @@ func removeLink(rec *Mutations, req pathRequest) error {
 }
 
 // repointLink removes a drifted or dangling link so the caller can recreate it.
-// It enforces containment and ownership and declares dirtiness not applicable; being a repair, it takes no force.
-// It records only removeLink's entry, since a re-point is a removal plus the caller's creation.
+// It enforces containment and ownership but no dirtiness check.
 func repointLink(rec *Mutations, what, container, target string, own pathOwnership) error {
 	req := pathRequest{
 		what:      what,
@@ -1535,7 +1541,6 @@ func repointLink(rec *Mutations, what, container, target string, own pathOwnersh
 
 // deleteBranch runs the gate, then git branch -D from req.repoDir, and returns git's error unwrapped.
 // It appends KindBranchDeleted to rec only when git succeeded.
-// It uses AppendRef, since a branch is a ref and needs no hub-relative conversion.
 func deleteBranch(rec *Mutations, req branchRequest) error {
 	if checkErr := checkBranchRequest(req); checkErr != nil {
 		return checkErr
@@ -1550,7 +1555,7 @@ func deleteBranch(rec *Mutations, req branchRequest) error {
 
 // deleteRemoteBranch runs the gate, then deletes the branch on the remote by its full ref name, and wraps nothing.
 // A non-empty req.leaseSHA makes the delete leased.
-// It appends KindRemoteBranchDeleted to rec via AppendRef only when the delete took effect;
+// It appends KindRemoteBranchDeleted to rec only when the delete took effect;
 // deleted is false for an already-absent branch, which is an idempotent success and records nothing.
 // repo is the handle on req.repoDir that runs the push.
 func deleteRemoteBranch(rec *Mutations, repo *gitrepo.Repo, req remoteBranchRequest) (deleted bool, err error) {
@@ -1578,9 +1583,10 @@ func deleteRemoteBranch(rec *Mutations, repo *gitrepo.Repo, req remoteBranchRequ
 }
 
 // updateRemoteBranch runs the gate over req.pathReq, then the leased force push of the pair's own branch.
-// It re-reads the checkout's branch first, so the parent branch is never moved.
-// A lease that no longer holds returns a *leaseLostError, since the remote tip moved after the caller read it.
-// It appends KindRemoteBranchUpdated to rec via AppendRef only once the push succeeded.
+// It moves only the branch the checkout has checked out at push time, and never the parent branch.
+// A lease that no longer holds returns an error wrapping gitrepo.ErrLeaseRejected,
+// since the remote tip moved after the caller read it.
+// It appends KindRemoteBranchUpdated to rec only once the push succeeded.
 func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 	if err := checkPathRequest(req.pathReq); err != nil {
 		return err
@@ -1605,7 +1611,7 @@ func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 	return nil
 }
 
-// leaseLostError is updateRemoteBranch's refusal for a lease that no longer holds.
+// leaseLostError is the refusal of a remote branch move whose lease no longer holds.
 // It wraps gitrepo.ErrLeaseRejected so a caller tells it from a failed move.
 type leaseLostError struct {
 	message string
@@ -1617,7 +1623,7 @@ func (e *leaseLostError) Error() string { return e.message }
 // Unwrap returns gitrepo.ErrLeaseRejected.
 func (e *leaseLostError) Unwrap() error { return gitrepo.ErrLeaseRejected }
 
-// seedPushHook, when non-nil, is called with the origin ref about to be pushed, before each push of pushCloneSeed.
+// seedPushHook, when non-nil, is called with the origin ref about to be pushed, before each push of a clone's seed.
 var seedPushHook func(ref string)
 
 // checkSeedPush runs the destructive gate for one origin ref of a seed push or its restore.
@@ -1651,10 +1657,10 @@ func checkSeedPush(seed *cloneSeed, branch, lease, pushedTip string) error {
 }
 
 // pushCloneSeed pushes a --single-repo clone's records branch and then its board to origin's records namespace.
-// The records branch is leased on the tip the precondition check observed, or on its absence.
+// The records branch is leased on the tip observed there before the seed, or on its absence.
 // The board goes last, leased on absence: it is the key by which a layout is detected, so it lands only whole.
-// A failed push removes the hub, after returning a landed records push to what the check observed.
-// A push that ended without origin's answer may still land, so origin's ref is read before anything is rolled back:
+// A failed push removes the hub, after returning a landed records push to what was observed.
+// A push that ended without origin's answer may still land, so before any rollback:
 // a ref at the seed's tip is withdrawn;
 // a ref origin may hold keeps the hub;
 // a board at another tip is another hub's and is left alone.
@@ -1737,6 +1743,7 @@ func pushCloneSeed(rec *Mutations, reader *snapshotReader, seed *cloneSeed) erro
 	return nil
 }
 
+// seedPushFailureOf returns what cause, the error of a seed push, tells about how the push failed.
 func seedPushFailureOf(cause error) fabriccore.SeedPushFailure {
 	failure := fabriccore.SeedPushFailure{
 		LeaseLost:   errors.Is(cause, gitrepo.ErrLeaseRejected),
@@ -1750,12 +1757,11 @@ func seedPushFailureOf(cause error) fabriccore.SeedPushFailure {
 }
 
 // settleUnansweredSeedPush handles a seed push that ended without origin's answer.
-// It runs the reads and the withdrawal that fabriccore asks for.
 // board names the board's push, otherwise it is the records branch's.
 // pushedTip is the tip the seed pushed, withdraw the act that takes it off origin, and cause the push's error.
 // keep is the error to stop on with the hub kept; otherwise rollBack is the error the seed rolls back with.
 // rollBack matches gitrepo.ErrLeaseRejected when another clone's board stands.
-// records is the handle on the seed's records store, which lists origin.
+// records is the handle on the seed's records store.
 func settleUnansweredSeedPush(records *gitrepo.Repo, seed *cloneSeed, board bool, pushedTip string, withdraw func() error, cause error) (keep, rollBack error) {
 	ns := oneRepositoryNamespace()
 	branch := seed.recordsBranch
@@ -1804,7 +1810,7 @@ func deleteSeededBoard(records *gitrepo.Repo, seed *cloneSeed, pushedTip string)
 	return records.DeleteRemoteBranchLeased(originRemoteName, fabriclayout.OneRepositoryBoardBranch, pushedTip, oneRepositoryNamespace())
 }
 
-// restoreSeededRecordsBranch returns the prime's records branch on origin to what the precondition check observed:
+// restoreSeededRecordsBranch returns the prime's records branch on origin to what was observed there before the seed:
 // deleted when origin held none, moved back to the observed tip otherwise.
 // It is leased on pushedTip, so a branch another push moved since stays as that push left it.
 // records is the handle on the seed's records store.
@@ -1820,7 +1826,7 @@ func restoreSeededRecordsBranch(records *gitrepo.Repo, seed *cloneSeed, pushedTi
 }
 
 // createExclusiveDir creates path as a new directory and returns the createdToken proving this call created it.
-// A symlink planted at path's final component makes the call fail with EEXIST.
+// A symlink planted at path's final component is not followed.
 // A symlink in path's parent ancestry is followed, since os.OpenRoot resolves its argument first,
 // so it suffices only where the parent is operator-controlled.
 // It appends KindDirCreated to rec after the mkdir.
@@ -1852,19 +1858,10 @@ func createGitWorktree(rec *Mutations, repo *gitrepo.Repo, repoDir, container, t
 	return createdToken{path: filepath.Clean(target), worktree: true}, createdBranchToken{branch: createdBranch}, nil
 }
 
-// containedWorktreeAdd runs `git worktree add` and fails closed when git writes outside container.
-// `git worktree add <path>` follows a symlink at its destination, and os.Root cannot reach through the git subprocess.
-// So git writes at a staging leaf under a random 0700 parent created through an os.Root on container.
-// The leaf is then renamed to target, a direct child of container.
-// The leaf keeps target's base name, so git names its admin directory after the slug.
-// Two levels are needed because os.Root.Rename refuses a symlink at an intermediate source component.
-// Two runs of stagedWorktreeContained bind containment to the act.
-// One checks the leaf after git writes.
-// The other checks target after the rename, which catches a leaf swapped in between.
-// A failed check removes the escaped worktree and the staging debris.
-// An out-of-container worktree is therefore never reported as placed.
+// containedWorktreeAdd adds a git worktree at target, a direct child of container, in the shape add selects.
+// A worktree that git writes outside container is removed and never reported as placed.
 // A same-UID or root planter can still race the add, but the function never returns nil for it.
-// repo is the handle on repoDir that adds and repairs the worktree.
+// repo is the handle on repoDir.
 func containedWorktreeAdd(repo *gitrepo.Repo, repoDir, container, target string, add gitrepo.WorktreeAdd) error {
 	rel, relErr := filepath.Rel(filepath.Clean(container), filepath.Clean(target))
 	if relErr != nil {
@@ -1880,6 +1877,10 @@ func containedWorktreeAdd(repo *gitrepo.Repo, repoDir, container, target string,
 	}
 	defer root.Close()
 
+	// `git worktree add <path>` follows a symlink at its destination, and os.Root cannot reach through the git subprocess,
+	// so git never writes at target itself.
+	// The staging path has two levels because os.Root.Rename refuses a symlink at an intermediate source component.
+	// The leaf keeps target's base name, so git names its admin directory after the slug.
 	stagingParent, err := mkWorktreeStagingDir(root)
 	if err != nil {
 		return err
@@ -1887,8 +1888,7 @@ func containedWorktreeAdd(repo *gitrepo.Repo, repoDir, container, target string,
 	stagingRel := filepath.Join(stagingParent, rel)
 	stagingPath := filepath.Join(container, stagingRel)
 
-	// cleanupStagingDebris removes whatever the staging path resolves to, which git may have registered.
-	// It then removes the staging parent and any dangling registration.
+	// cleanupStagingDebris removes the staging path's worktree, the staging parent and any dangling registration.
 	cleanupStagingDebris := func() {
 		_, _ = gitexec.Run([]string{"worktree", "remove", "--force", stagingPath}, repoDir)
 		_ = root.RemoveAll(stagingParent)
@@ -1915,7 +1915,6 @@ func containedWorktreeAdd(repo *gitrepo.Repo, repoDir, container, target string,
 
 	// The leaf may have been swapped for a symlink between the check and the rename.
 	// The rename would then move that link onto target.
-	// Then the worktree it points at is removed and the link unlinked, so target is left absent.
 	if !stagedWorktreeContained(root, rel) {
 		if dest, readErr := root.Readlink(rel); readErr == nil {
 			if !filepath.IsAbs(dest) {
@@ -2014,9 +2013,7 @@ func resetKeepUnderArchive(rec *Mutations, req pathRequest, reader *snapshotRead
 
 // ResetParentToOrigin moves the code branch checked out at l back to its tracking ref with `git reset --keep`.
 // The move drops the commits origin lacks.
-// A tracked change on a path the move rewrites refuses it, and so does a branch with no tracking ref.
-// head is the tip the caller judged those commits at.
-// A branch found at another tip refuses the move, so a commit made since that judgement is kept.
+// head is the tip the caller judged those commits at, and a commit made since that judgement is kept.
 func ResetParentToOrigin(l *lymcwd.Location, head string) error {
 	worktree := l.WorktreePath()
 	repo := newSnapshotReader(l.HubPath, nil).repo(worktree)
@@ -2069,14 +2066,13 @@ type dropLocalPlan struct {
 
 // DropLocal moves the code and records branches of the pair slug to the tips origin last held for them.
 // Before each move it keeps the local tip under a local `archive/<slug>/<tip>` tag.
-// A later remote teardown of the slug may push that tag.
+// That tag may later be pushed.
 // A branch found past the tip it tagged is refused before a file under it is removed or it moves.
 // A commit that lands between the last read of the tip and the move is tagged after it and returned as an error.
 // Only a branch holding commits its tracking ref lacks is moved; one with no tracking ref, or a detached pair, is left.
-// The gate runs against every branch before any is tagged or moved, so a refusal changes nothing.
+// A branch the gate refuses leaves every branch untagged and unmoved.
 // A records branch whose anchor is empty or differs from the origin tip's refuses wrapping ErrAnchorChange.
 // Before a records branch moves, each untracked, unignored file the origin tip tracks is removed.
-// `reset --keep` would refuse to overwrite it.
 // A code branch's untracked files are never removed.
 // It appends tag_created, path_removed and commits_dropped entries, each after its effect, to rec and to the result.
 func DropLocal(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string) (res DropLocalResult, err error) {
@@ -2150,6 +2146,7 @@ func DropLocal(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug 
 		if err := requireTipStands(plan.repo, plan.req.target, plan.tip); err != nil {
 			return res, fmt.Errorf("%w; the local tip is kept under the tag %s", err, tag)
 		}
+		// `reset --keep` would refuse to overwrite an untracked file that the origin tip tracks.
 		for _, rel := range plan.untracked {
 			removal := pathRequest{
 				what:      "remove an untracked weft file origin's tip tracks",
@@ -2178,7 +2175,7 @@ func DropLocal(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug 
 }
 
 // keepArchiveTag puts the local archive tag for slug on sha in repo and returns its name.
-// A tag already on sha is kept, and one on another commit is an error.
+// A tag already on sha is kept.
 // It appends KindTagCreated, targeting the repository root with the tag name as detail, only when it created the tag.
 func keepArchiveTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, slug, sha string) (string, error) {
 	tag := fabriclayout.ArchiveTagName(slug, sha)
@@ -2301,7 +2298,6 @@ func cherryPickOnto(rec *Mutations, reader *snapshotReader, req pathRequest, rep
 // dropTakeoverEntryAndReplayOnto runs the gate against req and resets repo to base, keeping uncommitted changes.
 // base is the tip the takeover entry commit was made on.
 // It then replays commits onto onto.
-// A reset git refuses over a local change returns an error with nothing moved.
 // A failed replay leaves the branch at base, never on the entry commit or a half replay.
 func dropTakeoverEntryAndReplayOnto(rec *Mutations, reader *snapshotReader, req pathRequest, repo *gitrepo.Repo, base, onto string, commits []string) error {
 	if err := checkPathRequest(req); err != nil {
@@ -2350,8 +2346,8 @@ func resetWeftToIntegrated(rec *Mutations, repo *gitrepo.Repo, weftPath, onto st
 
 // restoreMovePathsToHead restores to HEAD the paths an unfinished anchor move rewrote in the weft worktree at weftPath.
 // pathspecs are slash paths relative to weftPath.
-// The gate runs against every pathspec, owning what lies under them with dirtiness not applicable.
-// The move record, or the failing step that raised it, proves the changes there are the move's own.
+// No dirtiness check applies:
+// the move record, or the failing step that raised it, proves the changes under the pathspecs are the move's own.
 // Untracked files git does not ignore are removed, so nothing HEAD does not track stays under the pathspecs.
 // It appends KindWorktreeReset, with HEAD as detail, only when it found a change to undo.
 // repo is the handle on weftPath.
@@ -2492,6 +2488,7 @@ func runReplayPick(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	return produced, err
 }
 
+// runReplayRestore puts the branch at the action's Path back on SHA, the tip a failed replay started from.
 func runReplayRestore(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, restoreReplayTip(env.rec, env.reader, env.reader.repo(action.Path), action.SHA)
 }
@@ -2522,12 +2519,10 @@ func runResetHard(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 
 // ResetPairCode resets a task pair's warp checkout's HEAD, index and working tree to sha.
 // It discards uncommitted tracked changes only on the paths in ownPaths, and never touches untracked files or the weft.
-// The gate refuses the prime checkout, a pair on parentBranch, a detached HEAD, and a pair whose weft branch differs.
 //
 // It also moves the pair's task branch on origin to sha, so a later push is not rejected as diverged.
-// That move is leased on the remote tip the ancestry read saw.
-// The gate and, unless opts.SkipPush, the fetch and ancestry read precede the remote update,
-// so a refusal before it leaves the remote and the checkout unchanged.
+// That move is leased on the remote tip this call read.
+// A refusal before the remote update leaves the remote and the checkout unchanged.
 // opts.SkipPush is the only bypass of the remote update; opts.SkipGit does not skip it.
 // A repository with no remote, a remote without the branch, and a remote tip equal to or behind sha skip it.
 // If the checkout rewrite fails after the remote moved, the error says so.
@@ -2607,8 +2602,8 @@ func (f *Fabric) moveRemoteTaskBranch(rec *Mutations, req pathRequest, sha, pare
 }
 
 // resetMergeSides restores the warp checkout to warpSHA, the SHA it had before the merge started.
-// It forces the reset, because an abort discards the dirt the merge left, such as unresolved conflict markers.
-// MergeAbort refuses to run without a fabric-written record, so the discard covers only that merge's dirt.
+// It discards the dirt the merge left, such as unresolved conflict markers, because an abort does.
+// It runs only for a merge fabric recorded, so the discard covers only that merge's dirt.
 // The weft is never reset here: its commits land independently of any merge,
 // so a reset would discard pushed status history and break the next push.
 func (f *Fabric) resetMergeSides(rec *Mutations, warpSHA string) error {

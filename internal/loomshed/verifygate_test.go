@@ -14,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// TestRunFailedTestsAlone_UnrenderableCallLeavesTheArrivalToTheFullCommand pins an arrival whose call cannot be rendered.
-// The call cannot be rendered, so nothing runs alone, and the arrival is left to the full command with no error.
 func TestRunFailedTestsAlone_UnrenderableCallLeavesTheArrivalToTheFullCommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -28,9 +26,6 @@ func TestRunFailedTestsAlone_UnrenderableCallLeavesTheArrivalToTheFullCommand(t 
 	}
 }
 
-// TestVerifyFailureFindings pins how a failed verify result renders.
-// It opens with the exit code, the could-not-start cause or the timeout sentence, then names the full log path.
-// Then come the failing tests the log names with the gate's closing line, or the failure lines and the log tail.
 func TestVerifyFailureFindings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

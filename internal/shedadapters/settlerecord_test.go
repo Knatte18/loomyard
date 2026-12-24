@@ -1,3 +1,6 @@
+// settlerecord_test.go tests settle-record liveness and round start, subject comparison
+// and the carry of records between run directories.
+
 package shedadapters
 
 import (
@@ -12,6 +15,8 @@ import (
 
 var settleTestInstant = time.Date(2026, 8, 16, 15, 13, 26, 0, time.UTC)
 
+// documentSettleRecord returns the record of a document verdict that settled
+// in the given generation and round at the fixed test instant.
 func documentSettleRecord(generation, round int) settleRecord {
 	return settleRecord{
 		Subject:    Subject{Kind: SubjectDocument, Hash: "hash-1"},
@@ -22,6 +27,7 @@ func documentSettleRecord(generation, round int) settleRecord {
 	}
 }
 
+// writeRecordFiles creates dir when it is absent and writes files, which maps a file name to its content, into it.
 func writeRecordFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -34,7 +40,6 @@ func writeRecordFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// TestSettleLive pins SettleLive's answer over each record layout, and SettleRoundStart's over the same layouts.
 func TestSettleLive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

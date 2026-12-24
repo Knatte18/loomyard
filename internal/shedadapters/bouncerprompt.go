@@ -1,7 +1,5 @@
 // bouncerprompt.go holds the two variants of the focus-schema text that both Bouncer stencils carry.
 // It also holds the judge's decision rule, whose CIRCLING bullet appears only from the circling checkpoint round on.
-// The variants live here so the stencils stay conditional-free:
-// the exclude_lenses channel is requested only from a Bouncer whose round has a cluster fan.
 
 package shedadapters
 
@@ -47,9 +45,8 @@ func decisionRuleMarker(round, checkpoint int, firstRaisedGates bool) string {
 // focusSchemaMarkers returns the values of the three focus-schema markers for the Bouncer stencils:
 // focus_example_lists, focus_list_rules, and approved_focus_lists.
 //
-// The variants live here, not in the stencils, because stencil.Fill requires every marker non-empty:
-// a marker inside an {{if}} branch renders silently blank when present but empty,
-// so a conditional stencil could not hold the two variants safely.
+// The variants must not move into {{if}} branches of the stencils: every marker must be non-empty,
+// yet one inside such a branch renders silently blank when present but empty.
 // Every value renders non-empty in both modes.
 //
 // With clusterExcludes true the values ask the judge for exclude_lenses and focus.

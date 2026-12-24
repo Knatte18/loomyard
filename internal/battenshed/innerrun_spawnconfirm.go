@@ -19,13 +19,11 @@ import (
 const spawnConfirmedFileSuffix = "-spawned"
 
 // SpawnConfirmedFile returns the path of the marker a producer writes once its spawn has returned success.
-// It is exported so the file's reader and writer share one declarer of its name.
 func SpawnConfirmedFile(scratchDir, producer string) string {
 	return filepath.Join(scratchDir, producer+spawnConfirmedFileSuffix)
 }
 
 // spawnConfirmed reports whether the spawn-confirmation marker at path names this process's own pid.
-// A marker from an earlier process, one that does not hold a pid, and any read failure all report false.
 // The cost of a wrong false is one idempotent re-spawn or adoption check;
 // the cost of a wrong true is a driverless child watched as running for the whole bounce budget.
 func spawnConfirmed(path string) bool {
@@ -38,11 +36,8 @@ func spawnConfirmed(path string) bool {
 }
 
 // spawnWaits reports whether spawnErr is a refusal the row yields on, recording no spawn, rather than a failed spawn.
-// A driver still starting is adopted by a later pass once it holds its driver lock.
-// A run parked at a dependency wait row is resumed by the dobby that drives it once the dependencies land;
-// its wait reason goes to the reason file on each refused spawn.
-// Once the respawn cap is spent, the row spawns no more and reports the generic running wait.
-// It logs the wait.
+// Such a refusal is a driver still starting, or a run parked at a dependency wait row until its dependencies land.
+// It logs each such wait, and writes a parked run's wait reason to the reason file.
 func (p *innerRunProducer) spawnWaits(spawnErr error) bool {
 	switch {
 	case errors.Is(spawnErr, ErrChildDriverStarting):
@@ -56,7 +51,7 @@ func (p *innerRunProducer) spawnWaits(spawnErr error) bool {
 }
 
 // recordSpawnConfirmed writes the spawn-confirmation marker at path, holding this process's pid.
-// A write failure is logged rather than escalated, since the spawn itself succeeded.
+// A write failure is only logged, since the spawn itself succeeded.
 // A missing marker costs only one idempotent re-spawn or adoption check on the next Call.
 func recordSpawnConfirmed(producer, slug, scratchDir, path string) {
 	if err := os.MkdirAll(scratchDir, 0o755); err != nil {

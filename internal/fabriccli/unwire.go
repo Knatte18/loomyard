@@ -1,5 +1,5 @@
 // unwire.go implements the fabriccli handler for the fabric unwire subcommand.
-// The handler fully deactivates the fabric wiring of one warp worktree.
+// The handler deactivates the fabric wiring of one warp worktree.
 // Without `--apply` the verb only reports what it would remove.
 
 package fabriccli

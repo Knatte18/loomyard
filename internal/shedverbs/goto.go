@@ -1,4 +1,4 @@
-// goto.go implements the generic `goto` verb body: it moves a halted run onto a named row and leaves it paused, by calling shedengine.Goto, which owns the status-file write.
+// goto.go implements the generic `goto` verb body: it moves a halted run onto a named row and leaves it paused.
 
 package shedverbs
 
@@ -14,12 +14,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// RunGoto is the body of `goto` once the target is known, the entry an in-process driver calls and the cobra verb runs.
-// It runs the PreGoto hook and makes the status-lock directory when the spec asks.
-// It then moves the run onto target through shedengine.Goto over the spec's paths.
-// It passes the spec's told GotoGuard, GotoAdmitRunning and GotoAdmitted.
-// by is the caller label recorded on the goto entry; the empty string records none.
-// It returns the moved status, or the first error, which wraps shedengine.ErrShedBusy when another holder has the run.
+// RunGoto moves the run spec describes onto the producer row named target,
+// leaves it paused and returns the moved status.
+// by is the caller label recorded on the goto entry, and the empty string records none.
+// An error that wraps shedengine.ErrShedBusy means another holder has the run.
 func RunGoto(ctx context.Context, spec *Spec, target, by string) (shedengine.Status, error) {
 	if spec.Hooks.PreGoto != nil {
 		if err := spec.Hooks.PreGoto(ctx, target); err != nil {
@@ -51,7 +49,7 @@ func RunGoto(ctx context.Context, spec *Spec, target, by string) (shedengine.Sta
 }
 
 // gotoCmd builds the generic `goto` subcommand.
-// goto never calls spec.BuildShed -- a nil one is legal here, exactly as on status and pause.
+// spec.BuildShed may be nil.
 func gotoCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         texts.Goto.Use,

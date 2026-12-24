@@ -20,8 +20,8 @@ const (
 	WarpBindingMismatch
 )
 
-// WarpBindingRefusal is the refusal of a binding that cannot be used, with the kind a caller maps to its own error.
-// Message never names the weft URL; a caller that knows it may word the unbound refusal itself.
+// WarpBindingRefusal is the refusal of a binding that cannot be used.
+// Message never names the weft URL.
 type WarpBindingRefusal struct {
 	Kind    WarpBindingRefusalKind
 	Message string
@@ -37,13 +37,13 @@ func TrimmedWarpBinding(content string) (url string, found bool) {
 	return trimmed, true
 }
 
-// NormalizeWarpURL reduces raw to a canonical spelling for equality comparison.
-// It trims surrounding whitespace and strips exactly one trailing "/", then exactly one trailing ".git".
-// Only when the result begins with a "<scheme>://" prefix does it lowercase the scheme and the host segment.
-// The host segment runs up to the first "/" after "://".
-// A string with no "<scheme>://" prefix gets only the two trailing strips and no case change.
-// That keeps a local filesystem path or an scp-form URL intact, so a Windows drive letter survives byte-for-byte.
-// The slash strip runs before the .git strip, so "repo.git/" reduces to "repo".
+// NormalizeWarpURL returns the canonical spelling of raw for equality comparison.
+// It has no surrounding whitespace, and loses exactly one trailing "/", then exactly one trailing ".git",
+// so "repo.git/" becomes "repo".
+// A result that begins with a "<scheme>://" prefix has its scheme and host segment in lower case;
+// the host segment runs up to the first "/" after "://".
+// Any other string keeps its case, such as a local filesystem path or an scp-form URL,
+// so a Windows drive letter survives byte-for-byte.
 func NormalizeWarpURL(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	trimmed = strings.TrimSuffix(trimmed, "/")
@@ -89,9 +89,8 @@ func WarpURLTransportIdentity(raw string) string {
 // ResolveEffectiveWarpURL applies the warp-binding conflict rule.
 // recorded and found are the binding recorded at the weft, and supplied is the URL the caller gave, empty for none.
 // It returns the URL that is effective and whether the caller must record it.
-// A recorded binding and a supplied URL that differ after normalization are refused, and nothing is effective then.
-// When they agree the supplied spelling is effective, so a hub name and a cloned URL come from one string;
-// the record is left untouched.
+// When a recorded binding and a supplied URL agree after normalization, the supplied spelling is effective,
+// and the record is left untouched.
 func ResolveEffectiveWarpURL(recorded string, found bool, supplied string) (effective string, writeRecord bool, refusal *WarpBindingRefusal) {
 	switch {
 	case !found && supplied == "":
@@ -114,9 +113,8 @@ func ResolveEffectiveWarpURL(recorded string, found bool, supplied string) (effe
 }
 
 // ChooseHubRepoURL returns the URL of the repository a hub works on.
-// The recorded binding wins when one was found, since it is the hub's recorded pairing.
+// The recorded binding wins when one was found.
 // Otherwise the origin URL of the hub's code worktree is used, and originErr is the failure to read it.
-// With neither, the error names both sources and wraps originErr.
 func ChooseHubRepoURL(recorded string, found bool, origin string, originErr error) (string, error) {
 	if found {
 		return recorded, nil

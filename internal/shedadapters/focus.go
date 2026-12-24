@@ -1,8 +1,5 @@
 // focus.go implements RoundFocus, the next-round directive a segment's Bouncer writes and its Burler review row reads.
-// It also implements readRoundFocus, the fail-safe reader.
-// It turns a missing, unreadable, or malformed focus file into the zero directive rather than an error.
-// The file it reads is the one the Bouncer writes: round-<N>-focus.md.
-// Its YAML-frontmatter shape is the one bouncerfiles.go renders and the bouncer stencils instruct the judge to produce.
+// It also implements readRoundFocus, the fail-safe reader of the focus file, round-<N>-focus.md.
 
 package shedadapters
 
@@ -16,7 +13,7 @@ import (
 const burlerEngineLabel = "burler"
 
 // RoundFocus is the next-round directive a segment's Bouncer writes and its Burler review row reads.
-// Both fields are optional, and the zero value means "no directive", which every failure path degrades to.
+// Both fields are optional, and the zero value means "no directive".
 // The round token in the filename names the round the directive is for, not the round that produced it.
 // Getting this wrong fails silently: a Bouncer rejecting round N writes the file for round N+1,
 // and the seed call writes the file for round 1.
@@ -26,28 +23,12 @@ type RoundFocus struct {
 	ExcludeLenses []string
 	// DirectivePath is the focus file's own path when the file has a directive to deliver, and empty otherwise.
 	// The file has one when its focus list or its prose is non-empty.
-	// The round's profile receives it as FocusDirective.
-	// The explore step reads FocusDirective before findings are formed, outside the prior-rounds clean-room rule.
 	DirectivePath string
 }
 
-// readRoundFocus reads round's focus file in runDir and returns the RoundFocus it names,
-// identifying itself as name in every warning it logs.
-//
-// It reads FocusPath(runDir, round) through parseFocus.
-// The Bouncer writes the file with the same builder and parser, so reader and writer agree on its name and shape.
-//
-// It is fail-safe end to end and never returns an error: an absent file, a read failure, or a file
-// parseFocus rejects each yields the zero RoundFocus after a logger.Warn.
-//
-// The judge's targeting reaches the round through DirectivePath.
-// BurlerReviewProducer sets it as the profile's FocusDirective, which the explore step reads before findings are formed;
-// as a result, PriorReviews carries earlier rounds' reports only.
-// An APPROVED judge still writes a focus file;
-// its third output file is unconditional, so the run classifies complete on it.
-// That file carries empty lists and no prose;
-// delivering it would hand the next round an empty document asserting nothing,
-// so an empty directive stays empty.
+// readRoundFocus returns the RoundFocus that round's focus file in runDir names.
+// name identifies the producer in every warning it logs.
+// An absent, unreadable or malformed file yields the zero RoundFocus and a logged warning.
 func readRoundFocus(name, runDir string, round int) RoundFocus {
 	path := FocusPath(runDir, round)
 
@@ -73,6 +54,8 @@ func readRoundFocus(name, runDir string, round int) RoundFocus {
 		return RoundFocus{}
 	}
 
+	// A well-formed file can have empty lists and no prose, as after an approval.
+	// Delivering it would hand the next round an empty document asserting nothing, so its directive stays empty.
 	focus := RoundFocus{ExcludeLenses: parsed.ExcludeLenses}
 	if len(parsed.Focus) > 0 || parsed.Prose != "" {
 		focus.DirectivePath = path

@@ -69,7 +69,7 @@ func TestStep_PauseRequested(t *testing.T) {
 		})
 	}
 
-	// A context cancelled before Step, with no pause request, takes the same branch with its own reason.
+	// A context cancelled before Step, with no pause request, also pauses the run, with its own reason.
 	cancelledShed, cancelledStatusPath, _, cancelledStatusLockPath := newTestShed(t)
 	cancelledProducer := fixedOutcomeProducer(Done, "")
 	cancelledShed.Producers = []ProducerDef{{Name: "A", Producer: cancelledProducer}}
@@ -135,7 +135,7 @@ func TestStep_AlreadyDone(t *testing.T) {
 
 	producer := fixedOutcomeProducer(Done, "")
 	shed.Producers = []ProducerDef{{Name: "A", Producer: producer}}
-	// The status names a row the list no longer holds: a finished run answers done before it looks the row up.
+	// The status names a row the list no longer holds: a finished run still answers done.
 	seed := commonSeed("Retired")
 	seed.State = StateDone
 	seed.History = []HistoryEntry{{Producer: "Retired", Outcome: Done, At: "2020-01-01T00:00:00Z"}}
@@ -313,7 +313,6 @@ func TestStep_StuckReasonPersistence(t *testing.T) {
 	}
 }
 
-// TestStep_ToldRunIDNamesGotoWithRunID pins that the missing-producer refusal addresses the told run-id in its goto way forward.
 func TestStep_ToldRunIDNamesGotoWithRunID(t *testing.T) {
 	tiergate.Require(t, 0)
 	const want = "lym shed goto some-slug --to"
@@ -329,7 +328,6 @@ func TestStep_ToldRunIDNamesGotoWithRunID(t *testing.T) {
 	}
 }
 
-// TestStep_ToldMissingStatusWayForward pins that a told clause replaces the generic seed advice.
 func TestStep_ToldMissingStatusWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed, _, _, _ := newTestShed(t)

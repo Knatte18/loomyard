@@ -197,7 +197,7 @@ type PushVerdict struct {
 	OriginHead string
 }
 
-// PushSide is the rule of one side's push, from the first read to the push's end.
+// PushSide returns what the rule of one side's push answers for snapshot, from the first read to the push's end.
 func PushSide(snapshot Snapshot) Answer {
 	answer, _ := stepPush(snapshot)
 	return answer
@@ -262,7 +262,7 @@ func UnseededBoardRefusal(facts PushSideFacts) *Refusal {
 	}
 }
 
-// pushProgress sorts the outcomes of a side's push by what they ran.
+// pushProgress is the outcomes of a side's push, sorted by what they ran.
 type pushProgress struct {
 	// originWaits counts the waits before the first push.
 	originWaits int
@@ -272,6 +272,7 @@ type pushProgress struct {
 	refDeletes []int
 }
 
+// readPushProgress returns the outcomes of a side's push, sorted by what they ran.
 func readPushProgress(outcomes []Outcome) pushProgress {
 	var progress pushProgress
 	for i, outcome := range outcomes {
@@ -296,6 +297,7 @@ func ending(kind PushVerdictKind) PushVerdict {
 	return PushVerdict{Kind: kind, Outcome: -1, Rejection: -1}
 }
 
+// failedAs returns the verdict that records a failed push under class, resting on no outcome.
 func failedAs(class fabriclayout.PushFailureClass) PushVerdict {
 	verdict := ending(PushVerdictRecord)
 	verdict.Class = class
@@ -317,20 +319,25 @@ func returnOutcome(outcomes []Outcome, index int) (Answer, PushVerdict) {
 	return finish(verdict)
 }
 
+// returnError ends the push by returning err as it is, with no record.
 func returnError(err error) (Answer, PushVerdict) {
 	verdict := ending(PushVerdictReturn)
 	verdict.Err = err
 	return finish(verdict)
 }
 
+// run answers that actions are to be run, with no verdict yet.
 func run(actions ...Action) (Answer, PushVerdict) {
 	return Answer{Actions: actions}, PushVerdict{}
 }
 
+// readPhase answers that field is to be read in phase, with no verdict yet.
 func readPhase(phase Phase, field Field) (Answer, PushVerdict) {
 	return Answer{Phase: phase, Read: []Field{field}}, PushVerdict{}
 }
 
+// stepPush returns what the rule of one side's push answers for snapshot, and how the push ends.
+// The verdict is the zero value when the answer holds actions, a read or a refusal.
 func stepPush(snapshot Snapshot) (Answer, PushVerdict) {
 	facts := snapshot.Push
 	if !facts.Read {
@@ -398,11 +405,12 @@ func stepPush(snapshot Snapshot) (Answer, PushVerdict) {
 	return judgePushFailure(snapshot, last, -1)
 }
 
+// waitFor returns the action that waits for delay.
 func waitFor(delay time.Duration) Action {
 	return Action{Kind: ActionWait, Delay: delay}
 }
 
-// retryRejection is the action that retries the rejected push of the checkout at path.
+// retryRejection returns the action that retries the rejected push of the checkout at path.
 func retryRejection(path string) Action {
 	return Action{Kind: ActionSeamCall, Seam: SeamRejectionRetry, Path: path}
 }

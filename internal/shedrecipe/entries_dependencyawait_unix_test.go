@@ -1,6 +1,7 @@
 //go:build !windows
 
-// entries_dependencyawait_unix_test.go covers an unreadable merge record; Windows does not enforce mode bits.
+// entries_dependencyawait_unix_test.go covers an unreadable merge record;
+// Windows does not enforce mode bits.
 
 package shedrecipe
 
@@ -16,9 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDependencyAwaitEntry_KeepsAnUnreadableMergeRecord re-enters a row after its merged-tip mark.
-// The merge record exists but cannot be read.
-// The row fails with the read error and leaves the record as it was, its task base included.
 func TestDependencyAwaitEntry_KeepsAnUnreadableMergeRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,6 +29,7 @@ func TestDependencyAwaitEntry_KeepsAnUnreadableMergeRecord(t *testing.T) {
 	if err := landingshed.WriteMergeRecord(recordPath, sound); err != nil {
 		t.Fatal(err)
 	}
+	// The seeded record makes the call below re-enter the row after its merged-tip mark.
 	err := loomshed.UpdatePlanAhead(env.DependencyAwait.RecordPath, env.DependencyAwait.RecordLockPath, func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
 		return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictWait, MergedTip: "tip"}, nil
 	})

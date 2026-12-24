@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// goComments is the comment lint's extension source of a Go hub.
+// goComments returns the comment lint's extensions for a Go hub.
 func goComments() ([]string, error) { return []string{".go"}, nil }
 
 // roundGateConfig is the gate.yaml the flow's module holds: tier0 untagged, tier1 integration, tier2 tmux.
@@ -61,13 +61,13 @@ gates:
   code-burler-fix: {tiers: [0, 1], scope: diff}
 `
 
-// roundCall spells the site's own call, the `code-burler-fix` key's, which the fix rows tell the gate as its verify command.
+// roundCall returns the verify command of the `code-burler-fix` gate key.
 func roundCall() string {
 	return "lym gate test --wait --gate code-burler-fix"
 }
 
 // roundGateFixture is a repo holding a two-package Go module, its own gate.yaml and a verify directory outside the worktree.
-// The told verify command is roundCall, which runs the built `lym` over the worktree's gate.yaml.
+// Its command is the told verify command, which needs the built `lym` on `PATH`.
 type roundGateFixture struct {
 	worktree, verifyDir string
 	command             string
@@ -99,12 +99,9 @@ func (f roundGateFixture) diffGate(command, mergeBase func() (string, error), tr
 	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, goComments, VerifyBudget{}, nil, false)()
 }
 
-// TestVerifyGate_Flow drives NewVerifyGate over one scratch repo.
-// It runs plain shell commands first.
-// It then runs a small Go module and its gate.yaml through the told command, the lints and the refusals.
 // The steps run in order against the commits the steps before left, and the last one dirties the worktree.
-// The told module command runs the built `lym`, so the test puts a copy of the built binary first on `PATH`;
-// it is not parallel because `t.Setenv` sets that process-global state.
+// It is not parallel: the told module command needs the built `lym` first on `PATH`,
+// and `t.Setenv` sets that process-global state.
 func TestVerifyGate_Flow(t *testing.T) {
 	tiergate.Require(t, 1)
 	lymbin.PutFirstOnPath(t)

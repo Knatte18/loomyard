@@ -12,9 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// writerIsTerminal reports whether w is a terminal by the check every operator verb shares.
-// It is a package-level function value so a Tier 1 test can drive the terminal
-// branch without a pseudo-terminal.
+// writerIsTerminal reports whether w is a terminal.
+// It is a package-level function value so a Tier 1 test can drive the terminal branch without a pseudo-terminal.
 var writerIsTerminal = clihelp.WriterIsTerminal
 
 // RenderStatusHuman composes the human status view, one trailing newline included.

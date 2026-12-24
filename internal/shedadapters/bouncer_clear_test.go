@@ -21,8 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched pins the states that never archive the run directory.
-//
 //testtiming:keep pins that none of the non-triggering states archives the run dir, which the outcome assertions of the tests that reach them do not check
 func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -68,9 +66,6 @@ func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 	})
 }
 
-// TestBouncer_Clear_ArchiveFailureDegradesToStuck proves a failed clear degrades to Stuck with an
-// empty pointer and a nil error.
-// The trigger is a rename failure: the parent directory carries no write permission.
 func TestBouncer_Clear_ArchiveFailureDegradesToStuck(t *testing.T) {
 	tiergate.Require(t, 0)
 	logBuf := logcapture.Capture(t)
@@ -78,6 +73,7 @@ func TestBouncer_Clear_ArchiveFailureDegradesToStuck(t *testing.T) {
 	b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
 	layoutApprovedGeneration(t, cfg, 1)
 
+	// Without write permission on the parent directory, the rename that clears the run directory fails.
 	permkit.Chmod(t, filepath.Dir(cfg.RunDir), 0o555)
 
 	ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
@@ -123,8 +119,6 @@ func TestBouncer_Clear_AfterCommitFailureSubsequentCallClears(t *testing.T) {
 	}
 }
 
-// TestBouncer_Flow drives a Bouncer call by call through its three ways to an approved segment.
-// A judge's CONVERGED clears on re-entry, and a hard-cap or decision escalation settles on the parent's accept.
 func TestBouncer_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

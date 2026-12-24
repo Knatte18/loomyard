@@ -1,5 +1,4 @@
 // warpforward.go holds the warp-only forwarding methods on *Fabric.
-// Most delegate to gitrepo.Repo verbs on f.code, so no caller touches f.code directly.
 // It also holds the read-only functions that take a repository's path in place of a *Fabric.
 
 package fabricengine
@@ -13,7 +12,6 @@ import (
 )
 
 // CurrentBranch returns the short name of the branch the warp checkout's HEAD currently points at.
-// It returns an error when HEAD is detached.
 func (f *Fabric) CurrentBranch() (string, error) {
 	return f.code.CurrentBranch()
 }
@@ -38,7 +36,8 @@ func (f *Fabric) HeadOnOrigin(branch string) (bool, error) {
 	return f.code.IsAncestor(head, originRefPrefix+branch)
 }
 
-// CommitExists reports whether the warp checkout holds the commit sha; an invalid SHA or a read error reports false.
+// CommitExists reports whether the warp checkout holds the commit sha;
+// an invalid SHA or a read error reports false.
 func (f *Fabric) CommitExists(sha string) bool {
 	return f.code.SHAExists(sha)
 }
@@ -57,13 +56,16 @@ func (f *Fabric) MergeBase(ref string) (string, error) {
 	return f.code.MergeBase(head, refSHA)
 }
 
+// keptHeadContains is one answer to whether the commit head contains the commit sha:
+// held reports whether sha is head or one of its ancestors.
 type keptHeadContains struct {
 	head string
 	sha  string
 	held bool
 }
 
-// keptHeadAnswers holds the newest HeadContains answer per worktree path for the life of the process.
+// keptHeadAnswers holds, for each worktree path, the newest answer to whether HEAD contains a commit,
+// for the life of the process.
 // An answer is a function of the two commits, so it stays true while HEAD does not move.
 var keptHeadAnswers = struct {
 	sync.Mutex
@@ -71,8 +73,7 @@ var keptHeadAnswers = struct {
 }{answers: map[string]keptHeadContains{}}
 
 // HeadContains reports whether sha is the commit at HEAD of the worktree at worktreePath, or one of its ancestors.
-// Asked again for the same sha while HEAD names the same commit, it gives the previous answer and walks no history,
-// so a caller that polls an unchanged worktree reads HEAD alone.
+// Asked again for the same sha while HEAD names the same commit, it costs no more than reading HEAD.
 func HeadContains(worktreePath, sha string) (bool, error) {
 	reader := newSnapshotReader("", nil)
 	repo := reader.repo(worktreePath)
@@ -114,7 +115,6 @@ func IsAncestorAt(worktreePath, ancestor, descendant string) (bool, error) {
 
 // BranchContainsAt reports whether branch, in the repository at worktreePath, holds the commit sha.
 // A sha whose commit the repository does not hold reports false with no error.
-// A branch that does not resolve is an error.
 func BranchContainsAt(worktreePath, branch, sha string) (bool, error) {
 	repo := newSnapshotReader("", nil).repo(worktreePath)
 	tip, err := repo.ResolveSHA(branch)

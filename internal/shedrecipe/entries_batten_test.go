@@ -8,8 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInnerRunEntry_ConfigKeys builds with every duration key set.
-// It refuses a negative value of each and the retired poll_attempts key, naming the key.
 func TestInnerRunEntry_ConfigKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 

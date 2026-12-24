@@ -1,3 +1,5 @@
+// seed_test.go covers the status file Seed writes and its refusal to replace an existing one.
+
 package loomshed
 
 import (
@@ -18,7 +20,8 @@ func TestSeed_WritesExpectedStatus(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// lockRel is the lock file's path under the test directory; a nested one has a parent directory that does not exist yet.
+		// lockRel is the lock file's path under the test directory;
+		// a nested one has a parent directory that does not exist yet.
 		lockRel string
 	}{
 		{"existing lock parent directory", "status.json.lock"},
@@ -32,6 +35,8 @@ func TestSeed_WritesExpectedStatus(t *testing.T) {
 	}
 }
 
+// checkSeedWritesExpectedStatus seeds a status file in a temporary directory, with its lock at lockRel under it,
+// and reports an error on t where the file differs from the expected status and product payload.
 func checkSeedWritesExpectedStatus(t *testing.T, lockRel string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -113,16 +118,11 @@ func TestSeed_RefusesExistingFile(t *testing.T) {
 	}
 }
 
-// TestSeed_RefusesUndecodableFileAsExists is crucible round fable5-high-r5's F3 regression guard: a
-// status file that is PRESENT but cannot be decoded (malformed JSON) is still present, so Seed must refuse it via ErrSeedExists — never overwrite it, and never escalate the decode failure as its own error.
-// Escalating it made `lym loom start` refuse on the envelope before ever spawning a driver, for the exact "poisoned status file" state the Completion Signal Invariant promises never looks like bootstrap's own gate.
-// Mapping it to ErrSeedExists lets the bootstrap proceed and defers the decode diagnosis to the driver's own Shed.Run step-1 read gate, exactly as a cleanly-decoding existing file already does.
-//
-// Reproduced live before this test: `lym loom start` against a status file overwritten with non-JSON
-// returned `{"error":"unmarshal state: invalid character...","ok":false}` and never spawned a
-// driver.
 func TestSeed_RefusesUndecodableFileAsExists(t *testing.T) {
 	tiergate.Require(t, 0)
+	// A status file that is present but cannot be decoded still exists, so it must not surface as a decode error:
+	// that would stop `lym loom start` before it spawns a driver,
+	// and the decode failure is for the driver's own read of the file to diagnose.
 	tests := []struct {
 		name    string
 		content string

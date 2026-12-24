@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// validMultiLLMConfig returns a Config multiLLMEntry accepts over an Env holding the stencils writeMultiLLMStencils writes:
+// validMultiLLMConfig returns a valid MultiLLM row Config for an Env that holds the MultiLLM test stencils:
 // an unnamed lead and one named advisor whose output is the lead's input.
 func validMultiLLMConfig() Config {
 	return Config{
@@ -113,7 +113,8 @@ func TestMultiLLMEntry_ComposedTable(t *testing.T) {
 	env := newTestEnv(t)
 	writeMultiLLMStencils(t, env)
 	fake := &shedfake.SeatRunner{Results: []seatengine.Result{{
-		// The scripted chair carries a passing GateOutcome, so the fake never evaluates the real plan gate: this test pins the table's shape only.
+		// The scripted chair carries a passing GateOutcome, so the real plan gate is never evaluated:
+		// this test pins the table's shape only.
 		Chair:        shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1}},
 		ChairOutputs: []string{filepath.Join(env.WorktreeRoot, "out/chair.md")},
 	}}}

@@ -17,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// driverStrandScript answers DriverStrand with the next entry of strands on each call, holding on the last.
+// driverStrandScript returns a driver-strand reading that answers with the next entry of strands on each call,
+// holding on the last.
 func driverStrandScript(strands ...ChildDriverStrand) func(context.Context) (ChildDriverStrand, error) {
 	calls := 0
 	return func(context.Context) (ChildDriverStrand, error) {
@@ -30,8 +31,6 @@ func driverStrandScript(strands ...ChildDriverStrand) func(context.Context) (Chi
 	}
 }
 
-// TestInnerRun_ARunningChildEndsTheReviveEpisode asserts the revived marker is removed once the child is seen running,
-// so the next halt revives afresh.
 func TestInnerRun_ARunningChildEndsTheReviveEpisode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -63,11 +62,6 @@ func TestInnerRun_ARunningChildEndsTheReviveEpisode(t *testing.T) {
 	}
 }
 
-// TestInnerRun_BinaryChangeRestepsADriverlessGoChild asserts a halted child with no driver strand;
-// no held lock, a clean tree and a changed build is re-stepped once per halt and build.
-// The marker survives a restart, a newer build re-steps again, a refused spawn writes no marker and is retried,
-// and every other condition spawns nothing.
-// The check backs off from the notice probe up to the ceiling while nothing changes.
 func TestInnerRun_BinaryChangeRestepsADriverlessGoChild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -169,10 +163,6 @@ func configureResumeStop(h *restepHarness) {
 	h.resumeStop = func(status shedengine.Status) bool { return status.Error == resumeStopError }
 }
 
-// TestInnerRun_ResumeStopRestepsAFailedChild asserts a failed resume stop is re-stepped once per stop.
-// The re-step waits while a child lock is held, goes before the revive and holds across a restart.
-// A refused spawn is retried with a doubling wait, up to the cap unless the driver has only not parked yet,
-// and every other condition spawns nothing.
 func TestInnerRun_ResumeStopRestepsAFailedChild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1,4 +1,4 @@
-// steprules.go holds the decisions on a failed step and on a finished loop child, over facts their callers read.
+// steprules.go holds the decisions on a failed step and on a finished loop child, over facts passed in.
 
 package shedverbs
 

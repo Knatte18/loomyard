@@ -1,5 +1,5 @@
-// loop_arming_integration_test.go runs the loop's arming refusal over a real hub.
-// It drives a lym built by internal/testkit/lymbin over a loom-seeded run in a real hub, from the external test package because internal/hubforge reaches back into this package.
+// loop_arming_integration_test.go runs the loop's arming refusal with a built lym over a loom-seeded run in a real hub.
+// It is in the external test package to avoid an import cycle.
 
 package shedverbs_test
 
@@ -42,6 +42,7 @@ type loomRunFixture struct {
 	lym      string
 }
 
+// newLoomRunFixture returns a loomRunFixture over a new hub.
 func newLoomRunFixture(t *testing.T) *loomRunFixture {
 	t.Helper()
 	h := hubforge.NewHub(t, ".")
@@ -141,6 +142,7 @@ func (f *loomRunFixture) resetRunning() {
 	}
 }
 
+// status returns the status in the run's status file.
 func (f *loomRunFixture) status() shedengine.Status {
 	f.t.Helper()
 	st, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(f.loc, shedrun.SelfRunID), shedrun.StatusLock(f.loc, shedrun.SelfRunID))
@@ -150,7 +152,8 @@ func (f *loomRunFixture) status() shedengine.Status {
 	return st
 }
 
-// runLym runs the built binary in the pair's worktree and decodes the last line it printed as the envelope.
+// runLym runs the built binary in the pair's worktree and returns the envelope on the last line it printed,
+// with its exit code.
 func (f *loomRunFixture) runLym(t *testing.T, args ...string) (map[string]any, int) {
 	t.Helper()
 	out, code := f.runBuilt(t, args...)
@@ -162,7 +165,7 @@ func (f *loomRunFixture) runLym(t *testing.T, args ...string) (map[string]any, i
 	return env, code
 }
 
-// childLoopSpec arms a loop whose children are real `lym shed step` processes over the fixture's run.
+// childLoopSpec returns the spec of a loop whose children are real `lym shed step` processes over the fixture's run.
 func (f *loomRunFixture) childLoopSpec() *shedverbs.Spec {
 	loc, run := f.loc, shedrun.SelfRunID
 	return &shedverbs.Spec{
@@ -191,11 +194,11 @@ func TestLoopIntegration_ArmingRefusalStopsAsBootstrap(t *testing.T) {
 	tiergate.Require(t, 1)
 	f := newLoomRunFixture(t)
 	var childLoopEnv map[string]any
-	// runKeeperRefusal runs the built binary as the loop's keeper of loopID over the verb in verbArgs.
-	// The keeper's arming refuses, and it prints nothing.
-	// The refusal is written as the loop envelope under the loop id, for the waiter that spawned the keeper to print.
-	// It returns that envelope and the keeper's exit code.
-	// It removes the envelope file so the next row meets no undelivered envelope.
+	// runKeeperRefusal runs the built binary as the loop's keeper of loopID over the verb in verbArgs,
+	// whose arming refuses.
+	// It checks that the keeper prints nothing and writes the refusal as the loop envelope under loopID.
+	// It returns that envelope and the keeper's exit code,
+	// and removes the envelope file so the next row meets no undelivered envelope.
 	runKeeperRefusal := func(t *testing.T, loopID string, verbArgs ...string) (map[string]any, int) {
 		t.Helper()
 		args := append(verbArgs, "--"+shedverbs.UntilStopFlag, "--"+shedverbs.LoopKeeperFlag+"="+loopID)

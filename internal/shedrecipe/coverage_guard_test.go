@@ -1,14 +1,6 @@
-// coverage_guard_test.go is the cross-consumer registry coverage guard: it unions every recipe
-// consumer's own engine set and asserts every name in shedrecipe.Names() is reached by that
-// union or is explicitly allowlisted. This guard, not any one consumer, is where a new registry
-// key's coverage is now checked -- a consumer holding a full copy of this assertion would fail on
-// the other consumer's engines, the same bug, doubled.
-//
-// It lives in package shedrecipe_test, the external test package, because that is the only place
-// that may import both recipe consumers -- internal/loomrecipe and internal/battenrecipe --
-// without an import cycle: neither consumer package may import the other, and this package's own
-// internal test package cannot import either without producing shedrecipe -> loomrecipe ->
-// shedrecipe (and the battenrecipe equivalent).
+// coverage_guard_test.go checks that every name in shedrecipe.Names() is reached by a recipe consumer or allowlisted.
+// Keep the check in package shedrecipe_test: a copy in one consumer would fail on the other's engines,
+// neither consumer may import the other, and an internal test of this package that imports one is an import cycle.
 
 package shedrecipe_test
 
@@ -23,8 +15,7 @@ import (
 )
 
 // coverageGuardAllowedUnreachableEngines names the registry engines that no consumer's engine set needs to reference.
-// No loom row reaches Stub or MultiLLM.
-// Both stay registered, since the registry is generic Shed machinery and not loom's own.
+// They stay registered, since the registry is generic Shed machinery and not loom's own.
 var coverageGuardAllowedUnreachableEngines = map[string]bool{
 	"MultiLLM": true,
 	"Stub":     true,
@@ -42,13 +33,6 @@ func reachedEngines() map[string]bool {
 	return reached
 }
 
-// TestCoverageGuard asserts every name in shedrecipe.Names() is reached or allowlisted.
-// Reached means in the union of loomrecipe.RecipeEngines() and the batten recipe's engines.
-// Allowlisted means on coverageGuardAllowedUnreachableEngines.
-// It also guards the allowlist's drift.
-// An entry naming an engine that is no longer registered fails rather than lingering.
-// So does an entry naming an engine that some consumer now does reach.
-//
 //testtiming:keep pins that every registered engine is reached or allowlisted, and that the allowlist does not drift, a guard that fires on a new registry key
 func TestCoverageGuard(t *testing.T) {
 	tiergate.Require(t, 0)

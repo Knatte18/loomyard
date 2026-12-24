@@ -26,7 +26,8 @@ var amendmentDesignWrong = taggedEntry{"alpha", "open", "design", "MEDIUM", "des
 // amendmentChangedSubject is a document subject with its own hash and base, the subject an amendment reviews.
 var amendmentChangedSubject = Subject{Kind: SubjectDocument, Hash: "hash-2", Base: "base-2"}
 
-// withAmendConfig sets the amendment allowance and the hard cap, and the Bounces seam unless bounces is nil.
+// withAmendConfig returns an option that sets the amendment allowance and the hard cap,
+// and the Bounces seam unless bounces is nil.
 func withAmendConfig(allowance, hardCap int, bounces func() (int, int, bool, error)) reentryOption {
 	return func(h *reentry, cfg *BouncerConfig) {
 		cfg.AmendAllowance = allowance
@@ -37,7 +38,7 @@ func withAmendConfig(allowance, hardCap int, bounces func() (int, int, bool, err
 	}
 }
 
-// amendmentRoundsRow runs an amendment of stuckRounds CONTINUE rounds that return Stuck.
+// amendmentRoundsRow returns a row that runs an amendment of stuckRounds CONTINUE rounds that return Stuck.
 // Each round is budget-exempt exactly when wantExempt is set.
 // When escalates is set, a further CONTINUE round escalates to the hard cap, offering accept alone.
 func amendmentRoundsRow(name string, allowance, hardCap int, bounces func() (int, int, bool, error), stuckRounds int, wantExempt, escalates bool) amendmentRow {

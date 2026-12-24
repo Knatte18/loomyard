@@ -1,5 +1,7 @@
 // entries_parts_test.go covers partsWriteEntry and partsPlanWriteEntry: the part gate refusals,
-// and the Calls proving each commits through its own seam, keeps a failed gate's findings, and hands the table source the hooks it builds.
+// and the Calls proving each commits through its own seam,
+// keeps a failed gate's findings,
+// and hands the table source the hooks it builds.
 
 package shedrecipe
 
@@ -18,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// partsMaxSetting answers max for arras.parts.max and an error for any other setting.
+// partsMaxSetting returns a setting lookup that answers max for arras.parts.max and an error for any other setting.
 func partsMaxSetting(max int) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
 		if module == "arras" && key == "parts.max" {
@@ -28,7 +30,8 @@ func partsMaxSetting(max int) func(module, key string) (any, error) {
 	}
 }
 
-// partsPlanGatesCfg is a PartsPlanWrite row Config guarding the chair with the plan gate and each writer with the plan-part gate.
+// partsPlanGatesCfg returns a PartsPlanWrite row Config guarding the chair with the plan gate
+// and each writer with the plan-part gate.
 func partsPlanGatesCfg() Config {
 	return Config{
 		"gates":      []any{map[string]any{"name": "plan", "attempts": 2}},

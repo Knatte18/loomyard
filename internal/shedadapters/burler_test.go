@@ -7,7 +7,7 @@ import (
 )
 
 // simpleBurlerProfile returns a minimal burlerengine.Profile for the row producers' tests.
-// Its content fields are irrelevant, since the row producers never invoke burlerengine's own validation.
+// Its content fields are irrelevant, since those tests do not validate the profile.
 func simpleBurlerProfile() burlerengine.Profile {
 	return burlerengine.Profile{
 		Rubric:   "rubric text",

@@ -1,6 +1,5 @@
 // dependencyawait.go implements the DependencyAwait producer, the engine of the Ahead-Await and Dependency-Await rows.
-// A row on it parks a run planning ahead while a dependency is pending.
-// It merges the parent once none is, and it records each step's mark in the plan-ahead record.
+// A row on it parks a run planning ahead while a dependency is pending, and merges the parent once none is.
 // After the plan's approval it then re-aligns the plan onto what landed and routes the run by the result.
 
 package loomshed
@@ -140,19 +139,18 @@ type dependencyAwait struct {
 // In the before-plan phase it is also Done at once on any verdict but wait.
 // Otherwise, while a dependency is pending, it yields.
 // Before its first such yield it commits the park mark, which names the row.
-// It skips that commit when the records checkout's committed record already holds the mark.
 // Once none is pending, it clears the park mark and commits that clear alone.
 // It then merges the parent and commits the merged tip mark.
 // A merge that does not run is Stuck, with its reason.
 // In the before-plan phase it then sets the merge record's aligned tip to the merged tip and clears the plan-ahead mark.
 // Last, it marks the record merged and settled and is Done.
-// The after-plan phase re-aligns instead; see realign.
-// A re-entry skips each step whose mark the record holds, save a realigned mark that did not land; see realign.
+// The after-plan phase instead re-aligns the plan onto what landed and routes the run by the result.
+// A re-entry skips each step whose mark the record holds, save a realigned mark whose recording did not land.
 func NewDependencyAwait(name, phase string, deps DependencyAwaitDeps) shedengine.ShedProducer {
 	return &dependencyAwait{name: name, phase: phase, deps: deps}
 }
 
-// Call runs one pass of the row; see NewDependencyAwait.
+// Call runs one pass of the row.
 func (p *dependencyAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -239,16 +237,13 @@ func (p *dependencyAwait) settle(record PlanAheadRecord) (shedengine.Outcome, sh
 	return shedengine.Done, shedengine.OutputPointer{Path: p.deps.RecordPath}, nil
 }
 
-// realign runs the after-plan phase's steps once the parent is merged.
-// Step 4 takes the drift baseline capture again on the merged tip; its Stuck reason ends the pass.
-// Step 5 runs the plan gate over the merged tree.
-// Step 6 runs the re-align fixer on the gate's findings and records its entries within the re-align cap.
-// Step 7 sets the merge record's aligned tip to the merged tip and marks the record merged.
-// Step 8 routes the run.
-// A record marked merged skips steps 4, 6 and 7.
-// A realigned mark skips step 6 once two records bear it out.
-// The committed record holds the mark too, and the plan amendment record holds every title it names.
-// Otherwise the recording it was written for did not land, so it is cleared and step 6 runs.
+// realign re-aligns the plan onto what landed, once the parent is merged, and then routes the run (step 8).
+// It takes the drift baseline capture again on the merged tip; a Stuck reason from that capture ends the pass.
+// It runs the plan gate over the merged tree,
+// and the re-align fixer on the gate's findings, whose entries are recorded within the re-align cap.
+// It then sets the merge record's aligned tip to the merged tip and marks the record merged.
+// A record marked merged gets no second capture, fixer run or aligned tip.
+// A realigned mark that stands also skips the fixer.
 // Entries over the cap leave their Stuck reason in the record.
 // A pass returns it in place of step 8 until the run's status history holds that Stuck.
 func (p *dependencyAwait) realign(ctx context.Context, record PlanAheadRecord) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -346,11 +341,12 @@ func (p *dependencyAwait) showOverCap(ctx context.Context, reason string, nth in
 	return p.stuck(ctx, reason)
 }
 
-// reAlignPlan runs step 6: the re-align fixer, the cap check and the recording.
+// reAlignPlan runs the re-align fixer on findings and records its entries within the re-align cap.
 // stop is the Stuck reason of a fixer that could not run or gave no report that passes.
-// It is also the Stuck reason of a recording the decision verb refused.
+// It is also the Stuck reason of a refused recording.
 // overCap is the Stuck reason of entries over the cap.
-// It is committed with a realigned mark that names no entry, and the caller runs step 7 before it ends the pass on it.
+// It is committed with a realigned mark that names no entry,
+// and the pass ends on it only after the aligned tip is set and the record is marked merged.
 // Entries at or under the cap are recorded with the realigned mark and their titles in the same commit.
 func (p *dependencyAwait) reAlignPlan(ctx context.Context, record PlanAheadRecord, findings []PlanGateFinding) (stop, overCap string, err error) {
 	dependencies := make([]string, len(record.Dependencies))
@@ -391,9 +387,9 @@ func (p *dependencyAwait) reAlignPlan(ctx context.Context, record PlanAheadRecor
 	return p.recordEntries(proposal.Entries)
 }
 
-// recordEntries records entries through the told recording.
+// recordEntries records entries.
 // The same commit carries the realigned mark, which names their titles.
-// The mark is written before the recording, which commits it, and is put back when the recording is refused or fails.
+// The mark stays only when the entries are recorded.
 func (p *dependencyAwait) recordEntries(entries []RealignEntry) (stop, overCap string, err error) {
 	titles := make([]string, len(entries))
 	recorded := make([]RealignEntry, len(entries))

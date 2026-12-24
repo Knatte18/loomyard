@@ -1,6 +1,4 @@
 // darnwrite.go implements the Darn-Write row's producer, which wraps the gated darn writer session.
-// It refuses a run whose decision record or support log is missing;
-// it tells the session its token text, reads the stop marker, and commits the landing directory after the session.
 
 package loomshed
 
@@ -20,7 +18,7 @@ import (
 const darnResumeWayForward = "way forward: run \"lym loom resume\" in the task worktree, which re-spawns Darn-Write with a fresh verify budget"
 
 // darnRecordGotoWayForward is the way forward of a Darn-Write call that finds the decision record or the support log missing.
-// Record-Write writes only the file that is missing, so the goto keeps every entry the record holds.
+// The goto keeps every entry the record holds.
 const darnRecordGotoWayForward = "way forward: run \"lym loom goto --to Record-Write\", then \"lym loom resume\""
 
 // darnRecordRestoreWayForward is the way forward when the decision record is missing from the working copy.
@@ -42,8 +40,8 @@ const darnConditionStopReportMissing = "the writer stopped on the task body's co
 // Restoring keeps every `Added after Discussion` entry the record held.
 const decisionRecordRestoreWayForward = "way forward: restore each failing file under _lym to its latest version \"lym loom validate-discussion\" accepts (the committed copy when the damage is uncommitted, restored with \"git -C _lym checkout HEAD -- discussion/<file>\"), commit it with \"lym fabric commit\", which the orch runs when a session lym refuses it from reports status: FAILED, then run \"lym loom resume\""
 
-// decisionsWinLine tells the darn writer that a decision recorded after the Discussion wins over a gate finding.
-// Where the decision forbids fixing the finding, the writer leaves it unfixed.
+// decisionsWinLine tells the darn writer that a decision recorded after the Discussion wins over a gate finding
+// it forbids fixing.
 const decisionsWinLine = "Where a decision under `Added after Discussion` in the decision record forbids fixing a finding, follow the decision and leave that finding unfixed."
 
 // DarnGateReprompt returns the re-prompt line renderer of a Darn-Write gate entry.
@@ -114,7 +112,7 @@ type DarnDeps struct {
 	CheckRecord func() ([]discussionparser.Finding, error)
 }
 
-// darnWrite decorates the gated darn writer session, built per Call by session, with the Go-owned steps around it.
+// darnWrite decorates the gated darn writer session with the Go-owned steps around it.
 type darnWrite struct {
 	name    string
 	session func(DarnTold) shedengine.ShedProducer
@@ -133,8 +131,6 @@ func NewDarnWrite(name string, session func(DarnTold) shedengine.ShedProducer, d
 // A missing decision record, or a support log missing beside a present record, halts the run Stuck before any session.
 // The reason carries the way forward that brings the file back.
 // A stop marker and a condition stop marker left by an earlier spawn are removed before each session.
-// A failed read of the latest outcome, a Commit failure and a CheckRecord error are returned errors, never Stuck.
-// Re-running the session cannot fix a git or filesystem fault.
 // The commit runs on every non-empty output pointer, a gate-failed Stuck included,
 // so a halted run leaves the work committed.
 // A gate-failed Stuck keeps its pointer and gains the resume way forward.
@@ -144,9 +140,8 @@ func NewDarnWrite(name string, session func(DarnTold) shedengine.ShedProducer, d
 // The reason is then the stop report alone, whose own way forward stands.
 // When the report is empty, the reason is a fixed message that names the stop marker.
 // A condition stop marker with no stop marker is no stop.
-// A Done session is then guarded.
-// CheckRecord runs once after the commit, and findings halt the run Stuck with no re-prompt.
-// The record is written by Go, so a re-prompt could only push the writer to edit it.
+// A Done session that leaves the decision record invalid halts the run Stuck with no re-prompt.
+// The writer does not write the record, so a re-prompt could only push it to edit it.
 // The Stuck reason names the findings and the way forward that restores the record.
 func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
@@ -227,7 +222,6 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 }
 
 // checkSeams names the first unwired seam, or returns nil when every seam is wired.
-// It runs at call time, not at construction, because the constructor has no error to refuse a nil seam through.
 func (p *darnWrite) checkSeams() error {
 	seams := []struct {
 		name    string
@@ -282,7 +276,7 @@ func (p *darnWrite) scopeRefusal() (string, error) {
 	return "", nil
 }
 
-// fileExists reports whether path exists; any stat error but not-exist is returned.
+// fileExists reports whether path exists.
 func fileExists(path string) (bool, error) {
 	_, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -317,9 +311,7 @@ func (p *darnWrite) readBranchWork() (branchWork, error) {
 }
 
 // listScratchEntries returns the names of the direct children of dir in lexical order.
-// A directory's name ends in a slash.
-// It reads no subdirectory, so one deep tree takes a single place in the list.
-// A dir that is a link is followed; an absent dir holds nothing.
+// A directory's name ends in a slash.// A dir that is a link is followed; an absent dir holds nothing.
 func listScratchEntries(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -12,11 +12,10 @@ import (
 )
 
 // BoardWriteLockFile is the name of the lock file that serialises every write to the board directory.
-// Every holder of that lock uses this value, so the name is declared once.
 const BoardWriteLockFile = "board.lock"
 
 // BoardPushLockFile is the name of the Bolt checkout's absorbing push lock.
-// It is held across a board sync's whole commit-and-push loop.
+// It is held across a board sync's whole commit-and-push.
 const BoardPushLockFile = "board.push.lock"
 
 // BoardRenderManifestFile is the name of the file in the board directory that records the last render's files.
@@ -35,7 +34,6 @@ const BoardDirName = BoltDirName
 // HubSuffix is the suffix appended to a repo name to form the hub container directory:
 // "loomyard" becomes "loomyard-LYMHUB".
 // Use HubPath(parent, name) to obtain the full path.
-// internal/lymcwd keeps its own private copy because Location.RepoName derives from it.
 const HubSuffix = "-LYMHUB"
 
 // WorktreeStagingPrefix prefixes the name of a worktree staging directory.
@@ -61,21 +59,19 @@ func BoardDir(hub string) string {
 }
 
 // stencilsDirName is the name of the stencils directory nested under the Bolt checkout's `_lym` component.
-// It stays unexported: "stencils" is not a policed geometry token, so the geometry policy does not track it.
+// It stays unexported: "stencils" is not a policed geometry token.
 const stencilsDirName = "stencils"
 
 // StencilsDir returns the hub-wide stencils directory, shared by every worktree, under the Bolt checkout's `_lym`.
-// internal/stencilstore receives this value as its baseDir and never joins the Bolt directory name or `_lym` itself.
 func StencilsDir(hub string) string {
 	return filepath.Join(BoltDir(hub), lymdirs.LymDirName, stencilsDirName)
 }
 
 // specsDirName is the name of the deployed-specs directory nested under the Bolt checkout's `_lym` component.
-// It stays unexported: "specs" is not a policed geometry token, so the geometry policy does not track it.
+// It stays unexported: "specs" is not a policed geometry token.
 const specsDirName = "specs"
 
 // SpecsDir returns the hub-wide deployed-specs directory, shared by every worktree, under the Bolt checkout's `_lym`.
-// internal/stencilstore receives this value as its baseDir and never joins the intermediate components itself.
 // It holds the normative docs that producer prompts point at.
 func SpecsDir(hub string) string {
 	return filepath.Join(BoltDir(hub), lymdirs.LymDirName, specsDirName)
@@ -94,7 +90,7 @@ func SpecsSubtreeRel() string {
 // HubScratchDir returns the hub-wide, machine-local scratch tree shared by every worktree in the hub:
 // the Bolt checkout's `.lym`.
 // It is the ephemeral counterpart of the durable `_lym` tree in the Bolt checkout.
-// It is always a real directory, never a junction, and HubScratchDir is the sole constructor of this path.
+// It is always a real directory, never a junction.
 func HubScratchDir(hub string) string {
 	return filepath.Join(BoltDir(hub), lymdirs.DotLymDirName)
 }
@@ -114,7 +110,7 @@ func ClaudeAccountsDir(hub string) string {
 }
 
 // HubOfClaudeAccountsDir returns the hub whose ClaudeAccountsDir is accountDir.
-// It is the inverse of ClaudeAccountsDir and returns an empty path for an empty accountDir.
+// It returns an empty path for an empty accountDir.
 func HubOfClaudeAccountsDir(accountDir string) string {
 	if accountDir == "" {
 		return ""
@@ -143,15 +139,12 @@ func ForeignWaitsFile(hub string) string {
 
 // HubLogsDir returns the hub-level directory where the shared per-hub reed server writes its runtime log.
 // It is `logs` in the Bolt checkout's `.lym`.
-// It is hub-anchored, so one server per hub resolves to one deterministic place.
-// The path is derived in this one function rather than re-joined at each caller.
 func HubLogsDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), "logs")
 }
 
 // LogArchiveDir returns the hub-level directory where a torn-down pair's logs are archived and pruned.
 // It is `log-archive` in the Bolt checkout's `.lym`.
-// The pair teardown's copy and its prune both resolve the root through it.
 // It is never tracked.
 func LogArchiveDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), "log-archive")
@@ -159,7 +152,7 @@ func LogArchiveDir(hub string) string {
 
 // RunProcDir returns the hub-level directory holding the owner record of the processes a run starts.
 // It is `runproc` in the Bolt checkout's `.lym`.
-// It is handed to internal/runproc, which derives no path of its own, and is never tracked.
+// It is never tracked.
 func RunProcDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.RunProcDirName)
 }
@@ -252,16 +245,13 @@ func MoveRecordPath(weftPath string) string {
 }
 
 // originRecordDirName and originRecordFileName are the origin record's path segments under the durable lym directory.
-// This package declares them alone:
-// a module's durable-storage subdirectory is its own private relative-path constant.
+// This package declares them alone.
 const (
 	originRecordDirName  = "fabric"
 	originRecordFileName = "origin.json"
 )
 
 // OriginRecordRel returns the origin record's path relative to a worktree's anchor.
-// Every path accessor and commit pathspec for the record is built from it,
-// so the segments are joined in one place.
 func OriginRecordRel() string {
 	return filepath.Join(lymdirs.LymDirName, originRecordDirName, originRecordFileName)
 }

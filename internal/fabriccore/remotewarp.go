@@ -13,7 +13,8 @@ import (
 )
 
 // FieldRemoteWarp is what a sweep of origin's task branches reads of the candidate it is asked about.
-// Its first read is the checkouts, and the one after the owed tag pushes is the landed verdict.
+// Its first read is the checkouts,
+// and the one after the owed tag pushes is the landed verdict.
 const FieldRemoteWarp Field = "remote_warp"
 
 // SeamOwedTagPushes names the seam call that pushes a slug's archive tags that origin lacks.
@@ -41,7 +42,8 @@ type RemoteWarpFacts struct {
 	// Unlanded is why each branch's work has not landed, read only of a branch no other condition keeps.
 	Unlanded map[string]string
 	// MergedPRs is the number of the merged pull request whose head commit is the branch's tip, absent for none.
-	// It is read only of a branch whose landed check failed, and it lands the branch whatever that check says:
+	// It is read only of a branch whose landed check failed,
+	// and it lands the branch whatever that check says:
 	// a squash merge leaves the commits in no other ref, and later work on the default branch hides their changes.
 	MergedPRs map[string]int
 	// Candidates holds what each candidate's steps read and did.
@@ -162,10 +164,10 @@ func describeRemoteCandidate(entry *fabriclayout.RemoteWarpBranchEntry, facts Re
 	}
 }
 
-// RemoteWarpDelete is the rule of the current candidate, asked once its teardown lock was tried.
+// RemoteWarpDelete answers the next read or action of the current candidate, asked once its teardown lock was tried.
 // A lock not taken, a failed re-read or a checkout found now lists nothing.
 // A sweep without apply, or with the open pull requests unknown, lists nothing either.
-// Otherwise it pushes the slug's owed archive tags, since one of them may be all that holds the tip's work.
+// Otherwise it lists the push of the slug's owed archive tags, since one of them may be all that holds the tip's work.
 // The landed verdict is then read again with local branches left out, since a local branch holds nothing on origin.
 // A tip that passes, or that a merged pull request had as its head, is deleted on origin.
 // The delete is leased to the tip the sweep enumerated.

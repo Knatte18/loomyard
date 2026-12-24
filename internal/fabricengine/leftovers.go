@@ -141,8 +141,9 @@ func leftoverFiles(worktree string, dirs []string) ([]string, error) {
 }
 
 // ignoredUnderRulesAt returns those of candidates that git ignores under the ignore files the commit base holds for dirs.
-// It asks git over a fresh scratch repository under the hub's scratch directory that holds those ignore files alone.
-// Each call has its own repository, so two calls at once never read each other's rules.
+// No other ignore rule counts.
+// Its scratch files go under the hub's scratch directory.
+// Two calls at once never read each other's rules.
 func ignoredUnderRulesAt(reader *snapshotReader, hubPath, worktree, base string, dirs, candidates []string) ([]string, error) {
 	hubScratch := fabriclayout.HubScratchDir(hubPath)
 	parent := filepath.Join(hubScratch, lymdirs.IgnoreCheckDirName)

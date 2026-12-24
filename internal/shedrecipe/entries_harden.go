@@ -38,7 +38,6 @@ func requireHarden(entry, use string, env Env) error {
 // The `verify` gate runs the hub key `harden-burler-fix` with the campaign's verify attempts.
 // The `live` gate is the campaign's live gate, with its live attempts and PassOnCap.
 // PassOnCap ends the row once the live attempts are spent and leaves the red live report for the facts.
-// It refuses a `gates` or `gate_key` key, a profile whose fix-scope is not source, and a nil Env.Harden.
 // It returns the producer wrapped in the campaign's fix round row.
 func hardenFixEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	for _, key := range []string{"gates", "gate_key"} {

@@ -78,13 +78,12 @@ func WireJunctionsWith(rec *Mutations, l *lymcwd.Location, slug string, names []
 }
 
 // wireJunctionsWith wires through reader.
-// The scratch step runs after the junctions and never fails wiring; a leave or failure is logged as a warning.
+// A scratch link left unwired or failing is only logged as a warning, and never fails wiring.
 func wireJunctionsWith(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, names []string) error {
 	if err := wireJunctionSet(rec, reader, l, slug, names); err != nil {
 		return err
 	}
 
-	// The wiring verbs' results carry no detail field, so a scratch leave or failure goes to the log.
 	if outcome := wireScratchLink(rec, reader, l, slug); outcome.left != "" {
 		logger.Warn("fabric: scratch link not wired", "slug", slug, "left", outcome.left)
 	}
@@ -92,7 +91,6 @@ func wireJunctionsWith(rec *Mutations, reader *snapshotReader, l *lymcwd.Locatio
 }
 
 // wireJunctionSet creates the warp junctions for names and seeds the weft-side and warp-side excludes.
-// It loads the fabric config first, so a load failure fails the wiring before anything is written.
 func wireJunctionSet(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, names []string) error {
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
@@ -120,7 +118,7 @@ func wireJunctionSet(rec *Mutations, reader *snapshotReader, l *lymcwd.Location,
 }
 
 // seedLymJunction creates, verifies, or re-points the warp junctions pointing to weft directories.
-// It materializes each junction's weft-side target before any check.
+// It also creates each junction's weft-side target directory when absent.
 func seedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
 	junctions := WarpJunctions(l, slug, names)
 	container := WorktreePath(l, slug)
@@ -168,6 +166,7 @@ func seedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []st
 	return nil
 }
 
+// junctionLinks returns the Link of each junction, in the order given.
 func junctionLinks(junctions []WarpJunction) []string {
 	links := make([]string, len(junctions))
 	for i, j := range junctions {
@@ -177,8 +176,7 @@ func junctionLinks(junctions []WarpJunction) []string {
 }
 
 // readJunctionFacts reads what stands at junction j's link and weft target.
-// A link whose destination cannot be read is an error when strict;
-// otherwise it reads as dangling, which the rules re-point like any drifted link.
+// Without strict, a link whose destination cannot be read reads as dangling.
 func readJunctionFacts(j WarpJunction, strict bool) (fabriccore.JunctionFacts, error) {
 	link, target := j.Link, j.Target
 	facts := fabriccore.JunctionFacts{Name: j.Name, Link: link, Target: target}
@@ -213,15 +211,8 @@ func readJunctionFacts(j WarpJunction, strict bool) (fabriccore.JunctionFacts, e
 
 // adoptDotLymContent merges every entry of the warp-side real directory at link into target.
 // It then removes the now-empty warp directory and creates the junction in its place.
-// Only `.lym` is adopted: lym's own subsystems write it unconditionally, so a worktree may already hold a real one.
-//
-// A directory present on both sides is merged recursively, because adoption's own steady state produces the collision:
-// a later `lym` run reopens the logger sink and recreates a real warp-side `.lym/logs` beside the moved one.
-// A collision that is not a directory on both sides is refused, since resolving it would mean choosing a winner.
-// The refusal check walks the whole tree before anything moves, so a refusal leaves both sides as it found them.
-//
-// A rename failure names the entry, so a partial move is never reported as success.
-// Moving a directory with an open handle inside it fails on Windows, which is the expected cause.
+// Only `.lym` is adopted: a worktree may already hold a real one.
+// A directory present on both sides is merged recursively, since both sides can hold the same one, such as `logs`.
 //
 // It records KindFileWritten at target with Detail "adopted" once the merge completes, before the link is created.
 // One entry at the destination root covers the moved tree under the coverage rule.
@@ -247,9 +238,9 @@ func adoptDotLymContent(rec *Mutations, link, target string) error {
 	return nil
 }
 
-// refuseUnmergeableAdoption walks src against dst and returns an error naming the first entry that
-// collides in a way adoption cannot resolve: present on both sides and not a real directory on both.
-// It runs to completion before any entry is moved, so a refusal is non-destructive.
+// refuseUnmergeableAdoption returns an error naming the first entry under src that collides with one under dst
+// in a way adoption cannot resolve: present on both sides and not a real directory on both.
+// It moves nothing.
 // rootLink and rootTarget are the top-level adoption pair, so a nested refusal names the `.lym` directories.
 // os.Lstat, not os.Stat, decides "is a directory": a symlink to a directory is not one to merge into.
 func refuseUnmergeableAdoption(src, dst, rootLink, rootTarget string) error {
@@ -291,9 +282,9 @@ func refuseUnmergeableAdoption(src, dst, rootLink, rootTarget string) error {
 	return nil
 }
 
-// mergeAdoptionTree moves every entry of src into dst, recursing into a directory present on both
-// sides and removing each source subdirectory once its own contents have moved.
-// It runs only after the tree passed the unmergeable-collision check, so a collision here is a directory on both sides.
+// mergeAdoptionTree moves every entry of src into dst, merging a directory present on both sides
+// and removing that source subdirectory once its own contents have moved.
+// Every entry present on both sides must be a directory on both.
 // rootLink and rootTarget are used only in error messages.
 func mergeAdoptionTree(src, dst, rootLink, rootTarget string) error {
 	entries, err := os.ReadDir(src)
@@ -370,10 +361,8 @@ func unseedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []
 }
 
 // unseedJunctionRecords removes each junction in junctions, in order.
-// It aborts on the first junction in an unexpected state, which means corruption or external modification:
-// continuing would silently work around the state the guard exists to surface.
-// removed holds the Name of every junction removed before the failing one.
-// container is the boundary every junction must resolve strictly below, which the removal gate checks.
+// removed holds the Name of every junction removed before a failing one.
+// container is the boundary every junction must resolve strictly below.
 func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJunction) (removed []string, err error) {
 	links := junctionLinks(junctions)
 
@@ -447,9 +436,9 @@ func unseedGitExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Location
 // namesWiredInSiblingWorktrees returns the names whose exclude line another worktree of this repo still needs.
 // Each name is read at that worktree's own anchor.
 // A junction's line is needed while the worktree links it.
-// A never-committed structural name's line is needed while any entry stands there.
-// lym writes a real directory at that path before wiring links it.
-// It keeps one worktree's unwire from dirtying every sibling, since the exclude file is repo-wide.
+// A never-committed structural name's line is needed while any entry stands there,
+// since a real directory is written at that path before it is linked.
+// The exclude file is repo-wide, so removing a needed line would leave that sibling dirty.
 func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []string) map[string]bool {
 	siblings, err := siblingWorktreePaths(l, slug)
 	census := fabriccore.SiblingCensus{ListFailed: err != nil}
@@ -477,7 +466,7 @@ func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []strin
 }
 
 // siblingWorktreePaths returns the cleaned path of every worktree of the repo other than slug's own.
-// It lists from slug's worktree and falls back to the current worktree when that listing fails.
+// The worktree of slug need not be listable when the current worktree is.
 func siblingWorktreePaths(l *lymcwd.Location, slug string) ([]string, error) {
 	entries, err := List(WorktreePath(l, slug))
 	if err != nil {

@@ -1,5 +1,6 @@
-// human_test.go covers the human status renderer's exact output, and the status verb's choice
-// between it and the JSON envelope: a terminal writer, --watch --json and an absent status file.
+// human_test.go covers the human status renderer's exact output,
+// and the status verb's choice between it and the JSON envelope:
+// a terminal writer, --watch --json and an absent status file.
 
 package shedverbs
 
@@ -14,6 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// humanRouting returns a routing from Intro to Ship with no block:
+// the Intro row, the Plan segment's rows Plan and Burl, and the Ship row.
 func humanRouting() shedengine.Routing {
 	return shedengine.Routing{
 		Entry:      "Intro",
@@ -27,7 +30,8 @@ func humanRouting() shedengine.Routing {
 	}
 }
 
-// blockRouting is humanRouting's shape around a block: the Motif block row, which skips to Ship, and two rows inlined from it.
+// blockRouting returns a routing from Intro to Ship around a block:
+// the Motif block row, which skips to Ship, and two rows inlined from it.
 func blockRouting() shedengine.Routing {
 	return shedengine.Routing{
 		Entry:      "Intro",
@@ -46,6 +50,7 @@ func TestRenderStatusHuman(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	stuckHistory := []shedengine.HistoryEntry{{Producer: "Plan", Outcome: shedengine.Stuck}}
+	// renderArgs is what a case renders its status with.
 	type renderArgs struct {
 		label, runID, waiting string
 		routing               shedengine.Routing
@@ -184,6 +189,8 @@ func TestRenderStatusHuman(t *testing.T) {
 	}
 }
 
+// forceTerminal makes every writer count as a terminal, or none, as isTerminal says, until the test ends.
+// A test that calls it must not run in parallel, since the change is package-wide.
 func forceTerminal(t *testing.T, isTerminal bool) {
 	t.Helper()
 	orig := writerIsTerminal
@@ -191,6 +198,7 @@ func forceTerminal(t *testing.T, isTerminal bool) {
 	t.Cleanup(func() { writerIsTerminal = orig })
 }
 
+// humanSpec returns a spec with the label loom, the run ID self and a status file seeded at Intro.
 func humanSpec(t *testing.T) *Spec {
 	t.Helper()
 	paths := newTestPaths(t)
@@ -204,6 +212,7 @@ func humanSpec(t *testing.T) *Spec {
 	}
 }
 
+// runStatus runs the status verb on spec with args and returns its output and exit code.
 func runStatus(spec *Spec, args ...string) (string, int) {
 	var buf bytes.Buffer
 	code := clihelp.Execute(statusCmd(statusTexts(), spec), &buf, args)
@@ -225,8 +234,9 @@ func TestStatusCmd_TerminalPrintsHumanView(t *testing.T) {
 func TestStatusCmd_WatchJSONRefusedBeforeReading(t *testing.T) {
 	tiergate.Require(t, 0)
 	forceTerminal(t, true)
-	// No status file is seeded and the paths are unset: a refusal that read anything would fail
-	// differently, and a --watch that got through would block forever.
+	// No status file is seeded and the paths are unset:
+	// a refusal that read anything would fail differently,
+	// and a --watch that got through would block forever.
 	out, code := runStatus(&Spec{StatusLabel: "loom"}, "--watch", "--json")
 	if code != 1 || !strings.Contains(out, `"ok":false`) || !strings.Contains(out, "--watch") {
 		t.Errorf("--watch --json output = %q (exit %d); want a refusal on the error envelope", out, code)

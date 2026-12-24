@@ -1,5 +1,5 @@
 // openprheads.go looks up the same-repository head branches of open pull requests for `lym fabric cleanup --remote`.
-// The cleanup passes them to `fabricengine.Topology.CleanupRemoteWarp`, which keeps every such branch.
+// The cleanup keeps every such branch.
 // The lookup lives here, not in `fabricengine`, because the engine imports no GitHub client.
 
 package fabriccli
@@ -23,13 +23,11 @@ const prListPageSize = 100
 // listOpenPRHeads returns the head branch of every open pull request on the repository behind remoteURL.
 // Only a head that lives in that same repository is returned.
 // The map is non-nil, and empty when none is open.
-// Any failure, such as a non-GitHub origin, a missing token, a network error or the timeout, returns an error,
-// so the caller keeps every branch.
-// It is a package-level variable so tests can substitute the GitHub call.
+// It is a variable so that the GitHub call can be substituted.
 var listOpenPRHeads = fetchOpenPRHeads
 
-// fetchOpenPRHeads asks the GitHub API for every open pull request of the repository behind remoteURL.
-// It returns the head branches that live in that same repository, and an error when the lookup fails.
+// fetchOpenPRHeads returns the head branch of every open pull request on the GitHub repository behind remoteURL.
+// Only a head that lives in that same repository is returned.
 func fetchOpenPRHeads(ctx context.Context, remoteURL string) (map[string]bool, error) {
 	owner, repo, err := githubclient.ParseOwnerRepo(remoteURL)
 	if err != nil {

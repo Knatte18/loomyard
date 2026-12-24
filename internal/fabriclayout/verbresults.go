@@ -54,7 +54,7 @@ type CleanupBranchEntry struct {
 	Branch string `json:"branch"`
 	// OriginOnly reports that only origin holds the branch, so Deleted stays false and RemoteDeleted tells its fate.
 	OriginOnly bool `json:"origin_only,omitempty"`
-	// Deleted reports whether the branch was actually deleted from the weft repo.
+	// Deleted reports whether the branch was deleted from the weft repo.
 	// It is false on a dry run.
 	// It is also false for a protected or skipped entry, and when deletion itself failed.
 	Deleted bool `json:"deleted"`
@@ -64,10 +64,10 @@ type CleanupBranchEntry struct {
 	// Such an entry sets no Error.
 	Protected bool `json:"protected,omitempty"`
 	// Error is non-empty when apply is true and branch deletion failed.
-	// It makes `lym fabric cleanup --apply` exit non-zero; a designed refusal sets no Error.
+	// It calls for a non-zero exit from `lym fabric cleanup --apply`; a designed refusal sets no Error.
 	Error string `json:"error,omitempty"`
 	// RemoteDeleted reports whether this branch's copy on the remote was observably removed.
-	// It is true only when the remote deletion was attempted and actually removed a ref.
+	// It is true only when the remote deletion was attempted and removed a ref.
 	RemoteDeleted bool `json:"remote_deleted,omitempty"`
 	// RemotePending reports that a detached process took over the archive and delete of an OriginOnly branch.
 	// That process outlives the command, so the entry cannot tell how the delete ended.
@@ -94,8 +94,7 @@ type CleanupBranchEntry struct {
 	SkippedReason string `json:"skipped_reason,omitempty"`
 }
 
-// CloneOptions carries the parameters of CloneHub as named fields.
-// Named fields keep two adjacent string parameters, one of them optional, from being passed in the wrong order.
+// CloneOptions carries the parameters of CloneHub.
 type CloneOptions struct {
 	// WeftURL is the weft repository URL. Required.
 	WeftURL string
@@ -107,11 +106,10 @@ type CloneOptions struct {
 	// Reset tears down an existing hub before cloning, for an idempotent re-clone.
 	Reset bool
 	// DiscardWork lets Reset tear down a hub whose stores hold work origin lacks, losing that work.
-	// It never lets Reset tear down a hub a pair or an unfinished teardown uses, and it is refused without Reset.
+	// It never lets Reset tear down a hub a pair or an unfinished teardown uses.
 	DiscardWork bool
 	// ForceBootstrap bypasses the old-order guard that refuses to bootstrap a warp-shaped repository as a weft.
-	// The guard is reached only when a fresh binding is written, so the field has no effect on other paths.
-	// Every other path ignores it.
+	// The field has an effect only when a fresh binding is written.
 	ForceBootstrap bool
 	// Shortname is the repository's short name.
 	// It is required when the weft is a fresh bind;
@@ -135,7 +133,7 @@ type CommitResult struct {
 }
 
 // Committed reports whether Fabric.Commit landed a commit on either side.
-// Read this rather than the four raw fields, which stay exported because fabriccli prints them.
+// Read this rather than the raw fields.
 func (r CommitResult) Committed() bool {
 	return r.WarpCommitted || r.WeftCommitted
 }
@@ -202,7 +200,6 @@ func (r HubPullResult) Stopped() bool {
 // Squash selects a squash merge, and Message overrides the conclude commit's message.
 // NoFastForward makes a merge that does not squash create a merge commit even where it could fast-forward.
 // A fast-forward would lose Message.
-// It has no effect with Squash set.
 type MergeOptions struct {
 	Squash        bool
 	NoFastForward bool
@@ -215,8 +212,8 @@ type MergeOptions struct {
 // It is empty, never nil, on every return, error returns included.
 // Committed reports whether the pair now carries this merge's conclude commit.
 // A merge that fast-forwarded both sides creates no commit and reports Committed false.
-// A call that finds the work already done after taking the lock reports AlreadyUpToDate true.
-// It reports the same answer a strictly sequential run of the same calls gives.
+// A call whose work a concurrent call finishes first reports AlreadyUpToDate true,
+// the same answer a strictly sequential run of the same calls gives.
 // MutationRecord is embedded and carries the mutations accumulated over the call.
 type MergeResult struct {
 	MutationRecord
@@ -242,14 +239,14 @@ const (
 	MidMergeForeign
 )
 
-// MidMergeState is MidMerge's answer.
+// MidMergeState is the merge state found on a pair.
 // Conflicts lists the still-conflicted paths in the pair's one-repo form, which is the form fabric merge verbs use,
 // so every listed path is accepted by `lym fabric merge-stage`.
 // It is an empty slice, never nil.
 // Verb, Source, SourceSHA and StartSHA are filled only when Kind is MidMergeParked, and are empty otherwise:
 // the parked record's verb (`merge-in` or `merge`), its caller-supplied source branch,
 // and the code side's resolved source SHA and pre-merge HEAD SHA.
-// The probe is read-only and carries no mutation record.
+// Reading this state changes nothing, so it carries no mutation record.
 type MidMergeState struct {
 	Kind      MidMergeKind
 	Conflicts []string
@@ -276,22 +273,22 @@ type OwnerArchive struct {
 
 // PruneEntry describes one stale or orphaned pair that Prune has identified.
 type PruneEntry struct {
-	// CodeWorktree is the absolute path to the (missing or absent) warp worktree.
+	// CodeWorktree is the absolute path to the missing warp worktree.
 	CodeWorktree string `json:"code_worktree"`
 	// RecordsWorktree is the absolute path to the weft worktree sibling.
 	RecordsWorktree string `json:"records_worktree"`
 	// Reason describes why this pair was flagged for pruning.
 	Reason string `json:"reason"`
-	// Removed reports whether the weft worktree was actually deleted.
-	// It is false on a dry run and true only when apply is true and removal succeeded.
+	// Removed reports whether the weft worktree was deleted.
+	// It is true only when apply is true and removal succeeded.
 	Removed bool `json:"removed"`
 	// Protected reports whether this entry's weft worktree has uncommitted tracked changes and force was not given.
 	// It is computed in both modes, so a dry run reports what --apply would act on.
 	Protected bool `json:"protected,omitempty"`
 	// Unowned reports that the enumerated path is not a linked worktree of this hub's weft repo.
 	// Fabric never removes it, force included.
-	// The orphan pass matches on directory name alone.
-	// So an ordinary user directory or an unrelated git clone with a weft-suffixed name is reported here, not deleted.
+	// An ordinary user directory or an unrelated git clone can be listed as orphaned for its weft-suffixed name alone;
+	// it is reported here, not deleted.
 	// A directory at a pair's task worktree path that no registration covers is reported the same way.
 	// Like Protected, it is computed in both modes.
 	Unowned bool `json:"unowned,omitempty"`
@@ -309,22 +306,22 @@ type PullResult struct {
 	// That is by a fast-forward or by a replay of its local commits onto origin's.
 	// It is also true when the weft branch has no upstream yet, as on a freshly bootstrapped hub.
 	// Its suffixed primary branch exists only locally until the first push lands.
-	// There is nothing to pull from, so skipping is success, not failure.
-	// A weft that origin moved fails the pull when a conflict or an uncommitted change blocks the move.
-	// The field is false only on that failure and when the weft's origin could not be reached.
+	// There is nothing to pull from, so that counts as success.
+	// The field is false only when the weft's origin could not be reached,
+	// or when origin moved the weft and a conflict or an uncommitted change blocks the move.
 	// The warp fetch and reconcile run regardless of its value.
 	WeftPulled bool
 	// WarpFetched reports whether the warp fetch ran and succeeded.
 	WarpFetched bool
-	// WarpAdvanced reports whether the warp branch pointer actually moved.
+	// WarpAdvanced reports whether the warp branch pointer moved.
 	// It moves either by a clean fast-forward reset or by a reconcile reset.
 	WarpAdvanced bool
 	// NewWarpHEAD is the fetched upstream tip SHA warp advanced to.
-	// It is empty when warp did not advance, either because it was already up to date or on an abort path.
+	// It is empty when warp did not advance.
 	NewWarpHEAD string
 	// RewriteDetected reports whether the warp pull was a non-fast-forward.
 	// Local warp HEAD is then not an ancestor of the fetched upstream tip.
-	// That means upstream's history was rewritten (rebase or force-push), not merely advanced.
+	// That means upstream's history was rewritten (rebase or force-push).
 	RewriteDetected bool
 	// Reconciled reports whether a re-anchor weft commit was written after a rewrite.
 	// The commit re-binds weft's correspondence to the new warp HEAD.
@@ -353,9 +350,7 @@ const (
 	ReconcileActionWeftRecreated ReconcileAction = "weft_recreated"
 
 	// ReconcileActionJunctionRepointed means at least one broken or dangling warp junction was re-pointed.
-	// The pair's junctions are all repaired in one call.
-	//
-	// Detail therefore names every junction the call repaired, not only the one that failed the health check.
+	// Detail names every junction of the pair that was repaired, not only the one that failed the health check.
 	ReconcileActionJunctionRepointed ReconcileAction = "junction_repointed"
 
 	// ReconcileActionRawAdopted means a warp worktree created outside lym got a dormant weft counterpart.
@@ -366,30 +361,21 @@ const (
 
 	// ReconcileActionUnmanagedReported means a warp worktree is on an unmanaged branch with no weft sibling.
 	// The pair is reported but left untouched.
-	// No weft worktree is created for it.
 	ReconcileActionUnmanagedReported ReconcileAction = "unmanaged_reported"
 
 	// ReconcileActionAlreadyHealthy means the pair required no corrective action.
 	ReconcileActionAlreadyHealthy ReconcileAction = "already_healthy"
 
-	// ReconcileActionStaleRemoved means the pair needed no junction added or re-pointed.
-	// Declarative stale removal still deleted at least one on-disk junction absent from the repo-wide pathspec.
-	//
-	// It is reported rather than as healthy.
-	//
-	// A consumer keying off Action, not only Detail, must see that convergence altered the pair.
+	// ReconcileActionStaleRemoved means the pair needed no junction added or re-pointed,
+	// but at least one on-disk junction absent from the repo-wide pathspec was still deleted.
+	// It is reported instead of healthy, so that Action, not only Detail, shows that the pair was altered.
 	ReconcileActionStaleRemoved ReconcileAction = "stale_removed"
 
 	// ReconcileActionVanishedMidWalk means a warp worktree listed by git was gone when the pass reached it.
-	//
 	// The usual cause is a concurrent `lym fabric remove` or `prune`, not a fault in this hub.
-	//
-	// It is reported under this action, never as an unmanaged pair.
-	//
-	// Naming the race lets an operator tell a transient failure from a real defect,
-	// and it lets a script reading the per-pair Error do the same.
-	// No Go runtime message needs decoding for that.
-	// The action name alone gives that verdict.
+	// It is reported under this action, never as an unmanaged pair,
+	// so an operator, or a script reading the per-pair Error, can tell this transient failure from a real defect
+	// by the action name alone, with no Go runtime message to decode.
 	ReconcileActionVanishedMidWalk ReconcileAction = "vanished_mid_walk"
 )
 
@@ -406,7 +392,7 @@ const (
 	WarpBindingOutcomeDiverged WarpBindingOutcome = "diverged"
 
 	// WarpBindingOutcomeSkipped means there is nothing to compare.
-	// The warp side has no origin remote to read, as in a synthetic test hub or a locally-initialised warp,
+	// The warp side has no origin remote to read, as in a locally-initialised warp,
 	// or the board records no binding.
 	WarpBindingOutcomeSkipped WarpBindingOutcome = "skipped"
 )
@@ -433,17 +419,15 @@ type ReconcileResult struct {
 	Pairs []ReconcilePairResult `json:"pairs"`
 
 	// WarpBinding is the outcome of comparing the recorded warp-URL binding with the warp origin.
-	// It runs once per reconcile pass, after the pair loop, and is never reported per pair.
-	//
-	// The binding is a hub-wide fact held in the board directory;
-	// reporting it per pair would leave unclear which pair owns it.
-	//
-	// The CLI handler builds its own envelope, so this tag documents intent only.
+	// It is a once-per-pass, repo-wide field, never reported per pair:
+	// the binding is a hub-wide fact held in the board directory,
+	// and reporting it per pair would leave unclear which pair owns it.
+	// Its JSON tag documents intent only.
 	WarpBinding WarpBindingOutcome `json:"warp_binding"`
 
 	// WarpBindingDetail provides human-readable context for the binding outcome.
-	// Like that outcome, it is a once-per-pass, repo-wide field, never a per-pair one.
-	// Its JSON tag documents intent only, since the CLI handler never serializes this struct.
+	// Like that outcome, it is a once-per-pass, repo-wide field.
+	// Its JSON tag documents intent only.
 	WarpBindingDetail string `json:"warp_binding_detail,omitempty"`
 }
 
@@ -472,7 +456,7 @@ type RemoteWarpCleanupResult struct {
 	SkippedReason string `json:"skipped_reason,omitempty"`
 }
 
-// PlainArchiveTag is an archive tag under a one-repository origin's plain refs/tags/, where an earlier binary pushed it.
+// PlainArchiveTag is an archive tag left under a one-repository origin's plain refs/tags/.
 // No verb of the one-repository layout reads that prefix, so nothing else names the tag.
 type PlainArchiveTag struct {
 	// Ref is the tag's full ref on origin.
@@ -532,14 +516,13 @@ type RemoveResult struct {
 	Finished bool `json:"finished"`
 	// StrayPath names a path at the task worktree's location that is not a registered linked worktree.
 	// Remove never deletes a path found there at entry.
-	// A directory that a late writer refilled after the task worktree's removal is reported here too;
-	// when a last removal could not delete it, Remove fails with an error saying the path was kept.
+	// A directory that a late writer refilled after the task worktree's removal is reported here too.
 	StrayPath string `json:"stray_path,omitempty"`
 	// StrayPathDeleted is true when a caller's separate delete removed a stray directory at the task worktree's path;
 	// Remove itself never sets it.
 	StrayPathDeleted bool `json:"stray_path_deleted,omitempty"`
 	// RemoteBranchDeleted reports whether the pair's weft branch was observably removed from the remote.
-	// It is true only when the remote deletion was attempted and actually removed a ref.
+	// It is true only when the remote deletion was attempted and removed a ref.
 	RemoteBranchDeleted bool `json:"remote_branch_deleted,omitempty"`
 	// RemoteBranchError is non-empty when the remote deletion was attempted and did not succeed.
 	// Its text always names the layer that said no: the gate's own refusal, or the remote deletion itself.
@@ -615,16 +598,14 @@ type TakeOverResult struct {
 // a dry run records no mutation.
 type UnwireVerbResult struct {
 	MutationRecord
-	// Applied is true only when the junctions and exclude lines were actually removed;
-	// false on a dry run.
+	// Applied is true only when the junctions and exclude lines were removed.
 	Applied bool
-	// JunctionsRemoved lists the Name of each warp junction that was actually present and removed.
+	// JunctionsRemoved lists the Name of each warp junction that was present and removed.
 	// It is empty when no junction was wired.
 	// On a dry run it lists the junctions that would be removed, all left in place.
 	JunctionsRemoved []string
 	// WeftContent is "preserved" when the weft-side _lym exists, and "not_present" otherwise.
 	// Unwire never deletes weft-side content, so .lym is never touched either.
-	// On Windows an open handle inside it makes the weft worktree's removal fail; stop the daemons and re-run.
 	WeftContent string
 	// GitExclude is "reverted" or "unchanged".
 	// On a dry run "reverted" means an exclude line would be stripped, and it is left in place.

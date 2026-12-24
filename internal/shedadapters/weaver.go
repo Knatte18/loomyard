@@ -1,5 +1,4 @@
-// weaver.go implements WeaverProducer, an adapter over weaverengine.Run.
-// It maps the run's RunResult and error onto the shedengine.ShedProducer contract.
+// weaver.go implements WeaverProducer, which runs Weaver as a shed producer.
 // It also holds claimConflict, the plan-conflict claim a stuck run makes.
 
 package shedadapters
@@ -20,23 +19,19 @@ import (
 // weaverEngineLabel is the engine label that log lines and error text carry.
 const weaverEngineLabel = "weaver"
 
-// WeaverRunner is the seam WeaverProducer calls to run Weaver.
-// It is a func type rather than an interface, because weaverengine.Run is already a free function.
+// WeaverRunner is a function that runs Weaver.
 type WeaverRunner func(weaverengine.RunDeps) (weaverengine.RunResult, error)
 
 var _ WeaverRunner = weaverengine.Run
 
-// weaverengine keeps its outcome values unexported, so these constants copy its literals.
-// A rename there surfaces here: the default branch in Call errors on any value other than these two,
-// and a test drives that branch.
+// weaverOutcomeDone and weaverOutcomeStuck copy weaverengine's unexported outcome literals and must match them.
 const (
 	weaverOutcomeDone  = "done"
 	weaverOutcomeStuck = "stuck"
 )
 
-// WeaverProducer is a shedengine.ShedProducer that runs weaverengine.Run once per Call.
+// WeaverProducer is a shed producer that runs Weaver once per Call.
 // One Call runs every remaining batch of the plan and the plan-level verify.
-// It maps the result onto the shedengine contract.
 type WeaverProducer struct {
 	name string
 	run  WeaverRunner
@@ -46,9 +41,9 @@ type WeaverProducer struct {
 var _ shedengine.ShedProducer = (*WeaverProducer)(nil)
 
 // NewWeaverProducer returns a WeaverProducer named name that drives deps through run.
-// A nil run defaults to weaverengine.Run.
-// An empty deps.ReentryStep becomes "re-step the <name> row", so every way forward in a stop reason names this row.
-// deps.RowName becomes name, so every session the run starts records the row as its kind.
+// A nil run defaults to Weaver's own run.
+// An empty deps.ReentryStep becomes "re-step the <name> row".
+// deps.RowName becomes name.
 func NewWeaverProducer(name string, run WeaverRunner, deps weaverengine.RunDeps) *WeaverProducer {
 	if run == nil {
 		run = weaverengine.Run
@@ -61,15 +56,12 @@ func NewWeaverProducer(name string, run WeaverRunner, deps weaverengine.RunDeps)
 }
 
 // Call runs one iteration of the producer.
-// It checks the context on entry and maps the run's result.
-// Done points at Weaver's summary, which survives a cancellation that arrives during the run.
+// A done result is Done, pointing at Weaver's summary, even when a cancellation arrived during the run.
 // A done or stuck result carries the plan-level verify's spans as gate spans of the verify entry.
-// A stuck result consults the plan-conflict record the run left, through claimConflict,
-// so a new conflict asks for a reroute to plan review and a repeat does not.
-// A busy run and a fault in Weaver's config or state map to Stuck with the error's text, which names its way forward.
-// A build skew, an error wrapping weaverengine.ErrBuildSkew, is returned as the call's error,
-// so the row halts failed and the halt keeps the skew's class.
-// A cancellation replaces every other non-success verdict with the context error.
+// A stuck result over a new plan conflict asks for a reroute to plan review, and over a repeated one does not.
+// A busy run and a fault in Weaver's config or state map to Stuck with the error's text.
+// A build skew, an error wrapping weaverengine.ErrBuildSkew, is returned as the call's error.
+// A cancellation before the run, or one during a run that does not end done, returns the context error instead.
 func (p *WeaverProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name, weaverEngineLabel); err != nil {
 		return "", shedengine.OutputPointer{}, err

@@ -1,4 +1,5 @@
-// entries_gatefixer_test.go covers the "fixer" gate element key: splitGateFixer's reading and refusals, and applyGateFixer's call of the Env seam.
+// entries_gatefixer_test.go covers the "fixer" gate element key:
+// splitGateFixer's reading and refusals, and applyGateFixer's call of the Env seam.
 
 package shedrecipe
 
@@ -10,7 +11,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// recordGateFixer sets env.GateFixer to a seam that records every request and returns its spec unchanged, and returns the recorded requests.
+// recordGateFixer sets env.GateFixer to a seam that records every request and returns its spec unchanged,
+// and returns the recorded requests.
 func recordGateFixer(env *Env) *[]GateFixerRequest {
 	var calls []GateFixerRequest
 	env.GateFixer = func(req GateFixerRequest) (shuttleengine.GateSpec, error) {

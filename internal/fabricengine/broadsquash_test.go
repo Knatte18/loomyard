@@ -24,10 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestBoltSquash_FoldsOriginAndRealignsBothClones squashes a board whose history spans many days.
-// It reaches the abort of a diverged board, of a rebuild that fails its check, and of a lease origin rejects.
-// It then squashes the baseline and the folded days, and checks origin's chain, both clones' boards and their reflogs.
-// It also reads the switch that guards the force push, off as shipped and on once the hub's fabric config sets it.
 func TestBoltSquash_FoldsOriginAndRealignsBothClones(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

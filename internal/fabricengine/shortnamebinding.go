@@ -1,5 +1,5 @@
 // shortnamebinding.go owns the .lym-shortname record, a plain single-line file at the board root.
-// It is written to disk here but committed onto weft:main by the CLI layer through Bolt; this file spawns no git.
+// The record is written to disk here but committed onto weft:main elsewhere; this file spawns no git.
 
 package fabricengine
 
@@ -39,7 +39,7 @@ func usableShortname(raw, where string) (string, bool) {
 }
 
 // WriteShortname writes shortname to <boardDir>/.lym-shortname, replacing any existing content.
-// The caller commits the result; this function only touches the working tree.
+// It only touches the working tree and leaves the result uncommitted.
 func WriteShortname(boardDir, shortname string) error {
 	path := filepath.Join(boardDir, fabriclayout.ShortnameFileName)
 	if err := os.WriteFile(path, []byte(shortname+"\n"), 0o644); err != nil {

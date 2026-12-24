@@ -46,8 +46,7 @@ func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, force, remot
 		"remote_skipped_reason": r.RemoteSkippedReason,
 	}
 
-	// The origin task-branch sweep runs after the weft sweep and folds its record into the one envelope record.
-	// The open-PR set is fetched here, since fabricengine imports no GitHub client.
+	// The open-PR set is fetched here, to keep the engine free of a GitHub client.
 	rec := r.Mutations
 	var warpFailedBranches []string
 	var warpAttempted int
@@ -79,7 +78,6 @@ func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, force, remot
 
 	// Error is always a genuine failure here, never a designed refusal:
 	// cleanup sets no Error on a protected or unmanaged entry.
-	// A prune Error, by contrast, can explain a designed refusal.
 	var localFailedBranches, remoteFailedBranches []string
 	var attemptedLocal, attempted int
 	for _, entry := range r.Entries {
@@ -136,7 +134,7 @@ func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, force, remot
 }
 
 // sweepRemoteTaskBranches runs the origin task-branch sweep with the open pull request set fetched from GitHub.
-// The sweep also asks GitHub for the merged pull request of a branch that otherwise reads as not landed.
+// A branch that otherwise reads as not landed is also judged by its merged pull request.
 // When the set cannot be established, it skips the sweep and names the cause in SkippedReason.
 // Such a skip fails toward keeping every task branch, and the returned entries are an empty array, never nil.
 func sweepRemoteTaskBranches(ctx context.Context, top *fabricengine.Topology, l *lymcwd.Location, apply bool) (fabriclayout.RemoteWarpCleanupResult, error) {

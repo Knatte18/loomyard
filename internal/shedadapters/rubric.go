@@ -30,13 +30,7 @@ type RubricNotes struct {
 // Its fragments and engine blocks are written in place for engine, the engine of the seat the rubric is rendered for.
 // It fills the markers with specsDir, stencilsDir and notes, and returns the filled text.
 //
-// The banner is stripped before the fill.
-// The filled text is interpolated into the Bouncer templates as a marker value,
-// and a banner inside a marker value is not stripped, so it would reach the judge prompt.
-//
-// specs_dir and stencils_dir are required, so a rubric carrying either marker errors on an empty value.
-// A blank path would be a dead reference, so the fill errors instead.
-// The optional markers always get a value, since a blank note renders as none.
+// specs_dir and stencils_dir are required by a rubric carrying their marker.
 // A rubric with no marker renders unchanged.
 //
 // Only stencil-sourced rubrics go through here.

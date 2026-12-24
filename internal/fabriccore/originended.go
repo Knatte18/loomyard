@@ -31,7 +31,8 @@ type EndedRun struct {
 	How  string
 	// Local reports that this machine holds a part of the run's pair.
 	Local bool
-	// EarlierSnapshot reports that an earlier snapshot tag of the slug exists; it is read only of a pair torn down.
+	// EarlierSnapshot reports that an earlier snapshot tag of the slug exists;
+	// it is read only of a pair torn down.
 	EarlierSnapshot bool
 }
 
@@ -71,7 +72,8 @@ func EndedTeardowns(snapshot Snapshot) Answer {
 // EndedEntries returns the outcome of each ended run, in the order the runs are held.
 // A run whose pair was not torn down is only ended.
 // A busy teardown leaves the pair and says what lets the next run remove it.
-// A failed one puts its error on the entry, and any other reads removed.
+// A failed one puts its error on the entry,
+// and any other reads removed.
 func EndedEntries(snapshot Snapshot) []fabriclayout.EntryOutcome {
 	reports := endedReports(snapshot)
 	var entries []fabriclayout.EntryOutcome
@@ -103,8 +105,8 @@ func busyWayForward(busyOn string) string {
 	return "wait for the holder of the pair's teardown or weft write lock to release it, then re-run `lym cleanup --apply`"
 }
 
-// MergeEndedEntries returns classified with each slug an ended entry covers taken from ended;
-// it appends the ended entries of no classified slug after them.
+// MergeEndedEntries returns classified with each slug an ended entry covers taken from ended,
+// and with the ended entries of no classified slug added.
 // The result is sorted by slug.
 func MergeEndedEntries(classified, ended []fabriclayout.EntryOutcome) []fabriclayout.EntryOutcome {
 	merged := slices.Clone(classified)
@@ -139,7 +141,7 @@ func WithoutRemovedPairs(branches []fabriclayout.BranchOutcome, entries []fabric
 	return kept
 }
 
-// LocalBranchKey is the key of a branch of the repository at repoPath among the branches that are local.
+// LocalBranchKey returns the key of a branch of the repository at repoPath among the branches that are local.
 func LocalBranchKey(repoPath, branch string) string {
 	return repoPath + "\x00" + branch
 }

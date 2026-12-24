@@ -9,8 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMutations_MarshalJSON asserts the exact JSON byte string a record marshals to.
-// Its cases cover empty, empty-Detail and non-empty-Detail records.
 func TestMutations_MarshalJSON(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -43,9 +41,6 @@ func TestMutations_MarshalJSON(t *testing.T) {
 	}
 }
 
-// TestMutationRecord_EmbedsAndMarshalsUnderMutationsKey covers a MutationRecord embedded in a local struct.
-// It checks that the record marshals under the "mutations" key, and that Mutated() returns the same entries.
-//
 //testtiming:keep an embedded MutationRecord marshalling under the "mutations" key; coverage of its blocks by other tests does not show an assertion of this
 func TestMutationRecord_EmbedsAndMarshalsUnderMutationsKey(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -74,7 +69,6 @@ func TestMutationRecord_EmbedsAndMarshalsUnderMutationsKey(t *testing.T) {
 	}
 }
 
-// TestMutationsOf covers that the record shares no slice with its input or with what Entries returns.
 func TestMutationsOf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

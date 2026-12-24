@@ -1,4 +1,4 @@
-// refusal.go declares the refusal mark: the kind a producer boundary attaches to an error it raises as a refusal,
+// refusal.go declares the refusal mark: the kind attached to an error raised as a refusal,
 // so a reader of the status can tell which outside condition stopped the run without matching its message text.
 // The mark imports only the standard library (Shed Producer-Seam Invariant).
 
@@ -7,7 +7,8 @@ package shedengine
 import "errors"
 
 // RefusalKind names the outside condition a producer refused to go on under.
-// The set is closed at the constants below, and the empty kind means the failure is no marked refusal.
+// The set is closed at the constants below,
+// and the empty kind means the failure is no marked refusal.
 type RefusalKind string
 
 const (
@@ -19,15 +20,16 @@ const (
 )
 
 // refusalError carries a refusal kind beside the error it wraps.
-// Error and Unwrap pass the wrapped error through untouched,
-// so the status file's error text and every errors.Is match come from the wrapped error alone.
+// Its message and every errors.Is match come from the wrapped error alone.
 type refusalError struct {
 	kind RefusalKind
 	err  error
 }
 
+// Error implements error.
 func (e *refusalError) Error() string { return e.err.Error() }
 
+// Unwrap returns the wrapped error, for errors.Is and errors.As.
 func (e *refusalError) Unwrap() error { return e.err }
 
 // MarkRefusal returns err marked with kind.

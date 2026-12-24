@@ -67,7 +67,7 @@ func ClassifyTaskPath(present, registered bool) TaskPathKind {
 }
 
 // RecordPathsPresent returns the names, in their given order, that exist in the sibling worktree.
-// A pathspec naming a path that is not there makes git refuse the add, so only present names are staged.
+// A pathspec naming a path that is not there makes git refuse the add.
 // It returns nil when none exists.
 func RecordPathsPresent(names []string, existing map[string]bool) []string {
 	var present []string

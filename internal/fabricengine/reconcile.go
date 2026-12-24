@@ -17,7 +17,6 @@ import (
 
 // Reconcile walks the warp worktrees reachable from layout l and restores a valid paired topology.
 // Per-worktree errors are recorded in the Error field of that pair's result.
-// The rules of the sweep live in `fabriccore.ReconcileSweepRule`.
 func (t *Topology) Reconcile(l *lymcwd.Location) (res fabriclayout.ReconcileResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -39,7 +38,7 @@ type reconcileRun struct {
 
 	// layout is the pair's layout as the walk reached it.
 	layout *lymcwd.Location
-	// wired is the pair's layout from its own anchor marker, which the reads of its wiring use.
+	// wired is the pair's wiring layout, taken from its own anchor marker.
 	wired *lymcwd.Location
 }
 
@@ -59,6 +58,7 @@ func (t *Topology) runReconcile(rec *Mutations, l *lymcwd.Location) (fabriccore.
 	return snapshot, fabriccore.ReconcileSweepVerdict(snapshot), nil
 }
 
+// pair returns the facts of the pair being walked.
 func (run *reconcileRun) pair() *fabriccore.ReconcilePairFacts {
 	return &run.facts.Pairs[run.facts.Index]
 }
@@ -157,6 +157,7 @@ func (run *reconcileRun) readNextPair(reader *snapshotReader, firstOutcome int) 
 	}
 }
 
+// readTreeAnchor reads the anchor that the pair's records tree implies.
 func (run *reconcileRun) readTreeAnchor(reader *snapshotReader) {
 	pair := run.pair()
 	pair.TreeAnchorRead = true
@@ -218,6 +219,7 @@ func (run *reconcileRun) readMarker(reader *snapshotReader) {
 	}
 }
 
+// readMigrated reads the pair's wiring layout again, once the sweep recorded its marker.
 func (run *reconcileRun) readMigrated() {
 	pair := run.pair()
 	pair.MigratedRead = true
@@ -229,6 +231,7 @@ func (run *reconcileRun) readMigrated() {
 	run.wired = migrated
 }
 
+// reconcileWarpBinding returns the code origin's URL and the warp binding recorded in the hub of l.
 func reconcileWarpBinding(reader *snapshotReader, l *lymcwd.Location) fabriccore.WarpBindingFacts {
 	var facts fabriccore.WarpBindingFacts
 	origin, err := reader.repo(l.WorktreePath()).RemoteURL(originRemoteName)
@@ -261,6 +264,7 @@ func runDormantWeftCreate(env *runEnv, action fabriccore.Action) (fabriccore.Pro
 	return fabriccore.Produced{}, nil
 }
 
+// runPairPushSpawn starts the pusher of the pair Slug.
 func runPairPushSpawn(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	pair, err := env.namedPair(action.Slug)
 	if err != nil {
@@ -279,8 +283,8 @@ func runScratchLink(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 	return fabriccore.Produced{ScratchDetail: wireScratchLink(env.rec, env.reader, pair, action.Slug).detail()}, nil
 }
 
-// isRawWarpWorktree reports whether warpLayout's worktree lacks any lym management markers.
-// The probe reads the anchored directory, not the worktree root, because fabric wires its marker only there.
+// isRawWarpWorktree reports whether warpLayout's worktree lacks any lym management markers in its anchored directory.
+// Fabric wires its marker only there, not at the worktree root.
 func isRawWarpWorktree(warpLayout *lymcwd.Location) bool {
 	lymPath := filepath.Join(warpLayout.AnchorPath(), lymdirs.LymDirName)
 	_, err := os.Lstat(lymPath)
@@ -288,10 +292,9 @@ func isRawWarpWorktree(warpLayout *lymcwd.Location) bool {
 }
 
 // markVanishedMidWalk reports whether the pair at warpPath stopped existing during this pass.
-// Existence is decided by git's worktree registration, not by the directory alone.
-// Wiring a junction can recreate the directory on this pass's way past.
-// The stat runs first only as a cheap short-circuit.
-// Neither check can mask a genuine defect: a repair that failed leaves the worktree both on disk and registered.
+// A pair exists only while its directory is there and git registers it as a worktree,
+// since wiring a junction can recreate the directory on this pass's way past.
+// A failed repair leaves the worktree both on disk and registered, so it is never reported as vanished.
 func markVanishedMidWalk(repoDir, warpPath string) bool {
 	if _, statErr := os.Stat(warpPath); os.IsNotExist(statErr) {
 		return true
@@ -306,6 +309,8 @@ func readBranch(dir string) (string, error) {
 	return readBranchFrom(newSnapshotReader("", nil), dir)
 }
 
+// readBranchFrom returns the current branch name for the worktree at dir as reader reads it,
+// reporting "HEAD" for a detached HEAD.
 func readBranchFrom(reader *snapshotReader, dir string) (string, error) {
 	branch, detached, err := reader.headRef(dir)
 	if err != nil {
@@ -317,12 +322,13 @@ func readBranchFrom(reader *snapshotReader, dir string) (string, error) {
 	return branch, nil
 }
 
-// checkJunctionHealth reads the junctions the warp worktree wires and returns fabriccore's verdict on them.
+// checkJunctionHealth reports whether the junctions the warp worktree wires are healthy, and why when they are not.
 func checkJunctionHealth(warpLayout *lymcwd.Location) (bool, string) {
 	names, configErr := RepoWiredNames(warpLayout)
 	return fabriccore.JudgeWarpJunctions(configErr, names, readWarpJunctionFacts(WarpJunctionsHere(warpLayout, names)))
 }
 
+// junctionRepointedDetail returns the result detail for re-pointed junctions, naming each link and its target.
 func junctionRepointedDetail(warpLayout *lymcwd.Location) string {
 	names, err := RepoWiredNames(warpLayout)
 	if err != nil {
@@ -338,9 +344,8 @@ func junctionRepointedDetail(warpLayout *lymcwd.Location) string {
 }
 
 // scanOnDiskJunctionNames lists the names of the fabric-owned link entries directly under the slug
-// worktree's anchored directory, excluding `HubReservedNames`.
-// It returns a nil slice and the error when the directory cannot be read;
-// callers must treat a scan error as "skip removal", not as an empty on-disk set.
+// worktree's anchored directory, excluding the hub's reserved names.
+// Treat a scan error as "skip removal", not as an empty on-disk set.
 //
 // Ownership, not link-ness, is the membership test:
 // the anchored directory is warp-repo content that may hold a hand-authored symlink.
@@ -381,11 +386,10 @@ func scanOnDiskJunctionNames(l *lymcwd.Location, slug string) ([]string, error) 
 	return names, nil
 }
 
-// linkIsFabricOwned reports whether the link at linkPath resolves inside the slug's paired weft worktree.
-// That worktree is the only root any fabric junction is created with.
-// It returns (false, nil), never an error, for a link whose target does not resolve,
-// so an unreadable or dangling link is left alone rather than swept.
-// A link onto `BoltDir(l.HubPath)` is never claimed, so the sweep cannot remove an operator's own link to Bolt.
+// linkIsFabricOwned reports whether the link at linkPath resolves inside the slug's paired weft worktree,
+// the only root any fabric junction is created with.
+// A link whose target does not resolve, such as an unreadable or dangling one, gives (false, nil) and is left alone.
+// A link onto the hub's Bolt directory is never owned, so an operator's own link to Bolt is never removed.
 func linkIsFabricOwned(l *lymcwd.Location, slug, linkPath string) (bool, error) {
 	resolved, err := fslink.PointsTo(linkPath)
 	if err != nil {

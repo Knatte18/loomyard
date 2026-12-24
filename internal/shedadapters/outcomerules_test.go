@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecideLead covers what a lead seat's table maps to.
 func TestDecideLead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -38,7 +37,6 @@ func TestDecideLead(t *testing.T) {
 	}
 }
 
-// TestDecideHalf covers what one review or fix half's ending leads to.
 func TestDecideHalf(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

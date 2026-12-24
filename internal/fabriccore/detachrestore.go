@@ -8,7 +8,7 @@ type DetachRestoreAction int
 const (
 	// DetachRestoreDropMarker leaves the checkout alone and removes the marker, which is stale.
 	DetachRestoreDropMarker DetachRestoreAction = iota
-	// DetachRestoreStay changes nothing, for the caller to judge the worktree as it stands.
+	// DetachRestoreStay changes nothing and leaves the worktree to be judged as it stands.
 	DetachRestoreStay
 	// DetachRestoreCheckout checks the marker's branch out again, then removes the marker.
 	DetachRestoreCheckout

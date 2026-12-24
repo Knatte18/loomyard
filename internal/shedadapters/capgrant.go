@@ -1,9 +1,6 @@
 // capgrant.go defines a review segment's hard-cap grant: the record of its one extra round past its perch's hard cap.
-// The grant raises the segment's effective hard cap,
-// so the round after the granted one runs in the generation that granted it,
-// and every reader of the cap applies it.
-// The record lives in the segment's run directory and is carried into each new generation,
-// so a segment holds at most one grant per run.
+// The grant raises the effective hard cap, so the round after the granted one runs in the generation that granted it.
+// The record lives in the run directory and is carried into each new generation, so a segment holds at most one per run.
 
 package shedadapters
 
@@ -57,7 +54,6 @@ func hardCapGrantPath(runDir string) string {
 }
 
 // ReadHardCapGrant reads the grant of the segment whose run directory is runDir; found is false when it holds none.
-// A record that does not parse, or names no positive round, is an error naming its path.
 func ReadHardCapGrant(runDir string) (grant HardCapGrant, found bool, err error) {
 	path := hardCapGrantPath(runDir)
 	raw, err := os.ReadFile(path)
@@ -109,7 +105,7 @@ func GrantedHardCap(runDir string, hardCap int) (int, error) {
 }
 
 // grantFromOtherGeneration reports whether grant was recorded in a review generation other than runDir's current one.
-// A grant or run directory without a generation reports false, which leaves the escalation digest to decide.
+// A grant or run directory without a generation reports false, which does not show the grant is from the current one.
 func grantFromOtherGeneration(runDir string, grant HardCapGrant) (bool, error) {
 	current, found, err := readGenerationRecord(runDir)
 	if err != nil {
@@ -166,8 +162,8 @@ func RecordHardCapGrant(runDir string, now time.Time) (int, error) {
 	return round, nil
 }
 
-// grantedHardCap returns hardCap as the segment's grant raises it, for a cap reader that returns no error.
-// A grant that does not read raises nothing, after a Warn, so the cap stays where the perch sets it.
+// grantedHardCap returns hardCap as the segment's grant raises it.
+// A grant that does not read raises nothing and is only logged, as a warning.
 func grantedHardCap(runDir string, hardCap int) int {
 	granted, err := GrantedHardCap(runDir, hardCap)
 	if err != nil {

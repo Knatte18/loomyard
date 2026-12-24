@@ -20,15 +20,13 @@ import (
 // ErrPartUnknown is wrapped by the error ValidatePart returns for a part name the parts file does not hold.
 var ErrPartUnknown = errors.New("loomshed: no such part")
 
-// partExportMissingCheck names the finding ValidatePart appends for an export of a part's contract that no card of the part meets.
+// partExportMissingCheck names the finding for an export of a part's contract that no card of the part meets.
 const partExportMissingCheck = "part-export-missing"
 
 // NewPartsGate returns the Parts-Write row's `parts` gate closure.
-// It runs partsparser.Validate over the parts file under anchorPath.
-// It passes worktreeRoot, recordPath, max and language on.
+// The gate checks the parts file under anchorPath.
 // language is the plan language the parts' plans name, empty for the absent one.
 // It maps no finding to a pass and findings to a failed gate carrying one `check[/part]: detail` line each.
-// A returned error is the gate's error.
 func NewPartsGate(anchorPath, worktreeRoot, recordPath string, max int, language string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		findings, err := partsparser.Validate(anchorPath, worktreeRoot, recordPath, max, language)
@@ -51,8 +49,6 @@ func NewPartsGate(anchorPath, worktreeRoot, recordPath string, max int, language
 }
 
 // readParts reads and parses the parts file under anchorPath.
-// An absent or malformed file is an error that sends the reader to the parent.
-// Its way forward is to re-run Parts-Write.
 func readParts(anchorPath string) (*partsparser.Parts, error) {
 	path := partsparser.File(anchorPath)
 	data, err := os.ReadFile(path)
@@ -69,7 +65,7 @@ func readParts(anchorPath string) (*partsparser.Parts, error) {
 	return parts, nil
 }
 
-// partContract returns the parts file's contract for the part named part, or an error wrapping ErrPartUnknown that names the parts the file holds.
+// partContract returns the parts file's contract for the part named part, or an error wrapping ErrPartUnknown.
 func partContract(parts *partsparser.Parts, part string) (partsparser.Part, error) {
 	contract, ok := parts.Part(part)
 	if ok {
@@ -102,11 +98,11 @@ func partScope(parts *partsparser.Parts, part string) *planparser.PartScope {
 // the context checks without the decision record;
 // and one blocking part-export-missing per contract export that no card creates.
 // The decision record is left out:
-// pattern-changes-mismatch and pattern-line-unprescribed rest on the joined overview, which the part lacks;
-// the joined plan's gate runs them.
+// its pattern checks rest on the joined overview, which the part lacks, so they run on the joined plan.
 // A ref a dependency's snapshot plan creates counts as present.
 // This holds while the plan-ahead record under anchorPath exists and is not marked merged.
 // pc.SkipAheadSnapshots sets that aside.
+// It sets on plan the scopes it checks under.
 func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract partsparser.Part, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	plan.Part = partScope(parts, contract.Name)
 	if err := setAheadScope(plan, anchorPath, pc.SkipAheadSnapshots); err != nil {
@@ -135,19 +131,16 @@ func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract par
 	return findings, nil
 }
 
-// ValidatePart runs the part check for `lym loom validate-plan --part`, the part plan gate and a writer's Accept.
-// It reads the part's contract from the parts file under anchorPath.
-// It parses the part's plan directory with a part scope.
-// It returns the findings of three checks:
+// ValidatePart returns the findings of the part check for the part named part,
+// whose contract is in the parts file under anchorPath.
+// They come from three checks of the part's plan directory:
 // the format check over worktreeRoot;
 // the context checks without the decision record;
 // and a blocking part-export-missing finding for each contract export that no card creates.
 // A ref a dependency's snapshot plan creates counts as present.
 // This holds while the plan-ahead record under anchorPath exists and is not marked merged.
 // pc.SkipAheadSnapshots sets that aside.
-// An absent or malformed parts file is an error, and so is a part the file does not hold, which wraps ErrPartUnknown.
-// A part directory that does not parse as a plan is an error too, and so is an unreadable record or snapshot.
-// Each error names its way forward.
+// The error for a part the parts file does not hold wraps ErrPartUnknown.
 func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	parts, err := readParts(anchorPath)
 	if err != nil {
@@ -168,7 +161,6 @@ func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, 
 // NewPartPlanGate returns the `plan-part` gate closure of a part writer's seat.
 // The gate checks the part's plan directory and reports the findings as its result.
 // A part directory that cannot be parsed is a finding the writer can fix.
-// An index error stays a returned error, and so does an unreadable plan-ahead record or snapshot.
 func NewPartPlanGate(anchorPath, worktreeRoot, scratchDir, part string, index planindex.Index, pc PlanContext) shuttleengine.Gate {
 	return planGate("Plan-Part-Gate", partsparser.PartDir(anchorPath, part), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
 		parts, err := readParts(anchorPath)
@@ -184,7 +176,7 @@ func NewPartPlanGate(anchorPath, worktreeRoot, scratchDir, part string, index pl
 }
 
 // NewPartAccept returns the Accept hook of a part writer's seat.
-// It runs ValidatePart and returns nil when no blocking finding remains, else an error carrying the formatted findings.
+// The hook returns nil when the part check leaves no blocking finding, else an error carrying the formatted findings.
 // The result it is handed is never read, so a resumed seat's zero result decides nothing.
 func NewPartAccept(anchorPath, worktreeRoot, part string, index planindex.Index, pc PlanContext) func(shuttleengine.Result) error {
 	return func(shuttleengine.Result) error {
@@ -200,14 +192,8 @@ func NewPartAccept(anchorPath, worktreeRoot, part string, index planindex.Index,
 }
 
 // JoinParts is the Go half of `lym loom join-parts`:
-// it re-checks every part and joins the parts' plans into the plan under anchorPath.
-// It refuses an absent or malformed parts file as ValidatePart does.
-// It refuses a part whose overview is absent.
-// It refuses the first part in file order with a blocking finding, carrying the findings.
-// Each refusal names the part to fix and the way forward.
-// The chair has that part's writer fix it, or fixes it itself when the writer no longer answers;
-// then it runs `lym loom join-parts` again.
-// Otherwise it returns the result or the refusal of planparser.JoinParts, which receives the parts in file order.
+// it re-checks every part, joins the parts' plans, in the parts file's order, into the plan under anchorPath,
+// and returns the result of the join.
 func JoinParts(anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) (*planparser.JoinResult, error) {
 	parts, err := readParts(anchorPath)
 	if err != nil {

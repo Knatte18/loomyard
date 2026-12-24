@@ -17,7 +17,7 @@ func commandTestConfig(*testing.T, Env) Config {
 	return Config{"command": "batten.open_window_command"}
 }
 
-// commandTestSettings returns the setting values the helper's lookups answer: a command with no {task_dir} placeholder.
+// commandTestSettings returns the setting values of a Command test: a command with no {task_dir} placeholder.
 func commandTestSettings() map[string]any {
 	return map[string]any{
 		"batten.open_window_command": "echo hi",

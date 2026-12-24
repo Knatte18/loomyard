@@ -20,8 +20,6 @@ import (
 const carryOverUnlabelled = "unlabelled"
 
 // writeCarryOver calls the CarryOver seam for round with closing, when one is configured.
-// A failure comes back as the caller's own error, naming the file the seam's error names.
-// It also names the command that re-runs the settle.
 func (b *Bouncer) writeCarryOver(round int, closing discussionparser.CarryOverClosing) error {
 	if b.cfg.CarryOver == nil {
 		return nil
@@ -166,6 +164,7 @@ func carriesOver(e ledgerEntry) bool {
 	return e.Severity == burlerengine.SeverityBlocking || e.Severity == burlerengine.SeverityMedium
 }
 
+// labelOrUnlabelled returns label, or "unlabelled" when label is empty.
 func labelOrUnlabelled(label string) string {
 	if label == "" {
 		return carryOverUnlabelled
@@ -173,7 +172,7 @@ func labelOrUnlabelled(label string) string {
 	return label
 }
 
-// anchorRelativePath returns path relative to anchor, slash-separated; a path that does not lie under anchor is an error.
+// anchorRelativePath returns path relative to anchor, slash-separated.
 func anchorRelativePath(anchor, path string) (string, error) {
 	rel, err := filepath.Rel(anchor, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

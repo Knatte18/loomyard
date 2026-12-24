@@ -12,7 +12,6 @@ type BoltWrittenPath struct {
 
 // BoltWrittenVerdict is what a board write's paths mean for its commit and its record.
 // Stage holds the paths git can stage: those on disk, and those HEAD holds, whose deletion is then staged.
-// A path in neither place is left out, since git refuses to add a path that matches nothing.
 // Written holds the paths on disk, the only ones a write left behind.
 type BoltWrittenVerdict struct {
 	Stage   []string

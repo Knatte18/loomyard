@@ -1,6 +1,5 @@
 // targetsnapshot.go implements TargetSnapshot, the seam that names a review round's target by an id.
 // It also lists the paths that changed since an earlier id.
-// A segment's review producer and its Bouncer both hold one, so each reads the target the same way.
 
 package shedadapters
 
@@ -21,8 +20,7 @@ import (
 
 // TargetSnapshot names the target of a review round by an id and lists what changed since an earlier id.
 // Overlay scope reads the target files under WorktreeRoot and keeps a copy of them per id under CacheDir.
-// Source scope asks the two closures, which answer from the code checkout's git trees.
-// A closure left nil makes source scope answer an error, or false from ChangedSince.
+// Source scope takes its ids and changed paths from SourceTreeID and SourceChanges, over the code checkout's git trees.
 // The zero value is not usable; Scope must name one of the two scopes.
 type TargetSnapshot struct {
 	// Scope selects overlay or source behavior.
@@ -42,7 +40,6 @@ type TargetSnapshot struct {
 // ID returns the id of the target as it stands now.
 // Overlay scope returns the hex SHA-256 over every target file's path and bytes, in path order;
 // a target path that does not exist is skipped.
-// An overlay target with no file at all is an error, since an id over empty input would name every such target alike.
 // Source scope returns the checkout's tree id.
 func (s TargetSnapshot) ID() (string, error) {
 	switch s.Scope {
@@ -65,8 +62,8 @@ func (s TargetSnapshot) Take() (string, error) {
 }
 
 // ChangedSince returns the sorted paths that differ between the target at fromID and the target now.
-// It reports false when the answer is unknown: a missing copy, a read error, an unwired closure or a closure error.
-// A false answer is logged at Warn and never an error, since callers fall back to treating the whole target as changed.
+// It reports false when the answer is unknown.
+// A false answer is logged at Warn and never an error.
 func (s TargetSnapshot) ChangedSince(fromID string) ([]string, bool) {
 	var changed []string
 	var err error
@@ -85,7 +82,7 @@ func (s TargetSnapshot) ChangedSince(fromID string) ([]string, bool) {
 	return changed, true
 }
 
-// sourceID returns the checkout's tree id through SourceTreeID.
+// sourceID returns the checkout's tree id.
 func (s TargetSnapshot) sourceID() (string, error) {
 	if s.SourceTreeID == nil {
 		return "", fmt.Errorf("shedadapters: source target snapshot has no tree id reader")
@@ -105,7 +102,7 @@ func (s TargetSnapshot) sourceChangedSince(fromID string) ([]string, error) {
 	return s.SourceChanges(fromID, current)
 }
 
-// overlayID hashes every target file's relative path and bytes in path order.
+// overlayID returns the hex SHA-256 over every target file's relative path and bytes, in path order.
 func (s TargetSnapshot) overlayID() (string, error) {
 	files, err := listTargetFiles(s.WorktreeRoot, s.Paths)
 	if err != nil {
@@ -129,7 +126,7 @@ func (s TargetSnapshot) overlayID() (string, error) {
 }
 
 // copyOverlay copies every target file to CacheDir/<id>/<relative path>, unless that directory exists already.
-// The copy is built beside its destination and renamed into place, so a crash never leaves a half copy under the id.
+// A crash never leaves a half copy under the id.
 func (s TargetSnapshot) copyOverlay(id string) error {
 	destination := filepath.Join(s.CacheDir, id)
 	if _, err := os.Stat(destination); err == nil {
@@ -169,7 +166,7 @@ func (s TargetSnapshot) copyOverlay(id string) error {
 	return nil
 }
 
-// overlayChangedSince compares the copy under CacheDir/<fromID> with the target files now.
+// overlayChangedSince lists the paths that differ between the copy under CacheDir/<fromID> and the target files now.
 func (s TargetSnapshot) overlayChangedSince(fromID string) ([]string, error) {
 	cacheRoot := filepath.Join(s.CacheDir, fromID)
 	if _, err := os.Stat(cacheRoot); err != nil {

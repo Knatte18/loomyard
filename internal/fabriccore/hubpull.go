@@ -91,7 +91,7 @@ func pulledAt(snapshot Snapshot, kind ActionKind, path string) HubSidePull {
 }
 
 // HubPullRule answers the next step of a hub pull.
-// Each side is an action list of its own, so a side that stops never keeps the next one from running.
+// A side that stops never keeps the next one from running.
 // A beam with no upstream is not pulled, and under SkipGit only the board's pull is listed.
 func HubPullRule(snapshot Snapshot) Answer {
 	facts := snapshot.HubPull

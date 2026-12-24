@@ -1,4 +1,5 @@
-// raddlefile_test.go exercises the Raddle-File producer over recording fakes for every seam and a run's files in a temp directory.
+// raddlefile_test.go exercises the Raddle-File producer
+// over recording fakes for every seam and a run's files in a temp directory.
 
 package loomshed_test
 
@@ -24,7 +25,9 @@ import (
 // raddleFileRecord is raddleRecord with the two sections a part's record copies whole.
 var raddleFileRecord = raddleRecord + "\n## Constraints\n\nNone.\n\n## Auto-mode assumptions\n\nNone.\n"
 
-// raddleFileProposal returns a proposal of the shape that passes the checks against raddleFileRecord: the tapestry shape's one part builds every decision, and the other shapes keep the two parts, the project shapes adding their project.
+// raddleFileProposal returns a proposal of the shape that passes the checks against raddleFileRecord:
+// the tapestry shape's one part builds every decision, and the other shapes keep the two parts,
+// the project shapes adding their project.
 func raddleFileProposal(shape string) raddleparser.Proposal {
 	proposal := validRaddleProposal()
 	proposal.Shape = shape
@@ -87,7 +90,8 @@ type raddleFileFixture struct {
 	askedSlugs   []string
 }
 
-// newRaddleFileFixture writes the proposal, the cold proposal, the record and the run's state, with the approval of the proposal recorded when approved is set.
+// newRaddleFileFixture writes the proposal, the cold proposal, the record and the run's state,
+// with the approval of the proposal recorded when approved is set.
 func newRaddleFileFixture(t *testing.T, proposal raddleparser.Proposal, mode loomengine.RaddleMode, approved bool) *raddleFileFixture {
 	t.Helper()
 	dir := t.TempDir()
@@ -167,6 +171,7 @@ func (f *raddleFileFixture) seam(name string) error {
 	return f.failing[name]
 }
 
+// write writes content to the file at path, creating any missing parent directory.
 func (f *raddleFileFixture) write(path, content string) {
 	f.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -177,6 +182,7 @@ func (f *raddleFileFixture) write(path, content string) {
 	}
 }
 
+// read returns the content of the file at path.
 func (f *raddleFileFixture) read(path string) string {
 	f.t.Helper()
 	content, err := os.ReadFile(path)
@@ -186,12 +192,14 @@ func (f *raddleFileFixture) read(path string) string {
 	return string(content)
 }
 
+// writeProposal writes proposal to the proposal file and makes it the fixture's proposal.
 func (f *raddleFileFixture) writeProposal(proposal raddleparser.Proposal) {
 	f.t.Helper()
 	f.proposal = proposal
 	f.write(f.deps.ProposalPath, string(marshalRaddleProposal(f.t, proposal)))
 }
 
+// updateState applies mutate to the run's state and writes the result.
 func (f *raddleFileFixture) updateState(mutate func(*loomshed.RaddleState)) {
 	f.t.Helper()
 	if _, err := loomshed.UpdateRaddleState(f.deps.StatePath, f.deps.StateLockPath, mutate); err != nil {
@@ -199,6 +207,7 @@ func (f *raddleFileFixture) updateState(mutate func(*loomshed.RaddleState)) {
 	}
 }
 
+// state returns the run's state.
 func (f *raddleFileFixture) state() loomshed.RaddleState {
 	f.t.Helper()
 	stored, err := loomshed.ReadRaddleState(f.deps.StatePath, f.deps.StateLockPath)
@@ -208,6 +217,7 @@ func (f *raddleFileFixture) state() loomshed.RaddleState {
 	return stored
 }
 
+// call runs the Raddle-File producer once over the fixture's seams and returns what it reports.
 func (f *raddleFileFixture) call() (shedengine.Outcome, shedengine.OutputPointer, error) {
 	return loomshed.NewRaddleFile("Raddle-File", f.deps).Call(context.Background())
 }
@@ -702,8 +712,6 @@ func TestRaddleFile(t *testing.T) {
 	})
 }
 
-// TestRaddle_Flow takes one proposal from a return for its missing approval to Done.
-// On the way, one filing stops at the notice.
 func TestRaddle_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

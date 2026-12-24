@@ -1,15 +1,7 @@
-// seam_enforcement_test.go enforces this package's half of the Shed Recipe Registry Invariant's
-// told-geometry rule: production code in internal/shedrecipe takes every absolute path it operates
-// on from its caller and has no direct production import of internal/lymcwd.
-//
-// The allowlist below is deliberately a membership list rather than a bare internal/lymcwd denylist, mirroring internal/loomshed's own reasoning: it catches the excluded import and anything else that would drag geometry resolution in, with no list maintenance beyond a genuine new dependency.
-//
-// This is the largest allowlist in the repo, and that is expected:
-// this package is the wiring layer that has to reach types from four producer-hosting packages at once (internal/shedengine, internal/preflightshed, internal/landingshed, internal/loomshed) plus the seam packages those producers' constructors take.
-//
-// Several allowlisted packages themselves import internal/lymcwd, and that is legal: the
-// Told-Geometry Invariant's membership predicate is about a direct production import, and
-// transitive is explicitly fine.
+// seam_enforcement_test.go enforces this package's half of the Shed Recipe Registry Invariant's told-geometry rule:
+// production code takes every absolute path it operates on from its caller and never imports internal/lymcwd directly.
+// It checks an allowlist, not a bare lymcwd denylist, so that anything else that drags geometry resolution in fails too;
+// the list is long because this package is the wiring layer, and a transitive import of internal/lymcwd is legal.
 
 package shedrecipe
 
@@ -68,13 +60,9 @@ var shedrecipeAllowedImports = []string{
 }
 
 // shedrecipeDeniedLymcwdImport is the exact import path the Shed Recipe Registry Invariant excludes
-// from this package's production files, named here so a violation of that specific rule is reported
-// by name rather than only implied by its absence from the allowlist above.
+// from this package's production files, named here so a violation of that specific rule is reported by name.
 const shedrecipeDeniedLymcwdImport = "github.com/Knatte18/loomyard/internal/lymcwd"
 
-// TestToldGeometryInvariant_AllowlistOnly verifies that every non-test .go file in this package
-// imports only stdlib or an entry in shedrecipeAllowedImports, and separately asserts that no
-// production import path is shedrecipeDeniedLymcwdImport.
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlistNoStale(t, "internal/shedrecipe", shedrecipeAllowedImports...)

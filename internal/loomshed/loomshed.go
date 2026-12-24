@@ -7,15 +7,11 @@ package loomshed
 // A later rename breaks resume for any in-flight task.
 // So every row is built from these constants, never a repeated string literal.
 //
-// NameFinalize is a generic ShedProducer shared with the landing shed, not loom's own producer.
-// It is declared here like every other row, because the loom recipes name it too.
-// Those recipe files spell the same names as YAML strings; these constants remain the authority.
-// internal/loomrecipe's coverage guard pins the two declarations together.
-// It keys its row table off these constants rather than off string literals.
+// The recipe files spell the same names as YAML strings; these constants remain the authority.
+// NameFinalize names a generic producer, not loom's own; it is declared here because the loom recipes name it too.
 //
-// The constants stay here rather than in internal/loomrecipe, because interruptpolicy.go reads them.
-// Moving them would make loomshed import loomrecipe, which imports shedbuild -> shedrecipe -> loomshed:
-// the production cycle the consumer-package split exists to avoid.
+// Do not move these constants to a package that imports this one:
+// this package reads them itself, so the move would make an import cycle.
 const (
 	NamePreflight         = "Preflight"
 	NameDiscussionWrite   = "Discussion-Write"

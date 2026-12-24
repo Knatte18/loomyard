@@ -1,5 +1,4 @@
 // bouncer_seed_test.go covers Bouncer.Call's seed call, seed-side harvest and the re-bounce mode.
-// The judge, replay, degradation, pointer-discipline, and stale-output scenarios live in the other bouncer test files.
 
 package shedadapters
 
@@ -168,8 +167,8 @@ func TestBouncer_SeedCall_SpawnProducedNothingUsable(t *testing.T) {
 	}
 }
 
-// TestBouncer_SeedSideHarvest_SurvivesALateFailure pins that the seed agent's focus file survives byte-identical;
-// a late run error or a non-Done outcome leaves it unchanged.
+// TestBouncer_SeedSideHarvest_SurvivesALateFailure pins that the seed agent's focus file survives byte-identical
+// after a late run error or a non-Done outcome.
 //
 //testtiming:keep pins that a focus file the seed agent wrote survives a late run error or a non-Done outcome byte-identical
 func TestBouncer_SeedSideHarvest_SurvivesALateFailure(t *testing.T) {
@@ -208,9 +207,9 @@ func TestBouncer_SeedSideHarvest_SurvivesALateFailure(t *testing.T) {
 }
 
 // TestBouncer_ReBounceDegradesOnAnUndeterminableProbe pins the re-bounce's probe for a live seed agent.
-// The probe names the seed spawn's own output and role, which is all Attach matches on.
+// The probe names the seed spawn's own output and role.
 // A probe which could not answer the liveness question is never read as "nothing is running":
-// the re-bounce degrades rather than silently proceeding.
+// the re-bounce degrades.
 func TestBouncer_ReBounceDegradesOnAnUndeterminableProbe(t *testing.T) {
 	tiergate.Require(t, 0)
 	shuttle := &shedfake.Shuttle{

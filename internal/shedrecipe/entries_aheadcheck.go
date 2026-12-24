@@ -43,11 +43,11 @@ const aheadCheckTimeout = 30 * time.Minute
 const aheadVerdictAttempts = 3
 
 // aheadCheckEntry is the Constructor for the "AheadCheck" registry row.
-// Its three Config keys each name a module.key setting, read at every call:
+// Its Config keys each name a module.key setting, read at every call:
 // the check session's model-spec, the setting that serves when it is empty, and the snapshot wait in minutes.
 // The record, its lock, the snapshots directory, the verdict file and Env.DecisionRecordPath must be absolute;
 // the Dependencies, Snapshot and SetAheadOf seams of Env.AheadCheck and Env.Seats must be non-nil.
-// It returns loomshed.NewAheadCheck over a MultiLLM producer whose one seat opens the loom-template-ahead-check stencil.
+// The row's check session opens the loom-template-ahead-check stencil.
 func aheadCheckEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "AheadCheck"
 	if err := configRejectUnknown(cfg, aheadModelSettingKey, aheadFallbackModelSettingKey, aheadWaitSettingKey); err != nil {
@@ -146,8 +146,7 @@ func AheadCheckTable(recordPath, snapshotsDir, verdictPath string, model shuttle
 
 // aheadCheckModel returns the check session's model-spec and the setting it came from.
 // It is the model setting's value when that is a non-empty string.
-// Otherwise it is the fallback setting's value, or that value's first entry when it is a list.
-// A fallback with no model-spec, and a value of any other shape, is refused naming the setting in full.
+// When that setting is empty, it is the fallback setting's value, or that value's first entry when it is a list.
 func aheadCheckModel(entry string, row RowIdentity, cfg Config, env Env) (string, settingReference, error) {
 	value, ref, _, err := readSetting(entry, row, cfg, aheadModelSettingKey, env)
 	if err != nil {
@@ -189,7 +188,6 @@ func aheadFallbackName(entry string, row RowIdentity, cfg Config, env Env) strin
 }
 
 // aheadSnapshotWait returns the snapshot wait the wait setting holds in minutes.
-// A value that is not a whole number, or one below 1, is refused naming the setting in full and the command that sets it.
 func aheadSnapshotWait(entry string, row RowIdentity, cfg Config, env Env) (time.Duration, error) {
 	value, ref, _, err := readSetting(entry, row, cfg, aheadWaitSettingKey, env)
 	if err != nil {

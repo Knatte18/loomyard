@@ -1,4 +1,5 @@
-// reroute_test.go covers the reroute edge and the halting Stuck: a reroute's routing and episode effect, the three-reroute cap, the wiring fault and OnReroute validation.
+// reroute_test.go covers the reroute edge and the halting Stuck:
+// a reroute's routing and episode effect, the reroute cap, the wiring fault and OnReroute validation.
 
 package shedengine
 
@@ -22,6 +23,7 @@ const (
 // rerouteSpans is the gate span every scripted reroute pointer carries, which each history entry of a reroute verdict must keep.
 var rerouteSpans = []GateSpan{{Gate: "parent-review", Kind: GateSpanKindHeld, Start: "2026-08-15T09:00:00Z", End: "2026-08-15T09:00:05Z"}}
 
+// countOutcome returns the number of entries in history that have the given outcome.
 func countOutcome(history []HistoryEntry, outcome Outcome) int {
 	count := 0
 	for _, entry := range history {
@@ -115,10 +117,9 @@ func TestStep_RerouteWithoutOnRerouteFailsRun(t *testing.T) {
 	assertCallTimed(t, last)
 }
 
-// TestStep_HaltStuckBlocksAtRowDespiteOnStuckAndSpendsNoBudget also pins the halt of a Stuck reporting its pause spent:
-// it clears a pause_after naming the row, and no other.
 func TestStep_HaltStuckBlocksAtRowDespiteOnStuckAndSpendsNoBudget(t *testing.T) {
 	tiergate.Require(t, 0)
+	// A Stuck reporting its pause spent clears a pause_after naming the row, and no other.
 	for _, tt := range []struct {
 		pauseAfter, wantPauseAfter, wantPauseAfterBy string
 	}{

@@ -9,7 +9,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDecideDecisionRoute covers where each state of a judged round's routing leads.
 func TestDecideDecisionRoute(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -52,7 +51,6 @@ func TestDecideDecisionRoute(t *testing.T) {
 	}
 }
 
-// TestDecideDecisionAccept covers how each state of a recorded accept settles.
 func TestDecideDecisionAccept(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -88,7 +86,6 @@ func TestDecideDecisionAccept(t *testing.T) {
 	}
 }
 
-// TestDecideDecisionContinue covers how each state of a recorded continue settles.
 func TestDecideDecisionContinue(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

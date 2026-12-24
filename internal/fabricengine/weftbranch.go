@@ -10,13 +10,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// resolveWeftBranch finds weftBranch for a verb about to use it.
+// resolveWeftBranch finds weftBranch.
 // A local branch returns exists=true, fromOrigin=false.
-// Otherwise, with consultOrigin set and an origin remote, the branch is fetched into a local tracking branch.
-// That records KindBranchCreated on rec, and it returns exists=true, fromOrigin=true.
-// Otherwise it returns exists=false and the caller forks.
-// A failed probe, fetch or branch creation returns an error naming origin and the branch, never exists=false.
-// readOrigin runs each of the probe and the fetch, so the caller decides whether a failed one runs again.
+// Otherwise, with consultOrigin set and the branch on an origin remote,
+// the branch is fetched into a local tracking branch.
+// That records the branch's creation on rec, and it returns exists=true, fromOrigin=true.
+// Otherwise it returns exists=false.
+// readOrigin is handed each read of origin to run, so the caller decides whether a failed one runs again.
 func resolveWeftBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, weftBranch string, consultOrigin bool, readOrigin func(side string, read func() error) error) (exists bool, fromOrigin bool, err error) {
 	if weftBranchExists(reader, l, weftBranch) {
 		return true, false, nil
@@ -64,6 +64,7 @@ func resolveWeftBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Locatio
 	return true, true, nil
 }
 
+// readOriginOnce runs read a single time, whichever side it reads, and returns its error.
 func readOriginOnce(_ string, read func() error) error {
 	return read()
 }

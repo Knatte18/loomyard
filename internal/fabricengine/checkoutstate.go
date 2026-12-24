@@ -29,6 +29,7 @@ func CheckoutStates(l *lymcwd.Location) (code, records fabriclayout.CheckoutStat
 	return code, records, nil
 }
 
+// readCheckoutState returns the state of the checkout at root, whose repository is repo.
 func readCheckoutState(repo *gitrepo.Repo, root string) (fabriclayout.CheckoutState, error) {
 	state := fabriclayout.CheckoutState{Root: root}
 
@@ -95,7 +96,7 @@ func RecordsCommitsSince(l *lymcwd.Location, rev string) ([]RecordsCommit, error
 }
 
 // RecordsFileAt returns relPath, relative to the weft worktree's root, as stored in the weft commit rev.
-// found is false with a nil error when the path is absent at rev; an invalid rev is an error.
+// found is false with a nil error when the path is absent at rev.
 func RecordsFileAt(l *lymcwd.Location, rev, relPath string) ([]byte, bool, error) {
 	data, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).FileAtRevision(rev, relPath)
 	if err != nil {

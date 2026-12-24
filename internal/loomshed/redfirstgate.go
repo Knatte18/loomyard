@@ -1,6 +1,4 @@
 // redfirstgate.go implements NewRedFirstGate, the must-pass gate that holds a bug fix until its test is shown red first.
-// It runs the site's red-first command through verifytree.Verify and reads the exit code it fails with.
-
 package loomshed
 
 import (
@@ -28,35 +26,31 @@ type RedFirstGate struct {
 }
 
 // NewRedFirstGate returns the closures of a must-pass gate entry that proves a bug fix's test was red before the fix.
-// Each call reads the entry's labels, and an entry without gateslot.BugLabel passes at once and runs nothing.
-// It then reads the decision record at recordPath.
-// An added entry there whose title opens with gateslot.NoTestSeamTitle or gateslot.NoBugFixedTitle passes the same way.
-// The title is compared case-insensitively.
-// mergeBase reads the task branch's merge base.
-// A diff from it to HEAD that gateslot.ProseOnly judges prose-only passes too:
+// An entry whose labels lack `gateslot.BugLabel` passes at once and runs nothing.
+// The entry passes the same way when the decision record at recordPath has an added entry
+// whose title opens with `gateslot.NoTestSeamTitle` or `gateslot.NoBugFixedTitle`, compared case-insensitively.
+// mergeBase returns the task branch's merge base.
+// A diff from it to HEAD that changes only prose passes too:
 // a fix that changes no code has no test to show red, and no agent need ask for a record.
 // A nil mergeBase skips that check.
-// Otherwise it runs command through verifytree.Verify over worktreeRoot, keeping its record, marker and log in verifyDir.
+// Otherwise command runs over worktreeRoot, with its record, marker and log kept in verifyDir.
 // command is the site's own `lym gate red-first --gate <key>` call.
 // siteLabel names the call site in the running marker, and the closures' shared count of their calls is the attempt.
 // hold is the told pause hold of the worktree's scope; nil holds nothing.
 //
-// `StatusPassed` and `StatusSkipped` pass, and `StatusDirty` fails with the dirty paths.
-// A `StatusFailed` run whose exit code is gateslot.RedFirstGreenExit fails with the way forward of a green test.
-// An exit of gateslot.RedFirstUnjudgedExit passes, since the check cannot judge the tests.
-// The check judges them by the red-first kind of the hub's language row, and a row whose kind is none judges none.
-// Holding would halt a bug fix that no change of the writer's can let through.
-// An exit of gateslot.RedFirstNoTestExit waits on a new commit or the parent's record.
+// A run that passes or is skipped passes the gate, and a run on a dirty tree fails with the dirty paths.
+// A failed run whose tests are green on the merge base fails with the way forward of a green test.
+// A run that cannot judge the tests passes, as in a hub whose language row has the red-first kind none:
+// holding would halt a bug fix that no change of the writer's can let through.
+// A run that finds no added or changed test waits on a new commit or the parent's record:
 // Gate answers it pending, so the run holds without spending an attempt.
-// A hold's pending answers carry one line telling the writer its way forward until the loop reports it delivered;
+// A hold's pending answers carry one line telling the writer its way forward until that line is reported delivered;
 // later ones send nothing.
 // While HEAD's tree stays the one the refusal judged, Gate answers pending again without running command.
-// Final answers that refusal as a failure whose findings name the same way forward.
-// On that same tree it runs no command again.
+// Final answers that refusal as a failure whose findings name the same way forward,
+// and on that same tree it runs no command again.
 // Any other failed run, a timeout or an unjudged run included, judged none of the diff's tests and fails terminally:
 // no change to the code mends it, and resuming the run runs the check again.
-// A labels read error, a record read or parse error and a merge base or diff read error are returned errors.
-// So are a HEAD read error and a verify error.
 func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, mergeBase func() (string, error), hold *verifytree.PauseHold) RedFirstGate {
 	g := &redFirstGate{
 		paths:        verifytree.NewPaths(worktreeRoot, verifyDir),
@@ -89,11 +83,11 @@ type redFirstGate struct {
 	heldResult verifytree.Result
 	// holdLine is the line the hold offers the writer until told.
 	holdLine string
-	// told reports that the loop delivered holdLine to the writer.
+	// told reports that holdLine was delivered to the writer.
 	told bool
 }
 
-// arrival is the entry's Gate closure.
+// arrival answers as the entry's Gate closure.
 func (g *redFirstGate) arrival() (shuttleengine.GateResult, error) {
 	g.attempt++
 	exempt, err := g.exempt()
@@ -138,8 +132,8 @@ func (g *redFirstGate) arrival() (shuttleengine.GateResult, error) {
 	return g.holdResult(), nil
 }
 
-// holdResult is the pending answer of a hold.
-// It offers the hold line until the loop reports it delivered.
+// holdResult returns the pending answer of a hold.
+// It offers the hold line until that line is reported delivered.
 func (g *redFirstGate) holdResult() shuttleengine.GateResult {
 	result := shuttleengine.GateResult{Pending: true, SendFailedWayForward: redFirstHoldSendFailed, Delivered: &g.told}
 	if !g.told {
@@ -148,7 +142,7 @@ func (g *redFirstGate) holdResult() shuttleengine.GateResult {
 	return result
 }
 
-// final is the entry's Final closure.
+// final answers as the entry's Final closure.
 func (g *redFirstGate) final() (shuttleengine.GateResult, error) {
 	g.attempt++
 	exempt, err := g.exempt()
@@ -253,21 +247,20 @@ func (g *redFirstGate) verify() (verifytree.Result, redFirstRunVerdict, *shuttle
 	return res, run, nil, nil
 }
 
-// redFirstHoldLine is the one line a hold's first arrival sends the writer, naming the way forward of res's refusal.
+// redFirstHoldLine returns the one line a hold sends the writer, naming the way forward of res's refusal.
 func redFirstHoldLine(res verifytree.Result) string {
 	return fmt.Sprintf("The red-first gate holds your handoff, spending no attempt, since the diff adds or changes no test (log: %s): "+
 		"add and commit a test that fails on the merge base and passes with the fix, then end your turn; "+
 		"when the bug has no seam a test can reach, %s", res.Log, parentRecordAsk(gateslot.NoTestSeamTitle))
 }
 
-// redFirstHoldSendFailed is the way forward the wait loop logs when the hold's line cannot reach the writer.
-// The hold offers the line again until it is delivered.
+// redFirstHoldSendFailed is the way forward logged when the hold's line cannot reach the writer.
 const redFirstHoldSendFailed = "the writer was not told why the red-first gate holds; " +
 	"the hold lifts on a commit that adds a failing test or on the parent's `lym loom decision add` record under a title opening \"" +
 	gateslot.NoTestSeamTitle + "\""
 
 // redFirstFailure renders a StatusFailed red-first result as a failing verdict.
-// Only a run that exited with one of the gateslot red-first exit codes is one the writer, or its parent, can mend.
+// Only a run that exited with one of the red-first exit codes is one the writer, or its parent, can mend.
 func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 	log, _ := os.ReadFile(res.Log)
 	var b strings.Builder
@@ -300,7 +293,7 @@ func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 	return shuttleengine.GateResult{Passed: false, Findings: b.String(), Terminal: run.terminal()}
 }
 
-// parentRecordAsk is a way forward that only the run's parent can take:
+// parentRecordAsk returns a way forward that only the run's parent can take:
 // it records, under an added decision whose title opens title, why the red-first check does not apply.
 func parentRecordAsk(title string) string {
 	return fmt.Sprintf("send your parent `lym creel post --parent --expect-reply \"<text>\"` asking it to record that with "+

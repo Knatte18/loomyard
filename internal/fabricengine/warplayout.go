@@ -8,8 +8,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// warpLayoutFor returns the per-warp-worktree Location at that worktree's own anchor.
-// A hub sibling is named without spawning git, and any other worktree falls back to lymcwd.ResolveWorktree.
+// warpLayoutFor returns the Location of the warp worktree at worktreeRoot, at that worktree's own anchor.
 func warpLayoutFor(l *lymcwd.Location, worktreeRoot string) (*lymcwd.Location, error) {
 	if filepath.Dir(worktreeRoot) != l.HubPath {
 		return lymcwd.ResolveWorktree(worktreeRoot)

@@ -14,7 +14,6 @@ var pawlPathFields = []string{"Paths.LandRequest", "Paths.DobbyStopMarker", "Pat
 
 // requirePawl refuses the first of the named fields that is unset in deps, naming it as `Pawl.<Field>` for entry.
 // A string field must be non-empty, and every other field must be non-nil.
-// An unknown field name panics.
 func requirePawl(entry string, deps pawlengine.Deps, fields ...string) error {
 	values := map[string]any{
 		"Slug":                  deps.Slug,
@@ -65,8 +64,7 @@ func requirePawl(entry string, deps pawlengine.Deps, fields ...string) error {
 
 // beamUpEntry is the Constructor for the "BeamUp" registry row.
 // It rejects every config key and requires the Env.Pawl fields Beam-Up uses.
-// It returns pawlengine.NewBeamUp over Env.Pawl.
-// A constructor error, such as a step with no name or function, is wrapped with this package's error-text prefix.
+// It returns the Beam-Up producer over Env.Pawl.
 func beamUpEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
@@ -83,7 +81,7 @@ func beamUpEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer,
 
 // beamAwaitEntry is the Constructor for the "BeamAwait" registry row.
 // It rejects every config key and requires the Env.Pawl fields Beam-Await uses.
-// It returns pawlengine.NewBeamAwait over Env.Pawl.
+// It returns the Beam-Await producer over Env.Pawl.
 func beamAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
@@ -103,7 +101,7 @@ func beamAwaitEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 
 // beamDownEntry is the Constructor for the "BeamDown" registry row.
 // It rejects every config key and requires Env.Pawl.Down.
-// It returns pawlengine.NewBeamDown over Env.Pawl.
+// It returns the Beam-Down producer over Env.Pawl.
 func beamDownEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err

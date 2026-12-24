@@ -1,5 +1,5 @@
-// entries_raddle.go implements the Constructors of the "RaddleWrite" and "RaddleFile" registry rows:
-// raddleWriteEntry, raddleFileEntry, and RaddleWriteEnv, which holds the seams and paths the RaddleWrite row reads.
+// entries_raddle.go implements the Constructors of the "RaddleWrite" and "RaddleFile" registry rows,
+// and declares RaddleWriteEnv, which holds the seams and paths the RaddleWrite row reads.
 
 package shedrecipe
 
@@ -16,7 +16,6 @@ import (
 // RaddleWriteEnv carries what the RaddleWrite entry reads:
 // the producer's paths and seams, the table source of the raddle agent's seat, and the check the raddle gate runs.
 type RaddleWriteEnv struct {
-	// Deps are the paths and seams of the Raddle-Write producer.
 	Deps loomshed.RaddleWriteDeps
 	// Table builds the seat table for one session from the run's mode and the last return reason, empty on a first session.
 	// It arrives as a closure because building the table needs a *lymcwd.Location, which this package may not import.
@@ -25,13 +24,13 @@ type RaddleWriteEnv struct {
 	Check loomshed.RaddleCheck
 }
 
-// raddleWriteEntry is the Constructor for the "RaddleWrite" registry row.
-// It takes the "gates" Config key alone and validates Env.RaddleWrite and Env.Seats;
-// it returns loomshed.NewRaddleWrite over a seat-table producer.
-// The table source reads the run's recorded mode and return reason from the raddle state at each Call,
+// raddleWriteEntry builds the producer of the "RaddleWrite" registry row, which runs a seat table.
+// It takes the "gates" Config key alone.
+// At each Call the table is built for the run's recorded mode and return reason,
 // so a session started after a return or in the other mode gets its own table,
 // and the resolved gate is stamped onto each table.
-// Every path of Env.RaddleWrite.Deps must be absolute and every seam non-nil, or the refusal names the Env field.
+// Every path of Env.RaddleWrite.Deps must be absolute,
+// and every seam of it, Env.RaddleWrite.Table and Env.Seats non-nil.
 func raddleWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "RaddleWrite"
 	gate, err := resolveGateSpec(entry, cfg, env)
@@ -88,8 +87,8 @@ func raddleWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 }
 
 // raddleFileEntry is the Constructor for the "RaddleFile" registry row.
-// It takes no Config key and returns loomshed.NewRaddleFile over Env.RaddleFile.
-// Every path of Env.RaddleFile must be absolute and every seam non-nil, or the refusal names the Env field.
+// It takes no Config key and returns the RaddleFile producer over Env.RaddleFile.
+// Every path of Env.RaddleFile must be absolute and every seam non-nil.
 func raddleFileEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = "RaddleFile"
 	if err := configRejectUnknown(cfg); err != nil {

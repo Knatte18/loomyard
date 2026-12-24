@@ -19,10 +19,6 @@ import (
 // bouncerParentSeedFocus is a round-1 focus file, whose write time is the review generation's seed.
 const bouncerParentSeedFocus = "---\nround: 1\nexclude_lenses: []\nfocus: []\n---\n"
 
-// TestBouncer_JudgeCall_AsksTheParentBeforeJudging table-drives the seats a Bouncer's judge call asks through.
-// A seat that asks before the judge, with its key on, mails the parent the round's own review and fixer report.
-// It tells the judge to wait for the answer, and settles the ask once the judge has ruled.
-// A key off, or a seat that asks at round start, asks nothing and leaves the judge's prompt as it was.
 func TestBouncer_JudgeCall_AsksTheParentBeforeJudging(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

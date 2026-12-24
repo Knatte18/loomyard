@@ -21,8 +21,10 @@ import (
 var archiveTagPushHook func(tagRef string) error
 
 // archiveTagPushDelays returns the sleeps between attempts of an archive-tag push the remote refuses retryably.
-// A teardown archives while it holds the pair's teardown lock exclusively, and other work contends for that lock,
-// so the schedule waits out a remote hiccup of about a minute; a plain push's shorter schedule would fail the teardown.
+// A teardown archives while it holds the pair's teardown lock exclusively,
+// and other work contends for that lock,
+// so the schedule waits out a remote hiccup of about a minute;
+// a plain push's shorter schedule would fail the teardown.
 func archiveTagPushDelays() []time.Duration {
 	return []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}
 }
@@ -37,7 +39,6 @@ var ErrArchiveFailed = errors.New("archiving the pair's records before teardown 
 // A code store whose hub's records store reads that namespace has a prefix of its own below the namespace root,
 // so no archive tag of a one-repository hub lands under origin's plain refs/tags/.
 // Any other repository, and a dir that holds no repository, keeps its tags under refs/tags/.
-// A records store whose layout cannot be read is an error, so no tag is pushed to a namespace guessed past it.
 func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNamespace, error) {
 	identity := gitrepo.RefNamespace{}
 	repo := reader.repo(dir)
@@ -65,8 +66,9 @@ func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNames
 }
 
 // pushArchiveTag pushes the tag named tag in the repo at repoDir to origin, under the store's own archive prefix.
-// Some push refusals are retried over the archive delay schedule; a nil sleep sleeps for real.
+// Some push refusals are retried over the archive delay schedule.
 // Those are a bare "(failed)", "cannot lock ref" and "missing necessary objects".
+// A nil sleep sleeps for real.
 // KindTagPushed is recorded on rec only after the push observably succeeded.
 func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string, sleep func(time.Duration)) error {
 	tagRef := "refs/tags/" + tag
@@ -93,7 +95,7 @@ func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string,
 
 // createTagAt tags tip as tag in repo, touching no remote.
 // A tag already at tip is reused.
-// A tag of that name at another commit is refused, and the error names side as the branch's side.
+// side is the branch's side, as an error names it.
 func createTagAt(repo *gitrepo.Repo, tag, tip, side string) error {
 	existing, found, err := repo.RefObject("refs/tags/" + tag)
 	if err != nil {

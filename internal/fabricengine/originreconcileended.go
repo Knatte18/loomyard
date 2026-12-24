@@ -1,5 +1,5 @@
 // originreconcileended.go applies the origin reconcile's removal of ended runs.
-// It runs the teardown rule over the ended runs this machine records, through the injected seam.
+// It runs the teardown rule over the ended runs this machine records.
 // It also clears the failed-push records of branches that are no longer local.
 
 package fabricengine
@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
+// resolvePrime returns the location of the prime worktree of l's hub.
 func resolvePrime(l *lymcwd.Location) (*lymcwd.Location, error) {
 	primeName, err := PrimeName(l)
 	if err != nil {
@@ -51,6 +52,7 @@ func recordedRuns(l *lymcwd.Location, scope fabriclayout.ReconcileScope) ([]stri
 	return recordedAmong(prime, candidates)
 }
 
+// recordedAmong returns the slugs of candidates that the prime holds a run status record of, in candidates' order.
 func recordedAmong(prime *lymcwd.Location, candidates []string) ([]string, error) {
 	var recorded []string
 	for _, slug := range candidates {
@@ -66,7 +68,7 @@ func recordedAmong(prime *lymcwd.Location, candidates []string) ([]string, error
 }
 
 // runRecorded reports whether the prime holds a run status record of slug.
-// An absent file is not recorded, and a record the status codec does not read is an error.
+// An absent file is not recorded.
 func runRecorded(prime *lymcwd.Location, slug string) (bool, error) {
 	path := installedRunRecordPaths.Load().StatusFile(prime, slug)
 	data, err := os.ReadFile(path)
@@ -155,6 +157,7 @@ func readEndedFacts(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams
 	return facts, nil
 }
 
+// endedLocalSlugs returns the set of slugs of the Local entries, leaving out run.
 func endedLocalSlugs(entries []fabriclayout.EntryOutcome, run string) map[string]bool {
 	slugs := map[string]bool{}
 	for _, entry := range entries {
@@ -165,6 +168,7 @@ func endedLocalSlugs(entries []fabriclayout.EntryOutcome, run string) map[string
 	return slugs
 }
 
+// clearStalePushFailures clears the failed-push records of the hub at hubPath whose branches are no longer local.
 func clearStalePushFailures(hubPath string) error {
 	failures, err := ListFailedPushes(hubPath)
 	if err != nil {

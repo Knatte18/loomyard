@@ -57,7 +57,7 @@ const (
 	ActionBindingWrite ActionKind = "binding_write"
 	// ActionShortnameWrite records the shortname Ref in the board at Path: Path and Ref.
 	ActionShortnameWrite ActionKind = "shortname_write"
-	// ActionHubTeardown removes the hub this clone created through the engine's gate: Path, Owner and Dirt.
+	// ActionHubTeardown removes the hub this clone created: Path, Owner and Dirt.
 	ActionHubTeardown ActionKind = "hub_teardown"
 )
 
@@ -141,7 +141,7 @@ func (f CloneFacts) OneRepository() bool {
 	return f.Options.WarpURL == "" && (f.Options.SingleRepo || f.OriginHoldsBoard)
 }
 
-// codeURL is the URL the code store is cloned from.
+// codeURL returns the URL the code store is cloned from.
 func (f CloneFacts) codeURL() string {
 	if f.OneRepository() {
 		return f.Options.WeftURL
@@ -158,12 +158,13 @@ func (f CloneFacts) binding() (url string, write bool) {
 	return f.Binding, f.WriteBinding
 }
 
-// shortname resolves the shortname the clone takes. A seeded hub holds no record yet.
+// shortname resolves the shortname the clone takes.
+// A seeded hub holds no record yet.
 func (f CloneFacts) shortname() (effective string, write bool, warning string, refusal *Refusal) {
 	return ResolveShortname(f.RecordedShortname, f.ShortnameFound, f.Options.Shortname, f.FreshBind || f.Options.SingleRepo)
 }
 
-// anchor is the anchor the hub takes: the recorded one when the marker stands, else the requested one.
+// anchor returns the anchor the hub takes: the recorded one when the marker stands, else the requested one.
 func (f CloneFacts) anchor() string {
 	if f.AnchorMarked {
 		return f.RecordedAnchor
@@ -171,7 +172,7 @@ func (f CloneFacts) anchor() string {
 	return f.Subpath
 }
 
-// cloneStop returns what ends the clone on the facts read so far, checked in the order the reads are made.
+// cloneStop returns the first thing, in the order the reads are made, that ends the clone on the facts read so far.
 // It returns nil while nothing does.
 func cloneStop(facts CloneFacts) error {
 	if !facts.Read[FieldCloneArgs] {
@@ -224,7 +225,8 @@ func cloneShortnameStop(facts CloneFacts) error {
 }
 
 // cloneBeforeHubStop returns the stop of what is read before the hub is created.
-// A clone given the code URL checks the hub before the probe, and a clone that derives it checks the probe first.
+// Of a stop of the hub and one of the probe, it returns the hub's for a clone given the code URL,
+// and the probe's for a clone that derives it.
 func cloneBeforeHubStop(facts CloneFacts) error {
 	opts := facts.Options
 	hubStop := func() error {
@@ -330,9 +332,9 @@ func cloneAfterHubStop(facts CloneFacts) error {
 	return facts.PrimeErr
 }
 
-// CloneRule is the flow of a clone.
-// It refuses its arguments before anything is fetched and asks for each read only once the stops before it passed.
-// It then makes the hub, its stores, its board and its records.
+// CloneRule returns the next reads or actions of the clone on snapshot, or its refusal.
+// The clone makes the hub, its stores, its board and its records,
+// and it refuses its arguments before anything is fetched.
 // A stop or a failed action once the hub stands lists the hub's teardown.
 func CloneRule(snapshot Snapshot) Answer {
 	facts := snapshot.Clone

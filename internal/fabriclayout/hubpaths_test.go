@@ -12,12 +12,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The HubScratchDir and StencilsDir rows together hold where the scratch tree sits.
-// It is a sibling of the `_lym` component above the stencils directory, not nested under it.
 func TestHubPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The HubScratchDir and StencilsDir rows together hold where the scratch tree sits.
+	// It is a sibling of the `_lym` component above the stencils directory, not nested under it.
 	bolt := "/h/" + lymdirs.BoltDirName
 	scratch := bolt + "/.lym"
 	slash := filepath.FromSlash

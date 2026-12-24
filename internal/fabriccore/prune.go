@@ -49,7 +49,8 @@ type PruneCandidate struct {
 	RootError   string
 	// Registered reports that the records repository registers the path as a linked worktree.
 	Registered bool
-	// Dirty reports uncommitted changes to tracked files; it is read only without force.
+	// Dirty reports uncommitted changes to tracked files;
+	// it is read only without force.
 	Dirty bool
 	// DirtyErr is why the read of Dirty failed, empty when it succeeded.
 	DirtyErr string
@@ -129,7 +130,8 @@ func PruneEntries(snapshot Snapshot) []fabriclayout.PruneEntry {
 	}
 	for _, name := range facts.HubDirs {
 		recordsPath, namesPair := facts.PairSlugs[name]
-		// No pair slug starts with a dot, and a hidden hub directory is tooling's, not a pair's.
+		// No pair slug starts with a dot,
+		// and a hidden hub directory is tooling's, not a pair's.
 		if !namesPair || live[name] || strings.HasPrefix(name, ".") {
 			continue
 		}
@@ -149,8 +151,10 @@ func PruneEntries(snapshot Snapshot) []fabriclayout.PruneEntry {
 
 // judgePruneCandidate fills the verdict on a candidate and, from outcomes, what its removal did.
 // Ownership asks whether fabric may delete the path at all, so no flag lifts it.
-// The candidates are picked by directory name alone, and an operator's directory or clone can carry such a name.
-// Protection asks whether there is work to lose, so force lifts it, and its text replaces the ownership one.
+// The candidates are picked by directory name alone,
+// and an operator's directory or clone can carry such a name.
+// Protection asks whether there is work to lose, so force lifts it,
+// and its text replaces the ownership one.
 // A failed read of the changes may hide such work, so it protects an owned candidate too.
 func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidate, force bool, outcomes []Outcome) {
 	switch {
@@ -187,7 +191,7 @@ func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidat
 
 // pruneGroups returns the slug and the steps of each stale pair a prune clears, in entry order:
 // neither protected nor unowned, and only under apply.
-// A pair whose records worktree is there has it removed, with the directory itself removed when git declines.
+// A pair whose records worktree is there has it removed, with removal of the directory itself as the fallback.
 // Then both repositories' stale registrations are pruned, the code one's recorded as the pair's task worktree removal.
 func pruneGroups(facts PruneFacts) (slugs []string, groups [][]Action) {
 	if !facts.Apply {
@@ -216,9 +220,10 @@ func pruneGroups(facts PruneFacts) (slugs []string, groups [][]Action) {
 	return slugs, groups
 }
 
-// Prune is the rule of a prune.
+// Prune answers the next step of a prune.
 // Under apply it clears each stale pair that is neither protected nor unowned, one pair at a time.
-// A pair whose step fails keeps the rest of its steps, and the prune goes on to the next pair.
+// A pair whose step fails keeps the rest of its steps,
+// and the prune goes on to the next pair.
 // A pair with no records worktree is cleared too, since its stale registrations are still to be pruned.
 func Prune(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhasePreLock) {
