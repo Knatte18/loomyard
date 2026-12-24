@@ -49,6 +49,7 @@ type ReviewResult struct {
 	// Lenses names the lenses the reviewer ran, in fan order after exclusion; nil for a solo round.
 	Lenses []string
 	// ClusterWarnings carries the non-fatal findings of the cluster audit; empty for a non-cluster round.
+	// It is set beside an error too, when the review was audited and then not accepted.
 	ClusterWarnings []string
 	// NotStarted is true when the reviewer's provider never came up,
 	// so a producer can tell that from an agent that died mid-run.
@@ -152,7 +153,7 @@ func (e *Engine) Review(p Profile, opts RunOpts) (ReviewResult, error) {
 		assist = e.assistSeat(&p, opts, files, e.seatSkills(&p), skipReason)
 	}
 	table := e.withParentCoverage(withAssistant(p.reviewTable(opts, prompt.Values, e.seatSkills(&p)), assist), &p, opts)
-	seats, err := e.seats.Run(table)
+	seats, err := e.seats.Run(e.withForkTarget(table))
 	return e.concludeReview(&p, opts, seats, err)
 }
 
@@ -162,7 +163,7 @@ func (e *Engine) Review(p Profile, opts RunOpts) (ReviewResult, error) {
 func (e *Engine) probeTable(p *Profile, opts RunOpts) seatengine.Table {
 	files := reviewFilesIn(e.probeDirOf())
 	assist := e.assistSeat(p, opts, files, e.seatSkills(p), "")
-	return e.withParentCoverage(withAssistant(p.reviewTable(opts, reviewSeatValues(p, files), e.seatSkills(p)), assist), p, opts)
+	return e.withForkTarget(e.withParentCoverage(withAssistant(p.reviewTable(opts, reviewSeatValues(p, files), e.seatSkills(p)), assist), p, opts))
 }
 
 // SeatTables returns the tables a round of p under opts runs: the review table, then the fix table.
@@ -172,7 +173,7 @@ func (e *Engine) probeTable(p *Profile, opts RunOpts) seatengine.Table {
 func (e *Engine) SeatTables(p *Profile, opts RunOpts) []seatengine.Table {
 	return []seatengine.Table{
 		e.probeTable(p, opts),
-		p.fixTable(opts, fixSeatValues(p, fixFilesIn(e.probeDirOf())), e.seatSkills(p)),
+		e.withForkTarget(p.fixTable(opts, fixSeatValues(p, fixFilesIn(e.probeDirOf())), e.seatSkills(p))),
 	}
 }
 
@@ -289,13 +290,13 @@ func (e *Engine) concludeReview(p *Profile, opts RunOpts, seats seatengine.Resul
 		case readAcceptReview:
 			result.ForkAudit = reviewer.ForkAudit
 			accepted, err := acceptReview(p, reviewer)
+			result.ClusterWarnings = accepted.warnings
 			if err != nil {
 				return result, err
 			}
 			result.Verdict = accepted.verdict
 			result.Findings = accepted.findings
 			result.Digest = reviewDigest(accepted.content)
-			result.ClusterWarnings = accepted.warnings
 		}
 	}
 	return result, decided.Err

@@ -7,7 +7,8 @@
 // agent, implemented in agent.go, starts the operator's agent session from the worktree's reed geometry.
 // The read-only manifest, which prints what each engine gives one seat's session, is implemented in manifest.go.
 // The read-only await, the capped wait on one or more files, is implemented in await.go.
-// The read-only await-forks, the capped wait until the calling session's forks have finished, is implemented in awaitforks.go.
+// await-forks, the capped wait until the calling session's forks have finished, is implemented in awaitforks.go.
+// It writes only the mark of the forks' target in the run directory.
 // await-forks resolves its geometry from anywhere under the anchored directory or in the records sibling.
 // A session's harness can move its cwd there; every other verb takes the strict cwd gate.
 // await is the verb that skips the resolution and needs no hub; it reads only the keep-warm config, and only inside a git worktree.
@@ -16,6 +17,8 @@
 // It skips the resolution too and writes only the edit records file it is told.
 // The hidden hook-python-allowed, which a session's python guard hook runs, is implemented in hookpython.go.
 // It skips the shared resolution and resolves only the shuttle config, so its exit code alone answers the hook.
+// The hidden hook-fork-target, which a session's before-tool hook runs, is implemented in hookforktarget.go.
+// It skips the resolution too and writes only the mark of the forks' target in the run directory it is told.
 
 package shuttlecli
 
@@ -61,7 +64,7 @@ type shuttleCLI struct {
 // The parent command carries a PersistentPreRunE that resolves geometry and engines, skipping
 // resolution when the group command itself is invoked (no git repo required).
 // The await verb skips it too and needs no hub, reading only the keep-warm config inside a git worktree.
-// So do the hidden hook-batching and hook-edit verbs.
+// So do the hidden hook-batching, hook-edit and hook-fork-target verbs.
 // So do hook-python-allowed, which resolves its own config, and hook-web, which resolves its own hub.
 // The manifest verb takes the strict cwd gate like run and open.
 func Command() *cobra.Command {
@@ -82,7 +85,7 @@ provider specifics.`,
 			// listing or unknown-subcommand error path via GroupRunE), skip
 			// cwd/layout/config/engine resolution so that neither path
 			// requires a git repository to be present.
-			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb {
+			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb || cmd.Name() == shuttleengine.ForkTargetHookVerb {
 				return nil
 			}
 
@@ -162,7 +165,7 @@ provider specifics.`,
 		},
 	}
 
-	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd())
+	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd(), hookForkTargetCmd())
 
 	return parent
 }

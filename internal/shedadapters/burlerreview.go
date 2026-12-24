@@ -453,6 +453,9 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 		}
 
 		result, runErr := p.runner.Review(profile, p.attemptOpts(round, spawned, parentAsk))
+		if runErr != nil {
+			p.recordWarnings(round, result.ClusterWarnings)
+		}
 		if errors.Is(runErr, burlerengine.ErrHalfNotStopped) {
 			return p.unstoppedExit(ctx, fmt.Errorf("shedadapters: %s (%s): round %d attempt %s: review: %w", p.name, burlerReviewEngineLabel, round, attemptToken, runErr))
 		}
@@ -594,7 +597,7 @@ func (p *BurlerReviewProducer) acceptedExit(ctx context.Context, round int, resu
 	review, _ := p.models.Pick(round)
 	half := reviewHalfUsage(review, result.Review)
 	err := mergeRoundUsage(p.runDir, round, p.now, func(u *roundUsage) {
-		u.Lenses, u.Review = result.Lenses, &half
+		u.Lenses, u.ReviewWarnings, u.Review = result.Lenses, result.ClusterWarnings, &half
 		// Cleared first so a later attempt that ran no assistant never keeps an earlier attempt's ending.
 		u.AssistEnding, u.AssistLensesMissing = "", nil
 		// A review table holds one assistant at most.
@@ -606,6 +609,18 @@ func (p *BurlerReviewProducer) acceptedExit(ctx context.Context, round int, resu
 		logger.Warn("shedadapters: burler review's usage record was not written", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "error", err)
 	}
 	return shedengine.Stuck, shedengine.OutputPointer{Path: roundReviewPath(p.runDir, round), GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), BudgetExempt: true}, nil
+}
+
+// recordWarnings merges the warnings of the reviewer's fork audit into round's usage record.
+// It leaves the record's review half unset.
+// It does nothing with no warning, and a failed write is logged and never fails the round.
+func (p *BurlerReviewProducer) recordWarnings(round int, warnings []string) {
+	if len(warnings) == 0 {
+		return
+	}
+	if err := mergeRoundUsage(p.runDir, round, p.now, func(u *roundUsage) { u.ReviewWarnings = warnings }); err != nil {
+		logger.Warn("shedadapters: burler review's audit warnings were not written", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "error", err)
+	}
 }
 
 // reviewHalfUsage builds the review half's usage record from the model it ran on and the half's identity.
@@ -656,6 +671,7 @@ func (p *BurlerReviewProducer) probeLiveReview(ctx context.Context, round int, p
 	result, err := p.runner.ResumeReview(profile, opts, live)
 	forkMismatch := errors.Is(err, burlerengine.ErrClusterForksMissing)
 	if err != nil && !forkMismatch {
+		p.recordWarnings(round, result.ClusterWarnings)
 		wrapped := fmt.Errorf("shedadapters: %s (%s): round %d: resume: %w", p.name, burlerReviewEngineLabel, round, err)
 		if errors.Is(err, burlerengine.ErrHalfNotStopped) {
 			outcome, ptr, exitErr := p.unstoppedExit(ctx, wrapped)

@@ -441,6 +441,7 @@ github.com/Knatte18/loomyard/
 ├── internal/gitexec/             shared git operations
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
 ├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
+├── internal/gitmark/             a mark of what a git worktree holds at one moment, and the named differences between two marks
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login and the credential directory — no other per-operation wrappers
 ├── internal/lock/                shared file locking, refusing a lock file in a tracked tree
@@ -854,6 +855,8 @@ User-facing modules each get one `lym <module>` namespace:
   its cap defaults to the caller role's keep-warm cap from `claude.yaml`.
   `lym shuttle await-forks [--cap]` is the same capped wait over the forks the calling agent session spawned, read from its transcript through the engine:
   a reviewer, fixer or writer that waits inside it takes every fork's result in one turn instead of waking once per fork.
+  A run whose spec names a `ForkTargetDir` records that worktree's git state before its forks start, through a `PreToolUse` hook on the Claude engine that runs the hidden `lym shuttle hook-fork-target`, and again when this wait ends;
+  its fork audit then names what changed in between.
   `lym shuttle state` is read-only:
   it lists the session state of each running run (busy, idle-done, idle-stalled, idle-fresh, asking, dead or unknown, with its cause, since and history), read from the run's files, in shadow mode where no stop or notice depends on it.
   `Stop`-hook completion is read off an events file and classified into the outcomes `done`/`died`/`timeout` and `api-error`.
@@ -2147,6 +2150,7 @@ User-facing modules each get one `lym <module>` namespace:
   Their partners are `motif.discussion.fixer_fan`, `loom.code.fixer_fan` and `arras.plan.fixer_fan`, and the last pair serves a darn run's Code-Review too.
   The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `arras.plan.assist_reviewer_fan` keys name the fan that perch's assistant reviewer runs.
   The forks of a code perch reach the diff through read-only git.
+  A round fails when the repository's git state changed while its forks ran, whatever their commands look like, or when a fork tried to push from it.
   The `lenses.fans.review-code` and `lenses.fans.fix-code` fans carry lenses for a committed diff.
   The reviewer writes the review, Go accepts it and records its digest, and only then does a fixer start.
   The fixer validates and fixes the findings.

@@ -83,6 +83,12 @@ func readOnlyEditDenyCommand(outputFiles []string) string {
 // addReadOnlyEditDeny returns the settings document with the read-only edit deny added to its PreToolUse hooks.
 // Every other key of the document is kept.
 func addReadOnlyEditDeny(settings []byte, outputFiles []string) ([]byte, error) {
+	return addPreToolUseEntry(settings, hookEntry{Matcher: readOnlyEditMatcher, Hooks: []hookCommand{{Type: "command", Command: readOnlyEditDenyCommand(outputFiles)}}})
+}
+
+// addPreToolUseEntry returns the settings document with added appended to its PreToolUse hooks.
+// Every other key of the document is kept.
+func addPreToolUseEntry(settings []byte, added hookEntry) ([]byte, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(settings, &doc); err != nil {
 		return nil, fmt.Errorf("decode the settings document: %w", err)
@@ -97,9 +103,9 @@ func addReadOnlyEditDeny(settings []byte, outputFiles []string) ([]byte, error) 
 			return nil, fmt.Errorf("decode the settings document's PreToolUse hooks: %w", err)
 		}
 	}
-	entry, err := json.Marshal(hookEntry{Matcher: readOnlyEditMatcher, Hooks: []hookCommand{{Type: "command", Command: readOnlyEditDenyCommand(outputFiles)}}})
+	entry, err := json.Marshal(added)
 	if err != nil {
-		return nil, fmt.Errorf("marshal the read-only edit deny: %w", err)
+		return nil, fmt.Errorf("marshal the PreToolUse entry on %s: %w", added.Matcher, err)
 	}
 	if hooks["PreToolUse"], err = json.Marshal(append(preToolUse, entry)); err != nil {
 		return nil, fmt.Errorf("marshal the PreToolUse hooks: %w", err)

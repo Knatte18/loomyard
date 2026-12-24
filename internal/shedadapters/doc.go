@@ -86,6 +86,7 @@
 // Reading it is fail-safe: it degrades to "no directive" with a warning rather than erroring.
 // A fanned round's lens exclusions accumulate across the segment generation and return only with a new generation.
 // Every completed round also leaves round-<N>-usage.yaml and round-<N>-snapshot.json beside its other files.
+// The usage record also keeps the warnings of the audits of the round's forks.
 // A failed write of either is a warning that never changes the round's outcome.
 //
 // The told run directory's whole content is durable record the wiring layer commits.

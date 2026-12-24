@@ -173,7 +173,7 @@ func TestBurlerFixProducer_Call_FinishedFixIsRecorded(t *testing.T) {
 		},
 		{
 			name:     "a row requiring fans passes the recorded fixer fan and records a twill fix",
-			result:   burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Lenses: []string{"correctness", "scope"}, Forks: 2},
+			result:   burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Lenses: []string{"correctness", "scope"}, Forks: 2, Warnings: []string{"a push the audit could not place"}},
 			recorded: true, recordedFixFan: "fix-a", requiresFans: true, wantFixFan: "fix-a", wantForks: &two,
 		},
 		{
@@ -234,6 +234,9 @@ func TestBurlerFixProducer_Call_FinishedFixIsRecorded(t *testing.T) {
 			}
 			if !stringSlicesEqual(usage.FixLenses, tt.result.Lenses) || (usage.FixForks == nil) != (tt.wantForks == nil) || (usage.FixForks != nil && *usage.FixForks != *tt.wantForks) {
 				t.Errorf("fix_lenses %v and fix_forks %v; want %v and %v", usage.FixLenses, usage.FixForks, tt.result.Lenses, tt.wantForks)
+			}
+			if !stringSlicesEqual(usage.FixWarnings, tt.result.Warnings) {
+				t.Errorf("fix_warnings = %q; want %q", usage.FixWarnings, tt.result.Warnings)
 			}
 			snapshot, found, err := readRoundSnapshot(runDir, 2)
 			if err != nil || !found || snapshot.DecisionsRouted == nil || *snapshot.DecisionsRouted != tt.wantRouted {
@@ -425,7 +428,7 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 		},
 		{
 			name:         "a failed non-terminal gate keeps its findings in the told file",
-			result:       burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Attempts: 3, Findings: "the gate's findings", Entries: []shuttleengine.GateEntryOutcome{{Name: "verify"}}}},
+			result:       burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Warnings: []string{"a push the audit could not place"}, Gate: &shuttleengine.GateOutcome{Attempts: 3, Findings: "the gate's findings", Entries: []shuttleengine.GateEntryOutcome{{Name: "verify"}}}},
 			wantStuck:    true,
 			wantReason:   "gate did not pass after 3 attempts; findings: {path}",
 			keepFindings: true,
@@ -470,6 +473,11 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 			p := newFixProducer(t, runDir, runner, spec)
 
 			outcome, ptr, err := p.Call(context.Background())
+
+			// A round with no usage record reads as the zero one, which holds no warnings.
+			if usage, _ := readRoundUsage(runDir, 1); !stringSlicesEqual(usage.FixWarnings, tt.result.Warnings) {
+				t.Errorf("fix_warnings = %q; want %q", usage.FixWarnings, tt.result.Warnings)
+			}
 
 			got, readErr := os.ReadFile(findingsPath)
 			switch {

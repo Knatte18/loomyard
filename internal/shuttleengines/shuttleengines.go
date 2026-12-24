@@ -408,3 +408,15 @@ func WebLookupParser(name string) (shuttleengine.WebLookupParser, bool) {
 	parser, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.WebLookupParser)
 	return parser, ok
 }
+
+// ForkSpawnReader returns the fork-target-hook capability of the registered engine named name.
+// It returns false when no engine of that name is registered or the engine has none.
+// The engine is built with a zero shuttle config and no config directories, since parsing a hook input reads no config.
+func ForkSpawnReader(name string) (shuttleengine.ForkSpawnReader, bool) {
+	registered, ok := registry[name]
+	if !ok {
+		return nil, false
+	}
+	reader, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.ForkSpawnReader)
+	return reader, ok
+}

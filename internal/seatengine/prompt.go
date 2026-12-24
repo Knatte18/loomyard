@@ -264,6 +264,7 @@ func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine
 		OutputFiles:    slices.Clone(seat.Outputs),
 		ModelChoice:    seat.ModelChoice,
 		ForkSubagents:  seat.ForkSubagents,
+		ForkTargetDir:  seat.ForkTargetDir,
 		Requires:       slices.Clone(seat.Requires),
 		Interactive:    isChair && table.Interactive,
 		QuietHold:      !isChair && !seat.Required,

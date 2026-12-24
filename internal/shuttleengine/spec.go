@@ -64,6 +64,11 @@ type Spec struct {
 	// The record, not a later Call's Spec, decides the fork audit.
 	// It also decides a gate entry's Forked closure.
 	ForkSubagents bool
+	// ForkTargetDir is the absolute root of the git worktree the run's forks must leave unchanged.
+	// The run records that worktree's git state before its forks start and once they have finished,
+	// and the fork audit names what changed.
+	// An empty value records nothing, and so does an engine without the ForkSpawnReader capability.
+	ForkTargetDir string
 	// DenyPublish, when true, makes the engine install a shell guard for this one run and announce it.
 	// The guard refuses gh calls beyond reads, comments, and title and body edits.
 	DenyPublish bool

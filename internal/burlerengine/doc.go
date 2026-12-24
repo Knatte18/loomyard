@@ -112,10 +112,9 @@
 // With a fan, the fixer spawns one read-only fork per lens over its change set before it writes the fixer-report.
 // It records the judged result in a `## Self-check` section.
 // A done twill fixer is audited by `auditFixRound` before its gate is looked at.
-// A fork that wrote, ran a mutating git command, called the Agent tool or was spawned with a name is a hard error,
-// whether or not the gate passed.
-// Its way forward says when the audit found no target change:
-// no write or edit call, and no state-changing git command outside a repository a fork created.
+// It holds the forks to the rules of a cluster round's, whether or not the gate passed.
+// The fixer commits before and after its forks, so only the span in which they ran is compared.
+// When the end of that span was not recorded, the audit warns that the target was not compared.
 // A wrong fork count or a fork that returned no report is a warning only, since the fix is on disk.
 // Subagents the fixer starts to make its fixes are not audited.
 // Such a subagent may spawn forks of its own: they are part of its work, so the audit neither checks nor counts them.
@@ -269,65 +268,49 @@
 // The consolidated review is accepted before the fix half spawns, so review-before-fix holds as in a solo round.
 //
 // Fork discipline is read-only evidence gathering:
-// no write or edit tool call, and no write to a file outside a repository the fork created;
-// no git command that may change a repository the fork did not create;
+// no write or edit tool call, and no change to the target;
+// state changes only in a throwaway repository under `.scratch`, and no push to a remote;
 // no touching the round's ReviewPath or FixerReportPath, and no nested Agent calls.
 // `auditClusterRound` enforces it once the run reaches shuttleengine.OutcomeDone, rather than trusting the prompt.
 // It fails loud: a fork transcript count other than len(clusterLenses) is ErrClusterForksMissing;
 // that is never a degrade-to-solo.
-// Any fork with Agent calls, writes, a git-mutating Bash command or a name is a hard error.
-// A git-mutating command's error names the rule it broke, such as a push after ln.
-// A command counted for running outside every repository the fork created also names the directory it ran in.
-// For a directory the audit cannot resolve, it says why.
+// Any fork with Agent calls, writes or a name is a hard error, and so is a changed target.
 // The error of a review round and of a fixer's self-check alike ends with its way forward.
-// The way forward says when the audit found no change to the target.
+// The way forward says when the target did not change.
 // A fork that ran clean but returned no report is a ReviewResult.ClusterWarnings entry and never fails the round.
 //
-// A Bash command is git-mutating when the subcommand word of one of its git invocations mutates.
-// A mutating verb named as an argument passes, and so does a -h or --help request.
-// A here-document's body is data, not read for git invocations.
-// Every body of a command is read for them in three cases.
-// First, the command may run shell code outside the bodies.
-// It may when a word names a shell-code runner, bare or behind a path, or when output goes to a >( ) process.
-// It may when sudo or doas starts a shell with -s or -i.
-// It may when a command name, or any word behind a wrapper such as env, holds a $ or backquote the audit cannot read.
-// Second, a body with an unquoted delimiter holds a $( or a backquote.
-// Third, a body has no line equal to its delimiter, or has a line that opens with the delimiter and a ).
-// A shell-code runner is a command such as a shell, eval, source, . or ssh, which may run what it reads.
-// A `git tag` that names no tag or runs in list mode passes too.
-// A tag-writing option or an unparsed short-option cluster, such as -ln, keeps it mutating.
-// So does a word the shell may split, unless a list-mode option stands before it or in it.
-// So do read-only `git branch` forms.
-// A mutating invocation also passes inside a repository the fork created by git init, git clone or git worktree add.
-// So a fork may experiment on a throwaway repository under `.scratch`.
-// A directory may name a shell variable that the same command set earlier in a segment of NAME=value words.
-// That segment must be one the shell surely runs and keeps.
-// It follows the start, a ; or a newline, and ends at a ;, a newline, a && or a || or at the end.
-// It stands outside parentheses, backquotes and backgrounded lists.
-// It also stands ahead of any compound command, here-document or new IFS value.
-// A later word that is the variable's name alone or starts with NAME= forgets it.
-// So `d=.scratch/x; git init $d; git -C $d commit` passes.
-// --git-dir, --work-tree and an unresolvable directory never pass that way.
-// Under --git-dir alone git takes the directory it runs in as the working tree.
-// Under --work-tree alone it finds the repository from that directory but works on the files of the named tree.
-// So the audit never places such a call, and its error names git -C as the form that passes.
-// A variable set any other way is unresolvable: in another command, by a loop or read, or from a command substitution.
-// So is a value built from a variable the command never set.
-// The same holds for an unquoted reference to a value holding whitespace or a glob character.
-// A `git push` passes when its destination leads into such a repository:
-// a remote that git remote add, git remote set-url or git clone pointed into one, or a path into one.
-// A push with no destination never passes, and neither does one under --git-dir or --work-tree.
-// Nor does one after a config key that may redirect it.
-// Such a key starts with remote., url., branch., include. or includeif.
-// A remote's fetch or push key and a branch's remote, pushremote or merge key are not such keys.
-// They pick refs, or the upstream of a push with no destination.
-// A section rename or removal that names them makes them count.
-// A key still holding a $ or a backquote after the audit's variable expansion counts too, since it may name any key.
-// So does such a text the shell may split into more words, a key among them, wherever it stands in:
-// a git config option or option value, a word before the subcommand, or a git clone -c or --config setting.
-// A double-quoted value stays one word, a list such as "$@" apart, and a backquote counts as splitting.
-// Nor does a push after any ln, since the link may lead out.
-// Nor does a push after a git remote change under --git-dir or --work-tree, or after a bare cd or cd -.
+// What a fork did to the target is judged by comparing the target, not by reading how its commands are written.
+// The seat names the repository as its ForkTargetDir, and shuttle records its git state before and after the forks:
+// HEAD, index, working tree, local branches, tags and stash, and the branch's head on origin.
+// For a review the end of the run stands in for a missing end of the forks, since the reviewer changes nothing either.
+// `.scratch`, the round's own output files and the lens reports beside them are no part of the target.
+// Changes that others make during the round do not count, such as a head of origin that took in the branch's own commits.
+// Every worktree shares the branches, the tags and the stash.
+// A change of one counts only when a fork's git command writes it.
+// The command may name it as the ref it writes; a ref it only reads does not count.
+// Run in the target, it may also write it through a variable.
+// A push with an option such as --mirror writes it when the push reaches the target.
+// It does so by a path, or from a clone of the target.
+// A change of a checked-out branch counts only for a command run in the target.
+// A change no command writes is a warning.
+// It is nothing for a branch some worktree has checked out, which that worktree moves.
+// A target or a point of it that could not be compared is a warning, never a halt.
+//
+// The comparison cannot see a push to a remote.
+// The forks' Bash commands are therefore read for a push and for the names of the shared refs they write.
+// A `git push` from a repository that is no throwaway one is a hard error, even when it was refused.
+// The fork makes a throwaway repository with git init or git clone.
+// A worktree that git worktree add made from such a repository is one too.
+// A push whose repository the audit cannot place is a warning.
+// Such a push stands behind a variable, a bare cd, --git-dir or --work-tree.
+// So does one behind a cd inside or after parentheses.
+// A push from a directory under `.scratch` where the fork made no repository is another.
+// A push is also a warning when the audit cannot tell how the command runs it:
+// behind a wrapper such as timeout, in a substitution or in the code a shell is given with -c.
+// The same holds for a push in or after a here-document that may be shell code.
+// A push from a throwaway repository that names a network address in the command itself is a warning.
+// One to a remote's name passes.
+// A here-document's body is data unless the command may run it as shell code.
 //
 // Forks run in the handler's own session under the handler's own model; there is no model-per-fork axis.
 // Named forks silently lose their inherited context in Claude Code releases up to and including 2.1.206.

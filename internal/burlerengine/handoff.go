@@ -38,23 +38,24 @@ func reviewDigest(content []byte) string {
 // For a cluster round it first audits the reviewer's forks.
 // It then parses the review file strictly.
 // It writes nothing to disk.
+// A review it does not accept comes back with the audit's warnings alone.
 func acceptReview(p *Profile, reviewer shuttleengine.Result) (reviewHandoff, error) {
 	var handoff reviewHandoff
 	if p.ClusterFan != "" {
 		warnings, err := auditClusterRound(reviewer.ForkAudit, len(p.clusterLenses))
-		if err != nil {
-			return reviewHandoff{}, err
-		}
 		handoff.warnings = warnings
+		if err != nil {
+			return handoff, err
+		}
 	}
 
 	content, err := os.ReadFile(p.ReviewPath)
 	if err != nil {
-		return reviewHandoff{}, fmt.Errorf("burler: read review file %q: %w", p.ReviewPath, err)
+		return handoff, fmt.Errorf("burler: read review file %q: %w", p.ReviewPath, err)
 	}
 	verdict, findings, err := ParseCurrentReview(content)
 	if err != nil {
-		return reviewHandoff{}, fmt.Errorf("burler: round reached done but its review file is invalid: %w", err)
+		return handoff, fmt.Errorf("burler: round reached done but its review file is invalid: %w", err)
 	}
 	handoff.content, handoff.verdict, handoff.findings = content, verdict, findings
 	return handoff, nil

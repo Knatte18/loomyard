@@ -272,6 +272,14 @@
 // AwaitAny and Runner.AwaitForks are the shared capped poll over told paths and over a run's forks.
 // AwaitAnyEvery is the poll over paths at a caller's own period, for a caller whose period a test shortens.
 //
+// # The forks' target
+//
+// Spec.ForkTargetDir names a git worktree the run's forks must leave unchanged.
+// An engine's before-tool hook calls MarkForkStart ahead of a fork, and Runner.AwaitForks marks the end.
+// Forks spawned after such an end open a new span, so what the session does between two waits is in none.
+// The audit of a done run compares each span and sets ForkAudit.Target; the policy over it is the caller's.
+// A span whose end was not marked is compared with the end of the run, and reported apart.
+//
 // # Display marks
 //
 // Wait shows each Go-side wait in a WaitMarker file (`wait.yaml`) and in a pane mark ReedOps.SetWaitMark sets.

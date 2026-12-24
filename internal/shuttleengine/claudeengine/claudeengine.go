@@ -322,6 +322,12 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 			return shuttleengine.Launch{}, fmt.Errorf("add the read-only edit deny to the settings: %w", err)
 		}
 	}
+	if spec.ForkTargetDir != "" {
+		settingsJSON, err = addForkTargetHook(settingsJSON, runDir, spec.ForkTargetDir)
+		if err != nil {
+			return shuttleengine.Launch{}, fmt.Errorf("add the fork-target hook to the settings: %w", err)
+		}
+	}
 	machineDir, err := c.machineDir()
 	if err != nil {
 		return shuttleengine.Launch{}, err

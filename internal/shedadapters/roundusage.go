@@ -47,17 +47,21 @@ func roundFan(fans []string, round int) string {
 // a record has a review half exactly when its round is complete.
 // Seed and Judge list the Bouncer's passes for the round, one entry per pass.
 type roundUsage struct {
-	Round        int         `yaml:"round"`
-	Fan          string      `yaml:"fan"`
-	FixFan       string      `yaml:"fix_fan"`
-	FansRecorded bool        `yaml:"fans_recorded,omitempty"`
-	Lenses       []string    `yaml:"lenses,omitempty"`
-	FixLenses    []string    `yaml:"fix_lenses,omitempty"`
-	FixForks     *int        `yaml:"fix_forks,omitempty"`
-	Review       *halfUsage  `yaml:"review,omitempty"`
-	Fix          *halfUsage  `yaml:"fix,omitempty"`
-	Seed         []halfUsage `yaml:"seed,omitempty"`
-	Judge        []halfUsage `yaml:"judge,omitempty"`
+	Round        int      `yaml:"round"`
+	Fan          string   `yaml:"fan"`
+	FixFan       string   `yaml:"fix_fan"`
+	FansRecorded bool     `yaml:"fans_recorded,omitempty"`
+	Lenses       []string `yaml:"lenses,omitempty"`
+	FixLenses    []string `yaml:"fix_lenses,omitempty"`
+	FixForks     *int     `yaml:"fix_forks,omitempty"`
+	// ReviewWarnings and FixWarnings hold what the audit of the reviewer's and the fixer's forks only warned of.
+	ReviewWarnings []string `yaml:"review_warnings,omitempty"`
+	FixWarnings    []string `yaml:"fix_warnings,omitempty"`
+
+	Review *halfUsage  `yaml:"review,omitempty"`
+	Fix    *halfUsage  `yaml:"fix,omitempty"`
+	Seed   []halfUsage `yaml:"seed,omitempty"`
+	Judge  []halfUsage `yaml:"judge,omitempty"`
 	// Attempt is the token the round's review table last spawned under: the round number, plus b on a retry.
 	// Assist and AssistFan are the assistant's model choice and fan it spawned with; Assist is nil with no assistant.
 	// A record without Attempt, from a binary that predates the field, reads as no assistant and the bare round.

@@ -495,6 +495,8 @@ func TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded(t *testing.T) {
 		Digest:  "digest-1",
 		Lenses:  []string{"style"},
 		Review:  burlerengine.Half{Engine: "claude", StartedAt: started, EndedAt: started.Add(time.Minute)},
+
+		ClusterWarnings: []string{"a push the audit could not place"},
 		Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1, Entries: []shuttleengine.GateEntryOutcome{
 			{Name: "review", Attempts: 1, Spans: []shuttleengine.GateSpan{{Kind: shuttleengine.GateSpanRework, Start: started, End: started.Add(4 * time.Second)}}},
 		}},
@@ -525,6 +527,9 @@ func TestBurlerReviewProducer_Call_AcceptedReviewIsRecorded(t *testing.T) {
 	}
 	if usage.Fan != "fanX" || !stringSlicesEqual(usage.Lenses, []string{"style"}) || usage.Review.Model != "reviewer" || usage.Review.Effort != "low" || usage.Fix != nil {
 		t.Errorf("usage record = %+v; want the review half only, with its fan, lenses and model", usage)
+	}
+	if !stringSlicesEqual(usage.ReviewWarnings, result.ClusterWarnings) {
+		t.Errorf("review_warnings = %q; want %q", usage.ReviewWarnings, result.ClusterWarnings)
 	}
 	if usage.Review.Engine != "claude" || usage.AssistEnding != "" || usage.AssistLensesMissing != nil {
 		t.Errorf("usage record = %+v; want the review's engine and the earlier assistant outcome cleared", usage)

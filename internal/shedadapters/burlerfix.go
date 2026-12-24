@@ -434,6 +434,7 @@ func (p *BurlerFixProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 
 		result, runErr := p.runner.Fix(profile, attemptOpts, digest)
 		if runErr != nil {
+			p.recordWarnings(round, result.Warnings)
 			return p.errorExit(ctx, round, attemptToken, "fix", runErr)
 		}
 
@@ -464,6 +465,17 @@ func (p *BurlerFixProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 
 	// Unreachable: every path through the loop above returns.
 	return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): round %d: attempt loop exited without a verdict", p.name, burlerFixEngineLabel, round)
+}
+
+// recordWarnings merges the warnings of the fixer's fork audit into round's usage record, leaving its fix half unset.
+// It does nothing with no warning, and a failed write is logged and never fails the round.
+func (p *BurlerFixProducer) recordWarnings(round int, warnings []string) {
+	if len(warnings) == 0 {
+		return
+	}
+	if err := mergeRoundUsage(p.runDir, round, p.now, func(u *roundUsage) { u.FixWarnings = warnings }); err != nil {
+		logger.Warn("shedadapters: burler fix's audit warnings were not written", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "error", err)
+	}
 }
 
 // reportFailureExit archives round's fixer report, recording err as the reason the next fixer is told.
@@ -502,6 +514,7 @@ func (p *BurlerFixProducer) errorExit(ctx context.Context, round int, token, ver
 //
 // A fixer gate that failed after its re-prompts archives the review, fixer report and acceptance record.
 // It marks the round retired by its gate in the round's snapshot record.
+// The audit's warnings are merged into the round's usage record all the same.
 // It returns a counted Stuck with an empty Path, plus the gate's reason and attempts and the gate-attempts cause.
 // The Bouncer's next round then reviews afresh; a gate exhaustion is a determinate verdict, so it consumes no retry.
 // Otherwise it merges the fix half's usage, and a twill fixer's lenses and fork count, into the round's usage record.
@@ -513,6 +526,7 @@ func (p *BurlerFixProducer) errorExit(ctx context.Context, round int, token, ver
 func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result burlerengine.FixResult, archiveRound func()) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	terminal := result.Gate != nil && !result.Gate.Passed && result.Gate.Reason != ""
 	if result.Gate != nil && !result.Gate.Passed && !terminal {
+		p.recordWarnings(round, result.Warnings)
 		archiveRound()
 		p.markGateRetired(round)
 		if cerr := cancelErr(ctx, p.name, burlerFixEngineLabel); cerr != nil {
@@ -529,7 +543,7 @@ func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result bur
 	_, fix := p.models.Pick(round)
 	half := newHalfUsage(fix, result.Fix)
 	err := mergeRoundUsage(p.runDir, round, p.now, func(u *roundUsage) {
-		u.Fix = &half
+		u.Fix, u.FixWarnings = &half, result.Warnings
 		if len(result.Lenses) > 0 {
 			forks := result.Forks
 			u.FixLenses, u.FixForks = result.Lenses, &forks
@@ -631,6 +645,7 @@ func (p *BurlerFixProducer) probeLiveFix(ctx context.Context, round int, profile
 
 	result, err := p.runner.ResumeFix(profile, opts, digest, live)
 	if err != nil {
+		p.recordWarnings(round, result.Warnings)
 		outcome, ptr, exitErr := p.errorExit(ctx, round, token, "resume", err)
 		return outcome, ptr, exitErr, true
 	}

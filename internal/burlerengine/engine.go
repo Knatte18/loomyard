@@ -59,6 +59,16 @@ func New(shuttle seatengine.Shuttle, geom Geometry, cfg lenses.Config, stencilsD
 	return &Engine{seats: seats, geom: geom, cfg: cfg, stencilsDir: stencilsDir, frictionDir: frictionDir, languageSkills: languageSkills}
 }
 
+// withForkTarget returns table with each seat that may fork told the repository its forks must leave unchanged.
+func (e *Engine) withForkTarget(table seatengine.Table) seatengine.Table {
+	for i := range table.Seats {
+		if table.Seats[i].ForkSubagents {
+			table.Seats[i].ForkTargetDir = e.geom.RepoRoot
+		}
+	}
+	return table
+}
+
 // seatEngine returns the engine a half runs on, and that its instruction files are rendered for.
 // It is the engine choice names, else the geometry's DefaultEngine.
 func (e *Engine) seatEngine(choice shuttleengine.ModelChoice) string {

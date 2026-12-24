@@ -106,6 +106,9 @@ type Seat struct {
 	Gate shuttleengine.GateSpec
 	// ForkSubagents authorizes the seat's session to spawn in-session fork subagents; the engine audits none.
 	ForkSubagents bool
+	// ForkTargetDir is the absolute root of the git worktree the seat's forks must leave unchanged.
+	// The fork audit then names what changed there; an empty value records nothing.
+	ForkTargetDir string
 	// Requires lists what the seat requires of its engine beyond forks, which ForkSubagents implies.
 	Requires []shuttleengine.Requirement
 	// ModelKey names the config key the seat's model came from.

@@ -865,9 +865,9 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 	}
 }
 
-// TestPrepare_AdvisorAndContextCapReachSettings pins two spec fields reaching the run's settings.json.
-// The advisor lands as advisorModel and the context cap as autoCompactWindow,
-// and a spec naming neither leaves both keys out.
+// TestPrepare_AdvisorAndContextCapReachSettings pins three spec fields reaching the run's settings.json.
+// The advisor lands as advisorModel, the context cap as autoCompactWindow and the fork target as a hook on Agent.
+// A spec naming none leaves all three out.
 // A cap below Claude Code's floor is refused before any artifact is written.
 //
 //testtiming:keep pins advisorModel and autoCompactWindow in settings.json for a spec naming each and their absence for one naming neither, which TestPrepare_BatchingNudgeHook does not assert
@@ -878,19 +878,21 @@ func TestPrepare_AdvisorAndContextCapReachSettings(t *testing.T) {
 		name    string
 		advisor string
 		cap     int
+		target  string
 		wantErr bool
 	}{
-		{"NoAdvisor", "", 0, false},
-		{"Advisor", "opus", 0, false},
-		{"CapAtTheFloor", "", 100000, false},
-		{"CapBelowTheFloor", "", 99999, true},
+		{"NoAdvisor", "", 0, "", false},
+		{"Advisor", "opus", 0, "", false},
+		{"CapAtTheFloor", "", 100000, "", false},
+		{"CapBelowTheFloor", "", 99999, "", true},
+		{"ForkTarget", "", 0, "/work/the target", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			runDir := t.TempDir()
 			engine := engineWith(t, templateConfig(t))
-			_, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, Advisor: tt.advisor, ContextCap: tt.cap}, shuttleengine.Config{})
+			_, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, Advisor: tt.advisor, ContextCap: tt.cap, ForkTargetDir: tt.target}, shuttleengine.Config{})
 			if tt.wantErr {
 				if err == nil || !strings.Contains(err.Error(), "way forward: cap the context at 100000 or more") {
 					t.Errorf("Prepare() error = %v; want the refusal naming the 100000-token floor", err)
@@ -923,6 +925,14 @@ func TestPrepare_AdvisorAndContextCapReachSettings(t *testing.T) {
 				}
 			} else if got != float64(tt.cap) {
 				t.Errorf("settings.json autoCompactWindow = %v; want %d", got, tt.cap)
+			}
+			agentHooks := strings.Join(matcherCommands(settings, toolAgent), "\n")
+			if tt.target == "" {
+				if strings.Contains(agentHooks, shuttleengine.ForkTargetHookVerb) {
+					t.Errorf("Agent hooks = %q; want no fork-target hook", agentHooks)
+				}
+			} else if !strings.Contains(agentHooks, "lym shuttle "+shuttleengine.ForkTargetHookVerb+" claude ") || !strings.Contains(agentHooks, " '"+tt.target+"' ") {
+				t.Errorf("Agent hooks = %q; want the fork-target hook on %q", agentHooks, tt.target)
 			}
 		})
 	}

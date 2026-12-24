@@ -2035,7 +2035,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		if !ok {
 			return result, fmt.Errorf("shuttle: run %s: engine %q cannot audit the forks its ForkSubagents record authorizes", run.runDir, run.engineName)
 		}
-		audit, err := auditor.AuditForks(run.state.SessionID, run.runner.paneCwd)
+		audit, err := run.auditForks(auditor)
 		if err != nil {
 			// The run succeeded and nothing has been cleaned up yet, so the caller gets the whole classified Result.
 			// identity() is for the mechanism-failure exits, where no outcome was reached.

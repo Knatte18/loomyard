@@ -1,6 +1,7 @@
-// awaitforks.go implements the read-only `await-forks` shuttle verb: the capped wait a role agent runs after spawning forks,
+// awaitforks.go implements the `await-forks` shuttle verb: the capped wait a role agent runs after spawning forks,
 // so it takes every fork's result in one turn instead of waking once per fork.
-// It reads the calling session's own transcript through the engine and writes nothing.
+// It reads the calling session's own transcript through the engine.
+// For a run that marks its forks' target, it records the target's git state in the run directory once they have finished.
 
 package shuttlecli
 
@@ -42,7 +43,9 @@ Run it from the session that spawned the forks, in a message after the one
 that spawned them, with a shell command timeout above --cap (300000 ms), and
 re-run it in a turn that does nothing else, so the prompt cache stays warm
 between calls. It runs from the anchored directory, any directory below it,
-or anywhere in the worktree's records sibling. It is read-only.
+or anywhere in the worktree's records sibling. For a run whose forks must leave
+a worktree unchanged, it also records that worktree's git state in the run
+directory before it answers ready true. It writes nothing else.
 
 Example:
   lym shuttle await-forks`,

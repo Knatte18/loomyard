@@ -87,6 +87,7 @@ type FixResult struct {
 	Forks int
 	// Warnings holds the audit's warnings for a done twill fixer.
 	// It names a fork count other than the lens count and a fork that never returned a report.
+	// It also names a point of the target that was not compared and a push the audit could not place.
 	Warnings []string
 }
 
@@ -212,7 +213,7 @@ func (e *Engine) Fix(p Profile, opts RunOpts, digest string) (FixResult, error) 
 		return FixResult{}, err
 	}
 
-	seats, err := e.seats.Run(p.fixTable(opts, prompt.Values, e.seatSkills(&p)))
+	seats, err := e.seats.Run(e.withForkTarget(p.fixTable(opts, prompt.Values, e.seatSkills(&p))))
 	return e.concludeFix(&p, opts, digest, seats, err)
 }
 
@@ -293,7 +294,7 @@ func (e *Engine) ProbeFix(p Profile, opts RunOpts) (LiveHalf, error) {
 	if err := p.validateFix(e.geom.WorktreeRoot, e.cfg); err != nil {
 		return LiveHalf{}, err
 	}
-	table := p.fixTable(opts, fixSeatValues(&p, fixFilesIn(e.probeDirOf())), e.seatSkills(&p))
+	table := e.withForkTarget(p.fixTable(opts, fixSeatValues(&p, fixFilesIn(e.probeDirOf())), e.seatSkills(&p)))
 	return e.probeHalf(table, p.FixerReportPath)
 }
 
@@ -332,7 +333,7 @@ func (e *Engine) ResumeFix(p Profile, opts RunOpts, digest string, live LiveHalf
 		}
 	}
 
-	table := p.fixTable(opts, fixSeatValues(&p, fixFilesIn(e.probeDirOf())), e.seatSkills(&p))
+	table := e.withForkTarget(p.fixTable(opts, fixSeatValues(&p, fixFilesIn(e.probeDirOf())), e.seatSkills(&p)))
 	seats, err := e.seats.Resume(table, *live.table)
 	return e.concludeFix(&p, opts, digest, seats, err)
 }

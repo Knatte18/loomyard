@@ -20,7 +20,7 @@ func TestConcludeHalf(t *testing.T) {
 
 	boom := errors.New("boom")
 	writingFork := &shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "t1", ReportReturned: true, WriteCalls: 1}}}
-	oneFork := &shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "t1", ReportReturned: true}}}
+	oneFork := &shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "t1", ReportReturned: true}}, Target: &shuttleengine.ForkTarget{}}
 	keepOnly := []conclusionRead{readKeepAssistReports}
 
 	tests := []struct {
@@ -92,7 +92,7 @@ func TestConcludeHalf(t *testing.T) {
 		{
 			name:    "a fork violation outranks a failed gate",
 			facts:   conclusionFacts{Fix: true, FixFan: true, Done: true, GateFailed: true, Audit: writingFork, LensCount: 1},
-			want:    conclusion{Shape: shapeFull, AuditRan: true, Forks: 1},
+			want:    conclusion{Shape: shapeFull, AuditRan: true, Forks: 1, Warnings: []string{"the target was not compared: its git state was not recorded before the forks started"}},
 			wantErr: `burler: twill fixer fork "t1" attempted 1 write/edit tool call(s)`,
 		},
 		{

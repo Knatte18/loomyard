@@ -97,12 +97,13 @@ func flowReviewSeat(t *testing.T) {
 			t.Parallel()
 			root, p := newTestProfile(t, profileOptions{})
 			p.ClusterFan, p.Segment, p.RolePrefix, p.LanguageSkills = tt.fan, tt.segment, tt.rolePrefix, tt.codeRound
-			audit := &shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "fork-1"}}}
+			audit := &shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{{TranscriptPath: "fork-1"}}, Target: &shuttleengine.ForkTarget{}}
 			shuttle := doneReview(approvedReview)
 			shuttle.review.result.ForkAudit, shuttle.review.result.Engine = audit, "claude"
 			geom := flowGeometry(root)
+			geom.RepoRoot = root
 			if tt.declared != "" {
-				geom.RepoRoot, geom.PatternRecordPath = root, writeDeclaredPatternRecord(t, root, tt.declared)
+				geom.PatternRecordPath = writeDeclaredPatternRecord(t, root, tt.declared)
 			}
 			e := New(shuttle, geom, testFanConfig("style"), newTestStencilsDir(t), "", skills)
 			roundOpts := opts
@@ -136,6 +137,9 @@ func flowReviewSeat(t *testing.T) {
 			}
 			if spec.ModelChoice != opts.Review || spec.Timeout != opts.Timeout || spec.Round != opts.Round || spec.Interactive {
 				t.Errorf("spec model %+v timeout %v round %q interactive %v; want the opts' review choice, timeout and round", spec.ModelChoice, spec.Timeout, spec.Round, spec.Interactive)
+			}
+			if want := geom.RepoRoot; tt.fan != "" && spec.ForkTargetDir != want || tt.fan == "" && spec.ForkTargetDir != "" {
+				t.Errorf("spec fork target = %q; want %q for a fan and none for a solo round", spec.ForkTargetDir, want)
 			}
 			if seat := p.reviewTable(opts, nil, nil).Seats[0]; seat.ModelKey != opts.ReviewKey {
 				t.Errorf("reviewer seat ModelKey = %+v; want opts.ReviewKey %+v", seat.ModelKey, opts.ReviewKey)

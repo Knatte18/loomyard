@@ -427,6 +427,13 @@
 // It runs `lym shuttle hook-web claude` with `async`, so the call never waits on it and it can never deny the call.
 // WebLookup reads the call's query or URL and the session id, for a line in the hub's web log.
 //
+// The fork-target hook (ForkSpawnReader) is a PreToolUse entry matching `Agent`, carried when Spec.ForkTargetDir is set.
+// It runs `lym shuttle hook-fork-target claude` with the run directory and the target, and the spawn waits for it,
+// so the target is marked before the first fork can change it.
+// It can never deny the spawn.
+// IsForkSpawn leaves a fresh subagent's spawn unmarked, and every spawn a subagent or a fork makes:
+// only the session's own fork counts.
+//
 // The batching nudge (BatchingNudger) is a PostToolUse hook.
 // It adds one line to the calling chain's context when the chain's recent calls break lym's batching rules;
 // it never denies a call.
