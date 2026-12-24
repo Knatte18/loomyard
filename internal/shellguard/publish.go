@@ -1,5 +1,5 @@
 // publish.go holds the publish row's steer and pattern.
-// They name the gh calls the row lets through and read a gh or git push command.
+// They name the gh calls the row lets through and read a gh command.
 
 package shellguard
 
@@ -31,7 +31,7 @@ func steerPublishDeny() string {
 			calls[i] += " " + joinWords(subcommands, "or")
 		}
 	}
-	return "git push is refused in this session, and gh runs only its reads and comments: " + joinWords(calls, "and") +
+	return "gh runs only its reads and comments in this session: " + joinWords(calls, "and") +
 		"; gh api takes no writing method, no --input and no GraphQL mutation, gh pr review no approval or change request, and gh pr edit no new base." +
 		" lym pushes the task branch after it gates your commits, and only lym opens, merges or closes the pull request; commit your change and tell the operator"
 }
@@ -95,7 +95,6 @@ func notWordPattern(scope shellScope, words []string) string {
 
 // publishCommandPattern returns the grep -E pattern the publish deny matches against the raw PreToolUse payload JSON.
 // Each command it matches stands in command position, optionally path-prefixed.
-// It matches git followed by any flag words, with -C taking its directory word, and then push as a whole word.
 // It matches a gh command, or a subcommand of a command githubAllowed limits, that githubAllowed does not list.
 // It matches gh pr review with an approve or request-changes flag, alone or in a cluster of short flags.
 // It matches gh pr edit with a base flag, any value attached to the short one included.
@@ -114,9 +113,7 @@ func publishCommandIn(scope shellScope) string {
 		return quotableWord(command) + ghRepoFlagsPattern(scope) + `[[:space:]]+` + sub
 	}
 	arguments := ghArgumentsPattern(scope)
-	word := scope.word()
 	alternatives := []string{
-		`git([[:space:]]+(-C[[:space:]=]+` + word + `|-` + word + `))*[[:space:]]+push` + wordEndPattern,
 		gh + notWordPattern(scope, slices.Sorted(maps.Keys(githubAllowed))),
 		gh + subcommand("pr", quotableWord("review")) + arguments + `(-[A-Za-z]*[ar][A-Za-z]*|--approve|--request-changes)` + wordEndPattern,
 		gh + subcommand("pr", quotableWord("edit")) + arguments + `(-B|--base` + wordEndPattern + `)`,

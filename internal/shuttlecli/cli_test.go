@@ -520,6 +520,8 @@ var errSpecCaptured = errors.New("specCapturingEngine: spec captured")
 func startupPending(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
 
 // TestRunCmd_FlagsReachSpec proves --focus and --skill land in the shuttleengine.Spec run builds.
+// It also pins which calling strand's run may push.
+// It is not parallel: it sets the strand-name environment variable.
 // It drives runCmd()'s RunE over a real *shuttleengine.Runner, a spec-capturing Engine fake and an inert reed fake.
 // It reads the Spec the engine's Prepare was called with, so no live tmux/claude session runs.
 // --focus=false leaves a viewer on another agent's window where they are, and the default takes focus.
@@ -529,7 +531,6 @@ func startupPending(string) shuttleengine.StartupState { return shuttleengine.St
 // That failure happens before any strand exists, so the error envelope must carry none of the run-identity fields (guid, sessionId, runDir) rather than three empty strings.
 func TestRunCmd_FlagsReachSpec(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
 	promptFile := filepath.Join(t.TempDir(), "task.md")
 	if err := os.WriteFile(promptFile, []byte("do the thing"), 0o644); err != nil {
 		t.Fatalf("write prompt file: %v", err)
@@ -540,11 +541,34 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 		wantFocus      bool
 		wantKeepViewer bool
 		wantSkills     []string
+		// callerStrand is the calling session's strand name; empty is a caller outside every strand.
+		callerStrand string
+		wantNoPush   bool
 	}{
 		{
 			name:      "FocusFlagOmitted",
 			args:      []string{"--prompt", "do the thing", "--output-file", "out.md"},
 			wantFocus: true,
+		},
+		{
+			name:         "TaskSessionCallerMayNotPush",
+			args:         []string{"--prompt", "do the thing", "--output-file", "out.md"},
+			callerStrand: "sh:slug:implementer",
+			wantFocus:    true,
+			wantNoPush:   true,
+		},
+		{
+			name:         "PrimeSessionCallerMayNotPush",
+			args:         []string{"--prompt", "do the thing", "--output-file", "out.md"},
+			callerStrand: "sh:agent",
+			wantFocus:    true,
+			wantNoPush:   true,
+		},
+		{
+			name:         "TaskOrchCallerMayPush",
+			args:         []string{"--prompt", "do the thing", "--output-file", "out.md"},
+			callerStrand: "sh:slug:orch",
+			wantFocus:    true,
 		},
 		{
 			name:      "PromptFile",
@@ -566,7 +590,7 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+			t.Setenv(agentname.StrandNameEnv, tt.callerStrand)
 			engine := &shuttlefake.Engine{PrepareErr: errSpecCaptured, StartupFn: startupPending}
 			// Distinct, but in the geometric relation NewRunner validates: the
 			// anchor is always the worktree root or a subdirectory of it.
@@ -595,6 +619,9 @@ func TestRunCmd_FlagsReachSpec(t *testing.T) {
 			}
 			if !engine.LastSpec.HandWrittenPrompt {
 				t.Error("Spec.HandWrittenPrompt = false; want true for a prompt the operator wrote")
+			}
+			if got := engine.LastSpec.AllowPush; got == tt.wantNoPush {
+				t.Errorf("Spec.AllowPush = %v for caller %q; want %v", got, tt.callerStrand, !tt.wantNoPush)
 			}
 			if display := engine.LastSpec.Display; display.Focus != tt.wantFocus || display.KeepViewer != tt.wantKeepViewer {
 				t.Errorf("Spec.Display = %+v; want Focus %v and KeepViewer %v", display, tt.wantFocus, tt.wantKeepViewer)

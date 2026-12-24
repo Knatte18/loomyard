@@ -24,9 +24,13 @@ Repairs act through `lym`'s own verbs, plus read-only git for diagnosis:
 - Partial `lym fabric add` (worktrees created, a later step failed): `lym fabric remove [--force] [--remote] <slug>` removes the pair; a code branch it leaves behind falls under the stranded-branch exception.
 - Partial `lym fabric remove`: re-run `lym fabric remove [--force] <slug>`, or `lym fabric prune --apply [--force]` for an orphaned half-pair.
 - Stranded remote records branch: `lym fabric cleanup --apply [--force] --remote`.
-- Stranded remote code branch the failed step created and pushed: the stranded-branch exception.
+- Stranded remote code branch the failed step created and pushed: delete the local branch under the stranded-branch exception, then run `lym fabric cleanup --remote`.
+  The verb sweeps the whole hub, so add `--apply` only when that report would delete this branch and nothing else; otherwise escalate.
 - Drifted or broken records side of a pair: `lym fabric reconcile`.
 - `lym reed ...` only for strands the trace names as the failed step's own.
+
+A delete by hand on a remote that a verb's report names for a kept branch is the operator's step:
+put it in the escalation and do not run it.
 
 Never: `lym shed pause` as a repair, hand-edit a status file or `seed.json`, re-seed, force-push, or delete a branch or worktree the trace does not name as created by the failed step.
 A crash window outside this list, or one no `lym` verb can repair, escalates by design.
@@ -39,19 +43,16 @@ Traces can be swept before a later read, so each repair record copies the trace 
 
 ## Stranded-branch exception
 
-The one raw-git mutation: deleting a code branch the failed step's trace proves it created.
-Code branches only; a stranded records branch goes through `lym fabric cleanup`.
+The one raw-git mutation: deleting a local code branch the failed step's trace proves it created.
+Local code branches only; a stranded records branch and a branch on a remote go through `lym fabric cleanup`.
 
-- Local delete: a `branch_created` entry for exactly that branch in the failed step's trace or a child trace sharing its id, and no later `branch_deleted` entry for it.
+- The proof is a `branch_created` entry for exactly that branch in the failed step's trace or a child trace sharing its id, and no later `branch_deleted` entry for it.
   Run `git -C <repo> branch -D <branch>`.
-- Remote delete: a `branch_created` entry and a `branch_pushed` entry for exactly that branch, and no later `remote_branch_deleted` entry for it.
-  Run `git -C <repo> push <remote> --delete <branch>`.
-- `<repo>` and `<remote>` come from the entry's `detail` (`side=code repo=<abs> [remote=<name>]`).
-  A missing `detail`, any other `side`, a missing `remote=` for a remote delete, or a repository path that no longer exists fails the rule, and you escalate.
-- A `branch_pushed` entry alone never qualifies: it is recorded whenever an existing branch is pushed forward.
+- `<repo>` comes from the entry's `detail` (`side=code repo=<abs>`).
+  A missing `detail`, any other `side`, or a repository path that no longer exists fails the rule, and you escalate.
 - Never delete a branch carrying commits the trace does not attribute to the failed step.
 
-These raw `git` calls are allowed repairs; you make no commits.
+This raw `git` call is an allowed repair; you make no commits.
 Each deletion is a repair record like any other.
 
 ## Repair cap

@@ -7,6 +7,7 @@
 // any skill still unloaded, unknown to the provider, or not confirmed in time is skipped with a logged warning.
 // An engine that cannot load skills refuses the run.
 // A --anchor hidden run is refused because reed starts no command for a hidden strand.
+// A session that died stalled on an API error ends with outcome died and deathCause api-error.
 
 package shuttlecli
 
@@ -15,6 +16,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
@@ -34,6 +36,16 @@ func identityFields(result shuttleengine.Result) map[string]any {
 		"sessionId": result.SessionID,
 		"runDir":    result.RunDir,
 	}
+}
+
+// callerMayPush reports whether a session started by the caller of strand name strand may run git push.
+// It may for an orchestrator and for a caller with an empty name, which stands outside every strand.
+func callerMayPush(strand string) bool {
+	if strand == "" {
+		return true
+	}
+	name, err := agentname.Parse(strand)
+	return err == nil && name.Role == agentname.RoleOrch
 }
 
 // runCmd builds the `run` subcommand, validating flags and blocking on runner.Run
@@ -68,6 +80,9 @@ A run's output files ARE its return value: "done" means every
 A turn end without them holds the run: it waits until the outputs exist,
 the pane dies or the deadline passes; an interactive run is answered in
 its pane.
+The session may git push, which checks no secrets, only when your own
+shell or an orch starts it.
+
 A run's strand opens in a detached window of its own; --focus=false keeps
 the viewer where it is, unless they stand on the paused window, or on the
 shell window having typed nothing there.
@@ -92,7 +107,6 @@ alias's default effort. Without --model the run gets the engine of
 ` + engineName() + ` and the provider's default model and effort.
 A model the provider reports unknown, on an engine that reads that report,
 ends the run at once with outcome api-error and the error in apiError.
-A session that died stalled on an API error ends died, deathCause api-error.
 
 --advisor names the model this run alone consults through Claude Code's
 advisor tool; codex refuses it.`,
@@ -159,9 +173,12 @@ advisor tool; codex refuses it.`,
 			}
 
 			// The text is the operator's own, rendered for no engine, so it is marked hand-written in place of a prompt engine.
+			// The worktree may be one whose commits lym never pushes, so the session may push.
+			// A caller that is refused the push itself starts a session that gets none either.
 			spec := shuttleengine.Spec{
 				Prompt:            promptText,
 				HandWrittenPrompt: true,
+				AllowPush:         callerMayPush(os.Getenv(agentname.StrandNameEnv)),
 				OutputFiles:       outputFiles,
 				ModelChoice:       choice,
 				Advisor:           advisor,

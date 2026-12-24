@@ -29,8 +29,6 @@ import (
 // Each form is a token sequence.
 var operatorDeniedForms = [][]string{
 	{"git", "reset", "--hard"},
-	{"git", "push", "--force"},
-	{"git", "push", "-f"},
 	{"rm", "-rf"},
 }
 
@@ -51,7 +49,7 @@ var deniedRecoveryForms = append(append([][]string{}, operatorDeniedForms...), s
 // deniedRecoveryTokenPattern splits a line into command tokens.
 // Whitespace, backticks, quotes, brackets, commas and semicolons separate tokens,
 // so a form matches only as a whole token sequence.
-// `git push --force-with-lease` is not `git push --force`.
+// `git reset --keep` is not `git reset --hard`.
 var deniedRecoveryTokenPattern = regexp.MustCompile("[^\\s`\"'(),;]+")
 
 // deniedRecoveryMarker is the one pinned prohibition marker: a denied form directly after it is forbidden, not offered.
@@ -206,8 +204,8 @@ func TestNoDeniedRecovery_ScanSelfCheck(t *testing.T) {
 		{"never then offered again in the same sentence", "never `git reset --hard`, or run `git reset --hard`", 1},
 		{"reset keep is not denied", "way forward: run `git reset --keep abc123`", 0},
 		{"checkout is not denied", "way forward: git checkout abc123 -- path/to/file", 0},
-		{"force with lease is not force", "way forward: git push --force-with-lease", 0},
-		{"short force flag", "way forward: git push -f origin main", 1},
+		{"push with a lease", "way forward: git push --force-with-lease", 1},
+		{"push with a short force flag", "way forward: git push -f origin main", 1},
 		{"rm -rf", "way forward: rm -rf .lym/weaver", 1},
 		{"plain rm", "way forward: rm outcome.yaml", 0},
 		{"python3 as a step", "way forward: run python3 fix.py", 1},

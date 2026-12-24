@@ -23,8 +23,12 @@ const (
 	// Its hook asks the hub's current shuttle.deny_python on each matching call.
 	// Its notice follows shuttle.deny_python at launch.
 	SwitchDenyPython Switch = "deny_python"
-	// SwitchDenyPublish marks the row a launch spec turns on to keep a session from publishing: git push and the gh calls beyond reads, comments and title and body edits.
+	// SwitchDenyPublish marks the row a launch spec turns on.
+	// It refuses gh calls beyond reads, comments and title and body edits.
 	SwitchDenyPublish Switch = "deny_publish"
+	// SwitchDenyPush marks a row installed and announced for every run whose launch spec does not exempt itself.
+	// A spec exempts itself when its session pushes by hand.
+	SwitchDenyPush Switch = "deny_push"
 	// SwitchDenyRawTmux marks a row installed and announced for every run whose launch spec does not exempt itself.
 	// A spec exempts itself when its session's task is to start tmux servers of its own.
 	SwitchDenyRawTmux Switch = "deny_raw_tmux"
@@ -910,11 +914,12 @@ func rowsAfterRawGo() []Row {
 			Forms:    [][]string{{"git", "commit", "--amend"}},
 		},
 		llmCreditRow(),
+		pushRow(),
 		{
 			// Installed only for a launch spec that sets DenyPublish, such as the PR-Review session's.
 			// That session reads the pull request, comments on it and edits its title and body through gh.
 			// A guardrail, not a barrier.
-			// A script file, env forms the pattern does not list, a git alias or hub pass.
+			// A script file, env forms the pattern does not list or hub pass.
 			// So does a flag word between gh and its command.
 			// So does a gh api call that writes by an implied POST with field flags.
 			// So does a GraphQL mutation read from a file.

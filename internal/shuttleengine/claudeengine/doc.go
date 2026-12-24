@@ -544,6 +544,7 @@
 // Prepare adds it to the finished settings document, since it is rendered over the run's own files.
 // The manifest lists it as the guard `read-only-edit-deny`, keyed to this engine and never compared.
 // The tmux and script row is installed in every run whose spec does not set `AllowRawTmux`, interactive runs included.
+// The push row is installed likewise in every run whose spec does not set `AllowPush`.
 // The refuse-raw row denies a Bash command starting with a prefix the hub lists in `gate.refuse_raw`,
 // so every test run in an agent session goes through `lym gate test`.
 // Prepare reads `gate.refuse_raw` and the row `gate.scoper` names over the engine's dirs.

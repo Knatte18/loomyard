@@ -1,5 +1,5 @@
 // amend.go holds the steer, notice and pattern of the amend deny, which refuses git commit --amend in every run session.
-// It also holds the pattern matching a git commit command.
+// It also holds the patterns matching a git subcommand and a git commit command.
 
 package shellguard
 
@@ -11,15 +11,22 @@ const steerAmendDeny = "git commit --amend is refused in every lym session: amen
 const noticeAmendDeny = steerAmendDeny + "."
 
 // gitCommitCommandIn returns a grep -E pattern matching git, any flag words and then commit in the scope.
+// The match ends at the letters of commit, so what follows must rule out a longer word.
+func gitCommitCommandIn(scope shellScope) string {
+	return gitSubcommandIn(scope, "commit")
+}
+
+// gitSubcommandIn returns a grep -E pattern matching git, any flag words and then subcommand in the scope.
 // A -C flag takes its directory word and a -c flag its value word, each of which may be quoted.
 // So may the value of --git-dir, --work-tree, --namespace, --config-env and --attr-source, after a space or an =.
 // Inside a double-quoted shell -c script only a single-quoted value is read.
-// The match ends at the letters of commit, so what follows must rule out a longer word.
-func gitCommitCommandIn(scope shellScope) string {
+// The match ends at the letters of subcommand, so what follows must rule out a longer word.
+// subcommand must hold only letters and dashes.
+func gitSubcommandIn(scope shellScope, subcommand string) string {
 	argument := scope.argument()
 	flag := `(-C[[:space:]=]+` + argument + `|-c[[:space:]]+` + argument +
 		`|--(git-dir|work-tree|namespace|config-env|attr-source)[[:space:]=]+` + argument + `|-` + scope.word() + `)`
-	return `git([[:space:]]+` + flag + `)*[[:space:]]+commit`
+	return `git([[:space:]]+` + flag + `)*[[:space:]]+` + subcommand
 }
 
 // amendCommandPattern is the grep -E pattern the amend deny matches against the raw PreToolUse payload JSON.

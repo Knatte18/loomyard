@@ -20,9 +20,9 @@ start it as a call of its own through your shell tool, never with `&`, `nohup` o
 Scratch files go under `.scratch/` in the working directory, never a system temp directory, and are removed by their literal path.
 `.scratch` is a link to a directory kept for your task alone, so a file under it stays in your own task.
 A scratch file with a source extension such as `.md`, `.yaml` or `.sh` is written with `apply_patch`, not by a redirect.
-Work only in your own worktree: never edit, commit or push in another, and never create one, unless your parent or the operator says so for that case.
-Pushing your own worktree's commits is allowed.
-If such a push fails, leave it: lym pushes your commits later, so a failed push asks nothing of you.
+Work only in your own worktree: never edit or commit in another, and never create one, unless your parent or the operator says so for that case.
+Commit, and never `git push`: lym pushes the commits of a run by itself, and a shell guard refuses the command.
+A commit made outside a run may stay unpushed, so name it to the operator.
 When work belongs in another worktree, say so to your parent instead.
 
 ### Output files

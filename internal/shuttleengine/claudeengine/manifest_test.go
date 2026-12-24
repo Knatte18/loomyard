@@ -135,7 +135,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 	}{
 		{
 			name: "AutonomousSpecWithSkills", spec: base,
-			want: append(guards(slices.Concat(shellRowNames(shellguard.SwitchNone), shellRowNames(shellguard.SwitchDenyPython), shellRowNames(shellguard.SwitchDenyRawTmux))),
+			want: append(guards(slices.Concat(shellRowNames(shellguard.SwitchNone), shellRowNames(shellguard.SwitchDenyPython), shellRowNames(shellguard.SwitchDenyRawTmux), shellRowNames(shellguard.SwitchDenyPush))),
 				item(shuttleengine.ChannelPromptEngine, "prompt-engine", shuttleengine.DeliveryDelivered),
 				guard("question-deny"),
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: agentWorktreeDenyKey, Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
@@ -178,6 +178,15 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				return spec
 			}(),
 			wantAbsent: guards(shellRowNames(shellguard.SwitchDenyRawTmux)),
+		},
+		{
+			name: "AllowPushSpecHoldsNoPushRow", spec: func() shuttleengine.Spec {
+				spec := base
+				spec.AllowPush = true
+				return spec
+			}(),
+			want:       guards(shellRowNames(shellguard.SwitchDenyRawTmux)),
+			wantAbsent: guards(shellRowNames(shellguard.SwitchDenyPush)),
 		},
 		{
 			name: "SwitchedGuardRows", spec: func() shuttleengine.Spec {

@@ -77,7 +77,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 	}{
 		{
 			name: "AutonomousSpecWithSkills", spec: base,
-			want: append(guards(slices.Concat(shellRowNames(shellguard.SwitchNone), shellRowNames(shellguard.SwitchDenyPython), shellRowNames(shellguard.SwitchDenyRawTmux))),
+			want: append(guards(slices.Concat(shellRowNames(shellguard.SwitchNone), shellRowNames(shellguard.SwitchDenyPython), shellRowNames(shellguard.SwitchDenyRawTmux), shellRowNames(shellguard.SwitchDenyPush))),
 				delivered(shuttleengine.ChannelPromptEngine, "prompt-engine"),
 				delivered(shuttleengine.ChannelGuard, "question-deny"),
 				delivered(shuttleengine.ChannelSkillLoad, "scribe:prose"),

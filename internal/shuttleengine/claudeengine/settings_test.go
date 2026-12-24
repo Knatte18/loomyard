@@ -69,7 +69,7 @@ func TestBuildSettings_LeavesWorktreeSettingsOut(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, Config{}, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -118,7 +118,7 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := buildSettings(tt.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings(tt.eventsPath, false, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -191,7 +191,7 @@ func TestBuildSettings_SessionStartHook(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, false, false, tt.command, "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, guardSwitches{}, tt.command, "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -293,7 +293,7 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 		{"Standalone", "", []string{"touch '/c/run/activity-stamp'; true"}, []stopHook{{command: recordingCommand(hookEventStop, quotedEventsPath)}}},
 	}
 	for _, tt := range tests {
-		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
+		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings(%s) error: %v", tt.name, err)
 		}
@@ -386,7 +386,7 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "lym slack hook", tt.flagDir, "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "lym slack hook", tt.flagDir, "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -426,7 +426,7 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := shuttleengine.Config{}
 			claude := Config{DenyAskUserQuestion: tt.askUserDeny}
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, cfg, claude, tt.denyPublish, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, cfg, claude, guardSwitches{denyPublish: tt.denyPublish}, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -516,8 +516,8 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 15 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, tmux and script, session bus, hub tmux server, amend and LLM credit denies and the web hook", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 16 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, tmux and script, session bus, hub tmux server, amend, LLM credit and push denies and the web hook", preToolUse)
 			}
 		})
 	}
@@ -620,7 +620,7 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, tt.claude, false, false, tt.allowRawTmux, "", "", "", "", 0, testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, tt.claude, guardSwitches{allowRawTmux: tt.allowRawTmux}, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -631,14 +631,16 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 			}
 
 			// Every input installs the python, raw go, shell-edit, computed-rm, sleep and headless claude denies.
-			// It also installs the adopt takeover, session bus and hub tmux server denies,
+			// It also installs the adopt takeover, session bus, hub tmux server and push denies,
 			// and every input but one that sets the exemption the tmux and script deny.
 			// No Bash entry is left beyond these.
-			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, peerGrantCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands, llmCreditCommands []string
+			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, peerGrantCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands, llmCreditCommands, pushCommands []string
 			for _, command := range matcherCommands(doc, "Bash") {
 				switch {
 				case strings.Contains(command, shellRow(t, "llm-credit").Steer):
 					llmCreditCommands = append(llmCreditCommands, command)
+				case strings.Contains(command, shellRow(t, "push").Steer):
+					pushCommands = append(pushCommands, command)
 				case strings.Contains(command, shellRow(t, "amend").Steer):
 					amendCommands = append(amendCommands, command)
 				case strings.Contains(command, shellRow(t, "tmux-script").Steer):
@@ -707,6 +709,9 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 			if len(llmCreditCommands) != 1 {
 				t.Errorf("LLM credit Bash PreToolUse entries = %q; want exactly one (data: %s)", llmCreditCommands, data)
 			}
+			if len(pushCommands) != 1 {
+				t.Errorf("push Bash PreToolUse entries = %q; want exactly one (data: %s)", pushCommands, data)
+			}
 			if len(hubTmuxServerCommands) != 1 {
 				t.Errorf("hub tmux server Bash PreToolUse entries = %q; want exactly one (data: %s)", hubTmuxServerCommands, data)
 			}
@@ -715,7 +720,7 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 			}
 
 			askCommands := matcherCommands(doc, "AskUserQuestion")
-			notice := buildDenyNotice(tt.interactive, shuttleengine.Config{}, tt.claude, false, false, tt.allowRawTmux)
+			notice := buildDenyNotice(tt.interactive, shuttleengine.Config{}, tt.claude, guardSwitches{allowRawTmux: tt.allowRawTmux})
 			if got, want := strings.Contains(notice, shellRow(t, "tmux-script").Notice), !tt.allowRawTmux; got != want {
 				t.Errorf("notice announces the tmux and script deny = %v; want %v (notice: %q)", got, want, notice)
 			}
@@ -1049,7 +1054,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read append-system-prompt.txt: %v", err)
 	}
-	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, false, false, false) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentEffortText(agents.Agents, spec.ConfigRole, spec.Skills) + " " + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
+	if want := buildDenyNotice(false, shuttleengine.Config{}, claude, guardSwitches{}) + " " + shuttleengine.CreelTrustSentence + "\n\n" + subagentEffortText(agents.Agents, spec.ConfigRole, spec.Skills) + " " + subagentShellDirectoryBrief() + " " + subagentGateRule; string(appendPromptBytes) != want {
 		t.Errorf("append-system-prompt.txt = %q; want the deny notice, the trust sentence and the subagent passage %q", appendPromptBytes, want)
 	}
 
@@ -1115,9 +1120,9 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 		wantRefused bool
 		wantErr     bool
 	}{
-		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\n", 15, true, false},
-		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 15, true, false},
-		{"AbsentGateConfigRendersNoRefuseRawRow", "", 13, false, false},
+		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\n", 16, true, false},
+		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 16, true, false},
+		{"AbsentGateConfigRendersNoRefuseRawRow", "", 14, false, false},
 		{"UnparsableGateConfigRefusesBeforeArtifacts", "slots: [\n", 0, false, true},
 		{"InvalidRefuseRawBesideAScopelessGateKeyRefusesBeforeArtifacts", "slots: 2\nrefuse_raw: [\"go  test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 0, false, true}}
 	for _, tt := range gateTests {
@@ -1192,7 +1197,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 			for _, interactive := range []bool{false, true} {
 				cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw, Language: goLanguage}
 				claude := Config{DenyAskUserQuestion: askUserDeny}
-				data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+				data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, guardSwitches{}, "", "", "", "", 0, testLymPath, sessionScope{})
 				if err != nil {
 					t.Fatalf("buildSettings() error: %v", err)
 				}
@@ -1212,7 +1217,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 					t.Errorf("interactive=%v: foreign-script installed = %v; want %v", interactive, installed, !interactive)
 				}
 				want := strings.Join(wantSentences, " ")
-				notice := buildDenyNotice(interactive, cfg, claude, false, false, false)
+				notice := buildDenyNotice(interactive, cfg, claude, guardSwitches{})
 				if notice != want {
 					t.Errorf("ask=%v python=%v interactive=%v: notice = %q; want the sentences of the installed denies %q", askUserDeny, pythonDeny, interactive, notice, want)
 				}

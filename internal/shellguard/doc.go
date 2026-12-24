@@ -92,9 +92,13 @@
 // A SwitchNone row is installed for every run, and so is a SwitchDenyPython row.
 // Its hook asks the hub's current shuttle config on each matching call, and its notice follows the config at launch.
 // SwitchDenyPublish, which the publish row hangs on, is turned on only by a launch spec.
-// Only the session that sets it cannot run git push or a gh call outside what the row's table lets through:
+// Only the session that sets it cannot run a gh call outside what the row's table lets through:
 // reads, comments, and title and body edits.
 // A generated pattern matches any word but the listed ones, so a new gh subcommand is refused until listed.
+// SwitchDenyPush, which the push row hangs on, is on for every run whose launch spec does not set `AllowPush`.
+// The row refuses git push whatever the destination, since a raw push passes no check for secret files.
+// Its way forward is a plain commit:
+// lym pushes the commits of a run after that check, and one made outside a run may stay unpushed.
 // SwitchReadOnly, which the three read-only rows hang on, is turned on only by a launch spec.
 // The session that sets it may only read and write its one output file.
 // The read-only lym row refuses every lym verb but the listed reads, and lym config unless it carries --resolved.

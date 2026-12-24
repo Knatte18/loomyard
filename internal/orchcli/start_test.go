@@ -334,8 +334,8 @@ func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 	if spec.PermissionMode != "bypass" {
 		t.Errorf("PermissionMode = %q; want bypass", spec.PermissionMode)
 	}
-	if !spec.ForkSubagents {
-		t.Errorf("ForkSubagents = false; want true")
+	if !spec.ForkSubagents || !spec.AllowPush {
+		t.Errorf("ForkSubagents, AllowPush = %v, %v; want both true", spec.ForkSubagents, spec.AllowPush)
 	}
 	if spec.ModelChoice.Engine != "claude" || spec.PromptEngine != "claude" {
 		t.Errorf("engine/PromptEngine = %q/%q; want claude/claude, whatever shuttle's default engine is", spec.ModelChoice.Engine, spec.PromptEngine)

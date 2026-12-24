@@ -391,14 +391,17 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 		readOnly    bool
 		// allowRawTmux is the spec's exemption from the tmux and script row.
 		allowRawTmux bool
-		wantRefuse   []string
-		wantInputs   guardInputs
-		wantErr      bool
+		// allowPush is the spec's exemption from the push row.
+		allowPush  bool
+		wantRefuse []string
+		wantInputs guardInputs
+		wantErr    bool
 	}{
 		{name: "PythonSwitchAlone", denyPython: true, wantInputs: guardInputs{denyPython: true}},
 		{name: "PublishGuardAlone", denyPublish: true, wantInputs: guardInputs{denyPublish: true}},
 		{name: "ReadOnlyGuardsAlone", readOnly: true, wantInputs: guardInputs{readOnly: true}},
 		{name: "RawTmuxExemption", allowRawTmux: true, wantInputs: guardInputs{allowRawTmux: true}},
+		{name: "PushExemption", allowPush: true, wantInputs: guardInputs{allowPush: true}},
 		{name: "SeededRefuseRaw", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\", \"dotnet test\"]\n", wantRefuse: []string{"go test", "dotnet test"}, wantInputs: guardInputs{language: goLanguage, languages: langtable.Shipped()}},
 		{name: "ScopelessGateKeyStillLaunches", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", wantRefuse: []string{"go test"}, wantInputs: guardInputs{language: goLanguage, languages: langtable.Shipped()}},
 		{name: "GateConfigThatDoesNotParse", gate: "slots: [\n", wantErr: true},
@@ -416,7 +419,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 			engine, _ := newEngine(anchor)
 			runDir := t.TempDir()
 
-			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, DenyPublish: tt.denyPublish, ReadOnly: tt.readOnly, AllowRawTmux: tt.allowRawTmux}, shuttleengine.Config{DenyPython: tt.denyPython})
+			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, DenyPublish: tt.denyPublish, ReadOnly: tt.readOnly, AllowRawTmux: tt.allowRawTmux, AllowPush: tt.allowPush}, shuttleengine.Config{DenyPython: tt.denyPython})
 			promptPath := filepath.Join(runDir, "prompt.md")
 			if tt.wantErr {
 				if err == nil || !strings.HasPrefix(err.Error(), "codexengine:") {

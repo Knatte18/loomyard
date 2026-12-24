@@ -16,7 +16,9 @@
 // Nothing is built, restored or compiled under `.scratch`, `.lym` or `_lym`.
 // No git worktree, clone or checkout is created there.
 // It also keeps a role in its own worktree:
-// no edit, commit, push or new worktree elsewhere unless its parent or the operator says so for that case.
+// no edit, commit or new worktree elsewhere unless its parent or the operator says so for that case.
+// It tells a role to commit and never to push, since lym pushes the commits of a run.
+// A commit made outside a run may stay unpushed, so the role names it to the operator.
 // It names the tools a role edits with and the worktree it edits in, never what the role may write.
 // It also says where an output file's path comes from:
 // the role asks `lym loom output-paths` right before it writes, and copies no output path into a handoff or note.

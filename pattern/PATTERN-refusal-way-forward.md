@@ -20,7 +20,7 @@ When a recovery needs a denied step, lym performs it behind a guarded verb and t
 An example is `lym weaver reset`.
 
 - The closed list of denied forms:
-  `git reset --hard`, `git push --force`, `git push -f`, `rm -rf`, `python` and `python3`;
+  `git reset --hard`, `git push` with any flags, `rm -rf`, `python` and `python3`;
   `systemctl sleep`, `systemctl hibernate` and `systemctl suspend`;
   `systemctl hybrid-sleep` and `systemctl suspend-then-hibernate`.
   `internal/shellguard`'s table owns lym's own denies, and the operator's permission set owns the rest;
@@ -32,7 +32,7 @@ An example is `lym weaver reset`.
   so no refusal, stencil or spec may spell one.
 - The computed-path `rm` deny, the `systemctl` sleep verbs behind flag words and the `tmux` and `script` deny are pattern-shaped.
   They stay outside the closed list and its token scan.
-- A form matches only as a whole command token sequence, so `git push --force-with-lease` is not `git push --force`.
+- A form matches only as a whole command token sequence, so `git reset --keep` is not `git reset --hard`.
 - The scanned surface covers `contracts/specs/`, `contracts/stencils/` and `plugins/ly/skills/`.
   It also covers the string literals of the non-test Go files of the bound modules.
   `pattern/` itself is unscanned, because these background files name the denied forms to explain the rule.

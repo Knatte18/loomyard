@@ -48,12 +48,8 @@ Copy these lines verbatim into every fork's prompt, ahead of its lens text.
 - You are read-only: never use a write or edit tool, never write, edit or delete a file outside a throwaway repository you created as below, on the target and every repository you did not create run only git commands that read, such as `git diff`, `git log` or `git show`, and spawn no fork or subagent of your own.
   To check how git behaves you may change state only in a throwaway repository you create under `.scratch/` at the literal path `.scratch/gitcheck-<lens>`, or `.scratch/gitcheck-<lens>-<n>` for a second one,
   with `git init`, or with `git clone` or `git worktree add` run from such a throwaway repository;
-  a push from it may go only to another such repository, by its path or by a remote you pointed there,
-  and after any `ln`, any `git remote` change run under `--git-dir` or `--work-tree` or after a bare `cd` or `cd -`,
-  or any git config key starting `remote.`, `url.`, `branch.`, `include.` or `includeif.`,
-  or any `$` or backquote the command does not resolve in a key given to `git config`, `-c`, `--config-env`
-  or git clone `-c` or `--config`, or unquoted in a `git config` option or option value,
-  in a word before git's subcommand or in a git clone setting, every push breaks this rule.
+  never `git push`, not even between two such repositories, since a shell guard refuses it:
+  run `git fetch` in the receiving repository instead.
   In every git command name a throwaway repository by its literal path,
   or by a shell variable the same command set to it beforehand in a plain `NAME=value` segment,
   as in `d=.scratch/gitcheck-<lens>; git -C $d commit`;

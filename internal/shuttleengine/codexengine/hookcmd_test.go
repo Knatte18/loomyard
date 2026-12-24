@@ -89,7 +89,7 @@ func guardCases(t *testing.T, guards map[string]shellguard.Row) []hookCase {
 		row("computed-rm", "rm $DIR/f", true),
 		row("computed-rm", "rm .scratch/a", false),
 		row("refuse-raw", "go test ./internal/x", true),
-		row("publish", "git push origin main", true),
+		row("push", "git push origin main", true),
 		row("llm-credit", "git commit -m x -m 'Co-Authored-By: Claude <x@y>'", true),
 		row("llm-credit", "git commit -m x -m 'Co-Authored-By: Ann <x@y>'", false),
 	}

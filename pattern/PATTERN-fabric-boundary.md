@@ -49,7 +49,7 @@ The entry binds lym's own code only.
   Code that writes into `_lym` through the junction never commits it, and code that commits to warp never commits weft.
 - Code outside the `lym` binary is not bound.
   Its one raw-git mutation is the stranded-branch exception:
-  deleting a warp branch a failed step's trace proves was created (and, remotely, pushed).
+  deleting a local warp branch a failed step's trace proves was created.
   That makes no commit, so the commit clause above does not reach it.
 
 ### Weft commits
@@ -65,7 +65,10 @@ The entry binds lym's own code only.
   A rescue branch, an owner archive tag and a hand-over's owed tip are checked too.
   So are the archive tags that a discard of a task branch pushes, and the ones an earlier teardown left unpushed:
   a tip that would publish such a file stays under its local tag.
-  An agent's own `git push` is not.
+  A raw `git push` passes no such check, so the shell guard's push row refuses it in every session lym launches,
+  bar one whose launch spec sets `AllowPush`: the orch's,
+  and a `lym shuttle run`'s when the operator's own shell or an orch starts it.
+  A role that needs a push gets a lym verb that runs the check, never the exemption.
 
 ### Excludes
 

@@ -37,6 +37,8 @@ type guardInputs struct {
 	readOnly bool
 	// allowRawTmux follows the `AllowRawTmux` field of the launch spec; it leaves out the tmux and script row.
 	allowRawTmux bool
+	// allowPush follows the `AllowPush` field of the launch spec; it leaves out the push row.
+	allowPush bool
 	// strayLymDirs follows the `StrayLymDirs` field of the shuttle config; a root it names adds the lym directory row.
 	strayLymDirs shellguard.StrayLymDirs
 	// interactive follows the `Interactive` field of the launch spec; it leaves out the foreign-script row.
@@ -65,6 +67,7 @@ var switchInstalled = map[shellguard.Switch]func(guardInputs) bool{
 	shellguard.SwitchNone:               func(guardInputs) bool { return true },
 	shellguard.SwitchDenyPython:         func(guardInputs) bool { return true },
 	shellguard.SwitchDenyPublish:        func(in guardInputs) bool { return in.denyPublish },
+	shellguard.SwitchDenyPush:           func(in guardInputs) bool { return !in.allowPush },
 	shellguard.SwitchReadOnly:           func(in guardInputs) bool { return in.readOnly },
 	shellguard.SwitchDenyRawTmux:        func(in guardInputs) bool { return !in.allowRawTmux },
 	shellguard.SwitchDenyForeignScripts: func(in guardInputs) bool { return !in.interactive },
@@ -77,6 +80,7 @@ var switchAnnounced = map[shellguard.Switch]func(guardInputs) bool{
 	shellguard.SwitchNone:               func(guardInputs) bool { return true },
 	shellguard.SwitchDenyPython:         func(in guardInputs) bool { return in.denyPython },
 	shellguard.SwitchDenyPublish:        func(in guardInputs) bool { return in.denyPublish },
+	shellguard.SwitchDenyPush:           func(in guardInputs) bool { return !in.allowPush },
 	shellguard.SwitchReadOnly:           func(in guardInputs) bool { return in.readOnly },
 	shellguard.SwitchDenyRawTmux:        func(in guardInputs) bool { return !in.allowRawTmux },
 	shellguard.SwitchDenyForeignScripts: func(in guardInputs) bool { return !in.interactive },

@@ -33,7 +33,7 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			settings, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, true, false, "", "", "", "", 0, testLymPath, sessionScope{})
+			settings, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, guardSwitches{readOnly: true}, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -63,7 +63,7 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 				t.Errorf("settings after the edit deny hold no Stop hook; want every other key kept")
 			}
 
-			notice := buildDenyNotice(false, shuttleengine.Config{}, Config{}, false, true, false)
+			notice := buildDenyNotice(false, shuttleengine.Config{}, Config{}, guardSwitches{readOnly: true})
 			if !strings.HasSuffix(notice, " "+noticeReadOnlyEditDeny) {
 				t.Errorf("notice = %q; want it to end with %q", notice, noticeReadOnlyEditDeny)
 			}
@@ -77,7 +77,7 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 
 	t.Run("NotReadOnlyHoldsNone", func(t *testing.T) {
 		t.Parallel()
-		settings, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
+		settings, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "", "", "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings() error: %v", err)
 		}
@@ -85,7 +85,7 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 		if commands := matcherCommands(doc, "Edit|Write|MultiEdit|NotebookEdit"); len(commands) != 0 {
 			t.Errorf("PreToolUse entries on the writing tools = %q; want none", commands)
 		}
-		notice := buildDenyNotice(false, shuttleengine.Config{}, Config{}, false, false, false)
+		notice := buildDenyNotice(false, shuttleengine.Config{}, Config{}, guardSwitches{})
 		for _, name := range []string{"read-only-lym", "read-only-git", "read-only-write"} {
 			if strings.Contains(notice, shellRow(t, name).Notice) || strings.Contains(strings.Join(matcherCommands(doc, "Bash"), "\n"), shellRow(t, name).Steer) {
 				t.Errorf("a launch that is not read-only holds the %s row", name)

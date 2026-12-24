@@ -65,8 +65,12 @@ type Spec struct {
 	// It also decides a gate entry's Forked closure.
 	ForkSubagents bool
 	// DenyPublish, when true, makes the engine install a shell guard for this one run and announce it.
-	// The guard refuses git push and gh calls beyond reads, comments, and title and body edits.
+	// The guard refuses gh calls beyond reads, comments, and title and body edits.
 	DenyPublish bool
+	// AllowPush, when true, exempts this one run from the shell guard that refuses git push.
+	// Only a session that pushes by hand sets it.
+	// Examples are the orchestrator's and one started on a hand-written prompt from the operator's own shell.
+	AllowPush bool
 	// ReadOnly, when true, makes the engine install the read-only guard for this one run and announce it.
 	// The shell guard refuses every lym verb but the reads, every git write, and a shell write to a file.
 	// The run's edit tools refuse a path other than OutputFiles.

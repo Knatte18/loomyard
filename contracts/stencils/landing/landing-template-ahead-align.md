@@ -57,7 +57,7 @@ and over the cap no entry is recorded and the run stops for its parent.
 ## Rules
 
 - Change no file but the report: never edit a plan card, the decision record or any code, and commit nothing.
-- Never push, whatever the editing passage above permits.
+- Never push.
 
 ## The report — your terminal act
 
