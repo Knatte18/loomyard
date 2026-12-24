@@ -33,7 +33,7 @@ func writeSetupRecordFile(t *testing.T, dirs peerengine.Dirs, name string, revis
 	if err := os.MkdirAll(dirs.SetupRecordDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := fmt.Sprintf("{\"revision\":%d,\"boot\":\"boot-1\",\"port\":%q,\"release_key\":%q}\n", revision, port, releaseKey)
+	content := fmt.Sprintf("{\"revision\":%d,\"port\":%q,\"release_key\":%q}\n", revision, port, releaseKey)
 	if err := os.WriteFile(filepath.Join(dirs.SetupRecordDir, name), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

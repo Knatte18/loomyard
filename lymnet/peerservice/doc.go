@@ -73,7 +73,15 @@
 // and the release's serial is above those the peer runs and refused.
 // It sends a serial once on a link.
 // The receiver installs it through lymrelease.Install, which verifies it, orders it and probes its lym.
-// Once it installed one, Run ends every link and returns ErrInstalled.
+//
+// # Another build
+//
+// A Discovery with a Build compares the installed lym with it at each recheck and each Kick.
+// Once the two differ, whatever replaced the file, Run takes no new farm connection and has HoldFarmRuns stop new grants.
+// It has Hub.HoldRuns stop the new runs of each of its own hubs too.
+// It waits until no run is active: neither one its own hubs sent nor one the farm server holds.
+// It ends a hub's farm connections once that hub has none.
+// It then ends every link and returns ErrInstalled, and its host starts the installed lym.
 //
 // # Farm connections
 //

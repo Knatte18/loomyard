@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -61,15 +62,14 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// farm returns a connection, with the caller's end, of a farm that pins signer's key and runs its release of serial 20.
+	// farm returns a connection, with the caller's end, of a farm that trusts signer and runs its release of serial 20.
 	signer := netkit.Signer(1)
 	farm := func(t *testing.T) (*connection, *farmwire.Conn, *updater) {
 		t.Helper()
 		installDir := t.TempDir()
 		u := updaterIn(t, installDir)
-		pinRelease(t, installDir, signer)
 		running := storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "own lym")
-		u.releases = newReleaseStore(installDir, running)
+		u.releases.buildID = running
 		farmEnd, callerEnd := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 		c.served.opts.BuildID = running
@@ -117,7 +117,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		refused uint64
 		want    string
 	}{
-		{"APushSignedByAnotherKeyThanThePinIsRefused", netkit.Signer(2), 30, 0, "does not verify"},
+		{"APushSignedByAnotherKeyThanTheTrustedOneIsRefused", netkit.Signer(2), 30, 0, "does not verify"},
 		{"APushWhoseSerialIsBelowTheRunningOneIsRefused", signer, 10, 0, "is not above"},
 		{"APushOfARefusedSerialIsRefused", signer, 30, 30, "its probe failed on serial 30"},
 	}
@@ -300,7 +300,7 @@ func TestRestorePreviousWithNoPreviousBinaryRestoresNothing(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// storesOwn stores a pinned release whose lym is the start's own build.
+		// storesOwn stores a release of the trusted key whose lym is the start's own build.
 		storesOwn bool
 	}{
 		{"NoStoredRelease", false},
@@ -312,12 +312,11 @@ func TestRestorePreviousWithNoPreviousBinaryRestoresNothing(t *testing.T) {
 			installDir := t.TempDir()
 			opts := Options{
 				InstallDir: installDir, RunnerBinary: filepath.Join(installDir, "lymfarm"), BuildID: strings.Repeat("b", 64),
+				PolicyFile: farmkit.PolicyFile(t, kitPolicy(1, farmkit.Origin)),
 			}
 			var want []refusedBuild
 			if tt.storesOwn {
-				signer := netkit.Signer(1)
-				pinRelease(t, installDir, signer)
-				opts.BuildID = storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "own lym")
+				opts.BuildID = storeRelease(t, releaseDirs(installDir).ReleaseDir(), netkit.Signer(1), 20, "own lym")
 				want = []refusedBuild{{Build: opts.BuildID, Serial: 20}}
 			}
 

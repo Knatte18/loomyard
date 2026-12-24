@@ -1,5 +1,5 @@
-// release.go keeps the release records of the farm's install directory.
-// They are the pinned release key, the stored release and the record of an earlier release's lym.
+// release.go keeps the release records of the farm's install directory and judges the release key of each caller.
+// The records are the stored release and that of an earlier release's lym.
 
 package farmserve
 
@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // releaseStore is the farm server's view of the release records in its install directory.
@@ -30,6 +31,8 @@ type releaseStore struct {
 	installDir string
 	// buildID is the SHA-256 of the server's own binary, by which the store tells whether the farm runs the stored release.
 	buildID string
+	// policyFile is the policy file that carries the release key a farm user's server trusts.
+	policyFile string
 	// machine is set in own-user mode, whose server runs the release its machine holds and keeps no record of its own.
 	machine *lymrelease.Machine
 
@@ -40,9 +43,15 @@ type releaseStore struct {
 	badPlugin []byte
 }
 
-// newReleaseStore returns the release store of installDir for a server whose own build is buildID.
-func newReleaseStore(installDir, buildID string) *releaseStore {
-	return &releaseStore{installDir: installDir, buildID: buildID, watchers: map[chan struct{}]struct{}{}}
+// newReleaseStore returns the release store of the server of opts.
+func newReleaseStore(opts Options) *releaseStore {
+	store := &releaseStore{
+		installDir: opts.InstallDir, buildID: opts.BuildID, policyFile: opts.PolicyFile, watchers: map[chan struct{}]struct{}{},
+	}
+	if opts.OwnUser != nil {
+		store.machine = &opts.OwnUser.Release
+	}
+	return store
 }
 
 // dirs returns the roots the release package works under for the store.
@@ -53,16 +62,19 @@ func (s *releaseStore) dirs() lymrelease.Dirs {
 	return releaseDirs(s.installDir)
 }
 
-// trusted returns the key the farm takes releases of, with the machine it came from when that is known.
-// It reports false while the farm trusts none.
-func (s *releaseStore) trusted() (lymrelease.Pin, bool, error) {
-	pin, pinned, err := lymrelease.ReadPin(s.dirs())
-	if err != nil || pinned || s.machine == nil {
-		return pin, pinned, err
+// trusted returns the release key the farm's machine trusts, the one key the farm takes releases of.
+// It reports false while the machine trusts none.
+func (s *releaseStore) trusted() (ed25519.PublicKey, bool, error) {
+	if s.machine != nil {
+		trust, trusting, err := lymrelease.Trusted(s.machine.Dirs)
+		return trust.Key, trusting, err
 	}
-	// A machine that signs releases trusts its own key with no pin.
-	trust, linked, err := lymrelease.Trusted(s.machine.Dirs)
-	return lymrelease.Pin{PublicKey: trust.Key}, linked, err
+	policy, err := peerengine.ReadPolicy(s.policyFile)
+	if err != nil || policy.ReleaseKey == "" {
+		return nil, false, err
+	}
+	key, err := releaseKey(policy.ReleaseKey)
+	return key, err == nil, err
 }
 
 // releaseDirs returns the roots the release package works under for installDir.
@@ -113,7 +125,7 @@ func unverifiedRelease(dir string) (lymrelease.Manifest, bool, error) {
 
 // checkStoredPlugin unpacks the stored release's plugin tar below the temp directory tempDir names.
 // A release whose tar does not unpack to its manifest's tree hash never counts as running.
-// That holds whichever key the farm comes to pin.
+// That holds whichever key the farm's machine comes to trust.
 func (s *releaseStore) checkStoredPlugin(tempDir func() (string, error)) {
 	dir := s.dirs().ReleaseDir()
 	signed, found, err := lymrelease.ReadRelease(dir)
@@ -147,7 +159,8 @@ func (s *releaseStore) hasBadPlugin(manifest []byte) bool {
 }
 
 // running returns the release the farm runs.
-// That is the stored release when it verifies against the pin for this platform and its lym is the server's own build.
+// That is the stored release when it verifies against the trusted key for this platform.
+// Its lym must be the server's own build.
 // Its plugin tar must also not have failed its check.
 // It reports false otherwise, and warns about a record that cannot be read.
 func (s *releaseStore) running() (lymrelease.Signed, lymrelease.Manifest, bool) {
@@ -157,15 +170,15 @@ func (s *releaseStore) running() (lymrelease.Signed, lymrelease.Manifest, bool) 
 		}
 		return lymrelease.Signed{}, lymrelease.Manifest{}, false
 	}
-	pin, pinned, err := s.trusted()
-	if err != nil || !pinned {
+	key, trusting, err := s.trusted()
+	if err != nil || !trusting {
 		return none(err)
 	}
 	signed, found, err := lymrelease.ReadRelease(s.dirs().ReleaseDir())
 	if err != nil || !found {
 		return none(err)
 	}
-	manifest, err := lymrelease.Verify(signed, pin.PublicKey, lymrelease.ThisPlatform())
+	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
 	if err != nil || manifest.LymSHA256 != s.buildID || s.hasBadPlugin(signed.Manifest) {
 		return none(err)
 	}
@@ -173,47 +186,49 @@ func (s *releaseStore) running() (lymrelease.Signed, lymrelease.Manifest, bool) 
 }
 
 // hello fills the release fields of hello.
-// They are the pin, the running release, the pending serial and the releases refused above the running one.
+// They are the key the farm's machine trusts, the running release, the pending serial and the refused releases.
+// The refused releases are those above the running one.
 func (s *releaseStore) hello(hello *farmwire.Hello, pending uint64) {
-	pin, pinned, err := s.trusted()
+	key, trusting, err := s.trusted()
 	switch {
 	case err != nil:
-		netlog.Warn("farmserve: the release pin is not read", "dir", s.installDir, "err", err)
-	case pinned:
-		hello.ReleasePin = base64.StdEncoding.EncodeToString(pin.PublicKey)
-		hello.ReleasePinMachine = pin.Machine
-		// A machine that trusts its own key pins none, and the key is then the farm machine's.
-		if s.machine != nil && pin.Machine == "" {
-			hello.ReleasePinMachine = hello.Machine
-		}
+		netlog.Warn("farmserve: the release key the machine trusts is not read", "dir", s.installDir, "err", err)
+	case trusting:
+		hello.ReleasePin, hello.ReleasePinMachine = lymrelease.EncodeKey(key), hello.Machine
 	}
 	_, running, _ := s.running()
 	hello.ReleaseRunning, hello.ReleasePending = running.Serial, pending
+	hello.ReleaseRefusals = s.refusals(running.Serial)
+	for _, refused := range hello.ReleaseRefusals {
+		hello.ReleaseRefused = append(hello.ReleaseRefused, refused.Serial)
+	}
+}
+
+// refusals returns the releases above the serial running that the farm refused for good, with the cause of each.
+func (s *releaseStore) refusals(running uint64) []farmwire.ReleaseRefusal {
+	var refusals []farmwire.ReleaseRefusal
 	if s.machine != nil {
 		refusal, refused, err := lymrelease.ReadRefused(s.machine.Dirs)
 		if err != nil {
 			netlog.Warn("farmserve: the refused release is not read", "err", err)
 		}
-		if refused && refusal.Serial > running.Serial {
-			hello.ReleaseRefused = append(hello.ReleaseRefused, refusal.Serial)
-			hello.ReleaseRefusals = append(hello.ReleaseRefusals, farmwire.ReleaseRefusal{Serial: refusal.Serial, Cause: refusal.Cause})
+		if refused && refusal.Serial > running {
+			refusals = append(refusals, farmwire.ReleaseRefusal{Serial: refusal.Serial, Cause: refusal.Cause})
 		}
-		return
+		return refusals
 	}
 	for _, refused := range readUpdateRecord(s.installDir).Refused {
-		if refused.Serial > running.Serial {
-			hello.ReleaseRefused = append(hello.ReleaseRefused, refused.Serial)
-			hello.ReleaseRefusals = append(hello.ReleaseRefusals,
-				farmwire.ReleaseRefusal{Serial: refused.Serial, Build: refused.Build, Cause: refused.Cause})
+		if refused.Serial > running {
+			refusals = append(refusals, farmwire.ReleaseRefusal{Serial: refused.Serial, Build: refused.Build, Cause: refused.Cause})
 		}
 	}
+	return refusals
 }
 
-// take handles the release a caller's machine says it holds.
-// A farm with no pin takes the caller's key as its pin; a caller with no key changes nothing.
-// It returns why the farm grants the caller no run when the caller's key differs from the pinned one,
-// and an error when the pin cannot be read or written.
-func (s *releaseStore) take(held farmwire.ReleaseHeld) (string, error) {
+// keyRefusal returns why the farm grants no run to the caller whose machine holds held, empty when its key raises none.
+// The caller's release key must be the one the farm's machine trusts, and a caller that names none is not refused.
+// It returns an error when the machine's own key cannot be read.
+func (s *releaseStore) keyRefusal(held farmwire.ReleaseHeld) (string, error) {
 	if held.PublicKey == "" {
 		return "", nil
 	}
@@ -221,47 +236,16 @@ func (s *releaseStore) take(held farmwire.ReleaseHeld) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if s.machine != nil {
-		return s.takeOwn(held, key)
-	}
-	releases, err := lockReleases(s.installDir)
-	if err != nil {
-		return "", err
-	}
-	defer releases.Release()
-
-	dirs := releaseDirs(s.installDir)
-	pin, pinned, err := lymrelease.ReadPin(dirs)
-	switch {
-	case err != nil:
-		return "", fmt.Errorf("farmserve: %w", err)
-	case !pinned:
-		if err := lymrelease.WritePin(dirs, lymrelease.Pin{Machine: held.Machine, PublicKey: key}); err != nil {
-			return "", fmt.Errorf("farmserve: %w", err)
-		}
-		netlog.Info("farmserve: pinned a release key", "machine", held.Machine)
-		return "", nil
-	case pin.PublicKey.Equal(key):
-		return "", nil
-	}
-	return fmt.Sprintf("the farm pins the release key %s of machine %s, and this caller's machine %s trusts the release key %s, "+
-		"so the farm grants it no run; way forward: run `lym gate farm start --repin` from a machine whose key the farm is to pin",
-		base64.StdEncoding.EncodeToString(pin.PublicKey), pin.Machine, held.Machine, held.PublicKey), nil
-}
-
-// takeOwn is take for an own-user farm, which holds the caller's key against the one its machine trusts and pins none:
-// the operator alone decides whose releases that machine installs.
-func (s *releaseStore) takeOwn(held farmwire.ReleaseHeld, key ed25519.PublicKey) (string, error) {
-	trusted, linked, err := s.trusted()
+	trusted, trusting, err := s.trusted()
 	if err != nil {
 		return "", fmt.Errorf("farmserve: %w", err)
 	}
-	if linked && trusted.PublicKey.Equal(key) {
+	if trusting && trusted.Equal(key) {
 		return "", nil
 	}
 	trusts := "no release key"
-	if linked {
-		trusts = "the release key " + base64.StdEncoding.EncodeToString(trusted.PublicKey)
+	if trusting {
+		trusts = "the release key " + lymrelease.EncodeKey(trusted)
 	}
 	return fmt.Sprintf("the farm's machine trusts %s, and this caller's machine %s trusts the release key %s, "+
 		"so the farm grants it no run; way forward: the operator makes both machines trust one key "+
@@ -269,65 +253,7 @@ func (s *releaseStore) takeOwn(held farmwire.ReleaseHeld, key ed25519.PublicKey)
 		"after which the refusal lifts at this caller's next connection", trusts, held.Machine, held.PublicKey), nil
 }
 
-// repin replaces the farm's pin with the key repin names, and reports whether the pin changed.
-// The pinned key changes nothing.
-// Another key drops the stored and previous release that do not verify against it, and clears every refused build.
-// A changed pin is signalled to every watcher.
-func (s *releaseStore) repin(repin farmwire.Repin) (bool, error) {
-	key, err := releaseKey(repin.PublicKey)
-	if err != nil {
-		return false, err
-	}
-	releases, err := lockReleases(s.installDir)
-	if err != nil {
-		return false, err
-	}
-	defer releases.Release()
-
-	dirs := releaseDirs(s.installDir)
-	pin, pinned, err := lymrelease.ReadPin(dirs)
-	if err != nil {
-		return false, fmt.Errorf("farmserve: %w", err)
-	}
-	if pinned && pin.PublicKey.Equal(key) {
-		return false, nil
-	}
-	// The pin is written last, so a change that fails part way is made again by the next repin.
-	for _, dir := range []string{dirs.ReleaseDir(), previousReleaseDir(s.installDir)} {
-		if err := dropUnverified(dir, key); err != nil {
-			return false, err
-		}
-	}
-	if err := writeUpdateRecord(s.installDir, func(record *updateRecord) { record.Refused = nil }); err != nil {
-		return false, err
-	}
-	if err := lymrelease.WritePin(dirs, lymrelease.Pin{Machine: repin.Machine, PublicKey: key}); err != nil {
-		return false, fmt.Errorf("farmserve: %w", err)
-	}
-	netlog.Info("farmserve: pinned another release key", "machine", repin.Machine)
-	s.signal()
-	return true, nil
-}
-
-// dropUnverified removes the release in dir when it does not verify against key for this platform.
-func dropUnverified(dir string, key ed25519.PublicKey) error {
-	signed, found, err := lymrelease.ReadRelease(dir)
-	if err != nil {
-		return fmt.Errorf("farmserve: %w", err)
-	}
-	if !found {
-		return nil
-	}
-	if _, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform()); err == nil {
-		return nil
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("farmserve: drop a release: %w", err)
-	}
-	return nil
-}
-
-// store makes release the stored one, once it verifies against the pin read under the release lock.
+// store makes release the stored one, once it verifies against the trusted key read under the release lock.
 // It refuses a release whose serial is below the stored one's.
 // It writes the release aside and renames it into place, so a failed store leaves the stored release as it was.
 // Without keepPrevious it then removes the previous binary and the earlier release's record.
@@ -340,14 +266,14 @@ func (s *releaseStore) store(release *incomingRelease, keepPrevious bool) error 
 	defer releases.Release()
 
 	dirs := releaseDirs(s.installDir)
-	pin, pinned, err := lymrelease.ReadPin(dirs)
+	key, trusting, err := s.trusted()
 	if err != nil {
 		return fmt.Errorf("farmserve: %w", err)
 	}
-	if !pinned {
-		return errors.New("farmserve: store a release: the farm pins no release key")
+	if !trusting {
+		return errors.New("farmserve: store a release: the farm's machine trusts no release key")
 	}
-	manifest, err := lymrelease.Verify(release.signed, pin.PublicKey, lymrelease.ThisPlatform())
+	manifest, err := lymrelease.Verify(release.signed, key, lymrelease.ThisPlatform())
 	if err != nil {
 		return fmt.Errorf("farmserve: store a release: %w", err)
 	}
@@ -415,14 +341,23 @@ func (s *releaseStore) signal() {
 }
 
 // storedAbove returns the serial of the stored release, and reports whether it is above serial.
-// A stored release that cannot be read counts as none, so another release replaces it.
+// A stored release that cannot be read, or that another key than the trusted one signed, counts as none.
+// So another release replaces it.
 func (s *releaseStore) storedAbove(serial uint64) (uint64, bool) {
-	stored, found, err := unverifiedRelease(releaseDirs(s.installDir).ReleaseDir())
+	signed, found, err := lymrelease.ReadRelease(releaseDirs(s.installDir).ReleaseDir())
 	if err != nil {
 		netlog.Warn("farmserve: the stored release is not read", "dir", s.installDir, "err", err)
 		return 0, false
 	}
-	return stored.Serial, found && stored.Serial > serial
+	key, trusting, err := s.trusted()
+	if !found || err != nil || !trusting {
+		return 0, false
+	}
+	stored, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
+	if err != nil {
+		return 0, false
+	}
+	return stored.Serial, stored.Serial > serial
 }
 
 // setAside moves each of names, in the install directory, into a new directory there that a start sweeps.
@@ -518,8 +453,7 @@ func (s *releaseStore) keepStoredAsPrevious() error {
 	return nil
 }
 
-// watch returns a channel that holds one pending signal for a release the store stores or a pin it replaces,
-// and the call that ends the watch.
+// watch returns a channel that holds one pending signal for a release the store stores, and the call that ends the watch.
 func (s *releaseStore) watch() (<-chan struct{}, func()) {
 	stored := make(chan struct{}, 1)
 	s.mu.Lock()

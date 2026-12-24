@@ -280,33 +280,46 @@ func peerKeyFileName(peer string) string {
 // ensurePeerKey returns this machine's public key for peer in authorized-keys form and its private key file's name.
 // It makes an ed25519 key when there is none, the private half readable by its owner alone.
 func ensurePeerKey(dirs Dirs, peer string) (string, string, error) {
+	fileName := peerKeyFileName(peer)
+	publicKey, err := ensureKey(dirs, fileName)
+	if err != nil {
+		return "", "", fmt.Errorf("the key for peer %s: %w", peer, err)
+	}
+	return publicKey, fileName, nil
+}
+
+// ensureKey returns the public half, in authorized-keys form, of the key fileName in the credential directory.
+// It makes an ed25519 key when there is none, the private half readable by its owner alone.
+func ensureKey(dirs Dirs, fileName string) (string, error) {
 	credential := dirs.Release.Credential
 	if err := os.MkdirAll(credential, 0o700); err != nil {
-		return "", "", fmt.Errorf("make credential directory: %w", err)
+		return "", fmt.Errorf("make credential directory: %w", err)
 	}
 	// MkdirAll leaves the mode of a directory that already exists.
 	if err := os.Chmod(credential, 0o700); err != nil {
-		return "", "", fmt.Errorf("close credential directory: %w", err)
+		return "", fmt.Errorf("close credential directory: %w", err)
 	}
 
-	fileName := peerKeyFileName(peer)
 	path := filepath.Join(credential, fileName)
 	// The lock keeps a second creator from replacing the key whose public half the first one returned.
 	held, err := filelock.Acquire(path + keyLockSuffix)
 	if err != nil {
-		return "", "", fmt.Errorf("lock key for peer %s: %w", peer, err)
+		return "", fmt.Errorf("lock key %s: %w", path, err)
 	}
 	defer held.Release()
 
 	signer, err := readOrMakeSigner(path)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	publicKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
-	if err := records.WriteFile(path+publicKeySuffix, []byte(publicKey+"\n"), secretFileMode); err != nil {
-		return "", "", fmt.Errorf("write public key for peer %s: %w", peer, err)
+	if written, err := os.ReadFile(path + publicKeySuffix); err == nil && string(written) == publicKey+"\n" {
+		return publicKey, nil
 	}
-	return publicKey, fileName, nil
+	if err := records.WriteFile(path+publicKeySuffix, []byte(publicKey+"\n"), secretFileMode); err != nil {
+		return "", fmt.Errorf("write public key %s: %w", path, err)
+	}
+	return publicKey, nil
 }
 
 // PeerPrivateKey returns this machine's private key for peer, which must have been made already.

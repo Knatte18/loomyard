@@ -65,9 +65,6 @@ const (
 	// RoleFarmListener is the hub's gate farm listener, registered under HubOwner.
 	// It serves the whole hub, so a subject's process end leaves it alone.
 	RoleFarmListener = "farm-listener"
-	// RoleFarmStarter is a start of the hub's gate farm server over SSH, registered under HubOwner.
-	// It serves the whole hub, so a subject's process end leaves it alone.
-	RoleFarmStarter = "farm-starter"
 	// RoleViewAction is a `lym` verb the hub view runs as the operator's child.
 	// It is registered under the owner of the run it acts on, or HubOwner for a verb in the prime.
 	RoleViewAction = "view-action"

@@ -241,7 +241,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	runUV(rig.prime, "lock")
 	// The listener provisions the farm with the CPython of the anchor worktree's .venv, which it reads as it starts.
 	runUV(rig.hub.Location.AnchorPath(), "venv", "--relocatable", "--allow-existing", ".venv")
-	// A pairing runs with a home of its own, so the listener is told where this machine's uv keeps its CPython installs.
+	// The listener is told where this machine's uv keeps its CPython installs.
 	rig.listenerEnv = append(slices.Clone(uvEnv), "UV_PYTHON_INSTALL_DIR="+runUV(rig.prime, "python", "dir"))
 	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "python")
 	setGateKey(t, rig.hub, configengine.LayerDefault, "build", `{command: "`+pythonHubBuildCommand(t)+`", timeout_min: 10}`)

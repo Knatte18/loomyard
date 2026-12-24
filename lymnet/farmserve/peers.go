@@ -77,20 +77,6 @@ func uncoveredRefusal(policy peerengine.Policy, machine, peer string) string {
 		machine, peer, peerengine.FarmForCommand(covered, peer), machine)
 }
 
-// roleRefusal returns why policy takes nothing from peer, with the way forward, and "" when it covers the peer.
-func roleRefusal(policy peerengine.Policy, machine, peer string) string {
-	if slices.Contains(policy.Blocked, peer) {
-		return blockedRefusal(policy, machine, peer)
-	}
-	if policy.ServingOff {
-		return noFarmRoleRefusal(machine, peer)
-	}
-	if _, covered := policy.Accepts(peer); !covered {
-		return uncoveredRefusal(policy, machine, peer)
-	}
-	return ""
-}
-
 // blockedRefusal returns the refusal of peer by machine, which blocks it, with its way forward.
 // The farm role of policy covers the peers beside it.
 func blockedRefusal(policy peerengine.Policy, machine, peer string) string {

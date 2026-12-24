@@ -83,9 +83,9 @@ Held by `TestPeerJoin` in `internal/peercli`.
 
 ## Farm keys
 
-Rule: A peer's key reaches sshd on a farm-user machine only through `AuthorizedKeysCommand`, which a root-owned wrapper runs as the farm user for the farm user alone; the farm user's `authorized_keys` stays empty and root-owned. (test)
+Rule: The farm user takes the machine's own login key alone, from a loopback address, and never a peer's; it reaches sshd only through `AuthorizedKeysCommand`, which a root-owned wrapper runs as the farm user for the farm user alone; the farm user's `authorized_keys` stays empty and root-owned. (test)
 
-Held by `TestAPeersLoginIsHeldToItsForcedCommand` in `lymnet/farmserve`.
+Held by `TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone` in `lymnet/farmserve`.
 
 ## Root steps
 

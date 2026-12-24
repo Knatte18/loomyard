@@ -46,19 +46,27 @@ type FarmServer struct {
 
 // ConnectFarm connects to the server that runs and has it serve pairing's hub over the connection.
 func (f FarmServer) ConnectFarm(ctx context.Context, pairing farmwire.Pairing) (net.Conn, error) {
+	conn, err := f.dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := openFarm(ctx, conn, pairing); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// dial connects to the socket of the server that runs.
+func (f FarmServer) dial(ctx context.Context) (net.Conn, error) {
 	var dialer net.Dialer
 	var refused error
 	for _, dir := range f.StatusDirs {
 		conn, err := dialer.DialContext(ctx, "unix", farmSocketPath(dir))
-		if err != nil {
-			refused = errors.Join(refused, err)
-			continue
+		if err == nil {
+			return conn, nil
 		}
-		if err := openFarm(ctx, conn, pairing); err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
-		return conn, nil
+		refused = errors.Join(refused, err)
 	}
 	return nil, fmt.Errorf("farmserve: no farm server answers on this machine: %w", refused)
 }
@@ -67,27 +75,36 @@ func (f FarmServer) ConnectFarm(ctx context.Context, pairing farmwire.Pairing) (
 func openFarm(ctx context.Context, conn net.Conn, pairing farmwire.Pairing) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
-	if err := conn.SetDeadline(time.Now().Add(farmOpeningBound)); err != nil {
-		return fmt.Errorf("farmserve: bound the farm connection's opening: %w", err)
-	}
-	if err := json.NewEncoder(conn).Encode(pairing); err != nil {
-		return fmt.Errorf("farmserve: hand the farm server the pairing: %w", err)
-	}
-	line, err := readLine(conn)
-	if err != nil {
-		return fmt.Errorf("farmserve: read the farm server's answer: %w", err)
-	}
-	var answer farmAnswer
-	if err := json.Unmarshal(line, &answer); err != nil {
-		return fmt.Errorf("farmserve: decode the farm server's answer: %w", err)
-	}
-	if answer.Refusal != "" {
-		return fmt.Errorf("the farm server refused the hub: %s", answer.Refusal)
+	if err := exchangeOpening(conn, pairing); err != nil {
+		return fmt.Errorf("farmserve: open the hub's farm connection: %w", err)
 	}
 	if !stop() {
 		return fmt.Errorf("farmserve: open the farm connection: %w", context.Cause(ctx))
 	}
 	return conn.SetDeadline(time.Time{})
+}
+
+// exchangeOpening sends the server opening as the line that opens conn, and returns an error unless it is accepted.
+// It leaves the deadline of the exchange on conn.
+func exchangeOpening(conn net.Conn, opening any) error {
+	if err := conn.SetDeadline(time.Now().Add(farmOpeningBound)); err != nil {
+		return fmt.Errorf("bound the opening: %w", err)
+	}
+	if err := json.NewEncoder(conn).Encode(opening); err != nil {
+		return fmt.Errorf("send the farm server the opening line: %w", err)
+	}
+	line, err := readLine(conn)
+	if err != nil {
+		return fmt.Errorf("read the farm server's answer: %w", err)
+	}
+	var answer farmAnswer
+	if err := json.Unmarshal(line, &answer); err != nil {
+		return fmt.Errorf("decode the farm server's answer: %w", err)
+	}
+	if answer.Refusal != "" {
+		return fmt.Errorf("the farm server refused it: %s", answer.Refusal)
+	}
+	return nil
 }
 
 // readLine reads one line of at most farmLineBound bytes from r, without its newline.
@@ -179,6 +196,7 @@ func (s *server) acceptFarms(listener net.Listener) {
 }
 
 // takeFarm reads the pairing conn opens with, answers it and serves conn as its hub's farm connection until it ends.
+// A connection that opens with a hold holds the server's grants until it ends instead.
 // It closes a connection of any user but the one the machine's peer service runs as, unanswered.
 func (s *server) takeFarm(conn net.Conn) {
 	stop := context.AfterFunc(s.ctx, func() { conn.Close() })
@@ -188,7 +206,15 @@ func (s *server) takeFarm(conn net.Conn) {
 		_ = conn.Close()
 		return
 	}
-	pairing, err := s.readPairing(conn)
+	line, err := readOpening(conn)
+	if err == nil && asksHold(line) {
+		s.holdGrants(conn)
+		return
+	}
+	var pairing farmwire.Pairing
+	if err == nil {
+		pairing, err = s.servablePairing(line)
+	}
 	answer := farmAnswer{}
 	if err != nil {
 		answer.Refusal = err.Error()
@@ -222,15 +248,20 @@ func (s *server) checkConnector(conn net.Conn) error {
 	return nil
 }
 
-// readPairing reads the pairing conn opens with, within farmOpeningBound, and refuses one the server cannot serve.
-func (s *server) readPairing(conn net.Conn) (farmwire.Pairing, error) {
+// readOpening reads the line conn opens with, within farmOpeningBound.
+func readOpening(conn net.Conn) ([]byte, error) {
 	if err := conn.SetDeadline(time.Now().Add(farmOpeningBound)); err != nil {
-		return farmwire.Pairing{}, err
+		return nil, err
 	}
 	line, err := readLine(conn)
 	if err != nil {
-		return farmwire.Pairing{}, fmt.Errorf("farmserve: read the pairing: %w", err)
+		return nil, fmt.Errorf("farmserve: read the line a farm connection opens with: %w", err)
 	}
+	return line, nil
+}
+
+// servablePairing decodes the pairing line holds, and refuses one the server cannot serve.
+func (s *server) servablePairing(line []byte) (farmwire.Pairing, error) {
 	pairing, err := farmwire.DecodePairing(bytes.NewReader(line))
 	if err != nil {
 		return farmwire.Pairing{}, err

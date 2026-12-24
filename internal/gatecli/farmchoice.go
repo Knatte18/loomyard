@@ -380,7 +380,7 @@ func (e *execution) peerFarms() []peerFarm {
 		}
 		for _, live := range e.peer.Live {
 			var leaser farmLeaser = listenerLeaser{
-				location: e.location, peer: live.Name, chosen: live.Name == e.peer.Name,
+				location: e.location, peer: live.Name,
 				asksForFarm: e.asksForFarm() || len(e.keptOff) > 0 || e.farmFirst(), deployLock: deployLock, now: time.Now,
 			}
 			if seam, set := e.peerLeasers[live.Name]; set {

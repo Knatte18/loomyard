@@ -45,8 +45,6 @@ const (
 type hubFarm struct {
 	// Peers is gate.farm.peers.
 	Peers []string
-	// SSH is gate.farm.ssh.
-	SSH string
 }
 
 // deps holds the seams the verbs run through, so a test hands in directories, a name and a hub of its own.
@@ -92,6 +90,8 @@ type deps struct {
 	openAdmission func(ctx context.Context, dirs peerengine.Dirs, destination, machine string) (sshAdmission, error)
 	// slackMachines returns the names of the machines approved over Slack.
 	slackMachines func() ([]string, error)
+	// farmStatus returns what this machine's farm server says of itself, given lym's state directory.
+	farmStatus func(stateDir string) (farmserve.PeerStatus, error)
 }
 
 // productionDirs returns the current user's places, with the running lym as the one the peer setup script installs.
@@ -155,6 +155,9 @@ func productionDeps() deps {
 		},
 		openAdmission: openAdmission,
 		slackMachines: slackMachines,
+		farmStatus: func(stateDir string) (farmserve.PeerStatus, error) {
+			return farmserve.ReadPeerStatus(farmserve.StatusDirs(stateDir)...)
+		},
 	}
 }
 
@@ -172,7 +175,7 @@ func hubFarmOf(cwd string) (hubFarm, bool, error) {
 	if err != nil {
 		return hubFarm{}, true, err
 	}
-	return hubFarm{Peers: config.Farm.Peers, SSH: config.Farm.SSH}, true, nil
+	return hubFarm{Peers: config.Farm.Peers}, true, nil
 }
 
 // joinRequestOf returns what the join's flags name.
@@ -226,8 +229,9 @@ port it names to its peers: --ssh-port, else the recorded one, else 2222 in a WS
 distribution and 22 elsewhere. It writes the root-step scripts, keeps lingering
 and the systemd user units, and starts the peer service and, in own-user mode on a
 machine that runs tier runs, the farm server; on a machine that runs none it stops
-and disables the farm server's unit. It prints each root step the machine still
-lacks with its command. A WSL distribution with neither a farm user nor a recorded
+and disables the farm server's unit. The peer service starts the farm user's
+server. A release whose farm server failed to start is tried once more. It prints
+each root step the machine still lacks with its command. A WSL distribution with neither a farm user nor a recorded
 mode records no mode and starts nothing: it prints the Windows script as the
 missing root step. Run again, it changes nothing that holds, and it never changes
 a recorded mode or role. It runs under a strand.
@@ -500,9 +504,9 @@ Example:
 rows kept off it. For each peer it shows the SSH destination, the hubs it named,
 its role, the link (tailnet, ssh or away) and whether tier runs may go there and
 run here, with the cause and way forward of each that may not. A machine that has
-not joined lists no peer. Run inside a hub, it also names every machine in
-gate.farm.peers that is not linked,
-and a gate.farm.ssh that no linked peer matches, each with its way forward. While
+not joined lists no peer. It names a release this machine's farm server refused or
+failed to start on, with the cause. Run inside a hub, it also names every machine in
+gate.farm.peers that is not linked, with its way forward. While
 a row is kept off, it names each hub and beam whose runs keep-off does not move
 off this machine: a hub with the farm off or no peer but this machine in
 gate.farm.peers, and a beam whose beam.gate_host is local.

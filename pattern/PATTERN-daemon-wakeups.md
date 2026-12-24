@@ -202,7 +202,7 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the logon task's read of the host's tailnet address in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
   it tries again after each failure for up to ten minutes, from 5 seconds doubling to 60 seconds,
   and spawns one `tailscale` per try,
-- the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
+- the wait for a replaced farm listener's drain in `internal/gatecli/farmlistenerstart.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;
   it spawns nothing,

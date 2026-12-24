@@ -7,7 +7,6 @@ package farmserve
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,7 +25,6 @@ import (
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/records"
-	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/spawn"
@@ -194,7 +192,7 @@ type updater struct {
 	// Only the goroutine that follows the release share reads and writes it.
 	unfitShare os.FileInfo
 
-	// mu guards pending, blocked and the received state, release and claimed mark of each update.
+	// mu guards pending, blocked and the received state and release of each update.
 	mu      sync.Mutex
 	pending *incomingUpdate
 	// blocked are the connections refused while pending was taken.
@@ -215,8 +213,6 @@ type incomingUpdate struct {
 	// shared says the binary is the lym of the release the server's machine shares.
 	// No caller sends it, so conn and file are nil.
 	shared bool
-	// claimed is set by whichever comes first: the swap, or a repin that gives the update up.
-	claimed bool
 	// digest and size are those of what arrived so far.
 	digest hash.Hash
 	size   int64
@@ -364,14 +360,6 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 		u.giveUp(p, "")
 		return
 	}
-	u.mu.Lock()
-	dropped := p.claimed
-	p.claimed = true
-	u.mu.Unlock()
-	if dropped {
-		u.machine.releaseProvisions()
-		return
-	}
 	place := u.swap
 	switch {
 	case p.installed:
@@ -400,30 +388,6 @@ func (u *updater) pendingSerial() uint64 {
 		return 0
 	}
 	return u.pending.release.manifest.Serial
-}
-
-// dropUnpinned gives up the pending update whose release does not verify against key, unless its swap has begun.
-// It closes the connection of the caller that sent it, so the caller connects again and is told the pin.
-func (u *updater) dropUnpinned(key ed25519.PublicKey) {
-	u.mu.Lock()
-	p := u.pending
-	drop := p != nil && p.release != nil && !p.claimed
-	if drop {
-		_, err := lymrelease.Verify(p.release.signed, key, lymrelease.ThisPlatform())
-		drop = err != nil
-	}
-	if drop {
-		p.claimed = true
-	}
-	u.mu.Unlock()
-	if !drop {
-		return
-	}
-	netlog.Warn("farmserve: gave up an update whose release the new pin does not verify", "build", p.build)
-	u.giveUp(p, "")
-	if p.conn != nil {
-		p.conn.conn.Close()
-	}
 }
 
 // giveUp ends p without putting it in place.
@@ -659,7 +623,7 @@ func restorePrevious(opts Options, cause error) (string, error) {
 	previous := filepath.Join(opts.InstallDir, netdirs.FarmPreviousServerName)
 	_, statErr := os.Stat(previous)
 	hasPrevious := !errors.Is(statErr, fs.ErrNotExist)
-	_, _, runsRelease := newReleaseStore(opts.InstallDir, opts.BuildID).running()
+	_, _, runsRelease := newReleaseStore(opts).running()
 	if !hasPrevious && !runsRelease {
 		return "", nil
 	}

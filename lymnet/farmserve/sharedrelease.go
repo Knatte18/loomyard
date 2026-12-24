@@ -1,5 +1,5 @@
 // sharedrelease.go has a farm user's server follow the release its machine's operator shares with it.
-// The server judges that release as one a caller pushes: verified against its pin, newer, not refused, then probed.
+// The server judges that release as one a caller pushes: verified, newer, not refused, then probed.
 
 package farmserve
 
@@ -116,7 +116,7 @@ func (u *updater) busy() bool {
 }
 
 // sharedOffer returns the release in the share directory when the farm is to take it.
-// The release must verify against the farm's pin for this platform, and its serial must be above the stored one's.
+// The release must verify against the trusted key for this platform, and its serial must be above the stored one's.
 // It must also pass the checks of a caller's push.
 // Its serial is then above the running and pending ones, and neither its build nor its serial is refused.
 func (u *updater) sharedOffer() (lymrelease.Signed, lymrelease.Manifest, bool) {
@@ -127,15 +127,15 @@ func (u *updater) sharedOffer() (lymrelease.Signed, lymrelease.Manifest, bool) {
 		}
 		return lymrelease.Signed{}, lymrelease.Manifest{}, false
 	}
-	pin, pinned, err := u.releases.trusted()
-	if err != nil || !pinned {
+	key, trusting, err := u.releases.trusted()
+	if err != nil || !trusting {
 		return none(err)
 	}
 	signed, found, err := lymrelease.ReadRelease(share)
 	if err != nil || !found {
 		return none(err)
 	}
-	manifest, err := lymrelease.Verify(signed, pin.PublicKey, lymrelease.ThisPlatform())
+	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
 	if err != nil {
 		return none(err)
 	}

@@ -4,7 +4,6 @@
 package farmserve
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,12 +11,13 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 )
 
 // offerRelease offers the caller the release the farm runs when its serial is above the one held names.
-// A caller of a release key other than the pin is offered nothing.
+// A caller of a release key other than the trusted one is offered nothing.
 // It sends aside, since a send can block on the peer.
 func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 	releases := c.served.updates.releases
@@ -26,8 +26,8 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 		return
 	}
 	if held.PublicKey != "" {
-		pin, pinned, err := releases.trusted()
-		if err != nil || !pinned || base64.StdEncoding.EncodeToString(pin.PublicKey) != held.PublicKey {
+		key, trusting, err := releases.trusted()
+		if err != nil || !trusting || lymrelease.EncodeKey(key) != held.PublicKey {
 			return
 		}
 	}

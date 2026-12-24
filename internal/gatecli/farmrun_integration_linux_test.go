@@ -144,9 +144,9 @@ type farmRig struct {
 	// serverUmask, when set, is the umask in octal the rig's farm servers start under.
 	// The test process keeps its own.
 	serverUmask string
-	// listenerEnv holds environment entries the listener a pairing starts runs with, beside the pairing's own.
+	// listenerEnv holds environment entries the listener the rig starts runs with.
 	listenerEnv []string
-	// stateHome is the rig's own state home, where its pairing writes the record that holds the rig's farm peer.
+	// stateHome is the rig's own state home, which holds the record of the rig's farm peer.
 	stateHome string
 }
 
@@ -282,17 +282,6 @@ func waitFarmStatus(t *testing.T, bin, dir string, paths farmlisten.Paths, holds
 		t.Fatalf("timed out waiting for gate status to show what the test waits for; last output: %s", last)
 	}
 	return status
-}
-
-// freePort returns a port nothing listens on.
-func freePort(t *testing.T) int {
-	t.Helper()
-	listener, err := net.Listen("tcp", "0.0.0.0:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	return listener.Addr().(*net.TCPAddr).Port
 }
 
 // captureStderr returns a file a started process's stderr goes to, and a reader of what it holds so far.
@@ -525,14 +514,10 @@ func (l *peerLink) approve(t *testing.T, peers ...peerengine.Peer) {
 	writeSenderRecord(t, l.rig.stateHome, peers...)
 }
 
-// setKeys sets the hub's gate.farm.enabled, gate.farm.ssh and gate.farm.peers.
-// An empty ssh leaves gate.farm.ssh as it is, and peers is a YAML list.
-func (l *peerLink) setKeys(t *testing.T, enabled, ssh, peers string) {
+// setKeys sets the hub's gate.farm.enabled and gate.farm.peers, a YAML list.
+func (l *peerLink) setKeys(t *testing.T, enabled, peers string) {
 	t.Helper()
 	setGateKey(t, l.rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, enabled)
-	if ssh != "" {
-		setGateKey(t, l.rig.hub, configengine.LayerMachine, gateslot.FarmSSHKey, ssh)
-	}
 	setGateKey(t, l.rig.hub, configengine.LayerMachine, gateslot.FarmPeersKey, peers)
 }
 
@@ -587,13 +572,14 @@ func TestHoldsOnTheFarm(t *testing.T) {
 	l.rig.declareTier(t, "tier1", `command: "go test -count=1 -json {targets}", all_targets: ./hold`)
 }
 
-// startFarm pairs the hub and starts the farm server on a policy of a one-slot pool that accepts the kit's peer.
+// startFarm readies the hub's listener and starts the farm server.
+// The server's policy has a one-slot pool and accepts the kit's peer.
 // It then waits for the server's report.
 func (l *peerLink) startFarm(t *testing.T) {
 	t.Helper()
 	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
 	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
-	l.setKeys(t, "true", "", "[]")
+	l.setKeys(t, "true", "["+rigPeerName+"]")
 	l.rig.startFarm(t, l.serverFlags...)
 	l.awaitAdmitted(t)
 }
@@ -622,27 +608,6 @@ func (r *farmRig) makeUnreadable(t *testing.T) {
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// sshPairing returns the environment entries and the arguments after `lym gate farm pair` that pair h's farm over SSH.
-// The destination is a loopback port where nothing listens, so pair's start over SSH finds the farm machine unreachable.
-// A start stamp dated a day ahead keeps the hub's gate calls from starting the farm in the background.
-func sshPairing(t *testing.T, h *hubforge.Hub) (env, args []string) {
-	t.Helper()
-	destination := "ssh://lymfarm@127.0.0.1:" + strconv.Itoa(freePort(t))
-	env = sshHome(t)
-	stamp := filepath.Join(filepath.Dir(farmPaths(h.Location).Lock), lymdirs.FarmStartStampName)
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ahead := time.Now().Add(24 * time.Hour)
-	if err := os.Chtimes(stamp, ahead, ahead); err != nil {
-		t.Fatal(err)
-	}
-	return env, []string{"--ssh", destination}
 }
 
 // runTierShell runs command as the shell of a tier with no `gate.tiers.<tier>.memory_mb`.
@@ -698,26 +663,23 @@ func (r *farmRig) enableFarm(t *testing.T) {
 	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
 }
 
-// pair turns the hub's farm on and pairs, which leaves a live listener.
-func (r *farmRig) pair(t *testing.T) {
+// readyListener turns the hub's farm on, links the rig's peer and makes the hub's token, and leaves a live listener.
+func (r *farmRig) readyListener(t *testing.T) {
 	t.Helper()
 	r.enableFarm(t)
-	env, args := sshPairing(t, r.hub)
-	// The peer's destination is the --ssh the pairing passes, which the rig's record holds.
-	writeSenderRecord(t, r.stateHome, peerengine.Peer{Name: rigPeerName, SSH: args[1], Mode: peerengine.ModeFarmUser})
-	env = slices.Concat(env, []string{farmWaitEnv, r.stateHomeEntry()}, r.listenerEnv)
-	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
-	if err != nil || code != 0 {
-		t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
+	writeSenderRecord(t, r.stateHome, farmPeer(rigPeerName, peerLinkFarmSSH))
+	setGateKey(t, r.hub, configengine.LayerMachine, gateslot.FarmPeersKey, "["+rigPeerName+"]")
+	if _, err := ensureFarmToken(farmTokenPath(r.hub.Location), rand.Reader); err != nil {
+		t.Fatal(err)
 	}
+	r.replaceListener(t)
 }
 
-// replaceListener runs `lym gate farm replace-listener` in the prime, in the environment a pairing runs under.
+// replaceListener runs `lym gate farm replace-listener` in the prime, in the environment of the rig's listener.
 // It returns the call's output.
 func (r *farmRig) replaceListener(t *testing.T) string {
 	t.Helper()
-	env, _ := sshPairing(t, r.hub)
-	env = slices.Concat(env, []string{farmWaitEnv, r.stateHomeEntry()}, r.listenerEnv)
+	env := append(callEnv(r.listenerEnv...), r.stateHomeEntry())
 	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, "gate", "farm", farmlisten.ReplaceListenerVerb)
 	if err != nil || code != 0 {
 		t.Fatalf("gate farm replace-listener = exit %d, %v, %s", code, err, out)
@@ -786,10 +748,10 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, flags ...st
 	return server, farmkit.Carry(t, r.paths.Farms, lymbin.FarmServerAt(farmkit.StatusDir(testRoot)), farmkit.Pairing(token))
 }
 
-// startFarm pairs, starts the farm server with flags and waits until the listener holds it.
+// startFarm readies the listener, starts the farm server with flags and waits until the listener holds it.
 func (r *farmRig) startFarm(t *testing.T, flags ...string) *exec.Cmd {
 	t.Helper()
-	r.pair(t)
+	r.readyListener(t)
 	r.connect(t, flags...)
 	return r.server
 }
@@ -812,7 +774,7 @@ func peerCapFlags(t *testing.T, slots int) []string {
 	return []string{"-test-policy", farmkit.PolicyFile(t, farmkit.PeerPolicy(slots))}
 }
 
-// reconnect starts a farm server again on the listener the rig paired, once the listener holds no farm.
+// reconnect starts a farm server again on the rig's listener, once the listener holds no farm.
 // It waits until the listener holds the new one.
 func (r *farmRig) reconnect(t *testing.T, flags ...string) {
 	t.Helper()
@@ -986,8 +948,8 @@ func TestFarmListenerLifeCycle(t *testing.T) {
 	rig := newFarmRig(t)
 	rig.declareTier(t, "tier6", `command: "true {targets}", all_targets: ./pkg`)
 
-	rig.checkNoListenerStartsUnpairedOrWithTheFarmOff(t)
-	rig.pair(t)
+	rig.checkNoListenerStartsWithNoChosenPeerOrWithTheFarmOff(t)
+	rig.readyListener(t)
 	rig.replaceAnIdleListenerOfAnotherBinary(t)
 	rig.endListener(t)
 	rig.startOnceUnderConcurrentCalls(t)
@@ -999,7 +961,7 @@ func TestFarmListenerLifeCycle(t *testing.T) {
 // runOnTheFarmThroughAListenerRestart replaces the lym binary while a run holds the farm, so the listener drains.
 // A farm-first call started during the drain must wait, start the next listener once the drain ends and run on the farm.
 // The farm server runs from an install of its own, which the replace leaves as it is.
-// The server is killed at the end, so a later pairing takes a server of its own.
+// The server is killed at the end, so a later flow starts a server of its own.
 func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
 	t.Helper()
 	r.farm = lymbin.InstallFarm(t, r.lym)
@@ -1046,22 +1008,10 @@ func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
 	killServer(t, server)
 }
 
-// checkNoListenerStartsUnpairedOrWithTheFarmOff checks that a call starts no listener with no farm token or the farm off.
-// A join stamp dated a day ahead keeps a call of the unpaired hub from pairing it in the background.
-// Such a pairing would take the farm machine another test's pairing records in the shared state directory.
-func (r *farmRig) checkNoListenerStartsUnpairedOrWithTheFarmOff(t *testing.T) {
+// checkNoListenerStartsWithNoChosenPeerOrWithTheFarmOff checks when a call starts no listener.
+// With no chosen peer it starts none and makes no token, and with the farm off it starts none.
+func (r *farmRig) checkNoListenerStartsWithNoChosenPeerOrWithTheFarmOff(t *testing.T) {
 	t.Helper()
-	stamp := filepath.Join(filepath.Dir(r.paths.Lock), lymdirs.FarmJoinStampName)
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ahead := time.Now().Add(24 * time.Hour)
-	if err := os.Chtimes(stamp, ahead, ahead); err != nil {
-		t.Fatal(err)
-	}
 	requireNoListener := func(when string) {
 		t.Helper()
 		r.mustGate(t, 0, "--tier", "6")
@@ -1072,7 +1022,10 @@ func (r *farmRig) checkNoListenerStartsUnpairedOrWithTheFarmOff(t *testing.T) {
 		}
 	}
 	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
-	requireNoListener("with no farm token")
+	requireNoListener("with no chosen peer")
+	if FarmPaired(r.hub.Location) {
+		t.Error("FarmPaired() after a call with no chosen peer = true; want no token made")
+	}
 	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
 	if _, err := ensureFarmToken(farmTokenPath(r.hub.Location), rand.Reader); err != nil {
 		t.Fatal(err)
@@ -1212,8 +1165,8 @@ func (r *farmRig) buildOnceForTwoTiers(t *testing.T) {
 	}
 }
 
-// replaceTheListenerAfterItsActiveRun checks that a pair which makes the hub a new token waits for the active run.
-// The pair then leaves a new listener on that token.
+// replaceTheListenerAfterItsActiveRun checks a gate call that makes the hub a new token while a run is active.
+// The call leaves the listener to drain until that run has ended, and a later call starts a new listener on the token.
 // Before that, the farm it connects takes a call whose tiers share one build.
 func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	t.Helper()
@@ -1241,18 +1194,9 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	output, read := captureStderr(t)
-	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
-	t.Cleanup(cancel)
-	env, args := sshPairing(t, r.hub)
-	pair := execkit.CommandContext(ctx, r.lym, append([]string{"gate", "farm", "pair"}, args...)...)
-	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = r.prime, output, output, append(append(os.Environ(), env...), farmWaitEnv, r.stateHomeEntry())
-	if err := pair.Start(); err != nil {
-		t.Fatal(err)
-	}
-	paired := make(chan error, 1)
-	go func() { paired <- pair.Wait() }()
-	eventually(t, "pair waits for the drain", func() bool { return strings.Contains(read(), "to end its 1 active runs") })
+	// A call of host local makes the token and neither starts nor waits for a listener.
+	r.mustGate(t, 0, "--"+hostFlag, beamsetting.GateHostLocal, "--tier", "6")
+	r.awaitState(t, "the listener drains for the new token", func(s farmlisten.State) bool { return s.Draining && s.ActiveRuns == 1 })
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1260,9 +1204,14 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	if got := <-ended; got.err != nil || !got.finished || got.result.ExitCode != 0 {
 		t.Errorf("active run = %+v; want a passing result", got)
 	}
-	if err := <-paired; err != nil {
-		t.Fatalf("gate farm pair = %v, %s", err, read())
-	}
+	eventually(t, "the drained listener exits", func() bool {
+		held, err := farmlisten.Held(r.paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !held
+	})
+	r.mustGate(t, 0, "--tier", "6")
 	token, err := readFarmToken(farmTokenPath(r.hub.Location))
 	if err != nil {
 		t.Fatal(err)
@@ -1292,7 +1241,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	rig.declareTier(t, "tier9", `command: "go test -json {targets}", all_targets: ./pkg`)
 	// One local slot lets the status flow hold every slot of this machine.
 	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.SlotsKey, "1")
-	rig.pair(t)
+	rig.readyListener(t)
 	cases := fallbackCases()
 
 	t.Run("FallsBackWithNoFarm", func(t *testing.T) {

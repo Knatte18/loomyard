@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -19,8 +18,7 @@ func TestFarmPanel(t *testing.T) {
 	septim := FarmMachineRow{Name: "septim-2222", SSHAddress: "septim:2222", Paired: true}
 	neve := FarmMachineRow{Name: "neve-2222", SSHAddress: "neve:2222"}
 	unread := FarmMachineRow{Name: "octavia-2222", SSHAddress: "octavia:2222", RecordCause: "bad json"}
-	pairNeve := "<b>neve-2222</b> not paired with this hub; way forward: run <code>lym gate farm pair --ssh ssh://" +
-		lymdirs.FarmUserName + "@neve:2222</code>"
+	unpairedNeve := "<b>neve-2222</b> at neve:2222 not paired with this hub;"
 	tests := []struct {
 		name    string
 		facts   FarmFacts
@@ -35,16 +33,16 @@ func TestFarmPanel(t *testing.T) {
 			nil,
 			[]string{
 				"farm <b>idle</b>", "the hub's next <code>lym gate test</code> starts it",
-				"<b>septim-2222</b> not throttled", pairNeve,
+				"<b>septim-2222</b> not throttled", unpairedNeve,
 				`<b>octavia-2222</b> <span class="cause">its record cannot be read: bad json</span>`,
 			},
 			[]string{"farm <b>down</b>", "No farm machine", "octavia-2222</b> not paired"},
 		},
 		{
-			"HubPairedWithNoMachineListsThemWithThePairCommand",
+			"HubPairedWithNoMachineListsThemAsUnpaired",
 			FarmFacts{Enabled: true, Machines: []FarmMachineRow{neve}},
 			nil,
-			[]string{pairNeve},
+			[]string{unpairedNeve},
 			[]string{"farm switch", "No farm machine"},
 		},
 		{

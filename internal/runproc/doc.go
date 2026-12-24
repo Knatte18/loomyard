@@ -8,7 +8,7 @@
 // The hub's own processes register under `HubOwner`.
 // Their roles are `RoleSync` and `RoleSlackRelay`.
 // `RoleBoardServer` is the role the board server of an older lym registered; a record of one is still ended and pruned.
-// `RoleFarmListener` and `RoleFarmStarter` are theirs too, and so is `RoleActionRunner`.
+// `RoleFarmListener` and `RoleActionRunner` are theirs too.
 // `RoleViewAction` marks a `lym` verb the hub view runs as the operator's child.
 // Its owner is that of the run the verb acts on, or `HubOwner` for a verb in the prime.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.

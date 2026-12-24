@@ -5,7 +5,6 @@ package peerengine_test
 import (
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -152,54 +151,46 @@ func TestSeveralSendersShareTheMachinesOnePool(t *testing.T) {
 	}
 }
 
-func TestKeyLinesHoldEachLinkedPeerToItsForcedCommand(t *testing.T) {
+func TestKeyLinesHoldTheMachinesOwnLoginKeyAlone(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
+	dirs := machineDirs(t, trustedSeed, true)
+	joinFarm(t, dirs)
+	farmkit.LinkPeer(t, dirs, true, naming(peerWord(t, "alpha"), hubOne, hubTwo))
+	linked, err := peerengine.ReadPolicy(dirs.PolicyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := os.ReadFile(dirs.FarmLoginKeyPath() + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := strings.TrimSpace(string(public))
+	line := `restrict,from="127.0.0.1,::1",command="/usr/local/lib/lymfarm/login" ` + key + " lym-farm-login\n"
 
-	t.Run("EachCoveredPeerHasOneLine", func(t *testing.T) {
-		t.Parallel()
-		dirs := machineDirs(t, trustedSeed, true)
-		joinFarm(t, dirs)
-		alpha, beta, gamma := peerWord(t, "alpha"), peerWord(t, "beta"), peerWord(t, "gamma")
-		alphaKey, betaKey, gammaKey := alpha.PublicKey, beta.PublicKey, gamma.PublicKey
-		// Gamma's key carries an option and a second key line after it.
-		gamma.PublicKey += ` evil" command="/bin/sh -c x"` + "\nssh-ed25519 AAAAsecond"
-		farmkit.LinkPeer(t, dirs, true, naming(alpha, hubOne, hubTwo))
-		farmkit.LinkPeer(t, dirs, true, beta)
-		farmkit.LinkPeer(t, dirs, true, naming(gamma, hubThree))
-		// The record, which an own-user machine reads as its policy, holds each key as the peer gave it.
-		policy, err := peerengine.ReadRecordPolicy(dirs.RecordPath())
-		if err != nil {
-			t.Fatalf("ReadRecordPolicy() failed: %v", err)
-		}
+	tests := []struct {
+		name    string
+		policy  peerengine.Policy
+		want    string
+		refused bool
+	}{
+		{"ALinkedPeersKeyHasNoLine", linked, line, false},
+		{"NoOptionOrSecondLineOfTheKeyPasses",
+			peerengine.Policy{LoginKey: key + ` evil" command="/bin/sh -c x"` + "\nssh-ed25519 AAAAsecond"}, line, false},
+		{"NoLoginKeyGivesNoLine", peerengine.Policy{Peers: linked.Peers}, "", false},
+		{"AKeyThatDoesNotParseIsRefused", peerengine.Policy{LoginKey: "ssh-ed25519 broken"}, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		got, err := peerengine.KeyLines(policy)
+			got, err := peerengine.KeyLines(tt.policy)
 
-		if err != nil {
-			t.Fatalf("KeyLines() failed: %v", err)
-		}
-		want := `restrict,command="/usr/local/lib/lymfarm/login alpha" ` + alphaKey + " lym-peer-alpha\n" +
-			`restrict,command="/usr/local/lib/lymfarm/login beta" ` + betaKey + " lym-peer-beta\n" +
-			`restrict,command="/usr/local/lib/lymfarm/login gamma" ` + gammaKey + " lym-peer-gamma\n"
-		if got != want {
-			t.Errorf("KeyLines() = %q; want %q", got, want)
-		}
-	})
-
-	t.Run("PeerOfAnEarlierBuildsPolicyWithoutAKeyIsRefused", func(t *testing.T) {
-		t.Parallel()
-		const earlierPolicy = `{"serving_off":false,"peers":[{"name":"alpha","hubs":[],"slots":1}]}`
-		var policy peerengine.Policy
-		if err := json.Unmarshal([]byte(earlierPolicy), &policy); err != nil {
-			t.Fatal(err)
-		}
-
-		lines, err := peerengine.KeyLines(policy)
-
-		if err == nil || lines != "" || !strings.Contains(err.Error(), "lym peer start") {
-			t.Errorf("KeyLines() = %q, %v; want no line and a refusal naming `lym peer start`", lines, err)
-		}
-	})
+			if got != tt.want || (err != nil) != tt.refused {
+				t.Errorf("KeyLines() = %q, %v; want %q and refused %v", got, err, tt.want, tt.refused)
+			}
+		})
+	}
 }
 
 func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) {
@@ -245,14 +236,14 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		script := readScript(t, scripts.Peer)
 
 		for _, unwanted := range []string{"alpha", "beta", strings.Fields(alphaKey)[1], strings.Fields(betaKey)[1],
-			`"serving_off"`, `"public_key"`, "example.com"} {
+			`"serving_off"`, `"login_key"`, "example.com"} {
 			if strings.Contains(script, unwanted) {
 				t.Errorf("the peer setup script holds %q; want no peer, key or policy text", unwanted)
 			}
 		}
 		for _, want := range []string{
-			"revision=3\n",
-			`"$revision" "$boot" 2222 '` + releaseKeyText(trustedSeed) + `' >"$file"`,
+			"revision=5\n",
+			`"$revision" 2222 '` + releaseKeyText(trustedSeed) + `' >"$file"`,
 			"Match User lymfarm\nAuthorizedKeysCommand /usr/local/lib/lymfarm/keys %u\nAuthorizedKeysCommandUser lymfarm\n",
 			"printf '%s' '' >\"$file\"\nchown root:root \"$file\"\nchmod 0644 \"$file\"\nmv -f \"$file\" \"$home/.ssh\"/authorized_keys\n",
 			"runuser -u lymfarm -- sh -c '",
@@ -444,11 +435,17 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		dirs.Lym = "/unused/lym"
 
 		link(t, dirs, "alpha", true, hubOne, hubTwo)
-		want := peerengine.Policy{FarmAll: true, Peers: []peerengine.PolicyPeer{{
-			Name:      "alpha",
-			PublicKey: wordOf(t, "alpha").PublicKey,
-			Hubs:      []peerengine.AcceptedHub{{Origin: hubOne}, {Origin: hubTwo}},
-		}}}
+		public, err := os.ReadFile(dirs.FarmLoginKeyPath() + ".pub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := peerengine.Policy{
+			FarmAll: true,
+			Peers: []peerengine.PolicyPeer{{
+				Name: "alpha", Hubs: []peerengine.AcceptedHub{{Origin: hubOne}, {Origin: hubTwo}},
+			}},
+			LoginKey: strings.TrimSpace(string(public)), ReleaseKey: releaseKeyText(trustedSeed),
+		}
 		if diff := cmp.Diff(want, readPolicy(t, dirs.PolicyFile)); diff != "" {
 			t.Errorf("policy after linking alpha mismatch (-want +got):\n%s", diff)
 		}

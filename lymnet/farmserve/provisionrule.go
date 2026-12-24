@@ -27,7 +27,7 @@ func provisionStartRefusal(f provisionStartFacts) (refusal string, keptOff bool)
 		return f.admissionRefusal, true
 	case f.decodeErr != nil:
 		return fmt.Sprintf("the caller's provision request does not decode: %v; "+
-			"way forward: run `lym gate farm pair` on the hub's machine, which hands the farm a fresh pairing over SSH",
+			"way forward: deploy a newer lym release on either machine, which their peer link carries to the other",
 			f.decodeErr), false
 	case f.streamErr != nil:
 		return fmt.Sprintf("the farm takes no toolchain distribution from the caller: %v", f.streamErr), false

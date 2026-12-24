@@ -1,4 +1,5 @@
-// sshd_integration_linux_test.go holds a peer's SSH login to its forced command under a real sshd.
+// sshd_integration_linux_test.go holds the farm user's login to the machine's own key and its forced command.
+// It runs a real sshd.
 
 package farmserve_test
 
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,18 +35,7 @@ func loginMachine(t *testing.T) peerengine.Dirs {
 	return peerengine.Dirs{Release: release, State: t.TempDir()}
 }
 
-// loginWord returns what the machine name of dirs says of itself to the farm.
-// It makes the machine's key for the farm.
-func loginWord(t *testing.T, dirs peerengine.Dirs, name string) peerengine.Offer {
-	t.Helper()
-	word, err := peerengine.BuildOffer(dirs, peerengine.OfferRequest{Machine: name, Peer: testMachine, Mode: peerengine.ModeNone})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return word
-}
-
-func TestAPeersLoginIsHeldToItsForcedCommand(t *testing.T) {
+func TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 
@@ -57,9 +48,11 @@ func TestAPeersLoginIsHeldToItsForcedCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	alpha := loginMachine(t)
-	farmkit.LinkPeer(t, farm, true, loginWord(t, alpha, "alpha"))
-	stranger := loginMachine(t)
-	loginWord(t, stranger, "stranger")
+	word, err := peerengine.BuildOffer(alpha, peerengine.OfferRequest{Machine: "alpha", Peer: testMachine, Mode: peerengine.ModeNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	farmkit.LinkPeer(t, farm, true, word)
 
 	if _, err := peerengine.WriteRootSteps(farm, peerengine.RootSteps{Port: "2222", FarmUser: true}); err != nil {
 		t.Fatal(err)
@@ -71,42 +64,45 @@ func TestAPeersLoginIsHeldToItsForcedCommand(t *testing.T) {
 		Settings:    settings,
 		KeysCommand: keysCommand,
 		Login:       loginScript,
-		Files:       map[string]string{"policy.json": farm.PolicyFile, "dpkg-status": "testdata/dpkg/neve-status"},
-		EntryFlags: []string{
-			"-test-root", "/tmp", "-test-policy", "/opt/lymnet-test/policy.json", "-test-dpkg-status", "/opt/lymnet-test/dpkg-status",
-		},
+		Files:       map[string]string{"policy.json": farm.PolicyFile},
+		EntryFlags:  []string{"-test-root", "/tmp", "-test-policy", "/opt/lymnet-test/policy.json"},
 	})
 	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
-	packages := []string{peerengine.EntryPackages, "gcc", "jq"}
+	ownKey, stop := farm.FarmLoginKeyPath(), peerengine.EntryStop
 
 	tests := []struct {
 		name    string
 		user    string
-		machine peerengine.Dirs
+		key     string
 		options []string
-		words   []string
+		word    string
 		// wantCode is 255 where ssh itself refuses.
 		wantCode   int
 		wantStdout string
 		wantStderr string
 	}{
-		{"AWordOfTheEntryIsServed", netdirs.FarmUserName, alpha, nil, packages, 0, "jq\n", ""},
-		{"AShellCommandIsRefusedByTheEntry", netdirs.FarmUserName, alpha, nil, []string{"echo", "ran"}, 1, "", "is neither"},
-		{"NoPortForwardIsGranted", netdirs.FarmUserName, alpha,
-			[]string{"-o", "ExitOnForwardFailure=yes", "-R", "localhost:42101:127.0.0.1:1"}, packages, 255, "", "forwarding failed"},
-		{"AKeyThePolicyDoesNotNameIsRefused", netdirs.FarmUserName, stranger, nil, packages, 255, "", "Permission denied"},
+		{"AWordOfTheEntryIsServed", netdirs.FarmUserName, ownKey, nil, stop, 0, "no farm server runs\n", ""},
+		{"AShellCommandIsRefusedByTheEntry", netdirs.FarmUserName, ownKey, nil, "echo ran", 1, "", "is neither"},
+		{"NoPortForwardIsGranted", netdirs.FarmUserName, ownKey,
+			[]string{"-o", "ExitOnForwardFailure=yes", "-R", "localhost:42101:127.0.0.1:1"}, stop, 255, "", "forwarding failed"},
+		{"ALinkedPeersKeyIsRefused", netdirs.FarmUserName, alpha.KeyPath(testMachine), nil, stop, 255, "", "Permission denied"},
 		// Each of the drop-in's Match User block and the wrapper's user check refuses this login alone.
-		{"TheLinkedKeyIsRefusedAsAnotherAccount", "nobody", alpha, nil, packages, 255, "", "Permission denied"},
+		{"TheKeyIsRefusedAsAnotherAccount", "nobody", ownKey, nil, stop, 255, "", "Permission denied"},
 	}
 	for _, tt := range tests {
 		// One after the other, since each login may write the known hosts file.
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), sshBound)
 			defer cancel()
+			cmd := peerengine.FarmLoginCommand(ctx, farm, "2222", tt.word)
+			// The container's loopback lies behind a proxy command, and each row may name another key or account.
+			cmd.Args[slices.Index(cmd.Args, "-i")+1] = tt.key
+			destination := slices.Index(cmd.Args, "--") + 1
+			cmd.Args[destination] = strings.Replace(cmd.Args[destination], netdirs.FarmUserName, tt.user, 1)
 			options := append([]string{
-				"-F", "none", "-o", "ProxyCommand=" + server.ProxyCommand(), "-o", "UserKnownHostsFile=" + knownHosts,
+				"-o", "ProxyCommand=" + server.ProxyCommand(), "-o", "UserKnownHostsFile=" + knownHosts,
 			}, tt.options...)
-			cmd := peerengine.SSHCommand(ctx, tt.machine.KeyPath(testMachine), "ssh://"+tt.user+"@farm.test:2222", options, tt.words...)
+			cmd.Args = slices.Insert(cmd.Args, 1, options...)
 			var stdout, stderr strings.Builder
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

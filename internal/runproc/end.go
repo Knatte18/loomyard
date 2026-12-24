@@ -138,7 +138,7 @@ var (
 	// the dobby, which the last pass ends or leaves to its own hand-over, the roles that serve the whole hub,
 	// and the runner of an action's script.
 	subjectPassSpared = []string{
-		RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay, RoleFarmListener, RoleFarmStarter, RoleActionRunner,
+		RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay, RoleFarmListener, RoleActionRunner,
 	}
 )
 

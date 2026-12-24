@@ -406,54 +406,36 @@
 // A run of the build alone, whose scope selected no test class, stays on this machine.
 // A tier rerun on this machine after its farm attempt runs the call's build first, unless the call already ran it.
 //
-// # Farm pairing
+// # Farm machines
 //
-// `lym gate farm pair` records the pairing in the farm machine's record.
-// That record keeps the OS packages of every hub on this machine paired with that farm machine.
-// It does no step there that needs root.
-// The farm machine's own `lym peer start` prints its root steps.
-// Linking the two machines gives this machine SSH access as the farm user alone, never as root.
-// That access holds while the farm machine runs this machine's tier runs.
-// A pairing holds for every hub on this machine, which offers the farm machine one key, this machine's.
-// A hub that names no farm machine takes its chosen peer.
-// With no `gate.farm.peers` and no chosen peer, it takes the one this machine is paired with.
-// It does so through pair or on its first gate call.
+// A gate call keeps one record per farm machine under the per-user lym state directory.
+// The record names every hub on this machine that reaches it, and `lym gate farm throttle` acts on it.
+// Nothing on this machine does a step on the farm machine that needs root: its own `lym peer start` prints those.
+// Nor does any key of this machine reach the farm machine's farm user.
 // A gate call chooses the hub's peer once, through `farmcore.ChoosePeer` over this machine's peer record.
-// Every farm path of the call that logs in to the chosen peer uses its destination in place of `gate.farm.ssh`.
-// A chosen peer that takes no login as the farm user has no destination, so no path logs in to it.
 // The listener holds every live peer the hub may use, and a call weighs each connected one for its runs.
-// A call's start still reaches the chosen peer alone.
-// `lym gate farm pair` starts the server of every live farm-user peer.
 // The machines' peer services carry each farm connection and hand the peer the hub's token.
 // They name the hub's language row too, its `gate.scoper`, which a peer that keeps that row off itself refuses.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
-// A machine that has not joined, or may not send, has no chosen peer, and pair refuses there.
+// A machine that has not joined, or may not send, has no chosen peer.
 // A peer that blocks this machine, or that said it runs no tier run for it, is never chosen.
 // The cause then names the step on that peer.
 //
-// Pairing a hub with a farm machine leaves its pairings with the others in place.
-// A farm machine that trusts this machine's key needs nothing more for a hub.
+// The farm machine's peer service starts, stops and updates its farm server.
 // When the machine lacks a package the hub names, `lym peer start` there prints the peer setup script that installs it.
 // A package the hub added later reaches the farm machine over the peer link.
-// With no `--ssh`, pair for a chosen peer that takes no login as the farm user readies this machine's side alone.
-// It makes the token, starts the listener, records no farm machine for that peer and logs in nowhere.
-// With `--ssh`, pair starts nothing for that peer and says why.
 // The farm's slot count is its machine's pool, which the server reads at every lease,
 // so `lym peer slots` there changes it with no restart.
-// A gate call that may send tier runs to the farm runs start in the background while no farm is connected.
-// It does so at most once a minute.
 //
-// When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
-// as a Python hub's with no `.venv`, pair says so and names the way forward,
-// such as the hub's build command that makes the `.venv`.
-// The farm listener then provisions no such toolchain,
-// so a tier run whose toolchain the farm does not already hold stays on this machine until it can be read.
+// The farm listener provisions no toolchain of the hub's farm language while this machine's cannot be read.
+// It reads that toolchain in the hub's anchor worktree, where a Python hub may lack its `.venv`.
+// A tier run whose toolchain the farm does not already hold then stays on this machine until it can be read.
 //
 // `lym gate farm throttle on` holds a farm machine at one slot and a parallel of 2 for every hub on this machine.
 // It is machine state in the farm machine's directory, and a run placed under it says so in its record and summary line.
 //
 // `lym gate farm replace-listener` brings the hub's farm listener onto the installed `lym` and the farm's config.
-// It replaces a live listener of another binary, token or SSH destination that records no active run.
+// It replaces a live listener of another binary, token or list of live peers that records no active run.
 // One with an active run it leaves to drain, so no run in flight is cut.
 // It also replaces a listener that records a farm lacking only a release of this machine's own `lym`,
 // so the farm connects again and is offered that release.

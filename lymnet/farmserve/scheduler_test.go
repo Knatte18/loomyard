@@ -199,37 +199,48 @@ func TestScheduler(t *testing.T) {
 		})
 	}
 
-	t.Run("AnUpdateHoldsEveryNewGrantUntilItEnds", func(t *testing.T) {
-		t.Parallel()
-		s, log := schedulerOf(1, 8000, nil), &answerLog{}
-		log.ask(s, 1, 1, 0)
+	for _, tt := range []struct {
+		name string
+		// begin starts the hold for reason, and returns its idle signal and what ends it.
+		begin func(s *scheduler, reason string) (idle <-chan struct{}, end func())
+	}{
+		{"AnUpdateHoldsEveryNewGrantUntilItEnds", func(s *scheduler, reason string) (<-chan struct{}, func()) {
+			return s.holdForUpdate(reason), s.endUpdateHold
+		}},
+		{"APauseHoldsEveryNewGrantUntilItEnds", (*scheduler).pause},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, log := schedulerOf(1, 8000, nil), &answerLog{}
+			log.ask(s, 1, 1, 0)
 
-		idle := s.holdForUpdate("update: build b")
-		log.ask(s, 2, 1, 0)
+			idle, end := tt.begin(s, "a held farm")
+			log.ask(s, 2, 1, 0)
 
-		select {
-		case <-idle:
-			t.Fatal("the update was told the farm is idle while run 1 held its slot")
-		default:
-		}
-		s.release("hub", 1)
-		select {
-		case <-idle:
-		default:
-			t.Error("the update was not told the farm is idle once run 1 released its slot")
-		}
-		checkGrants(t, log, 1)
-		if hold := s.report("").Hold; hold != "update: build b" {
-			t.Errorf("hold = %q; want the update", hold)
-		}
+			select {
+			case <-idle:
+				t.Fatal("the hold was told the farm is idle while run 1 held its slot")
+			default:
+			}
+			s.release("hub", 1)
+			select {
+			case <-idle:
+			default:
+				t.Error("the hold was not told the farm is idle once run 1 released its slot")
+			}
+			checkGrants(t, log, 1)
+			if hold := s.report("").Hold; hold != "a held farm" {
+				t.Errorf("hold = %q; want the reason given", hold)
+			}
 
-		s.endUpdateHold()
+			end()
 
-		checkGrants(t, log, 1, 2)
-		if hold := s.report("").Hold; hold != "" {
-			t.Errorf("hold once the update ended = %q; want none", hold)
-		}
-	})
+			checkGrants(t, log, 1, 2)
+			if hold := s.report("").Hold; hold != "" {
+				t.Errorf("hold once it ended = %q; want none", hold)
+			}
+		})
+	}
 
 	t.Run("ASecondRequestWaitsForTheRelease", func(t *testing.T) {
 		t.Parallel()

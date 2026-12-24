@@ -66,14 +66,10 @@ func helloReleaseSerials(hello farmwire.Hello) []uint64 {
 	return serials
 }
 
-// releaseOffer is a release one held farm offers, or a release of the farm a deploy link is to keep.
+// releaseOffer is a release one held farm offers.
 type releaseOffer struct {
 	held    *heldFarm
 	offered farmwire.ReleaseOffer
-	// keep is the deploy link that is to keep the release held's farm runs, of serial running.
-	// It is nil for an offer the farm made.
-	keep    *deployLink
-	running uint64
 }
 
 // offer takes the release offer that body encodes from held, in turn.
@@ -86,7 +82,7 @@ func (h *hub) offer(held *heldFarm, body []byte) {
 	h.takeInTurn(next)
 }
 
-// takeInTurn takes next, an offer or a keep, unless another is being taken.
+// takeInTurn takes the offer next, unless another is being taken.
 // Then next waits, and whoever takes that one takes it next.
 func (h *hub) takeInTurn(next releaseOffer) {
 	if !h.claimOffer(next) {
@@ -94,11 +90,7 @@ func (h *hub) takeInTurn(next releaseOffer) {
 		return
 	}
 	for claimed := true; claimed; next, claimed = h.nextOffer() {
-		if next.keep != nil {
-			h.keepRunning(next.held, next.keep, next.running)
-		} else {
-			h.takeOffer(next.held, next.offered)
-		}
+		h.takeOffer(next.held, next.offered)
 	}
 }
 
@@ -152,13 +144,13 @@ func (h *hub) takeOffer(held *heldFarm, offered farmwire.ReleaseOffer) {
 }
 
 // claimOffer reports whether no other offer is being taken, and if so claims that for the caller.
-// Otherwise offer waits, in place of an earlier one of the same farm and kind.
+// Otherwise offer waits, in place of an earlier one of the same farm.
 func (h *hub) claimOffer(offer releaseOffer) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.offering {
 		h.waitingOffers = slices.DeleteFunc(h.waitingOffers, func(earlier releaseOffer) bool {
-			return earlier.held == offer.held && (earlier.keep == nil) == (offer.keep == nil)
+			return earlier.held == offer.held
 		})
 		h.waitingOffers = append(h.waitingOffers, offer)
 		return false
@@ -222,7 +214,7 @@ func (h *hub) awaitParts(fetch *releaseFetch, serial uint64) error {
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
 	if err := sendMessage(fetch.held.conn, farmwire.FrameReleaseFetch, farmwire.ReleaseFetch{Serial: serial}); err != nil {
-		return fmt.Errorf("%w: %w", errFetchNotSent, err)
+		return fmt.Errorf("farmlisten: send the release fetch: %w", err)
 	}
 	select {
 	case err := <-fetch.outcome:
@@ -277,26 +269,6 @@ func (h *hub) awaitInstall() {
 	}
 }
 
-// signKeep hands the release offer that body encodes to the keeping fetch held's farm is asked for.
-// It reports false, handing nothing, when no such fetch waits for its signed manifest or the offer is of another serial.
-func (h *hub) signKeep(held *heldFarm, body []byte) bool {
-	h.mu.Lock()
-	fetch := h.fetch
-	h.mu.Unlock()
-	if fetch == nil || fetch.held != held || !fetch.keeping {
-		return false
-	}
-	var offered farmwire.ReleaseOffer
-	if err := json.Unmarshal(body, &offered); err != nil {
-		return false
-	}
-	var manifest lymrelease.Manifest
-	if err := json.Unmarshal(offered.Manifest, &manifest); err != nil || manifest.Serial != fetch.running {
-		return false
-	}
-	return fetch.sign(lymrelease.Signed{Manifest: offered.Manifest, Signature: offered.Signature})
-}
-
 // receiveChunk appends the release chunk that body encodes to the fetch held's farm is asked for.
 // A chunk no fetch waits for is dropped.
 func (h *hub) receiveChunk(held *heldFarm, body []byte) {
@@ -314,21 +286,10 @@ func (h *hub) receiveChunk(held *heldFarm, body []byte) {
 	fetch.add(chunk)
 }
 
-// errFetchNotSent says the request for a release did not reach the farm, because its connection broke.
-var errFetchNotSent = errors.New("farmlisten: the release fetch was not sent")
-
-// errNoSignedRelease says a farm answered a keeping fetch without the signed manifest, as one of an earlier build does.
-var errNoSignedRelease = errors.New("farmlisten: the farm sent the release's parts without its signed manifest")
-
 // releaseFetch spools the parts of one release as their chunks arrive, each into a temporary file named by its part.
 type releaseFetch struct {
 	held *heldFarm
 	dir  string
-	// keeping marks a fetch of the farm's running release to keep, which takes the signed manifest ahead of any chunk.
-	// It is set before the fetch is asked for and never changes.
-	keeping bool
-	// running is the serial of the release a keeping fetch asks for, and the only one whose offer it takes as signed.
-	running uint64
 	// outcome takes nil once every part is whole, or why a chunk ended the fetch.
 	outcome chan error
 
@@ -338,8 +299,6 @@ type releaseFetch struct {
 	pending map[string]*partSpool
 	// ended is set once no further chunk is taken.
 	ended bool
-	// signed is the signed manifest a keeping fetch took, nil before it.
-	signed *lymrelease.Signed
 }
 
 // partSpool is the file one part is spooled into, and how many bytes it holds.
@@ -378,39 +337,13 @@ func (f *releaseFetch) parts() lymrelease.Parts {
 	}
 }
 
-// sign takes signed as the signed manifest of a keeping fetch, and reports whether it did.
-// It takes one only before the fetch's first chunk.
-func (f *releaseFetch) sign(signed lymrelease.Signed) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !f.keeping || f.ended || f.signed != nil {
-		return false
-	}
-	f.signed = &signed
-	return true
-}
-
-// signedRelease returns the signed manifest a keeping fetch took, and false while it took none.
-func (f *releaseFetch) signedRelease() (lymrelease.Signed, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.signed == nil {
-		return lymrelease.Signed{}, false
-	}
-	return *f.signed, true
-}
-
 // add appends chunk to its part.
 // A chunk of no pending part, or one that does not start where its part ends, ends the fetch.
-// So does one that would take its part past the size limit, and one of a keeping fetch that took no signed manifest.
+// So does one that would take its part past the size limit.
 func (f *releaseFetch) add(chunk farmwire.ReleaseChunk) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.ended {
-		return
-	}
-	if f.keeping && f.signed == nil {
-		f.end(errNoSignedRelease)
 		return
 	}
 	spool := f.pending[chunk.Part]

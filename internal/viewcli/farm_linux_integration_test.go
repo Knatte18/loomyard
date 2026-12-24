@@ -5,11 +5,9 @@
 package viewcli
 
 import (
-	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -32,50 +30,36 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
-	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
-// pairFarmMachine turns the hub's farm on and pairs a farm machine with it over SSH, through the real verbs.
-// The machine is joined first, and its record links the farm machine as its peer.
-// Nothing listens on the machine's port, so the pairing leaves the record of an unreachable machine.
-// It returns the machine's name.
+// pairFarmMachine turns the hub's farm on and records a farm machine for it, through a real gate call.
+// This machine is joined first, and its peer record links the farm machine, which no call reaches.
+// The gate call runs its one tier on this machine, so it starts no farm listener.
+// It returns the farm machine's name.
 func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	installed, err := exec.LookPath("ssh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, pathEntry := sshkit.Isolated(t, installed)
-	home := t.TempDir()
+	const peer = "farm-peer"
+	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"),
+		peerengine.Peer{Name: peer, SSH: "ssh://lymfarm@farm.lan:2222", Mode: peerengine.ModeFarmUser})
 
 	env := []string{
-		standalonestate.StateHomeEnv + "=" + stateHome, agentname.StrandNameEnv + "=",
+		standalonestate.StateHomeEnv + "=" + stateHome, agentname.StrandNameEnv + "=", gateslot.InheritEnv + "=",
 		"FABRIC_SKIP_PUSH=1", "BOARD_SKIP_GIT=1",
 	}
-	run := func(env []string, args ...string) {
+	run := func(args ...string) {
 		t.Helper()
 		out, code, err := lymbin.RunWithEnv(bin, prime, env, time.Minute, args...)
 		if err != nil || code != 0 {
 			t.Fatalf("lym %s = exit %d, %v, %s", strings.Join(args, " "), code, err, out)
 		}
 	}
-	run(env, "config", "gate", "--set", "farm.enabled=true")
-	destination := "ssh://lymfarm@127.0.0.1:" + port
-	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"),
-		peerengine.Peer{Name: "farm-peer", SSH: destination, Mode: peerengine.ModeFarmUser})
-	run(append(env, "HOME="+home, pathEntry), "gate", "farm", "pair", "--ssh", destination)
-	return "127.0.0.1-" + port
+	run("config", "gate", "--set", "farm.enabled=true", "--set", "farm.peers=["+peer+"]",
+		"--set", `tiers.tier0={command: "true", all_targets: ./..., timeout_min: 1, counter: go-json}`)
+	run("gate", "test", "--tier", "0", "--host", "local")
+	return "farm.lan-2222"
 }
 
 // TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds flips each switch of the farm panel of a paired hub.
@@ -85,17 +69,11 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	t.Parallel()
 
 	bin := lymbin.Build(t)
-	// The farm listener binds unix sockets below the hub, so the hub's path stays short.
-	hub := hubforge.CopyHub(hubforge.WithShortTempDir(t), hubforge.Shape{Anchor: "."})
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(hub.Path), "farmed"); err != nil {
 		t.Fatal(err)
 	}
 	runDir := fabriclayout.RunProcDir(hub.Path)
-	t.Cleanup(func() {
-		if _, err := runproc.EndRole(runDir, runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
-			t.Errorf("EndRole() error = %v", err)
-		}
-	})
 	stateHome := t.TempDir()
 	machine := pairFarmMachine(t, bin, hub.PrimeWorktree(), stateHome)
 	stateDir := filepath.Join(stateHome, "lym")

@@ -42,7 +42,7 @@ const (
 type FrameType byte
 
 // The frame types. Their values travel on the wire and never change.
-// The number 2 stays taken by a frame that no build sends any more.
+// The numbers 2 and 24 stay taken by frames that no build sends any more.
 const (
 	FrameHello         FrameType = 1
 	FrameHeartbeat     FrameType = 3
@@ -71,13 +71,11 @@ const (
 	FrameReleaseOffer FrameType = 18
 	FrameReleaseFetch FrameType = 19
 	FrameReleaseChunk FrameType = 20
-	// FrameReleaseHeld, FrameReleasePush, FrameReleasePushChunk and FrameRepin go from caller to farm.
+	// FrameReleaseHeld, FrameReleasePush and FrameReleasePushChunk go from caller to farm.
 	// They carry no run id.
-	// FrameRepin is also the kind of a repin request and of its answer on a listener's unix socket.
 	FrameReleaseHeld      FrameType = 21
 	FrameReleasePush      FrameType = 22
 	FrameReleasePushChunk FrameType = 23
-	FrameRepin            FrameType = 24
 	// FramePeerHello's number stays taken: the hellos of two peer services travel in their handshake, in no frame.
 	FramePeerHello FrameType = 25
 	// FramePeerOffer carries the offer exchange of two peer services, in both directions, and carries no run id.
@@ -98,6 +96,9 @@ const (
 	// FramePeerFarmData carries a piece of a farm connection's bytes between two peer services, in both directions.
 	// Its body is the bytes as they are, and it carries no run id.
 	FramePeerFarmData FrameType = 33
+	// FrameRunHold is a SocketMessage kind alone, which crosses no farm connection.
+	// It asks a listener to start no new run, and the listener's answers carry it too.
+	FrameRunHold FrameType = 34
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -131,7 +132,7 @@ type Hello struct {
 	ReleaseRefused []uint64 `json:"release_refused,omitempty"`
 	// Releases says the farm takes releases, so its caller reports the release it holds and sends no update.
 	Releases bool `json:"releases,omitempty"`
-	// ReleasePin is the public key the farm pins, in standard base64, and ReleasePinMachine the machine it came from.
+	// ReleasePin is the release key the farm's machine trusts, in standard base64, and ReleasePinMachine that machine.
 	// Both are empty while the farm holds no pin.
 	ReleasePin        string `json:"release_pin,omitempty"`
 	ReleasePinMachine string `json:"release_pin_machine,omitempty"`
@@ -212,14 +213,6 @@ type ReleasePush struct {
 	Manifest []byte `json:"manifest"`
 	// Signature is the signature over exactly those bytes.
 	Signature []byte `json:"signature"`
-}
-
-// Repin asks the farm to replace the release key it pins.
-type Repin struct {
-	// Machine is the name of the machine that asks.
-	Machine string `json:"machine"`
-	// PublicKey is the release key to pin, in standard base64.
-	PublicKey string `json:"public_key"`
 }
 
 // PeerHello is the first message each end of a peer connection sends.

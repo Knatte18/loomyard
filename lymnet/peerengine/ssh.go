@@ -1,4 +1,4 @@
-// ssh.go builds the ssh login a sender makes to a peer's farm machine.
+// ssh.go builds the ssh logins this machine makes with its own keys.
 
 package peerengine
 
@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// SSHProgram is the ssh client every login to a peer runs.
+	// SSHProgram is the ssh client every login runs.
 	SSHProgram = "ssh"
 	// SSHConnectSeconds bounds the connect of a login, so a machine that is off costs a caller no longer.
 	SSHConnectSeconds = 10

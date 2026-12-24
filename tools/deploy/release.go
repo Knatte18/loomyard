@@ -132,7 +132,7 @@ func signRelease(in releaseInput) (lymrelease.Signed, error) {
 		if !connected {
 			return lymrelease.Signed{}, errors.New("the release directory holds no release and no hub whose farm is on " +
 				"has a listener with a connected farm, so the serials already released are unknown; " +
-				"way forward: run `lym gate farm pair` in a hub whose farm is on, which starts its listener, then deploy again")
+				"way forward: run any gate call in a hub whose farm is on, which starts its listener, then deploy again")
 		}
 	}
 	return lymrelease.Sign(lymrelease.Manifest{

@@ -32,10 +32,6 @@ const FarmConnectionSocketName = "farms.sock"
 // The farm server takes the farm connections of this machine's peer service on it.
 const FarmServerSocketName = "farm.sock"
 
-// FarmRepinMarkName is the mark in a hub's farm directory that a farm start asking for a new pin leaves.
-// The hub's listener reads it.
-const FarmRepinMarkName = "repin"
-
 // FarmToolchainParent is the absolute directory that holds the farm's toolchain directory of each language.
 // It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
 const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
@@ -75,8 +71,8 @@ const FarmUpdateRecordName = "update.json"
 // The farm server removes it at its start.
 const FarmPairingsDirName = "pairings"
 
-// FarmStartLogName is the file that holds the output of the farm server a peer's login starts.
-// It lies in the directory of that peer's name under the farm's install directory.
+// FarmStartLogName is the file that holds the output of the farm server the farm user's login starts.
+// It lies in the farm's install directory.
 const FarmStartLogName = "start.log"
 
 // farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.

@@ -178,7 +178,7 @@ A panel refreshes itself every 5 seconds, and its filter is part of the page's U
 | `hubs` | 4×2 | every hub of the machine with its path, its run counts by state, one line per run in flight with halted runs in red, and the count of inbox items the operator settles, linked to the hub's `Now` layout; why a hub cannot be read; filters to the unreadable ones. A tile of two rows keeps one line per hub with its counts, drops the run lines and shows the path only on hover |
 | `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and the ten latest that ended in the last two hours, failed and blocked ones first, with their progress; on every hub's page, one group of the runs this machine runs for its peers; filters by state. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which opens its kind in the full inbox |
-| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle, slots and holders when paired with the hub and the pair command when not; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
+| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle, slots and holders when paired with the hub and how to pair it when not; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
@@ -228,7 +228,7 @@ While `gate.farm.enabled` is on, an idle farm says the next `lym gate test` star
 and a down farm shows why, with the way forward.
 The slots and holders it shows are those of this hub's peer: the slots it can take now and the runs of its own that hold them.
 It lists every farm machine of this machine by the name `lym gate farm throttle status` lists.
-A machine not paired with the hub shows the `lym gate farm pair` command that pairs it,
+A machine not paired with the hub shows how the hub becomes paired with it,
 and one whose record does not read shows why.
 A run of another hub's worktree, holding or waiting, shows without its name.
 For a hub no farm machine is paired with, the panel shows its machines alone, with no state or switch.

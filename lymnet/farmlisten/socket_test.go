@@ -4,6 +4,7 @@ package farmlisten_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -43,6 +45,62 @@ func TestSocket(t *testing.T) {
 		got := outcomeOf(t, askLease(context.Background(), paths.Socket))
 
 		requireRefusal(t, got.Err, "no farm is connected")
+	})
+
+	t.Run("AHoldRefusesNewRunsAndAnswersOnceTheActiveOnesEnded", func(t *testing.T) {
+		t.Parallel()
+		paths := listening(t)
+		serveRuns(connectFarm(t, paths.Farms, "septim", 1))
+		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+		granted := outcomeOf(t, askLease(context.Background(), paths.Socket))
+		if granted.Err != nil {
+			t.Fatalf("RequestFarmLease() error = %v", granted.Err)
+		}
+		t.Cleanup(func() { granted.Lease.Release() })
+		request := farmwire.RunRequest{
+			Tier: "unit", Commands: []farmwire.TierCommand{{Line: "true", Dir: granted.Lease.Answer().Tree}},
+			TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second,
+		}
+		run := func(tree func(io.Writer) error) error {
+			_, _, err := granted.Lease.Run(context.Background(), request, tree, io.Discard)
+			return err
+		}
+		treeEnds, ran := make(chan struct{}), make(chan error, 1)
+		go func() { ran <- run(func(io.Writer) error { <-treeEnds; return nil }) }()
+		waitState(t, paths, func(s farmlisten.State) bool { return s.ActiveRuns == 1 })
+
+		held := make(chan func(), 1)
+		go func() {
+			resume, err := farmlisten.HoldRuns(t.Context(), paths)
+			if err != nil {
+				t.Errorf("HoldRuns() error = %v", err)
+				resume = func() {}
+			}
+			held <- resume
+		}()
+		// A lease asked before the hold is in is still granted.
+		leaseRefusal := func() string {
+			got := outcomeOf(t, askLease(context.Background(), paths.Socket))
+			if got.Err == nil {
+				got.Lease.Release()
+			}
+			return farmkit.RefusalReason(got.Err)
+		}
+		waitState(t, paths, func(farmlisten.State) bool { return strings.Contains(leaseRefusal(), "restarts") })
+		select {
+		case <-held:
+			t.Fatal("HoldRuns() returned while a run was active")
+		default:
+		}
+
+		close(treeEnds)
+		if err := outcomeOf(t, ran); err != nil {
+			t.Errorf("Run() of the run asked before the hold: error = %v; want it to go on", err)
+		}
+		resume := outcomeOf(t, held)
+		requireRefusal(t, run(func(io.Writer) error { return nil }), "restarts")
+		resume()
+		waitState(t, paths, func(farmlisten.State) bool { return leaseRefusal() == "" })
 	})
 
 	t.Run("AChangedDrainFileBringsTheNextReadSooner", func(t *testing.T) {

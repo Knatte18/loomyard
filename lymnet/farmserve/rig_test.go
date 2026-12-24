@@ -36,7 +36,7 @@ func pairingOf(hub string, token []byte) farmwire.Pairing {
 // options returns the options of a run over installDir whose clock never advances.
 // The run is in the test-only mode, which stands in for the disk mounts of a farm machine.
 // Its toolchain parent is installDir, which holds no toolchain directory, and no git or tmux runs on its machine.
-// Its policy file covers the kit's peer for the kit's origin.
+// Its policy file covers the kit's peer for the kit's origin and carries the release key of netkit.Signer(1).
 func options(t *testing.T, installDir string) Options {
 	t.Helper()
 	policy := peerengine.Policy{Slots: 3, Peers: []peerengine.PolicyPeer{{
@@ -187,6 +187,7 @@ func closedBy(callerEnd *farmwire.Conn) <-chan struct{} {
 }
 
 // updaterIn returns an updater over installDir and a scheduler of one slot, whose server ends with the test.
+// Its machine trusts the release key of netkit.Signer(1).
 // A restart fails the test, since no update here is put in place.
 func updaterIn(t *testing.T, installDir string) *updater {
 	t.Helper()
@@ -199,11 +200,12 @@ func updaterIn(t *testing.T, installDir string) *updater {
 	temp := t.TempDir()
 	opts := Options{
 		InstallDir: installDir, Now: time.Now, After: time.After,
-		TempDir: func() (string, error) { return temp, nil },
+		TempDir:    func() (string, error) { return temp, nil },
+		PolicyFile: farmkit.PolicyFile(t, kitPolicy(1, farmkit.Origin)),
 	}
 	return &updater{
 		opts:     opts,
-		releases: newReleaseStore(opts.InstallDir, opts.BuildID),
+		releases: newReleaseStore(opts),
 		sched:    newScheduler(1, &fakeRoot{free: 8000}, time.Now),
 		machine:  &machine{toolchains: t.TempDir()},
 		ctx:      ctx,

@@ -21,11 +21,10 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// storeOnFarm pins the release machines' key in installDir and stores there a release with serial of the binary at lym.
+// storeOnFarm stores in installDir a release with serial of the binary at lym, signed by netkit.Signer(1).
 func storeOnFarm(t *testing.T, installDir, lym string, serial uint64) {
 	t.Helper()
 	signer := netkit.Signer(1)
-	pinRelease(t, installDir, signer)
 	ref, tar := netkit.Plugin(t, "the plugin of the release")
 	farm := lymrelease.Machine{Dirs: releaseDirs(installDir)}
 	netkit.Hold(t, farm, netkit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
@@ -72,7 +71,7 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	storeOnFarm(t, installDir, ownLym, 1)
 	ownID, err := lymrelease.FileSHA256(ownLym)
 	mustDo(t, err)
-	u.releases = newReleaseStore(installDir, ownID)
+	u.releases.buildID = ownID
 	script := scriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
 	binary, err := os.ReadFile(script)
 	if err != nil {

@@ -32,11 +32,11 @@ import (
 )
 
 // TestFarmListenAuthenticatesTheFarm serves one listener and has it hold the farm that proves the hub's token.
-// Before it, the listen verb refuses outside a hub, with the farm off and with no token.
+// Before it, the listen verb refuses outside a hub and with the farm off.
 // It also refuses with a truncated token and with a non-hex token.
 // It shuts out a farm of another token, a client that reflects its own proof and a frame with a flipped byte.
 // No side's output names a token.
-// A farm socket it cannot listen on then refuses the listener and shows its cause.
+// A farm socket it cannot listen on then refuses the listener and shows its cause, after it has made a missing token.
 func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -49,7 +49,6 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	requireRefusal(t, lym, t.TempDir(), "listen", "from a directory inside the hub's worktrees")
 	requireRefusal(t, lym, prime, "listen", "lym config gate --set farm.enabled=true")
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
-	requireRefusal(t, lym, prime, "listen", "lym gate farm pair")
 
 	token := strings.Repeat("11", 32)
 	wrongToken := strings.Repeat("22", 32)
@@ -176,8 +175,14 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(string(paths.Farms), "held"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(tokenPath); err != nil {
+		t.Fatal(err)
+	}
 	refused := "cannot listen on the socket " + string(paths.Farms)
 	requireRefusal(t, lym, prime, "listen", refused)
+	if _, err := readFarmToken(tokenPath); err != nil {
+		t.Errorf("readFarmToken() after a listen with no token = %v; want the token it made", err)
+	}
 	got := waitFarmStatus(t, lym, prime, paths, func(s farmStatusDoc) bool { return s.BindCause != "" })
 	if got.Live || !strings.Contains(got.BindCause, refused) || !strings.Contains(got.BindCause, "way forward") {
 		t.Errorf("farm status = %+v; want no live listener and a cause naming %s with its way forward", got, paths.Farms)

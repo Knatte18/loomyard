@@ -143,9 +143,7 @@
 // `gate.farm.listen` decides nothing and is empty in the template.
 // LoadConfig refuses a non-empty one that is no host:port with a port from 1 to 65535,
 // and its way forward unsets the key.
-// `gate.farm.ssh` is the SSH destination this machine starts the farm's server at, empty in the template.
-// LoadConfig refuses one that ssh would read as an option or that holds a space or control character,
-// and its way forward unsets the key.
+// `gate.farm.ssh` decides nothing and is empty in the template.
 // `gate.farm.transport` decides nothing and is `direct` in the template.
 // LoadConfig refuses any value but `direct` and `ssh`.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
@@ -156,7 +154,7 @@
 // The hub keeps the farm machine's record alone and writes no script for it.
 // `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:
 // `gate.farm.tier_parallel.<farm machine>.<tier>`, a count of at least 1.
-// So a farm paired later never takes another farm's counts.
+// So one farm never takes another farm's counts.
 // A layer's entry for a farm replaces that farm's whole tier mapping from the layer below,
 // so a machine file sets every tier count it wants for that farm.
 // It is empty in the template, and a tier with no entry for its farm runs there with the farm machine's thread count.

@@ -1,10 +1,9 @@
-// release_test.go covers the farm's pin, its stored and earlier release, its refused releases and the repin.
+// release_test.go covers the release key a farm holds its callers to, its stored and earlier release and its refusals.
 
 package farmserve
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,12 +26,6 @@ import (
 // encodedKey returns the public key of signer as a frame carries it.
 func encodedKey(signer ed25519.PrivateKey) string {
 	return base64.StdEncoding.EncodeToString(signer.Public().(ed25519.PublicKey))
-}
-
-// pinRelease writes signer's key as the pin of installDir.
-func pinRelease(t *testing.T, installDir string, signer ed25519.PrivateKey) {
-	t.Helper()
-	netkit.Pin(t, lymrelease.Machine{Dirs: releaseDirs(installDir)}, signer)
 }
 
 // storeRelease writes into dir a release signed by signer whose lym holds lym, and returns that lym's SHA-256.
@@ -71,124 +63,59 @@ func TestFarmReleaseRecords(t *testing.T) {
 	t.Parallel()
 	signer, other := netkit.Signer(1), netkit.Signer(2)
 	refusedEntry := refusedBuild{Build: strings.Repeat("c", 64), Cause: "cause", Serial: 30}
-	// farm returns a connection of a farm over an empty install directory, with the caller's end.
-	farm := func(t *testing.T) (*connection, *farmwire.Conn, *updater, string) {
-		t.Helper()
-		installDir := t.TempDir()
-		u := updaterIn(t, installDir)
-		farmEnd, callerEnd := callerPair(t)
-		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.served.updates = u
-		return c, callerEnd, u, installDir
+
+	callersOfAnotherKey := []struct {
+		name string
+		// trust has the farm of u trust what its machine does.
+		trust func(t *testing.T, u *updater)
+		// wantTrusted is how the refusal names what the farm's machine trusts.
+		wantTrusted string
+	}{
+		{"AFarmUsersServerRefusesACallerOfAnotherKeyThanItsPolicys", func(*testing.T, *updater) {}, encodedKey(signer)},
+		{"AnOwnUserServerRefusesACallerOfAnotherKeyThanItsMachines", func(t *testing.T, u *updater) {
+			receiver := netkit.Machine(t, "lym")
+			netkit.Pin(t, receiver, signer)
+			u.releases.machine = &receiver
+		}, encodedKey(signer)},
+		{"AFarmWhoseMachineTrustsNoKeyTakesNoneFromItsCaller", func(t *testing.T, u *updater) {
+			u.releases.policyFile = filepath.Join(t.TempDir(), "missing")
+		}, "no release key"},
 	}
-	helloOf := func(u *updater) farmwire.Hello {
-		var hello farmwire.Hello
-		u.releases.hello(&hello, 0)
-		return hello
+	for _, tt := range callersOfAnotherKey {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			u := updaterIn(t, t.TempDir())
+			tt.trust(t, u)
+			farmEnd, callerEnd := callerPair(t)
+			c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
+			c.served.updates = u
+			retry := make(chan time.Time)
+			var retryAfter atomic.Int64
+			c.served.opts.Now = time.Now
+			c.served.opts.After = func(wait time.Duration) <-chan time.Time {
+				retryAfter.Store(int64(wait))
+				return retry
+			}
+
+			farmFrame(t, c, farmwire.FrameReleaseHeld, farmwire.ReleaseHeld{Machine: "lap", PublicKey: encodedKey(other)})
+
+			var state farmwire.ProvisionState
+			frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
+			mustDo(t, json.Unmarshal(frame.Body, &state))
+			close(retry)
+			c.served.running.Wait()
+			// The farm hears of no change of its machine's trust, so the connection closes for the caller to be judged anew.
+			if retryAfter.Load() <= 0 {
+				t.Fatal("the refused caller's connection is never closed; want a close after the retry span")
+			}
+			if _, err := farmkit.Receive(t, callerEnd); err == nil {
+				t.Error("Receive() after the retry span = nil error; want the connection closed")
+			}
+			if state.Ready || !strings.Contains(state.Down, tt.wantTrusted) || !strings.Contains(state.Down, encodedKey(other)) {
+				t.Errorf("provision state = %+v; want it down with a cause naming %q and the caller's key", state, tt.wantTrusted)
+			}
+		})
 	}
-
-	t.Run("TheFirstReportedKeyIsPinned", func(t *testing.T) {
-		t.Parallel()
-		c, _, u, _ := farm(t)
-
-		farmFrame(t, c, farmwire.FrameReleaseHeld, farmwire.ReleaseHeld{Machine: "desk", PublicKey: encodedKey(signer)})
-
-		if hello := helloOf(u); hello.ReleasePin != encodedKey(signer) || hello.ReleasePinMachine != "desk" {
-			t.Errorf("Hello pin = %q of %q; want %q of %q", hello.ReleasePin, hello.ReleasePinMachine, encodedKey(signer), "desk")
-		}
-	})
-
-	t.Run("ACallerOfAnotherKeyIsRefusedRuns", func(t *testing.T) {
-		t.Parallel()
-		c, callerEnd, _, installDir := farm(t)
-		pinRelease(t, installDir, signer)
-
-		farmFrame(t, c, farmwire.FrameReleaseHeld, farmwire.ReleaseHeld{Machine: "lap", PublicKey: encodedKey(other)})
-
-		var state farmwire.ProvisionState
-		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
-		mustDo(t, json.Unmarshal(frame.Body, &state))
-		c.served.running.Wait()
-		if state.Ready || !strings.Contains(state.Down, encodedKey(signer)) || !strings.Contains(state.Down, encodedKey(other)) {
-			t.Errorf("provision state = %+v; want it down with a cause naming both keys", state)
-		}
-	})
-
-	t.Run("AnOwnUserFarmKeepsToTheKeyItsMachineTrusts", func(t *testing.T) {
-		t.Parallel()
-		c, callerEnd, u, _ := farm(t)
-		receiver := netkit.Machine(t, "lym")
-		netkit.Pin(t, receiver, signer)
-		u.opts.OwnUser = &OwnUser{Release: receiver}
-		u.releases.machine = &receiver
-		retry := make(chan time.Time)
-		var retryAfter atomic.Int64
-		c.served.opts.Now = time.Now
-		c.served.opts.After = func(wait time.Duration) <-chan time.Time {
-			retryAfter.Store(int64(wait))
-			return retry
-		}
-
-		farmFrame(t, c, farmwire.FrameRepin, farmwire.Repin{Machine: "lap", PublicKey: encodedKey(other)})
-		farmFrame(t, c, farmwire.FrameReleaseHeld, farmwire.ReleaseHeld{Machine: "lap", PublicKey: encodedKey(other)})
-
-		var state farmwire.ProvisionState
-		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
-		mustDo(t, json.Unmarshal(frame.Body, &state))
-		close(retry)
-		c.served.running.Wait()
-		// The farm hears of no change of its machine's trust, so the connection closes for the caller to be judged anew.
-		if retryAfter.Load() <= 0 {
-			t.Fatal("the refused caller's connection is never closed; want a close after the retry span")
-		}
-		if _, err := farmkit.Receive(t, callerEnd); err == nil {
-			t.Error("Receive() after the retry span = nil error; want the connection closed")
-		}
-		if state.Ready || !strings.Contains(state.Down, encodedKey(signer)) || !strings.Contains(state.Down, encodedKey(other)) {
-			t.Errorf("provision state = %+v; want it down with a cause naming both keys", state)
-		}
-		if pin, _, err := lymrelease.ReadPin(receiver.Dirs); err != nil || !pin.PublicKey.Equal(signer.Public()) {
-			t.Errorf("the machine's pin after a caller's repin = %+v, %v; want the operator's kept", pin, err)
-		}
-	})
-
-	t.Run("ARepinToThePinnedKeyKeepsTheRecords", func(t *testing.T) {
-		t.Parallel()
-		c, _, _, installDir := farm(t)
-		pinRelease(t, installDir, signer)
-		release := releaseDirs(installDir).ReleaseDir()
-		storeRelease(t, release, signer, 20, "lym")
-		changeUpdateRecord(installDir, func(record *updateRecord) { record.Refused = []refusedBuild{refusedEntry} })
-
-		farmFrame(t, c, farmwire.FrameRepin, farmwire.Repin{Machine: "desk", PublicKey: encodedKey(signer)})
-
-		refused := readUpdateRecord(installDir).Refused
-		if got := storedSerial(t, release); got != 20 || !slices.Equal(refused, []refusedBuild{refusedEntry}) {
-			t.Errorf("stored serial = %d, refused = %v; want 20 and %v", got, refused, refusedEntry)
-		}
-	})
-
-	t.Run("ARepinToAnotherKeyDropsTheOldKeysRecords", func(t *testing.T) {
-		t.Parallel()
-		c, callerEnd, u, installDir := farm(t)
-		pinRelease(t, installDir, signer)
-		release := releaseDirs(installDir).ReleaseDir()
-		u.releases = newReleaseStore(installDir, storeRelease(t, release, signer, 20, "lym"))
-		changeUpdateRecord(installDir, func(record *updateRecord) { record.Refused = []refusedBuild{refusedEntry} })
-		closed := closedBy(callerEnd)
-
-		farmFrame(t, c, farmwire.FrameRepin, farmwire.Repin{Machine: "lap", PublicKey: encodedKey(other)})
-
-		awaited(t, closed, "close of the caller's connection")
-		hello, refused := helloOf(u), readUpdateRecord(installDir).Refused
-		if got := storedSerial(t, release); got != 0 || len(refused) != 0 {
-			t.Errorf("stored serial = %d, refused = %v; want the release and the entries gone", got, refused)
-		}
-		if hello.ReleasePin != encodedKey(other) || hello.ReleaseRunning != 0 {
-			t.Errorf("Hello = pin %q, running %d; want pin %q and no running release",
-				hello.ReleasePin, hello.ReleaseRunning, encodedKey(other))
-		}
-	})
 
 	refusals := []struct {
 		name string
@@ -253,81 +180,40 @@ func TestFarmReleaseRecords(t *testing.T) {
 		})
 	}
 
-	t.Run("AReleaseBelowTheStoredOneIsNotStored", func(t *testing.T) {
-		t.Parallel()
-		installDir := t.TempDir()
-		pinRelease(t, installDir, signer)
-		release := releaseDirs(installDir).ReleaseDir()
-		storeRelease(t, release, signer, 30, "newer lym")
-		lower := filepath.Join(t.TempDir(), "release")
-		storeRelease(t, lower, signer, 20, "lym")
-		signed, _, err := lymrelease.ReadRelease(lower)
-		mustDo(t, err)
-		incoming := &incomingRelease{signed: signed, tarPath: filepath.Join(lower, netdirs.ReleasePluginTarFileName)}
+	storedReleases := []struct {
+		name string
+		// storedSigner signed the stored release of serial 30.
+		storedSigner ed25519.PrivateKey
+		wantStored   uint64
+	}{
+		{"AReleaseBelowTheStoredOneIsNotStored", signer, 30},
+		{"AStoredReleaseOfAKeyNoLongerTrustedGivesWayToALowerSerial", other, 20},
+	}
+	for _, tt := range storedReleases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			installDir := t.TempDir()
+			release := releaseDirs(installDir).ReleaseDir()
+			storeRelease(t, release, tt.storedSigner, 30, "newer lym")
+			lower := filepath.Join(t.TempDir(), "release")
+			storeRelease(t, lower, signer, 20, "lym")
+			signed, _, err := lymrelease.ReadRelease(lower)
+			mustDo(t, err)
+			incoming := &incomingRelease{signed: signed, tarPath: filepath.Join(lower, netdirs.ReleasePluginTarFileName)}
 
-		err = newReleaseStore(installDir, "").store(incoming, false)
+			err = updaterIn(t, installDir).releases.store(incoming, false)
 
-		if got := storedSerial(t, release); err == nil || got != 30 {
-			t.Errorf("store() error = %v, stored serial = %d; want an error and the stored 30", err, got)
-		}
-	})
-
-	t.Run("ARepinRefusesTheOtherCallersOfTheOldKeyAndClosesThoseItRefused", func(t *testing.T) {
-		t.Parallel()
-		c, callerEnd, u, installDir := farm(t)
-		pinRelease(t, installDir, signer)
-		// reporting returns the caller's end of another connection, followed as a served one is, that reported key.
-		// It returns the causes the farm sends that caller and the close of its connection.
-		reporting := func(key ed25519.PrivateKey) (<-chan string, <-chan struct{}) {
-			farmEnd, callerEnd := callerPair(t)
-			followed := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-			followed.served.updates = u
-			ctx, cancel := context.WithCancel(context.Background())
-			followed.ctx = ctx
-			changed, unwatch := u.releases.watch()
-			var following sync.WaitGroup
-			following.Go(func() { followed.followRecords(changed) })
-			t.Cleanup(func() {
-				cancel()
-				following.Wait()
-				unwatch()
-			})
-			causes, closed := make(chan string, 1), make(chan struct{})
-			go func() {
-				defer close(closed)
-				for {
-					frame, err := callerEnd.Receive()
-					if err != nil {
-						return
-					}
-					var state farmwire.ProvisionState
-					if frame.Type == farmwire.FrameProvisionState && json.Unmarshal(frame.Body, &state) == nil {
-						causes <- state.Down
-					}
-				}
-			}()
-			farmFrame(t, followed, farmwire.FrameReleaseHeld, farmwire.ReleaseHeld{Machine: "lap", PublicKey: encodedKey(key)})
-			return causes, closed
-		}
-		oldKey, _ := reporting(signer)
-		newKey, newKeyClosed := reporting(other)
-		awaited(t, newKey, "refusal of the caller of another key")
-		repinnerClosed := closedBy(callerEnd)
-
-		farmFrame(t, c, farmwire.FrameRepin, farmwire.Repin{Machine: "desk", PublicKey: encodedKey(other)})
-
-		awaited(t, repinnerClosed, "close of the repinning caller's connection")
-		if cause := awaited(t, oldKey, "refusal of the caller of the old key"); !strings.Contains(cause, encodedKey(other)) {
-			t.Errorf("cause = %q; want it to name the new pin", cause)
-		}
-		awaited(t, newKeyClosed, "close of the caller whose key is now pinned")
-	})
+			if got := storedSerial(t, release); (err == nil) != (tt.wantStored == 20) || got != tt.wantStored {
+				t.Errorf("store() error = %v, stored serial = %d; want the stored %d", err, got, tt.wantStored)
+			}
+		})
+	}
 
 	t.Run("TheHelloNamesOnlyTheRefusalsAboveTheRunningRelease", func(t *testing.T) {
 		t.Parallel()
 		installDir := t.TempDir()
-		pinRelease(t, installDir, signer)
-		build := storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "lym")
+		u := updaterIn(t, installDir)
+		u.releases.buildID = storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "lym")
 		changeUpdateRecord(installDir, func(record *updateRecord) {
 			record.refuseRelease(strings.Repeat("a", 64), 10, "older")
 			record.refuseRelease(refusedEntry.Build, refusedEntry.Serial, refusedEntry.Cause)
@@ -335,7 +221,7 @@ func TestFarmReleaseRecords(t *testing.T) {
 		})
 		var hello farmwire.Hello
 
-		newReleaseStore(installDir, build).hello(&hello, 0)
+		u.releases.hello(&hello, 0)
 
 		want := []farmwire.ReleaseRefusal{{Serial: 30, Build: refusedEntry.Build, Cause: "cause"}}
 		if hello.ReleaseRunning != 20 || !slices.Equal(hello.ReleaseRefused, []uint64{30}) ||

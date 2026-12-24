@@ -241,8 +241,6 @@ These keep a Python tier run on this machine, naming the reason on stderr:
 - an anchor worktree whose toolchain the listener could not read, as one with no `.venv`;
   the line names that and the `gate.build` command that makes the `.venv`.
 
-`lym gate farm pair` reads the anchor's toolchain too, and when it cannot, it names the `gate.build` command the same way.
-
 The listener drains once the anchor's toolchain resolves to another version than the one it provisions,
 so the next gate call starts a listener that provisions the rebuilt one.
 

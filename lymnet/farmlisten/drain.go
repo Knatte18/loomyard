@@ -167,6 +167,7 @@ func (h *hub) startDrain(cause string) []*socketClient {
 	h.record.Draining, h.record.DrainCause = true, cause
 	h.record.ActiveRuns = h.activeRuns()
 	h.writeRecord()
+	h.answerHolds()
 	if len(h.clients) == 0 {
 		close(h.idle)
 	}
@@ -178,28 +179,39 @@ func (h *hub) drainRefusal() string {
 	return context.Cause(h.draining).Error()
 }
 
-// admit counts client's lease, and reports false when the listener drains.
-func (h *hub) admit(client *socketClient) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.draining.Err() != nil {
-		return false
+// closedRefusal returns why the listener starts nothing new, and "" while it may; the caller holds mu.
+func (h *hub) closedRefusal() string {
+	switch {
+	case h.draining.Err() != nil:
+		return h.drainRefusal()
+	case h.holds > 0:
+		return holdRefusal
 	}
-	h.clients[client] = clientLeasing
-	return true
+	return ""
 }
 
-// startRelaying counts client's run as active, and reports false when a drain has turned the client down.
-func (h *hub) startRelaying(client *socketClient) bool {
+// admit counts client's lease and returns "", or returns why the listener turns it down.
+func (h *hub) admit(client *socketClient) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, counted := h.clients[client]; !counted {
-		return false
+	if refusal := h.closedRefusal(); refusal != "" {
+		return refusal
+	}
+	h.clients[client] = clientLeasing
+	return ""
+}
+
+// startRelaying counts client's run as active and returns "", or returns why the listener turns the run down.
+func (h *hub) startRelaying(client *socketClient) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if refusal := h.closedRefusal(); refusal != "" {
+		return refusal
 	}
 	h.clients[client] = clientUploading
 	h.record.ActiveRuns = h.activeRuns()
 	h.writeRecord()
-	return true
+	return ""
 }
 
 // uploaded marks client's tree as ended, so a drain waits for its run.
@@ -225,6 +237,7 @@ func (h *hub) runEnded(client *socketClient) {
 	h.clients[client] = clientLeasing
 	h.record.ActiveRuns = h.activeRuns()
 	h.writeRecord()
+	h.answerHolds()
 }
 
 // leave stops counting client; later calls do nothing.
@@ -239,6 +252,7 @@ func (h *hub) leave(client *socketClient) {
 	if phase != clientLeasing {
 		h.record.ActiveRuns = h.activeRuns()
 		h.writeRecord()
+		h.answerHolds()
 	}
 	if h.draining.Err() != nil && len(h.clients) == 0 {
 		close(h.idle)

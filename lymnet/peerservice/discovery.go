@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -84,6 +85,13 @@ type Discovery struct {
 	// FarmServer is this machine's farm server, which takes the farm connections of its linked peers.
 	// Nil takes none, and tells each peer so.
 	FarmServer FarmEnd
+	// HoldFarmRuns has this machine's farm server grant no new run, and returns once no run holds its slots.
+	// The server grants runs again once resume is called.
+	// Nil holds none.
+	HoldFarmRuns func(ctx context.Context) (resume func(), err error)
+	// Build is the SHA-256 in hex of the lym this program runs.
+	// Run ends for a restart once the lym at Release.Lym is another; empty never does.
+	Build string
 
 	// roundEnded, when set, is called once a round of dials has ended and the next one can start.
 	roundEnded func()
@@ -116,6 +124,9 @@ type Discovery struct {
 	// hubsHeld are this machine's hubs as the keeper last read them, and farmHubsRead says that reading still stands.
 	hubsHeld     []Hub
 	farmHubsRead bool
+
+	// draining says that Run is about to end for a restart, so no farm connection opens.
+	draining atomic.Bool
 }
 
 // Kick wakes the loop of Run for a pass that checks each open link and dials each peer of the current status at once.
@@ -139,16 +150,6 @@ func (d *Discovery) kickChannel() chan struct{} {
 	return d.kicks
 }
 
-// installedChannel returns the channel that takes a signal once a release is installed, made at first use.
-func (d *Discovery) installedChannel() chan struct{} {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.installed == nil {
-		d.installed = make(chan struct{}, 1)
-	}
-	return d.installed
-}
-
 // loop is the state of one Run: the listeners it holds and the work its goroutines do.
 type loop struct {
 	discovery *Discovery
@@ -168,6 +169,8 @@ type loop struct {
 
 	// socket is the listener on the link socket, nil while there is none; the goroutine of Run alone uses it.
 	socket net.Listener
+	// lymSeen is the installed lym's file as last hashed, nil before the first; the goroutine of Run alone uses it.
+	lymSeen os.FileInfo
 	// sshDialling reports that a round of SSH sessions opens.
 	sshDialling atomic.Bool
 }
@@ -178,8 +181,9 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // Run runs discovery until ctx ends and then returns nil, ending every link.
 // It reads the peer record at each round.
 // On a machine that has not joined it ends every link and listener and returns ErrNotJoined.
-// Once it installed a release a peer pushed, it waits until no exchange or link is mid-frame.
-// It then ends every link and returns ErrInstalled.
+// Once another lym is installed, by a peer's release or any other way, it takes no new run.
+// It then waits until no run its farm connections carry is active.
+// At last it ends every link between two frames and returns ErrInstalled.
 // Each recheck and each Kick also wakes every open link.
 // It reads the tailnet status at its start and again every minute, and every ten seconds after a read that failed.
 // It listens on the discovery port of each tailnet address of this machine and on no other address.
@@ -206,6 +210,16 @@ func (d *Discovery) Run(ctx context.Context) error {
 		listeners: map[netip.Addr]net.Listener{},
 		slots:     make(chan struct{}, maxExchanges),
 	}
+	d.draining.Store(false)
+	// drained takes the end of the drain, whose resume runs once stop has ended every farm connection.
+	drained := make(chan func(), 1)
+	defer func() {
+		select {
+		case resume := <-drained:
+			resume()
+		default:
+		}
+	}()
 	defer running.stop()
 	after := d.afterFunc()
 	kicks := d.kickChannel()
@@ -228,12 +242,19 @@ func (d *Discovery) Run(ctx context.Context) error {
 				return err
 			}
 			timer = after(wait)
+			running.checkBuild()
 		case <-kicks:
 			d.wakeLinks()
+			running.checkBuild()
 			if err := running.kicked(); err != nil {
 				return err
 			}
 		case <-installed:
+			if !d.draining.Swap(true) {
+				running.work.Go(func() { drained <- running.drain() })
+			}
+		case resume := <-drained:
+			drained <- resume
 			d.frames.Lock()
 			cancel()
 			d.frames.Unlock()

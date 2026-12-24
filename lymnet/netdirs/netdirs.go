@@ -58,6 +58,13 @@ const PeerRecordName = "peers.json"
 // Its lock sits beside it.
 const PeerPendingName = "pending.json"
 
+// FarmFailedReleaseName is the record in the peers directory of the release whose farm server failed to start here.
+const FarmFailedReleaseName = "farm-release-failed.json"
+
+// FarmLoginKeyName is this machine's key for the login to its own farm user, in the credential directory.
+// The public half sits beside it with a `.pub` suffix.
+const FarmLoginKeyName = "farm-login"
+
 // PeerServiceLockName is the lock file in the peers directory that the running peer service holds.
 // A second service finds it held and ends.
 const PeerServiceLockName = "peer-service.lock"
@@ -104,15 +111,12 @@ const PeerTailnetFeedName = "tailnet-status.json"
 const FarmSetupRecordDir = "/var/lib/lymfarm-setup"
 
 // PeerSetupRecordName is the file in the setup record directory that the peer setup script writes as its last step.
-// It holds the script's revision, the boot it ran in and the SSH port it set.
+// It holds the script's revision, the SSH port it set and the release key it wrote into the farm user's login.
 const PeerSetupRecordName = "peer-setup.json"
 
 // WindowsSetupRecordName is the file in the setup record directory that the Windows host script writes as its last step.
 // It holds the script's revision, the port it set and the size of the RAM root it mounted.
 const WindowsSetupRecordName = "windows-setup.json"
-
-// BootIDFile is the file that holds the id of the machine's current boot, which differs after every boot.
-const BootIDFile = "/proc/sys/kernel/random/boot_id"
 
 // MemInfoFile is the file whose MemTotal line holds the machine's memory, which sizes the farm's RAM root.
 const MemInfoFile = "/proc/meminfo"
@@ -120,30 +124,6 @@ const MemInfoFile = "/proc/meminfo"
 // PeerKeyPrefix opens the name of this machine's key for a peer in the credential directory;
 // the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.
 const PeerKeyPrefix = "peer-"
-
-// PeerDeploysDirName is the directory in the peers directory that holds a directory per peer, under its machine name.
-// That directory keeps what this machine's deploys over SSH to the peer's farm machine leave.
-// Every hub on this machine that deploys there shares it.
-const PeerDeploysDirName = "deploys"
-
-// DeployKeptDirName is the release directory in a peer's deploy directory.
-// It keeps the release whose farm server last served there, with that release's lym beside its files.
-// A deploy whose check fails swaps back to it.
-const DeployKeptDirName = "kept"
-
-// DeployLymName is the file in the kept release directory that holds the kept release's lym.
-const DeployLymName = "lym"
-
-// DeployFailedName is the record in a peer's deploy directory of the last release that failed its check there.
-// No release up to its serial is pushed to that farm machine again.
-const DeployFailedName = "failed.json"
-
-// DeployPendingName is the record in a peer's deploy directory of a release whose install or check there has not ended.
-// A listener that starts while it is there takes the check up.
-const DeployPendingName = "pending.json"
-
-// DeployLockName is the lock file in a peer's deploy directory that a deploy holds from its install to its check's end.
-const DeployLockName = "deploy.lock"
 
 // PeerDiscoveryPort is the port the peer discovery of a farm machine listens on.
 // The Windows logon task proxies it on the host's tailnet address alone.
@@ -176,9 +156,9 @@ const FarmStatusDir = "/var/lib/lymfarm-status"
 // The farm machine's setup creates it for the farm user, readable by that user alone.
 const FarmInstallDir = "/var/lib/lymfarm"
 
-// FarmUserName is the farm machine's farm user: the unprivileged account the hub logs in as over SSH.
+// FarmUserName is the farm machine's farm user, an unprivileged account.
 // The farm server and every run's commands run as it.
-// The farm machine's setup creates it, and its SSH key is never authorized for root.
+// The farm machine's setup creates it, and the machine alone holds a key that logs in as it.
 const FarmUserName = "lymfarm"
 
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
@@ -196,8 +176,8 @@ const FarmServerName = "lym"
 // FarmLoginDir is the absolute directory on a farm-user machine, owned by root, that holds the farm user's login.
 const FarmLoginDir = "/usr/local/lib/lymfarm"
 
-// FarmLoginName is the file in the login directory that a farm-user machine's authorized keys name.
-// Every peer's key runs it as its forced command.
+// FarmLoginName is the file in the login directory that the farm user's one authorized key runs as its forced command.
+// That key is the machine's own.
 // The peer setup script writes it, owned by root, so no lym and no farm user can change it.
 const FarmLoginName = "login"
 

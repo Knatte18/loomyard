@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
@@ -25,7 +26,17 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 	sched := newScheduler(3, &fakeRoot{free: 8000}, func() time.Time { return started })
 	ctx, end := context.WithCancel(context.Background())
 	dir := t.TempDir()
-	s := &server{opts: Options{StatusDir: dir}, sched: sched, links: newPeerLinks(), ctx: ctx}
+	// The server runs release 20 and refused release 30.
+	opts := options(t, t.TempDir())
+	opts.StatusDir = dir
+	opts.BuildID = storeRelease(t, releaseDirs(opts.InstallDir).ReleaseDir(), netkit.Signer(1), 20, "own lym")
+	refused := farmwire.ReleaseRefusal{Serial: 30, Build: strings.Repeat("b", 64), Cause: "its probe failed"}
+	mustDo(t, writeUpdateRecord(opts.InstallDir, func(record *updateRecord) {
+		record.refuseRelease(refused.Build, refused.Serial, refused.Cause)
+	}))
+	s := &server{
+		opts: opts, sched: sched, links: newPeerLinks(), ctx: ctx, updates: &updater{releases: newReleaseStore(opts)},
+	}
 	changed, unwatch := sched.watch()
 	defer unwatch()
 	kept := make(chan struct{})
@@ -95,14 +106,21 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 
 	end()
 	<-kept
-	recorded(0)
+	if got := recorded(0).Refused; !slices.Equal(got, []farmwire.ReleaseRefusal{refused}) {
+		t.Errorf("the refused releases once the server ended = %+v; want %+v", got, refused)
+	}
+	if record, _, err := readPeerRuns(dir); err != nil || record.Release != 20 {
+		t.Errorf("the running release once the server ended = %d, %v; want 20", record.Release, err)
+	}
 }
 
 func TestTheFarmWindowSaysWhetherTheFarmRunsWhenItsServerIsGoneOrItsRecordIsBroken(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	dir, broken := t.TempDir(), t.TempDir()
-	mustDo(t, WritePeerRuns(dir, []string{"neve"}, []PeerRun{{Peer: "neve", Hub: "LYM", Tier: "tier1", Slots: []int{1}}}))
+	mustDo(t, WritePeerRuns(dir, PeerRuns{
+		Connected: []string{"neve"}, Runs: []PeerRun{{Peer: "neve", Hub: "LYM", Tier: "tier1", Slots: []int{1}}},
+	}))
 	path := filepath.Join(dir, netdirs.FarmStatusRecordName)
 	data, err := os.ReadFile(path)
 	mustDo(t, err)
@@ -123,7 +141,7 @@ func TestTheFarmWindowSaysWhetherTheFarmRunsWhenItsServerIsGoneOrItsRecordIsBrok
 	}
 	want := []string{
 		"The farm is not running: no farm server runs on this machine. Keep this window open: closing it stops the farm.",
-		"Once this machine's setup steps have run, it starts when a linked machine next sends it a run.",
+		"Once this machine's setup steps have run, its peer service starts it.",
 	}
 	if got := WatchLines(gone, goneErr, true, time.Now()); !slices.Equal(got, want) {
 		t.Errorf("WatchLines() with no server = %q; want %q", got, want)

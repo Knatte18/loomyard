@@ -21,8 +21,8 @@
 // It has discovery hand the farm connections of its peers' hubs to this machine's farm server.
 // Its links carry the mail of the Host's Mail, and none when the Host has no Mail.
 // It runs discovery again after a minute when it returns an error.
-// A discovery that installed a release a peer pushed ends the service,
-// and the mode restarts as the installed lym under the same arguments, so its unit's main process stays.
+// Once the installed lym is another build than its own, discovery waits for the runs it relays and ends the service.
+// The mode then restarts as the installed lym under the same arguments, so its unit's main process stays.
 // On a machine that has not joined, discovery ends the service too.
 // The mode then exits with RunningExit, which the unit never restarts.
 // The mode's `-test-listen`, `-test-peer` and `-test-recheck` flags have two services meet over loopback addresses.
@@ -30,6 +30,20 @@
 // It holds a lock in the peers directory, so a second peer service ends with ErrRunning.
 // In a WSL distribution with no tailscale of its own the mode has discovery read the Windows host's status feed.
 // The tailnet-feed mode writes that feed.
+//
+// # Server steps
+//
+// The peer service also keeps its machine's own farm server, through ServerSteps.
+// It starts the server while the peer record holds a farm role, and stops it once the role goes and no run is active.
+// In own-user mode it acts through the server's unit, and otherwise through the login to the farm user.
+// It does nothing until the unit is loaded, or the peer setup script of this build has run.
+// It puts the shared release in through the login when no server runs.
+// It does so too when a server that holds no run has let ten minutes pass without taking or refusing the release.
+// A server that serves first holds its grants, so no run is ended for a release.
+// A release whose server fails to start is recorded as failed.
+// The farm then stays down until a newer release is shared or the record is lifted.
+// A failed step is tried again after a wait that doubles from a minute to fifteen.
+// A change of the peer record has it tried at once.
 //
 // # Units
 //
@@ -83,14 +97,14 @@
 // Shared release below covers that.
 // A request to update to another build by its SHA-256 alone is refused, and its caller is granted no run.
 // A push is refused, and its caller granted no run, when its release fails a check.
-// The release must verify against the pin and be of the server's platform.
+// The release must verify against the release key the farm's machine trusts and be of the server's platform.
 // Its serial must be above the running and pending ones, and the release must not be refused for good already.
 // The farm judges the release so again once its plugin tar arrived,
 // and it neither stores nor swaps to a release below the stored one's serial.
 // A push of the release the server runs closes the connection.
 // A push of the release the farm takes from another caller is refused, and its connection closed once that update ends.
 // The plugin tar arrives into a file in the install directory and must unpack to the manifest's tree hash.
-// A release that fails that check, or the pin's once more, is dropped and its connection closed.
+// A release that fails that check, or the key's once more, is dropped and its connection closed.
 // A release whose lym the server runs already comes without it.
 // The server stores that release at once and closes the connection.
 // It takes one update at a time, and takes the next as soon as the last one ended, with no gap between them.
@@ -117,22 +131,19 @@
 // It keeps the latest refused builds within a bound, each with its own cause, and drops the oldest past it.
 // A release pushed while another is taken is refused, and its connection is closed once that one ends.
 // A lost connection, a chunk out of order or a binary that does not match gives an update up before it arrived whole.
-// A repin to another key gives up a pending update of the old key whose swap has not begun.
 // A start removes what an earlier server left in the install directory of releases it received or stored.
 //
 // # Release
 //
-// The farm keeps a pinned release key and at most one stored release in its install directory.
+// The farm takes releases of one key, the one its machine trusts, and never one of a caller.
+// A farm user's server reads that key in the policy, and an own-user server in its machine's own pin.
+// A caller of another key is granted no run, and is told both keys.
+// Its connection closes after a wait, so it connects again and is judged anew.
+// The farm keeps at most one stored release in its install directory.
 // It keeps the record of one earlier release too, the release whose lym is the previous binary.
 // Every change of them runs under a lock file in the install directory, beside the release directory.
-// The first caller that reports a release key has it pinned.
-// A caller of another key is granted no run, and is told both keys.
-// A repin to another key drops the stored and earlier release that do not verify against it.
-// It also clears every refused build and closes its connection, so the caller is told the new pin.
-// Every other connection is judged anew.
-// One whose key now differs is refused runs, and one refused for its key that now matches is closed.
-// A repin to the pinned key changes nothing.
-// The farm runs the stored release when it verifies against the pin and its lym is the server's own build.
+// A stored release of a key the machine no longer trusts holds back no other release, whatever its serial.
+// The farm runs the stored release when it verifies against that key and its lym is the server's own build.
 // A farm user's server unpacks the stored plugin tar at its start.
 // It never runs a release whose tar does not match the manifest's tree hash.
 // It offers the release it runs, as the signed manifest alone, to each caller that reports an older one or none.
@@ -140,7 +151,7 @@
 // When the farm stores a release, it offers it again to each connected caller.
 // A caller that fetches the offered release is sent its plugin tar and the server's own binary.
 // A caller that fetches the running release unoffered is sent its offer first, so it gets the signed manifest.
-// The Hello names the pin, the running release's serial, the pending one's,
+// The Hello names the trusted key, the running release's serial, the pending one's,
 // and each release refused above the running one with its cause.
 // A release is refused by its lym's build and its serial, in the update record.
 // Giving the stored release up records it so, and then makes the earlier release the stored one or removes both.
@@ -152,7 +163,7 @@
 // A farm user's server reads the release share of its machine at its start, at each change of the share and on a timer.
 // The timer's wait doubles from five seconds to a minute, and a change sets it back.
 // The operator's peer service copies the release the machine holds there, with its lym, which the farm user may read.
-// The server takes the release there when it verifies against the pin for this platform.
+// The server takes the release there when it verifies against the trusted key for this platform.
 // Its serial must be above the stored, running and pending ones, and neither its build nor its serial refused for good.
 // It copies the plugin tar into the install directory, which must unpack to the manifest's tree hash.
 // A release whose lym the server runs already is then stored, and offered to each caller as a stored release is.
@@ -223,7 +234,6 @@
 // A machine that refuses it, or the namespaces, ranges or mapping ahead of it, serves no peer.
 // The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
 // The peer record states the policy, so the farm role and whom it covers hold at every lease here too.
-// The server trusts the release key its machine trusts, so a caller neither pins nor repins one.
 // A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
 // The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
 // Its machine may also install a release by another way, such as a deploy there or a listener of its own hubs.
@@ -243,6 +253,8 @@
 // The server runs the farm end of the handshake with the pairing's token over it, says Hello and serves runs.
 // A hub has one connection at a time, and a new one ends the earlier one.
 // A pairing is held in memory alone.
+// A connection that opens with the hold line in a pairing's place holds every new grant until it closes.
+// The server answers it once no run holds slots, and FarmServer.HoldRuns is its client.
 // A start removes the pairings an earlier build stored, a `-swapped` start too, and connects to none of their addresses.
 //
 // # Policy
@@ -276,13 +288,14 @@
 //
 // # Entry
 //
-// A peer's SSH login as the farm user runs the farm user's login as its forced command.
-// That login installs a release itself and hands every other command to `lym farm entry <peer>`, which RunEntry serves.
-// It refuses a peer the policy does not cover before anything else.
-// It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
-// `start` starts the server detached and hands it nothing, and a start while one serves ends at once.
-// It appends the server's output to a log in the peer's directory under the install directory, and prints the log's path.
-// `packages <name>…` prints the named OS packages the machine lacks.
+// The operator's user logs in to the farm user over the machine's own loopback sshd, with a key made for that alone.
+// The key's authorized-key line runs the farm user's login as its forced command and admits loopback addresses only.
+// That login installs a release itself and hands every other command to `lym farm entry`, which RunEntry serves.
+// RunEntry serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
+// `start` starts the server detached and ends once a server serves, at once when one ran already.
+// A server that ends before it serves fails the start with what the server wrote.
+// Each start appends the server's output to a log in the install directory.
+// `stop` ends the server and returns once its lock is free.
 // Any other command is refused with the words that are served.
 //
 // # Leases
@@ -341,6 +354,7 @@
 // The server writes a record of its connected peers and the runs that hold its slots at every change of either.
 // Each run carries the sending machine, its hub, the tier and the slot numbers.
 // It also carries the start and the sender's expected duration.
+// The record names the serial of the release the server runs, the releases it refused and whether it takes an update.
 // The record lies in a directory of its own, outside the install directory and the RAM root, and every runner masks it.
 // The peer setup script that `lym peer start` writes makes that directory on a farm-user machine.
 // The operator's user reads the record there.

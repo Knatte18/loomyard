@@ -16,7 +16,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/lymnet/farmlisten"
 )
 
@@ -74,7 +73,7 @@ type FarmPeerRow struct {
 type FarmMachineRow struct {
 	// Name is the farm machine's host and SSH port, joined by a dash.
 	Name string
-	// SSHAddress is the host and port of the machine's SSH destination, as a pairing names them.
+	// SSHAddress is the host and port of the machine's SSH destination.
 	SSHAddress string
 	// Paired reports that the machine is paired with the hub.
 	Paired bool
@@ -92,7 +91,7 @@ type farmPanel struct{}
 // farmMachineView is one farm machine as the panel shows it.
 type farmMachineView struct {
 	Name string
-	// Paired reports that the machine is paired with the hub, and SSHAddress is what the pair command names otherwise.
+	// Paired reports that the machine is paired with the hub, and SSHAddress names it where it is not.
 	Paired     bool
 	SSHAddress string
 	Until      string
@@ -112,8 +111,6 @@ type farmPage struct {
 	// Unpaired reports that no farm machine is paired with this machine, and HubPaired that one is paired with the hub.
 	Unpaired  bool
 	HubPaired bool
-	// PairUser is the user a pairing's SSH destination logs in as.
-	PairUser string
 	// State is the farm's state: up, idle or down.
 	State string
 	// Idle and Down, why the farm takes no run, are shown while the farm is on.
@@ -149,12 +146,11 @@ func (farmPanel) Smallest() Size {
 
 // Render implements Panel.
 // A tile of two rows shows the farm's state, the farm switch, one line per machine and one line per peer.
-// A hub no farm machine is paired with shows its machines alone, each with the pair command for the hub.
+// A hub no farm machine is paired with shows its machines alone, each naming how it becomes paired with the hub.
 // Below them every hub shows this machine's peers.
 func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	page := farmPage{
 		Compact:   request.Size.Height <= 2,
-		PairUser:  lymdirs.FarmUserName,
 		ActionURL: hubURL(request.Hub.Shortname) + "/a",
 	}
 	markup, err := request.template("farm.html", farmTemplate())

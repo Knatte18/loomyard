@@ -1,9 +1,11 @@
 // socket.go declares the unix socket farms connect on and serves the one that gate calls reach the farm through.
 // Each gate call's connection carries one lease and the runs under it, one after another.
+// A connection may carry a hold on the listener's runs instead.
 
 package farmlisten
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -148,7 +150,6 @@ func (c *socketClient) finish(result *farmwire.RunResult) {
 
 // serveClient leases slots for the gate call on conn, relays each run the call sends under the lease, and closes conn.
 // A call that closes its end cancels its lease or run.
-// A connection that opens with a repin request is answered and closed instead.
 func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	var reading sync.WaitGroup
 	defer reading.Wait()
@@ -192,8 +193,9 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		return
 	}
 	client := &socketClient{encoder: json.NewEncoder(conn)}
-	if first.Kind == farmwire.FrameRepin {
-		h.answerRepin(client, peer, first.Protocol)
+	// A hold comes from a program of another build than this one, so its protocol version is not compared.
+	if first.Kind == farmwire.FrameRunHold {
+		h.serveHold(ctx, client)
 		return
 	}
 	if first.Kind != farmwire.FrameLeaseRequest || first.LeaseRequest == nil {
@@ -209,8 +211,8 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		client.refuse(refusal)
 		return
 	}
-	if !h.admit(client) {
-		client.refuse(h.drainRefusal())
+	if refusal := h.admit(client); refusal != "" {
+		client.refuse(refusal)
 		return
 	}
 	defer h.leave(client)
@@ -232,7 +234,8 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	case ctx.Err() != nil:
 		return
 	case err != nil:
-		client.refuse(err.Error())
+		// A held listener's farm connections end once its runs have, so the hold is the cause to name.
+		client.refuse(cmp.Or(h.heldRefusal(), err.Error()))
 		return
 	}
 	if err := client.answer(answer); err != nil || relay == nil {
@@ -249,7 +252,8 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			return
 		case <-relay.farm.lost:
 			// Nothing of the next run has run, so a farm lost here refuses the lease.
-			client.refuse(fmt.Sprintf("the connection to the farm on %s was lost before the run started", relay.farm.farm.Machine))
+			client.refuse(cmp.Or(h.heldRefusal(),
+				fmt.Sprintf("the connection to the farm on %s was lost before the run started", relay.farm.farm.Machine)))
 			return
 		case <-ctx.Done():
 			return
@@ -271,8 +275,8 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 				named.Language, named.Version, provisioned.Version, named.Version))
 			return
 		}
-		if h.draining.Err() != nil || !h.startRelaying(client) {
-			client.refuse(h.drainRefusal())
+		if refusal := h.startRelaying(client); refusal != "" {
+			client.refuse(refusal)
 			return
 		}
 		if followUp {

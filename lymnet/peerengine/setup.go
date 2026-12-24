@@ -34,9 +34,9 @@ const (
 	sshdDropInDir = "/etc/ssh/sshd_config.d"
 	// sshdDropInName is the drop-in file the script owns whole.
 	sshdDropInName = "10-lymfarm.conf"
-	// farmVerb is the word of the lym command line that opens a farm mode, as in `lym farm entry <peer>`.
+	// farmVerb is the word of the lym command line that opens a farm mode, as in `lym farm entry`.
 	farmVerb = "farm"
-	// peerKeyCommentPrefix opens the comment of a peer's line in the farm user's authorized keys.
+	// peerKeyCommentPrefix opens the comment of a peer's line in the operator's authorized keys.
 	peerKeyCommentPrefix = "lym-peer-"
 	// highestPort is the highest TCP port number.
 	highestPort = 65535
@@ -83,7 +83,7 @@ type RootStepScripts struct {
 
 // WriteRootSteps writes the root-step scripts that steps names, into the peers directory beside the record.
 // With the Windows script of a farm it also writes the farm window's script, which the logon task opens.
-// Each script carries no peer and no hub: the policy and the peers' keys reach sshd through the policy file alone.
+// Each script carries no peer and no hub, and the farm user's login key reaches sshd through the policy file alone.
 // It refuses a call without Dirs.Lym or with a port outside 1 to 65535, as a wiring fault of its caller.
 // It writes each script through a temporary file and a rename, and returns the paths of those it wrote.
 func WriteRootSteps(dirs Dirs, steps RootSteps) (RootStepScripts, error) {
@@ -163,7 +163,7 @@ func shellQuote(s string) string {
 }
 
 // authorizedKey returns the type and base64 data of publicKey, parsed and marshaled again.
-// No option, comment or second line of a peer's key reaches the line the keys mode prints.
+// No option, comment or second line of publicKey is in what it returns.
 func authorizedKey(publicKey string) (string, error) {
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey))
 	if err != nil {
@@ -184,8 +184,8 @@ func sshdDropInText(port string) string {
 		"Port " + port,
 		"PermitRootLogin no",
 		"GatewayPorts no",
-		"AllowTcpForwarding remote",
-		// A setting apart from AllowTcpForwarding that defaults to yes: no peer's key may reach a unix-socket forward.
+		"AllowTcpForwarding no",
+		// A setting apart from AllowTcpForwarding that defaults to yes: no key may reach a unix-socket forward.
 		"AllowStreamLocalForwarding no",
 		"ClientAliveInterval " + strconv.Itoa(SSHAliveSeconds),
 		"ClientAliveCountMax " + strconv.Itoa(SSHAliveCount),
@@ -283,7 +283,7 @@ func (b *scriptBuilder) writeFile(target, content, mode, owner string) {
 
 // renderSetupScript returns the peer setup script.
 // The script sets sshd to listen on steps.Port and to ask for the farm user's keys.
-// The script holds no policy and no peer key, and runs nothing the farm user can write as root:
+// The script holds no policy and no login key, and runs nothing the farm user can write as root:
 // each command in the install directory runs behind runuser, and the installed lym is only read as root.
 func renderSetupScript(dirs Dirs, steps RootSteps) (string, error) {
 	trust, linked, err := lymrelease.Trusted(dirs.Release)
@@ -347,10 +347,10 @@ func renderSetupScript(dirs Dirs, steps RootSteps) (string, error) {
 	b.add("install -d -o root -g root -m 0755 " + netdirs.FarmLoginDir)
 	b.writeFile(loginPath(), LoginScript(netdirs.FarmInstallDir, trusted, lymrelease.ThisPlatform()), "0755", "root:root")
 	b.writeFile(keysCommandPath(), keysWrapperScript(netdirs.FarmInstallDir), "0755", "root:root")
-	// Before sshd's settings change, so a farm user's lym without the keys mode never locks the peers out.
+	// Before sshd's settings change, so sshd never asks a farm user's lym that has no keys mode.
 	b.refuseWhen("! "+runAsFarmUser+keysCommandPath()+" "+netdirs.FarmUserName+" >/dev/null 2>&1",
 		"the farm user's lym at "+path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName)+" does not answer its keys mode, "+
-			"so sshd could not ask it for the peers' keys; "+
+			"so sshd could not ask it for the farm user's login key; "+
 			"way forward: run `lym peer start` on this machine with a lym of this build, which writes the policy anew, then run this script again")
 
 	b.add("home=$(getent passwd " + netdirs.FarmUserName + " | cut -d: -f6)")
@@ -370,13 +370,12 @@ func renderSetupScript(dirs Dirs, steps RootSteps) (string, error) {
 	b.add("ss -ltn | grep -q ':" + steps.Port + " ' || { printf '%s\\n' " + shellQuote("sshd does not listen on port "+steps.Port) + " >&2; exit 1; }")
 
 	b.add("install -d -o root -g root -m 0755 " + netdirs.FarmSetupRecordDir)
-	b.add("boot=$(cat " + netdirs.BootIDFile + " 2>/dev/null || true)")
 	b.add(`file=$(mktemp ` + netdirs.FarmSetupRecordDir + `/.tmp-XXXXXX)`)
 	releaseKey := ""
 	if linked {
 		releaseKey = lymrelease.EncodeKey(trusted)
 	}
-	b.add(`printf '{"revision":%s,"boot":"%s","port":"%s","release_key":"%s"}\n' "$revision" "$boot" ` +
+	b.add(`printf '{"revision":%s,"port":"%s","release_key":"%s"}\n' "$revision" ` +
 		steps.Port + " " + shellQuote(releaseKey) + ` >"$file"`)
 	b.add(`chown root:root "$file"`)
 	b.add(`chmod 0644 "$file"`)

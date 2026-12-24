@@ -38,9 +38,8 @@ Each clause below names what holds it.
   It acts there as the peer's own id with no capability, so a planted link leads it no further than the run could go;
   held by review alone.
   The caches lie on disk in this mode, under the install directory, while every run's own files stay in RAM.
-- Never root: root in the farm's WSL distribution reaches the Windows host's files, so the hub logs in as the farm user alone.
-  A start probe in `lymnet/farmserve` refuses a server run as root, which that package's tests hold,
-  and `internal/gatecli` refuses an SSH destination of any other user, which its tests hold.
+- Never root: root in the farm's WSL distribution reaches the Windows host's files, so the farm's server runs as the farm user or the operator's own.
+  A start probe in `lymnet/farmserve` refuses a server run as root, which that package's tests hold.
   Under a farm user a run's commands share the server's user, so every runner masks the server's install directory
   and starts the commands with no capability; `lymnet/farmserve`'s namespace tests hold both.
 - Root steps lie in two scripts the farm machine's `lym` writes, the Windows script and the peer setup script:
@@ -58,15 +57,16 @@ Each clause below names what holds it.
   and only when its record says it sends; the server holds its policy at every lease.
   The server takes the peer's name from the key its peer service proved, never from what the sender says.
 - Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,
-  and refuse a peer their machine's record holds no link with.
+  and `lym peer link` refuses a peer its machine's record holds no link with.
   `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` holds the entry's refusals.
   The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`, which the peer setup script writes owned by root.
-  A peer's key reaches sshd through its keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone;
+  Only the machine's own key opens it, from a loopback address, and no run is taken under that key.
+  The key reaches sshd through its keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone;
   the farm user's `authorized_keys` stays empty and root-owned.
   The login serves `release-install` itself, installing only a release the trusted key signed and running no `lym`,
   and hands every other word to `lym farm entry`.
   `TestAProbedReleaseIsInstalled` in `internal/farmlive` holds its refusal of an unsigned release.
-  `TestAPeersLoginIsHeldToItsForcedCommand` in `lymnet/farmserve` holds a real sshd to the forced command,
+  `TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone` in `lymnet/farmserve` holds a real sshd to the forced command,
   to no port forward and to the refusal of an unnamed key.
   Keepalive and the service's own start rest on sshd(8), held by review alone.
 - Which of the caller's files travel: held by review alone; no test enforces it.

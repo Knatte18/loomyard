@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
-	"github.com/Knatte18/lymnet/sshdest"
 	"github.com/Knatte18/lymnet/tailnet"
 )
 
@@ -39,7 +38,8 @@ const unlinkedWayForward = "way forward: the operator, from a shell outside any 
 // It carries the meeting record's `linked` and `mail` state too, both false with no meeting.
 // A record of meetings that does not read is named under `meetings_error`.
 // A peer with no open link, and a machine that was refused one, carries why.
-// Run inside a hub, it also names the gate.farm.peers entries and the gate.farm.ssh that no linked peer covers.
+// A release this machine's farm server refused or failed to start on is named with its cause.
+// Run inside a hub, it also names the gate.farm.peers entries that no linked peer covers.
 func runList(out io.Writer, d deps, cwd string) int {
 	dirs, err := d.dirs()
 	if err != nil {
@@ -141,6 +141,7 @@ func runList(out io.Writer, d deps, cwd string) int {
 		}
 		result["root_steps"] = lines
 	}
+	addFarmReleases(result, d, dirs)
 
 	if len(record.KeptOff) > 0 {
 		machine, err := d.machine()
@@ -170,6 +171,32 @@ func runList(out io.Writer, d deps, cwd string) int {
 		}
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// addFarmReleases adds to result the release whose farm server failed to start on this machine.
+// It also adds the releases the running farm server refused.
+// Each carries its cause and ways forward, and nothing is added where there is none.
+func addFarmReleases(result map[string]any, d deps, dirs peerengine.Dirs) {
+	failed, found, err := peerengine.ReadFailedRelease(dirs)
+	switch {
+	case err != nil:
+		result["farm_release_error"] = err.Error() + "; way forward: run `lym peer start` on this machine, which removes that record"
+	case found:
+		result["farm_release_failed"] = fmt.Sprintf("the farm server of release %d did not start, so this machine's farm stays down: %s; "+
+			"way forward: deploy a newer release, or mend that cause on this machine and run `lym peer start` here", failed.Serial, failed.Cause)
+	}
+	status, err := d.farmStatus(dirs.State)
+	if err != nil {
+		result["farm_status_error"] = err.Error() + "; way forward: remove that file, which the farm server writes anew"
+	}
+	refusals := make([]string, len(status.Refused))
+	for i, refused := range status.Refused {
+		refusals[i] = fmt.Sprintf("the farm server refused release %d and serves on with the lym it runs: %s; "+
+			"way forward: deploy a newer release", refused.Serial, refused.Cause)
+	}
+	if len(refusals) > 0 {
+		result["farm_releases_refused"] = refusals
+	}
 }
 
 // causeText returns why no link stands with peer, with the way forward where the operator has one.
@@ -226,7 +253,7 @@ func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, 
 		}
 		choice := farmcore.ChoosePeer(farmcore.PeerFacts{
 			Joined: record.Joined, Send: record.Send,
-			Machine: machine, FarmUser: lymdirs.FarmUserName, Peers: hub.Peers, SSH: hub.SSH, Entries: entries,
+			Machine: machine, FarmUser: lymdirs.FarmUserName, Peers: hub.Peers, Entries: entries,
 		})
 		if cause := noFarmCause(hub, choice); cause != "" {
 			lines = append(lines, "hub "+hub.Shortname+": its gate runs stay on this machine, which keeps its row "+hub.Scoper+
@@ -259,7 +286,7 @@ func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 		return gateslot.FarmEnabledKeyName() + " is off; way forward: from the prime of the hub, run `lym config gate --set " +
 			gateslot.FarmEnabledKey + "=true`"
 	case !hub.Paired:
-		return "the hub holds no farm token; way forward: from the prime of the hub, run `lym gate farm pair`, which makes it"
+		return "the hub holds no farm token, which its next gate call with the farm on makes"
 	case !hub.FarmLanguage:
 		return "its language row " + hub.Scoper + " names no farm language; way forward: set gate.scoper of the hub to a row that names one"
 	}
@@ -272,15 +299,12 @@ func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
 			"on this machine from a shell outside any lym session"
 	case farmcore.PeerNoneLinked:
 		return "this machine is linked with no peer; " + unlinkedWayForward
-	case farmcore.PeerSSHUnmatched:
-		return gateslot.FarmSSHKeyName() + " matches no one linked peer by user, host and port, and " + gateslot.FarmPeersKeyName() +
-			" is unset; way forward: set " + gateslot.FarmPeersKeyName() + " from the prime to the peers the hub's runs may go to"
+	case farmcore.PeerUnnamed:
+		return gateslot.FarmPeersKeyName() + " is unset; way forward: set " + gateslot.FarmPeersKeyName() +
+			" from the prime to the peers the hub's runs may go to"
 	case farmcore.PeerUnlisted:
 		return gateslot.FarmPeersKeyName() + " names no peer this machine is linked with; way forward: add a linked peer " +
 			"to it from the prime, or have the operator run `lym peer join` on a listed one from a shell outside any lym session"
-	case farmcore.PeerUnreachable:
-		return gateslot.FarmSSHKeyName() + " alone names " + strings.Join(choice.Skipped, ", ") +
-			", which takes no login of the farm user; way forward: name it in " + gateslot.FarmPeersKeyName() + " from the prime"
 	case farmcore.PeerNotFarming:
 		return "no linked peer the hub lists runs tier runs for this machine (" + strings.Join(choice.NotFarming, ", ") +
 			"); way forward: the operator, from a shell outside any lym session, runs `" + peerengine.FarmForCommand(nil, choice.Machine) +
@@ -324,9 +348,6 @@ func localBeamsOf(prime *lymcwd.Location) ([]string, error) {
 }
 
 // unlinkedHubPeers returns one line for each gate.farm.peers entry other than machine that no linked peer holds.
-// It adds one line for a gate.farm.ssh that no linked peer matches by user, host and port,
-// or that several match while gate.farm.peers names none, since the hub then has no peer.
-// A peer that serves as its own user counts as a match only when gate.farm.peers names it.
 func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []string {
 	var lines []string
 	for _, name := range hub.Peers {
@@ -336,34 +357,6 @@ func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []s
 		if !slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool { return peer.Name == name }) {
 			lines = append(lines, gateslot.FarmPeersKeyName()+" names "+name+", which no linked peer matches; "+unlinkedWayForward)
 		}
-	}
-	if hub.SSH == "" {
-		return lines
-	}
-	hubEndpoint, hubParsed := sshdest.Parse(hub.SSH)
-	matches := 0
-	var ownUserMatches []string
-	for _, peer := range record.Peers {
-		endpoint, parsed := sshdest.Parse(peer.SSH)
-		if !hubParsed || !parsed || endpoint != hubEndpoint {
-			continue
-		}
-		if peer.Mode == peerengine.ModeOwnUser && !slices.Contains(hub.Peers, peer.Name) {
-			ownUserMatches = append(ownUserMatches, peer.Name)
-			continue
-		}
-		matches++
-	}
-	switch {
-	case matches == 0 && len(ownUserMatches) > 0:
-		lines = append(lines, gateslot.FarmSSHKeyName()+" "+hub.SSH+" matches "+strings.Join(ownUserMatches, ", ")+
-			", which serves as its own user and is linked to a hub by "+gateslot.FarmPeersKeyName()+" alone; "+
-			"way forward: set "+gateslot.FarmPeersKeyName()+" from the prime to name it")
-	case matches == 0:
-		lines = append(lines, gateslot.FarmSSHKeyName()+" "+hub.SSH+" matches no linked peer by user, host and port; "+unlinkedWayForward)
-	case matches > 1 && len(hub.Peers) == 0:
-		lines = append(lines, gateslot.FarmSSHKeyName()+" "+hub.SSH+" matches several linked peers by user, host and port; "+
-			"way forward: set "+gateslot.FarmPeersKeyName()+" from the prime to the peers the hub's runs may go to")
 	}
 	return lines
 }

@@ -1,5 +1,5 @@
-// login.go renders the farm user's login, the forced command of every peer's key on a farm-user machine.
-// It also writes the release payload a caller sends that login to install a release.
+// login.go renders the farm user's login, the forced command of the machine's own key for that user.
+// It also writes the release payload that login installs a release from.
 
 package peerengine
 
@@ -19,9 +19,12 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
-// ReleaseInstallWord is the command a caller asks the farm user's login for to install the release payload on its stdin.
-// The login serves it itself, so a lym on the farm machine that cannot serve or take a release never stands in its way.
+// ReleaseInstallWord is the command that has the farm user's login install the release payload on its stdin.
+// The login serves it itself, so a lym of the farm user that cannot serve or take a release never stands in its way.
 const ReleaseInstallWord = "release-install"
+
+// installRetry is the step by which the operator has a refused install tried again.
+const installRetry = "run `lym peer start` on this machine, after which its peer service installs the release again"
 
 // The members of a release payload, a tar stream.
 const (
@@ -47,15 +50,15 @@ func loginPath() string {
 	return path.Join(netdirs.FarmLoginDir, netdirs.FarmLoginName)
 }
 
-// LoginScript returns the farm user's login, the program every peer's key runs.
-// The peer's machine name is its argument.
+// LoginScript returns the farm user's login, the program the machine's own key for that user runs.
+// It takes no argument.
 // A login that asks for ReleaseInstallWord installs the release payload on its stdin and runs no lym.
 // The release must be signed by trusted and built for platform, and its lym must hash to the value its manifest names.
 // The login leaves the plugin tar unchecked, since its tree hash is out of reach of a shell.
 // The farm server checks it at its start, and reports no running release for one that differs from the manifest.
 // The install stops the running farm server and keeps the installed lym and release as the previous ones.
 // It then puts the new ones in place, the lym last.
-// A release of any serial installs, so a caller can swap a farm machine back to the release it ran before.
+// It compares no serial, so whether the release is newer is for the caller to know.
 // Any other login runs the farm entry of the farm server in installDir.
 // A nil trusted refuses every install, for a machine that trusts no release key.
 func LoginScript(installDir string, trusted ed25519.PublicKey, platform string) string {
@@ -63,11 +66,10 @@ func LoginScript(installDir string, trusted ed25519.PublicKey, platform string) 
 	var b scriptBuilder
 	b.add("#!/bin/sh")
 	b.add("# The farm user's login, which the peer setup script writes owned by root.")
-	b.add("# It installs a release a peer sends without running lym, and hands every other command to the farm entry.")
+	b.add("# It installs a release without running lym, and hands every other command to the farm entry.")
 	b.add("set -eu")
-	b.add(`peer=$1`)
 	b.add(`if [ "${` + OriginalCommandEnv + `:-}" != ` + ReleaseInstallWord + ` ]; then`)
-	b.add("  exec " + shellQuote(server) + " " + farmVerb + " " + FarmEntryMode + ` "$peer"`)
+	b.add("  exec " + shellQuote(server) + " " + farmVerb + " " + FarmEntryMode)
 	b.add("fi")
 	b.add("refuse() {")
 	b.add(`  printf '%s\n' "$1" >&2`)
@@ -83,17 +85,18 @@ func LoginScript(installDir string, trusted ed25519.PublicKey, platform string) 
 	encoded := lymrelease.EncodeKey(trusted)
 	der := base64.StdEncoding.EncodeToString(append(bytes.Clone(ed25519KeyDERPrefix), trusted...))
 	b.add("command -v openssl >/dev/null 2>&1 || refuse " +
-		shellQuote("openssl is missing on this farm machine, so its login checks no release signature; way forward: install openssl there, then deploy again"))
+		shellQuote("openssl is missing on this machine, so the farm user's login checks no release signature; "+
+			"way forward: install openssl, then "+installRetry))
 	b.add("umask 077")
 	b.add("cd " + shellQuote(installDir))
 	b.add(`stage=$(mktemp -d ` + shellQuote(stagePrefix+"XXXXXX") + ")")
 	b.add(`trap 'rm -rf "$stage"' EXIT`)
 	members := strings.Join([]string{payloadManifest, payloadSignature, payloadPlugin, payloadLym}, " ")
 	b.add("head -c " + strconv.Itoa(maxPayloadBytes) + ` | tar -x -f - -C "$stage" ` + members + " || refuse " +
-		shellQuote("the release payload is no tar of "+members+"; way forward: deploy again"))
+		shellQuote("the release payload is no tar of "+members+"; way forward: "+installRetry))
 	b.add("for part in " + members + "; do")
 	b.add(`  if [ -L "$stage/$part" ] || [ ! -f "$stage/$part" ]; then`)
-	b.add(`    refuse "the release payload holds no file $part; way forward: deploy again"`)
+	b.add(`    refuse "the release payload holds no file $part; way forward: "` + shellQuote(installRetry))
 	b.add("  fi")
 	b.add("done")
 	b.add(`printf '%s\n' '-----BEGIN PUBLIC KEY-----' ` + shellQuote(der) + ` '-----END PUBLIC KEY-----' >"$stage/key.pem"`)
@@ -108,14 +111,14 @@ func LoginScript(installDir string, trusted ed25519.PublicKey, platform string) 
 	b.add(`  refuse "the release is built for platform $(field platform), not ` + platform + `; way forward: deploy a release built for ` + platform + `"`)
 	b.add("fi")
 	b.add(`if [ "$(sha256sum "$stage/` + payloadLym + `" | cut -d ' ' -f 1)" != "$(field lym_sha256)" ]; then`)
-	b.add("  refuse " + shellQuote("the lym of the release does not hash to the SHA-256 its manifest names; way forward: deploy again"))
+	b.add("  refuse " + shellQuote("the lym of the release does not hash to the SHA-256 its manifest names; way forward: "+installRetry))
 	b.add("fi")
-	for _, line := range serverLockLines("deploy again") {
+	for _, line := range serverLockLines("have the operator run lym peer start on this machine") {
 		b.add(line)
 	}
 	b.add("exec 8>>" + netdirs.ReleaseInstallLockName)
 	b.add("flock -w 60 8 || refuse " + shellQuote("another change of the farm's release records holds "+
-		netdirs.ReleaseInstallLockName+"; way forward: deploy again"))
+		netdirs.ReleaseInstallLockName+"; way forward: "+installRetry))
 	b.add(`mkdir "$stage/release"`)
 	b.add(`mv "$stage/` + payloadManifest + `" "$stage/release/` + netdirs.ReleaseManifestFileName + `"`)
 	b.add(`mv "$stage/` + payloadSignature + `" "$stage/release/` + netdirs.ReleaseSignatureFileName + `"`)

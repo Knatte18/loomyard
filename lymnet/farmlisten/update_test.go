@@ -6,13 +6,10 @@ package farmlisten_test
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -315,7 +312,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		send(t, conn, frameOf(farmwire.FrameReleaseOffer, 0, farmwire.ReleaseOffer{Manifest: newer.Manifest, Signature: newer.Signature}))
 		receiveMessage[farmwire.ReleaseFetch](t, conn, farmwire.FrameReleaseFetch)
 		record := waitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-		for _, want := range []string{keyOf(other), keyOf(signer), "vault", "lym gate farm start --repin"} {
+		for _, want := range []string{keyOf(other), keyOf(signer), "vault", "lym machine release trust"} {
 			if got := record.Farms[0].ReleaseDown; !strings.Contains(got, want) {
 				t.Errorf("ReleaseDown = %q; want it to name %q", got, want)
 			}
@@ -325,73 +322,6 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			t.Errorf("frame after the fetch = type %d; want no push", frame.Type)
 		}
 	})
-
-	t.Run("ARepinMarkIsSentUntilAHelloNamesTheKeyAsPinned", func(t *testing.T) {
-		t.Parallel()
-		machine := netkit.Machine(t, path)
-		netkit.OwnKey(t, machine, signer)
-		opts, _ := start(t, path, &machine)
-		if err := os.MkdirAll(filepath.Dir(opts.Paths.Repin), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(opts.Paths.Repin, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		conn := greetAs(t, opts.Paths.Farms, releasesHello(build, 0))
-
-		asked := receiveMessage[farmwire.Repin](t, conn, farmwire.FrameRepin)
-		if want := (farmwire.Repin{Machine: name, PublicKey: keyOf(signer)}); asked != want {
-			t.Errorf("repin = %+v; want %+v", asked, want)
-		}
-		receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
-		conn.Close()
-		waitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
-		pinned := releasesHello(build, 0)
-		pinned.ReleasePin = keyOf(signer)
-		conn = greetAs(t, opts.Paths.Farms, pinned)
-		receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
-		if _, err := os.Stat(opts.Paths.Repin); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Stat(repin mark) error = %v; want the mark removed", err)
-		}
-	})
-
-	askedRepins := []struct {
-		name, pinned string
-		wantMark     bool
-	}{
-		{"AnAskedRepinReachesTheHeldFarm", keyOf(other), true},
-		{"AnAskedRepinOfThePinnedKeyIsSentAndRemovesTheMark", keyOf(signer), false},
-		{"AnAskedRepinOfAFarmThatNamedNoPinRemovesTheMark", "", false},
-	}
-	for _, tt := range askedRepins {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			machine := netkit.Machine(t, path)
-			netkit.OwnKey(t, machine, signer)
-			opts, _ := start(t, path, &machine)
-			hello := releasesHello(build, 0)
-			hello.ReleasePin = tt.pinned
-			conn := greetAs(t, opts.Paths.Farms, hello)
-			receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
-			receiveMessage[farmwire.Provision](t, conn, farmwire.FrameProvision)
-
-			if err := farmlisten.MarkRepin(opts.Paths); err != nil {
-				t.Fatal(err)
-			}
-			if err := farmlisten.AskRepin(context.Background(), opts.Paths); err != nil {
-				t.Fatal(err)
-			}
-
-			asked := receiveMessage[farmwire.Repin](t, conn, farmwire.FrameRepin)
-			if want := (farmwire.Repin{Machine: name, PublicKey: keyOf(signer)}); asked != want {
-				t.Errorf("repin = %+v; want %+v", asked, want)
-			}
-			if _, err := os.Stat(opts.Paths.Repin); (err == nil) != tt.wantMark {
-				t.Errorf("Stat(repin mark) error = %v; want the mark kept %v", err, tt.wantMark)
-			}
-		})
-	}
 
 	pushedNothing := []struct {
 		name    string

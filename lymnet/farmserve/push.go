@@ -1,5 +1,5 @@
 // push.go takes the release a caller pushes: its signed manifest and its plugin tar.
-// The farm checks both against its pin before it stores the release or takes the release's lym as an update.
+// The farm checks both against the key its machine trusts before it stores the release or takes its lym as an update.
 
 package farmserve
 
@@ -96,25 +96,23 @@ func (r *incomingRelease) discard() {
 	}
 }
 
-// verifyPushed returns the manifest of signed when the farm's pinned key signed it for this platform.
+// verifyPushed returns the manifest of signed when the key the farm's machine trusts signed it for this platform.
 // Its error says why the farm takes no such release, with the way forward.
 func (c *connection) verifyPushed(signed lymrelease.Signed) (lymrelease.Manifest, error) {
-	pin, pinned, err := c.served.updates.releases.trusted()
+	key, trusting, err := c.served.updates.releases.trusted()
 	switch {
 	case err != nil:
-		return lymrelease.Manifest{}, fmt.Errorf("the farm cannot read its release pin: %w; "+
+		return lymrelease.Manifest{}, fmt.Errorf("the farm cannot read the release key its machine trusts: %w; "+
 			"way forward: fix the cause on the farm machine", err)
-	case !pinned && c.pinFailure != nil:
-		return lymrelease.Manifest{}, fmt.Errorf("the farm pins no release key: %w; "+
-			"way forward: fix the cause on the farm machine, after which the caller's next connection reports again", c.pinFailure)
-	case !pinned:
-		return lymrelease.Manifest{}, errors.New("the caller sent no readable release report before its push; " +
-			"way forward: its next connection reports again")
+	case !trusting:
+		return lymrelease.Manifest{}, errors.New("the farm's machine trusts no release key; way forward: the operator runs " +
+			"`lym machine release trust` there, from a shell outside any lym session")
 	}
-	manifest, err := lymrelease.Verify(signed, pin.PublicKey, lymrelease.ThisPlatform())
+	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
 	if err != nil {
 		return lymrelease.Manifest{}, fmt.Errorf("%w; way forward: deploy a lym for the farm's platform signed by the key "+
-			"the farm pins, or run `lym gate farm start --repin` from a machine whose key the farm is to pin", err)
+			"its machine trusts, or the operator makes both machines trust one key with `lym machine release trust`, "+
+			"from a shell outside any lym session", err)
 	}
 	return manifest, nil
 }
@@ -220,7 +218,7 @@ func (c *connection) receivePlugin(body []byte) {
 	if err == nil {
 		err = release.checkPlugin(c.served.updates.opts.TempDir)
 	}
-	// A repin may have replaced the pin while the plugin tar arrived.
+	// The operator may have had the machine trust another key while the plugin tar arrived.
 	if err == nil {
 		_, err = c.verifyPushed(release.signed)
 	}

@@ -136,11 +136,6 @@
 // Each of the two travels in order from offset 0, and its last chunk is marked.
 // A push of a release whose lym is the build the Hello names sends no chunk of lym.
 //
-// A FrameRepin holding a Repin asks the farm to replace its pin with the key it names.
-// A start asks its listener for that repin over the unix socket, in a SocketMessage of kind FrameRepin.
-// The listener answers in a SocketMessage of that kind holding a LeaseAnswer.
-// The answer's Refusal is empty once the repin is taken.
-//
 // A farm offers a signed release to its caller in a FrameReleaseOffer holding a ReleaseOffer.
 // A caller that wants it sends a FrameReleaseFetch holding a ReleaseFetch, which names the offered serial.
 // The farm answers with FrameReleaseChunk frames, each a ReleaseChunk of at most MaxChunkBytes of one part.
@@ -198,7 +193,7 @@
 // Hello is the farm's first frame after the proofs.
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
 // ReleaseOffer carries a release's signed manifest, ReleaseFetch asks for its parts, and ReleaseChunk carries one piece.
-// ReleaseHeld reports the release a caller holds, ReleasePush opens a push of one, and Repin names a key to pin.
+// ReleaseHeld reports the release a caller holds, and ReleasePush opens a push of one.
 // The server's modes are frozen too, among them refuse-release and its flag, as are the probe mode's exit codes:
 // a server or a login script of one build runs a lym of another with them.
 // The handshake and these messages never change their shape in a later build, but for fields appended to Hello.

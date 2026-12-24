@@ -4,10 +4,8 @@ package gatecli
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -36,35 +33,6 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
-
-// TestFarmStartRepinRefuses pins the refusals of a start asked to repin, which come before any hub is resolved.
-// It sets the process's environment through t.Setenv, so it does not run in parallel.
-func TestFarmStartRepinRefuses(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name string
-		want []string
-	}{
-		{"OnAMachineThatTrustsNoKey", []string{"lym machine release key", "lym machine release trust"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
-			var out bytes.Buffer
-
-			code := runFarmStart(context.Background(), &out, true)
-
-			if code == 0 {
-				t.Errorf("runFarmStart(repin) = 0; want a refusal, output %q", out.String())
-			}
-			for _, want := range tt.want {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("runFarmStart(repin) output = %q; want it to name %q", out.String(), want)
-				}
-			}
-		})
-	}
-}
 
 func TestEnsureFarmToken(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -218,7 +186,7 @@ func TestFarmStatusNamesTheHoldOfTheFarmsQueue(t *testing.T) {
 	}
 }
 
-// A listener's record is read as the listener wrote it, at a clock the row sets, with a start stamp where a row says so.
+// A listener's record is read as the listener wrote it, at a clock the row sets.
 // A row sets the fields of the one call it makes.
 func TestListener(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -232,7 +200,7 @@ func TestListener(t *testing.T) {
 	template := gateslot.FarmConfig{
 		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{}, Peers: []string{},
 	}
-	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
+	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Transport: gateslot.FarmTransportDirect}}
 	disabled := paired
 	disabled.Farm.Enabled = false
 	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
@@ -246,13 +214,10 @@ func TestListener(t *testing.T) {
 		noListener, draining bool
 		connected            *farmlisten.Farm
 		asksForFarm          bool
-		// chosen says the leaser asks the hub's chosen peer, whose server a gate call starts over SSH, and peer names that peer.
-		chosen bool
-		peer   string
+		// peer names the peer the leaser asks.
+		peer string
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
-		// startAgo is how long before the reading a gate call started the farm's server over SSH; 0 means none did.
-		startAgo time.Duration
 		// wantErr is what the error holds.
 		// wantPending says it wraps errListenerPending, and otherwise wantExpected says it wraps errFarmExpected.
 		wantErr                   []string
@@ -275,15 +240,9 @@ func TestListener(t *testing.T) {
 	}{
 		{name: "AFreshListenerAwaitsItsFirstDialOfAnyPeer", call: callFarm, asksForFarm: true,
 			wantErr: []string{"the farm listener started at"}, wantExpected: true},
-		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, chosen: true, startAgo: time.Second,
-			wantErr: []string{"no farm is connected"}},
-		{name: "ARecentStartOverSSHIsAwaitedByTheChosenPeer", call: callFarm, asksForFarm: true, chosen: true,
-			readAfter: farmlisten.FirstDialGrace, startAgo: time.Second,
-			wantErr: []string{"a start of the farm's server over SSH began at"}, wantExpected: true},
-		{name: "ARecentStartOverSSHIsNotAwaitedByAPeerItNeverStarted", call: callFarm, asksForFarm: true,
-			readAfter: farmlisten.FirstDialGrace, startAgo: time.Second, wantErr: []string{"no farm is connected"}},
-		{name: "AStartARetryAgoIsNotAwaited", call: callFarm, asksForFarm: true, chosen: true,
-			readAfter: farmlisten.FirstDialGrace, startAgo: farmcore.StartRetry, wantErr: []string{"no farm is connected"}},
+		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, wantErr: []string{"no farm is connected"}},
+		{name: "AListenerPastItsFirstDialGraceAwaitsNoFarm", call: callFarm, asksForFarm: true,
+			readAfter: farmlisten.FirstDialGrace, wantErr: []string{"no farm is connected"}},
 		{name: "AListenerThatDrains", call: callFarm, draining: true, wantPending: true},
 		{name: "NoListenerAtAll", call: callFarm, noListener: true, wantPending: true},
 		{name: "AFarmOfAnotherPeerThanTheChosenOneIsRefused", call: callFarm, peer: "farm-b",
@@ -356,18 +315,8 @@ func TestListener(t *testing.T) {
 					}
 				}
 				readAt := time.Now().Add(tt.readAfter)
-				if tt.startAgo != 0 {
-					stamp := farmStartStamp(paths)
-					if err := os.WriteFile(stamp, nil, 0o600); err != nil {
-						t.Fatal(err)
-					}
-					at := readAt.Add(-tt.startAgo)
-					if err := os.Chtimes(stamp, at, at); err != nil {
-						t.Fatal(err)
-					}
-				}
 
-				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, chosen: tt.chosen, peer: tt.peer,
+				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, peer: tt.peer,
 					now: func() time.Time { return readAt }}
 				_, err = leaser.Farm()
 
@@ -523,34 +472,6 @@ func TestServesPeers(t *testing.T) {
 				t.Errorf("servesPeers() = %v; want %v", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestWriteMachineKey(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
-	hubFile := configengine.ConfigFile(dirs.Board, configModule)
-	if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hubFile, []byte(gateslot.ConfigTemplate()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	const destination = "ssh://lymfarm@farm.lan:2222"
-	if err := writeMachineKey(dirs, gateslot.FarmSSHKey, destination); err != nil {
-		t.Fatalf("writeMachineKey() error = %v", err)
-	}
-
-	cfg, err := gateslot.LoadConfig(dirs)
-	if err != nil || cfg.Farm.SSH != destination {
-		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
-	}
-	machineFile, _ := configengine.LayerFile(dirs, gateslot.ConfigSpec(), configengine.LayerMachine)
-	data, err := os.ReadFile(machineFile)
-	if err != nil || !strings.Contains(string(data), destination) {
-		t.Errorf("machine file = %q, %v; want it to hold the destination", data, err)
 	}
 }
 
@@ -724,32 +645,32 @@ func TestLocalPickLineOfAFarmWithNoSlotNamesNoWait(t *testing.T) {
 func TestChoosePeerFarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	const septim = "ssh://lymfarm@septim:2222"
-	const other = "ssh://lymfarm@other:2222"
 	linked := []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeFarmUser}}
+	listed := gateslot.FarmConfig{Peers: []string{"test-peer"}}
 	tests := []struct {
 		name string
 		// peers are the record's linked peers, nil for no record; unreadable then takes the record's permissions.
 		unreadable bool
 		peers      []peerengine.Peer
 		farm       gateslot.FarmConfig
-		// wantSSH is the destination the farm paths start at.
-		wantSSH string
-		wantBar farmcore.PeerBar
+		// wantDestination is the SSH destination of the chosen peer.
+		wantDestination string
+		wantBar         farmcore.PeerBar
 		// wantRecordError says the choice names why the record could not be read.
 		wantRecordError bool
 		// then changes the written record before the choice; nil leaves it.
 		then func(t *testing.T, stateHome string)
 	}{
-		{"ALinkedPeerNamedByGateFarmPeersReplacesAnEmptySSH", false, linked, gateslot.FarmConfig{Peers: []string{"test-peer"}}, septim, farmcore.PeerChosen, false, nil},
-		{"ALinkedPeerAtGateFarmSSHKeepsIt", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerChosen, false, nil},
-		{"NoLinkedPeerLeavesTheSSHDestination", false, []peerengine.Peer{}, gateslot.FarmConfig{SSH: other, Peers: []string{"test-peer"}}, other, farmcore.PeerNoneLinked, false, nil},
-		{"AnUnreadableRecordReadsAsNoLinkedPeer", true, linked, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNoneLinked, true, nil},
-		{"AnOwnUserPeerLeavesTheSSHDestinationEmpty", false, []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeOwnUser}},
-			gateslot.FarmConfig{SSH: septim, Peers: []string{"test-peer"}}, "", farmcore.PeerChosen, false, nil},
-		{"AMachineThatHasNotJoinedLeavesTheSSHDestination", false, nil, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNotJoined, false, nil},
-		{"AMachineThatMayNotSendLeavesTheSSHDestination", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerNotSending, false, stopSending},
-		{"APeerThatDoesNotFarmForThisMachineLeavesTheSSHDestination", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerNotFarming, false, stopFarmingForUs},
-		{"APeerThatBlocksThisMachineLeavesTheSSHDestination", false, linked, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerBlocksUs, false, blockUs},
+		{"ALinkedPeerNamedByGateFarmPeersIsChosen", false, linked, listed, septim, farmcore.PeerChosen, false, nil},
+		{"APeerListThatNamesNoPeer", false, linked, gateslot.FarmConfig{}, "", farmcore.PeerUnnamed, false, nil},
+		{"NoLinkedPeer", false, []peerengine.Peer{}, listed, "", farmcore.PeerNoneLinked, false, nil},
+		{"AnUnreadableRecordReadsAsNoLinkedPeer", true, linked, listed, "", farmcore.PeerNoneLinked, true, nil},
+		{"AnOwnUserPeerHasNoDestination", false, []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeOwnUser}},
+			listed, "", farmcore.PeerChosen, false, nil},
+		{"AMachineThatHasNotJoined", false, nil, listed, "", farmcore.PeerNotJoined, false, nil},
+		{"AMachineThatMayNotSend", false, linked, listed, "", farmcore.PeerNotSending, false, stopSending},
+		{"APeerThatDoesNotFarmForThisMachine", false, linked, listed, "", farmcore.PeerNotFarming, false, stopFarmingForUs},
+		{"APeerThatBlocksThisMachine", false, linked, listed, "", farmcore.PeerBlocksUs, false, blockUs},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -765,71 +686,17 @@ func TestChoosePeerFarm(t *testing.T) {
 				permkit.Chmod(t, peerengine.Dirs{State: filepath.Join(stateHome, "lym")}.RecordPath(), 0)
 			}
 
-			got, choice := choosePeerFarm(gateslot.Config{Farm: tt.farm})
+			choice := choosePeerFarm(gateslot.Config{Farm: tt.farm})
 
-			if got.Farm.SSH != tt.wantSSH || choice.Bar != tt.wantBar || (choice.RecordError != "") != tt.wantRecordError {
-				t.Errorf("choosePeerFarm() = SSH %q, bar %d, record error %q; want SSH %q, bar %d, record error named: %t",
-					got.Farm.SSH, choice.Bar, choice.RecordError, tt.wantSSH, tt.wantBar, tt.wantRecordError)
+			if choice.Destination != tt.wantDestination || choice.Bar != tt.wantBar || (choice.RecordError != "") != tt.wantRecordError {
+				t.Errorf("choosePeerFarm() = destination %q, bar %d, record error %q; want destination %q, bar %d, record error named: %t",
+					choice.Destination, choice.Bar, choice.RecordError, tt.wantDestination, tt.wantBar, tt.wantRecordError)
 			}
 		})
 	}
 }
 
-func TestFarmSetupPackages(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name string
-		cfg  gateslot.Config
-		want []string
-		// wantErr is what the refusal names; empty means none.
-		wantErr string
-	}{
-		{"TheToolsOfEveryRunAlone", gateslot.Config{Scoper: "go", Languages: langtable.Shipped()}, []string{"git", "tmux"}, ""},
-		{
-			"ConfiguredPackagesFollowTheToolsEachOnce",
-			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"gcc", "git", "jq", "gcc"}}},
-			[]string{"git", "tmux", "gcc", "jq"}, "",
-		},
-		{
-			"DotnetAmongTheToolchainsAddsItsSystemPackages",
-			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"jq"}, Toolchains: []string{"dotnet"}}},
-			[]string{"git", "tmux", "jq", "libunwind8", "libicu-dev"}, "",
-		},
-		{
-			"ADotnetHubListsItsSystemPackagesOnceWithItsToolchain",
-			gateslot.Config{Scoper: "dotnet", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Toolchains: []string{"dotnet"}}},
-			[]string{"git", "tmux", "libunwind8", "libicu-dev"}, "",
-		},
-		{
-			"ANameThatIsNoDebianPackageNameIsRefused",
-			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"jq", "gcc; rm -rf /"}}},
-			nil, `names "gcc; rm -rf /"`,
-		},
-		{
-			"ANameWithAnUppercaseLetterIsRefused",
-			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"Jq"}}},
-			nil, `names "Jq"`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := farmSetupPackages(tt.cfg)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != nil {
-					t.Errorf("farmSetupPackages() = %q, %v; want a refusal naming %s", got, err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil || !slices.Equal(got, tt.want) {
-				t.Errorf("farmSetupPackages() = %q, %v; want %q", got, err, tt.want)
-			}
-		})
-	}
-}
-
-func TestWriteFarmMachineSetup(t *testing.T) {
+func TestRecordFarmMachines(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const destination, otherDestination = "ssh://lymfarm@[fe80::1]:2222", "ssh://lymfarm@septim:2223"
@@ -840,192 +707,59 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	target := sshTarget{user: "lymfarm", host: "fe80::1", port: "2222"}
-	write := func(hub string, packages ...string) {
-		t.Helper()
-		if err := writeFarmMachineSetup(stateDir, hub, target, destination, packages); err != nil {
-			t.Fatalf("writeFarmMachineSetup(%s) error = %v", hub, err)
-		}
-	}
-	recordPath := filepath.Join(farmMachineDir(stateDir, target), lymdirs.FarmMachineRecordName)
-	recorded := func() map[string][]string {
+	// The peer with no destination is one that serves as its own user.
+	live := []farmcore.PeerEntry{{Name: "farm-a", Destination: destination}, {Name: "own", OwnUser: true}}
+	recordPath := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "fe80__1-2222", lymdirs.FarmMachineRecordName)
+	recorded := func() farmMachine {
 		t.Helper()
 		machine, _, err := state.ReadJSON[farmMachine](recordPath, recordPath+".lock")
 		if err != nil {
 			t.Fatalf("read the farm machine's record: %v", err)
 		}
-		return machine.Packages
+		return machine
 	}
 
-	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "no farm machine this machine is paired with records its SSH destination") {
-		t.Errorf("pairedFarmDestination() with no farm machine = %v; want a refusal that none records a destination", err)
+	recordFarmMachines(stateDir, hubA, live)
+	recordFarmMachines(stateDir, hubB, live)
+
+	want := farmMachine{SSH: destination, Packages: map[string][]string{hubA: {}, hubB: {}}}
+	if got := recorded(); !reflect.DeepEqual(got, want) {
+		t.Errorf("record after two hubs' calls = %+v; want %+v", got, want)
 	}
 
-	write(hubA, "git", "tmux", "jq")
-	write(hubB, "git", "tmux", "libunwind8")
-
-	if want := map[string][]string{hubA: {"git", "tmux", "jq"}, hubB: {"git", "tmux", "libunwind8"}}; !reflect.DeepEqual(recorded(), want) {
-		t.Errorf("record after two hubs paired = %q; want %q", recorded(), want)
-	}
-	if machineDir := filepath.Dir(recordPath); filepath.Base(machineDir) != "fe80__1-2222" {
-		t.Errorf("farm machine directory = %s; want one named fe80__1-2222", machineDir)
-	}
-	if scripts, err := filepath.Glob(filepath.Join(filepath.Dir(recordPath), "*.cmd")); err != nil || len(scripts) != 0 {
-		t.Errorf("batch scripts in the farm machine's directory = %q, %v; want none", scripts, err)
-	}
-	// The pairing is this machine's, so every hub on it takes the farm machine's destination from the record.
-	if got, err := pairedFarmDestination(stateDir); err != nil || got != destination {
-		t.Errorf("pairedFarmDestination() = %q, %v; want %s", got, err, destination)
-	}
-
-	// A hub's later pairing replaces its own packages and keeps the other hub's.
-	write(hubA, "git", "tmux")
-	if want := map[string][]string{hubA: {"git", "tmux"}, hubB: {"git", "tmux", "libunwind8"}}; !reflect.DeepEqual(recorded(), want) {
-		t.Errorf("record after hub a paired again = %q; want hub a's new packages and hub b's kept", recorded())
-	}
-
+	// A call whose hub the record already lists writes nothing, so a hub that is gone stays in it.
 	if err := os.Remove(hubB); err != nil {
 		t.Fatal(err)
 	}
-	write(hubA, "git", "tmux")
-	if want := map[string][]string{hubA: {"git", "tmux"}}; !reflect.DeepEqual(recorded(), want) {
-		t.Errorf("record after hub b was removed = %q; want hub a alone", recorded())
+	recordFarmMachines(stateDir, hubA, live)
+	if got := recorded(); !reflect.DeepEqual(got, want) {
+		t.Errorf("record after a listed hub's call = %+v; want it unchanged %+v", got, want)
 	}
 
-	// A hub that pairs with another farm machine stays in the first one's record.
-	other := sshTarget{user: "lymfarm", host: "septim", port: "2223"}
-	if err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, []string{"git", "tmux"}); err != nil {
-		t.Fatalf("writeFarmMachineSetup(%s) with another farm machine error = %v", hubA, err)
+	// A write drops the hub that is gone, and a second farm machine leaves the first one's record in place.
+	recordFarmMachines(stateDir, hubA, []farmcore.PeerEntry{{Name: "farm-b", Destination: otherDestination}})
+	hubC := filepath.Join(hubs, "c")
+	if err := os.Mkdir(hubC, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recordFarmMachines(stateDir, hubC, live)
+	if got, want := recorded().Packages, map[string][]string{hubA: {}, hubC: {}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("record after hub b was removed = %q; want %q", got, want)
 	}
 	machines, err := listPairedFarmMachines(stateDir)
-	paired := hubFarmMachines(machines, hubA)
-	pairedNames := make([]string, len(paired))
-	for i, machine := range paired {
-		pairedNames[i] = machine.name
+	var names []string
+	for _, machine := range hubFarmMachines(machines, hubA) {
+		names = append(names, machine.name)
 	}
-	if wantNames := []string{"fe80__1-2222", "septim-2223"}; err != nil || !slices.Equal(pairedNames, wantNames) {
-		t.Errorf("hubFarmMachines() after a re-pair = %q, %v; want %q", pairedNames, err, wantNames)
-	}
-	// Both records list the hub, so no one destination is the paired one; the refusal names both machines and the peers key.
-	_, err = pairedFarmDestination(stateDir)
-	for _, want := range []string{"2 farm machines are paired with this machine", destination, otherDestination, "gate.farm.peers"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("pairedFarmDestination() after a hub paired with two farm machines = %v; want a refusal holding %q", err, want)
-		}
-	}
-	if err := os.Mkdir(hubB, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write(hubB, "git", "tmux")
-	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "2 farm machines are paired with this machine") {
-		t.Errorf("pairedFarmDestination() with two farm machines that list a hub = %v; want a refusal naming both", err)
-	}
-
-	// A hub whose directory is gone no longer keeps its farm machine's pairing.
-	if err := os.Remove(hubA); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := pairedFarmDestination(stateDir); err != nil || got != destination {
-		t.Errorf("pairedFarmDestination() after the only hub of the second farm machine was removed = %q, %v; want %s", got, err, destination)
-	}
-
-	// A record that cannot be read is named when it is the only one.
-	brokenState := t.TempDir()
-	brokenRecord := filepath.Join(farmMachineDir(brokenState, target), lymdirs.FarmMachineRecordName)
-	if err := os.MkdirAll(filepath.Dir(brokenRecord), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(brokenRecord, []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pairedFarmDestination(brokenState); err == nil || !strings.Contains(err.Error(), brokenRecord+" cannot be read") {
-		t.Errorf("pairedFarmDestination() over an unreadable record = %v; want a refusal naming %s", err, brokenRecord)
-	}
-
-	// A record written before the destination was kept names the one its directory name carries.
-	// A name that replaced characters of the host names none.
-	writeOlderRecord := func(stateDir, name string) {
-		t.Helper()
-		dir := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, lymdirs.FarmMachineRecordName), fmt.Appendf(nil, `{"packages":{%q:["git"]}}`, hubs), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	olderState := t.TempDir()
-	writeOlderRecord(olderState, "100.106.191.82-2222")
-	if got, err := pairedFarmDestination(olderState); err != nil || got != "ssh://lymfarm@100.106.191.82:2222" {
-		t.Errorf("pairedFarmDestination() over a record that keeps no destination = %q, %v; want ssh://lymfarm@100.106.191.82:2222", got, err)
-	}
-	olderIPv6State := t.TempDir()
-	writeOlderRecord(olderIPv6State, "fe80__1-2222")
-	if _, err := pairedFarmDestination(olderIPv6State); err == nil || !strings.Contains(err.Error(), "no farm machine this machine is paired with records its SSH destination") {
-		t.Errorf("pairedFarmDestination() over an IPv6 record that keeps no destination = %v; want a refusal that none records a destination", err)
+	if wantNames := []string{"fe80__1-2222", "septim-2223"}; err != nil || !slices.Equal(names, wantNames) {
+		t.Errorf("hubFarmMachines() = %q, %v; want %q", names, err, wantNames)
 	}
 
 	if err := os.WriteFile(recordPath, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeFarmMachineSetup(stateDir, hubA, target, destination, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), "way forward: remove "+recordPath) {
-		t.Errorf("writeFarmMachineSetup() over an unreadable record = %v; want a refusal naming %s", err, recordPath)
+	recordFarmMachines(stateDir, hubA, live)
+	if data, err := os.ReadFile(recordPath); err != nil || string(data) != "not json" {
+		t.Errorf("an unreadable record = %q, %v; want it left as it was", data, err)
 	}
-}
-
-func TestFarmLackingWarning(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const lackingLine = "gate test: the farm machine at ssh://lymfarm@farm.lan:2222 lacks tmux, libicu-dev, which this hub's runs need; " +
-		"way forward: run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
-		"a package the hub added reaches the farm machine over the peer link, so have `lym peer start` running on both machines; " +
-		"then run `lym gate farm pair`, which clears this warning"
-	lacking := farmLackingNotice{SSH: "ssh://lymfarm@farm.lan:2222", Packages: []string{"tmux", "libicu-dev"}}
-	tests := []struct {
-		name     string
-		recorded []farmLackingNotice
-		// current is the SSH destination the hub is paired with now.
-		current string
-		want    string
-	}{
-		{"NoNoticeWarnsOfNothing", nil, lacking.SSH, ""},
-		{"ANoticeNamingPackagesWarnsOfThemAndTheInstallStep", []farmLackingNotice{lacking}, lacking.SSH, lackingLine},
-		{"APairingThatFindsNothingLackingClearsTheWarning", []farmLackingNotice{lacking, {SSH: lacking.SSH}}, lacking.SSH, ""},
-		{"ANoticeOfAFarmMachineTheHubNoLongerUsesWarnsOfNothing", []farmLackingNotice{lacking}, "ssh://lymfarm@other.lan:2222", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)
-			for _, notice := range tt.recorded {
-				if err := recordFarmLacking(path, notice); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if got := farmLackingWarning(path, tt.current); got != tt.want {
-				t.Errorf("farmLackingWarning() = %q; want %q", got, tt.want)
-			}
-		})
-	}
-	t.Run("ANoticeAnEarlierBuildWroteStillWarns", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)
-		earlier := `{"ssh":"ssh://lymfarm@farm.lan:2222","setup_script":"/state/lymfarm-setup.cmd","packages":["tmux","libicu-dev"]}`
-		if err := os.WriteFile(path, []byte(earlier), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got := farmLackingWarning(path, lacking.SSH); got != lackingLine {
-			t.Errorf("farmLackingWarning() of an earlier build's notice = %q; want %q", got, lackingLine)
-		}
-	})
-	t.Run("AnUnreadableNoticeWarnsOfNothing", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)
-		if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got := farmLackingWarning(path, lacking.SSH); got != "" {
-			t.Errorf("farmLackingWarning() of a malformed notice = %q; want \"\"", got)
-		}
-	})
 }

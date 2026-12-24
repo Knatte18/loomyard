@@ -34,7 +34,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 	const sharedSerial = 2
 	tests := []struct {
 		name string
-		// arrange shares a release for u's farm, whose pin is netkit.Signer(1).
+		// arrange shares a release for u's farm, whose machine trusts netkit.Signer(1).
 		// script is a lym that passes the probe, and u.opts.RunnerBinary the lym the server runs.
 		arrange func(t *testing.T, u *updater, share, script string)
 		// wantTaken says the server takes the release and restarts as its lym.
@@ -77,8 +77,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 			ownID, err := lymrelease.FileSHA256(u.opts.RunnerBinary)
 			mustDo(t, err)
 			u.opts.BuildID = ownID
-			u.releases = newReleaseStore(installDir, ownID)
-			pinRelease(t, installDir, netkit.Signer(1))
+			u.releases.buildID = ownID
 			restarted := make(chan string, 1)
 			u.restart = func(binary string) { restarted <- binary }
 			script := scriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))

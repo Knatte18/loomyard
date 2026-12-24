@@ -167,14 +167,14 @@ func ModeArgs(args []string) ([]string, bool) {
 // It runs no start probe, so a binary whose probe failed still runs it.
 // It exits 0 once the record is written, and 1 when it cannot write it.
 //
-// `lym farm entry <peer>` is what the farm user's login runs for a peer's SSH session.
+// `lym farm entry` is what the farm user's login runs.
 // It serves the one command the session asked for, which it reads from SSH_ORIGINAL_COMMAND, and none else.
-// Those are `start` and `packages <name>…`.
-// It takes the serve mode's `-test-` flags after the peer, and nothing of the asked command ever becomes a flag.
-// It exits 1 with one line on stderr when the peer or the command is refused.
+// Those are `start`, which exits once a farm server serves, and `stop`, which exits once none runs.
+// It takes the serve mode's `-test-` flags, and nothing of the asked command ever becomes a flag.
+// It exits 1 with the cause on stderr when the command is refused or fails.
 //
 // `lym farm keys <user>` is what sshd runs, as the farm user, for the authorized keys of a user who logs in.
-// For the farm user it prints one line for each peer the policy names, and for any other user nothing.
+// For the farm user it prints the line of the machine's own login key, and for any other user nothing.
 // It takes the serve mode's `-test-` flags after the user, writes nothing and starts no process.
 // It exits 0 once it printed, a missing policy file included.
 // Run as root, or over a policy it cannot read or render, it exits 1 with one line on stderr.
@@ -229,6 +229,7 @@ func ModeArgs(args []string) ([]string, bool) {
 // and `-test-refuse-within <duration>` the bound on its refusal.
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
 // `-test-dpkg-status <path>` replaces the dpkg status file it reads the installed packages from.
+// `-test-release-share <dir>` names the release share the server follows, which follows none without it.
 // `-test-fail-start <sha256>` fails the start probes of a server whose own build id it names.
 // A broken update's start fails them the same way.
 func RunMode(host Host, args []string) int {
@@ -246,7 +247,7 @@ func RunMode(host Host, args []string) int {
 		return runCommandsMode(host, args[1], args[2])
 	case len(args) > 1 && args[0] == farmwire.RefuseReleaseMode:
 		return runRefuseReleaseMode(args)
-	case len(args) > 1 && args[0] == entryMode:
+	case len(args) > 0 && args[0] == entryMode:
 		return runEntryMode(host, args)
 	case len(args) > 1 && args[0] == keysMode:
 		return runKeysMode(host, args)
@@ -269,7 +270,7 @@ func fail(code int, err ...any) int {
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
 		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
-		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s` or `lym farm %s [%s]`; "+
+		"`lym farm %s`, `lym farm %s <user>`, `lym farm %s`, `lym farm %s` or `lym farm %s [%s]`; "+
 		"the -test-listen, -test-peer and -test-recheck flags of `lym farm peer-service` exist for tests alone, "+
 		"as the serve mode's -test- flags do\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
@@ -289,10 +290,10 @@ func runTailnetFeedMode(host Host, args []string) int {
 	return 0
 }
 
-// runEntryMode runs the entry mode over args: the mode word, the peer and the serve mode's flags.
+// runEntryMode runs the entry mode over args: the mode word and the serve mode's flags.
 // It serves the command in SSH_ORIGINAL_COMMAND.
 func runEntryMode(host Host, args []string) int {
-	opts, _, ok := serveOptions(host, append([]string{args[0]}, args[2:]...))
+	opts, _, ok := serveOptions(host, args)
 	if !ok {
 		return exitUsage
 	}
@@ -304,19 +305,15 @@ func runEntryMode(host Host, args []string) int {
 	if err != nil {
 		return fail(exitFailure, err)
 	}
-	machine, err := host.Machine()
-	if err != nil {
-		return fail(exitFailure, err)
-	}
-	opts.InstallDir, opts.RunnerBinary, opts.Machine = filepath.Dir(executable), lym, machine
-	if err := RunEntry(opts, args[1], os.Getenv(peerengine.OriginalCommandEnv), os.Stdout); err != nil {
+	opts.InstallDir, opts.RunnerBinary = filepath.Dir(executable), lym
+	if err := RunEntry(context.Background(), opts, os.Getenv(peerengine.OriginalCommandEnv), os.Stdout); err != nil {
 		return fail(exitFailure, err)
 	}
 	return 0
 }
 
 // runKeysMode runs the keys mode over args: the mode word, the user who logs in and the serve mode's flags.
-// It prints the authorized-key lines of the policy for the farm user, and nothing for any other user.
+// It prints the authorized-key line of the policy for the farm user, and nothing for any other user.
 func runKeysMode(host Host, args []string) int {
 	opts, _, ok := serveOptions(host, append([]string{args[0]}, args[2:]...))
 	if !ok {
@@ -446,6 +443,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 	dpkgStatus := flags.String("test-dpkg-status", "", "")
 	testPolicy := flags.String("test-policy", "", "")
 	testPolicyRecheck := flags.Duration("test-policy-recheck", 0, "")
+	testReleaseShare := flags.String("test-release-share", "", "")
 	failStart := flags.String(testFailStartFlag, "", "")
 	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
 	// Read from the command line itself before the flags are parsed.
@@ -496,7 +494,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		}
 		opts.PolicyRecheck = *testPolicyRecheck
 		// A test's server never takes the release the machine running the test shares.
-		opts.ReleaseShare = ""
+		opts.ReleaseShare = *testReleaseShare
 	}
 	return opts, *failStart, true
 }

@@ -79,6 +79,7 @@ type startOutput struct {
 }
 
 // runStart readies this machine to link and serve and returns the exit code.
+// It lifts the record of a release whose farm server failed to start, so that release is tried once more.
 func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
 	dirs, err := d.dirs()
 	if err != nil {
@@ -91,6 +92,10 @@ func runStart(ctx context.Context, out io.Writer, d deps, sshPort string) int {
 	if !record.Joined {
 		return outputErr(out, "start", "this machine has not joined, so nothing is written or started; "+
 			"way forward: the operator runs `lym peer join` on this machine from a shell outside any lym session")
+	}
+	// The start below writes the peer record, which has a running peer service try the release again.
+	if err := peerengine.LiftFailedRelease(dirs); err != nil {
+		return outputErr(out, "start", err.Error()+"; way forward: fix the cause named there, then run `lym peer start` again")
 	}
 	fields, err := readyMachine(ctx, d, dirs, readying{sshPort: sshPort})
 	if err != nil {
@@ -285,7 +290,7 @@ func keepAndStart(
 	case server.Outside:
 		started.started = append(started.started, "the farm server runs outside its unit as pid "+strconv.Itoa(server.PID)+
 			", so its unit is enabled and not started; way forward: run `kill "+strconv.Itoa(server.PID)+
-			"`, and the unit takes over at the next boot, or at the next `lym machine start` while this machine accepts a peer's hub")
+			"`, after which the peer service starts the unit")
 	case server.Running:
 		started.started = append(started.started, "the farm server runs")
 	default:

@@ -238,7 +238,7 @@ func TestRun(t *testing.T) {
 			drive: func(t *testing.T, hub *hubSession, _ string) {
 				hub.send(t, farmwire.FrameUpdateRequest, 0, farmwire.UpdateRequest{SHA256: other})
 				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
-				if state.Ready || !strings.Contains(state.Down, "release signed by the key it pins") {
+				if state.Ready || !strings.Contains(state.Down, "release signed by the key its machine trusts") {
 					t.Errorf("provision state = %+v; want it down with the release way forward", state)
 				}
 				hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
@@ -259,11 +259,10 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	// releasing returns the options of a run over dir whose own build is the stored release of serial 20 under a pinned key.
+	// releasing returns the options of a run over dir whose own build is the stored release of serial 20.
 	signer := netkit.Signer(1)
 	releasing := func(t *testing.T, dir string) Options {
 		t.Helper()
-		pinRelease(t, dir, signer)
 		opts := options(t, dir)
 		opts.BuildID = storeRelease(t, releaseDirs(dir).ReleaseDir(), signer, 20, "own lym")
 		return opts
@@ -405,7 +404,7 @@ func TestRun(t *testing.T) {
 		want := farmwire.Hello{
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim", PeerName: farmkit.FarmPeer,
 			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
-			Releases: true,
+			Releases: true, ReleasePin: encodedKey(signer), ReleasePinMachine: "septim",
 		}
 		for hub, got := range map[string]farmwire.Hello{"one": one.hello, "two": two.hello} {
 			if !reflect.DeepEqual(got, want) {
@@ -421,6 +420,33 @@ func TestRun(t *testing.T) {
 				t.Errorf("provision state of hub %s = %+v; want its connection served", hub, state)
 			}
 		}
+	})
+
+	t.Run("ALeaseUnderAHoldOnTheServerIsAnsweredOnlyOnceTheHoldEnds", func(t *testing.T) {
+		t.Parallel()
+		opts := options(t, t.TempDir())
+		startServer(t, opts)
+		hub := connectHub(t, opts, pairingOf("hub", tokenOne))
+		hub.provision(t, farmwire.Provision{})
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+
+		resume, err := FarmServer{StatusDirs: []string{opts.StatusDir}}.HoldRuns(ctx)
+
+		mustDo(t, err)
+		hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
+		for held := false; !held; {
+			frame, open := hub.next(t)
+			if !open || frame.Type == farmwire.FrameLeaseAnswer {
+				t.Fatalf("frame under the hold = %+v, open %v; want the lease queued", frame, open)
+			}
+			if frame.Type == farmwire.FrameQueueReport {
+				report := bodyOf[farmwire.QueueReport](t, frame)
+				held = report.Hold == holdReason && len(report.Queued) == 1
+			}
+		}
+		resume()
+		refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "no usable RAM root")
 	})
 
 	t.Run("AStartRemovesThePairingsAnEarlierBuildStored", func(t *testing.T) {

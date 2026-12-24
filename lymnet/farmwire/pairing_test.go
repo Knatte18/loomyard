@@ -44,7 +44,6 @@ func validPairing() farmwire.Pairing {
 //lym:seam lymnet/farmwire#ReleaseChunk
 //lym:seam lymnet/farmwire#ReleaseHeld
 //lym:seam lymnet/farmwire#ReleasePush
-//lym:seam lymnet/farmwire#Repin
 //lym:seam lymnet/farmwire#ReleaseRefusal
 //lym:seam lymnet/farmwire#PeerHello
 //lym:seam lymnet/farmwire#PeerKey
@@ -122,7 +121,7 @@ func TestDecodePairing(t *testing.T) {
 	})
 
 	// Both ends of a connection may be different builds, so each frame type's number is fixed.
-	// The number 2 stays unused, since an earlier build sends a frame of it.
+	// The numbers 2 and 24 stay unused, since an earlier build sends a frame of each.
 	t.Run("FrameTypeValues", func(t *testing.T) {
 		t.Parallel()
 		got := []farmwire.FrameType{
@@ -132,12 +131,12 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameToolchainData,
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
-			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
+			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk,
 			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink, farmwire.FramePeerMail, farmwire.FramePeerMailAck,
 			farmwire.FrameWrittenChunk, farmwire.FramePeerVerdict, farmwire.FramePeerFarmRequest, farmwire.FramePeerFarmData,
 		}
 		want := []farmwire.FrameType{
-			1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+			1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33,
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
@@ -159,7 +158,6 @@ func TestDecodePairing(t *testing.T) {
 			}},
 			{farmwire.ReleaseHeld{}, []string{"machine", "public_key", "serial"}},
 			{farmwire.ReleasePush{}, []string{"manifest", "signature"}},
-			{farmwire.Repin{}, []string{"machine", "public_key"}},
 			{farmwire.ReleaseRefusal{}, []string{"serial", "build", "cause"}},
 			{farmwire.PeerHello{}, []string{"machine", "share", "asking,omitempty", "public_key,omitempty", "release_key,omitempty"}},
 			{farmwire.PeerKey{}, []string{"public_key"}},

@@ -86,15 +86,15 @@ func (u *updater) installedBuild() (string, bool) {
 		}
 		return "", false
 	}
-	trusted, linked, err := u.releases.trusted()
-	if err != nil || !linked {
+	key, trusting, err := u.releases.trusted()
+	if err != nil || !trusting {
 		return none(err)
 	}
 	signed, found, err := lymrelease.ReadRelease(machine.Dirs.ReleaseDir())
 	if err != nil || !found {
 		return none(err)
 	}
-	manifest, err := lymrelease.Verify(signed, trusted.PublicKey, lymrelease.ThisPlatform())
+	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
 	if err != nil || manifest.LymSHA256 == u.opts.BuildID {
 		return none(err)
 	}

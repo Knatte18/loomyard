@@ -32,6 +32,10 @@ type hub struct {
 
 	// clients are the gate calls that lease or run.
 	clients map[*socketClient]clientPhase
+	// holds counts the open holds, while which no lease is admitted and no run starts; mu guards it.
+	holds int
+	// holdWaits are closed, one per hold that waits, once no run is active; mu guards it.
+	holdWaits []chan struct{}
 	// draining ends once the listener drains, with the refusal of a lease as its cause.
 	draining      context.Context
 	beginDraining context.CancelCauseFunc
@@ -47,12 +51,6 @@ type hub struct {
 	installing chan struct{}
 	// offers are the release offers being taken.
 	offers sync.WaitGroup
-	// deploys are the deploy links of the peers Options.Deploys reaches, by peer; the map never changes.
-	deploys map[string]*deployLink
-	// deploying are the deploys, checks and keeps of a release under way.
-	deploying sync.WaitGroup
-	// deployCtx ends with the listener, and ends a deploy's install and check.
-	deployCtx context.Context
 }
 
 // newHub returns a hub with no farm and no gate call.
@@ -71,12 +69,7 @@ func newHub(opts Options, record State) *hub {
 		opts: opts, record: record, links: links,
 		clients:  map[*socketClient]clientPhase{},
 		draining: draining, beginDraining: beginDraining,
-		idle:      make(chan struct{}),
-		deploys:   map[string]*deployLink{},
-		deployCtx: context.Background(),
-	}
-	for _, deploy := range opts.Deploys {
-		farms.deploys[deploy.Peer] = &deployLink{deploy: deploy}
+		idle: make(chan struct{}),
 	}
 	return farms
 }
@@ -121,10 +114,6 @@ type heldFarm struct {
 	lost chan struct{}
 	// releaseRunning is the serial of the release the farm's Hello names as running, 0 for none.
 	releaseRunning uint64
-	// takesReleases reports that the farm's Hello sets Releases; the hub's mu guards it.
-	takesReleases bool
-	// releasePin is the key the farm's Hello names as pinned, empty for none; the hub's mu guards it.
-	releasePin string
 	// pinDown says why a farm that pins another key takes no run, empty for any other; the hub's mu guards it.
 	pinDown string
 }
@@ -182,13 +171,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		return
 	}
 	held.releaseRunning = hello.ReleaseRunning
-	if deploy := h.deployOf(held); deploy != nil {
-		h.sawRunning(deploy, hello.ReleaseRunning)
-	}
 	held.handle = NewHeldLink(farm.Machine, conn, func(ready bool, down string) { h.recordProvision(held, ready, down) })
-	h.mu.Lock()
-	held.takesReleases, held.releasePin = hello.Releases, hello.ReleasePin
-	h.mu.Unlock()
 	netlog.Info("farmlisten: a farm connected", "machine", farm.Machine, "peer", farm.Peer)
 	// The frames are read while the channels open, since what one sends may take a while.
 	var opening sync.WaitGroup
@@ -201,7 +184,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 
 // control takes a frame of held that belongs to no run's receiver:
 // a queue report and a provision state go to the state record and a lease answer to the lease that waits for it.
-// A release offer is taken aside from the caller, unless a fetch of the farm's running release takes it as its manifest.
+// A release offer is taken aside from the caller.
 // A release chunk is spooled before control returns.
 // Any other frame goes to the channel that claims its type, and is dropped when none does.
 func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
@@ -249,9 +232,6 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 			}
 		}
 	case farmwire.FrameReleaseOffer:
-		if h.signKeep(held, frame.Body) {
-			return
-		}
 		if h.opts.Release != nil {
 			h.offers.Go(func() { h.offer(held, frame.Body) })
 		}
@@ -359,10 +339,6 @@ func (h *hub) drop(held *heldFarm) {
 		link.record.RefusedSince = time.Time{}
 		link.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
 		h.writeRecord()
-		// A lost farm runs nothing a deploy's check may count.
-		if deploy := h.deploys[link.record.Peer]; deploy != nil {
-			deploy.running = 0
-		}
 	}
 	relays := held.relays
 	held.relays = nil

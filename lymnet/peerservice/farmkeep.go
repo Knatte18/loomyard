@@ -95,10 +95,11 @@ func (l *loop) keepFarms() {
 
 // openFarms starts a try for each farm connection that is lacking and due.
 // It returns when the next one is due, and the zero time when none waits.
+// It starts none once the loop drains for a restart.
 func (l *loop) openFarms() time.Time {
 	d := l.discovery
 	links := d.farmingLinks()
-	if len(links) == 0 {
+	if len(links) == 0 || d.draining.Load() {
 		return time.Time{}
 	}
 	record, err := peerengine.ReadRecord(d.Dirs)

@@ -58,15 +58,13 @@
 // The listener pushes it, the plugin tar and then lym, when every check here passes.
 // The lym is production-stamped.
 // The release's serial is above those the farm runs and holds pending.
-// The farm has not refused the release, and the farm pins no other key.
+// The farm has not refused the release, and the farm's machine trusts no other key.
 // A farm that already runs the release's lym is sent the release without it.
-// A release the farm refused, and a farm that pins another key, keep the farm from taking runs, with the way forward.
+// A release the farm refused keeps the farm from taking runs, with the way forward.
+// So does a farm whose machine trusts another key.
 // A farm of another build that is pushed nothing has a build down cause naming which side lacks a verified release.
 // The record marks that farm as awaiting this machine's own release while its production lym is no release it holds.
 // That holds on a machine that signs releases, whose next deploy signs the release the farm lacks.
-// A mark in the farm directory asks for a repin of the first peer's farm:
-// the listener sends it to that farm until a Hello names the key as pinned.
-// An asked repin of a farm whose Hello named that key or no key is sent once, and removes the mark.
 //
 // The state record keeps the SHA-256 of the lym binary the listener runs, from Options.BinarySHA256.
 // The connected farm's record holds the release serials its Hello names as running, pending and refused.
@@ -79,7 +77,7 @@
 // The farm's offer at its next connection fetches again.
 // lymrelease.Install then installs the parts, under a context that the listener's end does not cancel.
 // An offer made while another is being taken waits for it, so a peer that stalls never costs another peer's offer.
-// One farm has at most its latest offer and one fetch of its running release waiting, and a farm that is lost has none.
+// One farm has at most its latest offer waiting, and a farm that is lost has none.
 //
 // A farm's release down cause keeps the farm from taking runs, ahead of the cause the farm itself gave.
 // A dev build that trusts another machine's releases sets it.
@@ -89,29 +87,6 @@
 //
 // The listener does not end while an install is under way, whether it drains or its context ends.
 // A fetch never holds it up.
-//
-// # Deploy
-//
-// Options.Deploys names the peers whose farm machines take this machine's release over SSH.
-// It reaches the farm user's login there, which runs no lym.
-// To such a peer the release goes that way instead of over the link, once a release is kept to swap back to.
-// While none is kept, a listener whose release is newer than the one the peer's farm runs first fetches the farm's.
-// That release must verify against the trusted key and its parts match its manifest, and the listener then keeps it.
-// It closes the farm's connection either way, so the farm's next Hello deploys or, when nothing was kept, pushes.
-// After a failed fetch, as from a farm of a build that sends no signed manifest, the listener pushes over the link.
-// A deploy installs the release, starts the farm server and checks that the server connects and reports the release.
-// Deploy.CheckBound bounds the start, which is tried again when it fails, and then the wait for the report.
-// A server that does not fails the check: the release is recorded as failed.
-// The kept release is then installed and started.
-// Deploy.Report then gets one line naming the failure and the swap back, and Options.RecordEvent the failure.
-// No release up to the failed one is pushed to that peer again, and the farm's build down cause names it.
-// The kept release is the one the peer's farm last reported running while this machine held it, or fetched from it.
-// Every hub on the machine shares the peer's deploy directory and its lock, so deploys there run one at a time.
-// A deploy is pending from before its install, and the next listener takes up one left pending.
-// Its failed check records no failed release while the install is not confirmed.
-// An install that fails has the server started, and the kept release swapped back to when no server then connects.
-// The farm's next connection deploys again.
-// A login that does not serve the install sends this listener's later releases to that peer over the link.
 //
 // # Runs
 //
@@ -136,14 +111,11 @@
 // The socket carries farmwire.SocketMessage values as JSON, one lease per connection and its runs one after another.
 // A lease request names the peer whose farm it asks for, and the request the farm gets names none.
 // A call whose protocol version differs is refused, as is one with no farm that can take it.
-// A connection whose first message is of kind farmwire.FrameRepin asks for a repin in place of a lease.
-// The listener sends the held farm a repin when the farm directory holds the mark.
-// It answers the request with a message of the same kind, whose refusal is empty once the request is taken.
-// A connection whose first message is neither a lease request nor a repin request is closed with no answer.
+// A connection whose first message is neither a lease request nor a hold is closed with no answer.
 // So is one whose message after its grant is no run request.
 // The listener holds the connecting process by its SO_PEERPIDFD.
-// Where the kernel hands out that pidfd, a lease or repin request of a process that has exited is refused.
-// So is either request of a caller that cannot be read.
+// Where the kernel hands out that pidfd, a lease request of a process that has exited is refused.
+// So is one of a caller that cannot be read.
 // A call's worktree goes unchecked, since a process of the user can already do what a lease does.
 // The listener relays a run's commands as the call sent them, checking only the toolchain they name.
 // Rendering them in the listener would bound nothing:
@@ -157,13 +129,21 @@
 // It reads whether to drain from one second, doubling to eight, and sooner once a drain file changes.
 // `Options.DrainWait` replaces the first period and the ceiling alike.
 // `TestWait` reads a replacement from the environment value `TestWaitEnv` names.
-// `lym gate farm pair`'s wait for a replaced listener's drain takes the same replacement.
 // A positive replacement below one second counts as one second,
 // and a changed drain file never brings a read within a second of the previous one.
 // A lease not yet granted, a grant with no run under way and a run whose tree has not ended are refused at once.
 // So is a follow-up run asked for once the drain began.
 // None of them loses a started run, since the farm starts nothing before the tree ends.
 // A run whose tree has ended goes on until the farm or its call ends it.
+//
+// # Hold
+//
+// HoldRuns holds the listener's runs over a connection of its gate call socket, as this machine's peer service does.
+// While a hold is open the listener refuses a new lease and a further run under a held lease, naming the restart.
+// A run already asked for goes on, and the hold answers once none is active.
+// The hold ends with its connection.
+// A listener that takes no hold closes the connection.
+// Where a hold gets no answer, HoldRuns waits on the record's count of active runs.
 //
 // # State record
 //

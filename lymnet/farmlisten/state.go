@@ -29,8 +29,6 @@ type Paths struct {
 	Socket string
 	// Farms is the unix socket farms connect to the listener on.
 	Farms FarmSocket
-	// Repin is the mark a farm start that asks for a new release pin leaves for the listener.
-	Repin string
 }
 
 // NewPaths returns the listener's files in the farm directory under hubScratchDir.
@@ -42,7 +40,6 @@ func NewPaths(hubScratchDir string) Paths {
 		Log:    filepath.Join(dir, netdirs.FarmListenerLogName),
 		Socket: filepath.Join(dir, netdirs.FarmListenerSocketName),
 		Farms:  FarmSocket(filepath.Join(dir, netdirs.FarmConnectionSocketName)),
-		Repin:  filepath.Join(dir, netdirs.FarmRepinMarkName),
 	}
 }
 
@@ -145,11 +142,12 @@ func (s State) DownReason(live bool) string {
 		return "the farm listener is draining: " + s.DrainCause + "; way forward: once it has ended, a later `lym gate test` call starts a new listener"
 	case len(s.Farms) == 0:
 		return "no farm is connected; way forward: it connects through the peer services of the two machines, " +
+			"and the farm machine's peer service starts its farm server, " +
 			"so `lym peer list` on this machine must show an open link to the farm machine, " +
-			"whose farm server `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts; " +
-			"when the start's log on the farm machine names a failed start probe, fix the cause it names, " +
-			"and the installed `lym farm --probe` on the farm lists every cause; " +
-			"a peer that serves as its own user connects once `lym machine start` runs on it"
+			"and `lym peer list` on the farm machine names a release that failed or was refused and a lacking setup script, " +
+			"and the installed `lym farm --probe` there lists every failed start probe, " +
+			"with `-own-user` on a machine that serves as its own user, " +
+			"and `-ahead-of-unit` beside it where the server starts through its systemd unit"
 	case s.Farms[0].ReleaseDown != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].ReleaseDown)
 	case s.Farms[0].BuildDown != "":
@@ -247,7 +245,7 @@ type Farm struct {
 	AwaitsOwnRelease bool `json:"awaits_own_release,omitempty"`
 	// DownSince is when Down or BuildDown was set while both were empty, and zero while both are empty.
 	DownSince time.Time `json:"down_since,omitzero"`
-	// Updating says Down is for an update or a deploy under way, which ends with the farm's next connection.
+	// Updating says Down is for an update under way, which ends with the farm's next connection.
 	Updating bool `json:"updating,omitempty"`
 }
 

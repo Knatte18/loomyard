@@ -5,7 +5,6 @@ package machinecli
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/lymnet/farmserve"
@@ -23,19 +22,15 @@ type startFarmServer struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// startOwnUserServer starts the farm server through lymPath when the peer record serves peers in own-user mode.
-// It returns nil for a machine that does not serve so, that has no farm role,
-// or that accepts no hub's work from a peer the role covers, so a machine that only uses a farm runs no farm probe.
+// startOwnUserServer starts the farm server through lymPath on an own-user machine with a farm role.
+// It returns nil for any other machine.
 // A server that serves already is left alone, and one that serves outside its unit is reported running.
 func startOwnUserServer(d deps, lymPath string) *startFarmServer {
 	record, failure := stepPeerRecord(d)
 	if failure != nil {
 		return failure
 	}
-	acceptsWork := slices.ContainsFunc(record.Peers, func(peer peerengine.Peer) bool {
-		return record.FarmsFor(peer.Name) && len(peer.Hubs) > 0
-	})
-	if record.Mode != peerengine.ModeOwnUser || !record.Farms() || !acceptsWork {
+	if record.Mode != peerengine.ModeOwnUser || !record.Farms() {
 		return nil
 	}
 	starts, failure := unitStartsOf(d, lymPath)

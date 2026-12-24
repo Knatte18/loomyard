@@ -153,7 +153,7 @@ func BuildID(path string) (string, error) {
 // The directories of each peer the policy no longer names are removed before any hub is served.
 // When another server holds the lock and takes connections, Run returns ErrRunning.
 // It waits a bounded time for a holder that takes none, which is starting or ending.
-// A caller may update the server by pushing a release the pinned key signed, newer than the one it runs.
+// A caller may update the server by pushing a release the key its machine trusts signed, newer than the one it runs.
 // A farm user's server takes such a release from opts.ReleaseShare too, where its machine shares the one it holds.
 // Run then replaces the process with a swapped start of the binary the update put in place.
 // It returns only when that fails.
@@ -336,10 +336,9 @@ func serveHubs(ctx context.Context, opts Options, root *ramRoot, listener net.Li
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
-		releases: newReleaseStore(opts.InstallDir, opts.BuildID),
+		releases: newReleaseStore(opts),
 	}
 	if opts.OwnUser != nil {
-		s.updates.releases.machine = &opts.OwnUser.Release
 		s.sched.ownUser = true
 	} else {
 		// A farm user's login installs a release without reading its plugin, so the server checks it before it serves.
@@ -381,7 +380,7 @@ func prepareRAMRoot(opts Options) *ramRoot {
 	if err != nil {
 		forward := "run `lym peer start` in the farm machine's distribution, then run " + netdirs.WindowsSetupScriptName +
 			" it prints as administrator, which mounts the RAM root for the farm user, " +
-			"then run `lym gate farm start` on the hub's machine"
+			"then end this server as the farm user there, which that machine's peer service starts again"
 		if opts.OwnUser != nil {
 			forward = "end this server, then run `lym machine start`"
 		}
@@ -418,7 +417,7 @@ func runningError(lockPath, pidPath string) error {
 		pid, holder = "<pid>", "the lock "+lockPath+" is held"
 	}
 	return fmt.Errorf("%w: %s; way forward: stop that server with `kill %s` as the farm user on the farm machine, "+
-		"then start the farm again with `lym gate farm start` on the hub's machine",
+		"whose peer service then starts it again",
 		ErrRunning, holder, pid)
 }
 

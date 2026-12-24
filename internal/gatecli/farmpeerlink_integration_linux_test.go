@@ -34,9 +34,9 @@ import (
 )
 
 const (
-	// peerLinkFarmSSH is the destination the sender's record gives the peer the hub's gate.farm.ssh names.
+	// peerLinkFarmSSH is the destination the sender's record gives the rig's farm peer.
 	peerLinkFarmSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41001"
-	// peerLinkOtherSSH is a destination no entry of the sender's record has.
+	// peerLinkOtherSSH is the destination of peerLinkOtherPeer.
 	peerLinkOtherSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41002"
 	// peerLinkOtherOrigin is a hub origin the server's policy accepts in place of the hub's own.
 	peerLinkOtherOrigin = "https://example.invalid/other.git"
@@ -85,12 +85,12 @@ func requireSubordinateIDs(t *testing.T) {
 // TestPeerLinkFlows drives the peer link over two farm rigs, one per subtest.
 //
 // PeerLinkDecidesWhichRunsReachAFarm drives one hub's gate calls through the peer link.
-// The call that needs no farm runs first, since a changed gate.farm.ssh would drain a live listener.
+// The call that needs no farm runs first, since a changed gate.farm.peers would drain a live listener.
 // Then one farm is started, and each step rewrites the sender's record or the server's policy in place.
 // A step names where its call's tier run went and, for a server refusal, what the listener recorded of it.
 //
 // AnOwnUserRunnerTakesRunsOverThePeerLink drives a sender's hub and an own-user runner through the peer link.
-// A pairing with no --ssh readies the sender's listener alone, and no login starts the runner's server.
+// The sender's first gate call makes its token and starts its listener.
 // The kit carries the runner's farm connection as the two peer services do.
 // A tier run sent to the runner then passes there.
 //
@@ -107,7 +107,7 @@ func TestPeerLinkFlows(t *testing.T) {
 
 		link.stayWithNoFarm(t)
 		link.startFarm(t)
-		link.reachFarmThroughMatchingSSH(t)
+		link.reachFarmOfTheListedPeer(t)
 		link.stayWhenPeerIsAtItsCap(t)
 		link.stayUnderOriginAndPeerRefusals(t)
 		link.stayWhileServingIsOff(t)
@@ -122,7 +122,6 @@ func TestPeerLinkFlows(t *testing.T) {
 		t.Parallel()
 		requireSubordinateIDs(t)
 		rig := newFarmRig(t)
-		senderHome := t.TempDir()
 
 		// The sender's record holds the runner as an own-user server.
 		rig.enableFarm(t)
@@ -171,13 +170,8 @@ func TestPeerLinkFlows(t *testing.T) {
 			return err == nil
 		})
 
-		// A pairing that names no --ssh asks nothing of a farm machine's sshd.
 		setGateKey(t, rig.hub, configengine.LayerMachine, gateslot.FarmPeersKey, "["+linkRunnerName+"]")
-		pairEnv := []string{"HOME=" + senderHome, farmWaitEnv, rig.stateHomeEntry()}
-		out, code, err := lymbin.RunWithEnv(rig.lym, rig.prime, pairEnv, farmCallBound, "gate", "farm", "pair")
-		if err != nil || code != 0 || !strings.Contains(out, "lym machine start") || strings.Contains(out, "setup script") {
-			t.Fatalf("gate farm pair = exit %d, %v, %s; want a listener readied, `lym machine start` named and no setup script", code, err, out)
-		}
+		rig.mustGate(t, 0, "--tier", "0", "--no-carry")
 		token, err := readFarmToken(farmTokenPath(rig.hub.Location))
 		if err != nil {
 			t.Fatal(err)
@@ -245,7 +239,7 @@ func (l *peerLink) stayWithNoFarm(t *testing.T) {
 	t.Helper()
 	t.Run("TheHubsSwitchOffKeepsEveryRunHere", func(t *testing.T) {
 		l.approve(t, farmPeer(rigPeerName, peerLinkFarmSSH))
-		l.setKeys(t, "false", peerLinkFarmSSH, "[]")
+		l.setKeys(t, "false", "["+rigPeerName+"]")
 		l.stays(t, "gate.farm.enabled is false")
 	})
 }
@@ -278,20 +272,9 @@ func (l *peerLink) awaitRefusal(t *testing.T, cause string) farmlisten.State {
 	return record
 }
 
-// reachFarmThroughMatchingSSH checks that a run goes to the entry whose destination is the hub's gate.farm.ssh.
-func (l *peerLink) reachFarmThroughMatchingSSH(t *testing.T) {
+// reachFarmOfTheListedPeer checks that a run goes to the farm of the peer gate.farm.peers names.
+func (l *peerLink) reachFarmOfTheListedPeer(t *testing.T) {
 	t.Helper()
-	record, err := peerengine.ReadRecord(peerengine.Dirs{State: filepath.Join(l.rig.stateHome, "lym")})
-	if err != nil || len(record.Peers) != 1 {
-		t.Fatalf("ReadRecord() = %+v, %v; want the pairing's one linked farm", record, err)
-	}
-	cfg, err := gateslot.LoadConfig(configDirs(l.rig.hub.Location, true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Farm.SSH != record.Peers[0].SSH {
-		t.Errorf("gate.farm.ssh = %q; want the record's destination %q", cfg.Farm.SSH, record.Peers[0].SSH)
-	}
 	l.reaches(t)
 	state, _, err := farmlisten.ReadState(l.rig.paths)
 	if err != nil || state.Queue == nil || state.Queue.Slots != 1 {
@@ -385,7 +368,7 @@ func (l *peerLink) stayWhenAnotherPeerIsChosen(t *testing.T) {
 	chosen := record.Peers[0]
 
 	l.approve(t, chosen, farmPeer(peerLinkOtherPeer, peerLinkOtherSSH))
-	l.setKeys(t, "true", peerLinkOtherSSH, "[]")
+	l.setKeys(t, "true", "["+peerLinkOtherPeer+"]")
 	l.rig.replaceListener(t)
 	l.rig.awaitState(t, "the listener turns away the farm of the peer no longer chosen", func(s farmlisten.State) bool {
 		return s.Unchosen != nil && len(s.Farms) == 0
@@ -393,7 +376,7 @@ func (l *peerLink) stayWhenAnotherPeerIsChosen(t *testing.T) {
 	l.staysAuto(t)
 
 	l.approve(t, chosen)
-	l.setKeys(t, "true", chosen.SSH, "[]")
+	l.setKeys(t, "true", "["+chosen.Name+"]")
 	l.rig.replaceListener(t)
 	l.awaitAdmitted(t)
 	l.reaches(t)

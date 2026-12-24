@@ -1,18 +1,11 @@
 // listener.go decides the farm listener's life.
-// It decides whether a gate call may start the listener or the farm's server.
-// It decides too whether a gate call pairs its hub with the farm machine the calling machine is paired with.
+// It decides whether a gate call may start the listener.
 // It also decides whether the listen verb serves and whether a running listener drains.
 // It decides as well what a replacing start does with the listener.
 
 package farmcore
 
-import (
-	"slices"
-	"time"
-)
-
-// StartRetry is how long a gate call leaves the farm's server unstarted after an earlier gate call started it.
-const StartRetry = time.Minute
+import "slices"
 
 // ListenerFacts are the facts about a gate call that MayStartListener reads.
 type ListenerFacts struct {
@@ -30,55 +23,6 @@ type ListenerFacts struct {
 // Only a call in a hub's own worktree with the farm turned on and paired may.
 func MayStartListener(facts ListenerFacts) bool {
 	return facts.InHub && !facts.Plain && facts.FarmEnabled && facts.Paired
-}
-
-// JoinRetry is how long a gate call leaves its hub unpaired after an earlier gate call started the hub's pairing.
-const JoinRetry = 10 * time.Minute
-
-// MayJoinFarm reports whether a gate call may pair its hub with the farm machine the calling machine is paired with.
-// Only a call in a hub's own worktree with the farm turned on and no farm token, which a pairing makes, may.
-func MayJoinFarm(facts ListenerFacts) bool {
-	return facts.InHub && !facts.Plain && facts.FarmEnabled && !facts.Paired
-}
-
-// JoinFacts are the facts about the calling machine's farm pairing and the hub's last pairing that JoinDue reads.
-type JoinFacts struct {
-	// MachinePaired says the hub has a machine to pair with:
-	// its chosen peer,
-	// or the one farm machine paired with the calling machine that lists a paired hub.
-	MachinePaired bool
-	// SinceLastJoin is how long ago a gate call last started the hub's pairing.
-	SinceLastJoin time.Duration
-}
-
-// JoinDue reports whether a gate call that MayJoinFarm admits starts its hub's pairing.
-// The hub must have a machine to pair with.
-// It is its chosen peer, or failing that the one farm machine paired with the calling machine.
-// That machine must name its SSH destination and list a paired hub.
-// The last pairing a gate call started must lie JoinRetry or more back.
-func JoinDue(facts JoinFacts) bool {
-	return facts.MachinePaired && facts.SinceLastJoin >= JoinRetry
-}
-
-// StartFacts are the facts about the farm listener and the last start of the farm's server that StartDue reads.
-type StartFacts struct {
-	// Live says the listener is running and bound.
-	Live bool
-	// FarmConnected says a farm is connected to it.
-	FarmConnected bool
-	// Draining says it drains.
-	Draining bool
-	// Redialing says it expects a farm it lost to connect again.
-	Redialing bool
-	// SinceLastStart is how long ago a gate call last started the farm's server.
-	SinceLastStart time.Duration
-}
-
-// StartDue reports whether a gate call starts the farm's server over SSH.
-// The listener must be live with no farm, neither draining nor expecting a lost farm to connect again,
-// and the last start must lie StartRetry or more back.
-func StartDue(facts StartFacts) bool {
-	return facts.Live && !facts.FarmConnected && !facts.Draining && !facts.Redialing && facts.SinceLastStart >= StartRetry
 }
 
 // ReplaceFacts are the facts about a hub's farm listener that ReplaceListener reads.

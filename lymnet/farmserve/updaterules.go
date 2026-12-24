@@ -39,11 +39,11 @@ func updateBeginRefusal(f updateBeginFacts) (refusal string, blocked bool) {
 	return takenFromAnother(f.pendingBuild), true
 }
 
-// judgeFacts is what a caller's last release report reads as against the farm's pin.
+// judgeFacts is what a caller's last release report reads as against the key the farm's machine trusts.
 type judgeFacts struct {
 	// takeFailed says the caller's release key could not be judged.
 	takeFailed bool
-	// refusal is why the caller's key is refused, empty when it matches the pin.
+	// refusal is why the caller's key is refused, empty when it is that key.
 	refusal string
 	// keyRefused says the caller was refused runs for its key before.
 	keyRefused bool

@@ -165,7 +165,7 @@ func TestAProbedReleaseIsInstalled(t *testing.T) {
 				t.Parallel()
 				var payload, stderr bytes.Buffer
 				mustDo(t, peerengine.WriteReleasePayload(&payload, tt.signed, pluginPath, lym))
-				cmd := execkit.Command("sh", "-c", login, "login", farmkit.Peer)
+				cmd := execkit.Command("sh", "-c", login, "login")
 				cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.ReleaseInstallWord)
 				cmd.Stdin, cmd.Stderr = &payload, &stderr
 

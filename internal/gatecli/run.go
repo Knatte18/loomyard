@@ -192,12 +192,16 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		logger.Info("gate test: no guard test is left for the guard step; it runs nothing")
 	}
 
-	// Every farm path of the call reaches the peer chosen here, so the config read below names that peer's destination.
+	// Every farm path of the call reaches the peers chosen here.
 	var peer farmcore.PeerChoice
 	var keptOff []string
 	if inHub && plainRoot == "" && cfg.Farm.Enabled {
-		cfg, peer = choosePeerFarm(cfg)
+		peer = choosePeerFarm(cfg)
 		keptOff = keptOffEntries(cfg)
+		// The token comes before the listener's start below, so this call already goes on as paired.
+		if peer.Bar == farmcore.PeerChosen {
+			readyHubForFarm(location, peer.Live, request.stderr)
+		}
 	}
 
 	exe := &execution{
@@ -247,23 +251,13 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if farmcore.MayStartListener(listener) {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
-			if warning := farmLackingWarning(farmLackingPath(location), cfg.Farm.SSH); warning != "" {
-				printLine(request.stderr, warning)
-			}
 			if err := ensureFarmListener(location); err != nil {
 				consequence := "so the tiers run on this machine"
 				if len(keptOff) > 0 || exe.farmPinned() {
 					consequence = "so the tier runs that may leave this machine fail"
 				}
 				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, %s: %v", consequence, err))
-			} else if err := startFarmInBackground(location, cfg, peer); err != nil {
-				logger.Warn("gate test: cannot start the farm's server over SSH", "cause", err)
 			}
-		}
-	} else if farmcore.MayJoinFarm(listener) && request.host != beamsetting.GateHostLocal {
-		// A pairing starts a listener, which a call of host local starts none of.
-		if err := joinFarmInBackground(location, peer, cfg.Farm.Peers); err != nil {
-			logger.Warn("gate test: cannot pair the hub with the farm machine this machine is paired with", "cause", err)
 		}
 	}
 

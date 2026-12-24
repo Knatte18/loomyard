@@ -130,8 +130,6 @@ type FarmConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// Listen is the value of gate.farm.listen, which decides nothing.
 	Listen string `yaml:"listen"`
-	// SSH is the SSH destination this machine starts the farm's server at, empty when none is set.
-	SSH string `yaml:"ssh"`
 	// Transport is FarmTransportDirect or FarmTransportSSH, and decides nothing.
 	Transport string `yaml:"transport"`
 	// Packages are the OS packages a tier run of the hub needs on the farm.
@@ -159,7 +157,6 @@ const (
 type farmFile struct {
 	Enabled      bool                 `yaml:"enabled"`
 	Listen       string               `yaml:"listen"`
-	SSH          string               `yaml:"ssh"`
 	Transport    string               `yaml:"transport"`
 	Packages     []string             `yaml:"packages"`
 	Toolchains   []string             `yaml:"toolchains"`
@@ -576,9 +573,6 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	if err := checkFarmListen(file.Farm.Listen); err != nil {
 		return Config{}, err
 	}
-	if err := CheckFarmSSH(file.Farm.SSH); err != nil {
-		return Config{}, err
-	}
 	if file.Farm.Transport != FarmTransportDirect && file.Farm.Transport != FarmTransportSSH {
 		return Config{}, fmt.Errorf("config key %q: %q; want %s or %s, which both leave the way of a farm run to the peer services",
 			keyName(FarmTransportKey), file.Farm.Transport, FarmTransportDirect, FarmTransportSSH)
@@ -602,7 +596,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	}
 	return Config{
 		Farm: FarmConfig{
-			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Transport: file.Farm.Transport, Packages: file.Farm.Packages,
+			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, Transport: file.Farm.Transport, Packages: file.Farm.Packages,
 			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Peers: file.Farm.Peers,
 		},
 		Slots:               file.Slots,
@@ -705,15 +699,6 @@ func checkFarmListen(listen string) error {
 		}
 	}
 	return guidedError{fmt.Errorf("config key %q: %q; want host:port with a port from 1 to 65535; unset it with \"lym config gate --layer machine --unset %s\" from the prime, since no farm needs it%s", keyName(FarmListenKey), listen, FarmListenKey, roleClause)}
-}
-
-// CheckFarmSSH refuses an SSH destination that ssh would read as an option or that holds a space or control character.
-// The way forward unsets the key, since a load that meets the value refuses before `lym gate farm pair` can replace it.
-func CheckFarmSSH(destination string) error {
-	if !strings.HasPrefix(destination, "-") && !strings.ContainsFunc(destination, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return nil
-	}
-	return guidedError{fmt.Errorf("config key %q: %q; want an SSH destination such as ssh://lymfarm@farm.lan:2222; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair --ssh <destination>\" writes it%s", keyName(FarmSSHKey), destination, FarmSSHKey, roleClause)}
 }
 
 // decodeBuild validates the build step and fills its defaults;

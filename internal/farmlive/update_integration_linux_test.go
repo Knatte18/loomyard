@@ -15,17 +15,14 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
-	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
@@ -202,10 +199,10 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		"-X github.com/Knatte18/loomyard/internal/buildinfo.Channel="+buildinfo.ChannelProduction)
 	r0Build := buildIDOf(t, r0)
 	r1, r1Build := buildOf(t, r0, "R1")
-	r3, r3Build := buildOf(t, r0, "R3")
 	commit := netkit.ProbedCommit(t, r0)
 
-	signer, second, stranger := netkit.Signer(1), netkit.Signer(2), netkit.Signer(3)
+	// The farm's policy names the signer's key as the one its machine trusts.
+	signer, stranger := netkit.Signer(1), netkit.Signer(3)
 	encodedKey := func(key ed25519.PrivateKey) string {
 		return base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
 	}
@@ -220,12 +217,12 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		netkit.Hold(t, machine, held, pluginTar)
 		return machine
 	}
-	// receives returns a machine that trusts key, whose lym is a file of its own for an install to replace.
+	// receives returns a machine that trusts the signer, whose lym is a file of its own for an install to replace.
 	// That file is the build at path with extra appended.
-	receives := func(key ed25519.PrivateKey, path, extra string) lymrelease.Machine {
+	receives := func(path, extra string) lymrelease.Machine {
 		lym, _ := buildOf(t, path, extra)
 		machine := netkit.Machine(t, lym)
-		netkit.Pin(t, machine, key)
+		netkit.Pin(t, machine, signer)
 		return machine
 	}
 	installs := func(machine lymrelease.Machine, build string) {
@@ -247,19 +244,14 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 
 	installed := lymbin.InstallFarm(t, r0)
 	installDir := filepath.Dir(installed)
-	farmDirs := lymrelease.Dirs{State: installDir}
-	storedDir := farmDirs.ReleaseDir()
+	storedDir := lymrelease.Dirs{State: installDir}.ReleaseDir()
 	previousDir := filepath.Join(installDir, lymdirs.FarmPreviousReleaseDirName)
-	pins := func(key ed25519.PrivateKey) bool {
-		pin, pinned, err := lymrelease.ReadPin(farmDirs)
-		return err == nil && pinned && pin.PublicKey.Equal(key.Public())
-	}
-	checkFarm := func(build string, key ed25519.PrivateKey, serial uint64) {
+	checkFarm := func(build string, serial uint64) {
 		t.Helper()
 		if got := buildIDOf(t, installed); got != build {
 			t.Errorf("installed build = %s; want %s", got, build)
 		}
-		if got := storedSerial(t, storedDir, key); got != serial {
+		if got := storedSerial(t, storedDir, signer); got != serial {
 			t.Errorf("stored release serial = %d; want %d", got, serial)
 		}
 	}
@@ -274,9 +266,9 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		stopFirst = farmkit.StartListener(t, first)
 	}
 
-	pinning := receives(signer, r0, "older")
-	joinHub(t, farm.testRoot, "pinning", pinning)
-	waitUntil(t, "the pin of the signer's key", farmDirs.PinDir(), func() bool { return pins(signer) })
+	older := receives(r0, "older")
+	olderPaths := joinHub(t, farm.testRoot, "older", older)
+	farmkit.WaitState(t, olderPaths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 
 	signed0 := release(signer, 5, r0, commit)
 	restartFirst(signs(signer, r0, signed0))
@@ -286,33 +278,30 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	if slices.Contains(strings.Split(string(cmdline), "\x00"), farmwire.SwappedFlag) {
 		t.Error("the server restarted to store the release it runs; want the process that was started")
 	}
-	installs(pinning, r0Build)
+	installs(older, r0Build)
 
 	signed1 := release(signer, 10, r1, commit)
 	restartFirst(signs(signer, r1, signed1))
 	farmkit.WaitState(t, first.Paths, farmHolding(r1Build, 10))
-	checkFarm(r1Build, signer, 10)
+	checkFarm(r1Build, 10)
 	if got := buildIDOf(t, filepath.Join(installDir, lymdirs.FarmPreviousServerName)); got != r0Build {
 		t.Errorf("previous build = %s; want %s", got, r0Build)
 	}
 	if got := storedSerial(t, previousDir, signer); got != 5 {
 		t.Errorf("previous release serial = %d; want 5", got)
 	}
-	if !pins(signer) {
-		t.Error("the farm's pin does not name the signer's key")
-	}
 	checkRuns(t, first.Paths)
 
-	receiver := receives(signer, r0, "receiver")
+	receiver := receives(r0, "receiver")
 	netkit.RecordPlugin(t, receiver.Home)
-	receiverPaths := joinHub(t, farm.testRoot, "receiver", receiver)
+	joinHub(t, farm.testRoot, "receiver", receiver)
 	installs(receiver, r1Build)
 	checkPlugin(receiver)
 	if got := storedSerial(t, receiver.Dirs.ReleaseDir(), signer); got != 10 {
 		t.Errorf("receiver's release serial = %d; want 10", got)
 	}
 
-	matching := receives(signer, r1, "")
+	matching := receives(r1, "")
 	netkit.RecordPlugin(t, matching.Home)
 	mustDo(t, os.MkdirAll(filepath.Dir(cached(matching)), 0o700))
 	mustDo(t, os.WriteFile(cached(matching), []byte("other content"), 0o600))
@@ -330,7 +319,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		return strings.Contains(reason, encodedKey(signer)) && strings.Contains(reason, encodedKey(stranger))
 	})
 
-	behind := receives(signer, r0, "")
+	behind := receives(r0, "")
 	netkit.Hold(t, behind, signed0, pluginTar)
 	behindPaths := joinHub(t, farm.testRoot, "behind", behind)
 	installs(behind, r1Build)
@@ -343,7 +332,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	bare := joinHub(t, farm.testRoot, "bare", netkit.Machine(t, other),
 		func(opts *farmlisten.Options) { opts.Release = nil })
 	farmkit.WaitState(t, bare, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Farms[0].BuildDown != "" })
-	checkFarm(r1Build, signer, 10)
+	checkFarm(r1Build, 10)
 	if got := buildIDOf(t, receiver.Lym); got != r1Build {
 		t.Errorf("receiver's lym build = %s; want %s", got, r1Build)
 	}
@@ -366,145 +355,10 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	if refused.Farms[0].Down != "" {
 		t.Errorf("down cause = %q; want no second push of the refused release", refused.Farms[0].Down)
 	}
-	checkFarm(r1Build, signer, 10)
-
-	// The second key's listener first joins with the repin mark and no release,
-	// so the farm is seen between the repin and that key's release.
-	unreleased := netkit.Machine(t, r3)
-	netkit.OwnKey(t, unreleased, second)
-	secondListener, stopSecond := farmkit.Listen(t, farmkit.ShortPaths(t),
-		holding(unreleased), func(opts *farmlisten.Options) { mustDo(t, farmlisten.MarkRepin(opts.Paths)) })
-	carryHub(t, farm.testRoot, "second", secondListener.Paths)
-	waitUntil(t, "the pin of the second key", farmDirs.PinDir(), func() bool { return pins(second) })
-	if got := storedSerial(t, storedDir, second); got != 0 {
-		t.Errorf("stored release serial after the repin = %d; want the old key's release dropped", got)
-	}
-	follower := receives(second, r0, "follower")
-	followerBuild := buildIDOf(t, follower.Lym)
-	followerPaths := joinHub(t, farm.testRoot, "follower", follower)
-	farmkit.WaitState(t, followerPaths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	if got := buildIDOf(t, follower.Lym); got != followerBuild || storedSerial(t, follower.Dirs.ReleaseDir(), second) != 0 {
-		t.Errorf("follower's lym build = %s; want nothing installed before the second key's release", got)
-	}
-
-	signed3 := release(second, 30, r3, commit)
-	stopSecond()
-	holding(signs(second, r3, signed3))(&secondListener)
-	stopSecond = farmkit.StartListener(t, secondListener)
-	repinned := farmkit.WaitState(t, secondListener.Paths, farmHolding(r3Build, 30))
-	checkFarm(r3Build, second, 30)
-	if !pins(second) {
-		t.Error("the farm's pin does not name the second key")
-	}
-	if held := repinned.Farms[0]; !slices.Equal(held.ReleaseSerials, []uint64{30}) || held.ReleaseDown != "" {
-		t.Errorf("release serials = %v, release down %q; want 30 alone and no cause after the repin", held.ReleaseSerials, held.ReleaseDown)
-	}
-	// The restart reconnects every listener, and the farm now pins a key the receiver does not trust.
-	farmkit.WaitState(t, receiverPaths, func(s farmlisten.State) bool {
-		return len(s.Farms) == 1 && s.Farms[0].BuildID == r3Build &&
-			strings.Contains(s.DownReason(true), encodedKey(second))
-	})
-	if got := storedSerial(t, receiver.Dirs.ReleaseDir(), signer); got != 10 {
-		t.Errorf("receiver's release serial = %d; want the 10 it installed", got)
-	}
-	installs(follower, r3Build)
+	checkFarm(r1Build, 10)
 	if !running(farm.server) {
 		t.Error("the server's process ended; want it replaced in place")
 	}
-
-	// The farm machine's login takes a release over SSH with no lym of the farm's in the way.
-	// The server of release 40 starts but never connects, so the listener swaps the farm back to release 30, which served.
-	deployDir := t.TempDir()
-	starts := make(chan chan struct{})
-	reports := make(chan string, 1)
-	login := peerengine.LoginScript(installDir, second.Public().(ed25519.PublicKey), lymrelease.ThisPlatform())
-	stopSecond()
-	// The listener names no peer, so the deploy of its one link names none either.
-	secondListener.Deploys = []farmlisten.Deploy{{
-		Install: func(ctx context.Context) *exec.Cmd {
-			cmd := execkit.CommandContext(ctx, "sh", "-c", login, "login", farmkit.Peer)
-			cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.ReleaseInstallWord)
-			return cmd
-		},
-		// The test goroutine starts each server, and the listener's start waits for it.
-		Start: func(ctx context.Context) error {
-			started := make(chan struct{})
-			select {
-			case starts <- started:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-			select {
-			case <-started:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		},
-		Dir: deployDir, CheckBound: 10 * time.Second,
-		Report: func(line string) { reports <- line },
-	}}
-	serveStarted := func() {
-		t.Helper()
-		started := farmkit.OutcomeOf(t, starts)
-		startFarmServer(t, installed, farm.testRoot)
-		close(started)
-	}
-	stopSecond = farmkit.StartListener(t, secondListener)
-	keptDir := filepath.Join(deployDir, lymdirs.DeployKeptDirName)
-	waitUntil(t, "the keep of release 30", keptDir, func() bool { return storedSerial(t, keptDir, second) == 30 })
-
-	stuck := scriptRunner(t, "exec sleep 600")
-	stopSecond()
-	holding(signs(second, stuck, release(second, 40, stuck, commit)))(&secondListener)
-	stopSecond = farmkit.StartListener(t, secondListener)
-	serveStarted()
-	serveStarted()
-	line := farmkit.OutcomeOf(t, reports)
-	for _, want := range []string{"release 40 failed its check", "swapped back to release 30"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("the line to the orch = %q; want it to name %q", line, want)
-		}
-	}
-	checkFarm(r3Build, second, 30)
-	farmkit.WaitState(t, secondListener.Paths, func(s farmlisten.State) bool {
-		return len(s.Farms) == 1 && s.Farms[0].BuildID == r3Build && strings.Contains(s.DownReason(true), "release 40 failed its check")
-	})
-
-	// Release 50 arrives with a plugin tar other than the one its manifest names.
-	// The login installs it, its server reports no running release, and the listener swaps back.
-	lym50, _ := buildOf(t, r3, "R50")
-	signed50 := release(second, 50, lym50, commit)
-	mismatched := signs(second, lym50, signed50)
-	_, otherTar := netkit.Plugin(t, "another plugin")
-	netkit.Hold(t, mismatched, signed50, otherTar)
-	stopSecond()
-	holding(mismatched)(&secondListener)
-	stopSecond = farmkit.StartListener(t, secondListener)
-	serveStarted()
-	serveStarted()
-	line = farmkit.OutcomeOf(t, reports)
-	for _, want := range []string{"release 50 failed its check", "swapped back to release 30"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("the line to the orch = %q; want it to name %q", line, want)
-		}
-	}
-	checkFarm(r3Build, second, 30)
-
-	// A caller that keeps no release, and whose release 60 is newer than the farm's 30, first keeps the farm's.
-	// It then deploys release 60 over SSH, whose server passes the check, and keeps 60 in its place.
-	lym60, r60Build := buildOf(t, r3, "R60")
-	freshDir := t.TempDir()
-	stopSecond()
-	secondListener.Deploys[0].Dir = freshDir
-	holding(signs(second, lym60, release(second, 60, lym60, commit)))(&secondListener)
-	stopSecond = farmkit.StartListener(t, secondListener)
-	freshKept := filepath.Join(freshDir, lymdirs.DeployKeptDirName)
-	waitUntil(t, "the keep of the farm's release 30", freshKept, func() bool { return storedSerial(t, freshKept, second) == 30 })
-	serveStarted()
-	farmkit.WaitState(t, secondListener.Paths, farmHolding(r60Build, 60))
-	waitUntil(t, "the keep of release 60", freshKept, func() bool { return storedSerial(t, freshKept, second) == 60 })
-	checkFarm(r60Build, second, 60)
 }
 
 func TestUpdate(t *testing.T) {

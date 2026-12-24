@@ -86,7 +86,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	case farmcore.BarNoPeer:
 		return peerCause(e.peer, cfg), false
 	case farmcore.BarUnpaired:
-		return "the hub holds no farm token, which `lym gate farm pair` makes", false
+		return "the hub holds no farm token, which the hub's next gate call with a chosen peer makes", false
 	case farmcore.BarNoFarmLanguage:
 		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper), false
 	case farmcore.BarHostLocal:

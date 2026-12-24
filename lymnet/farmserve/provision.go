@@ -338,7 +338,7 @@ func (m *machine) toolBelowFloor() string {
 	}{{gitPackage, git, m.floors.checkGit}, {tmuxPackage, tmux, m.floors.checkTmux}} {
 		if err := tool.check(tool.line); err != nil {
 			forward := fmt.Sprintf("upgrade %s on the farm machine as root, "+
-				"then run `lym gate farm pair` on the hub's machine, which starts the farm again", tool.name)
+				"then end the farm's server as the farm user there, which that machine's peer service starts again", tool.name)
 			if m.ownUser {
 				forward = fmt.Sprintf("upgrade %s on that machine as root, then end the farm server there and run `lym machine start`",
 					tool.name)

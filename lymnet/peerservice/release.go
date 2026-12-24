@@ -18,9 +18,6 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// ErrInstalled reports that discovery ended since it installed a release, so its program restarts as the installed lym.
-var ErrInstalled = errors.New("peerservice: a release a peer pushed is installed")
-
 // pushRelease sends the release this machine holds over open, when the peer is to take it.
 // The peer is to take it when its serial is above the one the peer runs and the one it refused.
 // The peer must also install the releases of the key this machine trusts.
@@ -103,10 +100,7 @@ func (d *Discovery) receiveRelease(ctx context.Context, conn *farmwire.Conn, pus
 		return nil
 	}
 	netlog.Info("peerservice: installed a release a peer pushed", "serial", verdict.Manifest.Serial)
-	select {
-	case d.installedChannel() <- struct{}{}:
-	default:
-	}
+	d.signalInstalled()
 	return nil
 }
 

@@ -102,6 +102,23 @@ func (s UnitStarts) OwnUserServer(ctx context.Context) (StartOutcome, error) {
 	return StartOutcome{}, s.Units.Start(ctx, netdirs.OwnFarmServerUnitName)
 }
 
+// StopOwnUserServer ends the own-user farm server, and disables its unit when it runs through that.
+// Where none runs it does nothing.
+func (s UnitStarts) StopOwnUserServer(ctx context.Context) error {
+	state, usable, err := s.unitState(ctx, netdirs.OwnFarmServerUnitName)
+	if err != nil {
+		return err
+	}
+	if usable && state.Active {
+		return s.Units.Disable(ctx, netdirs.OwnFarmServerUnitName, true)
+	}
+	pid, serves, err := s.OwnUserServes()
+	if err != nil || !serves {
+		return err
+	}
+	return terminate(strconv.Itoa(pid))
+}
+
 // PeerService starts the peer service unless one runs already.
 // A direct start beside a running service ends at once, so it reads as a start.
 func (s UnitStarts) PeerService(ctx context.Context) (StartOutcome, error) {
@@ -238,15 +255,7 @@ func startOwnUserServer(lym, stateDir string) (bool, error) {
 	if errors.As(err, &exited) && exited.ExitCode() == RunningExit {
 		return true, nil
 	}
-	written, readErr := os.ReadFile(logPath)
-	if readErr == nil && int64(len(written)) > info.Size() {
-		return false, errors.New(strings.TrimSpace(string(written[info.Size():])))
-	}
-	cause := errors.Join(err, readErr)
-	if cause == nil {
-		return false, errors.New("the farm server ended before it served and wrote nothing; way forward: run lym machine start again")
-	}
-	return false, fmt.Errorf("the farm server ended before it served: %w; way forward: read %s", cause, logPath)
+	return false, endedBeforeServing(err, logPath, info.Size())
 }
 
 // startPeerService starts `<lym> farm peer-service` as a process that outlives this one.

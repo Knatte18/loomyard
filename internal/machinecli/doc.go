@@ -58,16 +58,14 @@
 // A hub that does not read and a worktree that does not start make the verb exit non-zero, and the other hubs go on.
 // The verb writes no tracked record.
 // Last it starts the peer service, when the peer record says the machine has joined.
-// It also starts the farm server in own-user mode, when the peer record has that mode and a farm role,
-// and the record accepts some hub's work from a peer the role covers.
+// It also starts the farm server in own-user mode, when the peer record has that mode and a farm role.
 // A machine that only uses another machine's farm so starts no farm server and runs none of its probes.
 // The peer service is `lym farm peer-service` and the server `lym farm serve -own-user`.
 // Each starts through its systemd user unit once the unit is loaded, and as a detached process otherwise;
 // farmserve.UnitStarts makes that choice.
 // One that serves already is left alone.
 // One that runs outside its unit is reported running.
-// Its unit takes over at the next boot.
-// For the farm server, that is at the next `lym machine start` once that process ended.
+// Its unit takes over at the next boot, and the farm server's as soon as that process ended.
 // A process that does not start is reported with its refusal and fails nothing, since the hubs do not need it.
 //
 // # Setup

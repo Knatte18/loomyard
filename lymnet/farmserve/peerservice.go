@@ -59,6 +59,8 @@ type PeerService struct {
 	// Release is the machine whose release a machine with the farm user shares in Dirs.ReleaseShare.
 	// A Release with no Lym shares none.
 	Release lymrelease.Machine
+	// Server starts, stops and updates the machine's farm server as the peer record wants it; nil leaves the server alone.
+	Server *ServerSteps
 }
 
 // RunPeerService keeps the policy file in step with the peer record until ctx ends, and then returns nil.
@@ -67,6 +69,7 @@ type PeerService struct {
 // On a machine with the farm user each sync also shares the release the machine holds with the farm user's server.
 // Two syncs start at least a second apart.
 // A failed sync or share is logged once per episode and never ends the service.
+// After each sync it has the farm server run, or not, as the record's role and mode want it, when Server is set.
 // It runs the service's Discovery beside the sync, and kicks it at each change of the record.
 // A discovery that returns an error is logged once per episode and run again after the recheck period.
 // A discovery that returns peerservice.ErrInstalled or peerservice.ErrNotJoined ends the service.
@@ -107,22 +110,25 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		events = watcher.Events()
 	}
 
+	besideCtx, stopBeside := context.WithCancel(ctx)
+	var beside sync.WaitGroup
+	defer func() {
+		stopBeside()
+		beside.Wait()
+	}()
 	// ended takes the error of a discovery that ends the service.
 	ended := make(chan error, 1)
 	if service.Discovery != nil {
-		discoveryCtx, stopDiscovery := context.WithCancel(ctx)
-		var running sync.WaitGroup
-		running.Add(1)
-		go func() {
-			defer running.Done()
-			if err := runDiscovery(discoveryCtx, service.Discovery, after, recheck); err != nil {
+		beside.Go(func() {
+			if err := runDiscovery(besideCtx, service.Discovery, after, recheck); err != nil {
 				ended <- err
 			}
-		}()
-		defer func() {
-			stopDiscovery()
-			running.Wait()
-		}()
+		})
+	}
+	var keeper *serverKeeper
+	if service.Server != nil {
+		keeper = newServerKeeper(*service.Server)
+		beside.Go(func() { keeper.keep(besideCtx) })
 	}
 
 	warned, shareWarned := false, false
@@ -142,6 +148,9 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		if hasFarmUser {
 			shareWarned = shareRelease(service, shareWarned)
 		}
+		if keeper != nil {
+			keeper.look()
+		}
 		floor := after(peerServiceFloor)
 		wake := after(recheck)
 		for woken := false; !woken; {
@@ -160,6 +169,9 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 				woken = true
 				if service.Discovery != nil {
 					service.Discovery.Kick()
+				}
+				if keeper != nil {
+					keeper.retry()
 				}
 			}
 		}
@@ -194,7 +206,7 @@ func shareRelease(service PeerService, warned bool) bool {
 
 // runDiscovery runs discovery until ctx ends and runs it again after the wait whenever it returns an error.
 // An error is logged once per episode, which the next run that stays up ends.
-// It runs discovery no more, and returns its error, once discovery installed a release or found the machine not joined.
+// It runs discovery no more, and returns its error, once another lym is installed or the machine is found not joined.
 // Otherwise it returns nil.
 func runDiscovery(ctx context.Context, discovery *peerservice.Discovery, after func(time.Duration) <-chan time.Time, wait time.Duration) error {
 	warned := false
@@ -279,10 +291,20 @@ func meetOnTestAddresses(discovery *peerservice.Discovery, listen, peer string) 
 	}
 }
 
+// runningBuild returns the SHA-256 in hex of the program this process runs, and "" where the system does not tell it.
+func runningBuild() string {
+	// The link leads to the running program also once another file has taken its path.
+	build, err := lymrelease.FileSHA256("/proc/self/exe")
+	if err != nil {
+		netlog.Warn("farmserve: the running lym is not read, so the peer service does not restart when another is installed", "err", err)
+	}
+	return build
+}
+
 // runPeerServiceMode runs the peer service mode over args: the mode word and the test-only flags.
 // It runs the service until SIGINT or SIGTERM.
 // It exits 3 when another peer service runs already, and when the machine has not joined.
-// Once the service installed a release, the process replaces itself with the installed lym under the same args.
+// Once another lym is installed and no run is active, the process replaces itself with that lym under the same args.
 func runPeerServiceMode(host Host, args []string) int {
 	listen, peer, recheck, err := peerServiceTestFlags(args[1:])
 	switch {
@@ -320,7 +342,14 @@ func runPeerServiceMode(host Host, args []string) int {
 	// An own-user peer's relay key line runs this lym with this PATH.
 	dirs.Lym, dirs.Path = lym, os.Getenv("PATH")
 	dirs.AuthorizedKeys = filepath.Join(home, ".ssh", "authorized_keys")
-	if listen != "" {
+	if listen == "" {
+		configHome, err := os.UserConfigDir()
+		if err != nil {
+			return fail(exitFailure, fmt.Errorf("find the operator's config directory: %w", err))
+		}
+		units := UnitStarts{Units: UserUnitsOf(configHome), Lym: lym, StateDir: dirs.State}
+		service.Server = &ServerSteps{Dirs: dirs, Units: units}
+	} else {
 		// No test writes the machine's real policy or authorized keys, or reaches the server of its real farm user.
 		statusDirs = []string{filepath.Join(dirs.State, netdirs.OwnFarmStatusDirName)}
 		dirs.PolicyFile = filepath.Join(dirs.State, netdirs.PeersDirName, "test-"+netdirs.FarmPolicyFileName)
@@ -338,10 +367,13 @@ func runPeerServiceMode(host Host, args []string) int {
 	}
 	// A WSL distribution with no tailscale of its own is fed its host's status, and its port proxy hides every caller.
 	hidden := peerservice.InWSL() && !tailnet.Installed()
+	server := FarmServer{StatusDirs: statusDirs}
 	discovery := &peerservice.Discovery{
 		Dirs:         dirs,
 		Facts:        host.HubFacts,
-		FarmServer:   FarmServer{StatusDirs: statusDirs},
+		FarmServer:   server,
+		HoldFarmRuns: server.HoldRuns,
+		Build:        runningBuild(),
 		Mail:         host.Mail,
 		Machine:      machine,
 		FarmUser:     peerengine.HasFarmUser(),

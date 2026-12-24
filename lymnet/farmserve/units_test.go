@@ -89,6 +89,7 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 	const server, service = netdirs.OwnFarmServerUnitName, netdirs.PeerServiceUnitName
 	serverStarted := "systemctl --user start " + server
 	serviceStarted := "systemctl --user start " + service
+	serverStopped := "systemctl --user disable --now " + server
 	refusal := errors.New("the machine fails a start probe")
 
 	// counts is how often each seam ran.
@@ -96,7 +97,9 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 	tests := []struct {
 		name        string
 		peerService bool
-		unit        string
+		// stop stops the farm server in place of a start.
+		stop bool
+		unit string
 		// kept says the server's unit file is the one this lym writes, and no file of it is kept otherwise.
 		kept      bool
 		noBus     bool
@@ -109,7 +112,8 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 		want        farmserve.StartOutcome
 		wantErr     error
 		wantCounts  counts
-		wantStart   string
+		// wantCall is the one call that starts or stops a unit, empty for none.
+		wantCall string
 	}{
 		{name: "ActiveServerUnit", unit: "active", want: farmserve.StartOutcome{Running: true}},
 		{
@@ -119,11 +123,11 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 		},
 		{
 			name: "PidFileNamingAnotherProgram", unit: "enabled-inactive", pidFile: true,
-			wantCounts: counts{probes: 1}, wantStart: serverStarted,
+			wantCounts: counts{probes: 1}, wantCall: serverStarted,
 		},
 		{
 			name: "LoadedServerUnitThatLimitsSwap", unit: "enabled-inactive", kept: true,
-			wantCounts: counts{probes: 1, probesAheadOfUnit: 1}, wantStart: serverStarted,
+			wantCounts: counts{probes: 1, probesAheadOfUnit: 1}, wantCall: serverStarted,
 		},
 		{
 			name: "FailingProbe", unit: "enabled-inactive", probeErr: refusal,
@@ -131,7 +135,9 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 		},
 		{name: "ServerWithNoBus", noBus: true, wantCounts: counts{serverSpawns: 1}},
 		{name: "ServerWithNoSystemd", notBooted: true, wantCounts: counts{serverSpawns: 1}},
-		{name: "LoadedServiceUnit", peerService: true, unit: "enabled-inactive", wantStart: serviceStarted},
+		{name: "StopOfAnActiveServerUnit", stop: true, unit: "active", wantCall: serverStopped},
+		{name: "StopWithNoServer", stop: true, unit: "enabled-inactive"},
+		{name: "LoadedServiceUnit", peerService: true, unit: "enabled-inactive", wantCall: serviceStarted},
 		{
 			name: "ServiceOutsideItsUnit", peerService: true, unit: "enabled-inactive", lockHeld: true,
 			want: farmserve.StartOutcome{Running: true, Outside: true},
@@ -203,27 +209,32 @@ func TestUnitStartsChooseTheUnitOrTheDirectStart(t *testing.T) {
 			if tt.commandLine != nil {
 				starts.CommandLine = func(int) []string { return tt.commandLine }
 			}
-			start := starts.OwnUserServer
-			if tt.peerService {
-				start = starts.PeerService
+			act := starts.OwnUserServer
+			switch {
+			case tt.peerService:
+				act = starts.PeerService
+			case tt.stop:
+				act = func(ctx context.Context) (farmserve.StartOutcome, error) {
+					return farmserve.StartOutcome{}, starts.StopOwnUserServer(ctx)
+				}
 			}
 
-			got, err := start(context.Background())
+			got, err := act(context.Background())
 
 			if !errors.Is(err, tt.wantErr) || got != tt.want {
-				t.Errorf("start = %+v, %v; want %+v, %v", got, err, tt.want, tt.wantErr)
+				t.Errorf("outcome = %+v, %v; want %+v, %v", got, err, tt.want, tt.wantErr)
 			}
 			if ran != tt.wantCounts {
 				t.Errorf("seams ran %+v; want %+v", ran, tt.wantCounts)
 			}
-			var started string
+			var called string
 			for _, call := range systemd.Calls {
-				if call == serverStarted || call == serviceStarted {
-					started = call
+				if call == serverStarted || call == serviceStarted || call == serverStopped {
+					called = call
 				}
 			}
-			if started != tt.wantStart {
-				t.Errorf("unit start = %q; want %q", started, tt.wantStart)
+			if called != tt.wantCall {
+				t.Errorf("unit call = %q; want %q", called, tt.wantCall)
 			}
 		})
 	}

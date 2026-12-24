@@ -105,8 +105,8 @@ func machineNames(machines []pairedFarmMachine) string {
 // Failing that it picks the one machine of hubMachines, the farm machines the hub the verb runs in is paired with.
 func pickFarmMachine(machines []pairedFarmMachine, name string, hubMachines []pairedFarmMachine) (pairedFarmMachine, error) {
 	if len(machines) == 0 {
-		return pairedFarmMachine{}, fmt.Errorf("no farm machine is paired with this machine; way forward: run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from a hub's prime",
-			sshFlag, lymdirs.FarmUserName)
+		return pairedFarmMachine{}, errors.New("no farm machine is paired with this machine; " +
+			"way forward: link the farm machine with `lym peer join` on both machines, after which the hub's next gate call records it")
 	}
 	if name == "" {
 		switch {
@@ -264,7 +264,7 @@ func hubThrottle(stateDir, hubPath, destination string, now time.Time) (activeTh
 // farmThrottle returns the throttle the call's farm runs on the live peer named peer are under now.
 // A record that cannot be read counts as no throttle, and the call warns of it once.
 // A peer that serves as its own user is under none, and so is a peer the call does not list.
-// Such a peer writes no farm machine record to throttle.
+// Such a peer has no farm machine record to throttle.
 func (e *execution) farmThrottle(peer string) activeThrottle {
 	at := slices.IndexFunc(e.peer.Live, func(live farmcore.PeerEntry) bool { return live.Name == peer })
 	if at < 0 || e.peer.Live[at].OwnUser {
@@ -405,8 +405,8 @@ func farmBarText(farmState, gateHost string, throttle activeThrottle, now time.T
 // FarmBarLine returns the farm field of reed's status bar for the hub at hubPath at now.
 // It is empty for a hub that no farm machine on this machine is paired with and whose listener names no peer.
 // Such a hub draws no field.
-// A peer that connects writes no farm machine record.
-// So a listener that names a peer draws the field with no throttle part.
+// A peer with no SSH destination has no farm machine record,
+// so a listener that names a peer draws the field with no throttle part.
 // The field says whether a farm is connected to the hub's listener, the prime's beam.gate_host,
 // and the throttle of the hub's farm machine with its end while one holds.
 // A part that cannot be read is left out or reads as down, logged at Debug, since the bar is display only.

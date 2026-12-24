@@ -73,10 +73,15 @@
 // SyncPolicy rewrites it when it differs from the record, as after a change made before the policy directory existed.
 // A machine that serves under its own user reads the record itself as the policy, through ReadRecordPolicy.
 // The policy lists the peers the machine's farm role covers, and says serving is off while the machine has none.
-// The policy carries each peer's public key, and KeyLines renders the farm user's authorized-key lines from it.
+// It lists each of them with the hubs its link names.
+// The policy file of a farm-user machine also carries the machine's own key for its farm user.
+// No run is taken under that key.
+// KeyLines renders the farm user's one authorized-key line from it.
+// It carries the release key the machine trusts too, which the farm user's server takes releases of.
 //
 // WriteRootSteps alone writes the root steps, two scripts that lie beside the record, and no change of the record does.
-// A script holds no peer, no key and no hub: sshd reads the peers' keys from the policy file through the farm user's lym.
+// A script holds no peer, no hub and no login key.
+// Sshd reads the farm user's login key from the policy file through the farm user's lym.
 // The operator runs each script once per machine, as root or from Windows.
 // The peer setup script serves a machine with the farm user.
 // It installs the OS packages the farm needs and the operator's lym as the farm user's server.
@@ -101,7 +106,7 @@
 // That script holds WSL up for as long as the window is open, and draws the farm's state in it with the operator's lym.
 // A failure to draw the state is tried again and never ends the hold.
 // A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
-// The peer setup record holds the script's revision, the boot it ran in and the SSH port it set.
+// The peer setup record holds the script's revision and the SSH port it set.
 // It also holds the release key the script wrote into the farm user's login.
 // The Windows script's record holds its revision and the SSH port it set.
 // For a farm it also holds that the script set one up, and the size of the RAM root it mounted.
@@ -129,15 +134,17 @@
 // It also names that script when it last ran without the release key the machine trusts.
 // The script installs both, and a recorded name that is no Debian package name stops it being written.
 //
-// On a farm-user machine a peer's SSH login runs one forced command, the farm user's login that LoginScript renders.
+// A farm-user machine logs in to its own farm user over its loopback sshd, with a key made for that alone.
+// FarmLoginCommand builds that login, and no other machine's key reaches the farm user.
+// The key's line runs one forced command, the farm user's login that LoginScript renders.
 // The setup script writes it owned by root, with the release key the machine trusts in it.
 // A login that asks for ReleaseInstallWord installs the release WriteReleasePayload writes on its stdin, and runs no lym.
-// Any other goes to `lym farm entry <peer>`, which serves the command the peer asked for.
+// Any other goes to `lym farm entry`, which serves the command asked for.
 // FarmEntryMode, the command words and OriginalCommandEnv are declared here.
-// The sender, the serving machine's setup script and the entry all spell them.
 // FarmKeysMode is declared beside them, the mode sshd asks for the farm user's authorized keys.
-// SSHCommand builds every sender's login to a peer.
-// It offers this machine's key for that peer alone and asks for those words.
+//
+// A release that was put in and whose farm server failed to start is recorded as failed, with its cause.
+// RecordFailedRelease, ReadFailedRelease and LiftFailedRelease keep that record beside the peer record.
 //
 // The key of a peer admitted over SSH runs `lym peer link <peer>`, which serves LinkPeer.
 // The command and ConnectionEnv, which only a login sets, are declared here.

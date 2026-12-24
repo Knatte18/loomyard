@@ -164,8 +164,8 @@ func probeNotRoot(euid int) error {
 	}
 	return fmt.Errorf("the farm server runs as root; way forward: run `lym peer start` on the farm machine, inside the distribution, "+
 		"and run the root step it prints, which creates the farm user %s, "+
-		"then pair again from the hub's machine with `lym gate farm pair --ssh ssh://%s@<farm machine>:<port>`",
-		netdirs.FarmUserName, netdirs.FarmUserName)
+		"as whom that machine's peer service then starts the server",
+		netdirs.FarmUserName)
 }
 
 // probeClosedPort connects to address, or to a loopback port it closes itself when address is empty.

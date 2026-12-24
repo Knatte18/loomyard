@@ -214,7 +214,7 @@ It reads an SSH destination into its user, host and port.
 
 Imports only the standard library and `lymnet/sshdest`, and does no I/O.
 It holds the hub side's gate farm decisions as functions from plain facts: a tier run's placement bar,
-the listener's and the farm server's starts, the listen verb's refusals, the listener's drain
+the listener's starts, the listen verb's refusals, the listener's drain
 and what a farm attempt's end makes of its tier run.
 `internal/gatecli` reads the hub, hands the facts in and renders the result.
 

@@ -1,4 +1,5 @@
 // discovery_test.go covers the addresses discovery listens on and the peers it answers, over seams and loopback sockets.
+// It covers the end of discovery for a restart once another lym is installed, too.
 // It also holds the helpers the meeting test shares.
 
 package peerservice_test
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +132,11 @@ func (f *fakeAfter) next(t *testing.T) wait {
 		return wait{}
 	}
 }
+
+// hubsOf are hub facts that answer with these hubs.
+type hubsOf []peerservice.Hub
+
+func (h hubsOf) Hubs() ([]peerservice.Hub, error) { return h, nil }
 
 // statusResult is one answer of a scripted Status seam.
 type statusResult struct {
@@ -290,6 +297,70 @@ func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *
 
 		if !errors.Is(err, peerservice.ErrNotJoined) || len(listened.asked()) != 0 {
 			t.Errorf("Run() = %v, listening on %q; want ErrNotJoined and no address", err, listened.asked())
+		}
+	})
+
+	t.Run("EndsForARestartOnceAnotherLymIsInstalledAndTheRunsItCarriesEnded", func(t *testing.T) {
+		t.Parallel()
+		script := &statusScript{results: []statusResult{{status: tailnet.Status{Self: node(7, nil, "127.0.0.2")}}}}
+		d, after, _, _ := start(t, script.read)
+		lym := filepath.Join(t.TempDir(), "lym")
+		install := func(content string) (build string) {
+			t.Helper()
+			if err := os.WriteFile(lym, []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			build, err := lymrelease.FileSHA256(lym)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return build
+		}
+		d.Release, d.Build = lymrelease.Machine{Dirs: d.Dirs.Release, Lym: lym}, install("the running lym")
+		asked, runless := make(chan struct{}, 1), make(chan struct{})
+		var held, resumed, hubResumed atomic.Bool
+		d.Facts = hubsOf{{
+			Origin: "https://example.invalid/hub.git", Name: "hub",
+			HoldRuns: func(ctx context.Context) (func(), error) {
+				asked <- struct{}{}
+				select {
+				case <-runless:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				return func() { hubResumed.Store(true) }, nil
+			},
+		}}
+		d.HoldFarmRuns = func(context.Context) (func(), error) {
+			held.Store(true)
+			return func() { resumed.Store(true) }, nil
+		}
+		ended := make(chan error, 1)
+		go func() { ended <- d.Run(t.Context()) }()
+
+		first := after.next(t)
+		install("another build of lym")
+		first.fire <- time.Time{}
+		select {
+		case <-asked:
+		case <-time.After(waitBound):
+			t.Fatal("Run() did not have the hub hold its runs")
+		}
+		select {
+		case err := <-ended:
+			t.Fatalf("Run() = %v while the hub's hold had not answered; want it to wait", err)
+		default:
+		}
+		close(runless)
+
+		select {
+		case err := <-ended:
+			if !errors.Is(err, peerservice.ErrInstalled) || !held.Load() || !resumed.Load() || !hubResumed.Load() {
+				t.Errorf("Run() = %v, farm runs held %v and resumed %v, hub's runs resumed %v; want ErrInstalled and all",
+					err, held.Load(), resumed.Load(), hubResumed.Load())
+			}
+		case <-time.After(waitBound):
+			t.Fatal("Run() did not end once no run was active")
 		}
 	})
 

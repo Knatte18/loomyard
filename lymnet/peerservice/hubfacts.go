@@ -3,7 +3,11 @@
 
 package peerservice
 
-import "github.com/Knatte18/lymnet/farmwire"
+import (
+	"context"
+
+	"github.com/Knatte18/lymnet/farmwire"
+)
 
 // Hub is what the peer service needs of one hub.
 type Hub struct {
@@ -22,6 +26,10 @@ type Hub struct {
 	Token string
 	// Listener is the hub's farm listener, nil for a hub that gets no farm connection.
 	Listener FarmEnd
+	// HoldRuns has the hub's farm listener admit no new lease and start no new run, and returns once it relays none.
+	// The listener admits them again once resume is called.
+	// Nil holds none.
+	HoldRuns func(ctx context.Context) (resume func(), err error)
 }
 
 // pairing returns what the machine peer needs to serve the hub.

@@ -1,5 +1,5 @@
 // policy.go holds the policy file a serving process reads, how it is kept in step with the record,
-// and the authorized-key lines it states.
+// and the authorized-key line it states.
 
 package peerengine
 
@@ -13,9 +13,9 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/Knatte18/lymnet/internal/records"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
@@ -43,8 +43,6 @@ const (
 type PolicyPeer struct {
 	// Name is the peer's machine name.
 	Name string `json:"name"`
-	// PublicKey is the peer's public key for this machine, empty in a policy an earlier build wrote.
-	PublicKey string `json:"public_key"`
 	// Hubs are the hubs the machine accepts work from the peer for.
 	Hubs []AcceptedHub `json:"hubs"`
 }
@@ -64,6 +62,13 @@ type Policy struct {
 	KeptOff []string `json:"kept_off,omitempty"`
 	// Blocked are the names of the machines this machine keeps out.
 	Blocked []string `json:"blocked,omitempty"`
+	// LoginKey is the machine's own public key for its farm user's login, in authorized-keys form.
+	// No run is taken under it.
+	// Only the policy file of a farm-user machine holds one.
+	LoginKey string `json:"login_key,omitempty"`
+	// ReleaseKey is the release key the machine trusts, in standard base64, empty while it trusts none.
+	// Only the policy file of a farm-user machine holds one.
+	ReleaseKey string `json:"release_key,omitempty"`
 }
 
 // ReadPolicy reads the policy at path.
@@ -134,42 +139,27 @@ func policyOf(record Record) Policy {
 		policy.Blocked = append(policy.Blocked, blocked.Name)
 	}
 	for _, peer := range record.Peers {
-		if !record.FarmsFor(peer.Name) {
-			continue
+		if record.FarmsFor(peer.Name) {
+			policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, Hubs: peer.Hubs})
 		}
-		// The policy takes the key's type and data alone.
-		// No option or second line of a peer's key reaches the policy file or the setup script.
-		// A key that does not parse stays as it is, for KeyLines to refuse.
-		publicKey, err := authorizedKey(peer.PublicKey)
-		if err != nil {
-			publicKey = peer.PublicKey
-		}
-		policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, PublicKey: publicKey, Hubs: peer.Hubs})
 	}
 	return policy
 }
 
-// KeyLines returns the farm user's authorized-key lines for policy, one for each covered peer.
-// Each line holds the peer's key to the farm user's login as its forced command, given the peer's name.
-// It lets the key forward nothing.
-// It refuses a peer with no public key, and one whose name or key does not parse.
+// KeyLines returns the farm user's authorized-key lines for policy.
+// They are one line, of the machine's own login key, and none while the policy holds no such key.
+// The line holds the key to the farm user's login as its forced command.
+// It admits the key from a loopback address alone and lets it forward nothing.
 func KeyLines(policy Policy) (string, error) {
-	var text strings.Builder
-	for _, peer := range policy.Peers {
-		if err := validateMachineName(peer.Name); err != nil {
-			return "", err
-		}
-		if peer.PublicKey == "" {
-			return "", fmt.Errorf("the policy holds no public key for peer %s: "+
-				"run `lym peer start` on this machine, which writes the policy anew", peer.Name)
-		}
-		key, err := authorizedKey(peer.PublicKey)
-		if err != nil {
-			return "", fmt.Errorf("peer %s: %w", peer.Name, err)
-		}
-		text.WriteString(fmt.Sprintf(`restrict,command="%s %s" %s %s%s`, loginPath(), peer.Name, key, peerKeyCommentPrefix, peer.Name) + "\n")
+	if policy.LoginKey == "" {
+		return "", nil
 	}
-	return text.String(), nil
+	key, err := authorizedKey(policy.LoginKey)
+	if err != nil {
+		return "", fmt.Errorf("the policy's login key: %w; "+
+			"way forward: run `lym peer start` on this machine, which writes the policy anew", err)
+	}
+	return fmt.Sprintf(`restrict,from="%s",command="%s" %s %s`, farmLoginSources, loginPath(), key, farmLoginKeyComment) + "\n", nil
 }
 
 // HasFarmUser reports whether this machine has the farm user's account.
@@ -186,7 +176,7 @@ func SyncPolicy(dirs Dirs, farmUser bool) (PolicyWrite, error) {
 	// The record's lock keeps a newer policy, written by a concurrent change, from being overwritten with an older one.
 	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(record Record, _ bool) (Record, error) {
 		if farmUser {
-			want, err := policyText(record)
+			want, err := policyText(dirs, record)
 			if err != nil {
 				return Record{}, err
 			}
@@ -233,7 +223,7 @@ func writePolicy(dirs Dirs, record Record, farmUser bool) (PolicyWrite, error) {
 		return PolicyNone, fmt.Errorf("check policy directory: %w", err)
 	}
 
-	data, err := policyText(record)
+	data, err := policyText(dirs, record)
 	if err != nil {
 		return PolicyNone, err
 	}
@@ -244,8 +234,21 @@ func writePolicy(dirs Dirs, record Record, farmUser bool) (PolicyWrite, error) {
 }
 
 // policyText returns the policy file's content for record.
-func policyText(record Record) ([]byte, error) {
-	data, err := json.MarshalIndent(policyOf(record), "", "  ")
+// It holds the login key of dirs, which is made when there is none, and the release key the machine trusts.
+func policyText(dirs Dirs, record Record) ([]byte, error) {
+	policy := policyOf(record)
+	var err error
+	if policy.LoginKey, err = ensureKey(dirs, netdirs.FarmLoginKeyName); err != nil {
+		return nil, fmt.Errorf("the key for this machine's farm user: %w", err)
+	}
+	trust, trusting, err := lymrelease.Trusted(dirs.Release)
+	if err != nil {
+		return nil, fmt.Errorf("read the release key this machine trusts: %w", err)
+	}
+	if trusting {
+		policy.ReleaseKey = lymrelease.EncodeKey(trust.Key)
+	}
+	data, err := json.MarshalIndent(policy, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("encode policy: %w", err)
 	}

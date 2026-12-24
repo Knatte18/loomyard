@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/netstate"
-	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -47,8 +46,6 @@ type listenerLeaser struct {
 	location *lymcwd.Location
 	// peer is the name of the live peer whose farm the leaser asks.
 	peer string
-	// chosen says peer is the hub's chosen peer, whose server a gate call starts over SSH.
-	chosen bool
 	// asksForFarm says the call expects the farm, so it also waits for the farm awaitedFarm names.
 	asksForFarm bool
 	// deployLock is the lock a deploy here holds while it installs and signs, empty when the call could not name it.
@@ -90,7 +87,7 @@ func (l listenerLeaser) Farm() (farmView, error) {
 			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmExpected)
 	case len(record.Farms) == 0:
 		if l.asksForFarm {
-			if awaited := awaitedFarm(paths, record, now, l.chosen); awaited != "" {
+			if awaited := awaitedFarm(record, now); awaited != "" {
 				return farmView{}, fmt.Errorf("%s: %w", awaited, errFarmExpected)
 			}
 		}
@@ -127,19 +124,12 @@ func (l listenerLeaser) Farm() (farmView, error) {
 	return view, nil
 }
 
-// awaitedFarm returns why a farm is expected to connect to the listener of paths soon, or "" when none is.
-// record is that listener's state.
+// awaitedFarm returns why a farm is expected to connect soon to the listener whose state is record, or "" when none is.
 // A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first one:
 // a farm whose earlier listener ended, as a replaced lym binary ends it, connects to the new one.
-// A start of the farm's server over SSH less than the start retry span before now awaits the server it started.
-// That counts only when chosen says the peer is the one whose server a call starts.
-// That server takes a connection once its start probe passes, and a start that failed leaves the wait to run out.
-func awaitedFarm(paths farmlisten.Paths, record farmlisten.State, now time.Time, chosen bool) string {
+func awaitedFarm(record farmlisten.State, now time.Time) string {
 	if record.AwaitsFirstDial(now) {
 		return fmt.Sprintf("the farm listener started at %s, and no farm has connected to it yet", record.Started.Format(time.RFC3339))
-	}
-	if started := lastFarmStart(paths); chosen && now.Sub(started) < farmcore.StartRetry {
-		return fmt.Sprintf("a start of the farm's server over SSH began at %s, and no farm has connected since", started.Format(time.RFC3339))
 	}
 	return ""
 }

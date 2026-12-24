@@ -96,6 +96,16 @@ type scheduler struct {
 	// updateIdle is closed once no run holds slots while update is set; nil once closed and while none is pending.
 	update     string
 	updateIdle chan struct{}
+	// pauses are the pauses every new grant waits for, beside any update.
+	pauses []*grantPause
+}
+
+// grantPause is one pause of the farm's grants.
+type grantPause struct {
+	reason string
+	// idle is closed once no run holds slots, and told says it is.
+	idle chan struct{}
+	told bool
 }
 
 // newScheduler returns a scheduler of slots slots, which weighs root before a grant.
@@ -251,7 +261,7 @@ func (s *scheduler) measure() measurement {
 		free -= held.slots
 	}
 	next := s.nextLocked()
-	needed := next >= 0 && s.update == "" && !s.trimming && s.queue[next].slots <= free
+	needed := next >= 0 && s.standingHoldLocked() == "" && !s.trimming && s.queue[next].slots <= free
 	active := len(s.holders)
 	s.mu.Unlock()
 	if !needed {
@@ -259,6 +269,15 @@ func (s *scheduler) measure() measurement {
 	}
 	pressure, err := s.root.pressure(active)
 	return measurement{pressure: pressure, err: err, taken: true, active: active}
+}
+
+// standingHoldLocked returns the update or the pause every new grant waits for, and "" while neither stands.
+// The caller holds mu.
+func (s *scheduler) standingHoldLocked() string {
+	if s.update == "" && len(s.pauses) > 0 {
+		return s.pauses[0].reason
+	}
+	return s.update
 }
 
 // nextLocked returns the index of the queued request the next grant considers, or -1 when there is none.
@@ -278,15 +297,14 @@ func (s *scheduler) nextLocked() int {
 // It returns what the caller is to do next: run a trim, start a live trim or measure again.
 // Caches past their low mark start a live trim, unless one runs or a trim starts.
 // None starts again until a run is granted slots or releases them after the last one started.
-// A pending update answers nothing: it holds the queue, and is told once no run holds slots.
+// A pending update or a pause answers nothing: it holds the queue, and is told once no run holds slots.
 func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 	var answers []func()
 	s.mu.Lock()
-	if s.update != "" {
-		s.hold = s.update
-		if len(s.holders) == 0 && s.updateIdle != nil {
-			close(s.updateIdle)
-			s.updateIdle = nil
+	if hold := s.standingHoldLocked(); hold != "" {
+		s.hold = hold
+		if len(s.holders) == 0 {
+			s.tellIdleLocked()
 		}
 		s.signalWatchersLocked()
 		s.mu.Unlock()
@@ -389,6 +407,39 @@ func (s *scheduler) endUpdateHold() {
 	s.grant()
 }
 
+// tellIdleLocked tells the pending update and every pause that no run holds slots.
+// The caller holds mu.
+func (s *scheduler) tellIdleLocked() {
+	if s.updateIdle != nil {
+		close(s.updateIdle)
+		s.updateIdle = nil
+	}
+	for _, pause := range s.pauses {
+		if !pause.told {
+			close(pause.idle)
+			pause.told = true
+		}
+	}
+}
+
+// pause holds every new grant until resume is called, for reason, which the queue report names as its hold.
+// The granted runs go on.
+// It returns a channel that is closed once no run holds slots.
+func (s *scheduler) pause(reason string) (idle <-chan struct{}, resume func()) {
+	held := &grantPause{reason: reason, idle: make(chan struct{})}
+	s.mu.Lock()
+	s.pauses = append(s.pauses, held)
+	s.mu.Unlock()
+	s.grant()
+	return held.idle, func() {
+		s.mu.Lock()
+		s.pauses = slices.DeleteFunc(s.pauses, func(pause *grantPause) bool { return pause == held })
+		s.hold = s.standingHoldLocked()
+		s.mu.Unlock()
+		s.grant()
+	}
+}
+
 // admission is how the head of the queue is answered: held for a trim, refused, or granted when both are empty.
 type admission struct {
 	hold, refusal string
@@ -426,7 +477,7 @@ func (s *scheduler) weigh(measured measurement) admission {
 func noRootRefusal(err error, ownUser bool) string {
 	forward := "run `lym peer start` in the farm machine's distribution, then run " + netdirs.WindowsSetupScriptName +
 		" it prints as administrator, which mounts the RAM root for the farm user, " +
-		"stop the farm's server as the farm user there, then run `lym gate farm start` on the hub's machine"
+		"then end the farm's server as the farm user there, which that machine's peer service starts again"
 	if ownUser {
 		forward = "end the farm server on that machine, then run `lym machine start` there"
 	}

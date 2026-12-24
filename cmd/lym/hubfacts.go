@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -59,6 +60,7 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 			logger.Warn("peer hub facts: a hub's origin does not read, so no peer is told of it", "hub", entry.HubPath, "err", err)
 			continue
 		}
+		listener := farmlisten.NewPaths(fabriclayout.HubScratchDir(entry.HubPath))
 		hubs = append(hubs, peerservice.Hub{
 			Origin:   peerengine.StripOriginCredentials(origin),
 			Peers:    config.Farm.Peers,
@@ -66,7 +68,8 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 			Name:     entry.Shortname,
 			Row:      config.Scoper,
 			Token:    gatecli.FarmToken(prime),
-			Listener: farmlisten.NewPaths(fabriclayout.HubScratchDir(entry.HubPath)).Farms,
+			Listener: listener.Farms,
+			HoldRuns: func(ctx context.Context) (func(), error) { return farmlisten.HoldRuns(ctx, listener) },
 		})
 	}
 	slices.SortStableFunc(hubs, func(a, b peerservice.Hub) int {

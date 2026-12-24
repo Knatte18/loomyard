@@ -16,7 +16,7 @@ import (
 const (
 	// PeerSetupRevision is the revision the peer setup script carries.
 	// It rises only when the script itself changes, never for a link, a block, a keep-off or a role.
-	PeerSetupRevision = 3
+	PeerSetupRevision = 5
 	// WindowsSetupRevision is the revision the Windows script carries.
 	// It rises only when the script itself changes, never for a link, a block, a keep-off or a role.
 	WindowsSetupRevision = 4

@@ -758,13 +758,14 @@ func TestStart_StartsTheFarmServerOnlyWhileItServesAPeerAsThisUser(t *testing.T)
 			wantPeerService: startRunning,
 		},
 		{
-			// A machine that only uses its peer's farm accepts no hub from it, and starts no server whose probes could fail.
-			name: "APeerWithNoAcceptedHubStartsNone",
+			// The role alone decides, so a sender that has named no hub yet finds the server running.
+			name: "ACoveredSenderThatNamedNoHubKeepsTheServer",
 			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
 				serveOwnUser(t, dirs)
-				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
+				systemd.SetState(netdirs.OwnFarmServerUnitName, "active")
 				systemd.SetState(netdirs.PeerServiceUnitName, "active")
 			},
+			wantFarmServer:  startRunning,
 			wantPeerService: startRunning,
 		},
 		{

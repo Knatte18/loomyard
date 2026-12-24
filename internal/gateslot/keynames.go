@@ -54,7 +54,7 @@ const FarmEnabledKey = "farm.enabled"
 // FarmListenKey is the gate.yaml key of a farm listener address, which decides nothing.
 const FarmListenKey = "farm.listen"
 
-// FarmSSHKey is the gate.yaml key of the SSH destination this machine starts the farm's server at.
+// FarmSSHKey is the gate.yaml key of a farm SSH destination, which decides nothing.
 const FarmSSHKey = "farm.ssh"
 
 // FarmPeersKey is the gate.yaml key of the peer machine names the hub's code may go to, in preference order.
@@ -130,11 +130,6 @@ func FarmPeersKeyName() string {
 // FarmEnabledKeyName returns the full name of the gate.yaml key that lets the hub send tier runs to a farm.
 func FarmEnabledKeyName() string {
 	return keyName(FarmEnabledKey)
-}
-
-// FarmSSHKeyName returns the full name of the gate.yaml key of the SSH destination of the hub's farm machine.
-func FarmSSHKeyName() string {
-	return keyName(FarmSSHKey)
 }
 
 // ReleaseGateKeyName returns the full name of the gate.yaml key a signing production deploy runs before any install.

@@ -414,47 +414,13 @@ const FarmListenerLogName = netdirs.FarmListenerLogName
 // It sits on the calling machine.
 const FarmListenerSocketName = netdirs.FarmListenerSocketName
 
-// FarmStartLockName is the file under the farm directory that a start of the farm's server over SSH holds locked.
-// The lock makes concurrent starts run one.
-// It sits on the calling machine.
-const FarmStartLockName = "start.lock"
-
-// FarmStartStampName is the file under the farm directory, touched when a gate call starts the farm's server over SSH.
-// Its modification time is the last such start.
-// It sits on the calling machine.
-const FarmStartStampName = "start.at"
-
-// FarmStartLogName is the file under the farm directory that logs the starts gate calls run in the background.
-// It sits on the calling machine.
-const FarmStartLogName = "start.log"
-
-// FarmJoinStampName is the file under the farm directory that a gate call touches when it starts a pairing of its hub.
-// Its modification time is the last such pairing.
-// It sits on the calling machine.
-const FarmJoinStampName = "join.at"
-
-// FarmJoinLockName is the file under the farm directory that a gate call holds locked.
-// It holds it while it decides on and starts a pairing of its hub.
-// The lock makes concurrent gate calls start one pairing.
-// It sits on the calling machine.
-const FarmJoinLockName = "join.lock"
-
-// FarmJoinLogName is the file under the farm directory that logs the pairings gate calls run in the background.
-// It sits on the calling machine.
-const FarmJoinLogName = "join.log"
-
-// FarmLackingName is the file under the farm directory that names the packages the hub's farm machine lacks.
-// A pairing that reaches the farm machine writes it, and a gate call warns from it.
-// It sits on the calling machine.
-const FarmLackingName = "lacking.json"
-
 // FarmMachinesDirName is the directory under the per-user lym state directory that holds one directory per farm machine.
 // Each is named by the farm machine's SSH host and port.
 // It holds what every hub on the calling machine shares of that farm machine.
 const FarmMachinesDirName = "farm-machines"
 
 // FarmMachineRecordName is the file in a farm machine's directory that records that farm machine's pairing.
-// It holds the farm machine's SSH destination and each paired hub's packages.
+// It holds the farm machine's SSH destination and each paired hub.
 // Its lock sits beside it.
 const FarmMachineRecordName = "machine.json"
 
@@ -519,8 +485,8 @@ const OwnFarmBinaryMount = netdirs.OwnFarmBinaryMount
 // FarmDpkgStatusFile is the dpkg database of the farm distribution's installed packages, on the farm machine.
 const FarmDpkgStatusFile = netdirs.FarmDpkgStatusFile
 
-// FarmUserName is the farm machine's farm user: the unprivileged account the hub logs in as over SSH.
-// The farm server and every run's commands run as it.
+// FarmUserName is the farm machine's farm user: the unprivileged account the farm server runs as.
+// Every run's commands run as it too.
 // The farm machine's setup creates it, and its SSH key is never authorized for root.
 const FarmUserName = netdirs.FarmUserName
 
@@ -558,14 +524,6 @@ const FarmPreviousServerName = netdirs.FarmPreviousServerName
 // FarmPreviousReleaseDirName is the directory under the farm's install directory.
 // It keeps the record of the release whose server the previous server file holds.
 const FarmPreviousReleaseDirName = netdirs.FarmPreviousReleaseDirName
-
-// DeployKeptDirName is the release directory in a peer's deploy directory under the peers directory.
-// It keeps the release whose farm server last served on that peer's farm machine, which a failed deploy swaps back to.
-const DeployKeptDirName = netdirs.DeployKeptDirName
-
-// FarmRepinMarkName is the mark in a hub's farm directory that a farm start asking for a new pin leaves.
-// The hub's listener reads it.
-const FarmRepinMarkName = netdirs.FarmRepinMarkName
 
 // FarmFetchPrefix opens the temporary name of a fetched farm server in the farm's install directory.
 // A start script of an earlier build fetched to such a name, and the prefix names what it left there.

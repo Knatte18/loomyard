@@ -30,6 +30,7 @@
 // It runs under a strand.
 // It also refuses in WSL when the session sets no distribution name, except on a machine in own-user mode.
 // It grants nothing: it sets no role and no slot.
+// It lifts the record of a release whose farm server failed to start, so the peer service tries that release again.
 //
 // `keep-off` and `ram-root` name the root steps a machine lags in,
 // and `start` as the way forward.
@@ -68,6 +69,10 @@
 // No run passes to or from a peer that is away.
 // For a peer and for a machine refused a link, it shows why no link stands, with the way forward.
 // It shows which join flags a peer lost with a key it never proved.
+// It names the release whose farm server failed to start here as `farm_release_failed`.
+// The releases the running farm server refused stand in `farm_releases_refused`.
+// Each comes with its cause and ways forward.
+// A record of them that cannot be read is named in `farm_release_error` or `farm_status_error`.
 // `list` shows the rows as `kept_off`.
 // While a row is kept off, `list` also names each live hub of that row whose runs stay here.
 // It names them under `keep_off_does_not_move`.

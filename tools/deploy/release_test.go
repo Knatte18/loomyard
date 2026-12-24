@@ -37,7 +37,7 @@ func TestSignRelease(t *testing.T) {
 				{held: true},
 				{record: farmlisten.State{Farms: []farmlisten.Farm{{ReleaseSerials: []uint64{9000}}}}},
 			},
-			wantRefusal: "lym gate farm pair",
+			wantRefusal: "run any gate call in a hub whose farm is on",
 		},
 		{name: "EmptyDirectorySignsAboveTheFarmsSerials", hubs: connected(5000, 9000, 7000), wantSerial: 9001},
 		{name: "FarmNamingNoneSignsAtTheTime", hubs: connected(), wantSerial: 1000},

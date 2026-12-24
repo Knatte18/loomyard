@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
@@ -127,6 +128,9 @@ func newUnjoinedHarness(t *testing.T, name string, farmUser bool) *harness {
 			return nil, nil
 		},
 		slackMachines: func() ([]string, error) { return nil, nil },
+		farmStatus: func(stateDir string) (farmserve.PeerStatus, error) {
+			return farmserve.ReadPeerStatus(filepath.Join(stateDir, netdirs.OwnFarmStatusDirName))
+		},
 	}}
 	h.d.confirm = func(text string) (bool, error) {
 		h.asked = append(h.asked, text)
@@ -400,21 +404,6 @@ func TestPeerVerbs(t *testing.T) {
 		}
 	})
 
-	t.Run("list in a hub whose farm destination several peers match names gate.farm.peers", func(t *testing.T) {
-		t.Parallel()
-		neve := newHarness(t, "neve", false)
-		for _, name := range []string{"septim", "twin"} {
-			neve.link(t, newHarness(t, name, true), peerengine.ModeFarmUser, farmSSH, peerengine.OfferHub{Origin: peerHub})
-		}
-		neve.d.hubFarm = func(string) (hubFarm, bool, error) { return hubFarm{SSH: farmSSH}, true, nil }
-
-		code, out := neve.run(t, "list")
-
-		if code != 0 || !strings.Contains(out, "matches several linked peers") {
-			t.Errorf("list exit = %d, output %q; want it to say several peers match", code, out)
-		}
-	})
-
 	t.Run("an SSH admission, a forget, a block and a leave keep the key lines in step and leave a foreign line", func(t *testing.T) {
 		t.Parallel()
 		neve := newHarness(t, "neve", false)
@@ -528,14 +517,44 @@ func TestPeerVerbs(t *testing.T) {
 		}
 	})
 
-	t.Run("list in a hub names an unlinked peer and an unmatched farm destination with the way forward", func(t *testing.T) {
+	t.Run("list names a failed release until a start lifts it, and a release the farm server refused", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", true)
+		if err := peerengine.RecordFailedRelease(neve.dirs, peerengine.FailedRelease{Serial: 12, Cause: "swap is on"}); err != nil {
+			t.Fatal(err)
+		}
+		statusDir := filepath.Join(neve.dirs.State, netdirs.OwnFarmStatusDirName)
+		if err := os.MkdirAll(statusDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		status := farmserve.PeerRuns{Refused: []farmwire.ReleaseRefusal{{Serial: 13, Cause: "its probe failed"}}}
+		if err := farmserve.WritePeerRuns(statusDir, status); err != nil {
+			t.Fatal(err)
+		}
+
+		code, out := neve.run(t, "list")
+
+		for _, want := range []string{"release 12 did not start", "swap is on", "`lym peer start`", "refused release 13", "its probe failed"} {
+			if code != 0 || !strings.Contains(out, want) {
+				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, want)
+			}
+		}
+		if code, got := neve.start(t); code != 0 {
+			t.Fatalf("start exit = %d, error %q; want 0", code, got.Error)
+		}
+		if _, out := neve.run(t, "list"); strings.Contains(out, "release 12") || !strings.Contains(out, "release 13") {
+			t.Errorf("list after a start = %q; want release 13 alone", out)
+		}
+	})
+
+	t.Run("list in a hub names an unlinked peer with the way forward", func(t *testing.T) {
 		t.Parallel()
 		neve := newUnjoinedHarness(t, "neve", false)
 		neve.d.hubFarm = func(string) (hubFarm, bool, error) {
-			return hubFarm{Peers: []string{"osl46"}, SSH: "ssh://lymfarm@farm.lan:2222"}, true, nil
+			return hubFarm{Peers: []string{"osl46"}}, true, nil
 		}
 		code, out := neve.run(t, "list")
-		want := []string{"osl46", "ssh://lymfarm@farm.lan:2222", "two joined machines then link", "not joined", "lym peer join"}
+		want := []string{"osl46", "two joined machines then link", "not joined", "lym peer join"}
 		for _, text := range want {
 			if code != 0 || !strings.Contains(out, text) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, text)
@@ -603,7 +622,7 @@ func TestPeerVerbs(t *testing.T) {
 				hubNamed("beta", func(hub *linkedHub) { hub.Peers = []string{"neve"} }),
 				hubNamed("gamma", nil),
 				hubNamed("delta", func(hub *linkedHub) { hub.Scoper, hub.Enabled = "no-such-row", false }),
-				hubNamed("epsilon", func(hub *linkedHub) { hub.Peers, hub.SSH = nil, farmSSH }),
+				hubNamed("epsilon", func(hub *linkedHub) { hub.Peers = nil }),
 				hubNamed("zeta", func(hub *linkedHub) { hub.Paired = false }),
 				hubNamed("eta", func(hub *linkedHub) { hub.Peers = []string{"unlinked"} }),
 				hubNamed("theta", func(hub *linkedHub) { hub.FarmLanguage = false }),
@@ -615,14 +634,14 @@ func TestPeerVerbs(t *testing.T) {
 		code, out = neve.run(t, "list")
 		for _, want := range []string{
 			"hub alpha:", "gate.farm.enabled", "hub beta:", "hub zeta:", "holds no farm token", "hub eta:", "hub theta:",
-			"the root of hub gamma:", "beam beam-one of hub gamma:", "beam beam-one of hub epsilon:",
+			"the root of hub gamma:", "beam beam-one of hub gamma:", "hub epsilon:", "gate.farm.peers is unset",
 			"hub iota:", "`lym peer join --farm-for neve`", "hub kappa:", "`lym peer block neve --remove`",
 		} {
 			if code != 0 || !strings.Contains(out, want) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, want)
 			}
 		}
-		for _, unwanted := range []string{"delta", "of hub alpha", `"hub epsilon:`, `"hub gamma:`} {
+		for _, unwanted := range []string{"delta", "of hub alpha", `"hub gamma:`} {
 			if strings.Contains(out, unwanted) {
 				t.Errorf("list output %q; want no %q: no line for a hub of another row, a hub with a peer to send to, or a beam of a hub that stays whole", out, unwanted)
 			}
@@ -686,30 +705,6 @@ func TestPeerLinkRefusesALoginItDoesNotServe(t *testing.T) {
 
 			if code == 0 || !strings.Contains(out.String(), tt.want) {
 				t.Errorf("runLink() = %d, %q; want a refusal holding %q", code, out.String(), tt.want)
-			}
-		})
-	}
-}
-
-func TestUnlinkedHubPeersCountsAnOwnUserPeerOnlyWhenTheListNamesIt(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	record := peerengine.Record{Peers: []peerengine.Peer{{Name: "osl46", SSH: farmSSH, Mode: peerengine.ModeOwnUser}}}
-	tests := []struct {
-		name string
-		hub  hubFarm
-		// want is what the one line names; empty means no line.
-		want string
-	}{
-		{"AMatchOfTheSSHAlone", hubFarm{SSH: farmSSH}, "matches osl46, which serves as its own user and is linked to a hub by gate.farm.peers alone"},
-		{"AMatchTheListNames", hubFarm{SSH: farmSSH, Peers: []string{"osl46"}}, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			lines := unlinkedHubPeers(record, tt.hub, "neve")
-			if tt.want == "" && len(lines) != 0 || tt.want != "" && (len(lines) != 1 || !strings.Contains(lines[0], tt.want)) {
-				t.Errorf("unlinkedHubPeers() = %q; want %q", lines, tt.want)
 			}
 		})
 	}

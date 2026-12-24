@@ -205,7 +205,7 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 			{"PeerUncovered", provisionStartFacts{admission: farmcore.AdmitPeerUncovered, admissionRefusal: "off"}, "", false},
 			{"OriginUnaccepted", provisionStartFacts{admission: farmcore.AdmitOriginUnaccepted, admissionRefusal: "off"}, "", false},
 			{"ABodyThatDoesNotDecode", provisionStartFacts{decodeErr: failed},
-				"the caller's provision request does not decode: failed; way forward: run `lym gate farm pair`", false},
+				"the caller's provision request does not decode: failed; way forward: deploy a newer lym release", false},
 			{"AStreamThatCannotOpen", provisionStartFacts{streamErr: failed},
 				"the farm takes no toolchain distribution from the caller: failed", false},
 			{"NoRefusingFact", provisionStartFacts{admission: farmcore.Admitted}, "", false},

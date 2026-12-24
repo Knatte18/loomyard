@@ -5,11 +5,11 @@ package gatecli
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -52,14 +52,12 @@ import (
 func farmCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "farm",
-		Short: "pair and serve the hub's gate farm",
+		Short: "serve and throttle the hub's gate farm",
 		// ArbitraryArgs lets a mistyped subcommand reach GroupRunE, which names it.
 		Args: cobra.ArbitraryArgs,
 		RunE: clihelp.GroupRunE,
 	}
 	cmd.AddCommand(farmListenCmd())
-	cmd.AddCommand(farmPairCmd())
-	cmd.AddCommand(farmStartCmd())
 	cmd.AddCommand(farmThrottleCmd())
 	cmd.AddCommand(farmReplaceListenerCmd())
 	return cmd
@@ -122,7 +120,7 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 	if err != nil {
 		return farmcore.ReplaceNothing, fmt.Errorf("read the hub's gate config: %w", err)
 	}
-	cfg, peer := choosePeerFarm(cfg)
+	peer := choosePeerFarm(cfg)
 	// Decided first without the start lock, which a start that waits on an active run holds as long as that run lasts.
 	decision, err := decideListenerReplace(location, cfg, peer, selfexec.LymBinary)
 	if err != nil || decision == farmcore.ReplaceNothing || decision == farmcore.ReplaceLeave {
@@ -271,9 +269,10 @@ func farmListenCmd() *cobra.Command {
 		Long: `listen answers on a unix socket in the hub's farm directory, and it opens no TCP port.
 This machine's peer service connects a farm there, over the link it holds to that farm's machine.
 Each farm must prove that it holds the hub's token, and a connection that fails the proof is closed and told nothing.
+It makes the token when the hub holds none.
 It holds one farm for each live peer of the hub, the chosen peer's first, and refuses a second of the same peer.
 A gate call weighs the farm of every connected live peer for its runs.
-A peer is live when ` + keyName(gateslot.FarmPeersKey) + ` names it, or when it takes the login ` + keyName(gateslot.FarmSSHKey) + ` names as the farm user.
+A peer is live when ` + keyName(gateslot.FarmPeersKey) + ` names it.
 It drains once the hub's live peers change.
 It relays gate calls' runs over another unix socket in the hub.
 It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config, a changed token,
@@ -306,21 +305,23 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	var emptyFile string
 	var peer farmcore.PeerChoice
 	var token []byte
-	var unreadable *fs.PathError
 	if inHub {
 		dirs = configDirs(location, true)
 		if cfg, err = gateslot.LoadConfig(dirs); err != nil {
 			return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
 		}
-		cfg, peer = choosePeerFarm(cfg)
+		peer = choosePeerFarm(cfg)
 		emptyFile, facts.ConfigEmpty = emptyGateConfigFile(dirs)
 		facts.FarmEnabled = cfg.Farm.Enabled
-		token, err = readFarmToken(farmTokenPath(location))
-		switch {
-		case errors.As(err, &unreadable):
-			facts.Token = farmcore.TokenUnreadable
-		case err != nil:
-			facts.Token = farmcore.TokenInvalid
+		// A farm that is off, or a config being written, makes no token.
+		if facts.FarmEnabled && !facts.ConfigEmpty {
+			token, err = ensureFarmToken(farmTokenPath(location), rand.Reader)
+			switch {
+			case errors.Is(err, errInvalidFarmToken):
+				facts.Token = farmcore.TokenInvalid
+			case err != nil:
+				facts.Token = farmcore.TokenUnreadable
+			}
 		}
 	}
 	switch farmcore.ListenRefusal(facts) {
@@ -332,7 +333,7 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	case farmcore.ListenFarmOff:
 		return output.Err(out, fmt.Sprintf("gate farm listen: %s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause))
 	case farmcore.ListenTokenUnreadable:
-		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's farm token: %v; way forward: run `lym gate farm pair` from the prime, which makes it", unreadable))
+		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read or make the hub's farm token: %v; way forward: fix what the error names, then re-run the same command", err))
 	case farmcore.ListenTokenInvalid:
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
@@ -363,8 +364,8 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	// With no live peer the listener names none, and so holds any farm.
 	boundPeers := livePeerNames(peer)
 	draining := func() (bool, string) {
-		var chosen farmcore.PeerChoice
-		latest, chosen = choosePeerFarm(rereadListenerConfig(dirs, latest))
+		latest = rereadListenerConfig(dirs, latest)
+		chosen := choosePeerFarm(latest)
 		if current, err := readFarmToken(tokenPath); err != nil {
 			logger.Debug("gate farm listen: cannot read the farm token again", "err", err)
 		} else {
@@ -416,7 +417,6 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 		BinarySHA256: binaryDigest,
 		Release:      release,
 		RecordEvent:  farmReleaseRecorder(location),
-		Deploys:      farmDeploys(location, peer.Live),
 	})
 	switch {
 	case errors.Is(err, farmlisten.ErrRunning):
@@ -582,7 +582,7 @@ func FarmToken(location *lymcwd.Location) string {
 	return hex.EncodeToString(token)
 }
 
-// FarmPaired reports whether the hub of location holds a farm token, which its pairing makes.
+// FarmPaired reports whether the hub of location holds a farm token.
 func FarmPaired(location *lymcwd.Location) bool {
 	return FarmToken(location) != ""
 }

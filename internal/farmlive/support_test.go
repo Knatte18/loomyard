@@ -129,12 +129,11 @@ func holding(machine lymrelease.Machine) func(*farmlisten.Options) {
 	return func(opts *farmlisten.Options) { opts.FarmBinary, opts.Release = machine.Lym, &machine }
 }
 
-// storeOnFarm pins the release machines' key in installDir and stores there a release with serial of the binary at lym.
+// storeOnFarm stores in installDir a release with serial of the binary at lym, signed by the release machines' key.
 func storeOnFarm(t *testing.T, installDir, lym string, serial uint64) {
 	t.Helper()
 	signer := netkit.Signer(1)
 	farm := lymrelease.Machine{Dirs: lymrelease.Dirs{State: installDir}}
-	netkit.Pin(t, farm, signer)
 	ref, tar := netkit.Plugin(t, "the plugin of the release")
 	netkit.Hold(t, farm, netkit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
 }

@@ -1,4 +1,4 @@
-// sshwords.go declares the words a peer's SSH login speaks: the farm modes its login runs and the commands served.
+// sshwords.go declares the words of the SSH logins: the farm modes a login runs and the commands served.
 // It also declares the words the farm window's script runs on the farm machine.
 
 package peerengine
@@ -19,19 +19,19 @@ const FarmWindowWarning = "Keep this window open: closing it stops the farm."
 // The host's scheduled task spells it and stays on that host across builds, so it never changes.
 const TailnetFeedMode = "tailnet-feed"
 
-// FarmEntryMode is the farm mode word the farm user's login runs for a peer's session, as in `lym farm entry <peer>`.
+// FarmEntryMode is the farm mode word the farm user's login runs, as in `lym farm entry`.
 const FarmEntryMode = "entry"
 
 // FarmKeysMode is the farm mode word that prints the farm user's authorized keys, as in `lym farm keys <user>`.
 // sshd runs it as its AuthorizedKeysCommand, given the user who logs in.
 const FarmKeysMode = "keys"
 
-// The commands the farm entry serves, each the first word of the command a peer's session asks for.
+// The commands the farm entry serves, each the whole command a login asks for.
 const (
-	// EntryStart starts the machine's farm server unless one runs, and takes no argument.
+	// EntryStart starts the farm user's farm server unless one runs, and ends once a server serves.
 	EntryStart = "start"
-	// EntryPackages prints which of the OS packages named after it the machine lacks.
-	EntryPackages = "packages"
+	// EntryStop stops the farm user's farm server, and ends once none runs.
+	EntryStop = "stop"
 )
 
 // LinkPeer is the command that the forced command `lym peer link <peer>` serves.

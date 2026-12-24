@@ -5,126 +5,43 @@
 //
 // `lym gate farm` is the group of the hub's gate farm, a second machine that runs this hub's tier runs.
 // The peer services of the two machines carry every farm connection over the link between them.
+// The farm machine's peer service starts, stops and updates its farm server.
 // A bare call prints help.
 //
-// `lym gate farm pair [--ssh <destination>]` pairs a farm machine with the hub over SSH.
-// It refuses outside every hub and with `gate.farm.enabled` false.
-// `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
-// It writes it only once the two checks below pass.
-// A pairing holds for every hub on this machine, which reaches the farm machine at one destination with one key.
-// Pairing a hub with a farm machine leaves its pairings with the others in place.
-// So while `gate.farm.ssh` is empty and no `--ssh` is given, pair takes the chosen peer's destination first.
-// A hub with no `gate.farm.peers` and no chosen peer takes the destination the farm machine's record names:
-// the one it keeps, or for a record that keeps none, the one its directory name carries.
-// It then refuses when no record, or more than one, names a destination, naming `--ssh` and `gate.farm.peers`.
-// A hub that lists peers, chooses none and names no destination is refused with the peer cause.
-// While the hub's peer choice is otherwise barred, pair still records the pairing with the farm machine.
-// It prints the peer cause in place of the start line, and starts nothing.
-// It starts nothing either when `--ssh` names another destination than the chosen peer's, and says so.
-// A chosen peer that serves as its own user, or that names no farm user's login, has no destination to log in to.
-// With no `--ssh`, pair then readies this machine's side alone, the token and the listener.
-// It records no farm machine and logs in nowhere.
-// It says that the peer's farm connects by itself once `lym machine start` runs there.
-// A record counts only while it lists a paired hub whose path still exists.
-// It refuses when `ssh -G` resolves it to a user other than the farm user `lymfarm`, root above all.
-// It refuses a package the hub names that has no Debian package name.
-// It creates the hub's token once, and a hub that holds one is paired.
-// It starts the listener detached, replacing one that serves another token or other live peers.
-// It ends that one at once when it records no active run, and otherwise first waits until it has drained.
-// Concurrent starts leave one listener.
-// It returns once that listener listens.
-// It refuses when the listener cannot listen, exits or records nothing within its start bound.
-// It records the pairing in the farm machine's record.
+// A gate call in a hub's own worktree with the farm on and a chosen peer readies this machine's side.
+// It makes the hub's farm token when the hub holds none, and a hub that holds one is paired.
+// It records the farm machine for the throttle, and it starts the listener.
+// A token that cannot be made prints one line with its cause, and the call's runs stay on this machine.
 // There is one record per farm machine, in a directory under the per-user lym state directory.
-// That directory is named by the farm machine's SSH host and port.
-// Every hub on this machine that pairs with that farm machine shares it.
-// The record holds the farm machine's SSH destination and each such hub's packages under its path.
-// A pairing drops from the record each hub whose path no longer exists.
-// pair writes no script, no SSH key and no sshd setting.
+// That directory is named by the host and port of the farm machine's SSH destination.
+// The record holds that destination and the path of each hub on this machine that reaches the farm machine.
+// A gate call writes it for each live peer with a destination, unless it already lists the hub there,
+// and a write drops each hub whose path no longer exists.
+// A write that fails is logged and stops no call.
+// The hub's token never travels on a login: the peer services pass it over their encrypted link.
 // The farm machine's own `lym peer start` writes its root steps, which the operator runs there.
-// Until the two machines are linked and it runs this one's tier runs, the machine takes no login.
-// pair then logs in to the farm machine over SSH as the farm user, with this machine's key for the hub's chosen peer.
-// With the word `packages`, it asks which of the hub's packages that machine lacks.
-// A pairing with no chosen peer, or whose `--ssh` names another machine than that peer's, holds no key to log in with.
-// It asks nothing.
-// It then names the peer cause or the other-peer line, asks for `lym peer start` to run there, and starts nothing.
-// A farm machine that does not answer or refuses this machine's key is no refusal:
-// pair asks for `lym peer start` to run there, starts nothing, and the hub's gate calls start the farm later.
-// A machine that is not linked with this one holds no line for the key, so it refuses the login.
-// One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names.
-// The farm machine's root step for it is the peer setup script that `lym peer start` writes and prints there.
-// A package the hub added later reaches that machine over the peer link.
-// pair records the lacking packages in the farm directory's lacking-package notice,
-// and a pairing that finds none lacking clears it.
-// While the notice names a package, a gate call that may send tier runs to the farm prints a line.
-// The line names the packages and that root step.
-// So the packages a detached pairing finds lacking reach the operator, though its output goes to the join log alone.
-// Any other failure of that login is a refusal, which names its cause.
-// A login whose installed lym there is older than the farm entry exits 2.
-// Its refusal names a signed release or the peer setup script that `lym peer start` writes and prints there.
-// Once the farm machine trusts the key, pair starts the farm over SSH as `lym gate farm start` does.
-// While another start holds the start lock, pair waits for it.
-// It then starts the server of every other live farm-user peer of the hub too.
-// Such a peer whose start fails gets a line naming it, and the pairing still succeeds.
-// A farm machine that stops answering by then is no refusal either.
-// A start that fails for any other cause is a refusal, which names its cause.
-// The start logs in as the hub's chosen peer and sends the word `start`.
-// The farm machine's entry starts the farm's server in a session of its own, with its output in a log.
-// The hub's token never travels on that login: the peer services pass it over their encrypted link.
+// A package the hub added later reaches that machine over the peer link,
+// and the peer setup script that `lym peer start` writes and prints there installs it.
 // A farm that holds a release swaps to another only by update.
-// The start fetches no build.
 // The farm's lym changes by a signed release a connected caller pushes.
-// It changes too by a run of the peer setup script that `lym peer start` writes and prints on the farm machine.
-// That script installs the operator's own lym.
-// A lym there that cannot run answers no login at all, and the peer setup script installs the operator's lym again.
-// A farm server already running there goes on, and serves every peer.
-// Its slots are the farm machine's pool, which every peer shares and no hub's config names.
-// A gate call in a hub's own worktree with the farm on and no farm token runs pair detached, with no `--ssh`.
-// It does so once the hub has a chosen peer.
-// With no `gate.farm.peers` it also does so for a paired farm machine.
-// That machine's record must name its SSH destination and list a paired hub.
-// It starts none while a gate call started a pairing of the hub less than `farmcore.JoinRetry` ago.
-// The farm directory's join stamp records the last such start.
-// The detached pairing's output goes to the farm directory's join log; that call's tier runs stay on this machine.
-// Bound: pair writes the machine layer's SSH destination, the token and the farm machine's record.
-// It starts only the listener on this machine.
-//
-// `lym gate farm start` starts the farm's server over SSH at the chosen peer's destination while no farm is connected.
-// It refuses while the peer is barred, naming the cause and its way forward.
-// A hub that names neither `gate.farm.ssh` nor `gate.farm.peers` has no peer cause to name, and is refused as empty.
-// It refuses a chosen peer that serves as its own user ahead of that, since that peer starts its own server.
-// The way forward is `lym machine start` on that peer.
-// A hub with several live peers starts the chosen peer's server alone.
-// A gate call that may send tier runs to the farm starts nothing while its peer is barred.
-// It refuses outside every hub, with `gate.farm.enabled` false, with no farm token and while `gate.farm.ssh` is empty.
-// It starts the hub's listener first when none runs.
-// It holds the farm directory's start lock, registered as the hub's farm starter.
-// A start that finds the lock held answers that another start runs and starts nothing.
-// `lym gate farm start --repin` also marks the listener to send the farm a repin.
-// The repin replaces the release key the farm pins with the one this machine trusts, and nothing else replaces that pin.
-// It refuses on a machine that trusts no release key.
-// The farm takes the repin only on a connection whose hub's token passed the handshake.
-// ssh runs in batch mode with a connect bound, and accepts a host key it has not seen before.
-// A farm machine that does not answer over SSH is a refusal naming `lym peer start`.
-// A changed host key and a refused key are refusals that each name their own way forward.
-// A gate call that may send tier runs to the farm runs it detached.
-// It does so while the live listener holds no farm, neither drains nor waits for a lost farm to connect again,
-// and no gate call started one within the last minute, which the farm directory's start stamp records.
-// The detached start's output goes to the farm directory's start log, which is emptied once it grows past its cap.
+// It changes too by a run of that peer setup script, which installs the operator's own lym.
+// A farm server serves every peer, and its slots are the farm machine's pool, which no hub's config names.
 //
 // `lym gate farm listen` listens on a unix socket in the hub's farm directory, and opens no TCP port.
 // This machine's peer service connects a farm there, over the link it holds to that farm's machine.
 // It holds one farm for each live peer of the hub, the chosen peer's first, or one farm of any machine with none live.
-// A peer is live when `gate.farm.peers` names it, or when `gate.farm.ssh` names its login as the farm user.
+// A peer is live when `gate.farm.peers` names it.
 // A gate call weighs the farm of every connected live peer for its runs.
 // Each farm must prove it holds the hub's token.
 // It refuses a second farm of a peer while that peer's farm is connected.
 // With live peers it closes a farm that names another peer.
 // It holds a farm that names none, as one of an earlier build does, to update it, and gate calls give it no run.
+// It makes the hub's farm token when the hub holds none.
 // It refuses before it listens in each of these cases:
 // it runs outside every hub;
 // `gate.farm.enabled` is false;
-// the token file is missing or holds no farm token.
+// the token file cannot be read or made, or holds no farm token.
+// The way forward of a file that holds none is to remove it, after which the next gate call makes a new token.
 // It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
 // It reads `go env GOVERSION GOROOT` once at start.
 // It sends each held farm that lacks that Go version its Go distribution, and the packages of `gate.farm.packages`.
@@ -264,13 +181,12 @@
 // To a run with no local candidate an update's or a deploy's is young up to `farmcore.ReleaseWait`.
 // So is a lack of only the release of this machine's own lym while a deploy here installs and signs.
 // Neither longer bound holds for a release gate call.
-// A call that expects the farm also expects a connection in two more cases.
+// A call that expects the farm also expects a connection in one more case.
 // A `--host` of farm expects it, and so does a `beam.gate_host` of farm or farm-first.
 // An upkeep or finalize key expects it too.
-// One is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:
+// The case is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:
 // a farm whose earlier listener ended, as a replaced lym binary ends it, is connected to the new one within a backoff.
-// The other is a start of the farm's server over SSH that a gate call began less than a minute ago.
-// A call that does not expect the farm finds no farm in both cases, and its tier runs here at once.
+// A call that does not expect the farm finds no farm then, and its tier runs here at once.
 // So does an upkeep call with no `--host`, which asks for the farm yet leaves this machine a candidate.
 // A run with no local candidate, or a farm-first run, that finds a connection expected before it waits prints one line.
 // So does one whose farm request fails while a connection is expected.

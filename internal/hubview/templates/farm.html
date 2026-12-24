@@ -2,7 +2,7 @@
 <p class="cause">{{.Cause}}</p>
 {{- end}}
 {{- if .Unpaired}}
-<p class="quiet">No farm machine is paired with this machine; way forward: run <code>lym gate farm pair --ssh ssh://{{.PairUser}}@&lt;farm machine&gt;:2222</code> from the hub's prime.</p>
+<p class="quiet">No farm machine is paired with this machine; way forward: link one with <code>lym peer join</code> on both machines, after which the hub's next gate call records it.</p>
 {{- else if .Machines}}
 <div class="farm">
 {{- if .HubPaired}}
@@ -55,7 +55,7 @@
 {{- end}}
 {{- end}}</li>
 {{- else}}
-<li><b>{{.Name}}</b>{{with .Cause}} <span class="cause">{{.}}</span>{{else}} not paired with this hub; way forward: run <code>lym gate farm pair --ssh ssh://{{$.PairUser}}@{{.SSHAddress}}</code> from the hub's prime{{end}}</li>
+<li><b>{{.Name}}</b>{{with .Cause}} <span class="cause">{{.}}</span>{{else}} at {{.SSHAddress}} not paired with this hub; way forward: the hub's next <code>lym gate test</code> with a chosen peer records the farm machine{{end}}</li>
 {{- end}}
 {{- end}}
 </ul>

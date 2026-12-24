@@ -96,7 +96,7 @@ tier_parallel: {}
 farm:
   enabled: false  # true lets the hub send tier runs to a farm
   listen: ""  # decides nothing: the hub's farm listener opens no TCP port, and the machines' peer services carry its connections
-  ssh: ""  # the SSH destination of the farm machine's Linux distribution as the farm user, never root, such as ssh://lymfarm@farm.lan:2222; lym gate farm pair --ssh writes it, lym starts the farm's server there, and it takes a machine override
+  ssh: ""  # no longer read, so it decides nothing; it takes a machine override
   transport: direct  # direct or ssh, and decides nothing: the link between the machines' peer services carries every farm connection, over the tailnet or over SSH
   packages: [gcc, git, tmux, jq]  # the OS packages a tier run needs on the farm, which the farm machine's root step, the peer setup script lym peer start prints there, installs
   toolchains: []  # the farm languages besides the hub's own, such as go, dotnet or python, whose toolchains a tier run needs on PATH on the farm, such as [dotnet] for a Go hub whose tests run dotnet; the farm gets this machine's version of each, after the hub's own on PATH, and a run is sent the dependencies the worktree's lock files name in each, but a python entry sends its CPython alone, with no wheels

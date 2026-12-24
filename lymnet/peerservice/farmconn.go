@@ -132,7 +132,7 @@ func (d *Discovery) takeFarmRequest(ctx context.Context, open *heldLink, body []
 	if !d.keepPairing(key, pairing) {
 		return errors.New("the peer names more hubs than a link holds")
 	}
-	if request.Dial {
+	if request.Dial && !d.draining.Load() {
 		d.linkWork.Go(func() { d.dialAsFarm(ctx, open, key, pairing) })
 	}
 	return nil
@@ -368,6 +368,9 @@ func (d *Discovery) localEnd(ctx context.Context, peer provedPeer, farm farmwire
 	}
 	name := record.Peers[at].Name
 	key := farmKey{peer: name, origin: farm.Origin, hub: farm.Hub, serves: !farm.FromFarm}
+	if d.draining.Load() {
+		return key, nil, errors.New("this machine's peer service restarts as another lym once its active runs end")
+	}
 
 	end, pairing := d.FarmServer, farmwire.Pairing{}
 	if key.serves {

@@ -166,6 +166,7 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 // While no size is set, a difference within a small tolerance does not count.
 // A machine in own-user mode never lacks it.
 // The peer setup script, on a machine in farm-user mode, is lacking on the same grounds.
+// It is so while the farm user's lym and login are of a build before the script's revision.
 // It is also lacking when dpkg's status at Dirs.DpkgStatus lacks a base package or one of a covered peer's hub.
 // The same holds when it last ran without the release key the machine trusts now.
 // A changed port so names both steps in WSL, since sshd's drop-in and the Windows port proxy each hold it.

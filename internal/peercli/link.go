@@ -35,8 +35,6 @@ type linkedHub struct {
 	Peers []string
 	// Scoper is gate.scoper, the hub's row of the language table.
 	Scoper string
-	// SSH is gate.farm.ssh.
-	SSH string
 	// Paired says the hub holds a farm token.
 	Paired bool
 	// FarmLanguage says the hub's language row names a farm language.
@@ -84,7 +82,7 @@ func liveHubs() ([]linkedHub, error) {
 		}
 		hubs = append(hubs, linkedHub{
 			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers, Scoper: config.Scoper,
-			SSH: config.Farm.SSH, Paired: gatecli.FarmPaired(prime), FarmLanguage: config.Language().Gate.FarmLanguage != "",
+			Paired: gatecli.FarmPaired(prime), FarmLanguage: config.Language().Gate.FarmLanguage != "",
 			Origin: peerengine.StripOriginCredentials(origin), Packages: config.OfferPackages(), Slots: config.Slots,
 			RetiredFarmSlots: config.RetiredFarmSlots,
 		})

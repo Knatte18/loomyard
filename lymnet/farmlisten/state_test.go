@@ -33,7 +33,12 @@ func TestDownReason(t *testing.T) {
 		{"NotLive", farmlisten.State{Farms: connected, SocketCause: "no socket"}, false, "next `lym gate test` call"},
 		{"BindCause", farmlisten.State{BindCause: "cannot listen"}, false, "cannot listen"},
 		{"NoFarm", farmlisten.State{}, true, "no farm is connected; way forward: it connects through the peer services of the two machines, " +
-			"so `lym peer list` on this machine must show an open link to the farm machine, whose farm server `lym gate farm start`"},
+			"and the farm machine's peer service starts its farm server, " +
+			"so `lym peer list` on this machine must show an open link to the farm machine, " +
+			"and `lym peer list` on the farm machine names a release that failed or was refused and a lacking setup script, " +
+			"and the installed `lym farm --probe` there lists every failed start probe, " +
+			"with `-own-user` on a machine that serves as its own user, " +
+			"and `-ahead-of-unit` beside it where the server starts through its systemd unit"},
 		{"Draining", farmlisten.State{Farms: connected, Draining: true, DrainCause: "a new binary"}, true,
 			"draining: a new binary; way forward: once it has ended, a later `lym gate test` call starts a new listener"},
 		{"SocketCause", farmlisten.State{Farms: connected, SocketCause: "no socket"}, true, "no socket"},
