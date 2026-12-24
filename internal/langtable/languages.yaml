@@ -390,7 +390,7 @@ languages:
         install: cargo install --locked cargo-nextest
         bin_dir: .cargo/bin
     # docs/rust-hub.md's setup: the workspace's tests built from Cargo.lock and run by cargo-nextest in one tier,
-    # over the crates a change reaches or, run whole, the workspace.
+    # over the crates a change reaches or, run whole, the workspace, and the Rust skills.
     preset:
       gate:
         scoper: rust
@@ -411,3 +411,5 @@ languages:
         refuse_raw: [cargo test, cargo nextest]
       lenses:
         lens_set: rust
+      language:
+        skills: [scribe:rust-code, scribe:rust-testing]

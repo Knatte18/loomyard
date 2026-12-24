@@ -3,7 +3,7 @@
 This guide sets a hub up so its gate builds a Cargo workspace's unit and integration tests
 and runs them with cargo-nextest, on this machine or on a gate farm.
 lym's side of a Rust hub is the language table's `rust` row in `internal/langtable/languages.yaml`.
-The hub's side is its `gate.yaml` and `lenses.yaml`.
+The hub's side is its `gate.yaml`, `language.yaml` and `lenses.yaml`.
 The operator sets them from the prime, and lym writes them only when asked, through the preset below.
 lym supports one setup: a Cargo workspace or package with a `Cargo.lock` at the worktree root, tested by cargo-nextest.
 The machine needs `cargo` and `cargo-nextest` on PATH, and `rustfmt` for the format step.
@@ -12,7 +12,7 @@ The machine needs `cargo` and `cargo-nextest` on PATH, and `rustfmt` for the for
 
 `lym config preset rust`, run from the hub's prime, writes this guide's setup into the hub's config:
 `gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
-`gate.refuse_raw` and `lenses.lens_set`.
+`gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
 The other gate keys keep the template's tiers and scopes.
 Those are the ones [below](#inert-paths-and-gate-keys) recommends.
 Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
@@ -160,7 +160,14 @@ It steers the agent to `lym gate test`.
 
 ## Skills, lenses and rename tools
 
-The scribe plugin ships no Rust skills, so the preset sets no `language.skills`, and the code roles load their own skills alone.
+A Rust hub's code-writing and reviewing roles load the Rust skills through `language.skills`,
+after the skills their own roles name:
+
+```yaml
+skills: [scribe:rust-code, scribe:rust-testing]
+```
+
+The scribe plugin ships them: one for Rust code and its doc comments, and one for Rust tests.
 
 `lenses.lens_set: rust` picks the Rust language layer of the review lenses.
 It replaces the base entries named `error-handling`, `test-gaps`, `performance`, `api-design` and `concurrency`
