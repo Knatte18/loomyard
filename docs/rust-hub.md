@@ -13,19 +13,19 @@ The machine needs `cargo` and `cargo-nextest` on PATH, and `rustfmt` for the for
 `lym config preset rust`, run from the hub's prime, writes this guide's setup into the hub's config:
 `gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
 `gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
-The other gate keys keep the template's tiers and scopes.
-Those are the ones [below](#inert-paths-and-gate-keys) recommends.
+The other gate keys keep the template's tiers and scopes,
+which are the ones [below](#inert-paths-and-gate-keys) recommends.
 Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
 
 ## The rust scoper
 
 `gate.scoper: rust` names the `rust-crates` scope kind,
-which narrows a computed, `--base` or `--card` scope to the crates of the workspace a change reaches.
-The gate reads the workspace from `cargo metadata --no-deps`, run in the tier's directory, `gate.tiers.<tier>.dir`,
-and runs a tier over the members that own a changed file and every member that depends on one of them,
+which narrows a computed, `--base` or `--card` scope to the workspace crates a change reaches.
+The gate reads the workspace from `cargo metadata --no-deps`, run in the tier's directory, `gate.tiers.<tier>.dir`.
+It runs a tier over the members that own a changed file and every member that depends on one of them,
 through a path dependency of any kind, dev and build dependencies included.
 A dependency that names a member without a path, as one redirected by `[patch]` does, counts too.
-A member owns the files under its manifest's directory, and of several the deepest one owns a file.
+A member owns the files under its manifest's directory, and of several members the deepest one owns a file.
 A package at the workspace root owns only the directories of its targets' source files,
 and a target file beside its manifest, such as `build.rs`.
 A target's source file selects its member wherever it lies, along with the member whose directory holds it.
@@ -38,9 +38,9 @@ it touches `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml` at the workspace 
 it touches a file no member owns, such as one under `.cargo`;
 a card target names no file;
 or `cargo metadata` fails.
-A diff of inert paths and files under the root's `target` directory alone runs nothing.
-A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way,
-as it does every tier of `gate.gates.finalize` for a change `gate.risk` ranks low.
+A diff of only inert paths and files under the root's `target` directory runs nothing.
+A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way.
+For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier that way.
 The scope `own` runs as scope `diff`.
 A tier whose command holds no `{targets}` runs whole under every scope.
 
@@ -55,7 +55,8 @@ the reconcile that brings the change names each such tier and the way to narrow 
 
 ## The build step
 
-Each worktree keeps cargo's own `target` directory, and every tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
+Each worktree keeps cargo's own `target` directory,
+and every tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
 The build step compiles the workspace's test binaries from the lock:
 
 ```yaml
@@ -94,9 +95,11 @@ cargo-nextest takes no option for its JUnit file's path, only a profile's `junit
 So before each run the gate writes a tool config file beside its JUnit file,
 declaring the profile `lym-gate` with that file as its `junit.path`,
 and puts `--tool-config-file=lym:<config> --profile=lym-gate` at the front of the `{args}` words.
-The profile inherits the settings of the repository's default profile in `.config/nextest.toml`, such as retries and timeouts;
+The profile inherits the settings of the repository's default profile in `.config/nextest.toml`,
+such as retries and timeouts;
 the settings of another profile, such as `ci`, do not reach the gate's runs.
-A call whose words after `--` hold `--profile`, `-P` or `--tool-config-file` is refused, since the gate owns them,
+The gate owns `--profile`, `-P` and `--tool-config-file`,
+so it refuses a call whose words after `--` hold one of them,
 and a tier command that names a profile of its own makes cargo-nextest refuse the second one.
 The gate reads the run's counts and failed tests from the JUnit file.
 cargo-nextest's exit code 4, no test selected, reads as a pass with zero tests when the file holds none.
@@ -116,7 +119,8 @@ The rust row names the red-first kind `none`, so `lym gate red-first` leaves a R
 ## Formatting
 
 The row's formatter kind is `rustfmt`.
-Before a run's verify gate, lym runs `rustfmt` from PATH over the `.rs` files the task branch changed and commits the rewrite.
+Before a run's verify gate, lym runs `rustfmt` from PATH over the `.rs` files the task branch changed
+and commits the rewrite.
 Run on files alone, rustfmt parses them as the 2015 edition,
 so lym passes `--edition` per crate.
 It runs `rustfmt` once per file, on the file's text, from the file's directory.
@@ -134,7 +138,7 @@ A machine with no `rustfmt` on PATH formats no Rust file, and the step names the
 inert_paths: ["*.md", "docs/*"]
 ```
 
-The recommended keys keep the whole suite to the landing gates where a key's scope allows it:
+The recommended keys run the whole suite only at the landing gates, where a key's scope allows it:
 
 ```yaml
 gates:
@@ -156,8 +160,8 @@ The keys of scope `card`, `diff` and `own` run the crates a change reaches, and 
 refuse_raw: ["cargo test", "cargo nextest"]
 ```
 
-With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw cargo test run.
-It steers the agent to `lym gate test`.
+With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw cargo test run
+and steers the agent to `lym gate test`.
 
 ## Skills, lenses and rename tools
 
@@ -183,7 +187,8 @@ The rust row names quarry's `rust` glyph alphabet, so a plan of the row runs the
 A Rust glyph's unit is a file's repository-relative path, and `src/ring.rs#` is the file itself.
 Its member is an item's name, owned by the inline modules, traits and `impl` blocks it sits in:
 `src/ring.rs#Ring.push` is the method `push` of an `impl Ring` block,
-`src/token.rs#Token.Display.fmt` the method `fmt` of `impl Display for Token`, and `src/lib.rs#vec_of!` a `macro_rules!` macro.
+`src/token.rs#Token.Display.fmt` the method `fmt` of `impl Display for Token`,
+and `src/lib.rs#vec_of!` a `macro_rules!` macro.
 The row's plan kind is `none`, so a plan runs no check of its own beside them.
 The row names no test-file patterns, since a Rust unit test sits in the source file it tests,
 so the landing's fixer cap reads every path of a Rust plan as a test file.
@@ -208,11 +213,13 @@ and the farm's lacking-package line names `lym peer start`.
 A run sends the crates.io crates of the worktree's `Cargo.lock`.
 This machine's gate call fetches each crate the farm lacks from crates.io, checks it against the lock's checksum,
 and unpacks it in `.lym/farm/fetched/cargo-lock`.
-On the farm each run's cargo home replaces crates.io with a directory source of those crates, and `CARGO_NET_OFFLINE` is true,
+On the farm each run's cargo home replaces crates.io with a directory source of those crates,
+and `CARGO_NET_OFFLINE` is true,
 so the build step and the tiers read no registry there.
 A tier stays on this machine, naming why, for a worktree with no readable `Cargo.lock`,
 for a lock package from git or another registry than crates.io, and for a crates.io package with no checksum.
-Bound: a worktree's own `.cargo/config.toml` outranks the farm's cargo home, so one that replaces crates.io itself wins there.
+Bound: a worktree's own `.cargo/config.toml` outranks the farm's cargo home,
+so one that replaces crates.io itself wins there.
 
 A `nextest` tier's JUnit file path lives in the tool config file the gate writes.
 On the farm the run's request carries that file, and the farm writes it beside the run's JUnit file.

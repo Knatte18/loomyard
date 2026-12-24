@@ -11,7 +11,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - Enforced by `cmd/lym/hermeticenv_test.go`.
 - `HermeticGitEnv` also lets git use only the file transport,
   and it refuses every credential prompt git or an askpass helper makes.
-  It does so in every test binary whose `TestMain` calls it, which the first bullet requires of git-spawning packages:
+  It does so in every test binary whose `TestMain` calls it:
   a test that wires a real push to a network origin fails at once and sets none of those variables itself.
 - A test widens the transports for its own git alone, never process-wide.
   A repository whose origin is a refused loopback http port takes `protocol.http.allow`,
@@ -30,7 +30,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - Every test binary links the entry point, so a change to any package its imports reach reaches every test package.
   Its imports therefore reach few lym packages and none of `lymdirs`, `logger` or `lymcwd`:
   a change to any other package reaches only the test packages whose code imports it.
-  A package whose tests start no tmux server imports no tmux kit; `tmuxkit` starts the servers and builds on `testmain`.
+  A package whose tests start no tmux server imports no tmux kit;
+  `tmuxkit` starts the servers and builds on `testmain`.
   Enforced by `internal/testkit/enforcement_test.go`, which holds every package of that closure to a closed import set.
 - The rule covers every test package, not only those that start tmux:
   starting tmux has no static shape, so every package carries the one call;
@@ -40,7 +41,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   so a command that names a test binary in place of `lym` never runs its suite.
   A `TestMain` that serves helper roles of its own dispatches them before it calls the entry point.
 - A package whose `TestMain` cannot call the entry point is admitted by an allowlist entry.
-  The entry's reason names that obstacle; "does not start tmux" is not a reason.
+  The entry's reason names that obstacle;
+  "does not start tmux" is not a reason.
   That `TestMain` removes the process run directory after `m.Run` through `lymtemp.Remove`.
   The entry lets through two lapses:
   the package's tmux isolation, and its `t.TempDir` trees left in the bare system temp directory after a kill.
@@ -58,7 +60,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   A test that drives reed through a hub keeps the hub's `reedengine.ServerName` key;
   a test that runs `Down` or `kill-server`, or compares `list-sessions` to an exact set, keeps `Socket`.
 - A `tier2` or `tier3` test that boots reed registers its key through `KillOnCleanup`.
-  It registers as soon as the key is known, before the first `Up`, `EnsureSession`, `Resume` or `lym` run that arms reed,
+  It registers as soon as the key is known,
+  before the first `Up`, `EnsureSession`, `Resume` or `lym` run that arms reed,
   so reed's boot finds the hermetic server.
   The registration sits in the `tier2` or `tier3` test or a helper only such tests call.
   It never sits in a helper a `tier1` test calls, since that would start a server in tier 1.
@@ -103,7 +106,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   A test that sets the variable itself takes its own git calls out of the count.
   A binary that inherits a value keeps it, opens no socket and prints no cost line.
   On Linux a binary that counts its git calls is also a child subreaper,
-  so a daemon a test starts is reaped by the binary when it exits before the cost line is printed, rather than by init.
+  so a daemon a test starts that exits before the cost line is printed is reaped by the binary rather than by init.
 - A test that makes a directory read-only or unreadable takes the change from `permkit.Chmod`,
   which registers the restore that lets the test's temp tree be removed.
 - After the run `Main` sweeps the servers.
@@ -126,8 +129,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   make the test a `tier2` test, or register the key.
   The check runs before the sweep because the sweep removes the socket files it reads.
 - The per-user directory `tmux-<uid>` is no finding by itself:
-  tmux creates it on any invocation that names a `-L` key, including a client probe of a server that never started,
-  and a client probe starts no server.
+  tmux creates it on any invocation that names a `-L` key,
+  including a client probe of a server that never started, and such a probe starts no server.
 - Bound: the check misses a test that points `TMUX_TMPDIR` elsewhere and a server started by a binary other than tmux.
   It also misses a server that reed tore down itself within the run, since reed removes its server's socket file.
   That holds in every tier.
@@ -135,7 +138,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   directly in the lym temp root, or directly in the system temp directory above it.
   Both are shared by every test binary on the machine,
   so such an entry makes go's VCS stamping and git's discovery read everything below it as one repository.
-  A test writes only under its own `t.TempDir`; the finding names the path.
+  A test writes only under its own `t.TempDir`;
+  the finding names the path.
   `Main` watches both directories through `internal/fswatch` during the run.
   On Linux, the moment such an entry appears, it reads `/proc` for the other test binaries running,
   leaving out its own descendants, and for every process working in that directory.
@@ -143,8 +147,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   Otherwise it reports a machine finding that names the other test binaries and keeps the exit code:
   the binaries named are candidates running at that moment, not the writer.
   `Main` removes the entry when it is an empty directory and asks for its removal by hand otherwise.
-  Bound: off Linux, when the process table does not hold the binary itself, or when no watch saw the entry appear,
-  the finding never fails the package.
+  Bound: the finding never fails the package off Linux, when the process table does not hold the binary itself,
+  or when no watch saw the entry appear.
   A writer that exits before the snapshot, or is no test binary, such as a daemon a finished test left, fails no package.
   An entry present before the run is no finding.
 - Bound: a test binary killed by a panic or timeout skips the post-run check.
@@ -161,7 +165,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   - `@lym_test_server on`.
 - A server reed starts sources the file `reed.tmux_conf` names.
   `testmain.Main` empties that setting by unsetting `LYM_REED_TMUX_CONF`,
-  so a test that exercises it sets `LYM_REED_TMUX_CONF` to a file it wrote and registers its key after reed's first boot.
+  so a test that exercises it sets `LYM_REED_TMUX_CONF` to a file it wrote
+  and registers its key after reed's first boot.
 - The pre-start applies the environment hygiene reed's own server spawn applies:
   the server's environment is the test process's, less these variables:
   `CLAUDECODE`, `CLAUDE_CODE_*`, `LYM_TRACE_ID`, `LYM_STRAND_NAME` and `LYM_PARENT`.
@@ -172,8 +177,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - Reed's `sessionlessSocketHolderPersists` is the one production accommodation:
   before its grace loop it asks the holder `show-options -gqv @lym_test_server`,
   and a holder answering `on` is never stale.
-  Without it, reed would reap the session-less pre-started server after `staleSocketGrace`.
-  It would then replace that server with a config-less one.
+  Without it, reed would reap the session-less pre-started server after `staleSocketGrace`
+  and replace it with a config-less one.
   Bound: only the kit's config sets the option, and reed's own boots never do;
   an operator config that sets it disables the reap for its own servers,
   and a server that sets `exit-empty off` without it is still reaped.
@@ -183,8 +188,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   so strand panes start non-login shells.
   The kit's server differs from reed's own only by `exit-empty off` and the `@lym_test_server` marker.
   Reed's boots never set either.
-  Reed's server is started by a test that registers its key after reed's boot,
-  and by every boot after a test's own `down` or `kill-server` on its key.
+  Reed starts its own server for a test that registers its key after reed's boot,
+  and on every boot after a test's own `down` or `kill-server` on its key.
   Those tests pin reed's own server start, teardown or recovery, which a pre-started server would bypass.
   The pre-started server runs without reed's `-v` debug flags and with the kit's directory as its cwd,
   so it writes no `tmux-server-<pid>.log` into the hub logs dir;
@@ -223,7 +228,8 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
     bounded to starting servers under the kit's own config on its own fixture keys.
     No other kit imports it, for the same reason.
   - `internal/testkit/llmkit` is also exempt from the `os/exec` ban alone.
-    The exemption covers `exec.LookPath` for the `claude` binary; it starts nothing.
+    The exemption covers `exec.LookPath` for the `claude` binary;
+    it starts nothing.
     Only test files of `tier3` tests and support files import it, and no other kit does, for the same reason.
   - `internal/testkit/execkit` is also exempt from the `os/exec` ban alone,
     bounded to building the command a test starts itself and counting it as one process of the run.
@@ -276,7 +282,8 @@ No hub is hand-assembled.
   that the clone seeds with the records and the board under the namespace `PATTERN-single-repo-hub` sets.
   Its board's upstream is the ref its branch merges from there,
   and a copy writes its folded board commit to that ref in origin, so origin's code branch keeps the code commit.
-  The mark is part of the shape's name: `CopyHub` and `SharedHub` refuse such a shape, and it takes a registration of its own.
+  The mark is part of the shape's name:
+  `CopyHub` and `SharedHub` refuse such a shape, and it takes a registration of its own.
 - A build function makes no process-wide change its TB cannot see:
   no `os.Setenv`, `os.MkdirTemp`, global git config, package-global seam setter or once-only registration,
   and no code whose result such a registration changes, such as a Bolt replay.

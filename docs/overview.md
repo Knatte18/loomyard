@@ -3016,18 +3016,6 @@ and stands in for the job interface.
 `farmkit` starts a real farm listener in a test's process and connects a built farm server to it.
 It also reads a frame for a test that plays one end of a connection, and fails the test when none arrives in time.
 
-## Sandbox Hub
-
-The **sandbox Hub** is a dedicated bench for manual testing of lym's core workflows — dogfooding lym against itself.
-It lives on disk at `C:\Code\lym-test-LYMHUB` and exercises the resolved `lym` binary under test.
-That is the dev binary via `deploy-dev` into `.dev-bin` when present.
-Otherwise it is the production binary on PATH via `deploy.cmd`.
-Build it via `sandbox/win/build.cmd` (`sandbox/posix/build.sh` on Linux/macOS).
-Run the core suite via `sandbox/win/core-suite.cmd` (`sandbox/posix/core-suite.sh`).
-Run the reed-specific suite, which needs live tmux, via the `reed-suite`/`reed-suite.sh` pair.
-Collect the report for either suite via `sandbox/win/fetch.cmd` (`sandbox/posix/fetch.sh`).
-See [sandbox-howto.md](sandbox-howto.md) for the step-by-step runbook and [sandbox-hub.md](sandbox-hub.md) for topology and design details.
-
 ## Other docs
 
 - `internal/loomengine`, `internal/loomcli`, `internal/loomshed` and `internal/loomrecipe` — the phased orchestrator (`lym loom`).
@@ -3046,5 +3034,3 @@ See [sandbox-howto.md](sandbox-howto.md) for the step-by-step runbook and [sandb
 - [reference/weaving-glossary.md](reference/weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
 - [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).
 - The board — tasks and notes, the single home for unscheduled ideas too (no separate long-term-ideas file).
-- [sandbox-howto.md](sandbox-howto.md) — operator runbook: deploy `lym`, build the Hub, run the suite agent (procedure).
-- [sandbox-hub.md](sandbox-hub.md) — the sandbox Hub: a dedicated bench for manual (dogfooding) testing.

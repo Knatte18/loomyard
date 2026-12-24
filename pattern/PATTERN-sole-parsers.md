@@ -16,18 +16,23 @@ Each on-disk format has one parser; consumers read only its model.
 - The burler review file and the fixer-report frontmatter: `internal/burlerengine`.
 - Bridge envelope: `internal/slackengine`.
 - The Bouncer's verification file: `internal/shedadapters`, through `parseVerification`.
-- A review segment's hard-cap grant: `internal/shedadapters`, through `ReadHardCapGrant`, with `RecordHardCapGrant` its one writer.
+- A review segment's hard-cap grant: `internal/shedadapters`, through `ReadHardCapGrant`,
+  with `RecordHardCapGrant` its one writer.
 - The plan-ahead record and the Ahead-Check verdict file: `internal/loomshed`.
 - The triage agent's record, `beam/triage.json`: `internal/triageagent`, through `ReadRecord`;
   the board reads it only through `BoardListing`.
 - The pairing a farm connection opens with: `lymnet/farmwire`, through `DecodePairing`.
 - The farm listener's state record: `lymnet/farmlisten`, through `ReadState`.
-- A farm wheel root's held marker: `lymnet/farmserve`, through `heldWheelsItem`, with `lymnet/farmcaller`'s `holdWheels` its one writer.
+- A farm wheel root's held marker: `lymnet/farmserve`, through `heldWheelsItem`,
+  with `lymnet/farmcaller`'s `holdWheels` its one writer.
 - A worktree's `package-lock.json`, read for a farm run: `lymnet/farmcaller`, through `readLockedTarballs`.
-- The farm server's status record, `peer-runs.json` (`netdirs.FarmStatusRecordName`): `lymnet/farmserve`, through `ReadPeerStatus`.
+- The farm server's status record, `peer-runs.json` (`netdirs.FarmStatusRecordName`):
+  `lymnet/farmserve`, through `ReadPeerStatus`.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
-- A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer; the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
-- The hub's event record: `internal/hubevents`, through `ReadSpan`, with its `Recorder` the one writer and its `Replayer` the one merge.
+- A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer;
+  the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
+- The hub's event record: `internal/hubevents`, through `ReadSpan`,
+  with its `Recorder` the one writer and its `Replayer` the one merge.
   The web log beside it has the same writer and merge, `Recorder.AppendWeb` its one append.
 - A heddle-held PATTERN entry's text and the rendered `PATTERN.local.md`: `internal/pattern`,
   through `ParseLocalEntry` and `ReadLocalOverview`, with `RenderLocal` the one render.
@@ -37,13 +42,15 @@ Each on-disk format has one parser; consumers read only its model.
 - The hub's cost baseline record: `internal/gateslot`, through `ReadBaselines`,
   with `KeepMeasurement`, `SettleMeasurement` and `RaiseBaselines` its writers.
 - The holder record an exclusive lock writes into its lock file: `internal/lock/oslock`, through `ReadHolder`,
-  with its exclusive acquires the one writer; `internal/lock`'s `HolderNote` words it for a refusal.
+  with its exclusive acquires the one writer;
+  `internal/lock`'s `HolderNote` words it for a refusal.
 
 A format another task adds joins this list with its sole parser.
 
 ## Language table (`internal/langtable`)
 
-`internal/langtable`'s `Parse` is the sole parser of the language table file, `internal/langtable/languages.yaml`, which the binary embeds.
+`internal/langtable`'s `Parse` is the sole parser of the language table file,
+`internal/langtable/languages.yaml`, which the binary embeds.
 Consumers read only the `Table` and `Row` models it returns, through `Shipped` or a table a test parses.
 The parser is strict and refuses an unknown key, so a misspelt fact never reads as its zero value.
 
@@ -61,9 +68,8 @@ The parser is strict and refuses an unknown key, so a misspelt fact never reads 
   - `JoinParts` (a plan joined from the plans of a split task's parts).
 - In tests, `internal/testkit/plankit` is the one writer of valid plans,
   and a test may write raw plan bytes only to test rejection of a malformed plan.
-  That admits a second, test-only writer of the plan format.
-  The testkit importer rule makes it reachable only from `_test.go` files.
-- It renders through `planparser.RecognizedFormat`, so a format bump fails at one site,
+  The testkit importer rule makes the kit reachable only from `_test.go` files.
+- The kit renders through `planparser.RecognizedFormat`, so a format bump fails at one site,
   and `TestValidate_GoldenFixture_ZeroFindings` stays the parser-side anchor.
 
 ### Ref shapes
@@ -71,8 +77,8 @@ The parser is strict and refuses an unknown key, so a misspelt fact never reads 
 `internal/planparser` is the sole declarer of ref-shape vocabulary:
 classification (`classifyRef` and `refKind`) and the `plan:` handle grammar (`HandlePrefix` and the exported helpers).
 
-- Every ref-shape decision in `internal/planparser` and `internal/planglyph` routes through one of two places.
-  They are the kind-policy ledger in `internal/planparser/shape.go` and the exported handle vocabulary.
+- Every ref-shape decision in `internal/planparser` and `internal/planglyph` routes through
+  the kind-policy ledger in `internal/planparser/shape.go` or the exported handle vocabulary.
 - Enforced by these checks:
   - The `refKind` enum to `allRefKinds` sync meta-test.
   - The `refGate` constants to `ledger` keys sync meta-test.
@@ -87,7 +93,8 @@ classification (`classifyRef` and `refKind`) and the `plan:` handle grammar (`Ha
 
 ## Parts format (`internal/partsparser`)
 
-`internal/partsparser` is the sole parser of `_lym/parts/parts.md` and sole declarer of the parts directory's paths.
+`internal/partsparser` is the sole parser of `_lym/parts/parts.md`
+and sole declarer of the parts directory's paths.
 It reads decision ids only through `discussionparser.DecisionIDs`.
 A part directory holds a plan in the plan format, which only `internal/planparser` reads and writes.
 
@@ -106,11 +113,12 @@ It imports the standard library only.
 
 `internal/haltnote` is the sole renderer and parser of the Go-authored halt note.
 `loomcli` writes that note into the loom friction directory.
-It imports the standard library only.
+`internal/haltnote` imports the standard library only.
 
 ## Recipe format (`internal/shedbuild`)
 
-`internal/shedbuild` is the sole parser of the recipe file format, and declares no on-disk location for recipe files.
+`internal/shedbuild` is the sole parser of the recipe file format,
+and declares no on-disk location for recipe files.
 
 ## Drift expectation and judgement (`internal/driftengine`)
 
@@ -151,7 +159,8 @@ Finalize reads only the `FixerReport` it returns.
 `internal/burlerengine`'s `ParseReview` is the sole parser of the burler review file's frontmatter.
 `ParseCurrentReview` adds the current round's strict checks to it.
 `internal/burlerengine`'s `ParseFixerReport` is the sole parser of the fixer-report's frontmatter.
-Every consumer, the round gates, the producers and the judges among them, reads only the `Verdict`, `Finding` and `FixerReport` models they return.
+Every consumer, the round gates, the producers and the judges among them,
+reads only the `Verdict`, `Finding` and `FixerReport` models they return.
 The fixer-report is agent-written, so `ParseFixerReport` is strict and refuses an unknown top-level key.
 
 ## Bridge envelope (`internal/slackengine`)

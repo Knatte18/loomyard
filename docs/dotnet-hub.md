@@ -1,16 +1,18 @@
 # Setting up a .NET hub
 
-This guide sets a hub's `gate.yaml` up so a card, batch or diff gate builds once and tests only the classes it touches,
+This guide sets up a hub's `gate.yaml` so that a card, batch or diff gate builds once
+and tests only the classes it touches,
 and only the landing gates run the whole solution.
-Its worked example is the Models repository, a .NET solution.
-It has fast tests, gated tests behind MSBuild properties and a numerical-baseline project.
+Its worked example is the Models repository, a .NET solution
+with fast tests, gated tests behind MSBuild properties and a numerical-baseline project.
 Project names below are examples, so use the hub's own.
 
 ## The dotnet scoper
 
-`gate.scoper: dotnet` makes a computed, `--base` or `--card` scope the test projects and test classes a change can reach.
+Under `gate.scoper: dotnet`, a computed, `--base` or `--card` scope
+is the test projects and test classes a change can reach.
 `internal/dotnetimpact` derives them from C# source alone.
-The derivation takes the changed `.cs` files and the types they declare.
+It starts from the changed `.cs` files and the types they declare.
 It closes that set over every file whose identifiers name a type already in it.
 It then selects each test class whose file is in the closure.
 A tier whose command holds `{targets}` then runs once per selected test project.
@@ -23,7 +25,7 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a test class with no single `.csproj` above it
 
 Bound: the closure misses a reference that never spells a type's name, such as a reflection lookup by a computed name.
-The whole gates catch those, which is why the gate keys below keep the whole solution at landing.
+The whole gates catch those, so the gate keys below keep the whole solution at landing.
 
 The `dotnet` scoper plans no guard step and no vet step, and `--guards` is refused under it.
 
@@ -48,8 +50,7 @@ tiers:
 `{targets}` renders the selected test project, or the tier's `all_targets` for a whole run.
 `{filter}` renders as `--filter <expression>`, quoted for the platform shell.
 Under a narrowed scope the expression is the tier's `filter` ANDed with the selected classes,
-and for a whole run it is the tier's `filter` alone,
-so `{filter}` renders empty for a tier with none.
+and for a whole run it is the tier's `filter` alone, so `{filter}` renders empty for a tier with none.
 A `--filter` among the words after `--` replaces the tier's `filter`,
 so a call that names one test runs it whatever its category, an NUnit `[Explicit]` class included.
 A `filter` is allowed only when the command holds `{filter}`.
@@ -59,14 +60,16 @@ and a filter that matches no test passes the tier vacuously and writes a green e
 
 `results: trx` makes the gate read the run from a TRX results file instead of the console text.
 It fits only a `vstest` tier whose command holds `{args}`,
-since the gate puts `--results-directory <dir> --logger trx;LogFilePrefix=gate --blame` at the front of the `{args}` words.
+since the gate puts
+`--results-directory <dir> --logger trx;LogFilePrefix=gate --blame` at the front of the `{args}` words.
 The file then decides the counts and failed tests, whatever console logger the call's own words after `--` choose,
 and a crashed test host's cause reaches the gate log.
 A call whose own words hold a results directory or a `trx` logger is refused, since the gate owns them.
 A tier without `results` keeps counting the console summary and logs no crash cause.
 
-`shared_build: true` makes the tier depend on the hub's `gate.build` step, which lym runs once per call on this machine before it, and once per call on the farm, as the first command of the call's first such run sent there,
-so the tier's command carries `--no-build`.
+`shared_build: true` makes the tier depend on the hub's `gate.build` step, so the tier's command carries `--no-build`.
+lym runs that step once per call on this machine, before the tier.
+On the farm it runs once per call, as the first command of the call's first such run sent there.
 A command without `--no-build` builds again inside its own run, since lym does not read the command.
 A build on this machine that exits 128 plus a crash signal's number crashed, as an Internal CLR error's SIGABRT does.
 It runs once more after the tier rerun's delay, and the rerun's result is the build's.
@@ -80,8 +83,8 @@ That covers names, `Category`, `TestCategory`, `Property("Category", …)` and `
 A tier whose filter can select none of the selected classes runs no test command;
 otherwise it runs every selected class.
 On Microsoft.Testing.Platform a session that ran zero tests exits 8.
-So put `--ignore-exit-code 8` in the command of every tier that holds `{filter}`.
-Alternatively set `TESTINGPLATFORM_EXITCODE_IGNORE: "8"` in the tier's `env`.
+So put `--ignore-exit-code 8` in the command of every tier that holds `{filter}`,
+or set `TESTINGPLATFORM_EXITCODE_IGNORE: "8"` in the tier's `env`.
 
 ## The build step
 
@@ -95,15 +98,16 @@ build:
   timeout_min: 30
 ```
 
-It builds the whole solution whatever the tiers' scopes.
-It relies on MSBuild's incremental up-to-date checks for the projects a change did not touch.
+It builds the whole solution whatever the tiers' scopes,
+and relies on MSBuild's incremental up-to-date checks for the projects a change did not touch.
 It restores implicitly, so there is no separate restore step:
 NuGet's no-op restore does real work only when a project file or package reference changed.
 The properties on the command make the gated and baseline projects test projects,
 so the tiers' `--no-build` runs find them built.
 lym adds no switch to the command, and the words after `--` never reach it.
 Its output passes into the call's output and its own log.
-The step has its own `gate.build.timeout_min`, counted from the slot hold, and the tier's `gate.tiers.<tier>.timeout_min` starts after the build.
+The step has its own `gate.build.timeout_min`, counted from the slot hold,
+and the tier's `gate.tiers.<tier>.timeout_min` starts after the build.
 
 A scope whose changes no test class names still runs the build inside the first `shared_build` tier's slots.
 It runs no test command in that tier, so a compile break fails the gate.
@@ -114,14 +118,16 @@ Each failure names the build's log.
 The call exits with the build's code, or 1 for a timeout.
 
 A `shared_build` tier run sent to the farm runs the build there, as the first command of that run.
-The farm keeps the tree as a passing build left it, and the call's later runs sent there start from that tree and skip the build.
+The farm keeps the tree as a passing build left it,
+and the call's later runs sent there start from that tree and skip the build.
 Each farm machine keeps its own builds, so a call whose tiers go to two farm machines builds once on each.
 A later run starts from a build made with the tier `env` of the run that built,
 for each variable that env sets and neither the call nor the build's `env` sets.
 That build ran under that run's own directory, so output that records the tree's absolute path names that run's path.
 A kept build counts toward the farm's cache bound, and once a trim drops it the call's next run there builds again.
-The build runs in its `dir` with the call's own value of each variable the tier's `env` sets and of `GOFLAGS`, then its own `env`,
-and its `gate.build.timeout_min` adds to the tier's bound.
+On the farm the build runs in its `dir`.
+It gets the call's own value of each variable the tier's `env` sets and of `GOFLAGS`, then its own `env`.
+Its `gate.build.timeout_min` adds to the tier's bound.
 The `wall` of the run that built holds the build, and a build's timeout or crash reads as the tier's.
 A build that fails there fails that tier run alone.
 A scope that runs only the build keeps it on this machine.
@@ -137,7 +143,8 @@ inert_paths: ["*.md", "docs/*"]
 A pattern without a slash matches a path's base name and one with a slash matches the worktree-relative path.
 A diff whose changed paths are all inert, untracked files included, runs no listed tier's command,
 and a whole gate carries a tier over history that changed only inert files.
-Finalize's gate takes such a carry only from a pass a run made on the ancestor's tree, never from an entry an earlier carry wrote.
+Finalize's gate takes such a carry only from a pass a run made on the ancestor's tree,
+never from an entry an earlier carry wrote.
 On its own tree it reuses only a pass of that tree, or of a tree that the format step alone turned into it.
 Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 The list joins every tier's fingerprint, so changing it voids the green entries written under the old one.
@@ -154,24 +161,30 @@ unused_imports:
   leave_paths: ["src/Windows/", "*.g.cs"]
 ```
 
-It runs where the formatting does, once a row's gates have passed and no agent of the row edits again, and just before it.
+It runs once a row's gates have passed and no agent of the row edits again, just before the formatting.
 The command is `dotnet format style <project> --diagnostics IDE0005 --severity hidden --include <files>`,
 once per project that holds a changed file.
 The severity is `hidden` because that is the diagnostic's default:
-under `--severity info` the command exits 0 and removes nothing, unless the repository's `.editorconfig` raises `IDE0005`.
+under `--severity info` the command exits 0 and removes nothing,
+unless the repository's `.editorconfig` raises `IDE0005`.
 
-Removing an import can break code that formatting cannot, so the hub's `gate.build` runs once after a removal, with no test:
+Removing an import can break code in ways formatting cannot,
+so the hub's `gate.build` runs once after a removal, with no test:
 
 - When it passes, the removal is committed and the gate's pass carries over to it.
-- When it fails, the files are put back and the run's parent gets a note. No agent is needed.
+- When it fails, the files are put back and the run's parent gets a note.
+  No agent is needed.
 - A hub with no `gate.build` removes nothing, and the run's parent gets a note.
 
 The build cannot check code outside its own configuration.
-An import that only another build property or an unset conditional symbol needs looks unused, and the build passes without it.
+An import that only another build property or an unset conditional symbol needs looks unused,
+and the build passes without it.
 So name such files in `gate.unused_imports.leave_paths`.
-A pattern ending in a slash matches every file below that directory, and any other matches as a `gate.inert_paths` pattern does.
+A pattern ending in a slash matches every file below that directory,
+and any other matches as a `gate.inert_paths` pattern does.
 
-Each run loads and restores the project, and the build adds to that, so time both on a large solution before you turn the key on.
+Each run loads and restores the project, and the build adds to that,
+so time both on a large solution before you turn the key on.
 The worktree's files change on this machine, so the build runs here even when the tiers run on the farm.
 
 ## Gate keys
@@ -223,8 +236,8 @@ The tier sets no `results`, so the gate adds no result words to the benchmark pr
 It then blocks every new gate run of the hub until the tier ends,
 so other worktrees' gate runs wait while their agents keep working.
 `manual: true` keeps it out of `--upto`.
-`carry: false` keeps the green record from carrying it or recording it.
-It also runs the tier whole under every scope form but explicit targets.
+`carry: false` keeps the green record from carrying it or recording it,
+and runs the tier whole under every scope form but explicit targets.
 Run it only through a direct call, which passes `--wait` so it runs its drain in-process to its end:
 
 ```
@@ -232,8 +245,12 @@ lym gate test --wait --tier 2 -- <benchmark arguments>
 ```
 
 These still skip or narrow a `carry: false` tier:
-a verify site's verified-tree record, explicit targets, a listed tier whose `covers` names it,
-and a repository that holds no code yet, for a tier whose command takes targets.
+
+- a verify site's verified-tree record
+- explicit targets
+- a listed tier whose `covers` names it
+- a repository that holds no code yet, for a tier whose command takes targets
+
 So keep the tier out of darn's gate keys and out of every tier's `covers`, and never run it through a verify site.
 
 ## Refusing raw test runs
@@ -242,14 +259,15 @@ So keep the tier out of darn's gate keys and out of every tier's `covers`, and n
 refuse_raw: ["dotnet test"]
 ```
 
-With `gate.refuse_raw` listing it, the shell guard then refuses an agent's raw `dotnet test` and steers it to `lym gate test`.
+With `gate.refuse_raw` listing it, the shell guard refuses an agent's raw `dotnet test`
+and steers it to `lym gate test`.
 
 ## Build processes
 
 lym sets `MSBUILDDISABLENODEREUSE=1` and `DOTNET_CLI_USE_MSBUILD_SERVER=0` in every gate run and agent pane it starts.
 No MSBuild worker node or MSBuild server then outlives the build that started it.
-Idle reuse nodes from the builds of parallel agents otherwise pile up until the user's task limit refuses every fork.
-The saving left is the one build per call and the `--no-build` test runs, not warmth across calls.
+Otherwise idle reuse nodes from parallel agents' builds pile up until the user's task limit refuses every fork.
+What calls still save is the one build per call and the `--no-build` test runs, not warmth across calls.
 The shared compiler server is left at the SDK's default.
 A warm node holds none of the child's output pipe, so a call ends when the build or test process does.
 Set neither `MSBUILDENSURESTDOUTFORTASKPROCESSES` nor `MSBUILDNODEWINDOW` in a `build` or tier `env`:

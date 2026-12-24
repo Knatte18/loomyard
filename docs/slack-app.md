@@ -34,25 +34,31 @@ settings:
   token_rotation_enabled: false
 ```
 
-The manifest has no user scope.
-The app-level token's scope is not part of a manifest; it is chosen when the token is made.
+The app-level token's scope is not part of a manifest;
+it is chosen when the token is made.
 
 ## Steps
 
 1. Create the app from the manifest above at `https://api.slack.com/apps`, under Create New App, From a manifest.
 2. Install the app to the workspace.
 3. Copy the bot token (`xoxb-…`) from the app's OAuth & Permissions page.
-4. Make an app-level token on the app's Basic Information page, under App-Level Tokens, with the scope `connections:write`, and copy it (`xapp-…`).
+4. Make an app-level token on the app's Basic Information page, under App-Level Tokens,
+   with the scope `connections:write`, and copy it (`xapp-…`).
 5. Run `lym slack login` from the operator's terminal and give both tokens in one run.
-   On a terminal it prompts for each token with echo off; otherwise it reads both from standard input, split at white space.
+   On a terminal it prompts for each token with echo off;
+   otherwise it reads both from standard input, split at white space.
 6. Run `lym slack setup --operator <user-id>` in each hub with the operator's Slack member id.
 
-`lym slack login` stores both tokens in `slack.json` in lym's credential directory, `lym-credentials` under lym's per-user state directory:
-`$LYM_STATE_HOME/lym/lym-credentials` when `LYM_STATE_HOME` is absolute, else `$XDG_STATE_HOME/lym/lym-credentials` when that is absolute,
-else `~/.local/state/lym/lym-credentials`, or `%LOCALAPPDATA%\lym\lym-credentials` on Windows.
+`lym slack login` stores both tokens in `slack.json` in lym's credential directory,
+`lym-credentials` under lym's per-user state directory:
+`$LYM_STATE_HOME/lym/lym-credentials` when `LYM_STATE_HOME` is absolute,
+else `$XDG_STATE_HOME/lym/lym-credentials` when that is absolute,
+else `~/.local/state/lym/lym-credentials`,
+or `%LOCALAPPDATA%\lym\lym-credentials` on Windows.
 A `slack.json` an older lym left in lym's config directory moves there the next time lym resolves the directory.
 `lym slack login` refuses a token of any other prefix, and tokens of two different apps.
-Replacing a stored token ends the relay of each live hub of the machine; run `lym slack start` in each to bring it back.
+Replacing a stored token ends the relay of each live hub of the machine;
+run `lym slack start` in each to bring it back.
 
 ## Pairing two machines
 
@@ -61,10 +67,12 @@ Both apps, `lym-<machine>` for each machine, live in one workspace.
 
 1. Type `lym status` in an orch channel of each machine; the answer names that machine's app id.
 2. On each machine, type `lym approve <machine>` in an orch channel of that machine, naming the other machine.
-   When the other machine's bot is not named `lym-<machine>`, or two bots carry that name, type `lym approve <machine> <app id>` with the app id read from the other machine's `lym status`.
+   When the other machine's bot is not named `lym-<machine>`, or two bots carry that name,
+   type `lym approve <machine> <app id>` with the app id read from the other machine's `lym status`.
 3. Type `lym revoke <machine>` in an orch channel to remove an approval.
 
-An orch channel refuses `lym approve` and `lym revoke` for the machine it belongs to; type the command in a channel of the other machine.
+An orch channel refuses `lym approve` and `lym revoke` for the machine it belongs to;
+type the command in a channel of the other machine.
 
 ## Relay commands
 
@@ -75,4 +83,4 @@ and `lym status` shows which, with the machine's app id.
 The relay answers each in the channel and forwards none to the orch;
 a `lym away` or `lym back` that changes the state sends the orch a notice.
 Every other message goes to the orch as written, a bare `status` or `approve it` included.
-The manifest above stays as it is.
+The relay commands need no change to the manifest above.

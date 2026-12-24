@@ -33,13 +33,13 @@ and the test keeps passing against a module that no longer exists.
 ### The exception: the network module's stand-ins for lym
 
 The network module `lymnet` imports no lym package, so its tests cannot drive what lym hands it.
-It stands in for lym in these places alone, and a contract test of lym holds each to the real module.
+It stands in for lym in these places alone,
+and a contract test of lym holds each to the real module.
 
 - The job interface: `farmstart.Jobs` in `lymnet/testkit/farmstart`,
   held by `TestFarmJobs_TheStandInAnswersAsTheGateDoes` in `cmd/lym`.
 - The farm's language facts: the named sets of `lymnet/testkit/netkit`,
   held by `TestFarmLanguageFacts_MatchTheShippedTable` in `cmd/lym`.
-
 - The hub facts reader: `netkit.StandInHubFacts` in `lymnet/testkit/netkit`,
   held by `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym`.
 - The machine mail carrier: `netkit.StandInMachineMail` in `lymnet/testkit/netkit`,
@@ -85,7 +85,8 @@ A test may stand in for one, under these rules.
   A test picks, orders and cuts recordings, and may pick by what the code under test sent;
   it writes no new content into one.
   A failure it answers is a recorded failure.
-- A recording names its source beside it: the run or command that produced it, the date and the version of the outside thing.
+- A recording names its source beside it:
+  the run or command that produced it, the date and the version of the outside thing.
 - The production code that reads the outside thing runs over every recording in a `tier0` test,
   so a reader that drifts from what was recorded fails every gate that tests it.
 - A contract test drives the real thing and compares what lym reads from it with the recording:
@@ -98,12 +99,15 @@ which replays the recordings in `lymnet/testkit/farmkit/testdata/`.
 
 Its boundary to `tailscale` is reached by `lymnet/tailnet` alone.
 `lymnet/tailnet/testdata/status.json` records `tailscale status --json`, and `tailnet.Parse` runs over it at `tier0`.
-`TestContract_TheRealTailscaleStatusCarriesTheFieldsDiscoveryReads` in `lymnet/tailnet` holds it to the real program at `tier3`.
-The recording holds no tagged node and no node of another user, so the decisions over those states are tested over built `tailnet.Status` values, the parsed form.
+`TestContract_TheRealTailscaleStatusCarriesTheFieldsDiscoveryReads` in `lymnet/tailnet`
+holds it to the real program at `tier3`.
+The recording holds no tagged node and no node of another user,
+so the decisions over those states are tested over built `tailnet.Status` values, the parsed form.
 
 ## The LLM session
 
-Only `tier3` runs a real LLM, and no gate runs `tier3`, so its stand-in takes these rules too.
+Only `tier3` runs a real LLM, and no gate runs `tier3`,
+so its stand-in takes these rules too.
 
 - Each kind of recording has a `tier3` contract test that can record it again from a live session.
 - A change to how an engine launches its provider, types into the pane, reads an event, a screen or a transcript,
@@ -113,9 +117,10 @@ Only `tier3` runs a real LLM, and no gate runs `tier3`, so its stand-in takes th
 - A fault a real session shows adds its recording, and the case that names what went wrong.
 - A recording rebuilt because no real one was at hand, such as events rebuilt from a transcript,
   stays as it is, marked as rebuilt beside its source.
-  Its kind's `tier3` contract test, which can record it again from a live session, is what replaces it.
+  Its kind's `tier3` contract test is what replaces it.
   No note asks for a recording the next time a live session shows the case:
-  such a note waits on chance, and the recording goes stale with the next version of the provider.
+  such a note waits on chance,
+  and the recording goes stale with the next version of the provider.
 - Bound: a provider that changes by itself goes unseen until the next `tier3` run.
 
 `internal/shuttleengine/claudeengine`'s turn-end corpus is the model for a recording and its source lines.

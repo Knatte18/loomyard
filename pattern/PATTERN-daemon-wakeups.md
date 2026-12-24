@@ -1,6 +1,7 @@
 # PATTERN-daemon-wakeups
 
-An unbounded wait wakes at most once a second and backs off while idle, and a wait an agent blocks on takes its cap from the keep-warm resolver.
+An unbounded wait wakes at most once a second and backs off while idle,
+and a wait an agent blocks on takes its cap from the keep-warm resolver.
 
 ## Unbounded waits
 
@@ -36,7 +37,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   and ends by `landing.batch_wait_min`,
 - Finalize's join watch in `internal/landingshed/finalize_join.go`:
   it reads the landing queue every five seconds from the start of a batch leader's gate
-  until `landing.batch_restart_min` has passed, and once more at that time, and it spawns nothing;
+  until `landing.batch_restart_min` has passed, and once more at that time,
+  and it spawns nothing;
   like the batch wait, it is listed here though its minutes bound it, which is why its poll stays fixed,
 - Finalize's wait to gate again in `internal/landingshed/finalize_outage.go`:
   it wakes once per gate call that judged no code, from two minutes doubling to fifteen,
@@ -86,7 +88,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it tries the key directory's lock, looks for the runner's claim and polls the run's exit file once a second each;
   the call's keep-warm cap bounds it,
 - the `--until-stop` waiter in `internal/shedverbs/loopwait.go`:
-  its event source is `internal/fswatch` on the run's steps directory, and its timer starts at the one-second floor,
+  its event source is `internal/fswatch` on the run's steps directory,
+  and its timer starts at the one-second floor,
 - the cancel watch of a batten pass a dobby runs in process, in `internal/battencli/inprocess.go`:
   it reads the run's cancel lock from one second, doubling to thirty seconds while no cancel holds it, and spawns nothing,
 - the PR-Review row's wait in `internal/landingshed/prreview.go`:
@@ -121,8 +124,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   and the wait is capped at what is left of the message's hour;
   the worker ends at that hour, and a wake changes nothing during the wait,
 - creel's machine hour loop in `internal/creelengine/machinemail.go`:
-  it wakes at the earliest pending hour of a message to another machine, one hour from its post, and never within a second;
-  with none pending it waits for a wake, and a failed pass is retried from one second, doubling to a minute,
+  it wakes at the earliest pending hour of a message to another machine, one hour from its post,
+  and never within a second;
+  with none pending it waits for a wake,
+  and a failed pass is retried from one second, doubling to a minute,
 - creel's daemon poll in `internal/creelengine/server.go`:
   it asks once a second whether its binary was replaced and whether the UTC day changed,
 - creel's waiting verbs in `internal/creelengine/client.go` and `server.go`:
@@ -132,8 +137,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the pusher's wait in `internal/runpusher/run.go`:
   a records target waits for the hub's next milestone,
   at most `fabric.push_max_age_min` from when its work became owed or from its last attempt, whichever is later,
-  and between attempts it waits from `fabric.push_interval_s`, doubling to `fabric.push_ceiling_s` while the push stays owed;
-  an `internal/fswatch` event on a push-now mark or on the hub's milestone wakes it, never within a second of the wait's start,
+  and between attempts it waits from `fabric.push_interval_s`,
+  doubling to `fabric.push_ceiling_s` while the push stays owed;
+  an `internal/fswatch` event on a push-now mark or on the hub's milestone wakes it,
+  never within a second of the wait's start,
 - the machine's host wait in `internal/hostwait/hostwait.go`, run inside every remote git call of `internal/gitexec`:
   it probes the host with one short ls-remote, sleeps at most a minute, and reads the record again after each sleep;
   a host that answers the probe ends the wait for the whole machine;
@@ -144,10 +151,14 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the Go driver's network wait in `internal/sheddriver/drive.go`:
   it waits from 15 seconds, doubling to `fabric.push_ceiling_s` while the stop stays a network failure,
 - the Slack relay's loops:
-  the outbound read in `internal/slackengine/relay.go`, with the binary check and the retried work after it, from five seconds doubling to sixty;
-  the bridge poll in `internal/slackengine/bridgepoll.go`, from five seconds doubling to sixty and never within a second of the previous round's start;
-  the holder in `internal/slackengine/holder.go`, its lock wait blocking without waking, its 30-second ping spawning nothing and its reconnect from one second doubling to sixty;
-  and the inbox and forwarding-file watch in `internal/slackengine/relay.go`, never within a second of the previous wake's start, with its on-disk fallback from one second to sixty,
+  the outbound read in `internal/slackengine/relay.go`, with the binary check and the retried work after it,
+  from five seconds doubling to sixty;
+  the bridge poll in `internal/slackengine/bridgepoll.go`,
+  from five seconds doubling to sixty and never within a second of the previous round's start;
+  the holder in `internal/slackengine/holder.go`, its lock wait blocking without waking,
+  its 30-second ping spawning nothing and its reconnect from one second doubling to sixty;
+  and the inbox and forwarding-file watch in `internal/slackengine/relay.go`,
+  never within a second of the previous wake's start, with its on-disk fallback from one second to sixty,
 - the park wait of `lym loom start` and `lym loom resume` in `internal/loomcli/parkwait.go`:
   it waits from one second, doubling to eight seconds, until the keep-warm cap of the caller's role,
   and gives up the bootstrap lock while it waits,
@@ -173,13 +184,16 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   a `lymnet/internal/watch` event on the record also wakes it, and no two syncs start within a second of each other;
   it spawns nothing,
 - the peer service's discovery loop in `lymnet/peerservice/discovery.go`:
-  it wakes once a minute and spawns one `tailscale` per wake, its base and ceiling both a minute so it never backs off further,
+  it wakes once a minute and spawns one `tailscale` per wake,
+  its base and ceiling both a minute so it never backs off further,
   and after a failed read every ten seconds until a read succeeds;
-  a `Kick` also wakes it, and its accept loop blocks on accept with no timed wake,
+  a `Kick` also wakes it,
+  and its accept loop blocks on accept with no timed wake,
 - the peer service's reads for announcements in `lymnet/peerservice/multicast.go`:
   one per interface on a local network, which a packet to the group alone wakes and which spawns nothing,
 - the peer service's link loops in `lymnet/peerservice/link.go`:
-  the reader blocks on `Receive`, and the writer wakes at each recheck and each `Kick`, with sends at least a second apart;
+  the reader blocks on `Receive`,
+  and the writer wakes at each recheck and each `Kick`, with sends at least a second apart;
   it spawns nothing,
 - the farm server's free-space sampler in `lymnet/farmserve/freespace.go`:
   it wakes once a second, only while a run is active,
@@ -203,7 +217,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,
   and a second after a watch that Ctrl-C ended;
   it spawns one `lym` and one `sleep` per try,
-- the logon task's read of the host's tailnet address in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
+- the logon task's read of the host's tailnet address
+  in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
   it tries again after each failure for up to ten minutes, from 5 seconds doubling to 60 seconds,
   and spawns one `tailscale` per try,
 - the wait for a replaced farm listener's drain in `internal/gatecli/farmlistenerstart.go`:
@@ -247,7 +262,7 @@ A bounded wait that ends within a minute is outside the rule.
   a bare annotation without a reason does not let the line through.
 - It scans every production file under `internal/` and `cmd/`.
   A `time.NewTicker` or `time.Tick` call outside the declared list fails it.
-  The way forward is to list the loop or explain it in the same commit.
+  List the loop or explain it in the same commit.
 
 ### Bound
 
@@ -255,15 +270,17 @@ The scan sees literal shapes only.
 A computed sub-second period, or a `time.Sleep` loop in a file the list does not name, is caught by review.
 The annotation lets any sub-second literal through on the line that carries it,
 so the guard enforces announcement and not absence;
-the reason sits on the line itself, where review of the commit reads it.
+the reason sits on that line, where review of the commit reads it.
 
 ## Keep-warm cap
 
-Rule: Bounding a wait an agent blocks on: the cap from `shuttleengines`' one keep-warm resolver for the caller's role, never a constant bar its fallback; a long gate run goes on in a detached runner the same command joins.
+Rule: Bounding a wait an agent blocks on:
+the cap from `shuttleengines`' one keep-warm resolver for the caller's role, never a constant bar its fallback;
+a long gate run goes on in a detached runner the same command joins.
 
 A configured cap is never below the claude config's floor.
 A test that needs a shorter cap builds lym with the floor stamped through the linker, `claudeengine.KeepWarmFloorStamp`,
 and sets the cap under that floor;
 no config key, flag or environment value lowers the floor.
 
-Held by review alone; no test enforces it.
+Held by review alone.

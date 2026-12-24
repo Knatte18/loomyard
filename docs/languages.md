@@ -17,7 +17,8 @@ The `files` group:
 
 - `source_extensions` are the extensions of the language's source files; no two rows share one.
 - `runner_extensions` are the extensions of the other files the language's test runners run, such as `.js` for TypeScript.
-  A repository that holds no file of either list has no code to test, so a gate tier that takes targets runs nothing there.
+  A repository that holds no file of either list has no code to test,
+  so a gate tier that takes targets runs nothing there.
 - `fixture_dirs` are the directories whose files tests read by path.
 - `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
 - `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.
@@ -26,8 +27,8 @@ The `files` group:
   Each is a lowercase letter followed by lowercase letters, digits and dashes.
   The table's top-level `unrowed_script_interpreters` key names those of the languages no row holds.
   In a hub whose `gate.scoper` names a row that lists source extensions,
-  the shell guard refuses a run session every interpreter of either list that the hub's row does not list,
-  so a session analyses with lym's verbs, with jq, grep or awk, or with a helper in the repository's own language.
+  the shell guard refuses a run session every interpreter of either list that the hub's row does not list.
+  Such a session analyses with lym's verbs, with jq, grep or awk, or with a helper in the repository's own language.
   A hub whose row lists no source extension keeps every interpreter.
 - `build_config` names the build configuration files a landing's merge fixer may not change.
   It names them by `base_names` and `extensions`.
@@ -35,9 +36,7 @@ The `files` group:
 
 The shell guard and the fixer cap read these lists from every row, whatever the hub's language,
 so a row adds refusals there and never removes one.
-The shell guard also reads the hub's own row.
-The row's `source_extensions` decide whether the guard refuses any interpreter,
-and its `script_interpreters` are the ones a hub's sessions may call.
+The shell guard also reads the hub's own row, for the interpreters its sessions may call.
 
 The `gate` group:
 
@@ -57,8 +56,8 @@ The `gate` group:
 
 A row names no test command, counter or result format:
 those stay the hub's `gate.tiers.<tier>.command`, `.counter` and `.results`.
-The counter is a concern of the hub's tier, not of a row: a tier names one counter kind, whatever row the hub names.
-`internal/langtable/counters.go` declares the counter kinds, as the kinds table lists them.
+A tier names one counter kind, whatever row the hub names.
+`internal/langtable/counters.go` declares the counter kinds, and the kinds table lists them.
 
 ## The plan group
 
@@ -85,8 +84,8 @@ The `plan` group, each key absent for a language whose plans have none:
   its checks beside the checks every glyph alphabet shares and the card-target seeds a test scoper starts from.
 - `formatter` is the formatter kind: the code that rewrites a source file of the language to its canonical formatting.
   Once the gates of a run's row that writes code have passed, and no agent of the row edits again,
-  lym formats each file the task branch changed with the kind of the row whose source extensions hold the file's extension,
-  and commits the rewrite.
+  lym formats each file the task branch changed and commits the rewrite.
+  It picks the kind of the row whose source extensions hold the file's extension.
   A failed gate with no cold fixer leaves the files as the agent wrote them,
   so the agent that fixes the failure need not read them again.
   The gate's pass carries over to the formatted tree.
@@ -111,7 +110,8 @@ The `plan` group, each key absent for a language whose plans have none:
 `session.settings` are the `NAME=value` environment entries every agent session of a hub of the row exports,
 each name once.
 A value that opens with `~/` is exported as a path under the user's home directory.
-A strand pane exports them ahead of its launch command, under the hub's `env.vars`, so a hub value of the same name wins.
+A strand pane exports them ahead of its launch command, under the hub's `env.vars`,
+so a hub value of the same name wins.
 They reach the commands a session runs, and the children of a gate call on this machine,
 which start from the session's environment.
 A farm run drops an entry the session holds unchanged.
@@ -119,7 +119,8 @@ A farm run drops an entry the session holds unchanged.
 The `typescript` row sets `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`.
 A fresh task worktree holds no `node_modules` until the gate's build installs the lock,
 and npx there would otherwise run whatever registry package bears the name.
-With `yes` off npx fetches none unasked, and the sessions' own cache starts with none.
+With `yes` off npx fetches none unasked,
+and the sessions' own cache starts with none.
 [typescript-hub.md](typescript-hub.md) states the bounds.
 
 ## The preset
@@ -130,12 +131,14 @@ as `lym config <module> --set` takes them.
 A mapping or a list is written whole, as one flow YAML value.
 A key whose value is one scalar spells it unquoted, since a config set reads its bare text,
 and the table refuses a quoted one.
-Where YAML cannot hold the text unquoted, as an empty string or a text opening with `{`, it is a `|-` block scalar.
+Where YAML cannot hold the text unquoted, as an empty string or a text opening with `{`,
+it is a `|-` block scalar.
 The verb writes the modules into the hub's default layer from the prime, in the preset's order.
 Each module is one committed write.
 A module's write that its loader refuses stops the verb there,
 so a preset holds only values every hub of the row may take.
-A value that depends on the project, such as `gate.tiers.<tier>.all_targets`, is a common default the operator then sets.
+A value that depends on the project, such as `gate.tiers.<tier>.all_targets`,
+is a common default the operator then sets.
 The `python`, `typescript` and `rust` rows hold one each.
 Each holds the setup its hub doc gives, [python-hub.md](python-hub.md), [typescript-hub.md](typescript-hub.md)
 or [rust-hub.md](rust-hub.md).
@@ -153,7 +156,8 @@ Each program has:
 - `requires`, for a program with no route: the hub fact it must meet.
   `lym machine setup` prints it and leaves it to the operator.
   The `go`, `dotnet`, `node` and `npm` programs have no route, since apt's versions do not serve every hub.
-- `probe`, optional: the arguments a found program is run with; a found program whose probe fails reads missing.
+- `probe`, optional: the arguments a found program is run with;
+  a found program whose probe fails reads missing.
   The copy in `bin_dir` is probed when one is there.
   A probe runs in the root directory, so no project file of the caller's directory steers it.
 - `probe_env`, optional: `NAME=value` entries added to the environment of the probe's run.
@@ -163,7 +167,8 @@ The table refuses a program with both routes, one without `docs`, an `install` w
 one with no route and no `requires`, an `apt` value that is no Debian package name,
 and a `probe_env` entry that is not `NAME=value`.
 It accepts a row without the block, and a test fails while a shipped row lacks it.
-The farm block's `programs` and `system_packages` stay apart: they name what a farm run executes and what a farm machine installs.
+The farm block's `programs` and `system_packages` stay apart:
+they name what a farm run executes and what a farm machine installs.
 
 ## The farm group
 
@@ -176,7 +181,8 @@ A row with neither keeps its tier runs on this machine.
 The `farm` block:
 
 - `toolchain` is the toolchain kind.
-- `programs` are the toolchain's programs a run finds on PATH; the first is the one that reports its version.
+- `programs` are the toolchain's programs a run finds on PATH;
+  the first is the one that reports its version.
 - `version_pattern` is the regular expression of a toolchain version a farm keeps a distribution of.
 - `program_path` is the slash path of the first program inside a distribution.
 - `run_settings` are the `NAME=value` entries every command of a farm run gets.
@@ -197,7 +203,8 @@ The `typescript` row's block holds the `node-dist` toolchain and the `npm-lock` 
 and `run_settings` that set npm offline.
 [typescript-hub.md](typescript-hub.md) sets up a hub of the `typescript` row, its gate, red-first and farm.
 The `rust` row's block holds the `rustup` toolchain and the `cargo-lock` dependency kind,
-a `run_settings` entry that sets cargo offline, and the C compiler and library a test binary links with as `system_packages`.
+a `run_settings` entry that sets cargo offline,
+and the C compiler and library a test binary links with as `system_packages`.
 [rust-hub.md](rust-hub.md) sets up a hub of the `rust` row, its gate and farm.
 
 The farm server reads the table built into its own binary and runs exactly the rows that own a block.
@@ -227,20 +234,21 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 
 ## Adding a language
 
-A language takes these steps:
-
 1. The row in `languages.yaml`: its files facts, and for each concern a row names, the kind that fits.
    The kinds `whole` and `none` serve a concern where no kind narrows or runs anything for the language.
-2. A kind per concern, each in that concern's registry, unless a declared kind fits: scope, red-first, gate extras,
-   build cache, plan, formatter, import remover, comments and, for a language a farm runs, a toolchain kind and a dependency kind.
+2. A kind per concern, each in that concern's registry, unless a declared kind fits:
+   scope, red-first, gate extras, build cache, plan, formatter, import remover, comments
+   and, for a language a farm runs, a toolchain kind and a dependency kind.
    [Adding a kind](#adding-a-kind) says how.
 3. A language whose plans carry glyphs names the alphabet quarry supplies for it, and its test-file patterns.
    A new alphabet also needs its entry in `alphabetCodes` in `internal/planglyph/alphabet.go`:
-   how a head's owner reaches quarry, how a rename and a re-sign head are derived and judged, and how a rejected handle is worded.
+   how a head's owner reaches quarry, how a rename and a re-sign head are derived and judged,
+   and how a rejected handle is worded.
    A test fails while an alphabet the table names has none.
 4. A counter kind, in `internal/langtable/counters.go` and `counterKinds` in `internal/gatecli/counterkinds.go`,
    when no declared counter reads the hub's test runner.
-5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`, which a hub picks with `lenses.lens_set`.
+5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`,
+   which a hub picks with `lenses.lens_set`.
 6. A hub doc under `docs/`, such as [python-hub.md](python-hub.md), that sets a hub of the row up.
    It covers the scoper, the build step, the tiers, red-first and the farm.
 7. The row's `preset`, holding the doc's config so `lym config preset` writes it.

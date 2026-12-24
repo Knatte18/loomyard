@@ -7,8 +7,9 @@ Each package below imports a closed set and never a feature package; a reverse i
 Imports only the standard library, `lymcwd`, `weftname`, `configengine`, `lymdirs`, `lymtemp` and `dotgit`.
 It also reaches `gofrs/flock` through `lymtemp`.
 - `gitkit.CopyRepo` is callable from `lymcwd` alone; everyone else takes a hub from `hubforge`.
-- Test git plumbing lives in `gitkit`; a package-local `_test.go` helper that shells out to git is a review flag.
-  This is review discipline, not a scan.
+- Test git plumbing lives in `gitkit`;
+  a package-local `_test.go` helper that shells out to git is a review flag.
+  Review holds this, not a scan.
 
 ## `internal/fabricvocab`
 
@@ -21,8 +22,10 @@ That limit matters because the owner-set row exempts the whole package from the 
 Imports only the standard library, `internal/lymdirs` and `internal/weftname`.
 It runs no git, starts no process, touches no filesystem and takes no lock:
 no `os`, `io/ioutil`, `io/fs`, `syscall` or `net` import, nor any import under `os/` or `net/`.
-Bound: the scan sees imports only; a `path/filepath` call that reads the disk, such as `Abs` or `EvalSymlinks`, is held by review.
-It holds fabric's names, path constants, pure path functions, plain option and result types and the mutation record data,
+Bound: the scan sees imports only;
+review holds a `path/filepath` call that reads the disk, such as `Abs` or `EvalSymlinks`.
+It holds fabric's names, path constants, pure path functions, plain option and result types
+and the mutation record data,
 so a caller that needs only these leaves the engine's gate scope.
 
 ## `internal/fabriccore`
@@ -30,8 +33,10 @@ so a caller that needs only these leaves the engine's gate scope.
 Imports only the standard library and `internal/fabriclayout`.
 It runs no git, starts no process, touches no filesystem and takes no lock:
 no `os`, `io/ioutil`, `io/fs`, `syscall` or `net` import, nor any import under `os/` or `net/`.
-Bound: the scan sees imports only; a `path/filepath` call that reads the disk is held by review.
-It holds the snapshot, phase, action list and outcome types and fabric's rules over them, so each rule is checked at tier0.
+Bound: the scan sees imports only;
+review holds a `path/filepath` call that reads the disk.
+It holds the snapshot, phase, action list and outcome types and fabric's rules over them,
+so each rule is checked at tier0.
 
 ## `internal/haltnote`
 
@@ -79,7 +84,8 @@ Imports only the standard library, `internal/agentname`, `internal/gateslot` and
   The raw go row's pattern names those variables.
   The `gateslot` admission departs from the header's "never a feature package" for the constants `gateslot` owns.
   Declaring each name once outweighs a dependency-free leaf.
-- `internal/langtable` is admitted for the language rows' shell guard extensions, which the shell-edit row refuses a shell write to.
+- `internal/langtable` is admitted for the language rows' shell guard extensions,
+  which the shell-edit row refuses a shell write to.
 
 ## `internal/segmentcolor`
 
@@ -89,7 +95,8 @@ Imports only the standard library.
 
 Imports only the standard library and `internal/logger`.
 `internal/logger` is admitted because the helper logs its stat, exec and replace outcomes.
-It owns `LymBinary`, the one lookup of the running lym binary that every command pinned into tmux or a process goes through,
+It owns `LymBinary`, the one lookup of the running lym binary
+that every command pinned into tmux or a process goes through,
 so every package that pins one can import it.
 
 ## `internal/gopanic`
@@ -121,7 +128,9 @@ Imports only the standard library.
 
 ## `internal/consoletitle`
 
-Imports only the standard library, so `fabricengine`, which learns nothing of the board, forms a workspace title with the same function the board's titles use.
+Imports only the standard library,
+so `fabricengine`, which learns nothing of the board,
+forms a workspace title with the same function the board's titles use.
 
 ## `internal/lensreport`
 
@@ -152,7 +161,8 @@ It also parses a repository's worktree list:
 each `worktrees/<id>/` entry's `gitdir`, `HEAD` and `locked` files,
 the loose refs and `packed-refs` a `HEAD` resolves through,
 and the `core.bare`, `core.ignorecase`, `extensions.refStorage` and `extensions.objectFormat` settings of its `config`.
-It also lists the config git sees in a directory, as `git config --list` lists it, from the config files and their includes.
+It also lists the config git sees in a directory, as `git config --list` lists it,
+from the config files and their includes.
 It parses in-process and spawns nothing.
 A repository whose ref storage is not `files` is refused with a named error, and its callers ask git instead.
 It is its own package because `gitrepo`'s in-package test imports `gitkit`, which reaches `lymcwd`.
@@ -221,7 +231,8 @@ and what a farm attempt's end makes of its tier run.
 ## `lymnet/farmjob`
 
 Imports only the standard library and `lymnet/farmwire`.
-It declares the job a run's commands go in as, so the farm server and its test starter share it without importing each other.
+It declares the job a run's commands go in as,
+so the farm server and its test starter share it without importing each other.
 
 ## `lymnet/farmlang`
 
@@ -232,8 +243,8 @@ It holds the farm's language facts and dependency layouts, so test support impor
 
 Imports only the standard library and does no I/O.
 It holds `lym gate test`'s decisions outside the farm as functions from plain facts:
-a call's scope shares and diff bases, the tests a gate key holds or runs, a tier's start, reuse and recorded pass,
-the shared build, and a detached call's front and runner.
+a call's scope shares and diff bases, the tests a gate key holds or runs,
+a tier's start, reuse and recorded pass, the shared build, and a detached call's front and runner.
 `internal/gatecli` reads the hub, runs git and `go list`, hands the facts in and renders the result.
 
 ## `internal/runfsm`

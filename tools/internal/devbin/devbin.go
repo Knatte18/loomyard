@@ -44,16 +44,3 @@ func Dir() (string, error) {
 	}
 	return filepath.Join(root, ".dev-bin"), nil
 }
-
-// BinPath returns the full path to the dev lym binary: `lym` or `lym.exe` on Windows.
-func BinPath() (string, error) {
-	dir, err := Dir()
-	if err != nil {
-		return "", err
-	}
-	name := "lym"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return filepath.Join(dir, name), nil
-}

@@ -1,6 +1,6 @@
 // cli_test.go tests the `lym burler` command tree, decodeProfile and resultEnvelope.
 // Engine.Run is not exercised here, since it needs a live reed/claude session;
-// the smoke test and the sandbox suite cover it.
+// the smoke test covers it.
 
 package burlercli
 

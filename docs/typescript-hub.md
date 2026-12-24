@@ -1,22 +1,23 @@
 # Setting up a TypeScript hub
 
-This guide sets a hub up so a card, batch or diff gate tests only the vitest files a change reaches,
+This guide sets a hub up so that a card, batch or diff gate tests only the vitest files a change reaches,
 red-first judges a `bug` run on the base's code, and the farm can take the tier runs.
 lym's side of a TypeScript hub is the language table's `typescript` row in `internal/langtable/languages.yaml`.
 The hub's side is its `gate.yaml`, `language.yaml`, `lenses.yaml` and `shuttle.yaml`.
 The operator sets them from the prime, and lym writes them only when asked, through the preset below.
 lym supports one setup: an npm project locked by a `package-lock.json` at the worktree root and tested by vitest.
-Another package manager, or another test runner, is outside this setup.
+Another package manager or test runner is outside this setup.
 
 ## The preset
 
 `lym config preset typescript`, run from the hub's prime, writes this guide's setup into the hub's config:
 `gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
 `gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
-The other gate keys keep the template's tiers and scopes.
-Those are the ones [below](#inert-paths-and-gate-keys) recommends.
+The other gate keys keep the template's tiers and scopes,
+which are the ones [below](#inert-paths-and-gate-keys) recommends.
 Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
-The tier's `gate.tiers.tier0.all_targets` is `src tests`; set it to the directories that hold the project's tests.
+Set the tier's `gate.tiers.tier0.all_targets`, which the preset writes as `src tests`,
+to the directories that hold the project's tests.
 The preset sets no farm key, since a hub sends tier runs to a farm only once [the farm](#the-farm) is paired.
 
 ## The typescript scoper
@@ -66,11 +67,10 @@ build:
   timeout_min: 10
 ```
 
-`npm ci` removes `node_modules` before it installs.
-Gate calls of one worktree with different words run side by side.
-npm writes `node_modules/.package-lock.json` as it installs.
-The guard in front of `npm ci` holds, and the install is skipped, while neither `package.json` nor `package-lock.json`
-is newer than that file.
+Gate calls of one worktree with different words run side by side,
+and `npm ci` removes `node_modules` before it installs.
+The guard in front of `npm ci` therefore skips the install while neither `package.json` nor `package-lock.json`
+is newer than `node_modules/.package-lock.json`, which npm writes as it installs.
 So a call whose `package.json` and lock did not change keeps the installed `node_modules`,
 and never deletes the packages a concurrent call of the worktree reads.
 `package.json` is in the guard so that a `package.json` out of step with the lock
@@ -112,7 +112,7 @@ Bound: a vitest tier without `gate.tiers.<tier>.shared_build` set to true gets n
 and fails there.
 
 A tier placed on this machine runs the build in the worktree, which makes the `node_modules` the tiers read.
-A tier placed on the farm runs it in the farm run's tree instead, as [the farm](#the-farm) below describes,
+A tier placed on the farm runs it in the farm run's tree instead, as [the farm](#the-farm) describes,
 so the worktree gets no `node_modules` from that call.
 On a hub whose vitest tiers run on the farm,
 the worktree's `node_modules` comes from red-first's own build in the worktree,
@@ -162,13 +162,13 @@ A tier with more than one invocation stays on this machine.
 
 ## Red-first
 
-Under the typescript scoper `lym gate red-first` runs the test files the diff adds or changes
-and the working tree still holds, in a checkout of the merge base.
+Under the typescript scoper `lym gate red-first` runs, in a checkout of the merge base,
+the test files the diff adds or changes and the working tree still holds.
 It runs them once per tier of the gate key that holds `{targets}` and has counter `vitest`.
 A tier takes the changed files under its `dir`, relative to it, and a tier whose `dir` holds none runs nothing.
 
-The checkout keeps the head's text of each changed test-side file.
-A test-side file is a test file, or any file under a directory named `test`, `tests` or `__tests__`.
+The checkout keeps the head's text of each changed test-side file:
+a test file, or any file under a directory named `test`, `tests` or `__tests__`.
 Every other changed file keeps the base's text.
 The worktree's `node_modules` is linked into the checkout, from the worktree root and from each tier's `dir`.
 When neither the worktree root nor a tier's `dir` holds a `node_modules`,
@@ -226,8 +226,8 @@ gates:
 refuse_raw: ["vitest", "npx vitest"]
 ```
 
-With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw vitest run.
-It steers the agent to `lym gate test`.
+With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw vitest run
+and steers the agent to `lym gate test`.
 
 ## Skills
 
@@ -276,14 +276,14 @@ The farm is sent `node` and npm's package alone.
 The farm machine shares the hub's architecture.
 
 A run's dependencies are the registry tarballs of the worktree's `package-lock.json`, of `lockfileVersion` 2 or 3,
-that an install on the farm takes: the entries installed below a `node_modules` directory at any depth,
+that an install on the farm takes.
+These are the entries installed below a `node_modules` directory at any depth,
 bar links, bundled packages,
 and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
 lym fetches each tarball from the URL the lock names, checks it against the lock's SHA-512,
 keeps it in `.lym/farm/fetched/npm-lock` in the hub, and sends a farm those it lacks.
 The farm never reaches a registry.
-Each run gets its own npm cache, named by `npm_config_cache`.
-Its content directory links to the farm's tarballs.
+Each run gets its own npm cache, named by `npm_config_cache`, whose content directory links to the farm's tarballs.
 
 The farm runs no install step of its own.
 A tier with `shared_build` set to true runs `gate.build` in the farm run's tree,

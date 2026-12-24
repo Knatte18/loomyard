@@ -28,9 +28,7 @@ const lymHubBrief = "The campaign's substrate is `lym-hub`: a round drives the m
 	" and invokes only the `.dev-bin` lym it prints against a sandbox hub; a lym found on the path is the wrong binary.\n" +
 	"- A round makes every hub through `lym harden sandbox new`, and none outside the sandbox root.\n" +
 	"  `lym fabric` runs its mutating verbs from a round's session only in a hub under that root, and refuses them anywhere else.\n" +
-	"- The teardown check ends with `lym harden sandbox list`.\n" +
-	"- When `tools/sandbox/` holds a `SANDBOX-<MODULE>-SUITE.md` for a module, a fix extends it with the behaviour the review surfaced" +
-	" and keeps the sandbox coverage test green in the same change.\n"
+	"- The teardown check ends with `lym harden sandbox list`.\n"
 
 // liveTierBrief is the substrate brief of a live-tier campaign.
 const liveTierBrief = "The campaign's substrate is `live-tier`: a round drives the modules through the repository's own live tests," +

@@ -1,8 +1,7 @@
 // cli_test.go covers the shuttlecli cobra tree.
 // It covers run's flag-shape validation and the positional-argument validation of the remaining verbs.
 // No live tmux/claude session is required by any test in this file;
-// the full run round-trip against a live agent lives in smoke tests and
-// the sandbox suite.
+// the full run round-trip against a live agent lives in smoke tests.
 
 package shuttlecli
 

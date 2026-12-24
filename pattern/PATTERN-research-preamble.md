@@ -15,7 +15,8 @@ so a reader never takes a long-fixed problem for an open one.
 - The index entry's outcome opens with the status for an `open`, `declined` or `superseded` study,
   and with none of those words for an `acted-on` one.
 - A new study starts at `status: open`.
-- A change that acts on a study, declines it or replaces it updates the report's preamble and its index entry in the same change,
+- A change that acts on a study, declines it or replaces it
+  updates the report's preamble and its index entry in the same change,
   and leaves the rest of the report as it was.
 
 ## Enforcement

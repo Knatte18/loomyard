@@ -1,26 +1,23 @@
 # Weaving glossary
 
-A glossary of weaving and textile terms that can serve as names in lym.
-It lists and marks; it recommends no name for any open question.
-What lym's own terms mean, and the words never to use for them, is in `internal/heddleengine/glossary.md`.
+Weaving and textile terms that can serve as names in lym.
+The glossary recommends no name for any open question.
+`internal/heddleengine/glossary.md` defines lym's own terms and the words never to use for them.
 
 ## How to read it
 
-Each row gives the English term, the Norwegian term, other languages where a term is well known, and a one-line meaning in weaving.
+Each row gives the English term, the Norwegian term, other languages where a term is well known,
+and a one-line meaning in weaving.
 It also gives the kind of lym thing the term would fit and whether lym already holds the name.
 
 - **Fits** is one of: recipe, agent role, module, artifact, state, or verb.
   It names the kind of thing the term's meaning resembles, not a decision to use it.
 - **In lym** is `–` when the search below found no hit.
   `Taken:` says what holds the name today, in one or two sentences.
-  They come from the package doc, the command's help or the board's label descriptions.
-  `Close:` names a taken term the entry could be confused with and says what that term is the same way.
-- **Norwegian** terms without a mark appear in the Norwegian sources listed under Sources.
-  A term marked `†` was not found in those sources;
-  it comes from general Norwegian weaving usage and needs a check against a Norwegian weaving reference before use.
+  `Close:` names a taken term the entry could be confused with, and describes it as `Taken:` does.
+- A **Norwegian** term marked `†` was not found in the Norwegian pages listed under Sources.
 - **Other languages** are Swedish (sv), Danish (da), French (fr) and German (de).
   A `–` means no well-known term was recorded.
-  These columns were not checked entry by entry against a dictionary.
 
 ## What "taken" was searched against
 
@@ -30,8 +27,9 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 - The `lym` verbs of every module.
 - The role constants in Go code and the stencil families under the Bolt stencils directory.
   Their seats are chair, advisor, writer, implementer, reviewer and fixer.
-- The board's statuses and layers (draft, running, ready, project, action, failed, done) and its kinds (task, note, project, action).
-  Its handle letters and the labels from `lym board labels` count too.
+- The board's statuses and layers (draft, running, ready, project, action, failed, done)
+  and its kinds (task, note, project, action).
+  Its handle letters and the labels from `lym board labels` count as taken.
 - Names that board entries and Go comments reserve:
   - `cartoon`, kept for a later Plan block beside the `motif` recipe (the shed-sub-run-block task).
   - `weaver` (the weaver note).
@@ -66,7 +64,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | bolt of cloth | tøyrull †, nøste (yarn) | fr rouleau; de Ballen | a rolled length of finished cloth | module | Taken: Bolt (`_bolt`), the hub's second records worktree, checked out on the code repository's default branch. It holds the board, the stencils and the specs. |
 | selvedge, selvage | jare, jarekant | sv list; da kant; fr lisière; de Webkante | the firm edge that stops the cloth fraying | module, state | Taken: `Selvage`, the always-present console pane of the reed session. It sits outside the strands and carries no strand name or color. |
 | fell | vevnadsfronten | fr chaîne tissée; de Gewebekante | the working edge of the cloth where the weft is beaten in | state | – |
-| lease sticks | kryssstokker † | sv korsstavar; fr croix; de Kreuzstäbe | hold the crossing of warp threads in order | module | Close: the file locks of the `lock` package, which are file-based advisory locks (an exclusive write lock and a shared read lock) that coordinate processes. |
+| lease sticks | kryssstokker † | sv korsstavar; fr croix; de Kreuzstäbe | hold the crossing of warp threads in order | module | Close: the file locks of the `lock` package, advisory locks that coordinate processes: an exclusive write lock and a shared read lock. |
 | tapestry loom, haute lisse, basse lisse | oppstadgogn, flatvevstol | fr haute lisse, basse lisse | the upright and the horizontal loom for pictorial weaving | module | Close: `tapestry`, the full recipe loom drives for a task, motif followed by arras. |
 | tension weights | vevtyngder | sv varpvikter; de Kettgewichte | weights that hold the warp taut | module | – |
 | comb | kam † | sv kam; fr peigne; de Kamm | straightens and aligns fibre or threads | module | – |
@@ -96,13 +94,11 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 
 ## Agent nouns
 
-Agent nouns name the one who does the work.
-
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
 | weaver | vever, veverske | sv vävare; da væver; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the cold-start implementer that runs the `Weave` row, a fresh agent per batch that escalates its model when an agent fails. |
 | warper | renner † | sv varpare †; fr ourdisseur; de Schärer | prepares the warp | agent role | – |
-| drafter | mønstertegner † | sv mönsterritare †; fr dessinateur; de Musterzeichner | draws the pattern draft | agent role | Close: `draft`, the board status of a task that is not released: every new task takes it, bar a task a write releases, such as the raddle promotion or a raddle filing, and a draft entry holds no run lock. |
+| drafter | mønstertegner † | sv mönsterritare †; fr dessinateur; de Musterzeichner | draws the pattern draft | agent role | Close: `draft`, the board status of a task that is not released, described under Artifacts and stages below. |
 | threader | – † | fr rentreur | draws the warp through heddles and reed | agent role | – |
 | spinner | spinner, spinnerske | sv spinnare; fr fileur; de Spinner | spins yarn | agent role | – |
 | carder | – † | fr cardeur; de Kardierer | cards fibre | agent role | Close: a plan `card`, as above. |
@@ -129,8 +125,8 @@ Agent nouns name the one who does the work.
 | jacquard weave | jacquard | fr jacquard | pictorial weave controlled thread by thread | artifact, recipe | – |
 | pile | flor †, polvarp (pile warp) | sv lugg; fr velours; de Flor | raised loops or cut ends on the surface | state | – |
 | terry | frotté | fr éponge; de Frottee | pile of uncut loops | state | – |
-| tapestry | billedvev, gobelenger (pl.) | sv gobelängvävnad; fr tapisserie; de Gobelin | weft-faced pictorial weave | recipe, artifact | Taken: `tapestry`, the full task recipe: motif followed by arras, its Motif block running Discussion and its Arras block Plan, Weave, Code review, Describe and Finalize, each review step followed by its own fix step. |
-| arras | – | fr arras | a tapestry hung as a wall covering | recipe | Taken: `arras`, the recipe that builds a task from its stored decision record: tapestry's rows after Discussion, Plan, Weave, Code review, Describe and Finalize, which tapestry runs as its Arras block. Raddle files each part it splits from a Sketch under `arras` or `darn`. |
+| tapestry | billedvev, gobelenger (pl.) | sv gobelängvävnad; fr tapisserie; de Gobelin | weft-faced pictorial weave | recipe, artifact | Taken: `tapestry`, the full task recipe: motif followed by arras. Its Motif block runs Discussion and its Arras block Plan, Weave, Code review, Describe and Finalize, each review step followed by its own fix step. |
+| arras | – | fr arras | a tapestry hung as a wall covering | recipe | Taken: `arras`, the recipe that builds a task from its stored decision record, with tapestry's rows after Discussion: Plan, Weave, Code review, Describe and Finalize. Tapestry runs it as its Arras block, and Raddle files each part it splits from a Sketch under `arras` or `darn`. |
 | overshot | – † | sv opphämta †; de Überschuss | pattern from long weft floats on a plain ground | state | – |
 | rep, ribbed weave | rips † | fr reps; de Rips | weave with fine crosswise ribs | state | – |
 | double cloth | dobbeltvev | fr double étoffe; de Doppelgewebe | two layers woven at once | state, recipe | – |
@@ -148,7 +144,7 @@ Agent nouns name the one who does the work.
 | draft | opptegning † | sv uppritning †; fr mise en carte; de Patrone | the written weaving pattern: threading, tie-up, treadling | artifact | Taken: `draft`, the board status of a task that is not released: every new task takes it, bar a task a write releases, such as the raddle promotion or a raddle filing, and a draft entry holds no run lock. The board layer `Draft` lists such tasks. |
 | cartoon | kartong | sv kartong; fr carton; de Karton | the full-size drawing placed behind the warp | artifact | Taken: `cartoon`, kept for a later Plan block by the shed-sub-run-block task. |
 | sample, swatch | prøve, vevprøve † | sv provlapp; fr échantillon; de Muster, Probe | a small piece woven to test a design | artifact | Close: `sampler`, the recipe and agent role described above. |
-| motif | motiv | sv motiv; fr motif; de Motiv | a repeated unit of a design | artifact, recipe | Taken: `motif`, a recipe a board task may name, which runs Discussion alone, and which tapestry runs inline as its Motif block, a shed block that runs a whole sub-recipe as one producer. |
+| motif | motiv | sv motiv; fr motif; de Motiv | a repeated unit of a design | artifact, recipe | Taken: `motif`, a recipe a board task may name, which runs Discussion alone. Tapestry runs it inline as its Motif block, a shed block that runs a whole sub-recipe as one producer. |
 | raddle | renningskam † | sv –; fr râteau; de – | the comb that spaces the warp threads as they are wound onto the beam | artifact, recipe | Taken: `raddle`, a recipe a board task runs on a Sketch, whose agent proposes how the Sketch splits into a tapestry, tasks, a project or a beam, and which files the approved split on the board, each part under `arras` or `darn`. |
 | warp chain | renningskjede † | fr chaîne; de Kettfaden-Kette | the warp as a chain of ends after warping | artifact | – |
 | yarn | garn | sv garn; da garn; fr fil; de Garn | spun fibre ready to weave | artifact | – |
@@ -211,7 +207,7 @@ The Norwegian terms without a mark come from these pages, read for this document
 - Det Norske Akademis Ordbok, entry "flatvev" (naob.no/ordbok/flatvev): flatvev, oppstadvev and oppstadgogn.
 
 Neither the Norwegian terms marked `†` nor the Swedish, Danish, French and German columns come from a fetched page.
-They are written from general reference knowledge.
+They come from general knowledge of weaving usage.
 They need a check against the references below before a term is adopted:
 
 - Bokmålsordboka and Nynorskordboka (ordbokene.no), for Norwegian spelling and sense.
@@ -221,7 +217,7 @@ They need a check against the references below before a term is adopted:
   Trésor de la langue française and Larousse (fr); Duden (de).
 
 The "taken" descriptions come from the package docs under `internal/` and each module's `lym <module> --help`.
-They also come from the board's `lym board --help` and `lym board labels` and from the stencil headers in the Bolt checkout.
+They also come from `lym board --help`, `lym board labels` and the stencil headers in the Bolt checkout.
 The board entries `shed-sub-run-block` and the weaver and hardener notes are sources too.
 The searches ran against this repository at the commit the document was written on.
 Rerun them before relying on a mark.

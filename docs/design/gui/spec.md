@@ -1,9 +1,9 @@
 # Hub view: sketches and spec
 
 Static SVG sketches of lym's interactive hub view, one file per page, with dummy data.
-They fix layout, hierarchy and which figures sit where;
-this spec holds what a static drawing cannot show:
-the frame the panels sit in, interaction, and each panel's smallest size.
+They fix layout, hierarchy and where each figure sits;
+this spec holds what a drawing cannot show:
+the frame around the panels, interaction, and each panel's smallest size.
 Item ids such as H1 or A3 are those of [What an interactive hub view should hold](../../research/gui-contents-research.md),
 and each sketch marks them in small grey type.
 
@@ -27,10 +27,10 @@ served as plain files with no Node build step.
   A fixed strip on every page, outside the tile grid.
   It holds the layout tabs and the hub-wide figures H1–H5.
 - **Layouts.**
-  A page is a named layout, and each layout has its own URL, `/h/<shortname>/l/<layout>`;
+  A page is a named layout with its own URL, `/h/<shortname>/l/<layout>`;
   [the hub view](../../hub-view.md#urls) holds the URL scheme.
-  The header shows one tab per layout, and each tab is a plain link to that URL.
-  So two browser windows on one server can each show a layout of their own,
+  The header shows one tab per layout, a plain link to that URL.
+  So two browser windows on one server can each show their own layout,
   and nothing in one window's state follows the other.
   A layout is a grid of 12 columns and rows of fixed height, 100 px in the sketches.
   A tile names a panel, its column and row, and its width and height in grid cells.
@@ -55,9 +55,10 @@ served as plain files with no Node build step.
   A new panel is one template and one handler.
   A panel refreshes itself with `hx-get` on its own route, so one slow reader holds up no other tile.
 - **Dark theme.**
-  The view is dark, with no light theme: a near-black page, slightly lighter panels, and light text.
-  The sketches name the palette in their style blocks: page `#0d1117`, panels `#161b22`, borders `#30363d`,
-  text `#e6edf3` and `#c9d1d9`, muted text `#8b949e`, links `#58a6ff`.
+  The view has no light theme: a near-black page, slightly lighter panels, and light text.
+  The sketches name the palette in their style blocks:
+  page `#0d1117`, panels `#161b22`, borders `#30363d`, text `#e6edf3` and `#c9d1d9`, muted text `#8b949e`,
+  links `#58a6ff`.
   State colours keep their hue, as dark tints behind chips and as full colour in strips, dots and bars.
 - **Density.**
   A list item takes one line, two at most, with its actions on its first line;
@@ -84,13 +85,13 @@ served as plain files with no Node build step.
   A beam's own level is set in the beam list.
 - H4: per Claude account, a bar for the five-hour and the seven-day window.
   The bar turns amber past 80 % and red at 100 % or while the account is blocked.
-  Hovering a bar shows its percentage, `resets_at` and `blocked_until`.
+  Hovering it shows its percentage, `resets_at` and `blocked_until`.
 - H5: the count of inbox items the operator settles; halts another settler holds are not counted.
   The badge links to the inbox and is red while the count is above zero.
 
 ## Attention inbox
 
-Items group by kind, in the order the sketch shows; within a group the oldest comes first.
+Items group by kind, in the order the sketch shows, oldest first within a group.
 An item leaves the inbox when its source record changes, never on the click alone,
 so an action that fails leaves the item in place with the refusal shown under it.
 
@@ -116,13 +117,13 @@ The farm panel shows the gate farm and holds its switches.
 Each switch posts its change and redraws from the setting it wrote.
 
 - The farm switch writes `gate.farm.enabled`:
-  while it is off every tier run is placed on this machine, and on returns to the placement the picker shows.
+  off places every tier run on this machine, and on returns to the placement the picker shows.
 - The placement picker chooses `auto` or `farm-first` for `beam.gate_host`.
 - One row per farm machine: up or down, hardware threads, a square per run slot filled when held,
   and the `{parallel}` count per tier with any `gate.farm.tier_parallel` override.
   Under it, one line per held slot: run, tier and time, or a run of another hub without its name.
 - The throttle switch takes a farm machine out of new placements for a while, picked from the button beside it.
-  While on, the row shows when it ends; its runs finish, and a click ends the throttle at once.
+  While on, the row shows when it ends; the machine's runs finish, and a click ends the throttle at once.
 - The queue lists the tier runs waiting for a slot, in order, with tier, wait and where each may run.
 
 At its smallest size the panel keeps the farm switch, one line per machine with its slots and throttle switch,
@@ -147,11 +148,12 @@ The same panels make a run's own page when the layout gives them the whole grid.
   Gate spans sit inside a row's bar and halts as red ticks; hovering either shows its facts.
   Rows not reached are named in one line under the table.
 - R8: the title bar's actions.
-  `pause` opens a picker of before or after a row; `goto` a row picker; `decision` a form for `lym loom decision add`.
+  `pause` opens a picker of before or after a row, `goto` a row picker,
+  and `decision` a form for `lym loom decision add`.
   `cancel` asks for confirmation and runs `lym batten cancel`.
   A button whose verb the run's state refuses is disabled, with the refusal as its tooltip.
 - R4: every halt, newest first, with its class, settler and how it ended.
-- R5: each record opens as rendered markdown, which the server renders from the run's tracked `_lym/` files.
+- R5: each record opens as markdown the server renders from the run's tracked `_lym/` files.
   A record the run has not reached yet is listed greyed with the row that writes it.
 
 ## Board
@@ -168,7 +170,7 @@ It has no filter, search or sort; a project heading folds and unfolds the projec
   a running task's row opens the run on the Runs page.
   A click on a title expands the entry's body, links, facts and buttons in place; a second click folds it.
 - B2: `+ New` is for quick entries; a longer talk about an entry happens with the orch, which reads it by its slug.
-  It opens a short form under the button: note or task, note by default, the project, the title and an optional brief.
+  It opens a short form under the button: note or task (note by default), project, title and an optional brief.
   The slug is suggested from the title and can be edited; body, labels and `depends_on` sit behind a fold.
   Enter creates the entry, which then shows highlighted in its section with its slug.
   `Edit` opens the entry's form in place.
@@ -214,7 +216,7 @@ The landed-runs panel selects a run into the URL, and the breakdown panel reads 
   no pricer, or a model missing from the price table.
   A line opens the sessions it counts.
 - C1: landed runs in the window, newest first; each column head sorts and the recipe picker filters.
-  Dollars per 100 changed lines is shown in bold orange when it lies above 1.5 times the window's median.
+  Dollars per 100 changed lines is bold orange when above 1.5 times the window's median.
 - C2: the run's cost rolled up by row, each row's bar split by the four token kinds.
   A row expands to its sessions with role, model, token counts and time from start to end.
   The run's title links to its rows on the Runs page.

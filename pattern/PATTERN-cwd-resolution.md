@@ -7,7 +7,8 @@
 - `ResolveWithin` accepts cwd at or below `Join(worktreeRoot, AnchorRel)` or anywhere in the records sibling.
   Only a verb a session runs from wherever its harness moved the cwd calls it,
   and only one that reads, or rewrites only files its caller names inside the worktree.
-- `ResolveInside` accepts cwd anywhere in the worktree, above or beside the anchor too, or anywhere in the records sibling.
+- `ResolveInside` accepts cwd anywhere in the worktree, above or beside the anchor too,
+  or anywhere in the records sibling.
   Only a verb that reads lym's records alone and takes no path from its caller calls it.
 - It exposes only `RepoName`, `HubPath`, `WorktreeName`, `AnchorRel`, `WorktreePath()` and `AnchorPath()`.
 - Every cwd or worktree-root query goes through `lymcwd.Getwd()` or `Resolve()`;
@@ -45,11 +46,16 @@ so it never imports `internal/lymcwd` directly.
 
 ### Bound packages
 
-`internal/pattern`, `buildinfo`, `standalonestate`, `shedengine`, `sheddriver`, `shedarbiter`, `loomshed`, `landingshed`, `mergeresolve`, `shedrecipe`, `shedbuild`, `loomrecipe`, `planparser`, `planglyph`, `configengine`, `shuttleengine`, `shuttleengines`, `reedengine`, `burlerengine`, `weaverengine`, `verifytree`, `cliwire`, `battenshed`, `battenrecipe`, `orchengine`, `parentlock`, `hubreconcile`, `reportengine`, `creelengine`, `dobbyengine`, `slackengine`.
+`internal/pattern`, `buildinfo`, `standalonestate`, `shedengine`, `sheddriver`, `shedarbiter`, `loomshed`,
+`landingshed`, `mergeresolve`, `shedrecipe`, `shedbuild`, `loomrecipe`, `planparser`, `planglyph`, `configengine`,
+`shuttleengine`, `shuttleengines`, `reedengine`, `burlerengine`, `weaverengine`, `verifytree`, `cliwire`,
+`battenshed`, `battenrecipe`, `orchengine`, `parentlock`, `hubreconcile`, `reportengine`, `creelengine`,
+`dobbyengine`, `slackengine`.
 
 ### Detached runners
 
-A `shuttleengine` runner whose anchor is outside its worktree root is constructed only through `shuttleengine.NewDetachedRunner`.
+A `shuttleengine` runner whose anchor is outside its worktree root
+is constructed only through `shuttleengine.NewDetachedRunner`.
 Only a standalone CLI's own wiring calls it.
 `NewRunner`'s containment assertion is never relaxed to accommodate it.
 

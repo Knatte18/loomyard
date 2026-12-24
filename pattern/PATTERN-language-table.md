@@ -1,17 +1,23 @@
 # PATTERN-language-table
 
-Choosing behaviour by a hub's language: only `langtable`'s rows, from one shipped file; code only behind a declared kind, a row's or, for a counter, a tier's; one registry per concern, covering every kind it declares; no row's file-name literal or named glyph alphabet elsewhere.
+Choosing behaviour by a hub's language: only `langtable`'s rows, from one shipped file;
+code only behind a declared kind, a row's or, for a counter, a tier's;
+one registry per concern, covering every kind it declares;
+no row's file-name literal or named glyph alphabet elsewhere.
 
 ## The table
 
-Rule: A choice that differs by a hub's language reads the hub's row, or every row, of the table `internal/langtable` parses from its one embedded file.
+Rule: A choice that differs by a hub's language reads the hub's row, or every row,
+of the table `internal/langtable` parses from its one embedded file.
 
 - A hub names its row through `gate.scoper`; no hub overrides a row or adds one.
 - A consumer that loads the hub's gate config reads the row through the config that load returns.
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
 - A plan names its row in its front matter `language`, by the row's name or its glyph alphabet's name.
-  The plan parse resolves it against the table it is handed, and every reader compares the resolved row, never the raw name.
-- A site that reads every row in every hub, such as the shell guard or the landing's fixer cap, is handed the shipped table at its call.
+  The plan parse resolves it against the table it is handed,
+  and every reader compares the resolved row, never the raw name.
+- A site that reads every row in every hub, such as the shell guard or the landing's fixer cap,
+  is handed the shipped table at its call.
   A row adds refusals to such a site and never removes one the site holds fixed.
 - The farm server loads no hub config: it runs exactly the rows of its own build's table that own a farm block,
   through the one load of the shipped table.
@@ -19,7 +25,8 @@ Rule: A choice that differs by a hub's language reads the hub's row, or every ro
 
 ## Kinds and registries
 
-Rule: Code that a row cannot say as data sits behind a kind the row names, and a tier's counting code behind the kind the tier names.
+Rule: Code that a row cannot say as data sits behind a kind the row names,
+and a tier's counting code behind the kind the tier names.
 
 - `internal/langtable` declares each concern's closed set of kinds.
 - Each concern has one registry, keyed by kind, in the package that owns the concern,
@@ -55,18 +62,20 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
 
 Rule: A row's file-name facts are spelled only in the table and in the code behind its kinds.
 
-- A tier0 scan fails on a string literal, in a non-test Go file under `internal/` or `cmd/`, equal to a row's source extension,
-  runner extension, shell guard extension, or build configuration base name or extension,
-  such as `".go"`, `".cs"` or `"go.mod"`.
+- A tier0 scan fails on a string literal, in a non-test Go file under `internal/` or `cmd/`,
+  equal to a row's source extension, runner extension, shell guard extension,
+  or build configuration base name or extension, such as `".go"`, `".cs"` or `"go.mod"`.
 - It matches whole literals only, and it scans no row name.
 - Its exempt set, each entry listed by path in the test, is each file that holds a registry entry or implements a kind,
-  the packages that implement a scope kind, `internal/testkit/`, and lym's own Go tooling that runs only on lym's own repository;
+  the packages that implement a scope kind, `internal/testkit/`,
+  and lym's own Go tooling that runs only on lym's own repository;
   `internal/langtable` spells its facts only in its YAML file, so it needs no entry.
 - A site outside the set reads the rows instead, or moves behind a kind a row names.
 
 ## Glyph alphabets
 
-Rule: A branch on one of quarry's named glyph alphabets other than Go sits only in the alphabet registry or a plan kind's code.
+Rule: A branch on one of quarry's named glyph alphabets other than Go
+sits only in the alphabet registry or a plan kind's code.
 
 - A tier0 scan in `internal/planglyph` fails on a reference to one of quarry's alphabet constants other than Go's,
   in a non-test Go file under `internal/` or `cmd/`.
@@ -75,5 +84,6 @@ Rule: A branch on one of quarry's named glyph alphabets other than Go sits only 
 - The scan fails when an alphabet a row names, other than Go, is missing from its list of scanned constants.
 - A site outside the set reads the rows, as the `glyph-malformed` hint does, or asks the plan's kind,
   as a parse of a quarry-minted id does.
-- Bound: the Go alphabet constant stays unscanned, since quarry spells every path in the Go unit alphabet whatever the language;
+- Bound: the Go alphabet constant stays unscanned,
+  since quarry spells every path in the Go unit alphabet whatever the language;
   review, not the scan, catches a Go-only branch keyed on it.

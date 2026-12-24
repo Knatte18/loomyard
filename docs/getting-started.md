@@ -24,11 +24,14 @@ claude plugin install ly@loomyard
 lym fabric clone --shortname <short> <records-url> <project-url>
 ```
 
-`update-plugins.sh` only refreshes a plugin that is already installed; it skips any other and prints its install command.
+`update-plugins.sh` only refreshes a plugin that is already installed;
+it skips any other and prints its install command.
 
-Once `lym` is built, run `lym machine setup` in a terminal, and again after each `lym fabric clone`, since a hub's languages add programs.
+Once `lym` is built, run `lym machine setup` in a terminal.
+Run it again after each `lym fabric clone`, since a hub's languages add programs.
 It reports what this machine lacks for `lym` and its hubs.
-It shows the commands that install what has a route, and after you answer `y` it runs them, asking for `sudo`'s password for the apt packages.
+It shows the commands for what it knows how to install,
+and after you answer `y` it runs them, asking for `sudo`'s password for the apt packages.
 `--language <row>` adds a language's programs before the first clone of a hub in it.
 
 That is the two-repository hub.
@@ -42,7 +45,8 @@ For one repository, seed the hub from the project's URL alone:
 lym fabric clone --single-repo --shortname <short> <project-url>
 ```
 
-The records and the board then live in the project's repository under `refs/lym/heads/` and `refs/lym/tags/`, and the board is the branch `main` there.
+The records and the board then live in the project's repository under `refs/lym/heads/` and `refs/lym/tags/`,
+and the board is the branch `main` there.
 The archive tags of removed code branches live beside them, under `refs/lym/code-tags/`.
 On another machine, a plain `lym fabric clone <project-url>` joins such a hub.
 
@@ -78,5 +82,3 @@ lym board set-status '{"slug":"fix-login","status":null}'   # clear the draft st
 the body that says in full what is wanted goes in with `--body-file`.
 Run `lym --help` for the full command list; every command takes `--help` and `--json`.
 Commands print a JSON envelope, `{"ok":true, ...}` or `{"ok":false,"error":"..."}`.
-
-To try the real binary end to end without risk, the [sandbox hub](sandbox-howto.md) is a throwaway hub with test suites an agent drives.

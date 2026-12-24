@@ -1,41 +1,43 @@
 # PATTERN-run-fsm
 
-Reading or acting on a run's lifecycle state: only `internal/runfsm`'s states and act rule;
-a transition commits and the run acts at once;
-a run whose record holds another machine's takeover hands over, never replays.
-
 ## States and the act rule
 
-Rule: Reading or acting on a run's lifecycle state: only `internal/runfsm`'s states and act rule, over the inputs `pairteardown.ReadRun` reads.
+Rule: Reading or acting on a run's lifecycle state:
+only `internal/runfsm`'s states and act rule, over the inputs `pairteardown.ReadRun` reads.
 
-The states and the act rule live in `internal/runfsm`.
-`pairteardown.ReadRun` is their one input reader:
+`pairteardown.ReadRun` is the one input reader of the states and the act rule:
 it reads the tracked records and the machine-local facts the act rule decides over.
 A verb that acts on a run, or a view that draws its state, takes the verdict from `runfsm.Judge`.
-Whether a run's work is past the merge is read from the local parent branch while origin's parent lacks the work,
+While origin's parent lacks a run's work, whether that work is past the merge is read from the local parent branch,
 since the landing's push may still be owed.
-A run parked on a pending dependency keeps its shed state running, so it reads `Parked` from its park mark,
-which `ReadRun` reads at the committed HEAD of the pair's records checkout, or at origin's records branch tip when no pair stands here.
+A run parked on a pending dependency keeps its shed state running, so it reads `Parked` from its park mark.
+`ReadRun` reads that mark at the committed HEAD of the pair's records checkout,
+or at origin's records branch tip when no pair stands here.
 Only a verb that resolves the park itself sets it aside: a goto, a cancel and the dobby's resume pass.
 
 Held by `TestAct` and `TestDerive` in `internal/runfsm` and by `TestReadRun` in `internal/pairteardown`.
 
 ## A transition commits and the run acts
 
-Rule: A transition commits and the run acts at once: a background pusher brings every commit to origin, records side first, then the code branch.
+Rule: A transition commits and the run acts at once:
+a background pusher brings every commit to origin, records side first, then the code branch.
 
-A transition commits its records, naming the code tip through the `Warp-SHA` trailer and marked a transition by its `Run-Transition` trailer.
-It then starts the worktree's pusher.
-It pushes, fetches and reconciles nothing and takes no gate admission.
-The pusher, one per target (`internal/runpusher`), pushes the records side first and the code side after, in order, none left out.
+A transition commits its records.
+The `Warp-SHA` trailer names the code tip, and the `Run-Transition` trailer marks the commit a transition.
+The transition then starts the worktree's pusher.
+It pushes, fetches and reconciles nothing, and takes no gate admission.
+The pusher, one per target (`internal/runpusher`), pushes the records side first and the code side after,
+in order, none left out.
 Its restarts are the next commit, the dobby's tick and a resume.
 The tracked intents and the pull-request record keep their own synchronous push.
 The landing's board `done` is the parent target's, written once the parent's push landed.
 
 `weaver reset` marks a transition too, outside `statuscommit`, and is the one writer whose code push goes first:
-the reset moves the code branch on origin, and only then does its records commit, which carries `Run-Transition` and names that tip.
+the reset moves the code branch on origin,
+and only then makes its records commit, which carries `Run-Transition` and names that tip.
 The verb pushes no records itself, so a later push of the pair carries that commit.
-Until it lands, the run's last transition on origin names a code tip origin no longer holds, so the run waits as below.
+Until it lands, the run's last transition on origin names a code tip origin no longer holds,
+so the run waits, as under "A missing code tip waits".
 
 Held by `TestNew_OrdinaryPath` in `internal/statuscommit`, by `TestNewCommitStatusSeam` in `internal/battencli`,
 by `TestRun` in `internal/runpusher`,
@@ -71,11 +73,14 @@ and by `TestAdoptIntegration_SecondCloneTakesOver`.
 
 ## A missing code tip waits
 
-Rule: A code tip the run's last transition names, missing on origin, makes the run wait; the owner gives it up after `runfsm.CodeTipGrace`.
+Rule: A code tip the run's last transition names, missing on origin, makes the run wait;
+the owner gives it up after `runfsm.CodeTipGrace`.
 
-`fabricengine.OriginCodeTip` reads the tip and whether origin holds it, and `ReadRun` fills the act rule's inputs from it.
+`fabricengine.OriginCodeTip` reads the tip and whether origin holds it,
+and `ReadRun` fills the act rule's inputs from it.
 A run whose pair stands here and holds the tip is not held, since its pusher owes it.
-The owner's dobby pushes a tip its code branch holds and, past the grace, returns the run to its previous transition.
+The owner's dobby pushes a tip its code branch holds and,
+past the grace, returns the run to its previous transition.
 
 Held by `TestReturnToPreviousTransition` in `internal/shedengine`
 and by `TestSettleCodeTip` in `internal/battencli`.

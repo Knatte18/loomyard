@@ -9,10 +9,8 @@ the wait mark is display only.
 Rule: Spawning an agent:
 an interactive tmux session driven through reed, never headless `claude` with `-p` or `--print`. (test)
 
-Every agent lym spawns runs as an interactive session in a tmux pane, placed by reed and driven by shuttle.
-None runs as a headless `claude -p` or `claude --print` process.
-Interactive sessions keep subscription coverage, while headless use is moving to API billing;
-the reason is economic rather than technical.
+Every agent lym spawns runs in a tmux pane, placed by reed and driven by shuttle.
+The reason is economic: interactive sessions keep subscription coverage, while headless use is moving to API billing.
 
 - The scan in `cmd/lym/interactivespawn_test.go` parses every production Go file of the module, `tools/` included.
   It reports these shapes:
@@ -41,8 +39,8 @@ an interrupt key only via shuttle's guards, the guarded picker close and dismiss
 a covered session held; the orch pane and creel journal only via creel. (test)
 
 Text lym types into an agent pane never merges with, submits or wipes an operator's draft.
-Its picker dismissal holds while an operator was active in the pane within `reed.operator_quiet_s`.
-That protects an operator's open menu.
+Its picker dismissal holds while an operator was active in the pane within `reed.operator_quiet_s`,
+which protects an operator's open menu.
 The bounded exception is a lone stray character in an idle box:
 the guard clears it once per send attempt, behind a full guard reading.
 A character that survives is submitted at the head of the message.
@@ -51,7 +49,7 @@ A character that survives is submitted at the head of the message.
   one tmux invocation pastes the text.
   When the provider's Enter submits a paste, the same command list sends the Enter.
   No caller reintroduces `send-keys -l` followed by a blind Enter.
-  The gap between the two is the window an operator's keystrokes merge into.
+  An operator's keystrokes merge into the gap between the two.
 - Shuttle's pre-write guard stands in front of every such write.
   One fresh reading takes these facts:
   the session is ready;
@@ -62,7 +60,8 @@ A character that survives is submitted at the head of the message.
   A write the guard holds fails wrapping `ErrSessionBusy` and writes nothing, and the caller retries later.
   The provider's box reading defines empty.
   Claude's reads a lone `%`, the shell's end-of-line mark left on screen, as empty.
-  So an operator draft of exactly `%` typed outside `reed.operator_quiet_s` reads as empty, and a write can merge with it.
+  So an operator draft of exactly `%` typed outside `reed.operator_quiet_s` reads as empty,
+  and a write can merge with it.
   Claude's box reading goes through a styled capture and takes a box holding only placeholder-styled text as empty.
   That holds only when every non-blank cell is drawn in the placeholder style.
   The caret, the side bars and a lone `%` are stripped first.
@@ -95,8 +94,7 @@ A character that survives is submitted at the head of the message.
   the clear sent into a box holding exactly one stray-character candidate the guard reading found;
   the restored-prompt clear; and the guarded picker dismissal.
   Each names its keys itself and is not text for a draft box.
-  `Runner.Interrupt` and `Runner.Inject` stay outside this rule as explicit key deliveries,
-  but their interrupt key follows the guarded interrupt below.
+  The interrupt key of `Runner.Interrupt` and `Runner.Inject` follows the guarded interrupt below.
 
 ### Guarded interrupt
 
@@ -128,7 +126,8 @@ Every other path refuses it.
   Both refusals hold whatever the entry's `SettleMS` and neighbours, and name `lym creel interrupt`.
   A tmux spelling of the interrupt key beyond those still passes, bounded by Inject having no production caller.
 - The orch watcher's hub-pause interrupt is the one key the watcher sends:
-  it reaches the orch pane through the guarded interrupt, under the exemption the orch pane section below keeps for it.
+  it reaches the orch pane through the guarded interrupt,
+  under the exemption the orch pane section below keeps for it.
 - `Runner.InterruptRestoring` is a second entry point:
   its key goes only through the guarded interrupt;
   its clear is the engine's restored-prompt clear of the box, never an interrupt key.
@@ -173,8 +172,7 @@ Review discipline and the shuttle runner's send tests; no scan enforces it.
 Rule: A start's own prompt line is not typed behind a skill-load turn the API failed:
 the load runs again after a back-off until a load turn ends. (test)
 
-A start's prompt line is not typed behind a skill-load turn the provider's API failed:
-shuttle runs the load again after a back-off until a load turn ends, and only then types the prompt.
+Shuttle runs the load again until a load turn ends, and only then types the prompt.
 
 - A skipped skill stays what the skill's own state says: not installed, or still missing after the retry.
   An API error says nothing about the skill.

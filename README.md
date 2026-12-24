@@ -2,14 +2,14 @@
 
 LoomYard is a multi-agent orchestration system for software development.
 It takes a task from a written request to a reviewed change merged into the project.
-You talk to one agent, the orch, which oversees many others:
-each task's run brings in agents of its own to discuss, plan, implement and review the change,
+You talk to one agent, the orch, which oversees many others.
+Each task's run brings in agents of its own to discuss, plan, implement and review the change,
 and many runs go at once.
 The agents are Claude Code sessions by default.
 A role's model setting can run it on OpenAI Codex instead, though some roles, the orch among them, need Claude Code.
 
 LoomYard keeps the workflow in a program around the agents, not in their prompts.
-At its core is **`lym`**, one Go binary.
+That program is **`lym`**, one Go binary.
 It decides what happens next, keeps the state, manages the worktrees, lands the changes
 and checks each agent's output files against fixed rules.
 Agents do only the work that needs judgment, such as writing a plan or reviewing a diff, and each gets a narrow job.
@@ -23,8 +23,8 @@ Agents do only the work that needs judgment, such as writing a plan or reviewing
   and one that needs no discussion can write its plan while it waits.
 - **Tracked state.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
-Since late September 2026, LoomYard has been developed with LoomYard, and many runs have landed.
-The records of every one are public in [loomyard-weft](https://github.com/Knatte18/loomyard-weft).
+LoomYard is developed with LoomYard,
+and the records of its runs are public in [loomyard-weft](https://github.com/Knatte18/loomyard-weft).
 
 ## From a task to a landed commit
 
@@ -33,7 +33,13 @@ The orch files it on the **board**, the project's task list, and you release it 
 **Dobby**, a background program, then starts a **run**: one walk through the fixed steps of the task's **recipe**.
 A released run works on its own until it lands, halts or waits for your approval of its pull request.
 
-![You describe a task to the orch, which files it on the board; when you release it, dobby starts a run. The run goes through discussion, plan, implementation, code review, landing and cleanup, with lym checking the output between steps. The decision record, the plan and the diff each pass review rounds: a fresh reviewer, a fresh fixer, then a judge who decides whether another round is needed; a spent budget lets the run go on, grants one more round or halts it for the orch to decide.](docs/loomyard-run.svg)
+![You describe a task to the orch, which files it on the board;
+when you release it, dobby starts a run.
+The run goes through discussion, plan, implementation, code review, landing and cleanup,
+with lym checking the output between steps.
+The decision record, the plan and the diff each pass review rounds:
+a fresh reviewer, a fresh fixer, then a judge who decides whether another round is needed;
+a spent budget lets the run go on, grants one more round or halts it for the orch to decide.](docs/loomyard-run.svg)
 
 The `tapestry` recipe, for a task big enough to need a discussion and a plan:
 
@@ -52,14 +58,14 @@ A fresh reviewer reviews the artifact and a fresh fixer fixes what it found.
 A **judge**, who reads the review and the earlier rounds but never the artifact,
 decides whether another round is needed.
 The reviewer, the fixer and the judge are never the session that wrote the artifact.
-By default they are Claude sessions like the writer, though, so a review can share the writer's blind spots.
+By default all three are Claude sessions like the writer, so a review can share the writer's blind spots.
 
 In the reviews of the decision record and of the code,
 a finding that calls for a design decision goes to the run's orch,
 and the run waits for its ruling.
 Either review can also be set to ask the orch for findings of its own, with a deadline.
-Each review has a budget of rounds, set by the task's run profile:
-by default a `tapestry` task gets 2 for the decision record, 2 for the plan and 1 for the code.
+The task's run profile sets each review's budget of rounds.
+By default a `tapestry` task gets 2 for the decision record, 2 for the plan and 1 for the code.
 When the budget is spent, the judge's tags on the open findings decide whether the run goes on,
 takes one more round or halts.
 A code review by default goes on with its open findings unless one of them is blocking.
@@ -76,20 +82,23 @@ What a level does not hand over, such as a run that keeps stopping at the same s
 `lym beam autonomy` prints what each level allows, and `beam.autonomy_cells` overrides single entries.
 
 Each dobby also tells its orch of new notes to triage.
-Below `full` the orch proposes tasks from them to you;
-at `full` a triage agent makes tasks from them and releases them where the autonomy table and its rules allow;
+Below `full` the orch proposes tasks from them to you.
+At `full` a triage agent makes tasks from them and releases them where the autonomy table and its rules allow;
 a `feature` task stays yours.
-At `full` each group of notes on one package becomes one task as soon as a line lists it, a lone note included,
+At `full` each group of notes on one package becomes one task as soon as a triage line lists it, a lone note included,
 and below `full` one proposal.
 The triage agent leaves only a note that waits on another note out of these groups,
 and a note waiting on a task becomes a task that carries that wait.
 These settings decide which notes and when:
-`beam.triage_cadence` is `immediate`, `batch` (the default) or `off`,
-`beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`,
-`beam.triage_quiet_min` is the minutes with no new note after which a batch goes,
-`beam.triage_batch_min` is the most minutes a note waits before a batch lists it,
-and `beam.triage_batch_count` is how many fresh notes send a batch at once.
-Under every cadence but `off`, a note a run of profile `driver` files waits until that run lands, halts, pauses or is cancelled,
+
+- `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`.
+- `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`.
+- `beam.triage_quiet_min` is the minutes with no new note after which a batch goes.
+- `beam.triage_batch_min` is the most minutes a note waits before a batch lists it.
+- `beam.triage_batch_count` is how many fresh notes send a batch at once.
+
+Under every cadence but `off`, a note a run of profile `driver` files
+waits until that run lands, halts, pauses or is cancelled,
 and a note the intake agent files waits until that agent concludes.
 `beam.triage_batch_min` bounds both waits, and the filer's notes then reach triage together, at once.
 At `full`, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
@@ -98,10 +107,12 @@ A feature note waits for you at every level.
 By default a landing on a GitHub repository goes through a pull request,
 and the run waits until you approve or merge it, whatever the autonomy.
 An agent session in the task's window answers your comments meanwhile.
-The `beam.pull_request` setting can instead be `off`, with no pull request unless GitHub's branch rules require one,
+The `beam.pull_request` setting can instead be `off`,
+with no pull request unless GitHub's branch rules require one,
 or `trail`, which squash-merges one at once with no review.
-A new beam starts with `off` in its own `beam.yaml`, whatever its parent has set;
-`lym config beam --set pull_request=<value>` in the beam's worktree changes it for the beam's own landing and for the tasks started after that.
+A new beam starts with `off` in its own `beam.yaml`, whatever its parent has set.
+`lym config beam --set pull_request=<value>` in the beam's worktree changes it
+for the beam's own landing and for the tasks started after that.
 
 ### Recipes
 
@@ -162,13 +173,14 @@ and `lym help index` lists every command meant for you.
   `lym adopt <beam>` makes it self-driven, with an orch and a dobby of its own,
   and `lym beam root-drive <beam>` hands it back to the orch and dobby above it.
   A run's state is pushed with the records repository.
-  Each board entry has one owner machine, and `lym adopt` takes a beam, or the prime's work,
-  and its runs over from another of your machines.
+  Each board entry has one owner machine,
+  and `lym adopt` takes a beam, or the prime's work, and its runs over from another of your machines.
   A task's `account` field picks the Claude account its sessions run under:
   `auto`, or a letter that each machine maps to one of its registered accounts.
   A task without one inherits the setting up its project chain.
-- **Interactive sessions.** Every agent runs in an interactive terminal session, in
-  [Claude Code](https://claude.ai/code) or Codex; attach with `lym reed attach`, or open a worktree with `lym ide`.
+- **Interactive sessions.** Every agent runs in an interactive terminal session,
+  in [Claude Code](https://claude.ai/code) or Codex.
+  Attach with `lym reed attach`, or open a worktree with `lym ide`.
 - **Messaging through hooks.** `creel`, the hub's message service,
   delivers messages from the orch, other agents and `lym` into running sessions through their hooks.
 - **A long-lived orch.** A watcher clears or compacts the orch's context before the window fills.
@@ -178,7 +190,8 @@ and `lym help index` lists every command meant for you.
 ### Permissions and confinement
 
 Every Claude Code session `lym` starts runs with bypass permissions.
-A Codex session asks for no approval either, and its writes are bounded only where Codex's own sandbox can start.
+A Codex session asks for no approval either,
+and its writes are bounded only where Codex's own sandbox can start.
 `lym` belongs on a machine you will hand to its agents.
 
 On a Linux that restricts user namespaces through AppArmor,
@@ -191,8 +204,8 @@ Codex's sandbox then cannot start there.
 [loomyard-weft](https://github.com/Knatte18/loomyard-weft), LoomYard's own records repository, is public.
 Every run since late September 2026 can be read artifact by artifact:
 
-- **The board.** The `main` branch is the task board, and its
-  [README](https://github.com/Knatte18/loomyard-weft/blob/main/README.md) shows where each run stands.
+- **The board.** The `main` branch is the task board,
+  and its [README](https://github.com/Knatte18/loomyard-weft/blob/main/README.md) shows where each run stands.
 - **Finished runs.** A [tag](https://github.com/Knatte18/loomyard-weft/tags) named for the task keeps the whole run:
   the decision record, the plan's cards, each review round and the change description.
   [`archive/driver-arbiter`](https://github.com/Knatte18/loomyard-weft/tree/archive/driver-arbiter/c1dbcb49a0f5) is one.
@@ -230,7 +243,7 @@ which GitHub's branch and tag lists do not show.
 | lym | the one binary behind all of it |
 
 Command groups such as `lym batten` and `lym reed` take their names from weaving.
-Everything is driven through `lym`, whose [Cobra](https://github.com/spf13/cobra) command tree lists itself through `--help`.
+The [Cobra](https://github.com/spf13/cobra) command tree of `lym` lists itself through `--help`.
 
 ## Where to read more
 
@@ -241,7 +254,8 @@ Everything is driven through `lym`, whose [Cobra](https://github.com/spf13/cobra
 - [`docs/research/`](docs/research/README.md): studies of LoomYard's own runs and of other projects, indexed by topic.
 - [`PATTERN.md`](PATTERN.md): the structural rules of the code, most of them enforced by tests.
 - [`contracts/`](contracts/): the recipes, the on-disk format specs and the prompts every agent reads.
-- Setting up a hub by language: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md), [TypeScript](docs/typescript-hub.md), [Rust](docs/rust-hub.md).
+- Setting up a hub by language: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md),
+  [TypeScript](docs/typescript-hub.md), [Rust](docs/rust-hub.md).
 - [`plugins/ly/skills/`](plugins/ly/skills/INDEX.md): the Claude Code plugin's skills, such as the one for the board.
 - [scribe](https://github.com/Knatte18/scribe): the plugin with the shared writing and code conventions the agents follow.
 - Each package's `doc.go`: the durable detail of that package.
@@ -249,8 +263,7 @@ Everything is driven through `lym`, whose [Cobra](https://github.com/spf13/cobra
 ## Lineage
 
 LoomYard grew out of [Millhouse](https://github.com/Knatte18/millhouse),
-a set of Claude Code skills and Python tools for running parallel Claude Code sessions,
-and it has since grown well beyond it.
+a set of Claude Code skills and Python tools for running parallel Claude Code sessions.
 Millhouse drew on:
 
 - [claude-code-plugins](https://github.com/motlin/claude-code-plugins) (Craig Motlin)

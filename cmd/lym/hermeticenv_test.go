@@ -26,7 +26,6 @@ import (
 var allowedNonHermetic = []scankit.Entry{
 	{Key: "internal/proc/", Why: "spawns generic non-git processes — process control is the package's subject"},
 	{Key: "cmd/lym/hermeticenv_test.go", Why: "this guard file itself; carries the tokens as its own test data"},
-	{Key: "tools/sandbox/pathresolve_guard_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Dev/Prod Binary Separation guard)"},
 	{Key: "docs/research/reed/tmux-control-mode-probe/", Why: "its study test spawns the tmux binary against tmuxkit sockets to measure polling against control mode, never git"},
 }
 

@@ -1,4 +1,4 @@
-// devbin_test.go covers RepoRoot, Dir and BinPath.
+// devbin_test.go covers RepoRoot and Dir.
 // Its tests are Tier-1 pure: they spawn no process,
 // and they only inspect derived paths and the local filesystem layout of this checkout.
 
@@ -6,7 +6,6 @@ package devbin
 
 import (
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -37,18 +36,5 @@ func TestDevBinPaths_DeriveFromRepoRoot(t *testing.T) {
 	}
 	if dir != wantDir {
 		t.Errorf("Dir() = %q; want %q", dir, wantDir)
-	}
-
-	name := "lym"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	wantBin := filepath.Join(dir, name)
-	got, err := BinPath()
-	if err != nil {
-		t.Fatalf("BinPath() error: %v", err)
-	}
-	if got != wantBin {
-		t.Errorf("BinPath() = %q; want %q", got, wantBin)
 	}
 }

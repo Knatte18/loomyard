@@ -5,23 +5,28 @@ The two machines' peer services carry it, and the farm bounds what the run can r
 
 ## Farm run
 
-Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, carried by the two peer services inside Tailscale or SSH; each machine enforces its own role; only the caller's tree, excludes, builds, toolchain, deps, settings travel; RAM, loopback only, no `/run`, no vsock, no root; forced-command logins; home masked; own-user: subuids. (test)
-
-Each clause below names what holds it.
+Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`,
+carried by the two peer services inside Tailscale or SSH;
+each machine enforces its own role;
+only the caller's tree, excludes, builds, toolchain, deps, settings travel;
+RAM, loopback only, no `/run`, no vsock, no root;
+forced-command logins; home masked; own-user: subuids. (test)
 
 - Only via `farmlisten` and `farmserve` over `farmwire`: `TestFarmRunRoute` in `cmd/lym` holds it.
-  Besides the two ends and `cmd/lym`, which runs the farm's modes, its allowed list admits the packages that take part in the route:
-  `internal/gatecli` asks for a run through the lease client that `lymnet/farmlisten` holds,
-  `internal/gateslot` weighs the farm's queue reports for the hub's slots,
-  `lymnet/farmcaller` provisions a farm from the calling machine,
-  `lymnet/farmjob` declares the job a run's commands go in as,
-  `lymnet/farmlang` lays out the dependencies the messages name,
-  `lymnet/testkit/farmstart` starts the farm's modes in tests,
-  and `lymnet/testkit/farmkit` drives both ends in tests.
+  Besides the two ends and `cmd/lym`, which runs the farm's modes,
+  its allowed list admits the packages that take part in the route:
+  - `internal/gatecli` asks for a run through the lease client that `lymnet/farmlisten` holds;
+  - `internal/gateslot` weighs the farm's queue reports for the hub's slots;
+  - `lymnet/farmcaller` provisions a farm from the calling machine;
+  - `lymnet/farmjob` declares the job a run's commands go in as;
+  - `lymnet/farmlang` lays out the dependencies the messages name;
+  - `lymnet/testkit/farmstart` starts the farm's modes in tests;
+  - `lymnet/testkit/farmkit` drives both ends in tests.
 - `/run` masked: `TestFarmRunRoute` also holds that the runner's default mount steps mask `/run`.
-- Vsock refused and a run's caches and environment kept in the run: `TestRunnerMode` in `lymnet/farmserve`,
-  which runs in `tier1`, holds them.
-- Loopback only: `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds that a runner's network namespace has loopback alone.
+- Vsock refused and a run's caches and environment kept in the run:
+  `TestRunnerMode` in `lymnet/farmserve`, which runs in `tier1`, holds them.
+- Loopback only: `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds
+  that a runner's network namespace has loopback alone.
 - No other run or peer: the server keeps each peer's runs and caches in directories of that peer's,
   and a runner binds its own run's directory and its peer's caches alone into an empty view of the RAM root.
   `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds the view.
@@ -38,13 +43,16 @@ Each clause below names what holds it.
   It acts there as the peer's own id with no capability, so a planted link leads it no further than the run could go;
   held by review alone.
   The caches lie on disk in this mode, under the install directory, while every run's own files stay in RAM.
-- Never root: root in the farm's WSL distribution reaches the Windows host's files, so the farm's server runs as the farm user or the operator's own.
+- Never root: root in the farm's WSL distribution reaches the Windows host's files,
+  so the farm's server runs as the farm user or the operator's own.
   A start probe in `lymnet/farmserve` refuses a server run as root, which that package's tests hold.
-  Under a farm user a run's commands share the server's user, so every runner masks the server's install directory
-  and starts the commands with no capability; `lymnet/farmserve`'s namespace tests hold both.
+  Under a farm user a run's commands share the server's user,
+  so every runner masks the server's install directory and starts the commands with no capability;
+  `lymnet/farmserve`'s namespace tests hold both.
 - Root steps lie in two scripts the farm machine's `lym` writes, the Windows script and the peer setup script:
-  what needs root, such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings,
-  is a step of one of them, which the operator runs on the farm machine; held by review alone.
+  what needs root is a step of one of them,
+  such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings.
+  The operator runs that script on the farm machine; held by review alone.
 - Carried by the two peer services: the listener and the server open no TCP port and dial no address.
   Each takes farm connections on a unix socket from its machine's peer service,
   and the server closes one of any other user than that service's.
@@ -61,9 +69,11 @@ Each clause below names what holds it.
 - Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,
   and `lym peer link` refuses a peer its machine's record holds no link with.
   `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` holds the entry's refusals.
-  The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`, which the peer setup script writes owned by root.
+  The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`,
+  which the peer setup script writes owned by root.
   Only the machine's own key opens it, from a loopback address, and no run is taken under that key.
-  The key reaches sshd through its keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone;
+  The key reaches sshd through its keys command, `lym farm keys`,
+  which a root-owned wrapper runs as the farm user for the farm user alone;
   the farm user's `authorized_keys` stays empty and root-owned.
   The login serves `release-install` itself, installing only a release the trusted key signed and running no `lym`,
   and hands every other word to `lym farm entry`.
@@ -78,7 +88,8 @@ Each clause below names what holds it.
 
 ## Gate calls on the listener's socket
 
-- The listener holds the connecting process by its SO_PEERPIDFD, where the kernel hands one out, and refuses one that has exited or that it cannot read.
+- The listener holds the connecting process by its SO_PEERPIDFD, where the kernel hands one out,
+  and refuses one that has exited or that it cannot read.
   Held by review alone.
 - A call's worktree goes unchecked, since a process of the user can already do whatever a lease does.
 - The listener relays a run's commands as the call sent them, checking only their toolchain.

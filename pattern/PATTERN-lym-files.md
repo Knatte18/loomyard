@@ -1,15 +1,20 @@
 # PATTERN-lym-files
 
-Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp`, locks via `lock`, links via `fslink`.
+Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`;
+machine-wide and session-unreachable worktree state under the user state dir;
+named only by `lymdirs`; temp via `lymtemp`, locks via `lock`, links via `fslink`.
 
 ## Durable and ephemeral state
 
-Rule: Adding file: tracked under `_lym`, never-tracked under `.lym`, same subpath, bar heddle's rendered files and `.heddle` at a warp worktree's anchor, and state a confined session must not reach under the user state dir; only `lymdirs` names either, bar a `tools/` script's variable block.
+Rule: Adding file: tracked under `_lym`, never-tracked under `.lym`, same subpath,
+bar heddle's rendered files and `.heddle` at a warp worktree's anchor,
+and state a confined session must not reach under the user state dir;
+only `lymdirs` names either, bar a `tools/` script's variable block.
 
-Held by review alone; no test enforces it.
+Held by review alone.
 
-Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_lym` content it relates to.
-The Rule names the exceptions, each in a bullet below.
+Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_lym` content it relates to,
+with the exceptions the Rule names.
 `_lym` holds tracked content only.
 
 - A lock file is never-tracked state.
@@ -19,9 +24,11 @@ The Rule names the exceptions, each in a bullet below.
   Decisions, landings, stop reports and board state are always in git (board, records, decision record).
   Never-tracked state such as the creel journal is a delivery path or cache that a fresh machine starts without.
 - `.lym` holds only caches.
-  The cancel and pause intents live in the batten record, and the pull-request record and the fixer attempt counts live in the pair's tracked records.
+  The cancel and pause intents live in the batten record,
+  and the pull-request record and the fixer attempt counts live in the pair's tracked records.
   Everything else run-related under `.lym` is a cache:
-  the merge record, the driver park marker and resume report, the driver beat, batten's per-row marks, the dobby's `beam/state.json` and `beam/listing.json`,
+  the merge record, the driver park marker and resume report, the driver beat, batten's per-row marks,
+  the dobby's `beam/state.json` and `beam/listing.json`,
   the run relay's `relay/tick.json`, `relay/relay.json`, `relay/forwards` and `relay/answerers` files,
   the autonomy module's `autonomy/cache.json` and `autonomy/forwards` files,
   the intake agent's `beam/intake.json` and its reports, the triage agent's `beam/triage.json` and its attempts,
@@ -75,21 +82,21 @@ The one exception is a `tools/` script's variable block.
 
 ## Machine-wide state
 
-Rule: Placing state that is a fact of the machine rather than of one hub, or a worktree's state a confined session must not reach: under the per-user lym state directory, in a directory `lymdirs` names.
+Rule: Placing state that is a fact of the machine rather than of one hub,
+or a worktree's state a confined session must not reach:
+under the per-user lym state directory, in a directory `lymdirs` names.
 
-Held by review alone; no test enforces it.
+Held by review alone.
 
 A fact every hub on the machine shares lives once, outside every hub, so no hub reads a stale or missing copy of it.
-A worktree's state that lym runs or trusts outside every confinement lives there too,
-since a confined session is granted its worktree's `.lym`.
 
 - The per-user lym state directory is `standalonestate.UserStateDir`.
   Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names,
   bar those the network module keeps there, which `lymnet/netdirs` names.
   `lymdirs` takes the names both modules use from `netdirs`.
 - The hub directory `lymdirs.HubsDirName` holds the machine record of hubs.
-- The hub view's directory `lymdirs.HubViewDirName` holds the machine-wide server's owner-only state file with its token,
-  its locks, launcher page and log.
+- The hub view's directory `lymdirs.HubViewDirName` holds
+  the machine-wide server's owner-only state file with its token, its locks, launcher page and log.
 - The machine-wide Claude account directory `lymdirs.ClaudeRegistryDirName` holds the account registry,
   each account's usage record, the session ledger, each account's sample log,
   and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.
@@ -104,16 +111,19 @@ since a confined session is granted its worktree's `.lym`.
   Each is named by `standalonestate.Hash8` of the anchor's path.
   The worktree's teardown in `pairteardown` and reed's `Down` delete its anchor's directory.
 - The reed launch directory `lymdirs.ReedLaunchDirName` holds the launch scripts of each anchor.
-  They are a worktree's state a confined session must not reach, since a pane shell sources them outside any confinement.
+  They are a worktree's state a confined session must not reach,
+  since a pane shell sources them outside any confinement.
   A launch script is no record: it is a plain-text script replaced atomically by rename.
   It takes no lock, since one locked engine writes each anchor's directory.
-- The reed identity directory `lymdirs.ReedIdentityDirName` holds the strand identity records of each anchor, one per strand.
+- The reed identity directory `lymdirs.ReedIdentityDirName` holds the strand identity records of each anchor,
+  one per strand.
   They place a strand for a process, so a confined session must not forge them.
   Reed rewrites a record under its op lock and the record's own lock, and a reader reads it with no lock.
 - The autorun approval directory `lymdirs.AutorunApprovalDirName` holds each anchor's approval record and its lock.
   The record names the task head whose editor and direnv autorun files the operator approved for landing,
   so a confined session must not forge it.
-  No teardown deletes it: it approves only files as the operator saw them, so a later task in the same anchor gains nothing.
+  No teardown deletes it:
+  it approves only files as the operator saw them, so a later task in the same anchor gains nothing.
 - The test timing directory `lymdirs.TestTimingDirName` holds the lock `lymdirs.TestTimingRedundancyLockName`,
   which one redundancy measurement of the machine holds at a time, whichever hub or checkout it runs from.
 - The release directory `netdirs.ReleaseDirName` holds one release:
@@ -129,15 +139,18 @@ since a confined session is granted its worktree's `.lym`.
   a file the new place lacks moves, a newer old-place file replaces the new one, and an older one is removed.
   Held by the `TestCredentialDir_` tests in `internal/githubclient/credentialdir_test.go`.
 - The peers directory `netdirs.PeersDirName` holds the machine-wide peer record and its lock.
-  It also holds the store of marked keys `netdirs.PeerPendingName`, the keys made for a name no connection has proved, and its lock.
+  It also holds the store of marked keys `netdirs.PeerPendingName`,
+  the keys made for a name no connection has proved, and its lock.
   It also holds the lock `netdirs.PeerServiceLockName`, which the running peer service holds,
   and the log `netdirs.PeerServiceLogName` of a peer service started outside its unit.
   The running service records the peers it met in `netdirs.PeerServiceStateName`, with its lock.
   It records the machines it hears on the local network in `netdirs.PeerLocalStateName`, with its lock.
   The unit files of that service and of the own-user farm server lie in the user unit directory under the config home.
-  It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
+  It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`,
+  named from the record's path.
   It holds the socket `netdirs.PeerLinkSocketName` on which the running service serves a peer that logged in over SSH,
-  and for each peer this machine logs in to, the host key the operator confirmed, named with `netdirs.PeerHostKeyPrefix`.
+  and for each peer this machine logs in to, the host key the operator confirmed,
+  named with `netdirs.PeerHostKeyPrefix`.
   On a machine with the farm user it also holds the peer setup script `netdirs.PeerSetupScriptName`,
   which the operator runs as root.
   On any WSL machine that gets the Windows script it also holds that script, `netdirs.WindowsSetupScriptName`,
@@ -153,29 +166,32 @@ since a confined session is granted its worktree's `.lym`.
   Its toolchain parent is `lymdirs.OwnFarmToolchainDirName`.
   The server mounts both, in its own mount namespace, at the `/srv` paths `lymdirs` names beside them.
 - The own-user farm server's status directory `lymdirs.OwnFarmStatusDirName` holds the record of its runs for peers.
-  On a machine with the farm user that record lies in `lymdirs.FarmStatusDir`, outside every user's state directory,
-  since the farm user writes it and the operator's user reads it.
+  On a machine with the farm user that record lies in `lymdirs.FarmStatusDir`,
+  outside every user's state directory, since the farm user writes it and the operator's user reads it.
   The server is its one writer and replaces it whole through a rename,
   since a reader of another user may make no lock file there.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
-  Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
+  Each record there is Go-written JSON read and rewritten through `internal/state`,
+  so an unknown key survives a rewrite.
   The farm server's status record above is the one exception.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
 - A cached status line is no record: it is a plain-text file, the due Unix second then the line.
   It is replaced atomically and takes no lock, since the launch's status line shell command reads it.
-- A move of state from a hub's `.lym` to the machine-wide directory keeps every hub's older copy readable across the upgrade.
+- A move of state from a hub's `.lym` to the machine-wide directory keeps every hub's older copy readable
+  across the upgrade.
   The Claude usage record takes the newest per-hub reading once, and a per-hub usage-limit block counts until it passes.
 
 ## Temp root
 
 Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir; never `os.TempDir()`. (test)
 
-A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`.
-It never lives directly in the system temp directory.
+A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`,
+never directly in the system temp directory.
 
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
   On Windows the system temp directory is already per user.
-  The root is created 0700 and refused unless it is a real directory owned by the user; a refused root creates nothing.
+  The root is created 0700 and refused unless it is a real directory owned by the user;
+  a refused root creates nothing.
 - Each process has one run directory below the root, named `r` plus four random lower-case letters or digits.
   It is created 0700 with `os.Mkdir`; a taken name is retried up to a bound and then refused, naming the root.
   The directory holds a lock file its process holds until it removes the directory.
@@ -185,7 +201,8 @@ It never lives directly in the system temp directory.
 - A session directory is named `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded.
   No code makes one; the sweep handles those already under the root.
   The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
-- A process takes a lym root as its own when its system temp directory is already a run or session directory under it.
+- A process takes a lym root as its own
+  when its system temp directory is already a run or session directory under it.
   It makes its run directory beside the parent's, so nesting never pushes a tmux socket path past the `sun_path` limit.
   No code hands a child a `TMPDIR` that is not a run directory or a session directory.
 - `testmain.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
@@ -194,9 +211,11 @@ It never lives directly in the system temp directory.
   It also removes a session directory, with its owner file, once the owner path the file names is gone.
   It keeps a session directory with no owner file.
   It also removes an owner file whose session directory is gone.
-  It never reads inside a live run directory and never touches an unprefixed entry or a link, nor any file but a session directory's owner file.
+  It never reads inside a live run directory and never touches an unprefixed entry or a link,
+  nor any file but a session directory's owner file.
 - Creel's per-hub socket is `creel/<shortname>-<h>/creel.sock` under the root, alone in its hub's directory.
-  The creel root `creel` and each hub's directory are created 0700 and refused unless they are real directories owned by the user.
+  The creel root `creel` and each hub's directory are created 0700
+  and refused unless they are real directories owned by the user.
   `creel` is an unprefixed entry, which `Root.Sweep` never touches, so it never removes a socket.
 - Bound: a killed process skips its removal.
   Its directory waits for the next start's sweep once the OS has released the lock.
@@ -220,8 +239,9 @@ A lock file is machine-local, so it never sits beside a tracked file.
   A `_lym` file's lock path comes from `lock.TrackedFileLockPath`, mirroring the file's path.
   A Bolt file's lock path comes from `lock.TrackedLockPath`, by name.
   Neither is ever `path + ".lock"` or `".swaplock"`.
-- A push lock lives in the git dir, and a push round's queued pushes and their outcomes live beside it
-  in the repository's common git dir, since every worktree and process of that repository shares the round.
+- A push lock lives in the git dir,
+  and a push round's queued pushes and their outcomes live beside it in the repository's common git dir,
+  since every worktree and process of that repository shares the round.
 - No `*.lock` or `*.swaplock` ignore in `.git/info/exclude` or a `.gitignore` hides a stray lock.
   A stray lock therefore shows in `git status`.
 - A test refuses a lock path built beside a file under `_lym` or in a Bolt checkout.
@@ -229,14 +249,15 @@ A lock file is machine-local, so it never sits beside a tracked file.
 
 ## Filesystem links
 
-Rule: Creating a filesystem link: only `internal/fslink`'s `CreateDirLink` or `CreateFileLink`; no `os.Symlink` or `os.Link` outside `internal/fslink`. (test)
+Rule: Creating a filesystem link: only `internal/fslink`'s `CreateDirLink` or `CreateFileLink`;
+no `os.Symlink` or `os.Link` outside `internal/fslink`. (test)
 
-Every filesystem link lym creates goes through `internal/fslink`'s `CreateDirLink` or `CreateFileLink`.
-They own the platform difference between link kinds.
+`CreateDirLink` and `CreateFileLink` own the platform difference between link kinds.
 
 - `CreateDirLink` links a directory, a junction on Windows and a symlink elsewhere.
 - `CreateFileLink` links a file as a symlink, and refuses on Windows, where a file symlink needs elevated privileges.
-- The scan in `internal/fslink/linkcalls_enforcement_test.go` parses every production Go file of the module, `tools/` included.
+- The scan in `internal/fslink/linkcalls_enforcement_test.go` parses every production Go file of the module,
+  `tools/` included.
   It sits in that package's small test binary rather than `cmd/lym`'s, so every task gate's guard step runs it.
   It reports each `os.Symlink` or `os.Link` call outside `internal/fslink`
   and the network module's owner, `lymnet/internal/links`, under any name the file binds `os` to.

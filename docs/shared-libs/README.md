@@ -2,15 +2,15 @@
 
 Loomyard's user-facing modules are self-contained.
 All of a module's *domain* logic and its deep test suite live in that module's package and nowhere else.
-What they share is a thin layer of **infrastructure plumbing**.
-These are mechanical helpers with no opinion about tasks, worktrees, or panes.
+What they share is a thin layer of **infrastructure plumbing**:
+mechanical helpers with no opinion about tasks, worktrees, or panes.
 See [overview.md](../overview.md).
 
-**The line we hold:** a shared lib does one mechanical thing.
-Examples are running a git command, taking a lock, resolving a config and reading a state file.
+**The line we hold:** a shared lib does one mechanical thing,
+such as running a git command, taking a lock, resolving a config or reading a state file.
 It carries *no* domain logic.
 The command *sequences* (which git calls, which lock files, which config keys) stay in the modules.
-Each shared lib also carries its own deep tests, so it is vetted plumbing, not an untested dependency.
+Each shared lib also has its own deep tests.
 
 The extraction order is tracked on the board.
 
@@ -41,8 +41,9 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
   `LYM_LOG_LEVEL`/`LYM_LOG_FILE` env vars activate it for entry points (e.g. `go test`) that bypass CLI flag parsing;
   every line also carries a process trace ID (`TraceID()`);
   `LYM_TRACE_ID` exports it so a spawned child continues its parent's trace;
-  independent of stderr verbosity, every Info+ record also lands in a durable, `AnchorPath()`-anchored sink (`.lym/logs`);
-  the sink is opened, appended to and closed per record rather than held open, and swept at exit by trace group and last activity;
+  whatever the stderr verbosity, every Info+ record also lands in a durable, `AnchorPath()`-anchored sink (`.lym/logs`);
+  the sink is opened, appended to and closed per record, not held open,
+  and swept at exit by trace group and last activity;
   its bounds come from `logger.yaml`, with a per-file size cap;
   under `go test` the sink requires the `LYM_TRACE=1` opt-in, alongside `LYM_LOG_LEVEL`/`LYM_LOG_FILE`, to activate
 - `internal/loggerconfig` — the `logger.yaml` loader for the trace-retention bounds;
@@ -57,12 +58,14 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
   the mapping to a stencil mode lives in `stencilstore.ModeFor`
 - `internal/buildvcs` — the running binary's VCS identity (`Identity`, `Running`);
   a stdlib-only leaf beside `internal/buildinfo`
-- `internal/dotgit` — the one `.git` parser: git dir, common dir, the repository test and the walk-up to a worktree root;
+- `internal/dotgit` — the one `.git` parser:
+  git dir, common dir, the repository test and the walk-up to a worktree root;
   a stdlib-only leaf
 - `internal/toolfloor` — the git and tmux version floor and its version-line parser, a stdlib-only leaf
 - `internal/gocmdenv` — the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module,
   a stdlib-only leaf
-- `internal/standalonestate` — pure derivation from an absolute target path to a `hash8` and its per-OS state directory;
+- `internal/standalonestate` —
+  pure derivation from an absolute target path to a `hash8` and its per-OS state directory;
   it creates nothing on disk
 - `internal/fswatch` — the one file-change event source over fsnotify:
   `Watch` delivers one event per create, write, rename or remove of a named entry and coalesces nothing,

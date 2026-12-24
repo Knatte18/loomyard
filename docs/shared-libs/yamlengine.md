@@ -1,8 +1,7 @@
 # `internal/yamlengine`
 
 A pure YAML engine for environment variable expansion and configuration reconciliation.
-The engine operates on `gopkg.in/yaml.v3` `yaml.Node` trees, supporting nested configuration structures.
-It performs no I/O — the caller supplies all input data.
+The engine operates on `gopkg.in/yaml.v3` `yaml.Node` trees.
 
 ## Exported functions
 
@@ -21,7 +20,8 @@ An empty or whitespace-only `src` is returned unchanged.
 
 **Environment variable grammar:**
 
-- **`${env:NAME}`** (required form): if `NAME` is absent from `env`, `Resolve` returns an error with message `unset required env var "NAME"`.
+- **`${env:NAME}`** (required form): if `NAME` is absent from `env`,
+  `Resolve` returns an error with message `unset required env var "NAME"`.
   If `NAME` is present, even as an empty string, its value is substituted.
 - **`${env:NAME:-default}`** (optional form): if `NAME` is absent from `env` or its value is empty,
   the literal text between `:-` and the closing `}` is substituted;
@@ -30,7 +30,7 @@ An empty or whitespace-only `src` is returned unchanged.
 **Default handling:**
 
 The default is taken literally: no trimming, no quote-stripping, no interpretation of special characters.
-Spaces, newlines (via `(?s)` in the regex), and all other text are preserved verbatim.
+Spaces and newlines are preserved; the regex matches newlines through `(?s)`.
 `${env:VAR:-}` is a valid optional form that yields an empty-string default.
 
 **Interpolation:**
@@ -43,7 +43,6 @@ url: https://${env:HOST:-localhost}:${env:PORT:-8080}
 ```
 
 Multiple markers in one value are all expanded.
-A value with no `${...}` marker remains a literal.
 
 **No recursion or escaping:**
 
@@ -52,11 +51,12 @@ Resolved text is never re-expanded;
 a resolved value that contains text matching the marker pattern stays a literal string.
 
 **Returns:** On success, the resolved YAML bytes.
-On error (e.g., a required env var is missing or YAML syntax is invalid), an error.
+On failure, an error, e.g. for a missing required env var or invalid YAML syntax.
 
 ### `Reconcile(template, existing []byte) (merged []byte, added, removed []string, err error)`
 
-Merges a template with existing user configuration, preserving template structure, comments, and key order while overlaying user values.
+Merges a template with existing user configuration:
+it overlays the user's values and keeps the template's structure, comments and key order.
 
 **Behavior:**
 
@@ -71,20 +71,20 @@ Merges a template with existing user configuration, preserving template structur
 
 **Key properties:**
 
-- Comments and key order always come from the template.
 - User values are preserved verbatim (not re-parsed or validated).
 - The merge is structural: it operates on key-path presence/absence, not on value content.
-- A key present with an empty value counts as "present" and is not reported missing.
 
 **Empty or absent existing:**
 
-If `existing` is empty, nil, or parses to an empty document, all template key-paths are reported as `added`, `removed` is empty, and the merged output equals the template.
+If `existing` is empty, nil, or parses to an empty document,
+all template key-paths are reported as `added`, `removed` is empty, and the merged output equals the template.
 This is the initialization/migration case.
 
 **Idempotence:**
 
 Calling `Reconcile` twice on the same inputs produces identical merged output and the same `added`/`removed` deltas.
-Running `Reconcile` on the output as the new `existing` with the same `template` yields no changes (zero `added` and `removed`).
+Running `Reconcile` on the output as the new `existing` with the same `template`
+yields no changes (zero `added` and `removed`).
 
 **Returns:**
 
@@ -100,7 +100,6 @@ Returns the leaf key-paths present in the template but absent from the existing 
 **Behavior:**
 
 Equivalent to the `added` set returned by `Reconcile`, without producing the merged bytes.
-Parses both trees, collects leaf key-paths, and returns keys in template but not in existing.
 
 A key present with an empty value counts as present and is NOT reported missing.
 
@@ -115,12 +114,16 @@ It returns the merged bytes plus the sorted dotted key-paths it inserted.
 **Behavior:**
 
 - The walk runs over the two node trees in parallel from the document root.
-- A template key the file's mapping lacks is appended to that mapping as a deep copy of the template's nodes, after the file's own keys, in template order.
-  The reported path is the inserted key's own path (`selvage.height_rows`, or `segment_colors` for a whole missing mapping), never its descendants.
+- A template key the file's mapping lacks is appended to that mapping as a deep copy of the template's nodes,
+  after the file's own keys, in template order.
+  The reported path is the inserted key's own path, never its descendants:
+  `selvage.height_rows`, or `segment_colors` for a whole missing mapping.
 - A template mapping whose file counterpart is also a mapping is recursed into.
 - A shape mismatch is an error naming the key-path and both shapes:
-  a scalar or null where the template holds a mapping, a mapping where it holds a scalar, or a non-mapping document root.
-- A key present with any other value, empty string and null included, keeps its value; a key the template lacks stays as the file has it.
+  a scalar or null where the template holds a mapping,
+  a mapping where it holds a scalar, or a non-mapping document root.
+- A key present with any other value, empty string and null included, keeps its value;
+  a key the template lacks stays as the file has it.
 - A present sequence is carried whole; nothing is filled inside its elements.
   A template key missing inside a list element stays missing, for `MissingKeys` to report.
 - An empty or comments-only `existing` returns the template bytes verbatim, reporting every top-level template key.
@@ -134,7 +137,8 @@ and its `added` lists keys inside list elements it never fills.
 
 ### `FollowTemplate(base, template, existing []byte, haveBase bool) ([]byte, FollowReport, error)`
 
-Carries a template change into `existing`, an operator-owned file seeded from an earlier template, and keeps every value the operator set.
+Carries a template change into `existing`, an operator-owned file seeded from an earlier template,
+and keeps every value the operator set.
 `base` is the template the file last followed.
 `haveBase` false says the file has no record of one, so `base` is not read.
 
@@ -154,7 +158,8 @@ Carries a template change into `existing`, an operator-owned file seeded from an
   A changed one is re-encoded, which keeps its comments, each node's style and a long flow mapping on one line.
   The re-encoding drops the blank lines between entries.
   A unit copied in from the template carries none of its comments.
-- A document whose top level is not a mapping is an error naming the document, and an error caused by `base` wraps `ErrInvalidBase`.
+- A document whose top level is not a mapping is an error naming the document,
+  and an error caused by `base` wraps `ErrInvalidBase`.
 
 **Returns:** the followed bytes and a `FollowReport`, or an error.
 The report lists the `Added`, `Updated` and `Removed` units and the kept `Differs`, each sorted.
@@ -175,9 +180,7 @@ It mutates only the requested leaf keys, and it routes every write through the t
    see "Orphan-key preservation" below.
 3. Validates every `pairs[i].Key` against the template's leaf-key set.
    If any requested key is absent from that set, the whole call is rejected and no mutation occurs.
-   `SetResult.Unknown` holds the sorted, deduplicated list of absent requested keys.
-   `SetResult.Known` holds the template's full sorted leaf-key set, for building a "known keys are..." error message.
-   `SetResult.Merged` is nil.
+   The result then holds `SetResult.Unknown` and `SetResult.Known`, and `SetResult.Merged` is nil.
 4. Otherwise applies every pair to the working tree in order, so a later pair for a repeated key wins.
    It then marshals the mutated tree into `SetResult.Merged`.
 
@@ -194,21 +197,20 @@ The comment is set by direct assignment on every call, never appended,
 so a repeat call against a file that already carries the marker adds nothing.
 This is what makes a preserving `--set` idempotent:
 calling `SetValues` again with the previous call's `Merged` as `existing` reproduces byte-identical output.
-`SetResult.Preserved` reports the sorted list of top-level keys preserved this way, nil or empty when none.
 
 **Key properties:**
 
-- A `pairs` entry whose key is absent from the template's leaf set rejects the whole call via `Unknown` and `Known`, with no mutation.
-  Only keys explicitly passed in `pairs` are validated: a key the user did not ask to touch is never subject to this check.
+- Only keys explicitly passed in `pairs` are validated:
+  a key the user did not ask to touch is never subject to this check.
 - The `KV` struct holds a single requested `pairs` entry.
   `Key` is a dotted leaf key-path such as `level1.level2.key`, and `Value` is the raw string to store.
 - The `SetResult` struct holds the outcome of a call:
   `Merged` is the new file bytes, valid only when `Unknown` is empty;
   `Unknown` is the sorted, deduplicated list of requested keys absent from the template;
-  `Known` is the template's full sorted leaf-key set;
+  `Known` is the template's full sorted leaf-key set, for building a "known keys are..." error message;
   `Preserved` is the sorted list of orphaned top-level keys carried through, nil or empty when none.
 
-**Returns:** A `SetResult` as described above,
+**Returns:** A `SetResult`,
 or an error if YAML parsing or marshaling fails.
 
 ## Key-path notation
@@ -226,7 +228,8 @@ items[0].name       # nested: items → [0] → name
 **Pure engine, I/O in callers:**
 
 The engine performs no file I/O, does not access the OS environment, and does not make any external calls.
-It is a pure function of its inputs: the YAML bytes, the environment map (for `Resolve`), and the template (for `Reconcile`).
+It is a pure function of its inputs:
+the YAML bytes, the environment map (for `Resolve`), and the template (for `Reconcile`).
 This makes the engine reusable, unit-testable, and deterministic.
 
 **Node-based for nesting:**
@@ -239,4 +242,4 @@ Typed wrappers unmarshal the resolved YAML into their own structs, enabling each
 `Resolve` takes env as a map parameter;
 the caller is responsible for populating it.
 `internal/envsource.Build()` is the single place that sources environment variables (`.env` plus OS overlay),
-which keeps env-sourcing policy centralized and swappable.
+which keeps env-sourcing policy central and swappable.

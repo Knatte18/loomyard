@@ -3,29 +3,23 @@
 The **entry gate** from "the process started somewhere" to the coordinates of a legal lym worktree.
 It returns those coordinates, or the reason the directory is not a lym worktree.
 It owns no geometry and constructs no path from a structural token.
-It resolves the active `Location` from a working directory.
-It exposes the typed accessors every caller derives from that `Location`.
 
 **Dependency direction (test-enforced):** the package's imports are capped at an allowlist.
 The allowlist is the standard library, `internal/dotgit` and the leaf that names a worktree's records sibling.
 With no `gitexec` import the package cannot spawn git: it finds the worktree root in-process.
-This ceiling keeps `fabricengine` → `logger` → `lymcwd` acyclic.
+This cap keeps `fabricengine` → `logger` → `lymcwd` acyclic.
 A wider import set would risk a cycle back through a package `lymcwd` sits below.
-The Go compiler does not enforce the cap.
-`TestLeafInvariant_AllowlistOnly` in `internal/lymcwd/leaf_enforcement_test.go` does:
-an out-of-allowlist import that creates no cycle compiles fine.
+The Go compiler does not enforce the cap,
+so an out-of-allowlist import that creates no cycle compiles fine.
+`TestLeafInvariant_AllowlistOnly` in `internal/lymcwd/leaf_enforcement_test.go` enforces it.
 
 ## The problem
 
 The cwd-≠-worktree-root bug recurs because path math is scattered.
 Each module re-derives the relationship between the worktree root and the cwd ad hoc.
-A single, minimal resolver makes correctness structural, not a matter of discipline — but it stops there.
-Every per-module path (records siblings, junctions, `_lym/plan`) is built by the module that owns it.
-The module joins it onto the coordinates `lymcwd` hands back.
+A single, minimal resolver makes correctness structural, not a matter of discipline.
 
 ## Exported API
-
-`internal/lymcwd` resolves a working directory into a `Location`, then exposes the few coordinates derived from it.
 
 ### `Getwd() (string, error)`
 
@@ -44,7 +38,8 @@ It finds the worktree root in-process through `internal/dotgit`.
 It reads the worktree's recorded `.lym-anchor` marker for `AnchorRel`.
 It then requires `cwd` to equal the anchored directory exactly: the strict cwd gate.
 The walk to the worktree root starts from `cwd` with its symlinks resolved, as `git rev-parse --show-toplevel` does.
-A hub reached through a symlinked path, to the root or below it, therefore gets the same `Location` as through its real path.
+A hub reached through a symlinked path, to the root or below it,
+therefore gets the same `Location` as through its real path.
 
 **Returns:** On success, the resolved `*Location`.
 On failure, one of two errors:
@@ -55,9 +50,6 @@ On failure, one of two errors:
   It arrives wrapped in an `*AnchorGateError`, whose text adds the likely cause, a kept `cd`, and the way forward.
   Its `Refusal` field is the error without those two, for a process whose cwd no shell chose,
   and its `AnchorDir` field is the anchored directory.
-
-`Resolve` does NOT check for `_lym/`;
-that stays in `internal/configengine`.
 
 ### The recorded anchor
 
@@ -79,7 +71,8 @@ Only `fabricengine` writes the marker or reads it from git; `lymcwd` reads the w
 Builds the `Location` of the worktree `name` in the hub at `hubPath`.
 It reads that worktree's anchor in the order above.
 It applies no cwd gate and spawns no git.
-It needs neither the worktree nor its records sibling to exist: with both absent, the anchor is the board marker's value or `"."`.
+It needs neither the worktree nor its records sibling to exist:
+with both absent, the anchor is the board marker's value or `"."`.
 It is how production code outside `lymcwd` gets the `Location` of a worktree other than the acting one.
 
 `NamedWorktreeForWrite(hubPath, name)` is the same for a caller that places files under the anchor:
@@ -100,8 +93,8 @@ It never applies to internal sibling-layout construction above a subpath anchor.
 Builds the `Location` of the worktree whose anchored directory or records sibling holds `cwd`.
 It accepts the anchored directory, any directory below it, and any directory in the worktree's records sibling;
 a cwd in a records sibling resolves to the `Location` of the worktree the sibling belongs to.
-It serves a verb that only reads, or rewrites only files its caller names, which a session runs from wherever its harness moved the cwd,
-such as a directory in the records sibling.
+It serves a verb that only reads, or rewrites only files its caller names,
+which a session runs from wherever its harness moved the cwd, such as a directory in the records sibling.
 A cwd elsewhere in the worktree is `ErrCwdOutsideAnchor`, naming the anchored directory.
 
 ### `ResolveInside(cwd string) (*Location, error)`
@@ -128,17 +121,17 @@ and the worktree path is a direct child of `HubPath` by construction.
 ### `Location` methods
 
 - **`WorktreePath() string`** — `filepath.Join(HubPath, WorktreeName)`.
-  The path to this worktree: a direct child of the hub.
+  The path to this worktree.
 - **`AnchorPath() string`** — `filepath.Join(WorktreePath(), AnchorRel)`.
-  The anchored subpath lym operates at within this worktree;
-  under the strict cwd gate this equals `cwd` after a successful `Resolve`.
+  The anchored subpath lym operates at within this worktree.
 
 The package exports no other accessor, records path, junction path, or per-module subdirectory constructor;
 see "What moved out" below.
 
 ## What moved out
 
-Every per-module durable-storage subdirectory (`_lym/plan`, `_lym/weaver`, and the rest) is that module's own private relative-path constant.
+Every per-module durable-storage subdirectory, such as `_lym/plan` or `_lym/weaver`,
+is that module's own private relative-path constant.
 The owning module joins it onto `AnchorPath()` directly, never through a `lymcwd` function call.
 Records-sibling paths and junction construction belong to `internal/fabricengine`,
 as do the prime and sibling-worktree lookups they are built from (for example `RecordsWorktree` and `WorktreePath`).
@@ -149,12 +142,11 @@ See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) for the pe
 ## Design principles
 
 **Geometry-only, minimal.** `lymcwd` answers *where a legal worktree's coordinates are*, never *what lives inside it*.
-Every other module builds its own paths, joined onto the coordinates `lymcwd` resolves.
 
 **Single call per invocation.**
 Most call sites invoke `Resolve(cwd)` once at the start of a command and re-use the returned `Location` throughout.
 
-**Config resolution stays cwd-authoritative.** `lymcwd.Resolve` is geometry-only and does NOT check for `_lym/`.
+**Config resolution stays cwd-authoritative.** `lymcwd.Resolve` does NOT check for `_lym/`.
 `internal/configengine.FindBaseDir` enforces the cwd-authoritative config invariant: `_lym/` must exist at cwd.
 
 ## An infrastructure exception, not a permanent home
@@ -175,7 +167,8 @@ The scan is a substring check on the raw file bytes, after blanking comments.
 It fails the build if either token appears in a non-test `.go` file outside the allowlist.
 
 **`TestEnforcement_GeometryLiterals` (geometry-literal construction ban):**
-The policed geometry path tokens are `_bolt`, the records-sibling suffix, `-LYMHUB`, `_portals`, `_launchers`, `_lym` and `.lym`.
+The policed geometry path tokens are
+`_bolt`, the records-sibling suffix, `-LYMHUB`, `_portals`, `_launchers`, `_lym` and `.lym`.
 A token may appear as a string literal in a **path-construction context** only in its registered owner directory.
 A sanctioned dual-owner token has two owner directories.
 Path-construction contexts are:
@@ -190,7 +183,7 @@ Test files (`*_test.go`) are excluded from the scan;
 test geometry is a code-review obligation, not machine-enforced.
 A `scanned_non_empty` sub-test guards against a misconfigured walk that would silently produce a vacuous pass.
 
-A separately filed test, `TestLeafInvariant_AllowlistOnly` in `leaf_enforcement_test.go`, enforces the import cap described above.
+**`TestLeafInvariant_AllowlistOnly` (import cap):**
 It walks the package's own production `.go` files and fails on any import outside the allowlist.
 
 See [PATTERN.md](../../PATTERN.md) for the full invariant specification.

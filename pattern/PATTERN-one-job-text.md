@@ -32,6 +32,8 @@ the registered stencils, the orch role and its files, the deployed specs, the bo
   Its first row is the edit rule, owned by each engine's edit-directive copy.
   The change that merges a job's copies into one text adds the job's row.
 - Bound: a rule retold in words that avoid every phrase passes both scans,
-  and so do instruction text held in a Go string and a hub's own edited copy of a stencil; review holds those.
+  and so do instruction text held in a Go string and a hub's own edited copy of a stencil;
+  review holds those.
   The scan also cannot tell a raised or added entry of `repeatedLineList` from one listed when the scan began,
-  so such a change passes, and review holds the list closed.
+  so such a change passes,
+  and review holds the list closed.

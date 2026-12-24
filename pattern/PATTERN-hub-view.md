@@ -1,12 +1,12 @@
 # PATTERN-hub-view
 
-A browser page of lym is served by one server, the hub view's, and what a page changes it changes through two routes only.
+One server, the hub view's, serves every browser page of lym,
+and a page changes things through two routes only.
 
 ## Serving a browser page
 
-Rule: Serving a browser page: only `lym view`'s one machine-wide loopback server, cookie token, own-origin CSP; its actions run lym verbs as children from its action table, board writes in process. (test)
-
-Each clause below names what holds it.
+Rule: Serving a browser page: only `lym view`'s one machine-wide loopback server, cookie token, own-origin CSP;
+its actions run lym verbs as children from its action table, board writes in process. (test)
 
 - One server: no package but `internal/hubview` starts an HTTP server.
   `TestBrowserServer_OnlyTheHubViewStartsOne` in `cmd/lym` holds it.
@@ -16,6 +16,6 @@ Each clause below names what holds it.
   the action tests in `internal/hubview` hold it, such as `TestCheckRunAction`.
 - Board writes run in process through `Board.Expecting` and the board's exported methods, under the server's action hold:
   `TestBoardWrites` in `internal/hubview` holds it.
-- A setting written through the hub's own function, as the autonomy switch does, is the one other write.
+- The one other write is a setting written through the hub's own function, as the autonomy switch does.
   Review holds that no more are added.
-- Bound: the scan sees the named constructors of `net/http` only, so a server built another way is review's to find.
+- Bound: the scan sees only the named constructors of `net/http`, so review must find a server built another way.

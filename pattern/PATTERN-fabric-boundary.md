@@ -1,39 +1,46 @@
 # PATTERN-fabric-boundary
 
-Running git on warp or weft: only `internal/fabricengine`, in-process; destroying only in its `destroy.go`, hub writes via a hub `os.Root`, store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`, the board branch's history rewrite only in `boltsquash.go`.
+Running git on warp or weft: only `internal/fabricengine`, in-process;
+destroying only in its `destroy.go`, hub writes via a hub `os.Root`,
+store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`,
+the board branch's history rewrite only in `boltsquash.go`.
 
 ## Fabric vocabulary
 
 Rule: Naming the wired composite: "fabric". (test)
 
-**Fabric** names the wired composite.
-**warp** and **weft** name the two sides, used only where they must be told apart.
+**warp** and **weft** name its two sides, used only where they must be told apart.
 "repo" alone never substitutes for warp.
-**`host` is retired** in the fabric sense, everywhere.
+`host` is retired in the fabric sense, everywhere.
 
 - Owner set (bare weft and warp carve-out):
-  `fabricengine`, `fabriccli`, `fabriclayout`, `fabriccore`, `weftname`, `gitkit`, `hubforge`, `boardengine`, `configsync`, `fabricvocab`.
+  `fabricengine`, `fabriccli`, `fabriclayout`, `fabriccore`, `weftname`, `gitkit`, `hubforge`, `boardengine`,
+  `configsync`, `fabricvocab`.
 - `internal/fabricvocab` is the home of the predicates the scan and the plan check share; neither declares its own.
-- Scope of the bare weft and warp rule outside the owner set:
+- Outside the owner set, the bare weft and warp rule covers:
   - every `*_test.go` file anywhere in the module;
   - every non-test `.go` file under `internal/`, `lymnet/` and the doc roots;
   - every `.md` and `.yaml` file under `contracts/`, `docs/`, `plugins/` and `cmd/`;
   - every `.md` file under `internal/`;
   - `README.md`:
-    it may spell the public records repository's proper name `loomyard-weft` (`fabricvocab.BareTokenInRootDoc`);
-    it carries no other side token.
-- Skipped: `_lym`, `.lym` and the repo-root `sandbox/` fixture tree, matched on the path's first segment;
-  also skipped are the paths in `vocabScanAllowlist` in `internal/lymcwd/enforcement_test.go`.
+    it may spell the public records repository's proper name `loomyard-weft` (`fabricvocab.BareTokenInRootDoc`),
+    and it carries no other side token.
+- The scan skips `_lym`, `.lym` and the repo-root `sandbox/` fixture tree, matched on the path's first segment,
+  and the paths in `vocabScanAllowlist` in `internal/lymcwd/enforcement_test.go`.
 - `internal/configsync` keeps a narrower carve-out in its test files too:
   string literals and comments may name the sides, identifiers may not.
 - A non-owner file carries no side-named spelling, owner-set exports included.
 - `internal/weftname` is imported only from the owner set and from `internal/lymcwd`;
   `lymcwd` names a worktree's own anchor marker through `weftname.SiblingPath`.
-- Enforced by `TestEnforcement_FabricVocabulary`, which `internal/lymcwd/vocabscan_test.go` backs with fixtures.
+- `TestEnforcement_FabricVocabulary` enforces the vocabulary,
+  and `internal/lymcwd/vocabscan_test.go` backs it with fixtures.
 
 ## Git through fabric
 
-Rule: Running git on warp or weft: only `internal/fabricengine`, in-process; destroying only in its `destroy.go`, hub writes via a hub `os.Root`, store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`, the board branch's history rewrite only in `boltsquash.go`.
+Rule: Running git on warp or weft: only `internal/fabricengine`, in-process;
+destroying only in its `destroy.go`, hub writes via a hub `os.Root`,
+store gc, repack, reflog and archive-tag expiry only in `housekeeping.go`,
+the board branch's history rewrite only in `boltsquash.go`.
 
 Held by review alone; no test enforces it.
 
@@ -46,7 +53,8 @@ The entry binds lym's own code only.
 - Weft-internal git and warp-to-weft topology both go through `fabricengine` only;
   read-only verbs (SHA, `status --porcelain`) are exempt.
 - The weft commit is Go calling the engine at a boundary the run controls.
-  Code that writes into `_lym` through the junction never commits it, and code that commits to warp never commits weft.
+  Code that writes into `_lym` through the junction never commits it,
+  and code that commits to warp never commits weft.
 - Code outside the `lym` binary is not bound.
   Its one raw-git mutation is the stranded-branch exception:
   deleting a local warp branch a failed step's trace proves was created.
@@ -56,8 +64,8 @@ The entry binds lym's own code only.
 
 - **Board carve-out:** `boardengine` may write to `weft:main` from any worktree or session, always through `Bolt`.
 - Every weft-commit caller passes a positive-only file list via `fabriclayout.ScopedPathspec`.
-- `fabriclayout.StructuralNeverCommittedDirs` paths route to a third bucket in `fabriclayout.ClassifyPaths`,
-  and `Commit` hard-errors on a non-empty third bucket.
+- `fabriclayout.ClassifyPaths` routes `fabriclayout.StructuralNeverCommittedDirs` paths to a third bucket,
+  and `Commit` hard-errors when that bucket is non-empty.
 - `Commit` refuses, before any lock, a commit that would add a new path `internal/secretpath` matches,
   over lym's shipped patterns and the ones `fabric.secret_paths` adds.
 - A push of a code branch refuses the same paths in every commit origin lacks, whoever made the commit,
@@ -96,10 +104,12 @@ The entry binds lym's own code only.
   A rolled-back `Add` also deletes the warp branch it created, locally only:
   `Add` pushes nothing, so no origin branch is its to delete.
 - `Cleanup` with its remote flag also takes a weft branch that only origin holds.
-  It leaves out the branch of a run another machine owns.
-  It also leaves out the branch of a slug that origin's run ledger holds and the local one lacks.
-  It also leaves out a branch whose name, its records suffix removed,
-  ends in the slug of a run that stands or that another machine owns.
+  It leaves out:
+  - the branch of a run another machine owns;
+  - the branch of a slug that origin's run ledger holds and the local one lacks;
+  - a branch whose name, its records suffix removed, ends in the slug of a run that stands
+    or that another machine owns.
+
   Any other branch whose run stands at its entry in origin's run ledger is listed as skipped and kept.
   So is a branch whose slug has a local set-aside tag on a commit carrying the review mark, since its author owns it.
   The runs are read again under the teardown lock.
@@ -118,29 +128,31 @@ The entry binds lym's own code only.
 `internal/fabricengine/destroy.go` is the only file in `package fabricengine` permitted a destructive primitive.
 There are two exceptions.
 The allowlisted leased push of `boltsquash.go` rewrites the board branch's history.
-The leased delete of the records store's archive tags on origin in `housekeeping.go` passes the destructive guard
-through a token-scoped exemption, which admits that one call and no other banned token.
+The leased delete of the records store's archive tags on origin in `housekeeping.go`
+passes the destructive guard through a token-scoped exemption,
+which admits that one call and no other banned token.
 
 - The gate binds the deletion of a path or a branch:
   a worktree, a pair's directory, link or leftover, and a branch, locally or on a remote.
   Every executor of such a deletion checks, in order, stopping at the first failure:
   containment, ownership, dirtiness, force.
   There are three exceptions.
-  `removeWorktreeLeftover` keeps containment through `os.Root`,
-  and it takes ownership and dirtiness from the gated `git worktree remove` its caller just ran on the same target.
-  A records worktree directory left on disk by an earlier removal's git run reaches it with no git run in the same call:
-  the records repository no longer lists the path, and a directory holding a `.git` directory is refused.
-  On a permission failure it makes every directory under the target owner-writable through the same `os.Root`;
-  it then tries once more.
-  `Topology.RemoveStrayTaskPath` reaches the same delete with no git run before it:
-  its caller proves ownership;
-  the proof is a run that created the pair at that path or an operator who asked to remove the slug's pair;
-  the function refuses a registered linked worktree and a directory holding a `.git` entry,
-  and `--force` and dirtiness do not apply.
-  `Add` reaches the same delete for a directory at the task worktree path through `removeIgnoredTaskPath`:
-  the proof is `git check-ignore` ignoring every file under it;
-  the function refuses a registered linked worktree and a directory holding a `.git` entry at any depth,
-  and `--force` and dirtiness do not apply.
+  - `removeWorktreeLeftover` keeps containment through `os.Root`,
+    and it takes ownership and dirtiness from the gated `git worktree remove` its caller just ran on the same target.
+    A records worktree directory left on disk by an earlier removal's git run
+    reaches it with no git run in the same call:
+    the records repository no longer lists the path, and a directory holding a `.git` directory is refused.
+    On a permission failure it makes every directory under the target owner-writable through the same `os.Root`;
+    it then tries once more.
+  - `Topology.RemoveStrayTaskPath` reaches the same delete with no git run before it:
+    its caller proves ownership;
+    the proof is a run that created the pair at that path or an operator who asked to remove the slug's pair;
+    the function refuses a registered linked worktree and a directory holding a `.git` entry,
+    and `--force` and dirtiness do not apply.
+  - `Add` reaches the same delete for a directory at the task worktree path through `removeIgnoredTaskPath`:
+    the proof is `git check-ignore` ignoring every file under it;
+    the function refuses a registered linked worktree and a directory holding a `.git` entry at any depth,
+    and `--force` and dirtiness do not apply.
 - Some primitives that move or delete a ref, or reset an index or a worktree, run outside the gate.
   So does the prune of a worktree registration, which holds no work.
   Each such primitive meets a guard of its own in the gate's place, and its doc comment names that guard.
@@ -164,36 +176,40 @@ through a token-scoped exemption, which admits that one call and no other banned
 ### Store housekeeping
 
 The hub's code store and records store never auto-gc.
-Only `internal/fabricengine/housekeeping.go` runs `gc` or `repack` on them, expires reflog entries after a Bolt's realign,
-deletes their local archive tags, or writes their `gc.*` and `maintenance.*` keys.
+Only `internal/fabricengine/housekeeping.go` runs `gc` or `repack` on them,
+expires reflog entries after a Bolt's realign, deletes their local archive tags,
+or writes their `gc.*` and `maintenance.*` keys.
 It is also the one file that expires the records store's archive tags on origin,
 past `fabric.origin_archive_tag_retention_days`.
 
 - Both stores hold more unreferenced loose objects than git's auto-gc threshold,
   so a commit, merge or fetch by an agent or the operator would otherwise start a detached repack under live steps.
-- `Topology.Add` sets `gc.auto=0` and `maintenance.auto=false` in both stores' shared config.
-  It does so once its pre-flight refusals pass.
-  `maintenance.auto=false` stops git's post-command `git maintenance run --auto`.
-  Its repack tasks under a `geometric` or `incremental` `maintenance.strategy` are outside `gc.auto`'s control.
+- `Topology.Add` sets `gc.auto=0` and `maintenance.auto=false` in both stores' shared config,
+  once its pre-flight refusals pass.
+  `maintenance.auto=false` stops git's post-command `git maintenance run --auto`,
+  whose repack tasks under a `geometric` or `incremental` `maintenance.strategy` are outside `gc.auto`'s control.
 - `Topology.Remove` runs `housekeepStores` after a successful teardown:
   it sets the keys again, then compacts each store in the foreground, best-effort.
   A refused or failed Remove runs none of it, so the `PATTERN-pair-remote` order is untouched.
 - A store gets the daily compaction once its last one is a day old,
   its last runs recorded under the hub's board-level `.lym` in `lymdirs.HousekeepingDirName`.
-  The pruning full gc is recorded apart, and also runs on the first removal with no other pair live once it is a day old,
+  The pruning full gc is recorded apart.
+  It also runs on the first removal with no other pair live once it is a day old,
   so a geometric repack earlier that day does not hold it off.
-  It first deletes each local `archive/` tag dated, by the commit it names, past `fabric.archive_tag_retention_days`,
+- The daily compaction first deletes each local `archive/` tag
+  dated, by the commit it names, past `fabric.archive_tag_retention_days`,
   and only one that origin holds at the same commit.
-  With `fabric.origin_archive_tag_retention_days` on, it also deletes local tags in the records store.
-  It deletes each one past that retention that origin no longer holds, since origin's expiry deleted it.
+  With `fabric.origin_archive_tag_retention_days` on, it also deletes local tags in the records store:
+  each one past that retention that origin no longer holds, since origin's expiry deleted it.
   The removed pair, a pending or running teardown, or an origin records branch of its slug keeps such a tag.
   It reads origin only when a tag is past a retention, and an origin it cannot read keeps every tag.
   It then runs a full `git gc` while no other pair is live,
-  and otherwise a geometric repack with a multi-pack index, which deletes no object and is safe under concurrent git work.
+  and otherwise a geometric repack with a multi-pack index,
+  which deletes no object and is safe under concurrent git work.
 - The prime dobby's daily job runs `ExpireOriginArchiveTags`,
   which deletes the records store's archive tags on origin past `fabric.origin_archive_tag_retention_days`.
-  It keeps a tag whose date cannot be read and every tag of a slug with an origin records branch,
-  and its deletes are leased on the tag refs as it read them, in batches through the records store's push round.
+  It keeps a tag whose date cannot be read and every tag of a slug with an origin records branch.
+  Its deletes are leased on the tag refs as it read them, in batches through the records store's push round.
 - Between two daily compactions a store gets `git gc --auto`, and only while no other pair is live.
 - Another pair counts as live while an in-flight probe reports its live reed session or fails:
   a live step may hold objects no ref reaches yet, so no object is pruned then.
@@ -214,8 +230,8 @@ past `fabric.origin_archive_tag_retention_days`.
   so a worktree's admin entry stays under the destruction gate.
 - Housekeeping's archive tag deletes are irreversible once origin's copy is gone, so the lease is their gate.
   Every delete, local or on origin, names the commit it read, so git refuses a tag that moved since.
-  The destructive guard bans the origin delete's call token in every file of the package.
-  That includes the whole-file allowlisted ones;
+  The destructive guard bans the origin delete's call token in every file of the package,
+  the whole-file allowlisted ones included;
   a token-scoped exemption lets `housekeeping.go` call it and holds every other banned token out of the file.
   `housekeeping.go` is the only file in the package that may hold that token.
   The deletes need no containment, ownership or dirtiness check of a path,
@@ -228,7 +244,8 @@ past `fabric.origin_archive_tag_retention_days`.
 
 ## Fabric isolation
 
-Rule: Changing fabric: it learns nothing of IDEs, shuttle, shed, the board or heddle; a module reaches fabric through a general seam, never one tailored to it.
+Rule: Changing fabric: it learns nothing of IDEs, shuttle, shed, the board or heddle;
+a module reaches fabric through a general seam, never one tailored to it.
 
 Fabric is `internal/fabricengine`, `internal/fabriccore`, `internal/fabriclayout` and `internal/fabriccli`:
 the paired worktrees, their branches and their git.

@@ -1,16 +1,19 @@
 # PATTERN-stencil-ownership
 
-Prompts, specs and stencils are read at call time via `stencilstore`, with one engine's wording only in its engine blocks,
-rendered for the launch's engine, and a spawned role's stencil renders the parent and edit directives.
+Prompts, specs and stencils are read at call time via `stencilstore`,
+with one engine's wording only in its engine blocks, rendered for the launch's engine,
+and a spawned role's stencil renders the parent and edit directives.
 
 ## Stencil ownership
 
-Rule: Reading prompt or spec: at call time via `stencilstore`, never embedded, bar the orch role, fixed in `contracts/orchrole` with no board copy; an instruction file points at another producer's format contract, never restating it.
+Rule: Reading prompt or spec: at call time via `stencilstore`, never embedded,
+bar the orch role, fixed in `contracts/orchrole` with no board copy;
+an instruction file points at another producer's format contract, never restating it.
 
 Held by review alone; no test enforces it.
 
-Every producer prompt and every deployed normative spec is read at call time from a told, absolute directory.
-None is read from embedded bytes.
+Every producer prompt and every deployed normative spec is read at call time from a told, absolute directory,
+never from embedded bytes.
 
 - `//go:embed` backs two seed-default registries:
   `contracts/stencils`'s producer prompts, and `contracts/specs`'s deployed normative specs.
@@ -18,7 +21,7 @@ None is read from embedded bytes.
   A hash-mismatched file is never overwritten in either, with no force-sync carve-out for specs.
 - Seed and refresh run once per process pre-run for both, never lazily inside `Read`.
 - A command that reads no stencils reads no specs either.
-  It may decline the pass entirely by carrying the skip annotation.
+  It may decline the pass by carrying the skip annotation.
   Declining is all-or-nothing per command and never defers seeding to a later or lazier point.
 
 ### The orch role
@@ -38,39 +41,52 @@ It never restates the format.
 
 ## Engine blocks
 
-Rule: Writing one engine's wording into a stencil, a spec or prompt text Go fills in: in that engine's engine block, with a copy for every registered engine, read for the launch's engine by `internal/stencilstore`'s one resolver; Go text is chosen per engine or worded for any engine. (test)
+Rule: Writing one engine's wording into a stencil, a spec or prompt text Go fills in:
+in that engine's engine block, with a copy for every registered engine,
+read for the launch's engine by `internal/stencilstore`'s one resolver;
+Go text is chosen per engine or worded for any engine. (test)
 
-- An engine block is the bare `{{template "engine-<block>"}}` include, with one copy per engine at `engine/<engine>/<block>.md`.
+- An engine block is the bare `{{template "engine-<block>"}}` include,
+  with one copy per engine at `engine/<engine>/<block>.md`.
   A copy is read without its final newline, so a block can stand inside a sentence as well as on lines of its own.
 - A seat stencil's blocks resolve through `stencilstore.ReadSet`;
   a producer that fills a stencil or a fragment with no include map reads it through `stencilstore.ReadForEngine`,
   for the engine its model choice resolves to.
   A rubric is read the same way, for the engine of the seat it is rendered for.
-  A text for a run's parent, whose engine the producer does not know, is read for no engine and includes no engine block.
+  A text for a run's parent, whose engine the producer does not know,
+  is read for no engine and includes no engine block.
 - A fragment is another stencil included with the bare `{{template "<name>"}}`.
   It may include engine blocks and one more fragment, which includes engine blocks alone;
   `internal/stencilstore` refuses a fragment nested deeper.
 - A Codex copy says what the Claude copy says in Codex's terms:
-  a fresh subagent is `spawn_agent` with `fork_turns: "none"`, a fork is `spawn_agent` with `fork_turns: "all"`,
-  waiting is `wait_agent`, an edit is `apply_patch`, a read is a read-only shell command,
-  "your system prompt" is "your developer instructions", and a question for the operator in interactive mode is asked in the pane.
+  a fresh subagent is `spawn_agent` with `fork_turns: "none"`,
+  a fork is `spawn_agent` with `fork_turns: "all"`,
+  waiting is `wait_agent`,
+  an edit is `apply_patch`,
+  a read is a read-only shell command,
+  "your system prompt" is "your developer instructions",
+  and a question for the operator in interactive mode is asked in the pane.
 - Text that needs no tool name is worded for any engine instead, such as "spawn no fork or subagent".
 
 `contracts/stencils/engineterms_test.go` holds the rule over a closed term list:
-the Agent tool, `subagent_type`, fork subagents, the Skill, Read, Edit, Write, Grep and Glob tools, `AskUserQuestion`,
-"system prompt", and the Bash tool's `timeout` and `run_in_background`.
+the Agent tool, `subagent_type`, fork subagents, the Skill, Read, Edit, Write, Grep and Glob tools,
+`AskUserQuestion`, "system prompt", and the Bash tool's `timeout` and `run_in_background`.
 It fails on such a term in a stencil or spec outside `contracts/stencils/engine/claude/`,
 and in a production Go string literal outside `internal/shuttleengine/claudeengine/`.
-It skips the orch's places, `contracts/stencils/orch/`, `contracts/orchrole/` and the `internal/orch*` packages, since the orch stays on Claude,
+It skips the orch's places, `contracts/stencils/orch/`, `contracts/orchrole/` and the `internal/orch*` packages,
+since the orch stays on Claude,
 and the test-support kits under `internal/testkit/`, whose text reaches no launched prompt.
-An allowlist entry with a reason admits a Go literal that never reaches a Codex session; review holds the reason, not the scan.
+An allowlist entry with a reason admits a Go literal that never reaches a Codex session;
+review holds the reason, not the scan.
 The test also fails on an engine block some registered engine has no copy of.
 
 ## Parent directive
 
-Rule: Writing a spawned role's stencil: it renders the parent and edit directives; its skills and color go on the launch spec, never asked of the agent. (test)
+Rule: Writing a spawned role's stencil: it renders the parent and edit directives;
+its skills and color go on the launch spec, never asked of the agent. (test)
 
-A spawned role's top-level stencil renders the parent directive, and no stencil tells an agent to ask the operator;
+A spawned role's top-level stencil renders the parent directive,
+and no stencil tells an agent to ask the operator;
 the agent asks its parent.
 
 - An interactive role's questions are the one place a question reaches a person,
@@ -97,7 +113,8 @@ in the copy of the engine its launch resolves to.
 ### Role skills
 
 A spawned session's skills are typed:
-the spawner names each on the launch spec and lym delivers it, and no stencil asks the agent to load one.
+the spawner names each on the launch spec and lym delivers it,
+and no stencil asks the agent to load one.
 `contracts/stencils/roleskills_test.go` enforces it.
 
 ### Spawn color

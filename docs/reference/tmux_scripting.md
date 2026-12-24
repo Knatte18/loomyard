@@ -1,6 +1,5 @@
 # Scripting & Automation
 
-tmux supports scripting and automation commands.
 On Windows, tmux (the Windows port of tmux) is command-compatible.
 
 ## Window & Pane Control
@@ -126,7 +125,7 @@ tmux zoom-pane
 ## Pane Titles
 
 Programs running inside a pane can set the title via OSC escape sequences.
-PowerShell 7 does this automatically with the current working directory.
+PowerShell 7 sets it to the current working directory.
 
 ```powershell
 # Set a title on the active pane
@@ -253,8 +252,7 @@ tmux show-environment -g
 
 ## Format Variables
 
-The `display-message` command supports many format variables.
-Common ones include:
+Common format variables of `display-message`:
 
 | Variable | Description |
 |----------|-------------|
@@ -351,8 +349,6 @@ tmux wait-for mychannel                # Wait until channel is signaled
 
 ## Hooks (Event Callbacks)
 
-Hooks let you run commands automatically when events occur.
-
 ### Setting Hooks
 
 ```powershell
@@ -394,25 +390,23 @@ tmux set-hook -gu after-new-window
 tmux show-hooks
 ```
 
-**Important:** If you repeatedly call `set-hook -g` for the same event, tmux appends duplicate entries.
-Use `set-hook -gu` to clear the old hook before setting a new one, or check `show-hooks` to verify no duplicates.
+If you call `set-hook -g` again for the same event, tmux appends a duplicate entry.
+Clear the old hook with `set-hook -gu` before you set a new one, or check `show-hooks` for duplicates.
 
 ## Display Panes
 
-Show numbered overlays on all panes, then type a number to jump to that pane:
+Show a numbered overlay on every pane:
 
 ```powershell
 # Show pane number overlay (also: Prefix + q)
 tmux display-panes
 ```
 
-The overlay shows each pane's number according to `pane-base-index`.
+The numbers follow `pane-base-index`.
 Press a number key while the overlay is visible to switch to that pane.
 The overlay auto-dismisses after `display-panes-time` milliseconds.
 
 ## Run Shell
-
-Run an external command and display the output:
 
 ```powershell
 # Output appears in the status bar message area
@@ -589,7 +583,6 @@ tmux new-window -t 5
 ```
 
 Setting a window name with `-n` disables automatic renaming for that window.
-The foreground process name then does not overwrite the chosen name.
 
 ### split-window
 
@@ -635,7 +628,7 @@ tmux new-session -s work -n "editor"
 
 ## Target Syntax
 
-Many commands accept a `-t` flag to specify which session, window, or pane to act on:
+Many commands accept `-t`:
 
 ```powershell
 # Target a session by name
@@ -676,5 +669,3 @@ tmux -L work list-sessions
 
 # Default namespace is used when -L is not specified
 ```
-
-Namespaces keep tmux environments separate, for example one for development and one for monitoring.

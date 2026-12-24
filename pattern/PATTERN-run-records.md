@@ -1,8 +1,5 @@
 # PATTERN-run-records
 
-This cluster guards a run's friction note, usage record and project record:
-each has one writer, `internal/friction`, shed's usage writer or `lym loom decision add` or `replace`.
-
 ## Project record
 
 Rule: Changing a beam project's scope once its pawl run passed Preflight:
@@ -14,11 +11,12 @@ Held by review alone; no test enforces it.
 ## Friction capture
 
 Rule: Halting or crash-resuming a run:
-Go writes a note via `internal/friction`; none is deleted before a reflection covers it. (test)
+Go writes a note via `internal/friction`;
+none is deleted before a reflection covers it. (test)
 
 A copy of a run's notes is written only by `internal/friction`'s `CopyNotes`, so the notes keep their one writer.
 That holds for the copies batten's Land row hands on to the hub friction directory,
-and for the copies a dobby's reflection step makes from there into its attempt directory.
+and for those a dobby's reflection step makes from there into its attempt directory.
 The step deletes a note in the hub friction directory only once the reflection that covered it wrote its report;
 a reflection that timed out leaves every note for the next one.
 
@@ -39,7 +37,8 @@ which the status commit stages and whose `.tmp-*` names the records repository's
 Each has its one writer:
 `internal/burlerengine`'s ask record update, `shedrun.KeepLandingReport`, `internal/gatefixer`'s row store,
 `shedrun.WriteLandingRecord` and `shedrun.WriteIndexRow`.
-The row gate fixer records live in their kept subdirectory from spawn on, so a fixer's end, outcome and verdict reach the archive.
+The row gate fixer records live in their kept subdirectory from spawn on,
+so a fixer's end, outcome and verdict reach the archive.
 A review artifact added later, such as a Describe reviewer's findings, is kept in the run's tracked records too.
 
 Held by review alone; no test enforces it.

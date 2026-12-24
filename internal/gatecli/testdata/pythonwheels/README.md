@@ -1,7 +1,8 @@
 # Wheels of the farm's Python fixture
 
 pytest and the packages it needs on Linux with CPython 3.11 or newer,
-which the local package index of `farmpython_integration_linux_test.go` serves, so no lock, build or farm run reaches PyPI.
+which the local package index of `farmpython_integration_linux_test.go` serves,
+so no lock, build or farm run reaches PyPI.
 Each file is the wheel PyPI serves for its version, unchanged:
 
 | Wheel | SHA-256 |

@@ -13,7 +13,7 @@ Another module joins by a change to this entry.
 
 ## No denied recovery
 
-A way forward is performed by the agent that receives the refusal, and that agent's settings deny some commands.
+The agent that receives a refusal performs its way forward, and that agent's settings deny some commands.
 A refusal, stencil, spec or skill that offers one of them as a step strands the agent:
 it either breaks its settings or stops.
 When a recovery needs a denied step, lym performs it behind a guarded verb and the text names that verb.
@@ -30,7 +30,8 @@ An example is `lym weaver reset`.
   No refusal, stencil or spec names a raw module-wide `go` run as a way forward; the way forward is `lym gate test`.
   The raw `go` deny also refuses a command naming the slot, strand or prebuilt-binary variable,
   so no refusal, stencil or spec may spell one.
-- The computed-path `rm` deny, the `systemctl` sleep verbs behind flag words and the `tmux` and `script` deny are pattern-shaped.
+- The computed-path `rm` deny, the `systemctl` sleep verbs behind flag words
+  and the `tmux` and `script` deny are pattern-shaped.
   They stay outside the closed list and its token scan.
 - A form matches only as a whole command token sequence, so `git reset --keep` is not `git reset --hard`.
 - The scanned surface covers `contracts/specs/`, `contracts/stencils/` and `plugins/ly/skills/`.

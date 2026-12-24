@@ -30,14 +30,13 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and
   No test file's build constraint names a tier tag or `integration`, `tmux` or `llm`,
   so every tier compiles the same files;
   a platform term stays (`!windows`).
-  A support file holds no test function, such as `TestMain` and helpers, and names no tier.
-  Enforced over the whole tree at landing by `cmd/lym/tiertags_test.go`,
-  and over each card's changed test files by the `tiers` lint step when the hub lists it on its `card` key.
+  A support file, such as one of `TestMain` and helpers, holds no test function and names no tier.
+  `cmd/lym/tiertags_test.go` enforces this over the whole tree at landing,
+  and the `tiers` lint step over each card's changed test files when the hub lists it on its `card` key.
   Both call `internal/tierlint`'s one check of a file.
 - A `//lym:guard` test names its tier like any other test.
 - A test needing two substrates takes the higher tier.
-- `tier3` tests, and with them `internal/testkit/llmkit`, compile into every test binary of their package,
-  and no gate runs them.
+- `tier3` tests, and with them `internal/testkit/llmkit`, compile into every test binary of their package.
 - A test that reads `LYM_TEST_TIER` keys the Go test cache on it,
   so each tier's run of an unchanged binary misses the cache once.
 - A tier's command hands its packages to `go test` through `{test_targets}`.
@@ -45,7 +44,8 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier5`, and
   read from each test's `tiergate.Require`, or `tiercheck.Require` in the network module,
   so a pass starts no test binary without one, and a package's first test of a tier joins with no hand edit.
 - A `lym gate test` with no target and every whole tier run cover the network module,
-  and `lym gate test ./lymnet/<pkg>` runs one package of it; `./...` from the root holds none.
+  and `lym gate test ./lymnet/<pkg>` runs one package of it;
+  `./...` from the root holds none.
 
 ### Gate keys
 
@@ -73,8 +73,8 @@ No site spells a tier list, a scope or a test command.
 
 ### No gate runs `tier3`
 
-Every gate compiles the `tier3` tests, since every test binary holds them, and no gate runs them.
-Running it is the operator's call, because a `tier3` run needs a live LLM or desktop session,
+Every gate compiles the `tier3` tests, since every test binary holds them.
+Running them is the operator's call, because a `tier3` run needs a live LLM or desktop session,
 and an LLM run is billed and nondeterministic.
 
 ### `tier4` runs where a landing's change reaches
@@ -89,10 +89,12 @@ A change on GitHub's side shows at the next landing that reaches the verb.
 ### `tier5` runs at release
 
 `internal/farmlive`'s tests install, update and probe a built `lym` and serve it to a peer.
-They matter when a release goes out, and their package imports `internal/testkit/lymbin`, which puts it in nearly every impacted set.
+They matter when a release goes out,
+and their package imports `internal/testkit/lymbin`, which puts it in nearly every impacted set.
 
 - The package's tests name `tier5`, and no other package's do.
-- The hub sets `gate.tiers.tier5.manual`, and lists `tier5` on the task keys of scope `card`, `diff` and `own` it wants to prove a farm change,
+- The hub sets `gate.tiers.tier5.manual`,
+  and lists `tier5` on the task keys of scope `card`, `diff` and `own` it wants to prove a farm change,
   and on no key of scope `all` but `release`.
 - `gate.tiers.tier5.watch_paths` names the farm, release and peer code the tests reach, and the tests themselves.
   A task key's call runs `tier5` whole when the change touches one of those paths, and runs no test of it otherwise.
@@ -110,10 +112,12 @@ A tier run takes the slots its tier asks for, and the non-tier holders `internal
 An agent runs a module-wide or `tier2` test only through `lym gate test`, and never as a raw `go` run.
 A tagged gate run builds `lym` once and hands it to every package through the `LYM_PREBUILT_LYM` variable.
 It builds only when a test it runs may use the binary:
-a targeted package's test file imports `internal/testkit/lymbin`, or the kit's own directory is targeted;
-a target is a pattern such as `./...`, an import path or absent;
-a targeted directory or test file cannot be read or parsed;
-or the command takes no targets, so it runs whole.
+
+- a targeted package's test file imports `internal/testkit/lymbin`, or the kit's own directory is targeted;
+- a target is a pattern such as `./...`, an import path or absent;
+- a targeted directory or test file cannot be read or parsed;
+- or the command takes no targets, so it runs whole.
+
 `lymbin` returns that binary instead of building.
 A tagged hub run exports a path named by the binary's content,
 and `lym gate test` strips the trace id from `go test`'s environment.
@@ -138,24 +142,29 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 ## `tier0` tests spawn nothing
 
 - No `gitexec` run function, such as `gitexec.Run` or `RunGit`,
-  and no `exec.Command`, `CommandContext`, `execkit.Command` or `execkit.CommandContext`, appears in a file of `tier0` tests.
+  and no `exec.Command`, `CommandContext`, `execkit.Command` or `execkit.CommandContext`,
+  appears in a file of `tier0` tests.
   Each banned name is matched whole, so a longer name it only prefixes passes.
   Nor does `hubforge.NewHub`, `hubforge.CopyHub`, `hubforge.SharedHub` or a gitkit spawn.
-  Nor do the network module's `spawn.Command`, `spawn.Run`, `spawn.Start`, `spawn.Output` and `spawn.OutputQuiet`,
-  nor its `gitstore.Run`, `gitstore.InitEmpty`, `gitstore.TakePack`, `gitstore.CheckOutTree` and `gitstore.VersionLine`.
-  Nor do its test starts `farmstart.Run`, `farmstart.StartFarm`, `farmstart.StartUnprivilegedFarm` and `farmstart.StartSSHD`.
+  Nor do the network module's `spawn.Command`, `spawn.Run`, `spawn.Start`,
+  `spawn.Output` and `spawn.OutputQuiet`,
+  nor its `gitstore.Run`, `gitstore.InitEmpty`, `gitstore.TakePack`,
+  `gitstore.CheckOutTree` and `gitstore.VersionLine`.
+  Nor do its test starts `farmstart.Run`, `farmstart.StartFarm`,
+  `farmstart.StartUnprivilegedFarm` and `farmstart.StartSSHD`.
   `farmstart.Jobs` is allowed there, since a `tier0` test may hand it on and runs no job.
 - The bar holds for a call refused before git starts, such as a `RunGit` that rejects its arguments.
   The scan reads source text and cannot tell a refused call from one that spawns,
   and a test that relies on the refusal would start git at `tier0` unseen the day the refusal stops working.
   Such a test is `tier1`.
 - Every `gitkit` export except `gitkit.HermeticGitEnv` counts as a gitkit spawn;
-  the set is defined once in `cmd/lym/gitkitspawn_test.go`.
+  `cmd/lym/gitkitspawn_test.go` defines the set.
 - Any `lymbin.` reference, which builds the `lym` binary, is likewise barred in a file of `tier0` tests.
 - Every `tmuxkit` export, and `testmain.KillServer`, counts as a tmux spawn and is barred in a file of `tier0` tests.
-  The set is defined once in `cmd/lym/tmuxkitspawn_test.go`.
+  `cmd/lym/tmuxkitspawn_test.go` defines the set.
   `testmain`'s entry point and `/proc` probes spawn nothing and are no tmux spawn.
-- A file of `tier1` tests referencing a tmux spawn fails too; its tests are `tier2` or `tier3`.
+- A file of `tier1` tests referencing a tmux spawn fails too;
+  its tests are `tier2` or `tier3`.
   An allowlist entry with a reason admits a `tier1` file that uses only a spawn-free `tmuxkit` export.
 - `time.Sleep(...)` of one second or more in a file of `tier0` tests is flagged unless allowlisted.
 - A file's tier is the tier its test functions name, read by `impactset.FileTier`;
@@ -171,10 +180,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   The marker sits directly above the test's `func Test…` line, the way `//testtiming:keep` sits above a kept test.
 - A `//lym:guard` or `//lym:only` marker in the network module marks nothing, so a guard over its files lives in lym.
 - The `card` gate key's guard step runs only the guard tests of the tiers the key lists or they cover.
-  A card's break of a cheap repository-wide guard so fails its own gate, before its commit.
+  A card that breaks a cheap repository-wide guard so fails its own gate, before its commit.
   The `batch` key's call after the batch's last card runs every guard test, a higher tier's included.
-- A narrowed gate's guard step runs every marked test by name under its file's tier, whatever the impacted set.
-  A guard's result depends on files no import edge names.
+- A narrowed gate's guard step runs every marked test by name under its file's tier, whatever the impacted set,
+  since a guard's result depends on files no import edge names.
   It runs a marked test inside the impacted set too when no listed tier is or covers that test's tier.
   The exceptions are a guard test that also carries `//lym:watch`, left out when no changed file concerns it,
   and one that carries `//lym:only` without the call's key.
@@ -187,7 +196,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   The impacted set selects it whenever that package changes.
 - No marked test sits in a file of a tier above `tier1`.
 - Whether a scanning test carries the marker is review discipline, not a test.
-- Bound: an unmarked scanning test is not run by the round gate or darn's writer gates, so a violation passes those.
+- Bound: the round gate and darn's writer gates do not run an unmarked scanning test, so a violation passes those.
   The whole verify catches it at the sites that keep it for a diff touching production code, never on `main`.
   For a tree-scoped darn diff, a site runs its row's key over the trees' targets,
   so such a violation can reach the parent.
@@ -200,11 +209,14 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   A call without `--gate` runs it, so a hand run reaches every test.
 - A whole-repository guard of `cmd/lym`, one that carries no `//lym:watch`, names `darn-guards finalize`.
   So do the tree-sitter link check and the Linux cross-compile.
-  Each catches a break and leaves the task gates, where `cmd/lym`'s test binary would otherwise run it on nearly every change.
+  Each catches a break and leaves the task gates,
+  where `cmd/lym`'s test binary would otherwise run it on nearly every change.
   The `darn-guards` key runs them in the guard pass of Darn-Write and of Weave, ahead of Code-Review.
-  The `finalize` key still runs them at landing, once over the whole tree or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
+  The `finalize` key runs them at landing, once over the whole tree
+  or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
   which runs a watched one only on a change it watches.
-- `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep`, `darn-guards` among them.
+- `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep`,
+  `darn-guards` among them.
   The guard pass reaches them without holding them back at the task gates or at `adopt`.
 - A test of `internal/gatecli` that runs over a live farm rig names `finalize` too.
   Each rig holds a large share of the package's bound on heavy process trees,
@@ -218,11 +230,12 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   the dead-code guard of [PATTERN-test-only-code](PATTERN-test-only-code.md),
   and every test that builds a real .NET project, whatever its package and whether or not it is watched,
   bar one in `tier5`.
-  Such a .NET test runs at a task key whose change touches a `gate.tiers.tier5.watch_paths` path, or under `--no-carry`.
+  Such a `tier5` .NET test runs at a task key
+  whose change touches a `gate.tiers.tier5.watch_paths` path, or under `--no-carry`.
   That is accepted because a farm change must be proved before it lands.
   The dead-code guard names `darn-guards` beside it, so the guard pass runs it once per implementation,
   where a card gate would fail a card whose new function only a later card calls.
-  The `upkeep` key's scope `marked` runs only the tests marked for it,
+- The `upkeep` key's scope `marked` runs only the tests marked for it,
   each under its own file's tier whatever tiers the key lists,
   except that a `manual` tier must be listed by the key or covered by a tier it lists.
   It refuses a call with a marked test of a `manual` tier named in neither way or of a tier the hub does not declare,
@@ -239,7 +252,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 ## Reflective tests carry `//lym:seam`
 
 - A test whose body reflects over a struct's field set carries a `//lym:seam <unit>#<Type>` line.
-  The test carries one such line per struct its reflection walks, nested structs included.
+  It carries one such line per struct its reflection walks, nested structs included.
   The lines sit in the comment block directly above its `func Test…` line.
 - `//lym:seam`, `//lym:guard` and `//testtiming:keep` lines stack there in any order.
 - The tier0 scan refuses these:
@@ -267,7 +280,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - The marker stacks with `//lym:guard`, `//lym:seam` and `//testtiming:keep` lines in any order.
 - A misplaced marker, or one with no pattern or a malformed one, refuses the gate.
 - Bound: the skip matches by test name, so a test of the same name in another package of the run is skipped too.
-- Bound: a file nested deeper than a guard's patterns reach does not run it in a narrowed gate; a whole gate does.
+- Bound: a file nested deeper than a guard's patterns reach does not run it in a narrowed gate;
+  a whole gate does.
 
 ## Time is injectable
 
@@ -275,7 +289,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   It is never a package-level `var`, so tests keep `t.Parallel`.
 - Exception: `internal/gitexec`'s remote-attempt bounds and seams stay package-level variables,
   and the tests that replace them run serially.
-- Production always passes today's value; the test passes a short one.
+- Production always passes today's value;
+  the test passes a short one.
 - No test in any tier waits out a production duration.
 - No test compares a measured real time to a bound a loaded machine can reach.
   A test that proves a call does not wait on something makes that thing outlast a generous deadline, a minute,
@@ -298,28 +313,32 @@ a tier run skips every test of another tier, with a skip line naming both tiers.
 
 - A test that means something on one OS alone sits in a file only that OS compiles:
   a `_windows` or `_linux` file name, or a `!windows` term in its build constraint.
-- A table row or subtest bound to one OS is not generated on another; the loop passes over it before `t.Run`.
-- A child-process body is no test function: the package's `TestMain` runs it when its environment variable is set.
+- A table row or subtest bound to one OS is not generated on another;
+  the loop passes over it before `t.Run`.
+- A child-process body is no test function:
+  the package's `TestMain` runs it when its environment variable is set.
 - A skip that remains names a prerequisite the host lacks, such as a binary, a privilege or a non-root user.
 - Enforcement is review discipline, not a test.
 
 ## Tree-sitter links
 
-- Linking tree-sitter slows a test binary's link, so only the packages that call the code index for real, or read source by its grammar, may do it.
+- Linking tree-sitter slows a test binary's link,
+  so only the packages that call the code index for real, or read source by its grammar, may do it.
 - `treeSitterAllowedLinks` in `cmd/lym/treesitterlink_integration_test.go` lists those packages, each with its reason.
 - The `tier1` guard runs `go list -test -deps` under every tag.
-  It fails, naming one import chain, when a test binary outside the list links `github.com/tree-sitter/go-tree-sitter`.
+  It fails, naming one import chain,
+  when a test binary outside the list links `github.com/tree-sitter/go-tree-sitter`.
 - It also fails when a listed package's test binary does not link it, so the list tracks the tree.
 - The chain search and the comparison are in `cmd/lym/treesitterlink_test.go`.
 
 ## Tests run through the gate
 
-Running a hub's tests goes through `lym gate test` over the tiers `gate.yaml` declares,
+Tests run only through `lym gate test` over the tiers `gate.yaml` declares,
 so every run takes its slots, its timeout and its log.
 
-- Tests run only through `lym gate test` over `gate.yaml`'s tiers.
-  Two things run outside it: a card `**Verify:**` line and `cmd/testtiming`'s runs in every mode.
-- `cmd/testtiming` holds one gate slot in every mode, with its Go flags from `gateslot.HolderEnv` and `LYM_TEST_TIER` from its tags.
+- Two things run outside `lym gate test`: a card `**Verify:**` line and `cmd/testtiming`'s runs in every mode.
+- `cmd/testtiming` holds one gate slot in every mode,
+  with its Go flags from `gateslot.HolderEnv` and `LYM_TEST_TIER` from its tags.
   Its `-redundancy` mode runs every test alone under a coverage binary, since coverage counters are process-wide.
 - A card `**Verify:**` line runs through the shared `internal/cardverify` runner,
   and `cmd/testtiming` measures outside the gate because its modes measure what a tier run hides.
@@ -327,7 +346,8 @@ so every run takes its slots, its timeout and its log.
 - Darn's tree-scoped sites add the touched trees' targets to the key's call.
 - The shell guard refuses a command with a prefix in `gate.refuse_raw`,
   so an agent's raw test run is steered to the gate.
-- The plan gate's `verify-raw-command` finding flags a card `**Verify:**` line that starts with a `gate.refuse_raw` prefix.
+- The plan gate's `verify-raw-command` finding flags a card `**Verify:**` line
+  that starts with a `gate.refuse_raw` prefix.
 
 ## A package stays within its time budget
 
@@ -357,7 +377,8 @@ its test binaries' run times summed over the run's commands, builds and cached r
 
 Every test binary that runs through `testmain.Main` prints its cost once its tests have run:
 counts of the costly operations its tests made, which do not depend on the machine or its load,
-and the CPU time of the binary and the children it waited for, which depends on the machine but little on its load.
+and the CPU time of the binary and the children it waited for,
+which depends on the machine but little on its load.
 `internal/testkit/costkit` measures it, and `internal/testcost` declares the line and is its sole parser.
 
 - The counts are every git process in the binary's process tree, the processes and tmux servers the kits start,
@@ -373,8 +394,9 @@ and the CPU time of the binary and the children it waited for, which depends on 
 - On Linux the line also holds the counts the kernel keeps, with no root:
   the bytes and calls of read and write of the binary and every child it reaped,
   and the page faults and context switches of those children.
-  The binary is a child subreaper, so a daemon a test starts is reaped and counted when it exits before the line is printed.
-  These kernel counts are kept in the baselines and shown by `lym gate report`, and no call is judged against them.
+  The binary is a child subreaper,
+  so a daemon a test starts is reaped and counted when it exits before the line is printed.
+  The baselines keep these kernel counts and `lym gate report` shows them, and no call is judged against them.
 - The hub keeps a baseline of each package's counts per tier, and of its CPU time per tier and machine.
   A passing `finalize` call keeps what its runs measured, and the change's landing sets a missing baseline from it
   and lowers one the package now beats, so a baseline follows its package down and never rises by itself.
@@ -383,16 +405,17 @@ and the CPU time of the binary and the children it waited for, which depends on 
   That tier runs at least the same tests, so its figures are an upper bound.
 - A package the change touches that rises past its baseline runs once more,
   and fails the call with a cost finding for the measures past their allowance in its run,
-  cut to those the re-run measured past it again where the re-run could measure them:
-  a count past `gate.package_count_margin`'s share and its own floor,
-  or CPU time past `gate.package_cpu_factor` times its baseline on the same machine,
+  cut to those the re-run measured past it again where the re-run could measure them.
+  The allowance of a count is `gate.package_count_margin`'s share and its own floor.
+  That of CPU time is `gate.package_cpu_factor` times its baseline on the same machine,
   plus a second of slack for the noise of a shared host.
   A finding says whether the re-run measured each rise again.
   The sleep time is sampled, so its floor grows with the square root of the baseline.
-  An untouched one passes with a notice, and a package with no baseline is judged by its time budget alone.
+  An untouched package passes with a notice, and a package with no baseline is judged by its time budget alone.
   Both keys are guard keys.
 - A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
-  A touched package's cost finding on a branch that lacks such a landing, which its parent branch holds, names the commit.
+  A touched package's cost finding on a branch that lacks such a landing,
+  which its parent branch holds, names the commit.
   Its way forward is to merge the parent branch, ahead of cutting tests or stating a rise.
 - A cost finding names the machine, landing and day each baseline was measured, and what the newest landing measured,
   so an agent tells its change's share of a rise from what the parent branch already carries.
@@ -403,7 +426,8 @@ and the CPU time of the binary and the children it waited for, which depends on 
 - A change that must make a package costlier, such as a new broad test, states why with
   `lym gate baseline raise <package>... --reason <why>`.
   The rise drops the package's baselines and keeps them open for the change's task,
-  whose landing sets them again; a rise whose task never lands lapses.
+  whose landing sets them again;
+  a rise whose task never lands lapses.
   No other step raises a baseline.
 - `lym gate report` shows each package's baseline with the rise that set it, its stated rises and its newest cost.
 - A task or decision that aims to make a package's tests cheaper states its aim and its result in these counts,
@@ -412,7 +436,8 @@ and the CPU time of the binary and the children it waited for, which depends on 
 
 ## A package holds to its test count
 
-As [Test economy](#test-economy) says, a fix or a new case is a row or an assertion of an existing table-driven test or flow.
+As [Test economy](#test-economy) says,
+a fix or a new case is a row or an assertion of an existing table-driven test or flow.
 A new top-level test function comes only when no test of its package covers the area.
 The gate holds each Go test package to that by its count of tests.
 
@@ -427,7 +452,8 @@ The gate holds each Go test package to that by its count of tests.
 - A package the change raises past its baseline fails the tier run with a test count finding,
   in the calls the cost ratchet judges, and the finding names both counts.
   A `card` gate call over uncommitted work that does not name the plan's last card passes the rise with a notice,
-  since a later card may delete tests; the call over the batch's committed cards judges the count.
+  since a later card may delete tests;
+  the call over the batch's committed cards judges the count.
 - `lym loom lint-limits` makes the same count of the working tree with no test run.
 - A change that needs a new top-level test states why with `lym gate baseline raise <package>... --reason <why>`,
   and its change description names the test.
@@ -447,9 +473,10 @@ This section keeps only this repository's own parts.
 
 - A behavior is tested at the lowest tier its real modules run in.
   The one exception is the release tests of [`tier5` runs at release](#tier5-runs-at-release),
-  which need what `tier1` needs and run in `tier5` because they matter at release, not on each change.
+  which need what `tier1` needs and run in `tier5`.
   An in-memory or temp-dir fixture of the module's own state, or a stand-in for something outside the repository,
-  keeps it at `tier0`; such a behavior is never tested through a real hub.
+  keeps it at `tier0`;
+  such a behavior is never tested through a real hub.
   Another module is never faked to lower a tier:
   when the real one spawns, the test takes its tier, per [PATTERN-test-stand-ins](PATTERN-test-stand-ins.md).
 - A stencil test may pin only:
@@ -460,7 +487,8 @@ This section keeps only this repository's own parts.
   A run narrowed with `-pkg` rewrites the header and only its own packages' sections of the existing report,
   so parallel tasks pruning different packages merge cleanly.
   The run judges a candidate over the blocks of its own package's files,
-  and adds a "Contained module-wide" column saying whether the candidate is also contained over every block of the module.
+  and adds a "Contained module-wide" column
+  saying whether the candidate is also contained over every block of the module.
   A candidate in it is evidence, not a verdict:
   coverage blocks do not see assertions,
   so a candidate whose assertions differ from its covering tests is kept or folded.

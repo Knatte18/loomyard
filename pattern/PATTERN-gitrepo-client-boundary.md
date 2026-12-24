@@ -1,13 +1,21 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child of lym's takes lym's own hooks and runs no program of the repository's, the program-running keys gitexec's package doc lists being overridden; fabric parses no git output, `gitrepo` and `dotgit` do; a git-dir write runs in process only where git writes the same bytes, a ref or config write under git's lock file; fetch, pull and push run under the remote-refs lock.
+Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites;
+every git child of lym's takes lym's own hooks and runs no program of the repository's,
+the program-running keys gitexec's package doc lists being overridden;
+fabric parses no git output, `gitrepo` and `dotgit` do;
+a git-dir write runs in process only where git writes the same bytes, a ref or config write under git's lock file;
+fetch, pull and push run under the remote-refs lock.
 
 ## Git client boundary
 
-Rule: Running git: `gitexec.Run`, or `runChecked` and its kin in `internal/gitrepo`, raw only at pinned `//gitexec:raw` sites; in `internal/gitrepo`, local reads via `readGoGit` and `dotgit` except where the bullets below run git; transients via `.git/info/exclude`, never `git add -f`. (test)
+Rule: Running git: `gitexec.Run`, or `runChecked` and its kin in `internal/gitrepo`,
+raw only at pinned `//gitexec:raw` sites;
+in `internal/gitrepo`, local reads via `readGoGit` and `dotgit` except where the bullets below run git;
+transients via `.git/info/exclude`, never `git add -f`. (test)
 
 `internal/gitrepo` splits local from remote by client.
-Go-git and the `dotgit` geometry read own local reads;
+Go-git and the `dotgit` geometry do its local reads;
 `gitexec` owns anything that authenticates to a remote or mutates the working tree.
 
 - A local read also runs git where go-git lacks the mode, as first-parent blame,
@@ -25,7 +33,8 @@ Go-git and the `dotgit` geometry read own local reads;
 
 Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
 
-- A write in the git dir runs git, bar the writes `internal/gitrepo` makes in process where git would write the same bytes.
+- A write in the git dir runs git,
+  bar the writes `internal/gitrepo` makes in process where git would write the same bytes.
   They are a moved worktree's registration, a push's remote-tracking ref with its reflog entry,
   and a branch's upstream section new to the repository's own config file.
   Each runs git wherever git could write otherwise, as for a ref backend other than files or a name git would quote.
@@ -39,7 +48,8 @@ Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every othe
 
 ### Checked calls
 
-Running git goes through `gitexec.Run`, or in `internal/gitrepo` through `runChecked` or its kin that feed stdin, add to the environment or bound a remote command.
+Running git goes through `gitexec.Run`, or in `internal/gitrepo` through `runChecked`
+or its kin that feed stdin, add to the environment or bound a remote command.
 A raw `RunGit` or `r.run` call stands only at a site pinned with a `//gitexec:raw` marker.
 
 ### Never force-add
@@ -83,7 +93,12 @@ It is the only production caller of `goGit()`.
 
 ## Repository programs
 
-Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, takes a bare repository only when the call names it with `--git-dir`, stays out of submodules, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
+Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names
+takes `core.hooksPath` from lym's own hooks directory,
+runs with the file system monitor off and with no external diff or textconv on a diff,
+takes a bare repository only when the call names it with `--git-dir`,
+stays out of submodules,
+and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
 
 A hook or a program-running config key an agent writes in a worktree would otherwise run at lym's next git call.
 
@@ -103,18 +118,16 @@ A hook or a program-running config key an agent writes in a worktree would other
 
 ## Pinned raw git
 
-Rule: Git outside the checked calls: raw only at pinned `//gitexec:raw` sites; fabric parses no git output. (test)
-
-- Raw git is the pinned `//gitexec:raw` sites alone, as Checked calls says.
-- Fabric parses no git output: `gitrepo` and `dotgit` parse it and hand fabric typed values.
+Rule: Git outside the checked calls: raw only at pinned `//gitexec:raw` sites;
+fabric parses no git output. (test)
 
 ## Remote-refs lock
 
-Rule: Writing remote-tracking refs by fetch, pull or push: under the repository's remote-refs lock via `gitrepo`, waiting while held; the pause gate, writes that take none and judges that hold it per the background. (test)
+Rule: Writing remote-tracking refs by fetch, pull or push:
+under the repository's remote-refs lock via `gitrepo`, waiting while held;
+the pause gate, writes that take none and judges that hold it per the background. (test)
 
-A fetch, pull or push that writes remote-tracking refs does so under the repository's remote-refs lock.
-The lock is taken through `gitrepo`.
-It waits while another process holds the lock, until the context its handle carries ends.
+The wait for the lock ends when the context the `gitrepo` handle carries ends.
 
 - The taker passes the pause gate its handle's context carries, else the process's, before it takes the lock.
   Until the release, the calls through that same gate pass at once.
@@ -122,8 +135,8 @@ It waits while another process holds the lock, until the context its handle carr
   and no other process, an exempt cancel included, waits on a pause through it.
 - A taker that waits for the lock first waits out the machine's host wait on origin,
   then passes the pause gate and takes the lock.
-  While any taker holds the lock, a remote call of the process probes the host once
-  and, if the host does not answer, is refused as owed instead of sleeping a standing host wait.
+  While any taker holds the lock, a remote call of the process probes the host once and,
+  if the host does not answer, is refused as owed instead of sleeping a standing host wait.
 - A push sends to the remote's push URL, which writes no remote-tracking ref,
   so its transfer, retries included, runs outside the lock.
   Once the transfer succeeded, the push takes the lock.

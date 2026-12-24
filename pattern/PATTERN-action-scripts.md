@@ -1,10 +1,15 @@
 # PATTERN-action-scripts
 
-Running or stopping an action script: only `internal/actionengine`'s detached runner runs it, under land, then parent lock, writing only its run record; only `lym action stop` ends it; the prime's dobby settles it, reporting each state once; only the operator writes the config.
+Running or stopping an action script:
+only `internal/actionengine`'s detached runner runs it, under land, then parent lock, writing only its run record;
+only `lym action stop` ends it;
+the prime's dobby settles it, reporting each state once;
+only the operator writes the config.
 
 ## The runner and its locks
 
-Rule: An action's script runs only in the detached runner, which holds the land lock and then the parent lock of the prime's branch until its outcome is recorded.
+Rule: An action's script runs only in the detached runner,
+which holds the land lock and then the parent lock of the prime's branch until its outcome is recorded.
 
 - The order is fixed: the land lock first.
   No code takes the land lock while it holds a parent lock, so the two waits never block each other.
@@ -19,9 +24,11 @@ Rule: An action's script runs only in the detached runner, which holds the land 
 
 ## The run record
 
-Rule: The runner writes only its run record and logs; the prime's dobby writes the entry, and only while the entry still names that run.
+Rule: The runner writes only its run record and logs;
+the prime's dobby writes the entry, and only while the entry still names that run.
 
-- A recorded outcome wins over a runner that is gone, so the dobby reads whether the runner lives before it reads the outcome.
+- A recorded outcome wins over a runner that is gone, so the dobby reads whether the runner lives
+  before it reads the outcome.
 - What is left of a dead runner's script is ended before the action settles.
 - A run started on another machine settles as failed, since its record is not on this one.
 - Nothing starts a failed run again by itself: a script may have changed something outside the hub before it failed.
@@ -42,7 +49,8 @@ Rule: Only `lym action stop` ends a running action: it writes the stop mark into
 
 ## The reports
 
-Rule: The prime's dobby tells of each settled action and each draft that waits only for its release once, through the run relay.
+Rule: The prime's dobby tells of each settled action and each draft that waits only for its release once,
+through the run relay.
 
 A failed action or a forgotten draft whose script has `operator_release` is a knock-off to the operator too.
 That knock-off holds none of the script's output, which may hold secrets and stays on the machine.

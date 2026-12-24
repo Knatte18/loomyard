@@ -10,7 +10,8 @@ A long-lived process on an older binary then neither halts on, nor drops, a key 
   It rewrites nothing.
 - Agent-written contract files stay strict, since no binary rewrites them:
   a batch attempt's `report.yaml`, the arbiter's `verdict.yaml`, plan and recipe files.
-- The scan covers only `encoding/json`'s `DisallowUnknownFields`; `yaml.v3`'s `KnownFields` is outside it.
+- The scan covers only `encoding/json`'s `DisallowUnknownFields`;
+  `yaml.v3`'s `KnownFields` is outside it.
   An agent-written JSON contract that needs strictness validates its keys some other way.
 
 ## Enforcement

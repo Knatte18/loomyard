@@ -1,13 +1,13 @@
 # PATTERN-shuttle-provider-seam
 
-Provider specifics live only under `internal/shuttleengine/<engine>`,
-and only `internal/shuttleengines` constructs or imports a concrete engine.
+Provider specifics live only under `internal/shuttleengine/<engine>`.
 
 - `shuttleengine` and `reedengine` never reference a concrete engine's specifics,
   and `shuttleengine` never imports a concrete engine.
 - Only `internal/shuttleengines` imports or constructs a concrete engine;
   the scan in `internal/shuttleengine`'s `seam_enforcement_test.go` covers production files.
-- A package under `internal/shuttleengine/` that holds no engine, such as `bashlookup`, is shared engine-neutral code every engine may import;
+- A package under `internal/shuttleengine/` that holds no engine, such as `bashlookup`,
+  is shared engine-neutral code every engine may import;
   the scan's `sharedPackages` names each one.
 - An engine's config module reaches `configreg` only through `internal/shuttleengines`.
   That package lists each registered engine's module for it.
@@ -20,7 +20,8 @@ and only `internal/shuttleengines` constructs or imports a concrete engine.
   An engine's session namer reaches reed's watchdog only through `shuttleengines.SessionNamers()`, keyed by that tag.
 - An engine's record-reading capabilities reach a reader outside the engines through `shuttleengines.RecordReaders()`.
   They arrive as adapters that expose reading alone.
-- Claude's user setup reaches `codexengine` only through `shuttleengine.UserSetupSource`, wired in `internal/shuttleengines`.
+- Claude's user setup reaches `codexengine` only through `shuttleengine.UserSetupSource`,
+  wired in `internal/shuttleengines`.
   The Codex engine takes that source, the plugin hook runner and the sandbox probe as `codexengine.Seams`.
   `shuttleengines.NewWithSeams` is the one entry point that builds the set with a caller's hook runner and sandbox probe,
   for `lym shuttle manifest` and the parity test.
@@ -63,15 +64,18 @@ A prompt rendered for one engine never launches on another.
   a spec whose prompt engine is another engine's or unset.
 - Only `lym shuttle run` marks a spec `HandWrittenPrompt` in place of a prompt engine,
   for a prompt the operator wrote inline or in a file.
-- The orch spec names the Claude engine and prompt engine explicitly, so a Codex default engine never takes the orch role.
+- The orch spec names the Claude engine and prompt engine explicitly,
+  so a Codex default engine never takes the orch role.
 
 ### Enforcement
 
-`TestPromptEngineRule` in `internal/shuttleengine/promptengine_enforcement_test.go` scans every production `shuttleengine.Spec` literal.
+`TestPromptEngineRule` in `internal/shuttleengine/promptengine_enforcement_test.go`
+scans every production `shuttleengine.Spec` literal.
 It fails on one that sets `Prompt` but neither `PromptEngine` nor `HandWrittenPrompt`,
 and on one that sets `HandWrittenPrompt` outside `internal/shuttlecli`.
 A literal that sets no `Prompt`, such as an attach probe's, is skipped.
-A spec filled field by field is outside its sight; `Prepare`'s refusal covers it at launch.
+A spec filled field by field is outside its sight;
+`Prepare`'s refusal covers it at launch.
 
 ## Shuttle stop
 
@@ -95,7 +99,8 @@ and an attach probe or a Wait then reads a strand that is gone.
   A call inside an allowed package on a run's strand that bypasses the stop verb is caught by review.
 - The stop verb's relaunch mode marks the run record relaunching and keeps the strand.
   Until the mark clears or its bound passes, every running-run reader reads the run as live,
-  a step stop stops it, and the orphan sweep keeps it.
+  a step stop stops it,
+  and the orphan sweep keeps it.
 
 ## Completion signal
 
@@ -131,9 +136,9 @@ and the relaunch types no prompt.
 
 ### Enforcement
 
-A **tripwire, not a completeness proof** (`internal/shuttleengine/completionsignal_enforcement_test.go`).
+A tripwire, not a completeness proof (`internal/shuttleengine/completionsignal_enforcement_test.go`).
 AST scans pin two sets of sites in `wait.go`, `attach.go` and `stop.go`:
 the audited negative-verdict return sites and the audited `allOutputFilesExist` call sites.
-Adding an exit or deleting a guard fails loudly and forces a human to confirm.
+Adding an exit or deleting a guard fails the test, so a human has to confirm the change.
 It is not a `shape.go`-style ledger, because that mechanism needs a closed value enum,
 and these outcomes span more than one type and file.

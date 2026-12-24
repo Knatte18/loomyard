@@ -1,6 +1,6 @@
 # LoomYard skills — plan & fate of the mill skill set
 
-> **Status: Design / plan — not built.** Authored once the `lym` spine (`shuttle → burler → shed → loom`) can consume it.
+> **Status: Design / plan — not built.** To be written once the `lym` spine (`shuttle → burler → shed → loom`) can consume it.
 
 In mill the skills are the orchestrator (LLM-driven).
 In lym, orchestration is Go (`loom`), so the `mill-*` lifecycle family becomes `lym` verbs, not skills.
@@ -17,12 +17,14 @@ In lym, orchestration is Go (`loom`), so the `mill-*` lifecycle family becomes `
 | Judgment, lym-spawned / autonomous | **prompt template** (stencil + shuttle) — Go can't call a skill |
 | Judgment in both | one instruction set → **skill + prompt** |
 
-- **Name reflects scope:** `ly-*` loomyard · `craft` generic authoring · `golang-*`/`csharp-*` language · `raddle-*` nav-docs.
+- **Name reflects scope:** `ly-*` loomyard · `craft` generic authoring ·
+  `golang-*`/`csharp-*` language · `raddle-*` nav-docs.
 - **Explicit `lym` commands by default;** `--help --json` is the self-healing fallback when the CLI drifts.
 
 ## Ecosystem & naming
 
-Mirrors millhouse's `millhouse` / `mill` / `millpy` split — the plugin takes the clean root, the executable the suffix.
+Mirrors millhouse's `millhouse` / `mill` / `millpy` split —
+the plugin takes the clean root, the executable the suffix.
 
 | Name | Kind | millhouse mirror |
 |---|---|---|
@@ -35,7 +37,6 @@ Mirrors millhouse's `millhouse` / `mill` / `millpy` split — the plugin takes t
 
 ## The LoomYard skill set
 
-One table per plugin, one row per skill.
 Installed set for LoomYard: **`ly + craft + golang + raddle`**.
 
 ### `ly` — core plugin (loomyard-specific)
@@ -66,7 +67,8 @@ The board goes in *whole* — the skill needs it to judge fold-vs-new (find over
 ```
 
 **Out — `triage-out.json` (skill writes, Go reads).**
-A *delta* (decisions), never a rewritten board — the skill can only add / fold / skip, so it physically cannot drop or mangle an existing task:
+A *delta* (decisions), never a rewritten board —
+the skill can only add / fold / skip, so it cannot drop or mangle an existing task:
 
 ```json
 {
@@ -90,7 +92,8 @@ the board stays dumb CRUD (`internal/boardengine`):
 
 1. Every input `ref` appears once across `new_tasks`∪`fold_ins`∪`skips`.
 2. A slug matches `[a-z][a-z0-9-]*` and does not collide with a board slug.
-3. A fold target exists *and* is unclaimed (`status==null && !deferred`), re-checked at apply time because the board can change after the snapshot.
+3. A fold target exists *and* is unclaimed (`status==null && !deferred`),
+   re-checked at apply time because the board can change after the snapshot.
 
 The asymmetry mirrors burler: rich read-input, narrow validatable write.
 
@@ -121,7 +124,8 @@ The asymmetry mirrors burler: rich read-input, narrow validatable write.
 | `raddle-maintain` | Fix / repair existing docs |
 | `raddle-setup` | Initialise / activate raddle in a repo |
 
-The review-interpretation discipline (mill's `mill-receiving-review`) lives in the shared **review→fix prompt template**, not a skill.
+The review-interpretation discipline (mill's `mill-receiving-review`)
+lives in the shared **review→fix prompt template**, not a skill.
 Both consumers of that two-step pattern use it:
 `burler` interprets its own A-review in B, and `hardener` shares the burler round discipline.
 
@@ -179,8 +183,7 @@ Both consumers of that two-step pattern use it:
 
 ### → loom commit path (Go-deterministic + prompt template)
 
-Nothing new to CLAUDE.md — always-on text is forgotten.
-The rules live where commits actually happen.
+The rules live where commits happen.
 
 | mill skill | Why |
 |---|---|
@@ -204,7 +207,8 @@ The rules live where commits actually happen.
 | mill:git-log | low value; git history suffices |
 | mill:git-pr | push-to-main is OK → PR is the exception; use `gh` ad-hoc |
 
-**Tally:** 9 → LY skill · 4 merged · 22 → `lym` verb · 2 → loom commit path · 1 → burler prompt · 6 discarded = 44.
+**Tally:** 9 → LY skill · 4 merged · 22 → `lym` verb ·
+2 → loom commit path · 1 → burler prompt · 6 discarded = 44.
 
 ## Open decisions
 

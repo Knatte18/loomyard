@@ -1,11 +1,10 @@
 # PATTERN-shed-recipe-registry
 
-This cluster guards the one place a producer, recipe row, block gate or loom recipe is registered:
-one `shedrecipe` map, row values by key, and a loom recipe's `contract: loom` declaration.
-
 ## Recipe registry
 
-Rule: Adding producer, recipe row or block gate: one `Constructor` or `BlockGates` map in `shedrecipe`; row values by key, side actions as `Command` rows, off switches per the background.
+Rule: Adding producer, recipe row or block gate:
+one `Constructor` or `BlockGates` map in `shedrecipe`;
+row values by key, side actions as `Command` rows, off switches per the background.
 
 Every producer is registered in one `map[string]Constructor` in `internal/shedrecipe`, reached through `Lookup`.
 
@@ -41,4 +40,6 @@ PR-Review's off reads the parent's anchor, a board field and the origin.
 
 ## Loom contract
 
-Rule: Adding a loom recipe: it declares `contract: loom`, checked by Shed's recipe loader; `lym loom` verbs serve loom runs only; a verb for some loom recipes refuses on others by the recipe's rows, never its name.
+Rule: Adding a loom recipe: it declares `contract: loom`, checked by Shed's recipe loader;
+`lym loom` verbs serve loom runs only;
+a verb for some loom recipes refuses on others by the recipe's rows, never its name.

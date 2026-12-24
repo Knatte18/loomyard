@@ -1,23 +1,28 @@
 # PATTERN-autonomy-module
 
 Doing full autonomy's board work: only the autonomy module, run by the dobby at `full`,
-through `lym` verbs as children and its own creel mail to the orch; run machinery and the run relay run at every level, outside it.
+through `lym` verbs as children and its own creel mail to the orch;
+run machinery and the run relay run at every level, outside it.
 
 ## Only the module does full autonomy's board work
 
-Rule: A step a settlement row gives the module at `full` is taken only by the autonomy module in `internal/autonomyengine`.
+Rule: A step a settlement row gives the module at `full` is taken only by the autonomy module in
+`internal/autonomyengine`.
 
-The dobby builds the module always, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it, read at each call.
+The dobby always builds the module, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it,
+read at each call.
 So a level change takes effect at the next tick with no restart, and no level compare lands outside `stopclass`.
 The module carries the board path from note to released task, intake and the board tidy's note removals.
-The dobby hands it, within its tick, each triage, sweep, triage conclusion, intake conclusion and tidy line it would post the orch,
-and sets its triage memory by the outcome the module returns.
+The dobby hands it, within its tick, each triage, sweep, triage conclusion, intake conclusion and tidy line
+it would post the orch, and sets its triage memory by the outcome the module returns.
 On each probe tick the dobby also runs the module's own timers: the intake interval and the release offers.
-The module asks `stopclass.Decide` per item at the item's own level, and names the operator's channel through `stopclass.OperatorReach`.
+The module asks `stopclass.Decide` per item at the item's own level,
+and names the operator's channel through `stopclass.OperatorReach`.
 
 - Bound: while the module does not run, those lines reach the orch through the run relay, as `PATTERN-run-relay` says,
   and a step a `module` cell gives waits for the operator.
-- Bound: the board admits from the module's name the removal of a note alone; every other write stays the orch's or the operator's.
+- Bound: the board admits from the module's name the removal of a note alone;
+  every other write stays the orch's or the operator's.
 
 ## Only through lym verbs and its own mail
 
@@ -41,5 +46,6 @@ A step that moved into the module would stop at `halts`, where the module does n
 
 `TestModule_ImportsOnlyItsAllowlist` in `internal/autonomyengine` pins the module's import set.
 Review holds the rest.
-A violation is a board step of a `module` cell taken outside the module, a module that writes the board or creel other than
-through its verbs and its own client, or run machinery placed in the module.
+A violation is a board step of a `module` cell taken outside the module,
+a module that writes the board or creel other than through its verbs and its own client,
+or run machinery placed in the module.

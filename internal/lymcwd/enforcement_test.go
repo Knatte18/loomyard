@@ -590,8 +590,7 @@ var vocabScanAllowlist = []vocabScanAllowlistEntry{
 }
 
 // vocabScanSkippedRoots are the first path segments the extended scan never enters.
-// sandbox/ is the repo-root fixture tree;
-// tools/sandbox/ is scanned.
+// sandbox/ is the repo-root fixture tree.
 var vocabScanSkippedRoots = map[string]bool{"_lym": true, ".lym": true, "sandbox": true}
 
 // vocabScanRootFiles are the repo-root files the extended scan covers.
