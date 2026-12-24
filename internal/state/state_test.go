@@ -13,17 +13,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// sample is a small struct type used to instantiate the generics in tests.
+// sample holds a name and a number.
 type sample struct {
 	Name string
 	N    int
 }
 
-// TestWriteJSON_RoundTripOverwriteAndLayout pins that a written value reads back and that an overwrite replaces it.
-// It also pins that the file is JSON indented by two spaces.
-// The directory holds only the data file and its lock at exactly path + ".lock",
-// and no .tmp- entries are left behind.
-//
 //testtiming:keep pins the two-space indentation and the data-plus-lock-only directory layout, which no covering test asserts
 func TestWriteJSON_RoundTripOverwriteAndLayout(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -86,9 +81,6 @@ func TestWriteJSON_RoundTripOverwriteAndLayout(t *testing.T) {
 	}
 }
 
-// TestCorruptFile pins that ReadJSON returns a non-nil error for invalid JSON,
-// and that UpdateJSON aborts the same way without running mutate or touching the file.
-//
 //testtiming:keep named by internal/loomcli's smoke test as the lenient read's decode-failure pin
 func TestCorruptFile(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -107,12 +99,12 @@ func TestCorruptFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("ReadJSON() on corrupt file error = nil; want non-nil")
 	}
-	// loomshed.Seed relies on ErrDecode to refuse, rather than escalate, a present-but-undecodable status file.
+	// A present file that cannot be decoded yields ErrDecode.
 	if !errors.Is(err, state.ErrDecode) {
 		t.Errorf("ReadJSON() on corrupt file error = %v; want errors.Is(err, ErrDecode)", err)
 	}
 
-	// UpdateJSON shares the same lenient read, so it aborts before mutate with the same wrapped error.
+	// UpdateJSON on the same file returns the same wrapped ErrDecode error before calling mutate.
 	// It never overwrites the corrupt file.
 	mutateCalled := false
 	uerr := state.UpdateJSON(path, lockPath, func(cur sample, found bool) (sample, error) {
@@ -134,12 +126,12 @@ func TestCorruptFile(t *testing.T) {
 	}
 }
 
-// keepBase is embedded in keepRecord, so its Shared field is promoted to a top-level key.
+// keepBase holds the optional text Shared, which becomes a top-level key of a record that embeds it.
 type keepBase struct {
 	Shared string `json:"shared,omitempty"`
 }
 
-// keepEntry is the element type of keepRecord's slice, map and pointer fields.
+// keepEntry holds a name and a count.
 type keepEntry struct {
 	Name  string `json:"name"`
 	Count int    `json:"count"`
@@ -167,7 +159,7 @@ func (g *keepGuarded) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// keepRecord is the fixture record of TestWriteJSON_KeepsUnknownKeys: one field of each shape a write merges into or treats as opaque.
+// keepRecord holds one field of each shape a write merges into or treats as opaque.
 type keepRecord struct {
 	keepBase
 	Title   string               `json:"title"`
@@ -179,11 +171,6 @@ type keepRecord struct {
 	Raw     json.RawMessage      `json:"raw,omitempty"`
 }
 
-// TestWriteJSON_KeepsUnknownKeys seeds a file and writes a keepRecord over it through UpdateJSON or WriteJSON.
-// It compares the written file to its exact expected text.
-// A key the record's type does not declare survives with its exact digits after the known keys.
-// It does so wherever a declared struct holds it and the element it sits in is unchanged.
-// No key survives inside an opaque field or inside an element that was updated, removed or moved.
 func TestWriteJSON_KeepsUnknownKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -198,7 +185,7 @@ func TestWriteJSON_KeepsUnknownKeys(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// old is the compact file text the write replaces; want is the compact text it must become.
+		// old is the compact file text seeded before the write; want is the compact text expected after it.
 		old, want string
 		apply     func(path, lockPath string) error
 	}{

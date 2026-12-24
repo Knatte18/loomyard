@@ -1,5 +1,5 @@
 // friction.go implements Role and Directive, which turns a note path into a role's friction directive text.
-// It also holds WarnIfMarkerAbsent and EnsureDir, the helpers that composers call alongside Directive.
+// It also holds WarnIfMarkerAbsent, which warns about a stencil that lacks the directive marker, and EnsureDir.
 
 package friction
 
@@ -15,52 +15,46 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// freeNameScanCeiling bounds NotePath's first-free-suffix scan.
-// Exhausting it is not an error this package reports.
-// NotePath returns the last candidate the scan reached instead of looping forever.
+// freeNameScanCeiling is the highest suffix number tried when looking for a free note name.
+// Reaching it is not reported as an error.
 const freeNameScanCeiling = 1000
 
-// notePathToken is the literal template token that Directive substitutes with the notePath argument.
+// notePathToken is the literal template token that stands for a note path.
 const notePathToken = "{{.note_path}}"
 
-// Role identifies which agent-facing friction directive variant Directive should render.
+// Role identifies one agent-facing friction directive variant.
 type Role int
 
-// The directive variants Directive knows how to render, one per agent shape.
+// The directive variants, one per agent shape.
 const (
 	// RoleImplementer selects the directive for any agent that edits code.
 	RoleImplementer Role = iota + 1
-	// RoleReviewFix selects the directive for the Burler fix half's fixer, the round's only note writer.
+	// RoleReviewFix selects the directive for the review fixer, the round's only note writer.
 	RoleReviewFix
-	// RoleInterview selects the directive for the Discussion-Write interview agent.
-	// That agent neither edits code nor reviews it.
+	// RoleInterview selects the directive for the interview agent, which neither edits code nor reviews it.
 	RoleInterview
 )
 
-// The stencil names Directive reads for each Role.
-// Each is its own constant, so each name is written exactly once.
+// The stencil names holding each role's directive text.
 const (
 	implementerDirectiveStencil = "friction-directive-implementer"
 	reviewFixDirectiveStencil   = "friction-directive-review-fix"
 	interviewDirectiveStencil   = "friction-directive-interview"
 )
 
-// MarkerName is the stencil marker name that composers pass to stencil.FillOptional's optional-names slice.
+// MarkerName is the name of the stencil marker that holds the friction directive.
 const MarkerName = "friction_directive"
 
-// markerLiteral is the literal template token that WarnIfMarkerAbsent searches for.
-// It is derived from MarkerName, so the two names cannot drift apart.
+// markerLiteral is the literal template token that spells MarkerName in a stencil.
 const markerLiteral = "{{." + MarkerName + "}}"
 
 // ReportFileName is the reflection agent's mandatory output file name.
-// internal/frictionengine's note scan and its shuttleengine.Spec.OutputFiles entry both read this constant,
-// so the name is written once.
 const ReportFileName = "reflection-report.md"
 
 // Directive returns the role's friction directive text for injection into an agent's prompt.
-// The text is read from stencilsDir, stripped of its leading banner, and has the literal notePath substituted into it.
-// It returns ("", nil) without attempting a stencil read for an empty notePath, or for an unknown or zero Role.
-// It returns ("", err) when notePath is non-empty, role is known, and the stencil read fails.
+// The text is the role's stencil from stencilsDir, without its leading banner,
+// with notePath in place of the note path token.
+// For an empty notePath, or an unknown or zero Role, it returns an empty text and no error.
 func Directive(notePath, stencilsDir string, role Role) (string, error) {
 	if notePath == "" {
 		return "", nil
@@ -75,21 +69,16 @@ func Directive(notePath, stencilsDir string, role Role) (string, error) {
 	case RoleInterview:
 		name = interviewDirectiveStencil
 	default:
-		// An unknown or zero Role renders no directive and attempts no read.
 		return "", nil
 	}
 
 	content, err := stencilstore.Read(stencilsDir, name)
 	if err != nil {
-		// stencilstore.Read's error already names the stencil and the base directory.
-		// This wrap adds only the package prefix, not the stencil name a second time.
 		return "", fmt.Errorf("friction: directive stencil: %w", err)
 	}
 
 	stripped := stencil.StripLeadingComment(string(content))
-	// The substitution uses strings.ReplaceAll, not stencil.Fill.
-	// The returned text is itself injected as another template's marker value,
-	// so it must never be passed through Fill a second time.
+	// The result must never go through stencil.Fill, since a second fill would expand any template token it holds.
 	return strings.ReplaceAll(stripped, notePathToken, notePath), nil
 }
 
@@ -153,8 +142,8 @@ func NotePath(frictionDir, id string) string {
 }
 
 // validNoteID reports whether id is safe to use as a note file stem.
-// It rejects an empty id, an id with a path separator, "." and "..", an id with a ".." path element,
-// and an id whose ".md" name would collide with ReportFileName.
+// The stem must not be empty, ".", or "..", and must have no path separator or ".." element.
+// Appending ".md" to it must also not give ReportFileName.
 func validNoteID(id string) bool {
 	if id == "" {
 		return false
@@ -177,8 +166,7 @@ func validNoteID(id string) bool {
 }
 
 // pathTaken reports whether path cannot be used as a new note name.
-// It is taken when it exists, or when stat fails with an error other than "not exist",
-// so an unreadable entry is never silently overwritten.
+// It is true unless path is known to be absent, so an unreadable entry is never overwritten.
 func pathTaken(path string) bool {
 	_, err := os.Stat(path)
 	if err == nil {
@@ -187,9 +175,8 @@ func pathTaken(path string) bool {
 	return !os.IsNotExist(err)
 }
 
-// EnsureDir creates dir, including any missing parents, and reports a failure only as a logger.Warn.
-// It must never fail `lym loom start` or `lym loom run`, so it returns no error.
-// It no-ops on an empty dir.
+// EnsureDir creates dir, including any missing parents, and does nothing for an empty dir.
+// A failure is only logged.
 func EnsureDir(dir string) {
 	if dir == "" {
 		return

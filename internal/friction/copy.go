@@ -14,12 +14,12 @@ import (
 // NoteExtension is the file extension of every friction note.
 const NoteExtension = ".md"
 
-// copyTempSuffix ends the temp name CopyNotes writes a note under before renaming it into place.
-// The temp name keeps no note extension, so a scan of a directory's notes passes over it.
+// copyTempSuffix ends the temp name of a note while it is being copied.
+// The temp name has no note extension, so it is not read as a note.
 const copyTempSuffix = ".copying"
 
-// IsCopyTempName reports whether name is a temp name CopyNotes writes a note under before renaming it into place.
-// A reader of a destination directory skips such a name, since its copy may be partial.
+// IsCopyTempName reports whether name is the temp name of a note being copied.
+// A file under such a name may hold a partial copy.
 func IsCopyTempName(name string) bool {
 	return strings.HasSuffix(name, copyTempSuffix)
 }
@@ -80,7 +80,7 @@ func removeCopyTemps(dir string) error {
 	return nil
 }
 
-// copyNote writes the note at srcPath to dstDir under a temp name, then renames it to name there.
+// copyNote copies the note at srcPath into dstDir as name, so that name never holds a partial copy.
 func copyNote(srcPath, dstDir, name string) error {
 	data, err := os.ReadFile(srcPath)
 	if err != nil {

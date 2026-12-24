@@ -1,6 +1,6 @@
 // update_test.go covers UpdateJSON's missing-file, existing-file and mutate-error dispositions.
 // It also covers the concurrency property: concurrent appends through UpdateJSON never lose or clobber a write.
-// Its corrupt-file disposition is covered by TestCorruptFile in state_test.go.
+// Its corrupt-file disposition is covered in state_test.go.
 
 package state_test
 
@@ -15,10 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestUpdateJSON_MutateSeesCurrentValue pins what mutate receives for an absent file and for an existing one.
-// An absent file gives the zero value with found=false; an existing file gives the decoded value with found=true.
-// Whatever mutate returns is on disk afterwards, created or replacing.
-//
 //testtiming:keep covering tests TestUpdateJSON_Concurrency and TestUpdateJSON_MutateError, which the report ties it to and which stay
 func TestUpdateJSON_MutateSeesCurrentValue(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -88,8 +84,6 @@ func TestUpdateJSON_MutateSeesCurrentValue(t *testing.T) {
 	}
 }
 
-// TestUpdateJSON_MutateError pins that a mutate error aborts the call with no write:
-// an existing file is left byte-identical, and a missing file stays absent.
 func TestUpdateJSON_MutateError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -148,11 +142,6 @@ func TestUpdateJSON_MutateError(t *testing.T) {
 	})
 }
 
-// TestUpdateJSON_Concurrency drives many goroutines through UpdateJSON at once.
-// Each appends one distinct element to a shared []int; the test checks that every element lands exactly once.
-// It drives UpdateJSON alone, with no separate read phase.
-// A read-then-update split would need an artificial barrier to expose the race deterministically.
-//
 //testtiming:keep pins that concurrent appends never lose or clobber a write, which no covering test asserts
 func TestUpdateJSON_Concurrency(t *testing.T) {
 	tiergate.Require(t, 0)

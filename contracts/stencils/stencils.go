@@ -770,6 +770,16 @@ var RewriteTemplateTask []byte
 //go:embed rewrite/rewrite-template-worker.md
 var RewriteTemplateWorker []byte
 
+// RewriteTemplateReviewer is the shipped-default prompt of the reviewer of one rewrite block, which a lead hands it.
+//
+//go:embed rewrite/rewrite-template-reviewer.md
+var RewriteTemplateReviewer []byte
+
+// RewriteFragmentBounds is what the worker and the reviewer of a rewrite block may not do.
+//
+//go:embed rewrite/rewrite-fragment-bounds.md
+var RewriteFragmentBounds []byte
+
 // SeatDirectiveChair is the chair seat block's shipped default:
 // the channel rules a multi-seat step's chair works under, pulled into a seat stencil as an include.
 //
@@ -1435,6 +1445,8 @@ var entries = []registryEntry{
 	{"retro-template-task", &RetroTemplateTask},
 	{"rewrite-template-task", &RewriteTemplateTask},
 	{"rewrite-template-worker", &RewriteTemplateWorker},
+	{"rewrite-template-reviewer", &RewriteTemplateReviewer},
+	{"rewrite-fragment-bounds", &RewriteFragmentBounds},
 	{"gatefix-frame-cold", &GatefixFrameCold},
 	{"gatefix-body-darn", &GatefixBodyDarn},
 	{"gatefix-body-guards", &GatefixBodyGuards},

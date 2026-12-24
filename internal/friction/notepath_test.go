@@ -1,7 +1,6 @@
-// notepath_test.go covers NotePath against real files in t.TempDir(), not a stubbed stat.
-// The guarantee is about the filesystem, so the tests check it there.
-// Every test here is in tier 0.
-// It uses only os.WriteFile and t.TempDir, and spawns nothing.
+// notepath_test.go covers NotePath against real files in t.TempDir(), not a stubbed stat,
+// since the guarantee is about the filesystem.
+// The tests spawn nothing.
 
 package friction
 
@@ -13,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// touch creates an empty file at path, failing the test on any error.
+// touch creates an empty file at path.
 func touch(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
@@ -21,9 +20,6 @@ func touch(t *testing.T, path string) {
 	}
 }
 
-// TestNotePath_NonClobbering pins the base case and the non-clobbering guarantee.
-// Repeated calls with the same id return "id.md", "id-2.md" and "id-3.md" in turn, skipping notes on disk.
-// A gap (id.md and id-3.md present, id-2.md absent) resolves to the first free name, id-2.md, not the highest plus one.
 func TestNotePath_NonClobbering(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -54,10 +50,6 @@ func TestNotePath_NonClobbering(t *testing.T) {
 	})
 }
 
-// TestNotePath_ReturnsEmpty pins every guard that returns "".
-// An empty frictionDir is the off state, and NotePath returns "" for it, so no boolean is needed.
-// The id sanitization rejects an empty id and an id with a path separator.
-// It also rejects an id containing "..", an id equal to "." or "..", and an id whose id+".md" equals ReportFileName.
 func TestNotePath_ReturnsEmpty(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

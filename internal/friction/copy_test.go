@@ -1,5 +1,5 @@
 // copy_test.go covers CopyNotes and IsCopyTempName against real files in t.TempDir().
-// Every test here is in tier 0 and spawns nothing.
+// The tests spawn nothing.
 
 package friction
 
@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// writeFile writes content to path, creating its parent directories, failing the test on any error.
+// writeFile writes content to path, creating its parent directories.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -23,7 +23,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// dirNames returns the sorted entry names of dir, failing the test on a read error.
+// dirNames returns the sorted entry names of dir.
 func dirNames(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -37,10 +37,6 @@ func dirNames(t *testing.T, dir string) []string {
 	return names
 }
 
-// TestCopyNotes_CopiesOnlyNotesNotSkipped copies a directory into a destination holding a leftover temp file.
-// The directory holds notes, the report, a non-note file, a subdirectory of notes and a note named in skip.
-// Only the notes not skipped land, with their content, each reported once in order;
-// the leftover temp file is gone and the source is unchanged.
 func TestCopyNotes_CopiesOnlyNotesNotSkipped(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -79,8 +75,6 @@ func TestCopyNotes_CopiesOnlyNotesNotSkipped(t *testing.T) {
 	}
 }
 
-// TestCopyNotes_AbsentSourceCopiesNothing pins that a source directory that does not exist is no error.
-// The destination is left uncreated.
 func TestCopyNotes_AbsentSourceCopiesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -93,7 +87,6 @@ func TestCopyNotes_AbsentSourceCopiesNothing(t *testing.T) {
 	}
 }
 
-// TestIsCopyTempName pins which names read as a copy's temp name.
 func TestIsCopyTempName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

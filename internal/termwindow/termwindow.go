@@ -1,15 +1,14 @@
-// Package termwindow opens a desktop terminal window that runs "lym reed attach" in a worktree,
+// Package termwindow opens a desktop terminal window that runs `lym reed attach` in a worktree,
 // so the operator can watch a run in a window of its own.
-// The launcher is chosen per platform:
-// Windows Terminal (wt.exe) opens on native Windows and, through wsl.exe, on WSL.
-// Konsole opens on any other Linux with a graphical session.
-// Elsewhere Resolve reports ErrNoLauncher and nothing opens.
+// On native Windows, Windows Terminal (wt.exe) opens the window and runs the attach itself;
+// the Windows Terminal profile's closeOnExit setting decides whether the window closes when the attach exits.
+// On WSL, Windows Terminal (wt.exe) opens the window and runs the attach in the Linux environment through wsl.exe.
+// On other Linux with a graphical session, Konsole opens the window when its program is on PATH.
+// Elsewhere `Resolve` reports `ErrNoLauncher`.
 // The window is a detached process: once it starts, lym neither waits for it nor learns whether it stays open.
-// On Linux and WSL it closes itself when the run ends:
-// on a 0 attach exit, or on any other attach exit once the run's worktree is removed within a bounded wait.
+// On Linux and WSL the window closes itself when the run ends:
+// after an attach exit of 0, or after any other exit once the run's worktree is removed within a bounded wait.
 // Otherwise it keeps an interactive shell and the attach's output.
-// On native Windows the window runs the attach itself,
-// so the Windows Terminal profile's closeOnExit decides whether it closes when the attach exits.
 package termwindow
 
 import (
@@ -42,7 +41,7 @@ type Launcher struct {
 	separate func(dir, title, lymPath string) []string
 }
 
-// probe carries the machine facts Resolve reads, so the choice is testable without the machine.
+// probe carries the machine facts that choose a launcher, so the choice is testable without the machine.
 type probe struct {
 	goos       string
 	getenv     func(string) string
@@ -50,7 +49,8 @@ type probe struct {
 	fileExists func(string) bool
 }
 
-// Resolve returns the launcher for this machine, or an error wrapping ErrNoLauncher that names why there is none.
+// Resolve returns the launcher for this machine, or an error that says why there is none.
+// errors.Is reports that error as ErrNoLauncher.
 func Resolve() (Launcher, error) {
 	return resolve(probe{
 		goos:     runtime.GOOS,
@@ -63,6 +63,7 @@ func Resolve() (Launcher, error) {
 	})
 }
 
+// resolve returns the launcher that the machine facts in p select.
 func resolve(p probe) (Launcher, error) {
 	if p.goos == "windows" {
 		program, err := p.lookPath("wt.exe")
@@ -103,9 +104,9 @@ func (l Launcher) IsKonsole() bool {
 }
 
 // Open opens one window titled title that runs "<lymPath> reed attach" in dir, and returns once it has started.
-// With separate false it opens the window as OpenAttach does and returns pid 0.
+// With separate false it returns pid 0.
 // With separate true the window runs in a process of its own and the returned pid is that process's.
-// It is an error to ask for separate on a launcher IsKonsole reports false for.
+// The caller must check IsKonsole first: a launcher it reports false for cannot open a window in a process of its own.
 func (l Launcher) Open(dir, title, lymPath string, separate bool) (int, error) {
 	if !separate {
 		return 0, l.OpenAttach(dir, title, lymPath)
@@ -131,12 +132,12 @@ func konsoleArguments(dir, title, lymPath string) []string {
 }
 
 // separateKonsoleArguments opens a new titled window running the attach line in a Konsole process of its own.
-// The operator's single-process setting does not change that.
+// The Konsole single-process setting does not change that.
 func separateKonsoleArguments(dir, title, lymPath string) []string {
 	return append([]string{"--separate"}, konsoleArguments(dir, title, lymPath)...)
 }
 
-// windowsTerminalArguments opens a new Windows Terminal window running wsl.exe in dir.
+// windowsTerminalArguments opens a new Windows Terminal window that runs wsl.exe in dir.
 // Its login shell runs the attach line.
 func windowsTerminalArguments(dir, title, lymPath string) []string {
 	return []string{"-w", "new", "--title", title, "wsl.exe", "--cd", dir, "--", "bash", "-lc", escapeWindowsTerminal(attachLine(lymPath, dir))}
@@ -152,13 +153,13 @@ func escapeWindowsTerminal(argument string) string {
 	return strings.ReplaceAll(argument, ";", `\;`)
 }
 
-// OpenAttach opens one window titled title that runs "<lymPath> reed attach" in dir.
+// OpenAttach opens one window titled title that runs `<lymPath> reed attach` in dir.
+// It returns once the launcher process has started.
 // On Linux and WSL the window closes when the attach exits 0.
-// A client detached by tmux's detach-client exits 0, as does a client whose session is killed while the server lives on.
-// After any other attach exit, it closes as soon as dir is removed within pairGoneWaitSeconds seconds;
+// A tmux detach-client, or a session killed while its server keeps running, also exits 0 and closes the window.
+// After any other attach exit, the window closes as soon as dir is removed within pairGoneWaitSeconds seconds;
 // otherwise it stays open as a shell.
-// On native Windows the Windows Terminal profile decides whether the window closes when the attach exits.
-// It returns once the launcher process has started; an error means it could not start.
+// On native Windows, the Windows Terminal profile decides whether the window closes when the attach exits.
 func (l Launcher) OpenAttach(dir, title, lymPath string) error {
 	cmd := exec.Command(l.program, l.arguments(dir, title, lymPath)...)
 	proc.Detach(cmd)
@@ -174,17 +175,18 @@ func (l Launcher) OpenAttach(dir, title, lymPath string) error {
 // Past the bound, the window keeps an interactive shell.
 const pairGoneWaitSeconds = 30
 
-// attachLine is the window's shell line, with the wait on a removed worktree set to pairGoneWaitSeconds one-second polls.
+// attachLine returns the window's shell line,
+// which waits up to pairGoneWaitSeconds seconds for the run's worktree to be removed after a nonzero attach exit.
 func attachLine(lymPath, dir string) string {
 	return attachLineWaiting(lymPath, dir, pairGoneWaitSeconds, time.Second)
 }
 
-// attachLineWaiting is the window's shell line: it runs the attach and keeps its status.
-// On status 0 it exits.
-// Otherwise it prints the status and that it waits up to polls times pollInterval for dir to be removed.
-// It polls once per pollInterval and exits as soon as dir is no longer a directory.
-// A test passes a short pollInterval so a removal during the wait is seen without a second of real time per poll.
-// When the wait ends with dir present it execs an interactive shell, keeping the attach's output on screen.
+// attachLineWaiting returns the window's shell line, which runs `<lymPath> reed attach`.
+// The line exits with status 0 when the attach does.
+// After any other exit, it prints the attach's status,
+// then waits for `dir` to be removed, for at most `polls` times `pollInterval`.
+// The line exits once `dir` is removed;
+// if `dir` is still there when the wait ends, it keeps an interactive shell so the attach's output stays on screen.
 func attachLineWaiting(lymPath, dir string, polls int, pollInterval time.Duration) string {
 	sh := shell.Posix()
 	pollSleep := strconv.FormatFloat(pollInterval.Seconds(), 'f', -1, 64)

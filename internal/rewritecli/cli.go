@@ -48,7 +48,7 @@ func Command() *cobra.Command {
 		Short: "tools of a rewrite of the repository's comments and doc files by agents",
 		Long: `rewrite holds the tools of a rewrite of a repository's docstrings, comments and
 doc files: new files the task whose agent coordinates it, divide divides one
-round of it among agents, and check checks the block one agent finished.`,
+round of it among agents, and check checks a finished block.`,
 		RunE: clihelp.GroupRunE,
 	}
 	rewrite.AddCommand(newCommand(), divideCommand(), checkCommand())
@@ -149,20 +149,33 @@ came from. The default model, context target and rate of each round:
 
 %s
 
+A block of short or long gets a reviewer after its worker: its review holds the
+reviewer's model, effort and prompt, and the file its diff is written to.
+
+A source file over %d bytes is a large file. It gets a block of its own,
+large_file, for one worker on %s that takes the text of short and long in one
+pass, with no reviewer, and the other round then leaves the file out. The tokens
+of its block follow a fixed rate, not the one printed.
+
+With --model naming another model than the round's default, the reviewers run on
+that model too, and a large file runs as any other. The default target and rate
+fit the default model alone, so pass --target, and --rate until check has
+measured a block on the other model.
+
 Example:
   lym rewrite divide short --include internal --exclude internal/legacy`,
-			rewriteengine.StartTokens, strings.Join(defaults, "\n")),
+			rewriteengine.StartTokens, strings.Join(defaults, "\n"), rewriteengine.LargeFileBytes, rewriteengine.Rounds[0].LargeFileModel),
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			round, ok := rewriteengine.RoundNamed(args[0])
 			if !ok {
 				return output.Err(out, fmt.Sprintf("rewrite: %q is no round; name one of %s", args[0], strings.Join(names, ", ")))
 			}
-			round.Model, round.Target = cmp.Or(model, round.Model), cmp.Or(target, round.Target)
+			round.Target = cmp.Or(target, round.Target)
 			if round.Target <= rewriteengine.StartTokens || rate < 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 				return output.Err(out, fmt.Sprintf("rewrite: --target must be above %d and --rate must be a finite number not below 0", rewriteengine.StartTokens))
 			}
-			divided, err := divide(ctx, round, rate, include, exclude)
+			divided, err := divide(ctx, round, model, rate, include, exclude)
 			if err != nil {
 				return output.Err(out, "rewrite: "+err.Error())
 			}
@@ -192,24 +205,26 @@ type division struct {
 }
 
 // divide divides round over the paths included and not excluded in the worktree of ctx's directory.
+// An empty model stands for the round's default.
 // A rate of zero stands for the one the worktree's measurements give, or the round's default without any.
-func divide(ctx context.Context, round rewriteengine.Round, rate float64, include, exclude []string) (none division, err error) {
+func divide(ctx context.Context, round rewriteengine.Round, model string, rate float64, include, exclude []string) (none division, err error) {
 	location, err := locate(ctx)
 	if err != nil {
 		return none, err
 	}
 	dirs := fabricengine.ConfigDirs(location)
-	choice, err := workerChoice(dirs, round.Model)
+	settings, err := agentSettings(dirs, round, model)
 	if err != nil {
 		return none, err
 	}
 	rateFrom := "--rate"
 	if rate == 0 {
-		rate, rateFrom, err = measuredRate(location.AnchorPath(), round, choice)
+		rate, rateFrom, err = measuredRate(location.AnchorPath(), round, settings.Choice)
 		if err != nil {
 			return none, err
 		}
 	}
+	settings.Round.Rate = rate
 	skills := []string{"scribe:prose"}
 	if !round.Docs {
 		language, err := languageconfig.Load(dirs)
@@ -222,21 +237,25 @@ func divide(ctx context.Context, round rewriteengine.Round, rate float64, includ
 	if err != nil {
 		return none, err
 	}
-	files, err := rewriteengine.SelectFiles(location.WorktreePath(), tracked, round, include, exclude)
+	largeFiles, err := rewriteengine.ReadLargeFiles(location.AnchorPath())
+	if err != nil {
+		return none, err
+	}
+	files, err := rewriteengine.SelectFiles(location.WorktreePath(), tracked, settings.Round, include, exclude, largeFiles)
 	if err != nil {
 		return none, err
 	}
 	if len(files) == 0 {
-		return none, fmt.Errorf("no tracked file under the paths given holds text of the round %s", round.Name)
+		return none, fmt.Errorf("no tracked file under the paths given holds text of the round %s that no other round took with a large file", round.Name)
 	}
-	plan, err := rewriteengine.Divide(files, rewriteengine.Settings{
-		Round: round, Choice: choice, Rate: rate, Skills: skills, Now: time.Now().UTC(),
-		Worktree: location.WorktreePath(), StencilsDir: fabriclayout.StencilsDir(location.HubPath),
-	})
+	settings.Skills, settings.Now = skills, time.Now().UTC()
+	settings.Worktree, settings.Anchor = location.WorktreePath(), location.AnchorPath()
+	settings.StencilsDir = fabriclayout.StencilsDir(location.HubPath)
+	plan, err := rewriteengine.Divide(files, settings)
 	if err != nil {
 		return none, err
 	}
-	if err := rewriteengine.WritePlan(location.AnchorPath(), plan); err != nil {
+	if err := rewriteengine.WritePlan(location.AnchorPath(), plan, include, exclude); err != nil {
 		return none, err
 	}
 	path := rewriteengine.PlanPath(location.AnchorPath(), round.Name)
@@ -258,8 +277,40 @@ func measuredRate(anchor string, round rewriteengine.Round, choice shuttleengine
 	return rate, fmt.Sprintf("the highest of the measured blocks %s, %d in number", of, blocks), nil
 }
 
-// workerChoice resolves the workers' model spec, refusing one whose runs could not be checked against it.
-func workerChoice(dirs configengine.Dirs, spec string) (none shuttleengine.ModelChoice, err error) {
+// agentSettings returns the settings that say how the round's agents run,
+// with its workers on the model spec workerModel, empty for the round's default.
+// With workers on another model than the default, the reviewers run on it too and a large file is taken as any other.
+func agentSettings(dirs configengine.Dirs, round rewriteengine.Round, workerModel string) (none rewriteengine.Settings, err error) {
+	usual, err := agentChoice(dirs, round.Model)
+	if err != nil {
+		return none, err
+	}
+	settings := rewriteengine.Settings{Round: round, Choice: usual}
+	if workerModel != "" {
+		if settings.Choice, err = agentChoice(dirs, workerModel); err != nil {
+			return none, err
+		}
+	}
+	if settings.Choice.Model != usual.Model {
+		settings.Round.LargeFileModel = ""
+		settings.Reviewer = settings.Choice
+		return settings, nil
+	}
+	if spec := settings.Round.LargeFileModel; spec != "" {
+		if settings.LargeFile, err = agentChoice(dirs, spec); err != nil {
+			return none, err
+		}
+	}
+	if spec := settings.Round.ReviewerModel; spec != "" {
+		if settings.Reviewer, err = agentChoice(dirs, spec); err != nil {
+			return none, err
+		}
+	}
+	return settings, nil
+}
+
+// agentChoice resolves the model spec of a block's agent, refusing one whose runs could not be checked against it.
+func agentChoice(dirs configengine.Dirs, spec string) (none shuttleengine.ModelChoice, err error) {
 	parsed, err := modelspec.Parse(spec)
 	if err != nil {
 		return none, err
@@ -290,9 +341,10 @@ func checkCommand() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
 		Long: `check changes no file of the repository. It prints the peak context of a block's
 worker in tokens, and whether the block passes or each reason it fails:
-  - a message of its worker ran on another model or effort
-  - a skill was not loaded before the worker's first edit
-  - the worker did not read a file of the block
+  - no reviewer of a block that gets one started after its worker
+  - a message of the worker or the reviewer ran on another model or effort
+  - one of them did not load a skill before its first edit
+  - one of them did not read a file of the block, or the reviewer not the diff
   - more than comments and docstrings changed in a source file since HEAD
 A directive comment, such as //go:build or # noqa, counts as code.
 

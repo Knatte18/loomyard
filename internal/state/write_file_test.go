@@ -1,4 +1,4 @@
-// write_file_test.go tests WriteFile's verbatim atomic write of raw record bytes using only temp files — no git, no spawning.
+// write_file_test.go tests WriteFile's verbatim atomic write of raw record bytes, using only temp files.
 
 package state
 
@@ -12,9 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWriteFile pins that WriteFile lands the bytes verbatim and replaces an earlier write whole.
-// It also creates the parent directory.
-// On an unwritable path (the target is a directory) it returns an error and leaves no temp file beside it.
 func TestWriteFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

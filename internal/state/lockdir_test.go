@@ -1,4 +1,5 @@
-// lockdir_test.go covers the creation of a lock file's directory by the writers, which take a lock path that may sit in another tree than the record.
+// lockdir_test.go covers the creation of a lock file's directory by the writers,
+// which take a lock path that may sit in another tree than the record.
 
 package state_test
 

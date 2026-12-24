@@ -116,8 +116,10 @@ var ErrNoSession = errors.New("reed: no session")
 // noSessionError carries its message as its visible text and unwraps to ErrNoSession.
 type noSessionError struct{ msg string }
 
+// Error implements error.
 func (e noSessionError) Error() string { return e.msg }
 
+// Unwrap returns ErrNoSession.
 func (e noSessionError) Unwrap() error { return ErrNoSession }
 
 // serverLogPruneKeep is how many pre-existing server logs a prune keeps.
@@ -231,14 +233,10 @@ func (e *Engine) validateBootConfig() (debugArgs []string, mouse string, err err
 	return debugArgs, mouse, nil
 }
 
-// preflightBootHost refuses, before any tmux round trip, a socket path over the OS limit.
-// Its error names `TMUX_TMPDIR`.
-// It also refuses a configured shell that does not resolve; its error names the `reed.shell` key.
-// It refuses a non-empty `reed.tmux_conf` that does not name a usable file; its error names the `reed.tmux_conf` key.
-// It returns the resolved shell path the boot pins on the session;
-// the validated tmux config path is empty when none is configured.
-// On Windows it checks nothing and returns empty strings: psmux keeps no socket file;
-// the boot keeps its current shell handling, and `reed.tmux_conf` is parsed but never validated or sourced.
+// preflightBootHost checks, without a tmux round trip, the socket path against the OS limit,
+// the `reed.shell` shell and a non-empty `reed.tmux_conf` file.
+// It returns the resolved shell path and the validated tmux config path, which is empty when none is configured.
+// On Windows it checks nothing, `reed.tmux_conf` included, and returns empty strings.
 func (e *Engine) preflightBootHost() (shellPath, tmuxConf string, err error) {
 	if runtime.GOOS == "windows" {
 		return "", "", nil
@@ -289,12 +287,9 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	}
 	defer serverLock.Release()
 
-	// Refuse a recorded-session collision here, ahead of the spawn below.
-	// Doing it in loadOrInitStateLocked would come after the caller has already booted.
-	// A refusal must not leave a bare session on the shared per-hub server as its residue.
-	// This is the first check that needs a tmux round trip, so it cannot join the pre-tmux block above,
-	// but it still precedes everything that creates anything.
-	// See refuseRecordedForeignSessionBeforeBootLocked.
+	// A recorded-session collision must be refused before anything is created:
+	// a refusal must not leave a bare session on the shared per-hub server as its residue.
+	// This check needs a tmux round trip, so it cannot join the pre-tmux checks above.
 	if err := e.refuseRecordedForeignSessionBeforeBootLocked(); err != nil {
 		return false, nil, err
 	}
@@ -310,11 +305,10 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 		}
 		// A session that exists but holds zero panes is broken substrate.
 		// It cannot host a strand: there is no pane to split, and tmux offers no way to add a pane to an empty window.
-		// Add would therefore fail forever while up kept reporting success.
+		// Left in place, it would fail every strand add forever while up kept reporting success.
 		// The state is reachable when an applied layout destroyed every pane.
 		// Tmux reaps any pane absent from a select-layout string.
-		// Kill the husk and fall through to a fresh boot.
-		// The booted=true return makes the caller clear every stale binding, as a server rebirth does.
+		// Its replacement counts as booted, so that every stale binding is cleared, as on a server rebirth.
 		_ = e.tmux.run("kill-session", "-t", exactSessionTarget(session))
 	}
 
@@ -372,10 +366,11 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// Env hygiene: a spawned server must never inherit this process's own agent session identity.
 	// EnvScrub is the single chokepoint for that decision.
 	clean, stripped := e.scrub.Apply(os.Environ())
-	// The tmux server is a long-lived singleton that later invocations reattach to.
-	// A one-shot child (board/fabric spawn) belongs to a single invocation and keeps inheriting the trace ID.
-	// Filtering LYM_TRACE_ID is therefore its own named step, not folded into the scrub.
-	// The scrub's stripped-keys return value is persisted verbatim into ReedState.StrippedEnv;
+	// The tmux server is a long-lived singleton that later invocations reattach to,
+	// so it must not inherit the trace ID, which belongs to a single invocation.
+	// A one-shot child belongs to one invocation too, and keeps inheriting it.
+	// Do not fold the filtering of LYM_TRACE_ID into the scrub:
+	// the scrub's stripped-keys return value is persisted verbatim into ReedState.StrippedEnv;
 	// it is an engine-injected-variable diagnostic.
 	// LYM_TRACE_ID is neither engine-injected nor meant to be recorded there.
 	clean = StripSpawnIdentity(clean)
@@ -410,11 +405,8 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// (b) A zombie boot: tmux has a race under concurrent server startups.
 	// The spawned server process runs but never becomes reachable on its socket;
 	// list-sessions stays empty and has-session exits 1, forever, so no amount of waiting fixes it.
-	// A socket still session-less after a full bootAttemptTimeout window has everything on it force-reaped by pid.
-	// Because kill-server cannot reach an unreachable zombie, the spawn is then retried.
-	// If the socket does list sessions, the server is healthy and shared, so it is never reaped;
-	// the error reports the unexpected state instead.
-	// A server that never boots fails at bootOverallTimeout, or at maxBootAttempts when the attempts fail fast.
+	// kill-server cannot reach such a zombie, so it must be force-reaped by pid before a retry.
+	// A server whose socket lists sessions is healthy and shared, so it must never be reaped.
 	identityBefore := ""
 	if runtime.GOOS != "windows" {
 		identityBefore = e.serverIdentityLocked()
@@ -503,7 +495,6 @@ func (e *Engine) logBootWindowLocked() {
 // The `remain-on-exit` and `mouse` pins are correctness dependencies and fail the boot;
 // the geometry pins, which include the `window-resized` unpin, are non-fatal.
 // Boot options never re-apply to an already-up session.
-// That is why the attach pre-flight re-pins the geometry options itself.
 // Assumes the op lock is already held.
 func (e *Engine) pinBootOptionsLocked(mouse, shellPath string) error {
 	// remain-on-exit keeps a pane whose command exits around as pane_dead=1 instead of vanishing.
@@ -572,10 +563,9 @@ func (e *Engine) upLocked() (UpResult, bool, error) {
 	// On a server rebirth the reborn session reuses pane ids, since the initial pane is %1 again.
 	// A persisted binding would then be mistaken for a live strand, so every binding is cleared:
 	// a just-booted session hosts none of the prior strands.
-	// Up leaves them not-live, and Resume relaunches them.
+	// They stay not-live until Resume relaunches them.
 	// The stripped env keys are stamped for diagnosis: reed.json records what the server spawn removed.
-	// The Selvage pane id is cleared for the same reason, since a reused id would look like the live Selvage pane;
-	// ensureSelvagePaneLocked then rebuilds it fresh.
+	// The Selvage pane id is cleared for the same reason, since a reused id would look like the live Selvage pane.
 	if booted {
 		e.clearAllPaneBindingsLocked(st)
 		st.StrippedEnv = stripped
@@ -627,14 +617,13 @@ func (e *Engine) Up() (UpResult, error) {
 
 // ensureSessionLocked boots this worktree's session only when there is nothing usable to attach to.
 // It reports whether it created a session.
-// When the session is already usable, it returns (false, nil) at once, having done nothing else:
-// no config validation, no reconcile, no state read or write.
-// The warm path must not reach the boot path, for two reasons.
+// On an already usable session it validates no config, reconciles nothing and reads or writes no state.
+// That warm path must not reach the boot path, for two reasons.
 // The boot path's reconcile puts every live non-exempt pane on the kill list while the Selvage pane is alive.
 // The boot path also runs its config validation ahead of the already-up check.
-// Otherwise it returns the booted flag of its boot call unchanged, never a constant true:
-// the session can come up between the two probes, as when a sibling `lym reed up` runs in another terminal;
-// a constant true would make the caller's attribution log claim a spawn that never happened.
+// After a boot attempt the result must not be a constant true:
+// the session can come up during the call, as when a sibling `lym reed up` runs in another terminal,
+// and true would claim a spawn that never happened.
 func (e *Engine) ensureSessionLocked() (bool, error) {
 	_, usable, err := e.sessionSubstrateLocked()
 	if err != nil {
@@ -660,21 +649,16 @@ func (e *Engine) EnsureSession() (booted bool, err error) {
 	return booted, err
 }
 
-// Down tears this worktree's session down and waits for async teardown to finish.
+// Down tears this worktree's session down and waits for the server and pane-child processes to release their resources.
 // It also ends the server, which every worktree of the hub shares, but only once no session is left on it.
-// It waits for the server and pane-child processes to release their resources.
 //
-// Down is also the only lym-only escape from the foreign-session refusal in `generation.go`.
-// It loads no state and so never reaches that check.
-// This matters for an operator who can run lym but not raw tmux.
-// Such an operator may be in a CI-like environment or a sandboxed agent.
-// The refusal's own message names only a `tmux kill-session` remedy.
+// Down is never refused over a foreign session, and an unreadable state file never fails it.
+// That makes it the only way out of such a refusal for an operator who can run lym but not raw tmux.
 //
-// The recorded session may be this worktree's former session after a rename.
-// It may also be a sibling worktree's live session after a hand-copied .lym.
-// Reed cannot tell those apart, so Down never kills it.
-// Down still deletes the state file, which keeps down the idempotent escape it is.
-// Naming the abandoned session in the result and at Warn keeps that deletion from being a silent loss.
+// It deletes the state file, but never kills a live session recorded there under another name:
+// that is either this worktree's former session after a rename,
+// or a sibling worktree's session after a hand-copied .lym, and the two cannot be told apart.
+// The result and a warning name the session left running.
 func (e *Engine) Down() (DownResult, error) {
 	var result DownResult
 	err := e.withOpLock(func() error {
@@ -688,11 +672,11 @@ func (e *Engine) Down() (DownResult, error) {
 		serverPID := e.serverPIDLocked()
 
 		// Capture this session's pane process subtrees before kill-session, while the panes still exist to be listed.
-		// Each subtree is the shell tmux ran in the pane plus its descendants;
+		// The whole subtree matters:
 		// on Windows the process holding the worktree directory is a deeper descendant of the pane pid.
 		// Reaping them keeps Down's "no stray state" guarantee at the pane level.
-		// Roots come from alive panes only: a dead pane's recorded #{pane_pid} names a process that already exited.
-		// Expanding a recycled pid would make this reap wait on, and then SIGKILL, an unrelated process tree.
+		// A dead pane's recorded #{pane_pid} must never be a root, since it names a process that already exited.
+		// Expanding a recycled pid would make the reap wait on, and then SIGKILL, an unrelated process tree.
 		panePIDs := e.paneProcessTreePIDsLocked()
 
 		serverLock, err := e.acquireServerLock()
@@ -706,9 +690,8 @@ func (e *Engine) Down() (DownResult, error) {
 		// ALWAYS reap this session's pane child subtree, even when the server teardown above hit trouble.
 		// A slow or failed server death must never skip the pane reap:
 		// a skipped reap leaks pane children that keep the worktree directory busy.
-		// The server's own cwd is not this worktree, so it does not hold the directory busy,
-		// but a lingering server process is still a leak worth reaping.
-		// kill-session and kill-server terminate pane children asynchronously, so force-kill any that outlive the deadline.
+		// The server does not keep it busy, since its own cwd is not this worktree.
+		// kill-session and kill-server terminate pane children asynchronously, so they can outlive the teardown.
 		reapPaneChildren(panePIDs, e.reapTimeout)
 
 		if serverErr != nil {
@@ -746,12 +729,11 @@ func (e *Engine) Down() (DownResult, error) {
 	return result, err
 }
 
-// sessionlessSocketHolderPersists reports whether a socket holder with no session outlives staleSocketGrace.
-// The grace keeps it from reaping a sibling worktree's just-spawned server.
+// sessionlessSocketHolderPersists reports whether a socket holder with no session outlives the stale-socket grace window.
+// The window protects a sibling worktree's just-spawned server.
 // A holder whose global user option @lym_test_server answers "on" is never stale.
-// Only the test kit's tmux config sets that option, on a server it pre-starts and keeps alive with no session;
-// reed's own boots never set it.
-// Bound: an operator config that sets the option disables the reap for its own servers.
+// That option is for test servers kept alive with no session, and reed's own boots must never set it.
+// Bound: an operator config that sets the option disables the stale reap for its own servers.
 func (e *Engine) sessionlessSocketHolderPersists() bool {
 	if out, err := e.tmux.output("show-options", "-gqv", "@lym_test_server"); err == nil && strings.TrimSpace(out) == "on" {
 		return false
@@ -776,10 +758,9 @@ func (e *Engine) sessionlessSocketHolderPersists() bool {
 // serverPIDLocked returns the pid of the tmux server holding this engine's socket, or 0 when no server answers.
 // It must run before kill-session when the caller intends to wait on the server.
 //
-// The result is the server's pid, not this session's.
-// #{pid} is server-global, and display-message exits 0 for a -t target naming no session.
-// So on a socket shared with a sibling worktree, the pid is that server's even when this session is absent.
-// Callers spend the value only once the session list comes back empty.
+// The result is the server's pid, not this session's:
+// on a socket shared with a sibling worktree, it is returned even when this session is absent.
+// Wait on it only once the session list comes back empty.
 func (e *Engine) serverPIDLocked() int {
 	out, err := e.tmux.output("display-message", "-p", "-t", exactSessionWindowTarget(e.SessionName()), "#{pid}")
 	if err != nil {
@@ -847,12 +828,10 @@ func (e *Engine) removeSocketFile() {
 	}
 }
 
-// reapPaneChildren waits for pane child processes to exit, force-killing
-// stragglers. Pane-destroying ops must reap children to avoid worktree dir locks.
+// reapPaneChildren waits up to timeout for pane child processes to exit, force-killing stragglers.
+// Pane-destroying ops must reap children to avoid worktree dir locks.
 // pids is the descendant closure snapshotted before the kill.
-// Once those are reaped, every other process still in a session one of them led is reaped too:
-// a pane shell can fork a command after the snapshot,
-// and a command it has not yet moved into the terminal's foreground can miss the hangup.
+// Every other process still in a session one of them led is reaped too, such as a command forked after the snapshot.
 func reapPaneChildren(pids []int, timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	reapPIDsBy(pids, deadline)
@@ -923,24 +902,16 @@ func (e *Engine) reapSocketProcesses() error {
 }
 
 // waitProcessExit blocks until the process named by pid is no longer running, or errors after timeout.
-// It is needed because tmux's kill-server and kill-session both terminate their process trees asynchronously.
+// A pid of zero or less returns nil at once, and pid need not be a child of this process.
+// Do not replace this wait with os.Process.Wait: on a non-child it returns ECHILD at once,
+// so the process would be reported as already exited.
 //
-// Liveness is polled via proc.IsAlive rather than waited on with os.Process.Wait.
-// Every pid reed waits on (the tmux server and each pane's process subtree) is a child of tmux, not of this process.
-// os.Process.Wait on a non-child returns ECHILD at once.
-// A Wait-based check would therefore report every such pid as already exited.
+// A pid recycled after the caller's snapshot reads as running and burns the full timeout,
+// and a force-kill then hits an unrelated process.
+// Snapshot only live processes: a dead pane's #{pane_pid} is still reported after its process exits.
 //
-// A pid recycled after the caller's snapshot reads as alive here and burns the full timeout.
-// reapPaneChildren then force-kills it along with its whole subtree.
-// The caller's snapshot discipline therefore bounds this.
-// Both reap paths take their descendant-closure roots from panes present and not dead at snapshot time.
-// safeReapRoot in strand.go enforces that rule: tmux keeps reporting a dead pane's #{pane_pid} after the process exits.
-//
-// Honest limit: proc.IsAlive is a signal-0 probe, so a not-yet-reaped zombie reads as alive here.
-// That window is short: every pid reed waits on is a child of the tmux server, which reaps its own children.
-// Once the server dies, the survivors are reparented to init and reaped there.
-// A caller must not read this function as proof that the process's resources are released.
-// It shows only that the pid no longer answers.
+// A not-yet-reaped zombie reads as running for a short while.
+// A nil result is no proof that the process's resources are released; it shows only that the pid no longer answers.
 func waitProcessExit(pid int, timeout time.Duration) error {
 	if pid <= 0 {
 		return nil
@@ -960,13 +931,9 @@ func waitProcessExit(pid int, timeout time.Duration) error {
 // noSessionMessage builds operator-facing text for an absent session,
 // pointing at resume (if strands exist) or up (if empty).
 //
-// stateReadable tells apart a state that reed read and found empty from one that reed could not read at all.
-// strandCount alone cannot express that.
-// An unreadable file yields a count of zero, which would read as an empty worktree and send the operator to `up`.
-// `up` then fails with the corrupt-file error (see unreadableStateError).
-// Claiming that nothing is persisted when reed cannot tell is wrong.
-// An unreadable file therefore gets its own branch.
-// It points at the same two remedies the load error names, rather than inventing a third.
+// stateReadable is false when reed could not read its persisted state at all, and strandCount then means nothing.
+// The text then claims neither that strands are persisted nor that none are, and names `lym reed down` and `lym reed up`.
+// Do not treat an unreadable state as an empty one: `up` then fails with the corrupt-file error.
 func noSessionMessage(strandCount int, stateReadable bool) string {
 	if !stateReadable {
 		return `no reed session, and reed's persisted state could not be read; run "lym reed down" to clear it, or "lym reed up" for the full diagnosis`
@@ -978,17 +945,12 @@ func noSessionMessage(strandCount int, stateReadable bool) string {
 }
 
 // requireSessionLocked returns an actionable error when this worktree's session does not exist.
-// The error also says whether resume would have content to rebuild.
+// The error also says whether resume would have content to rebuild, and wraps ErrNoSession.
 //
-// The foreign-session diagnosis is consulted here, not left to the two booting verbs.
-// It covers a worktree renamed while its session was up, and a .lym copied between worktrees of one hub.
-// Both leave this worktree's session absent, so every non-booting verb lands in this function.
-// The plain no-session text would then name `lym reed resume` and `lym reed up` as remedies.
-// Both refuse for a reason that text does not mention.
-//
-// It costs no tmux round trip on the healthy path.
-// refuseLiveForeignSessionLocked returns at once when the recorded session name is empty or this worktree's own.
-// Every state file reed writes meets that condition.
+// When the state records a live session under another name,
+// the foreign-session refusal is returned instead, since `lym reed resume` and `lym reed up` both refuse there.
+// That covers a worktree renamed while its session was up, and a .lym copied between worktrees of one hub.
+// For a state that names this worktree's own session, looking for a foreign one costs no tmux round trip.
 func (e *Engine) requireSessionLocked() error {
 	up, err := e.tmux.hasSession(e.SessionName())
 	if err != nil {

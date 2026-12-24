@@ -1,6 +1,5 @@
 // friction_test.go covers Directive's three roles and WarnIfMarkerAbsent.
-// Every test here is in tier 0.
-// It uses only t.TempDir, through newTestStencilsDir, and spawns nothing.
+// The tests spawn nothing.
 
 package friction
 
@@ -13,18 +12,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newTestStencilsDir returns a seeded stencils directory.
-// Seeding runs `stencilstore.Reconcile`, so the files carry the real leading banner that a banner-strip check needs.
+// newTestStencilsDir returns a stencils directory seeded with the real stencil files, leading banners included.
 func newTestStencilsDir(t *testing.T) string {
 	t.Helper()
 	return stencilkit.Seed(t)
 }
 
-// TestDirective_PerRole covers all three roles.
-// Against a seeded stencils directory, each role returns its own stencil's text, containing the note path verbatim.
-// This catches a composer that wires the wrong path.
-// Against a stencils directory without the friction stencils, each role returns a non-nil error.
-// The error names the missing stencil.
 func TestDirective_PerRole(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -67,9 +60,6 @@ func TestDirective_PerRole(t *testing.T) {
 	}
 }
 
-// TestDirective_NoDirectiveAttemptsNoRead pins the guards that return no directive text without reading a stencil.
-// The guards are an empty notePath, and a Role outside the defined roles with a non-empty notePath.
-// Each case points the stencils directory at a path that does not exist, so an attempted read would surface as an error.
 func TestDirective_NoDirectiveAttemptsNoRead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -98,9 +88,6 @@ func TestDirective_NoDirectiveAttemptsNoRead(t *testing.T) {
 	}
 }
 
-// TestWarnIfMarkerAbsent_DoesNotPanic covers the marker detection in WarnIfMarkerAbsent.
-// It runs templates with and without the "{{.friction_directive}}" marker, each with and without a directive.
-// The function returns nothing, so the test only pins that it does not panic on these inputs.
 func TestWarnIfMarkerAbsent_DoesNotPanic(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

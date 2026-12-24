@@ -1,8 +1,6 @@
 // leaf_enforcement_test.go enforces the Friction Leaf Invariant.
-// Production code in internal/friction imports only the standard library and the allowed internal packages.
-// The allowed internal packages are internal/logger, internal/stencil and internal/stencilstore.
+// Production code in internal/friction imports only the standard library and the packages in allowedImports.
 // A feature package is never allowed.
-// The check is an allowlist: an import outside the allowed set fails the test, and no denylist needs maintenance.
 
 package friction
 

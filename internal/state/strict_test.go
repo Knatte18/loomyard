@@ -1,4 +1,5 @@
-// strict_test.go tests ReadJSON's unknown-field tolerance, its error sentinels and its contract that a read creates no directory, using only temp files — no git, no spawning.
+// strict_test.go tests ReadJSON's tolerance of unknown fields, its error sentinels
+// and that a read creates no directory, using only temp files.
 
 package state
 
@@ -22,12 +23,12 @@ func TestReadJSON(t *testing.T) {
 	tests := []struct {
 		name string
 		// dataDir and lockDir are the directories, relative to a t.TempDir() root, that hold value.json and its lock.
-		// Setup creates no directory below the root, so each one named here must still be absent after the read.
+		// A read must not create any of these directories other than the root.
 		dataDir string
 		lockDir string
-		// content is written to value.json; a nil content leaves the file absent.
+		// content is the text of value.json; a nil content leaves the file absent.
 		content []byte
-		// pathIsDir makes value.json a directory, which no read can open as a file.
+		// pathIsDir makes value.json a directory, not a file.
 		pathIsDir bool
 		// lockIsDir makes value.json.lock a directory, so the lock cannot be opened although its parent exists.
 		lockIsDir     bool

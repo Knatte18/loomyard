@@ -70,7 +70,7 @@ func mkdirParents(path, lockPath string) error {
 	return nil
 }
 
-// writeJSONUnlocked marshals v as indented JSON and writes it to path atomically.
+// writeJSONUnlocked writes v as indented JSON to path atomically.
 // The caller must already hold the lock that guards path.
 // It keeps every key of the file it replaces that T does not declare.
 // It takes no lock itself, because acquiring the same lock twice on one path hangs.
@@ -118,7 +118,7 @@ func ReadJSON[T any](path, lockPath string) (T, bool, error) {
 	return readJSONUnlocked[T](path)
 }
 
-// readJSONUnlocked reads and decodes a JSON value from path.
+// readJSONUnlocked reads a JSON value of type T from path.
 // The caller must already hold the lock that guards path.
 // Returns (zero, false, nil) if the file does not exist.
 // It takes no lock itself, because acquiring the same lock twice on one path hangs.
@@ -135,9 +135,7 @@ func readJSONUnlocked[T any](path string) (T, bool, error) {
 
 	var v T
 	if err := json.Unmarshal(data, &v); err != nil {
-		// The error wraps ErrDecode and the json error via %w.
 		// errors.Is tells a decode failure from a read or lock failure.
-		// loomshed.Seed relies on this to refuse a present but undecodable status file.
 		return zero, false, fmt.Errorf("%w: unmarshal state: %w", ErrDecode, err)
 	}
 

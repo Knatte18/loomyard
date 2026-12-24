@@ -30,20 +30,8 @@ const (
 	blocksPerArea = 20
 	// workerStencil names the stencil a worker's prompt renders from.
 	workerStencil = "rewrite-template-worker"
-	// codePoints are the points of a round over source files.
-	codePoints = `Cut text that says how the code works, who calls it, how it can fail or what other packages do.
-
-1. Before you edit a block, name the rule it breaks.
-   If it breaks none, leave it exactly as it is: never only rewrap it or swap words.
-2. After you rewrite a block, compare it with the old text word by word.
-   Each word that is gone was a broken rule or a repeat, never a fact, such as "new" in "a new window".
-3. Say what a function gives its caller, never the mechanism, such as polls, loops or helpers.
-4. Functions of the same kind get docstrings of the same form.
-   When you change one, change the others too, among the text you are to rewrite in your own files.
-5. Report a contradiction only when the code in the file itself shows it, and quote the line that does.
-   A doubt about an outside program is no contradiction: rewrite the block as usual.
-6. When a sentence breaks a rule but holds a fact the reader needs, keep the fact in words that break none,
-   such as "A failure is only logged" or "for WSL".`
+	// reviewerStencil names the stencil a reviewer's prompt renders from.
+	reviewerStencil = "rewrite-template-reviewer"
 )
 
 // Round is one pass of a rewrite over one kind of text.
@@ -54,14 +42,17 @@ type Round struct {
 	Model string
 	// Target is the context, in tokens, a worker's block is packed to.
 	Target int
-	// Rate is the context tokens a worker is reckoned to spend per byte of its files when no measurement says better.
+	// Rate is the context tokens a worker is reckoned to spend per byte of its files, above zero.
 	Rate float64
+	// LargeFileModel is the model spec of the one worker that takes a large file alone, for the text of every source round.
+	// When it is empty, the round treats a large file as any other.
+	LargeFileModel string
+	// ReviewerModel is the model spec of the reviewer each ordinary block gets, empty for a round without reviewers.
+	ReviewerModel string
 	// Docs is true for the round over doc files.
 	Docs bool
-	// scope says in a worker's prompt what it rewrites.
+	// scope says in a worker's prompt what it rewrites in source files, empty for a round over doc files.
 	scope string
-	// points say in a worker's prompt how to rewrite it, beyond the rules of the skills; empty adds nothing.
-	points string
 	// takes reports whether a source file's reading holds text of the round.
 	takes func(found reading) bool
 }
@@ -69,21 +60,24 @@ type Round struct {
 // Rounds are the rounds of a rewrite, in the order they run.
 var Rounds = []Round{
 	{
-		Name: "short", Model: "haiku[medium]", Target: 75_000, Rate: 2.3,
-		scope:  fmt.Sprintf("every comment block and docstring of at most %d lines", shortCommentLines),
-		points: codePoints,
-		takes:  func(found reading) bool { return slices.ContainsFunc(found.comments, lineSpan.isShort) },
+		Name: "short", Model: "haiku[medium]", Target: 75_000, Rate: 3.1,
+		LargeFileModel: "sonnet[medium]", ReviewerModel: "haiku[medium]",
+		scope: fmt.Sprintf("comment block and docstring of at most %d lines", shortCommentLines),
+		takes: func(found reading) bool { return slices.ContainsFunc(found.comments, lineSpan.isShort) },
 	},
 	{
-		Name: "long", Model: "sonnet[medium]", Target: 200_000, Rate: 1.25,
-		scope:  fmt.Sprintf("every comment block and docstring of more than %d lines, and write every missing docstring,", shortCommentLines),
-		points: codePoints,
+		Name: "long", Model: "haiku[medium]", Target: 75_000, Rate: 3.1,
+		LargeFileModel: "sonnet[medium]", ReviewerModel: "haiku[medium]",
+		scope: fmt.Sprintf("comment block and docstring of more than %d lines, and write every missing docstring,", shortCommentLines),
 		takes: func(found reading) bool {
 			return found.undocumented || slices.ContainsFunc(found.comments, func(s lineSpan) bool { return !s.isShort() })
 		},
 	},
-	{Name: "doc", Model: "sonnet[medium]", Target: 200_000, Rate: 1.25, Docs: true, scope: "the whole text"},
+	{Name: "doc", Model: "sonnet[medium]", Target: 200_000, Rate: 1.25, Docs: true},
 }
+
+// tokens returns the context a worker of the round is reckoned to spend on a file of size bytes.
+func (r Round) tokens(size int) int { return int(float64(size) * r.Rate) }
 
 // isShort reports whether the span is a comment block of the short round.
 func (s lineSpan) isShort() bool { return s.last-s.first < shortCommentLines }
@@ -109,16 +103,23 @@ type File struct {
 	// Path is slash-separated and starts at the worktree.
 	Path string
 	Size int
+	// Large is true for a file that one worker takes alone, for the text of every source round.
+	Large bool
 }
 
-// SelectFiles returns, in path order, those of paths that hold text of the round.
+// SelectFiles returns, in path order, those of paths that hold text of the round,
+// and for a large file text of any source round.
 // The paths are slash-separated and start at worktree.
 // An include or exclude names a file or a directory; no include takes every path.
-// Generated files, symbolic links and files gone from the worktree are left out.
-func SelectFiles(worktree string, paths []string, round Round, include, exclude []string) ([]File, error) {
+// largeFiles holds the round that took each large file whole, and a file another round took is left out.
+// Generated files, symbolic links and files gone from the worktree are left out too.
+func SelectFiles(worktree string, paths []string, round Round, include, exclude []string, largeFiles map[string]string) ([]File, error) {
 	var files []File
 	for _, file := range slices.Sorted(slices.Values(paths)) {
-		if len(include) > 0 && !isUnderAny(file, include) || isUnderAny(file, exclude) {
+		if !isIncluded(file, include, exclude) {
+			continue
+		}
+		if taker, taken := largeFiles[file]; taken && taker != round.Name {
 			continue
 		}
 		read, isSource := readerOf(file)
@@ -135,12 +136,29 @@ func SelectFiles(worktree string, paths []string, round Round, include, exclude 
 			return nil, err
 		}
 		// The mark stands at the top of a file; further down it is a generator's own text.
-		if generatedPattern.Match(source[:min(len(source), 2000)]) || !round.Docs && !round.takes(read(source)) {
+		if generatedPattern.Match(source[:min(len(source), 2000)]) {
 			continue
 		}
-		files = append(files, File{Path: file, Size: len(source)})
+		large := round.isLarge(len(source))
+		if !round.Docs && !round.takesFile(read(source), large) {
+			continue
+		}
+		files = append(files, File{Path: file, Size: len(source), Large: large})
 	}
 	return files, nil
+}
+
+// takesFile reports whether a source file with that reading holds text its worker is to rewrite.
+func (r Round) takesFile(found reading, large bool) bool {
+	if large {
+		return found.undocumented || len(found.comments) > 0
+	}
+	return r.takes(found)
+}
+
+// isIncluded reports whether include takes file, as an empty one takes every file, and exclude does not leave it out.
+func isIncluded(file string, include, exclude []string) bool {
+	return (len(include) == 0 || isUnderAny(file, include)) && !isUnderAny(file, exclude)
 }
 
 // isUnderAny reports whether file is one of the paths in roots or lies under one.
@@ -176,76 +194,154 @@ type Block struct {
 	// Bytes is the size of the files when the plan was made.
 	Bytes int `json:"bytes"`
 	// Tokens is the context the block is reckoned to take.
-	Tokens int    `json:"tokens"`
+	Tokens int `json:"tokens"`
+	// LargeFile is true for the block of one large file, whose worker takes the text of every source round.
+	LargeFile bool   `json:"large_file"`
+	Prompt    string `json:"prompt"`
+	// Review is how the block's reviewer runs, nil for a block without one.
+	Review *Review `json:"review"`
+}
+
+// Review is how the reviewer of one block runs, once the block's worker is done.
+type Review struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+	// Diff is the absolute path at which the reviewer finds what the worker changed.
+	Diff   string `json:"diff"`
 	Prompt string `json:"prompt"`
 }
 
-// Settings say how a round is divided and how its workers run.
+// Settings say how a round is divided and how its agents run.
 type Settings struct {
-	Round  Round
+	Round Round
+	// Choice is how the worker of an ordinary block runs.
 	Choice shuttleengine.ModelChoice
-	// Rate is the context tokens per byte of a file, above zero.
-	Rate   float64
-	Skills []string
+	// LargeFile is how the worker of a large file runs, unset when the round has no model for one.
+	LargeFile shuttleengine.ModelChoice
+	// Reviewer is how the reviewer of an ordinary block runs, unset when the round has no model for one.
+	Reviewer shuttleengine.ModelChoice
+	Skills   []string
 	// Worktree is the absolute path that the files' paths start at.
-	Worktree    string
+	Worktree string
+	// Anchor is the absolute path of the directory the worktree is anchored at.
+	Anchor      string
 	StencilsDir string
 	Now         time.Time
 }
 
 // Divide packs files, in their order, into blocks and the blocks into areas.
-// A file too large for the target gets a block of its own.
+// A large file gets a block of its own, and so does a file that alone passes the target.
 func Divide(files []File, settings Settings) (Plan, error) {
-	template, err := stencilstore.Read(settings.StencilsDir, workerStencil)
-	if err != nil {
+	round := settings.Round
+	var blocks []Block
+	ordinary := -1
+	for _, file := range files {
+		if file.Large {
+			block := settings.newBlock(len(blocks)+1, settings.LargeFile)
+			block.LargeFile = true
+			block.add(file, int(float64(file.Size)*largeFileRate))
+			blocks = append(blocks, block)
+			continue
+		}
+		cost := round.tokens(file.Size)
+		if ordinary < 0 || blocks[ordinary].Tokens+cost > round.Target {
+			ordinary = len(blocks)
+			blocks = append(blocks, settings.newBlock(len(blocks)+1, settings.Choice))
+		}
+		blocks[ordinary].add(file, cost)
+	}
+	if err := settings.writePrompts(blocks); err != nil {
 		return Plan{}, err
 	}
-	plan := Plan{Round: settings.Round.Name, Created: settings.Now, Engine: settings.Choice.Engine, Areas: []Area{}}
-	var blocks []Block
-	for _, file := range files {
-		cost := int(float64(file.Size) * settings.Rate)
-		if len(blocks) == 0 || blocks[len(blocks)-1].Tokens+cost > settings.Round.Target {
-			blocks = append(blocks, Block{
-				Name:  fmt.Sprintf("%s-%03d", settings.Round.Name, len(blocks)+1),
-				Model: settings.Choice.Model, Effort: settings.Choice.Effort, Skills: settings.Skills, Tokens: StartTokens,
-			})
-		}
-		block := &blocks[len(blocks)-1]
-		block.Files = append(block.Files, file.Path)
-		block.Bytes += file.Size
-		block.Tokens += cost
-	}
-	for i := range blocks {
-		prompt, err := stencil.FillOptional(template, map[string]string{
-			"skills":   strings.Join(settings.Skills, ", "),
-			"worktree": settings.Worktree,
-			"files":    "- " + strings.Join(blocks[i].Files, "\n- "),
-			"scope":    settings.Round.scope,
-			"points":   settings.Round.points,
-		}, []string{"points"})
-		if err != nil {
-			return Plan{}, fmt.Errorf("render stencil %q: %w", workerStencil, err)
-		}
-		blocks[i].Prompt = openingLine(blocks[i].Name) + "\n\n" + stencil.StripLeadingComment(string(prompt))
-	}
+	plan := Plan{Round: round.Name, Created: settings.Now, Engine: settings.Choice.Engine, Areas: []Area{}}
 	for chunk := range slices.Chunk(blocks, blocksPerArea) {
-		plan.Areas = append(plan.Areas, Area{Name: fmt.Sprintf("%s-area-%02d", settings.Round.Name, len(plan.Areas)+1), Blocks: chunk})
+		plan.Areas = append(plan.Areas, Area{Name: fmt.Sprintf("%s-area-%02d", round.Name, len(plan.Areas)+1), Blocks: chunk})
 	}
 	return plan, nil
 }
 
+// newBlock returns the round's block of that number, without files, for a worker that runs as choice says.
+func (s Settings) newBlock(number int, choice shuttleengine.ModelChoice) Block {
+	return Block{
+		Name:  fmt.Sprintf("%s-%03d", s.Round.Name, number),
+		Model: choice.Model, Effort: choice.Effort, Skills: s.Skills, Tokens: StartTokens,
+	}
+}
+
+// add adds file to the block, at a cost in context tokens.
+func (b *Block) add(file File, cost int) {
+	b.Files = append(b.Files, file.Path)
+	b.Bytes += file.Size
+	b.Tokens += cost
+}
+
+// writePrompts gives each of blocks its worker's prompt, and its review when the block gets a reviewer.
+func (s Settings) writePrompts(blocks []Block) error {
+	workerTemplate, err := stencilstore.ReadForEngine(s.StencilsDir, s.Choice.Engine, workerStencil)
+	if err != nil {
+		return err
+	}
+	reviewerTemplate, err := stencilstore.ReadForEngine(s.StencilsDir, s.Choice.Engine, reviewerStencil)
+	if err != nil {
+		return err
+	}
+	for i := range blocks {
+		block := &blocks[i]
+		values := map[string]string{
+			"skills":   strings.Join(s.Skills, ", "),
+			"worktree": s.Worktree,
+			"files":    "- " + strings.Join(block.Files, "\n- "),
+			"scope":    s.Round.scope,
+		}
+		if block.LargeFile {
+			values["scope"] = largeFileScope
+		}
+		prompt, err := stencil.FillOptional(workerTemplate, values, []string{"scope"})
+		if err != nil {
+			return fmt.Errorf("render stencil %q: %w", workerStencil, err)
+		}
+		block.Prompt = openingLine(block.Name) + "\n\n" + stencil.StripLeadingComment(string(prompt))
+		if block.LargeFile || s.Round.ReviewerModel == "" {
+			continue
+		}
+		review := Review{
+			Model: s.Reviewer.Model, Effort: s.Reviewer.Effort,
+			// The time keeps a reviewer from reading the diff an earlier plan left under the block's name.
+			Diff: filepath.Join(s.Anchor, lymdirs.DotLymDirName, lymdirs.RewriteDirName, block.Name+s.Now.Format("-20060102T150405.000")+".diff"),
+		}
+		values["diff"] = review.Diff
+		prompt, err = stencil.Fill(reviewerTemplate, values)
+		if err != nil {
+			return fmt.Errorf("render stencil %q: %w", reviewerStencil, err)
+		}
+		review.Prompt = reviewOpeningLine(block.Name) + "\n\n" + stencil.StripLeadingComment(string(prompt))
+		block.Review = &review
+	}
+	return nil
+}
+
 // openingLine is the first line of the prompt of the block's worker, by which its transcript is found.
 func openingLine(block string) string { return "Rewrite block " + block + "." }
+
+// reviewOpeningLine is the first line of the prompt of the block's reviewer, by which its transcript is found.
+func reviewOpeningLine(block string) string {
+	return "Review the rewritten comments of block " + block + "."
+}
 
 // PlanPath returns the file that holds the round's plan in the worktree anchored at anchor.
 func PlanPath(anchor, round string) string {
 	return filepath.Join(anchor, lymdirs.DotLymDirName, lymdirs.RewriteDirName, round+".json")
 }
 
-// WritePlan stores plan in the worktree anchored at anchor, in place of the round's earlier plan.
-func WritePlan(anchor string, plan Plan) error {
+// WritePlan stores plan in the worktree anchored at anchor, in place of the round's earlier plan,
+// and records which large files its round takes whole.
+// include and exclude are the paths the plan's files were selected by.
+func WritePlan(anchor string, plan Plan, include, exclude []string) error {
 	file := PlanPath(anchor, plan.Round)
-	return state.WriteJSON(file, file+".lock", plan)
+	if err := state.WriteJSON(file, file+".lock", plan); err != nil {
+		return err
+	}
+	return recordLargeFiles(anchor, plan, include, exclude)
 }
 
 // ReadBlock returns the block of that name from the plan of its round in the worktree anchored at anchor.

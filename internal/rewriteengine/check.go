@@ -1,4 +1,4 @@
-// check.go judges one finished block by its worker's transcript and by the files it left.
+// check.go judges one finished block by the transcripts of its worker and reviewer and by the files they left.
 
 package rewriteengine
 
@@ -42,16 +42,31 @@ type Sources struct {
 }
 
 // Check judges block, a block of plan, and changes nothing.
-// When several workers had the block, the last one started counts.
+// When several workers or reviewers had the block, the last one started counts.
+// A block with a review passes only when its reviewer started after its worker.
 func Check(plan Plan, block Block, sources Sources) (Verdict, error) {
 	var verdict Verdict
-	switch transcript, found, err := findWorker(plan, block, sources); {
-	case err != nil:
+	workerLine, reviewerLine := openingLine(block.Name), reviewOpeningLine(block.Name)
+	agents, err := lastStarted(plan, sources, workerLine, reviewerLine)
+	if err != nil {
 		return Verdict{}, err
-	case found:
-		verdict.checkTranscript(transcript, block, sources.Worktree)
-	default:
-		verdict.add("no fresh subagent of a session in %s has a prompt that opens with %q", sources.SessionDir, openingLine(block.Name))
+	}
+	worker, found := agents[workerLine]
+	if found {
+		duty := duty{role: "worker", model: block.Model, effort: block.Effort, skills: block.Skills, files: block.Files}
+		verdict.PeakContext = verdict.checkTranscript(worker, duty, sources.Worktree)
+	} else {
+		verdict.add("no fresh subagent of a session in %s has a prompt that opens with %q", sources.SessionDir, workerLine)
+	}
+	if review := block.Review; review != nil {
+		reviewer, found := agents[reviewerLine]
+		if found && reviewer.Started.After(worker.Started) {
+			files := append(slices.Clone(block.Files), review.Diff)
+			duty := duty{role: "reviewer", model: review.Model, effort: review.Effort, skills: block.Skills, files: files}
+			verdict.checkTranscript(reviewer, duty, sources.Worktree)
+		} else {
+			verdict.add("no reviewer started after the worker: no later fresh subagent has a prompt that opens with %q", reviewerLine)
+		}
 	}
 	for _, file := range block.Files {
 		if _, isSource := readerOf(file); !isSource {
@@ -72,13 +87,15 @@ func Check(plan Plan, block Block, sources Sources) (Verdict, error) {
 	return verdict, nil
 }
 
-// findWorker returns the transcript of the block's last started worker, and whether there is one.
-func findWorker(plan Plan, block Block, sources Sources) (shuttleengine.TranscriptRead, bool, error) {
+// lastStarted returns, by opening line, the transcript of the last fresh subagent started after plan was made
+// whose prompt opens with that line.
+// A line no such subagent's prompt opens with has no transcript.
+func lastStarted(plan Plan, sources Sources, openingLines ...string) (map[string]shuttleengine.TranscriptRead, error) {
 	sessions, err := sources.Transcripts.LocateSessions(sources.SessionDir)
 	if err != nil {
-		return shuttleengine.TranscriptRead{}, false, err
+		return nil, err
 	}
-	var last shuttleengine.TranscriptRead
+	last := map[string]shuttleengine.TranscriptRead{}
 	for _, session := range sessions {
 		// A file system stamps a file with a time that can lag the clock, so a session a little older than the plan counts.
 		if session.Modified.Before(plan.Created.Add(-time.Minute)) {
@@ -86,31 +103,47 @@ func findWorker(plan Plan, block Block, sources Sources) (shuttleengine.Transcri
 		}
 		read, err := sources.Transcripts.ReadSession(session)
 		if err != nil {
-			return shuttleengine.TranscriptRead{}, false, err
+			return nil, err
 		}
-		for _, worker := range read.Forks {
-			if worker.FreshSubagent && worker.Started.After(plan.Created) && worker.Started.After(last.Started) &&
-				len(worker.Entries) > 0 && strings.HasPrefix(strings.Join(worker.Entries[0].UserTexts, ""), openingLine(block.Name)) {
-				last = worker
+		for _, agent := range read.Forks {
+			if !agent.FreshSubagent || !agent.Started.After(plan.Created) || len(agent.Entries) == 0 {
+				continue
+			}
+			prompt := strings.Join(agent.Entries[0].UserTexts, "")
+			for _, line := range openingLines {
+				if strings.HasPrefix(prompt, line) && agent.Started.After(last[line].Started) {
+					last[line] = agent
+				}
 			}
 		}
 	}
-	return last, last.FreshSubagent, nil
+	return last, nil
 }
 
-// checkTranscript adds what the worker's transcript shows against block, whose files start at worktree.
-func (v *Verdict) checkTranscript(transcript shuttleengine.TranscriptRead, block Block, worktree string) {
+// duty is what one agent of a block was to do.
+type duty struct {
+	// role names the agent in a reason.
+	role, model, effort string
+	// skills were to be loaded before its first edit.
+	skills []string
+	// files were to be read, each by an absolute path or one that starts at the worktree.
+	files []string
+}
+
+// checkTranscript adds what the transcript of an agent with that duty shows against it
+// and returns the most context tokens the agent held.
+func (v *Verdict) checkTranscript(transcript shuttleengine.TranscriptRead, duty duty, worktree string) (peak int) {
 	loaded, read, edited := map[string]bool{}, map[string]bool{}, false
 	for _, entry := range transcript.Entries {
 		// A message that used no token is the provider's own notice, such as of a lost connection, and ran on no model.
 		if entry.Role != shuttleengine.EntryAssistant || entry.Usage != nil && *entry.Usage == (shuttleengine.MessageUsage{}) {
 			continue
 		}
-		if !strings.Contains(entry.Model, block.Model) || entry.Effort != block.Effort {
-			v.add("a message ran on %s at effort %q; want %s at effort %q", entry.Model, entry.Effort, block.Model, block.Effort)
+		if !strings.Contains(entry.Model, duty.model) || entry.Effort != duty.effort {
+			v.add("a message of the %s ran on %s at effort %q; want %s at effort %q", duty.role, entry.Model, entry.Effort, duty.model, duty.effort)
 		}
 		if usage := entry.Usage; usage != nil {
-			v.PeakContext = max(v.PeakContext, usage.Input+usage.CacheWrite+usage.CacheRead+usage.Output)
+			peak = max(peak, usage.Input+usage.CacheWrite+usage.CacheRead+usage.Output)
 		}
 		for _, call := range entry.ToolCalls {
 			switch call.Kind {
@@ -123,14 +156,15 @@ func (v *Verdict) checkTranscript(transcript shuttleengine.TranscriptRead, block
 			}
 		}
 	}
-	for _, skill := range block.Skills {
+	for _, skill := range duty.skills {
 		if !loaded[skill] {
-			v.add("the skill %s was not loaded before the first edit", skill)
+			v.add("the %s did not load the skill %s before its first edit", duty.role, skill)
 		}
 	}
-	for _, file := range block.Files {
+	for _, file := range duty.files {
 		if !read[filepath.Join(worktree, filepath.FromSlash(file))] && !read[filepath.FromSlash(file)] {
-			v.add("%s: never read", file)
+			v.add("the %s never read %s", duty.role, file)
 		}
 	}
+	return peak
 }

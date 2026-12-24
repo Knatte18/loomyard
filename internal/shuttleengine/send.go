@@ -1,7 +1,6 @@
-// send.go holds what a verified send does around its typing:
+// send.go holds what a verified send does around its typing, none of which ends, classifies or finalizes a run:
 // the context it runs in; the wait for an idle session; the settle;
 // the submit confirmation and clear of an input-box send; and the gated wait loop's send and boundary-idle checks.
-// None of it ends, classifies or finalizes a run.
 
 package shuttleengine
 
@@ -19,11 +18,11 @@ import (
 // a turn running; a question awaiting an answer; a draft in the input box; an unmatched turn start;
 // an operator active in the pane within reed's quiet window; a pane showing no input box to an engine that reads one;
 // or, when the reading is unknown, a pane that is not idle.
-// Nothing was typed, so the caller may retry the send later.
+// Nothing was submitted, so the caller may retry the send later.
 var ErrSessionBusy = errors.New("shuttle: the session is not idle")
 
-// SessionBusyError is the error of a verified send held by its idle wait.
-// Reason is the hold the wait's last reading named, without the pane's last lines.
+// SessionBusyError is the error of a verified send held because the session is not idle.
+// Reason is the hold the send's last reading named, without the pane's last lines.
 // Draft is true when that hold is text in the input box.
 // NoInputBox is true when that hold is a pane showing no input box to an engine that reads one;
 // a picker covering the box is one such pane.
@@ -109,7 +108,7 @@ func (run *Run) newSendContext() sendContext {
 }
 
 // newSendContext returns the context of a verified send into the pane of the run state names, whose directory is runDir.
-// It fails with the lookup's error when the state names an engine the runner's set does not hold.
+// state must name an engine the runner's set holds.
 func (r *Runner) newSendContext(state RunState, runDir string) (sendContext, error) {
 	engine, _, err := r.engineFor(state)
 	if err != nil {
@@ -131,11 +130,11 @@ func (r *Runner) newSendContext(state RunState, runDir string) (sendContext, err
 }
 
 // recordlessSendContext returns the context of a verified send into the pane of the live strand guid, which no run record names.
-// name is the strand's name as reed reports it, which its coverage reading judges by.
+// name is the strand's reported name, by which a pause is judged to cover it.
 // It keeps the runner's turn-start hold for the strand and never clears a text that did not land.
 // The send goes through the engine named by provider, the strand's provider tag;
 // an empty tag selects the runner's default engine.
-// It fails with the lookup's error when the set does not hold that engine.
+// A non-empty provider must name an engine the runner's set holds.
 func (r *Runner) recordlessSendContext(guid, name, provider string) (sendContext, error) {
 	engine, _, err := r.engineFor(RunState{Engine: provider})
 	if err != nil {
@@ -167,9 +166,8 @@ func sendReadyTimeout(cfg Config) time.Duration {
 
 // windowPollCap returns how many polls paced at least minInterval apart fit in window;
 // it adds slack for a first poll at once and a last sleep cut short.
-// Every poll of a send runs a real tmux process through reed, so this attempt-count bound sits beside the window;
-// it also ends the loop under a clock that never advances.
-// A non-positive minInterval is paced as idlePollInitial.
+// The count bounds the tmux processes a wait's polls start, and ends the wait even under a clock that never advances.
+// A non-positive minInterval is paced as the initial idle-poll interval.
 func windowPollCap(window, minInterval time.Duration) int {
 	if minInterval <= 0 {
 		minInterval = idlePollInitial
@@ -178,14 +176,14 @@ func windowPollCap(window, minInterval time.Duration) int {
 }
 
 // awaitIdleSession returns nil once the strand's session is idle in fact.
-// It fails with an error wrapping ErrSessionBusy when the session stays busy past its limit:
-// the send-ready window, sc's deadline, or the window's poll count.
-// An engine without the SessionCycler idle reading keeps requireReadyAgentPane alone, with no wait.
-// Otherwise every poll takes the session's readiness reading, which is built on the hook-derived session state;
-// when that state is unknown, the poll falls back to the pane, which must classify ready and idle;
-// for an engine that parses session signals, no turn start may be left unmatched by a later turn end;
-// unless the pane has read idle for turnStartIdleOverride or the engine reports that turn interrupted.
-// An engine that reads the unmatched turn in flight keeps the send waiting past turnStartIdleOverride;
+// The error for a session still busy at the send-ready window, sc's deadline or the window's poll count
+// wraps ErrSessionBusy.
+// An engine without the SessionCycler idle reading is judged once, with no wait.
+// Otherwise idle is judged from the hook-derived session state, or from the pane when that state is unknown.
+// The pane must then read ready and idle;
+// for an engine that parses session signals, no turn start may be left unmatched by a later turn end,
+// unless the pane has read idle for the override time or the engine reports that turn interrupted.
+// An engine that reads the unmatched turn in flight keeps the send waiting past that time;
 // the wait ends at a turn end, a reported interrupt, a later session start, or the send-ready window.
 // A held reading over a picker the engine knows how to dismiss gets the picker's keys at most once per call.
 func awaitIdleSession(sc sendContext) error {
@@ -246,17 +244,14 @@ type busyHold struct {
 	noInputBox bool
 }
 
-// busyReading polls the pane and the events file once and returns what keeps the session from being idle.
+// busyReading returns what keeps the session from being idle, from one fresh reading of readiness, box and activity.
 // It returns an empty reason when the session is idle.
-// The readiness reading decides: a ready reading returns "" and a held one its reason.
-// An unknown reading falls back to the pane, logging its cause at Debug.
-// Operator activity is asked last, only once the rest of the reading passed.
-// So each poll is one fresh reading of readiness, box and activity.
+// An unknown readiness is judged from the pane, and its cause is logged at Debug.
+// Except over a stray character or a picker, operator activity is the reason only when nothing else holds the send.
 //
-// A lone stray-character candidate in the box is cleared once per stray, behind a full guard reading.
+// A lone stray-character candidate in the box is cleared once per stray.
 // It is cleared when the session-state reading holds only for that draft, or when the pane reads ready but not idle.
-// Once stray records a clear, every reading of the attempt is a post-clear reading,
-// and a box still holding exactly the recorded character reads as empty.
+// After a clear recorded on stray, a box still holding exactly that character reads as empty for the rest of the attempt.
 // A reading that is not ready over a picker the engine can dismiss gets one dismissal try per send attempt.
 // Every pane-reading hold whose box reads non-empty quotes the box.
 func busyReading(sc sendContext, cycler SessionCycler, hold *turnStartHold, stray *strayClear, picker *pickerDismissal) busyHold {
@@ -329,7 +324,7 @@ type strayClear struct {
 }
 
 // strayCandidate returns the stray-character candidate the engine reads in capture;
-// ok is false for an engine without StrayInputReader and for a capture with none.
+// ok is false for an engine that reads no stray input and for a capture with none.
 func strayCandidate(engine Engine, capture string) (character string, ok bool) {
 	reader, canRead := engine.(StrayInputReader)
 	if !canRead {
@@ -340,11 +335,10 @@ func strayCandidate(engine Engine, capture string) (character string, ok bool) {
 
 // clearStrayCharacter handles a stray-character candidate found before any clear of this attempt.
 // handled is false for an engine that cannot clear the box and read it back;
-// the caller then holds on the reading it has.
+// the reading in hand then stands.
 // An active operator holds the send, quoting the box.
-// Otherwise the clear plays right after this reading, with no wait or other key between:
-// stray records the character, the box settles for `SubmitSettle`, and a second full reading is taken.
-// That post-clear reading is the write's guard reading; busy is what it returns.
+// Otherwise the character is cleared and recorded on stray, and busy is a fresh reading taken once the box has settled.
+// No wait and no other key may come between the activity reading and the clear.
 // The active-operator hold is a draft hold; a failed clear is not; the post-clear reading carries its own kind.
 func clearStrayCharacter(sc sendContext, cycler SessionCycler, hold *turnStartHold, stray *strayClear, picker *pickerDismissal, character string) (busy busyHold, handled bool) {
 	clearer, canClear := sc.engine.(InputBoxClearer)
@@ -370,14 +364,13 @@ type pickerDismissal struct {
 
 // dismissPicker closes a picker the engine knows how to dismiss when capture shows one,
 // so the send can go on to the input box behind it.
-// handled is false for an engine without DismissiblePickerReader and for a capture that shows no picker.
-// It is also false when an InterruptGuard reads a running turn, since the picker's keys may interrupt it.
-// The caller then holds on the reading it has.
+// handled is false for an engine that reads no dismissible picker and for a capture that shows no picker.
+// It is also false when the engine reads a running turn, since the picker's keys may interrupt it.
+// In each of these cases the reading in hand stands.
 // Otherwise an active operator holds the send without a key: the operator may be answering the picker,
-// and a later poll tries again.
-// Otherwise the picker's keys play once and the try is recorded on picker.
-// The pane then settles for the engine's interrupt settle where it has one.
-// A second full reading is taken, and busy is what it returns.
+// and the try is not used up.
+// Otherwise the picker's keys play once, the try is recorded on picker,
+// and busy is a fresh reading taken after the pane settles.
 // A key that cannot be sent holds the send as a pane with no input box, since the picker still covers it.
 // The keys keep the provider's current setting, so the dismissal answers nothing on the session's behalf.
 func dismissPicker(sc sendContext, cycler SessionCycler, hold *turnStartHold, stray *strayClear, picker *pickerDismissal, capture string) (busy busyHold, handled bool) {
@@ -417,9 +410,9 @@ func withBoxQuote(reason string, engine Engine, capture string) busyHold {
 	return busyHold{reason: reason}
 }
 
-// operatorActivityHold asks reed once whether an attached client was active in the pane within the quiet window.
-// It returns the reason a write is held for it, or "" when none.
-// A query error holds nothing, so a tmux that cannot list its clients stalls no run.
+// operatorActivityHold returns the reason a write is held
+// because an attached client was active in the pane within the quiet window, or "" when none.
+// A failed query holds nothing, so clients that cannot be listed stall no run.
 // Through failures, keyed by the strand, it logs one Warn per episode and an Info when the query reads again.
 // When failures is nil, each error logs a Warn.
 func operatorActivityHold(reed ReedOps, guid string, failures *logger.EpisodeSet) string {
@@ -444,7 +437,7 @@ func operatorActivityHold(reed ReedOps, guid string, failures *logger.EpisodeSet
 // unmatchedTurnStart returns the newest turn_start in the events file that no later turn_end or api_error_turn_end follows.
 // restarted is true when a session start of any source lies after that turn start:
 // the session's context began anew, so the turn cannot still be running.
-// An engine without SessionSignalParser and an unreadable file read as none.
+// An engine that parses no session signals and an unreadable file read as none.
 func unmatchedTurnStart(engine Engine, eventsPath string) (turnStart SessionSignal, restarted, found bool) {
 	parser, ok := engine.(SessionSignalParser)
 	if !ok {
@@ -485,7 +478,7 @@ type turnStartHold struct {
 // that release logs one Warn naming the signal.
 // While the engine reads the turn in flight and no session start followed it, the hold stays regardless of paneIdle.
 // A session start after the turn start means the turn is gone.
-// A poll with a busy pane, or one that reads the turn in flight, resets the idle timer.
+// A poll with a busy pane, or one that reads the turn in flight, starts that idle time over.
 // A turn start once released stays released for as long as it is the one asked about.
 func (h *turnStartHold) holds(engine Engine, turnStart SessionSignal, restarted, paneIdle bool, now time.Time) bool {
 	if !h.tracking || !sameSignal(h.signal, turnStart) {
@@ -556,7 +549,8 @@ func nonBlankLines(capture string) []string {
 // ErrSubmissionNotLanded marks a verified send whose text was never seen to be submitted.
 // The submit window closed before typing began, the typed text did not appear, or the input box did not settle;
 // or the box still held the text when the window closed.
-// The send clears its own typed text from the box where the engine can, so the caller may retry.
+// The send clears its own typed text from the box where the engine can, unless it is one that keeps unlanded text.
+// The caller may retry.
 var ErrSubmissionNotLanded = errors.New("shuttle: Send: the send did not land")
 
 const (
@@ -602,10 +596,8 @@ var ErrForeignBoxText = fmt.Errorf("%w: the input box holds text that is not thi
 // the caller may send the command again once the session is idle.
 var ErrCommandTakenAsPrompt = errors.New("shuttle: the command reached the agent as a prompt and did not run")
 
-// pasteVerified writes text into the pane as one paste through reed and confirms it was submitted.
-// The paste carries its trailing Enter when the provider's Enter submits a paste;
-// otherwise the box is settled first, so the guarded Enter lands on a redrawn box.
-// The send's window opens before the paste and is cut to the send's deadline.
+// pasteVerified writes text into the pane as one paste and confirms it was submitted.
+// The submit window, counted from before the paste, ends no later than the send's deadline.
 // A send that starts no turn clears the box right before its paste.
 // A send whose text may sit in the box, or a command taken as a prompt, keeps a pending-send record for its retry.
 // A send into a strand with no run record keeps none, since it has no run directory.
@@ -644,7 +636,7 @@ func pasteVerified(sc sendContext, paster TextPaster, reader InputBoxReader, tex
 // The clear goes only into a box that reads blank or unreadable.
 // No operator may have been active in the pane within the quiet window.
 // Text typed since the idle reading holds the send with a *SessionBusyError, and nothing is cleared or pasted.
-// A failed key fails the send before anything is pasted.
+// Nothing is pasted after a failed key.
 func clearBoxBeforeCommand(sc sendContext, reader InputBoxReader) error {
 	clearer, ok := sc.engine.(InputBoxClearer)
 	if !ok {
@@ -664,9 +656,9 @@ func clearBoxBeforeCommand(sc sendContext, reader InputBoxReader) error {
 	return nil
 }
 
-// settleAndConfirmPasted runs what follows a paste.
-// The box settles first when the paste carries no Enter;
-// then confirmPasted reads the box until the send lands or the window closes.
+// settleAndConfirmPasted returns nil once the pasted text is seen to land, and an error when it is not.
+// For a paste that carries no Enter, the box must settle before any Enter goes out.
+// closeAt is the end of the submit window.
 func settleAndConfirmPasted(sc sendContext, paster TextPaster, reader InputBoxReader, text string, sentAt int64, closeAt time.Time) error {
 	if !paster.PasteSubmits() {
 		if err := awaitSettledBox(sc, reader, closeAt); err != nil {
@@ -688,7 +680,8 @@ func sequenceText(inputs []PaneInput) string {
 // sendSequence sends a choreography into sc's pane as one guarded write.
 // An empty choreography, a provider's no-command answer, returns nil before the guard:
 // no idle wait, no activity query and no paste.
-// An engine that takes pastes sends the choreography's text as a verified send that starts no turn,
+// An engine that takes pastes and reads both its input box and an idle session gets the choreography's text
+// as a verified send that starts no turn,
 // so a slash command is pasted once into a cleared box and confirmed by the box reading empty.
 // Any other engine waits for an idle session and then plays its own keys.
 // A held write returns an error wrapping ErrSessionBusy and writes nothing.
@@ -746,8 +739,7 @@ func retryLanded(sc sendContext, text string) bool {
 }
 
 // confirmPasted returns nil once the paste is seen to land, and an error when it is not.
-// The input box is read first after reader.SubmitSettle(), then at a doubling interval capped at confirmBackoffCap.
-// The window closeAt cuts the last interval short.
+// closeAt is the end of the submit window.
 // A turn start past sentAt means the paste landed.
 // For a send that starts no turn, only a turn start whose instruction is empty or the pasted text counts:
 // a provider records no instruction for a slash command it took as a prompt,
@@ -756,14 +748,14 @@ func retryLanded(sc sendContext, text string) bool {
 // the provider runs it once that turn ends, and no later turn start, box reading or window close fails the send.
 // A turn start with another instruction, such as an operator's prompt, is no signal; the checks below decide it.
 // When landingStart is set and the engine parses session signals, a session start of that source past sentAt does too.
-// For such a send, an empty box does not end the reads: the Enter is taken as sent, and later reads send no key.
-// The reads go on until a landing shows, or the window or read cap runs out; then the send returns nil.
+// For such a send, an empty box does not confirm at once: the Enter is taken as sent, and no further key goes out.
+// The send then returns nil when a landing shows, or when the window or read cap runs out.
 // For a send without that session start, an empty box means the paste landed.
 // A box holding exactly the sent text, or the provider's placeholder for it, means the Enter did not take:
 // an Enter is sent, unless an operator is active, and the box is read again.
 // A box with the sent text beside other text fails with ErrSentTextInDraft,
 // and any other text fails with ErrForeignBoxText quoting the box; neither sends a key.
-// An unreadable box sends nothing and is read again.
+// An unreadable box gets no key.
 // A window that closes before a landing or an empty box fails with ErrSubmissionNotLanded.
 func confirmPasted(sc sendContext, paster TextPaster, reader InputBoxReader, text string, sentAt int64, closeAt time.Time) error {
 	normalized := normalizePaneText(text)
@@ -818,8 +810,8 @@ func confirmPasted(sc sendContext, paster TextPaster, reader InputBoxReader, tex
 }
 
 // guardedEnter sends Enter into the strand's pane unless an operator was active there within the quiet window.
-// The activity check runs immediately before the key.
-// sent is false for a held Enter, which is no error; the caller reads the box again.
+// Nothing may come between that activity check and the key.
+// sent is false for a held Enter, which is no error.
 func guardedEnter(sc sendContext) (sent bool, err error) {
 	if operatorActivityHold(sc.reed, sc.guid, sc.activityFailures) != "" {
 		return false, nil
@@ -830,8 +822,8 @@ func guardedEnter(sc sendContext) (sent bool, err error) {
 	return true, nil
 }
 
-// settleAndConfirm runs the box path of a delivered send:
-// it waits for the input box to settle, sends the Enter, and confirms the submission.
+// settleAndConfirm returns nil once the submission of a delivered send is confirmed, and an error when it is not.
+// The input box must settle before any Enter goes out.
 // A submission that did not land gets one look at the box: the send succeeds when that look finds the box empty.
 func settleAndConfirm(sc sendContext, reader InputBoxReader, normalized string, sentAt int64, closeAt time.Time) error {
 	err := awaitSettledBox(sc, reader, closeAt)
@@ -863,11 +855,12 @@ func withPaneTail(err error, note string, sc sendContext) error {
 	return fmt.Errorf("%w%s"+PaneTailLabel+"\n%s", err, note, paneTail(sc.reed, sc.guid))
 }
 
-// awaitSettledBox reads the input box every Config.SubmitSettleMS until two consecutive reads agree.
+// awaitSettledBox returns nil once the input box has stayed unchanged for the configured settle interval.
 // This keeps any Enter out of a typing burst.
-// A collapsed paste placeholder is content like any other, and two reads that both show no readable box agree.
-// A box still unsettled when closeAt arrives, or past the window's read count, fails with ErrSubmissionNotLanded.
-// So does a box whose agreeing read comes at or after closeAt, so the first Enter never goes out after the window.
+// A collapsed paste placeholder is content like any other, and a box that stays unreadable counts as unchanged.
+// The error for a box still unsettled when closeAt arrives, or past the window's read count,
+// wraps ErrSubmissionNotLanded.
+// So does the error for a box that settles only at or after closeAt, so the first Enter never goes out after the window.
 func awaitSettledBox(sc sendContext, reader InputBoxReader, closeAt time.Time) error {
 	interval := time.Duration(sc.cfg.SubmitSettleMS) * time.Millisecond
 	maxReads := windowPollCap(submitConfirmTimeout(sc.cfg), interval)
@@ -888,16 +881,13 @@ func awaitSettledBox(sc sendContext, reader InputBoxReader, closeAt time.Time) e
 	}
 }
 
-// confirmSubmitted sends an Enter and then reads the input box after it.
-// The first wait is reader.SubmitSettle(), and each later wait doubles up to confirmBackoffCap.
-// A wait is cut to end at closeAt, but a read never comes sooner than SubmitSettle() after its Enter.
-// A read that finds the box still holding the sent text sends another Enter while the window is open;
-// a read at or after closeAt, or after the window's Enter count, sends no Enter,
-// and the loop ends with ErrSubmissionNotLanded.
-// Every Enter is followed by exactly one read.
+// confirmSubmitted sends an Enter and returns nil once the submission is confirmed.
 // The submission is confirmed when the box no longer holds the sent text.
 // It is also confirmed when the engine's session signals show a turn start past sentAt.
-// normalized is the whole sent text normalized by normalizePaneText.
+// While the box still holds the sent text and the submit window, which ends at closeAt, is open, another Enter goes out.
+// The error for a text still pending at closeAt, or after the window's Enter count, wraps ErrSubmissionNotLanded.
+// The call may return after closeAt, since each Enter gets the engine's submit settle before the box is read.
+// normalized is the whole sent text in normalized pane form.
 func confirmSubmitted(sc sendContext, reader InputBoxReader, normalized string, sentAt int64, closeAt time.Time) error {
 	settle := reader.SubmitSettle()
 	interval := settle
@@ -920,7 +910,7 @@ func confirmSubmitted(sc sendContext, reader InputBoxReader, normalized string, 
 
 // clearUnlandedText looks at the input box once after a send that did not land.
 // An empty box means the submission landed late, so landed is true.
-// For an engine with both the idle reading and InputBoxClearer, a box holding exactly this send's own text is cleared,
+// For an engine with both an idle reading and an input-box clear, a box holding exactly this send's own text is cleared,
 // and the box is read again.
 // A box holding anything else gets no key.
 // A send that keeps its unlanded text leaves the box as it is.
@@ -973,10 +963,10 @@ func eventsSize(path string) int64 {
 	return info.Size()
 }
 
-// sendWithin sends text for the gated wait loop, validating it and holding sendMu for the send.
+// sendWithin sends text into run's pane as a verified send; text that fails validation is not sent.
+// One such send runs at a time.
 // The send's deadline is the run's, so the idle wait and the submit window both end by the run deadline.
-// The idle wait shares the loop's turn-start hold,
-// so a turn start the loop already released does not hold the send again.
+// A turn start the run has already released does not hold the send again.
 func (run *Run) sendWithin(text string) error {
 	if err := validateSendText(text); err != nil {
 		return err
@@ -989,11 +979,10 @@ func (run *Run) sendWithin(text string) error {
 	return sendVerified(sc, text)
 }
 
-// boundaryIdle confirms that the writer's turn boundary is idle in fact before the gate is evaluated for a send.
+// boundaryIdle reports whether the writer's turn boundary is idle in fact.
 // An engine without an idle-session reading, or without session signal parsing, reports true at once.
 // Otherwise a turn start that no later turn end matches means the writer began a new turn after the boundary.
-// Then the boundary and the unsent re-prompt mark are cleared.
-// The cleared state is recorded for startHoldReleased, and the call reports false.
+// Then the call reports false, clears the boundary and the unsent re-prompt mark, and records that it cleared them.
 func (run *Run) boundaryIdle() bool {
 	engine := run.engine
 	if _, ok := engine.(SessionCycler); !ok {
@@ -1014,8 +1003,7 @@ func (run *Run) boundaryIdle() bool {
 }
 
 // startHoldReleased reports whether a boundary cleared by an unmatched turn start is restored on this tick.
-// It reads the pane for the idle reading that times the hold.
-// It restores the boundary once the hold releases the turn start.
+// It restores the boundary once the turn start no longer holds a send.
 // A turn start that a later turn end has since matched ends the cleared state without restoring the boundary.
 // That turn end is either a gated Done arrival or a held turn end with nothing to evaluate.
 func (run *Run) startHoldReleased() bool {

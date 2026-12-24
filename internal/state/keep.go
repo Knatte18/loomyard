@@ -177,7 +177,8 @@ func encodesAs(t reflect.Type, oldRaw, newRaw []byte) bool {
 // fieldSet is the JSON keys a struct type declares, with the Go type each decodes into.
 type fieldSet struct {
 	exact map[string]reflect.Type
-	// names lists the keys in declaration order, for the case-insensitive fallback encoding/json applies when no key matches exactly.
+	// names lists the keys in declaration order, for the case-insensitive fallback encoding/json applies
+	// when no key matches exactly.
 	names []string
 }
 
@@ -240,7 +241,7 @@ func lastValueByKey(members []jsonMember) map[string][]byte {
 }
 
 // objectMembers splits a JSON object into its members in source order.
-// It reports false when raw is not exactly one object.
+// It reports whether raw is exactly one JSON object.
 func objectMembers(raw []byte) ([]jsonMember, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
@@ -268,7 +269,7 @@ func objectMembers(raw []byte) ([]jsonMember, bool) {
 }
 
 // arrayElements splits a JSON array into its raw elements.
-// It reports false when raw is not exactly one array.
+// It reports whether raw is exactly one JSON array.
 func arrayElements(raw []byte) ([][]byte, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('[') {

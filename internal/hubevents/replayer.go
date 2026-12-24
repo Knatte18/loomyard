@@ -28,15 +28,16 @@ func (Replayer) Claims(path string) bool {
 }
 
 // Apply merges the request's commit of the event record and of the web log onto origin's copies in req.Dir.
-// It merges each file by line id:
-// a merged file holds origin's lines, plus the lines the commit added, less the lines the commit pruned.
-// The lines are ordered by time and then id;
-// a line that does not decode stays as origin holds it.
-// When the event record changed, it then renders digest.md from the merged record.
+// A merged file holds origin's lines, plus the lines the commit added, less the lines the commit pruned.
+// The lines are ordered by time and then id.
+// A line that does not decode stays as origin holds it.
+// When the event record changed, digest.md is rendered from the merged record.
 // The commit's own digest.md is never applied.
-// A digest that does not write is logged and fails nothing, and the next append or replay renders it again.
-// It writes nothing, and reports empty, when origin already holds what the commit changed.
-// It loses and refuses nothing, and takes no lock, since its caller holds the Bolt's write and push locks.
+// A digest write that fails is only logged, and Apply does not fail for it.
+// The next append or replay renders it again.
+// Apply writes nothing for a file origin already holds, and reports empty when neither file changed.
+// Apply loses and refuses nothing.
+// Apply takes no lock; the caller must hold the Bolt's write and push locks.
 func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	empty := true
 	for _, file := range []recordFile{eventRecordFile, webLogFile} {

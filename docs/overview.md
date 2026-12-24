@@ -1175,7 +1175,9 @@ User-facing modules each get one `lym <module>` namespace:
 - **rewrite** — the tools of a rewrite of a repository's docstrings, comments and doc files by agents (`internal/rewritecli` + `internal/rewriteengine`; `lym rewrite new|divide|check`).
   `new` files a draft sampler task whose agent coordinates the rewrite with the operator by the `rewrite-coordinator-spec` text.
   `divide` packs the files of a round into blocks, one per worker, and the blocks into areas, one per lead, and stores the plan under the worktree's `.lym/rewrite`.
-  `check` judges a finished block by its worker's transcript and by whether only comments and docstrings changed.
+  A source file too large for the round's workers gets a block of its own, for one worker on a larger model that takes the text of `short` and `long` in one pass.
+  Every other block of those two rounds gets a reviewer after its worker.
+  `check` judges a finished block by the transcripts of its worker and reviewer and by whether only comments and docstrings changed.
   It stores the peak context of a block that passes, and `divide` sizes later blocks of the same round, model and effort from the stored peaks.
   ✅ Implemented. See the `internal/rewriteengine` package documentation.
 - **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).

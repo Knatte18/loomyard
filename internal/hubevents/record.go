@@ -82,12 +82,11 @@ var (
 	webLogFile = recordFile{rel: WebLogFileRel}
 )
 
-// Append takes the board's write lock, waiting at most the recorder's bound, and appends one line per draft.
-// It renders digest.md and commits it and the record file alone before it releases the lock.
-// It then starts the Bolt's pusher.
-// A missing Bolt checkout, a lock still held when the wait runs out and a failed write are logged and returned,
-// so a caller that acts on a failed append can; a caller that does not drops the error, and nothing else fails.
-// A failed commit returns nil, since the line stands and the pusher commits it.
+// Append appends one line per draft to the event record and renders digest.md from it.
+// It waits at most the recorder's LockWait for the board's write lock,
+// and commits both files alone and starts the Bolt's pusher, unless SkipGit is set.
+// It logs and returns an error when the lines were not recorded;
+// a failed commit does not fail the call, since the lines stand.
 func (r Recorder) Append(drafts ...Draft) error {
 	return r.appendLogged(eventRecordFile, drafts)
 }
