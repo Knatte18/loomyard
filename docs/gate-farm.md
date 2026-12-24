@@ -126,6 +126,7 @@ The role is set then or by a later join, which changes only what its flags name:
 
 - `--send`: the machine's hubs may send tier runs to farms.
 - `--farm-for all` or `--farm-for <machine>,…`: the machine runs tier runs for every linked sender, or for those named.
+- `--relay`: the machine connects two of its peers that have no link of their own, see Relaying between two peers below.
 - `--slots <count>`: the run slots the machine offers.
 - `--trust-orch <machine>,…`: mail from those machines' orchs carries an orch's authority.
   A link carries mail from the orch of every linked machine, and from a machine not named it arrives marked untrusted.
@@ -133,10 +134,10 @@ The role is set then or by a later join, which changes only what its flags name:
   A message keeps the mark of the copy that arrived first, so name a machine that both routes reach.
 - `--own-user`: the machine serves under the operator's own user.
 
-`--send=false`, `--farm-for none` and `--trust-orch none` drop a part.
+`--send=false`, `--relay=false`, `--farm-for none` and `--trust-orch none` drop a part.
 Both lists name machines already linked, or found on the tailnet by that same join.
 `lym peer list` shows whether the machine joined, its role, pool, blocks and kept-off rows.
-For each peer it shows the peer's role, the link as `tailnet`, `ssh` or `away`,
+For each peer it shows the peer's role, the link as `tailnet`, `ssh`, `via <relay>` or `away`,
 and whether runs may go there (`runs_there`) and run here (`runs_here`).
 A direction that is not possible names its cause, the machine to change and the command to run on it.
 
@@ -184,7 +185,9 @@ and answers only a connection from an address the status lists for such a peer.
 A WSL distribution with no `tailscale` of its own reads its Windows host's status from the feed,
 which the `lym tailnet feed` task writes each minute, and dials its peers as any machine does.
 It listens behind the Windows host's port proxy, which hands it every connection from the host's address,
-so no connection it accepts tells it who called: it serves a caller whose key it holds, and learns a peer only by dialling it.
+so no connection it accepts tells it who called: it serves a caller whose key it holds,
+and over the tailnet learns a peer only by dialling it.
+A connection through a relay is learned on either side, on the relay's introduction.
 While the feed is older than three minutes it dials no one and keeps the peers it knows.
 On a new WSL machine `lym peer join` first writes the Windows script and stops; run the script, then the join again.
 To check the feed, run `lym peer list` in the distribution, which names a missing or stale one and the way forward.
@@ -195,7 +198,8 @@ Every later frame, on the exchange and on the link, is encrypted and authenticat
 so a process that relays the proofs can neither read nor change what follows.
 Two services of which one has an earlier `lym` fail this handshake and do not talk.
 A machine links with every other joined, untagged machine of the operator's tailnet user, and asks for no yes.
-The link adds a peer only for a key the connection proved, from an address the machine's tailnet status lists.
+On the tailnet, the link adds a peer only for a key the connection proved, from an address the machine's tailnet status lists.
+A peer a relay introduces is added for the key its connection proved, see Relaying between two peers below.
 A name stays with the key it was first proved with, and a peer that proves its key keeps its entry under a new name.
 A machine holds at most 64 peers.
 Over the link each side says what it is: how it serves, the SSH destination it takes logins at, its role halves,
@@ -203,9 +207,44 @@ and each hub that admits the other, with the OS packages that hub needs.
 A join, a block, a forget, a keep-off and a change of role need no root step of their own,
 and the packages the link carries go into the peer setup script, which the operator runs again only as the root steps below say.
 
-A tagged node and a machine off a tailnet find no one by discovery.
+A tagged node and a machine off a tailnet find no one on the tailnet.
+They link over the local network, over SSH or through a relay, as the next parts describe.
 
-`lym peer join --ssh <destination>` links such a machine over the operator's own SSH login.
+### Finding machines on the local network
+
+A joined machine announces itself by multicast every minute on each interface with a private IPv4 address,
+to the group 239.255.42.99 on UDP port 42100, and listens there for others.
+The tailnet's interface is left out, and a machine that has not joined neither announces nor listens.
+
+Anyone on that network can read an announcement.
+It shows a protocol label, the machine's lym name, its SSH port and the fingerprint of its SSH host key,
+so it tells that a machine of that name runs lym.
+It names no user, hub, role or repository.
+Anyone there can also forge one, so hearing an announcement links nothing:
+a forged one gets a line in the list and an SSH connection at most, which the host key then stops.
+Someone who forges announcements from many addresses or from a machine's own, or copies a machine's announcement,
+can still hide that machine from a join by name; `--ssh` links it then.
+
+- `lym peer list` shows each machine heard within the last five minutes under `found`, with its address,
+  until it is linked.
+  A machine that claims a linked peer's name under another host key is listed too.
+  It says under `local_network` why this machine cannot announce itself or hear others.
+- `lym peer join <machine>` links with it over SSH at that address, and `lym peer join <user>@<machine>` names the login there.
+  Both machines must have joined before.
+  The join shows the host key for a yes, and refuses one that differs from the announced fingerprint.
+  The rest is the join over SSH below.
+- After that one join the two connect by themselves whenever they share a network.
+  The machine that joined by name logs in where the other one announces itself now,
+  and only the recorded host key and peer key count, so a new address needs no new join.
+- Where two machines claim one name, both are listed with their addresses and a join by that name is refused:
+  run `lym peer join --ssh <destination>` with the address of the right one.
+
+A machine with no SSH server has no host key and is not announced, but it hears others and can join them.
+Some networks stop multicast, and a Windows host hides its WSL distributions; use `--ssh` there.
+
+### Linking over SSH
+
+`lym peer join --ssh <destination>` links a machine over the operator's own SSH login.
 Both machines then exchange releases and mail, and gate runs go either way, though one of them alone can log in.
 
 - The join opens one `ssh` session to the destination, with the operator's own SSH config, agent and password prompt.
@@ -218,8 +257,12 @@ Both machines then exchange releases and mail, and gate runs go either way, thou
   `restrict,command="PATH=<path> <lym> peer link <machine>"`.
 - This machine's peer service then logs in there, with its own key for that machine, and asks for nothing.
 - A refused login or host key shows in `lym peer list`, and the same join run again links the two anew.
+  A peer joined by name on the local network shows as away when a host key is refused,
+  since another machine may hold its earlier address by then.
 - `lym peer block`, `forget` and `leave` remove the key line and the confirmed host key.
-  A lifted block relinks such a machine only through `lym peer join --ssh <destination>`.
+  A lifted block relinks such a machine only through a new join that names it or its destination.
+
+### What a link carries and allows
 
 Each machine has a key of its own for each peer, made when it first meets that peer.
 The private half lies in `lym-credentials` under the per-user lym state directory.
@@ -303,6 +346,35 @@ The server keeps each peer's runs and caches in directories of that peer's own.
 A run sees its own directory and its peer's caches, and no other run or peer.
 Once a peer is dropped, the server's next start removes its directories.
 
+### Relaying between two peers
+
+A machine that cannot join the tailnet reaches a farm there through a machine that both are linked with.
+`lym peer join --relay` on that middle machine turns it on, and `--relay=false` turns it off again.
+It is off until then, since it opens a way between two networks.
+
+- The relay introduces each of its peers to the others: the name, the key and the role.
+  It introduces only peers it is linked with directly, so no connection passes two relays.
+- Two peers with no link of their own then open one through the relay, with no step of the operator's.
+  It carries what any link does: gate runs, releases and mail.
+- Each end holds its own role, so a run needs `--send` on the one and `--farm-for` on the other.
+  The relay's own role changes nothing, and the relay runs nothing and lends no run slot.
+- `lym peer list` shows such a peer as `via <relay>`.
+- A direct link takes over once one comes up: the next run goes over it, and an active run finishes where it is.
+- When the relay goes away, the runs through it end with no verdict and go the way of any failed farm attempt.
+  `lym peer list` and the next gate call that asks for the farm name the relay that is away.
+
+The relay sees which two machines talk, when and how much.
+It can neither read nor change what passes: the two ends prove their keys to each other and encrypt end to end,
+and a changed byte ends the connection.
+
+Both ends take the relay's word for who the other one is, and hold the other to the introduced name and key from then on.
+An introduction never replaces a name or a key already recorded.
+A farm whose `--farm-for` names machines runs nothing for an introduced one until it is named there too;
+one that farms for `all` runs the tier runs of every machine its relays introduce.
+
+`lym peer block <relay>` and `lym peer forget <relay>` also drop the peers known through that relay alone.
+`lym peer block <machine>` keeps an introduced machine out, whichever relay introduces it.
+
 ### How a run reaches the farm
 
 Two linked machines talk only through their peer services, and no hub's listener or farm server opens a TCP port.
@@ -325,7 +397,10 @@ The peer service keeps a hub's farm connection open while the hub's listener run
 It tries a lost one again after a wait that starts at a second and doubles to half a minute.
 A peer service restarts by itself once the installed `lym` is another build than the one it runs, whatever installed it.
 It first takes no new run, from a peer or from a hub of its own machine,
-waits until no run it carries is active, and then closes its connections.
+waits until no run of this machine's own hubs is active and its own farm server runs none,
+and then closes its connections.
+A relay does not wait for the runs it relays between two other machines, which it cannot tell from other traffic,
+so they end with no verdict and go the way of any failed farm attempt.
 A gate call of such a hub is refused meanwhile, with a refusal that names the restart.
 A hub's listener of an earlier build takes calls on, and the service waits until it records no active run.
 A peer service that ends in any other way cuts the runs it carries.

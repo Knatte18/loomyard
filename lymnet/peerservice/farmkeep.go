@@ -20,7 +20,11 @@ const farmWaitFirst = time.Second
 // farmSettled is how long a farm connection lasts before its end counts as a loss and not as a failed try.
 const farmSettled = farmwire.RedialBackoffCeiling
 
-// farmTry paces the tries to open one farm connection.
+// farmMoveRecheck is the wait between two looks at a relayed farm connection that a direct link is to replace.
+// The connection stays while a gate call uses it.
+const farmMoveRecheck = 5 * time.Second
+
+// farmTry paces the tries to open one farm connection, or one link through a relay.
 type farmTry struct {
 	// wait is the wait after the last try, and next when the next one may start.
 	wait time.Duration
@@ -35,7 +39,20 @@ func (t *farmTry) failed() {
 	t.next = time.Now().Add(t.wait)
 }
 
-// wakeFarms has the keeper look at the farm connections now.
+// start reports whether a try may start now, and then counts it as running.
+// Otherwise it returns when the next one may, the zero time while one runs.
+func (t *farmTry) start() (bool, time.Time) {
+	switch {
+	case t.opening:
+		return false, time.Time{}
+	case time.Now().Before(t.next):
+		return false, t.next
+	}
+	t.opening = true
+	return true, time.Time{}
+}
+
+// wakeFarms has the keeper look at the farm connections and the relayed links now.
 func (d *Discovery) wakeFarms() {
 	select {
 	case d.farmWakes() <- struct{}{}:
@@ -74,14 +91,14 @@ func (d *Discovery) settleFarm(key farmKey, lasted time.Duration) {
 	d.wakeFarms()
 }
 
-// keepFarms opens the farm connections this machine's hubs lack until the loop ends.
+// keepFarms opens the farm connections this machine's hubs lack and the links relays offer it, until the loop ends.
 // It looks at each wake and once the wait of a failed try has passed.
 func (l *loop) keepFarms() {
 	defer l.work.Done()
 	wakes := l.discovery.farmWakes()
 	for {
 		var retry <-chan time.Time
-		if next := l.openFarms(); !next.IsZero() {
+		if next := earlier(l.openFarms(), l.openRelayed()); !next.IsZero() {
 			retry = time.After(time.Until(next))
 		}
 		select {
@@ -96,6 +113,7 @@ func (l *loop) keepFarms() {
 // openFarms starts a try for each farm connection that is lacking and due.
 // It returns when the next one is due, and the zero time when none waits.
 // It starts none once the loop drains for a restart.
+// A connection through a relay ends for one over a link that passes none, once no gate call uses it.
 func (l *loop) openFarms() time.Time {
 	d := l.discovery
 	links := d.farmingLinks()
@@ -119,7 +137,13 @@ func (l *loop) openFarms() time.Time {
 		}
 		for _, hub := range hubs {
 			key := farmKey{peer: peer.Name, origin: hub.Origin, hub: hub.Name}
-			if d.farms[key] != nil || !sendsTo(record, hub, peer) {
+			if carried := d.farms[key]; carried != nil {
+				if carried.relayed && open.relay == "" && !d.moveFarm(hub, key, carried) {
+					next = earlier(next, time.Now().Add(farmMoveRecheck))
+				}
+				continue
+			}
+			if !sendsTo(record, hub, peer) {
 				continue
 			}
 			try := d.farmTries[key]
@@ -130,19 +154,30 @@ func (l *loop) openFarms() time.Time {
 				}
 				d.farmTries[key] = try
 			}
-			switch {
-			case try.opening:
-			case time.Now().Before(try.next):
-				if next.IsZero() || try.next.Before(next) {
-					next = try.next
-				}
-			default:
-				try.opening = true
+			if due, at := try.start(); due {
 				l.work.Go(func() { l.tryFarm(open, peer, hub, key, try) })
+			} else {
+				next = earlier(next, at)
 			}
 		}
 	}
 	return next
+}
+
+// moveFarm ends carried, the farm connection of key through a relay, so that the next one takes the direct link.
+// It reports false, and ends nothing, while a gate call of hub uses it.
+func (d *Discovery) moveFarm(hub Hub, key farmKey, carried *farmConnection) bool {
+	if hub.Calls != nil {
+		calls, err := hub.Calls(key.peer)
+		if err != nil {
+			netlog.Debug("peerservice: a hub's gate calls are not counted, so its relayed farm connection stays", "hub", hub.Name, "err", err)
+		}
+		if err != nil || calls > 0 {
+			return false
+		}
+	}
+	d.linkWork.Go(carried.end)
+	return true
 }
 
 // tryFarm tries once to open the farm connection of key, paces the next try and wakes the keeper.
@@ -175,7 +210,8 @@ func (d *Discovery) openFarm(ctx context.Context, open *heldLink, peer peerengin
 		return false, err
 	}
 	asks := open.ssh && peer.SSHLink.Destination == ""
-	if err := open.requestFarm(bounded, farmwire.PeerFarmRequest{Pairing: pairing, Dial: asks}); err != nil {
+	request := farmwire.PeerFarmRequest{Pairing: pairing, Dial: asks}
+	if err := open.sendThroughWriter(bounded, farmwire.FramePeerFarmRequest, request); err != nil {
 		_ = local.Close()
 		return false, err
 	}

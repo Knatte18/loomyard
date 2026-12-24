@@ -24,6 +24,8 @@ import (
 const (
 	// sendFlag is the join verb's flag that lets this machine's hubs send tier runs.
 	sendFlag = "send"
+	// relayFlag is the join verb's flag that has this machine connect two of its peers that have no link of their own.
+	relayFlag = "relay"
 	// farmForFlag is the join verb's flag that names the senders this machine runs tier runs for.
 	farmForFlag = "farm-for"
 	// trustOrchFlag is the join verb's flag that names the machines whose orch this machine trusts.
@@ -43,8 +45,9 @@ const (
 
 // joinRequest is what the join command line names.
 type joinRequest struct {
-	// send, farmFor and trustOrch are nil when their flag is not given.
+	// send, relay, farmFor and trustOrch are nil when their flag is not given.
 	send      *bool
+	relay     *bool
 	farmFor   *peerengine.FarmFor
 	trustOrch *[]string
 	// slots is the --slots pool, and slotsGiven reports that the flag is given.
@@ -53,6 +56,8 @@ type joinRequest struct {
 	ownUser    bool
 	// ssh is the --ssh destination, empty when the flag is not given.
 	ssh string
+	// found is the machine of the local network the join names, nil when it names none.
+	found *foundMachine
 }
 
 // farmForOf returns the senders the values of --farm-for name.
@@ -85,6 +90,7 @@ type releasePin struct {
 // A WSL distribution with no tailscale of its own, outside own-user mode, needs the Windows script's status feed.
 // Until that script has run there the join writes it, records no role and names it as the step that comes first.
 // With an SSH destination it also links the machine behind it, which counts as found.
+// So it does with a machine found on the local network, whose host key the operator confirms first.
 func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) int {
 	if refusal := refuseGrant(d); refusal != "" {
 		return outputErr(out, "join", refusal)
@@ -96,6 +102,9 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 	if request.slotsGiven && request.slots < 1 {
 		return outputErr(out, "join", "--slots must be 1 or more; way forward: pass --slots 1 or more, or leave it out")
 	}
+	if request.found != nil && request.ssh != "" {
+		return outputErr(out, "join", "a join links one machine, and this one names a machine and --ssh; way forward: pass only one of the two")
+	}
 	dirs, err := d.dirs()
 	if err != nil {
 		return outputErr(out, "join", err.Error())
@@ -105,7 +114,7 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 		return outputErr(out, "join", err.Error())
 	}
 	change := peerengine.JoinRequest{
-		Send: request.send, FarmFor: request.farmFor, TrustOrch: request.trustOrch,
+		Send: request.send, Relay: request.relay, FarmFor: request.farmFor, TrustOrch: request.trustOrch,
 		Slots: request.slots, OwnUser: request.ownUser, FarmUser: d.farmUser(),
 	}
 	if _, inWSL := d.wsl(); inWSL && !d.ownTailscale() && record.Mode != peerengine.ModeOwnUser && !request.ownUser {
@@ -122,6 +131,13 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 	if err != nil {
 		return outputErr(out, "join", err.Error()+"; way forward: set the name with lym machine name <name>")
 	}
+	login, announced := sshLogin{destination: request.ssh}, ""
+	if request.found != nil {
+		if login, err = loginTo(ctx, d, dirs, record, *request.found); err != nil {
+			return outputErr(out, "join", err.Error())
+		}
+		announced = request.found.name
+	}
 	found, roundErr := d.askRound(ctx, dirs, machine)
 	_, trusting, err := lymrelease.Trusted(dirs.Release)
 	if err != nil {
@@ -132,9 +148,9 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 			return outputErr(out, "join", err.Error()+"; way forward: pass --slots with the pool")
 		}
 	}
-	if request.ssh != "" {
+	if login.destination != "" {
 		return runJoinOverSSH(ctx, out, d, sshJoin{
-			dirs: dirs, record: record, change: change, machine: machine, destination: request.ssh,
+			dirs: dirs, record: record, change: change, machine: machine, login: login, announced: announced,
 			found: found, roundErr: roundErr, trusting: trusting,
 		})
 	}
@@ -337,10 +353,12 @@ func runJoinAwaitingWindows(ctx context.Context, out io.Writer, d deps, dirs pee
 type sshJoin struct {
 	dirs peerengine.Dirs
 	// record is the record before the join, and change the join the flags name, its lists still by the names they give.
-	record      peerengine.Record
-	change      peerengine.JoinRequest
-	machine     string
-	destination string
+	record  peerengine.Record
+	change  peerengine.JoinRequest
+	machine string
+	login   sshLogin
+	// announced is the name the other machine must have, empty for any.
+	announced string
 	// found are the machines of the tailnet that answered, and roundErr why none was asked.
 	found    []peerservice.Found
 	roundErr error
@@ -359,11 +377,11 @@ type sshPlan struct {
 	pin     releasePin
 }
 
-// runJoinOverSSH joins this machine and links the machine behind join.destination after one yes.
+// runJoinOverSSH joins this machine and links the machine behind join.login after one yes.
 // It returns the exit code.
 // The other machine records nothing before the yes, and nothing changes on either side without it.
 func runJoinOverSSH(ctx context.Context, out io.Writer, d deps, join sshJoin) int {
-	session, err := d.openAdmission(ctx, join.dirs, join.destination, join.machine)
+	session, err := d.openAdmission(ctx, join.dirs, join.login, join.machine)
 	if err != nil {
 		return outputErr(out, "join", err.Error())
 	}
@@ -375,6 +393,10 @@ func runJoinOverSSH(ctx context.Context, out io.Writer, d deps, join sshJoin) in
 	}
 	if far.Machine == join.machine {
 		return outputErr(out, "join", "both machines are called "+far.Machine+"; way forward: "+renameWayForward)
+	}
+	if join.announced != "" && far.Machine != join.announced {
+		return outputErr(out, "join", fmt.Sprintf("the machine announced as %s says it is called %s; way forward: "+
+			"wait until `lym peer list` shows its present name, then join by that name", join.announced, far.Machine))
 	}
 	plan, text, err := planSSHJoin(d, join, far)
 	if err != nil {
@@ -418,7 +440,7 @@ func planSSHJoin(d deps, join sshJoin, far peerengine.Offer) (sshPlan, string, e
 				" for it unless its flags name it.\n"
 		}
 	}
-	admitted, learned := mid.Admitting(asked, peerengine.SSHLink{Destination: join.destination})
+	admitted, learned := mid.Admitting(asked, join.login.link())
 	if learned.Verdict != peerengine.LearnAdmitted {
 		return sshPlan{}, "", errors.New(admissionRefusal(learned.Verdict, join.machine, learned.Name))
 	}
@@ -435,7 +457,7 @@ func planSSHJoin(d deps, join sshJoin, far peerengine.Offer) (sshPlan, string, e
 
 	text := joinText(join.record, after, dropped) + foundText(join.found, join.roundErr)
 	text += fmt.Sprintf("Links with %s over SSH at %s: the two exchange releases and mail, "+
-		"and no tier run passes between them until both are on one tailnet.\n", far.Machine, join.destination)
+		"and tier runs as the two roles allow.\n", far.Machine, join.login.destination)
 	if !join.trusting {
 		text += releaseKeyText(all)
 	}
@@ -500,7 +522,7 @@ func recordSSHJoin(ctx context.Context, out io.Writer, d deps, join sshJoin, pla
 	if far.PublicKey, err = session.Admit(token); err != nil {
 		return failed(err)
 	}
-	learned, err := peerengine.AdmitPeer(join.dirs, far, peerengine.SSHLink{Destination: join.destination}, plan.base.FarmUser)
+	learned, err := peerengine.AdmitPeer(join.dirs, far, join.login.link(), plan.base.FarmUser)
 	if err != nil {
 		return failed(err)
 	}
@@ -608,6 +630,9 @@ func joinText(before, after peerengine.Record, dropped []string) string {
 	if before.Farms() && !after.Farms() && after.Mode == peerengine.ModeOwnUser {
 		text.WriteString("Its farm server stops, which ends the runs on it.\n")
 	}
+	if before.Relay && !after.Relay {
+		text.WriteString("It stops relaying, which ends the connections between its peers that pass through it.\n")
+	}
 	if len(untrusted) > 0 {
 		fmt.Fprintf(&text, "It stops trusting the orch of: %s\n", strings.Join(untrusted, ", "))
 	}
@@ -631,8 +656,11 @@ func roleText(record peerengine.Record) string {
 	if record.Farms() {
 		lines = append(lines, "farm: this machine runs tier runs for "+farmedSenders(record))
 	}
-	if !record.Send && !record.Farms() {
-		lines = append(lines, "no role: this machine neither sends nor runs anything for a peer, and its links carry releases and mail alone")
+	if record.Relay {
+		lines = append(lines, "relay: this machine introduces its peers to each other and carries encrypted traffic between those that have no link of their own")
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "no role: this machine does nothing for a peer, and its links carry releases and mail alone")
 	}
 	var trusted []string
 	for _, peer := range record.Peers {

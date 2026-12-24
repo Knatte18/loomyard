@@ -62,11 +62,11 @@
 // `--remove` lifts it.
 // `list` shows at its top whether the machine joined, its role, pool, blocks and kept-off rows.
 // A machine that has not joined lists no peer of its record, and its role names the approvals an earlier build left.
-// `list` shows each peer with its role, its link as `tailnet`, `ssh` or `away`,
+// `list` shows each peer with its role, its link as `tailnet`, `ssh`, `via <relay>` or `away`,
 // and the meeting record's `linked` and `mail` state.
 // It shows the runs possible each way as `runs_there` and `runs_here`.
 // Each is `possible` or its cause with the machine to change and the command to run on it.
-// No run passes to or from a peer that is away.
+// No run passes to or from a peer that is away, and one whose relays are away names them.
 // For a peer and for a machine refused a link, it shows why no link stands, with the way forward.
 // It shows which join flags a peer lost with a key it never proved.
 // It names the release whose farm server failed to start here as `farm_release_failed`.
@@ -85,6 +85,7 @@
 //
 // `join` is the operator's verb that opts the machine in and records its role.
 // `--send` lets the machine's hubs send tier runs, and `--farm-for all|none|<machine>,…` says whose it runs.
+// `--relay` has it connect two of its peers that have no link of their own.
 // `--slots` sets the pool, `--trust-orch` names the machines whose orch it trusts and `--own-user` sets the mode.
 // A later join changes only what its flags name, and each list flag replaces its whole list.
 // A list names linked machines and machines the join finds, and a machine that has not joined has no linked one.
@@ -115,6 +116,15 @@
 // After the one yes the join sends what this machine says of itself, the far end records it and answers,
 // and the join records the far machine with the confirmed host key.
 // An answer of no records nothing on either side.
+//
+// `join <machine>` and `join <user>@<machine>` do the same for a machine found on the local network.
+// The `localFinding` seam gives the machines found, and `hostKeyOf` reads the host key such a machine shows.
+// The join shows that key for a yes of its own, and its session then takes no other.
+// It refuses a name no machine or more than one claims, a host key that differs from the announced one,
+// and a machine that says it has another name than it announces.
+// `list` shows the machines found and not linked as `found`, each with the join that links it.
+// It shows why this machine cannot be found or hear others as `local_network`.
+//
 // `admit` refuses under a strand, outside an SSH login and on a machine that has not joined.
 // It also refuses a blocked machine and a word that names another machine than its argument.
 //
@@ -131,6 +141,7 @@
 // `block <machine>` drops the entry and keeps the machine out, and `block --remove` lifts that.
 // `forget <machine>` drops the entry with no block, and refuses a machine with none.
 // Both say what the entry had bound to it and name the steps that serve the machine again.
+// They also name the peers known through the machine alone, which go with it.
 // When the entry was the last one the farm role named, they disable the farm server's unit without stopping it.
 //
 // # Link

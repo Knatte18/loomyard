@@ -90,6 +90,7 @@ var unboundedWaitFiles = []string{
 	"lymnet/peerservice/discovery.go",
 	"lymnet/peerservice/farmkeep.go",
 	"lymnet/peerservice/link.go",
+	"lymnet/peerservice/multicast.go",
 	"lymnet/peerservice/sshlink.go",
 	"internal/viewcli/open.go",
 	"internal/fabriccli/anchor.go",

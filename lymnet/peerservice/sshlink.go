@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
@@ -80,55 +82,99 @@ func (l *loop) acceptSocket(listener net.Listener) {
 	})
 }
 
-// dialSSHPeers starts a session to each peer with an SSH destination that no link is open to.
-// It starts nothing while an earlier round of sessions still opens.
-func (l *loop) dialSSHPeers() {
+// dialSSHPeers starts a round of sessions to the peers with an SSH destination that no link of its own is open to.
+// While a round runs, a call with again set asks that round to run once more, and any other call starts nothing.
+func (l *loop) dialSSHPeers(again bool) {
+	waiting := l.sshPeersWaiting()
+	if len(waiting) == 0 {
+		return
+	}
+	l.dialMu.Lock()
+	defer l.dialMu.Unlock()
+	if l.sshDialling {
+		l.sshRedial = l.sshRedial || again
+		return
+	}
+	l.sshDialling = true
+	l.work.Add(1)
+	go l.runSSHRounds(waiting)
+}
+
+// sshPeersWaiting returns the peers of the record that have an SSH destination and no direct link.
+func (l *loop) sshPeersWaiting() []peerengine.Peer {
 	d := l.discovery
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
 		d.warnOnce("record", "peerservice: the peer record is not read", err)
-		return
+		return nil
 	}
 	var waiting []peerengine.Peer
 	for _, peer := range record.Peers {
-		if peer.SSHLink.Destination != "" && !d.linkedTo(peer.Name) {
+		if peer.SSHLink.Destination != "" && !d.linkedDirectly(peer.Name) {
 			waiting = append(waiting, peer)
 		}
 	}
-	if len(waiting) == 0 || !l.sshDialling.CompareAndSwap(false, true) {
-		return
-	}
-	l.work.Add(1)
-	go func() {
-		defer l.work.Done()
-		defer l.sshDialling.Store(false)
+	return waiting
+}
+
+// runSSHRounds opens a session to each of waiting, and runs one more round for as long as one is asked for.
+func (l *loop) runSSHRounds(waiting []peerengine.Peer) {
+	defer l.work.Done()
+	for {
 		for _, peer := range waiting {
 			if l.ctx.Err() != nil {
-				return
+				break
 			}
 			l.dialSSHPeer(peer)
 		}
-	}()
+		l.dialMu.Lock()
+		if !l.sshRedial || l.ctx.Err() != nil {
+			l.sshDialling, l.sshRedial = false, false
+			l.dialMu.Unlock()
+			return
+		}
+		l.sshRedial = false
+		l.dialMu.Unlock()
+		waiting = l.sshPeersWaiting()
+	}
 }
 
 // dialSSHPeer opens a session to peer and its link, and records a refused login or host key as the meeting's cause.
+// A peer found on the local network is tried at each address it is known at, and the one that links is recorded.
 func (l *loop) dialSSHPeer(peer peerengine.Peer) {
 	d := l.discovery
 	key := "ssh " + peer.Name
-	conn, err := d.dialSSHFunc()(l.ctx, d.Dirs, peer)
-	if err != nil {
-		d.warnOnce(key, "peerservice: no SSH session to a peer starts", err)
-		return
+	refused := false
+	for _, login := range d.loginsTo(peer) {
+		if l.ctx.Err() != nil {
+			return
+		}
+		conn, err := d.dialSSHFunc()(l.ctx, d.Dirs, login)
+		if err != nil {
+			d.warnOnce(key, "peerservice: no SSH session to a peer starts", err)
+			continue
+		}
+		err = d.exchange(l.ctx, conn, connectionRoute{ssh: true, peer: peer.Name})
+		if err == nil {
+			d.clearWarning(key)
+			if login.SSHLink != peer.SSHLink {
+				err := peerengine.RecordSSHDestination(d.Dirs, peer.Name, peer.PublicKey, login.SSHLink.Destination)
+				if err != nil {
+					d.warnOnce("record", "peerservice: the new address of a peer is not recorded", err)
+				}
+			}
+			return
+		}
+		// The close waits for the session's end, after which its refusal is known.
+		_ = conn.Close()
+		d.warnOnce(key, "peerservice: an SSH session to a peer opened no link", err)
+		if session, ok := conn.(interface{ refused() (login, hostKey bool) }); ok {
+			loginRefused, hostKeyRefused := session.refused()
+			// An address of a local network may be another machine's by now, whose host key says nothing of the peer.
+			refused = refused || loginRefused || hostKeyRefused && peer.SSHLink.HostKey == ""
+		}
 	}
-	err = d.exchange(l.ctx, conn, connectionRoute{ssh: true, peer: peer.Name})
-	if err == nil {
-		d.clearWarning(key)
-		return
-	}
-	// The close waits for the session's end, after which its refusal is known.
-	_ = conn.Close()
-	d.warnOnce(key, "peerservice: an SSH session to a peer opened no link", err)
-	if session, ok := conn.(interface{ refused() bool }); ok && session.refused() {
+	if refused {
 		if err := d.recordRefusal(peer.Name, peer.PublicKey, CauseSSHRefused); err != nil {
 			d.warnOnce("record", "peerservice: a refused SSH login is not recorded", err)
 		}
@@ -156,6 +202,10 @@ func dialSSH(ctx context.Context, dirs peerengine.Dirs, peer peerengine.Peer) (n
 		"GlobalKnownHostsFile=/dev/null", "ControlPath=none",
 		"ServerAliveInterval=" + strconv.Itoa(peerengine.SSHAliveSeconds),
 		"ServerAliveCountMax=" + strconv.Itoa(peerengine.SSHAliveCount),
+	}
+	if peer.SSHLink.HostKey != "" {
+		// The announced key is the one kind of key the known-hosts file holds.
+		options = append(options, "HostKeyAlgorithms="+ssh.KeyAlgoED25519)
 	}
 	args := []string{"-i", dirs.KeyPath(peer.Name)}
 	for _, option := range options {
@@ -214,15 +264,11 @@ func (c *sshConn) Close() error {
 	return nil
 }
 
-// refused reports whether the closed session's login or host key was turned down.
-func (c *sshConn) refused() bool {
+// refused reports whether the closed session's login was turned down, and whether the host key was.
+func (c *sshConn) refused() (login, hostKey bool) {
 	said := c.diagnostics.String()
-	for _, refusal := range []string{"Permission denied", "Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED"} {
-		if strings.Contains(said, refusal) {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(said, "Permission denied"),
+		strings.Contains(said, "Host key verification failed") || strings.Contains(said, "REMOTE HOST IDENTIFICATION HAS CHANGED")
 }
 
 // LocalAddr implements net.Conn.

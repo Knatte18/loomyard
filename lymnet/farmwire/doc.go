@@ -178,6 +178,9 @@
 // It also pushes a release with a FrameReleasePush, its FrameReleasePushChunk frames and its FrameUpdateChunk frames.
 // Between sides whose PeerLink sets Mail, it also carries FramePeerMail letters and FramePeerMailAck answers.
 // To a side whose PeerLink sets Farms, the other side also sends a FramePeerFarmRequest holding a PeerFarmRequest.
+// To a side whose PeerLink sets Relayed, the other side also sends the frames of a relay.
+// FramePeerIntroductions and FramePeerIntroductionKeys each hold PeerIntroductions.
+// FramePeerRelayRequest holds a PeerRelay.
 // A link ends on any other frame.
 //
 // A connection whose dialling side sets Farm in its verdict is a farm connection for one hub instead of a link.
@@ -186,6 +189,11 @@
 // After the verdicts the connection carries FramePeerFarmData frames alone.
 // Their bodies are the bytes of the token handshake and frames between a hub's listener and a farm server,
 // so the token's proofs hold end to end while the network sees only encrypted frames.
+//
+// A connection whose dialling side sets Relay in its verdict joins a relay and one of the two ends it connects.
+// The answering side repeats that Relay in its verdict, or names a refusal.
+// After the verdicts the connection carries FramePeerRelayData frames alone.
+// Their bodies are the bytes of a second connection of this protocol between the two ends.
 //
 // # Frozen messages
 //

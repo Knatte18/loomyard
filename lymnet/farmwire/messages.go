@@ -99,6 +99,17 @@ const (
 	// FrameRunHold is a SocketMessage kind alone, which crosses no farm connection.
 	// It asks a listener to start no new run, and the listener's answers carry it too.
 	FrameRunHold FrameType = 34
+	// FramePeerIntroductions carries PeerIntroductions over a link, from a relay to a machine it is linked with.
+	// FramePeerIntroductionKeys carries that machine's own keys back in the same form.
+	// Both go only to a side whose PeerLink says it takes relayed connections, and carry no run id.
+	FramePeerIntroductions    FrameType = 35
+	FramePeerIntroductionKeys FrameType = 36
+	// FramePeerRelayRequest carries a PeerRelay over a link, to the side that alone holds a login between the two.
+	// It goes only to a side whose PeerLink says it takes relayed connections, and carries no run id.
+	FramePeerRelayRequest FrameType = 37
+	// FramePeerRelayData carries a piece of a relayed connection's bytes between a relay and one end, in both directions.
+	// Its body is the bytes as they are, and it carries no run id.
+	FramePeerRelayData FrameType = 38
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -248,6 +259,37 @@ type PeerLink struct {
 	// Farms says the sender hands farm connections to a farm server of its machine.
 	// A side that never sets it ends a link that carries it a FramePeerFarmRequest, so none goes to such a side.
 	Farms bool `json:"farms,omitempty"`
+	// Relayed says the sender takes introductions and relayed connections.
+	// A side that never sets it ends a link that carries it a frame of either, so none goes to such a side.
+	Relayed bool `json:"relayed,omitempty"`
+}
+
+// PeerIntroductions is everything its sender says of the machines a relay brings together.
+// It replaces what the sender said before.
+type PeerIntroductions struct {
+	Machines []PeerIntroduction `json:"machines"`
+}
+
+// PeerIntroduction names one machine a relay reaches.
+type PeerIntroduction struct {
+	// Machine is the machine's name.
+	Machine string `json:"machine"`
+	// PublicKey is, from a relay, the key the machine uses toward the receiver, empty until the machine has said.
+	// From the receiver it is the key the receiver uses toward the machine.
+	PublicKey string `json:"public_key,omitempty"`
+	// Sends and Farms are the role the machine has, as the relay knows it.
+	Sends bool `json:"sends,omitempty"`
+	Farms bool `json:"farms,omitempty"`
+}
+
+// PeerRelay names the relayed connection that a connection between a relay and one of its two ends carries.
+type PeerRelay struct {
+	// Machine is the end at the far side of the relay.
+	Machine string `json:"machine"`
+	// FromRelay says the relay brings a connection of Machine, and otherwise an end asks the relay to carry one to it.
+	FromRelay bool `json:"from_relay,omitempty"`
+	// Request is what the FramePeerRelayRequest named that this connection answers, empty on one that answers none.
+	Request string `json:"request,omitempty"`
 }
 
 // PeerFarm names the farm connection that a connection between two peer services is.

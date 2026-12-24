@@ -73,6 +73,10 @@ const PeerServiceLockName = "peer-service.lock"
 // Its lock sits beside it.
 const PeerServiceStateName = "peer-service.json"
 
+// PeerLocalStateName is the record in the peers directory of the machines heard on the local network.
+// Its lock sits beside it.
+const PeerLocalStateName = "local-network.json"
+
 // PeerLinkSocketName is the unix socket in the peers directory that serves a session over SSH.
 // The running peer service listens on it.
 const PeerLinkSocketName = "link.sock"
@@ -128,6 +132,13 @@ const PeerKeyPrefix = "peer-"
 // PeerDiscoveryPort is the port the peer discovery of a farm machine listens on.
 // The Windows logon task proxies it on the host's tailnet address alone.
 const PeerDiscoveryPort = 42099
+
+// PeerLocalGroup is the multicast group joined machines announce themselves to on a local network.
+// It lies in the range an organization uses within its own networks.
+const PeerLocalGroup = "239.255.42.99"
+
+// PeerLocalPort is the UDP port of the announcements to PeerLocalGroup.
+const PeerLocalPort = 42100
 
 // FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
 // The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.

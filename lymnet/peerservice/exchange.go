@@ -58,18 +58,34 @@ type connectionRoute struct {
 	ssh bool
 	// peer is the name of the entry this side logged in to over SSH.
 	peer string
+	// relay is the name of the peer that relays the connection, empty for one that passes no relay.
+	relay string
+	// introduced is what relay said of the machine at the far end.
+	introduced farmwire.PeerIntroduction
+	// dialled says this side asked relay for the connection.
+	dialled bool
 }
 
 // dialling reports whether this side opened the connection.
 func (r connectionRoute) dialling() bool {
-	return r.address.IsValid() || r.peer != ""
+	return r.address.IsValid() || r.peer != "" || r.dialled
+}
+
+// admitsProved returns an error when the connection is relayed and peer is not the machine the relay introduced.
+func (r connectionRoute) admitsProved(peer provedPeer) error {
+	if r.relay == "" || peer.hello == r.introduced.Machine && peer.publicKey == r.introduced.PublicKey {
+		return nil
+	}
+	return fmt.Errorf("the relay %s introduced %s, and machine %s proved another key or name", r.relay, r.introduced.Machine, peer.hello)
 }
 
 // exchange proves both ends of conn and learns the peer.
 // It trades verdicts and what each machine says of itself, and then hands the connection to link.
 // The side that opened the connection sends first.
 // Over SSH it learns nothing, and links only a peer the record already holds for that login.
-// A connection the far side opened as a farm connection is carried as one instead, and learns nothing either.
+// Through a relay the far side must be the machine the relay introduced.
+// A connection the far side opened as a farm connection or a relay's is carried as one instead.
+// It learns nothing from such a connection either.
 // It closes conn unless a link holds it open, and ctx bounds that link's life.
 func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionRoute) error {
 	d.frames.RLock()
@@ -97,26 +113,36 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionR
 		}
 	}()
 
+	if err := way.admitsProved(peer); err != nil {
+		return err
+	}
+
 	// The dialling side sends its verdict first, which also says what the connection is.
 	var opening farmwire.PeerVerdict
 	if !dialling {
 		if err := receiveFrame(link, farmwire.FramePeerVerdict, &opening); err != nil {
 			return err
 		}
-		if opening.Farm != nil {
+		switch {
+		case opening.Farm != nil:
 			handedOn = true
 			return d.answerFarm(ctx, bounded, link, peer, remote, *opening.Farm, way)
+		case opening.Relay != nil:
+			handedOn = true
+			return d.answerRelay(ctx, link, peer, remote, *opening.Relay, way)
 		}
 	}
 
 	var name string
 	host := d.hostAddress()
-	if way.ssh {
-		// A destination formed of a tailnet address says nothing of a link over SSH.
+	if way.ssh || way.relay != "" {
+		// A destination formed of a tailnet address says nothing of a link that does not run over the tailnet.
 		host = ""
+	}
+	if way.ssh {
 		name, err = d.agreeOverSSH(link, peer, way.peer, opening)
 	} else {
-		name, err = d.learnAndAgree(link, peer, remote, dialling, opening)
+		name, err = d.learnAndAgree(link, peer, remote, way, opening)
 	}
 	if err != nil {
 		return err
@@ -153,7 +179,7 @@ func (d *Discovery) exchange(ctx context.Context, conn net.Conn, way connectionR
 	handedOn = true
 	link.SetSilence(linkSilence)
 	return d.link(ctx, link, linkedPeer{
-		name: name, hello: peer.hello, publicKey: peer.publicKey, remote: remote, dialled: dialling, ssh: way.ssh,
+		name: name, hello: peer.hello, publicKey: peer.publicKey, remote: remote, dialled: dialling, ssh: way.ssh, relay: way.relay,
 	})
 }
 
@@ -202,18 +228,19 @@ func (d *Discovery) agreeOverSSH(
 	return "", fmt.Errorf("no link over SSH with peer %s: %s", peer.hello, cause)
 }
 
-// learnAndAgree learns the proven peer at remote and trades verdicts with it.
+// learnAndAgree learns the proven peer at remote, which the connection reached by way, and trades verdicts with it.
 // opening is the verdict a peer that opened the connection sent already.
 // It returns the name of the peer's entry, or the error that ends the connection, a refusal of either side among them.
 // A refused connection is recorded as a meeting with its cause.
 func (d *Discovery) learnAndAgree(
-	link *farmwire.Conn, peer provedPeer, remote netip.Addr, dialling bool, opening farmwire.PeerVerdict,
+	link *farmwire.Conn, peer provedPeer, remote netip.Addr, way connectionRoute, opening farmwire.PeerVerdict,
 ) (string, error) {
+	dialling := way.dialling()
 	node, vouched := d.currentStatus().NodeAt(remote)
 	// The address of a connection accepted behind a port proxy says nothing of its caller.
-	hidden := d.HiddenSource && !dialling
+	hidden := d.HiddenSource && !dialling && way.relay == ""
 	vouched = vouched && !hidden
-	sighting := peerengine.Sighting{Name: peer.hello, PublicKey: peer.publicKey, Vouched: vouched}
+	sighting := peerengine.Sighting{Name: peer.hello, PublicKey: peer.publicKey, Vouched: vouched, Relay: way.relay}
 	if vouched {
 		sighting.NodeID = node.ID
 	}

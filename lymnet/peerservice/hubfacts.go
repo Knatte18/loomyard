@@ -30,6 +30,9 @@ type Hub struct {
 	// The listener admits them again once resume is called.
 	// Nil holds none.
 	HoldRuns func(ctx context.Context) (resume func(), err error)
+	// Calls returns how many gate calls lease or run on the farm of the machine peer through the hub's farm listener.
+	// Nil counts none.
+	Calls func(peer string) (int, error)
 }
 
 // pairing returns what the machine peer needs to serve the hub.

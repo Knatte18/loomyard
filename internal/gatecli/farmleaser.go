@@ -52,6 +52,20 @@ type listenerLeaser struct {
 	deployLock string
 	// now is the clock the wait cases read.
 	now func() time.Time
+	// relayAway returns why the peer is out of reach while the relays that lead to it are away, "" when none is.
+	// A nil relayAway names none.
+	relayAway func(peer string) string
+}
+
+// notConnected returns cause, why the peer's farm is not connected, with the relays that are away where that is why.
+func (l listenerLeaser) notConnected(cause string) string {
+	if l.relayAway == nil {
+		return cause
+	}
+	if away := l.relayAway(l.peer); away != "" {
+		return cause + ", and " + away
+	}
+	return cause
 }
 
 // Farm implements farmLeaser from the listener's state record.
@@ -83,15 +97,15 @@ func (l listenerLeaser) Farm() (farmView, error) {
 	case record.Draining:
 		return farmView{}, fmt.Errorf("the farm listener is draining: %s: %w", record.DrainCause, errListenerPending)
 	case record.Redialing(now):
-		return farmView{}, fmt.Errorf("the connection to the farm on %s was lost at %s: %w",
-			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmExpected)
+		lost := fmt.Sprintf("the connection to the farm on %s was lost at %s", record.Lost.Machine, record.Lost.At.Format(time.RFC3339))
+		return farmView{}, fmt.Errorf("%s: %w", l.notConnected(lost), errFarmExpected)
 	case len(record.Farms) == 0:
 		if l.asksForFarm {
 			if awaited := awaitedFarm(record, now); awaited != "" {
-				return farmView{}, fmt.Errorf("%s: %w", awaited, errFarmExpected)
+				return farmView{}, fmt.Errorf("%s: %w", l.notConnected(awaited), errFarmExpected)
 			}
 		}
-		return farmView{}, errors.New("no farm is connected to the farm listener")
+		return farmView{}, errors.New(l.notConnected("no farm is connected to the farm listener"))
 	case record.Farms[0].Peer == "" && l.peer != "":
 		return farmView{}, fmt.Errorf("the farm connected on %s names no peer, as one of an earlier build does; "+
 			"way forward: it takes runs once it runs this hub's build, which happens when %s",

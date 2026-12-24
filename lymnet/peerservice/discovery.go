@@ -70,6 +70,11 @@ type Discovery struct {
 	Dial func(ctx context.Context, address string) (net.Conn, error)
 	// DialSSH opens the session to a peer this machine logs in to over SSH; nil runs ssh.
 	DialSSH func(ctx context.Context, dirs peerengine.Dirs, peer peerengine.Peer) (net.Conn, error)
+	// Local carries the announcements by which joined machines on one local network find each other.
+	// Nil announces nothing and hears nothing.
+	Local LocalNetwork
+	// HostKey returns the SHA-256 fingerprint of the host key this machine's sshd shows; nil reads its ed25519 key.
+	HostKey func() (string, error)
 	// Port is the port discovery listens and dials on; 0 means netdirs.PeerDiscoveryPort.
 	Port int
 	// After returns a channel that receives once the duration has passed; nil means time.After.
@@ -125,6 +130,29 @@ type Discovery struct {
 	hubsHeld     []Hub
 	farmHubsRead bool
 
+	// localMu guards the fields below and orders the writes of the record of the machines heard.
+	localMu sync.Mutex
+	// heard holds when each machine last announced itself; the Heard of each key is zero.
+	heard map[LocalMachine]time.Time
+	// tried holds when this machine last chose each heard address to log in at.
+	tried map[netip.AddrPort]time.Time
+	// cannotAnnounce and cannotListen are why this machine does not do so, empty when it does.
+	cannotAnnounce, cannotListen string
+
+	// relaying, when set, is handed each piece of bytes this machine relays, before it is passed on.
+	relaying func(piece []byte)
+
+	// relayMu guards the fields below and which legs this machine relays.
+	relayMu sync.Mutex
+	// legs are the connections this machine holds that carry a relayed one, as the relay or as an end.
+	legs map[*relayLeg]bool
+	// legsAwaited are the legs this machine asked a peer to open, by the request each answers.
+	legsAwaited map[string]*awaitedLeg
+	// relayTries paces the links this machine opens through relays.
+	relayTries map[relayedKey]*farmTry
+	// relayedBy counts, by peer name, the relayed connections each peer holds through this machine.
+	relayedBy map[string]int
+
 	// draining says that Run is about to end for a restart, so no farm connection opens.
 	draining atomic.Bool
 }
@@ -160,7 +188,7 @@ type loop struct {
 	work      sync.WaitGroup
 	slots     chan struct{}
 
-	// dialMu guards dialling and redial.
+	// dialMu guards dialling, redial, sshDialling and sshRedial.
 	dialMu sync.Mutex
 	// dialling reports that a round of dials runs.
 	dialling bool
@@ -172,7 +200,9 @@ type loop struct {
 	// lymSeen is the installed lym's file as last hashed, nil before the first; the goroutine of Run alone uses it.
 	lymSeen os.FileInfo
 	// sshDialling reports that a round of SSH sessions opens.
-	sshDialling atomic.Bool
+	sshDialling bool
+	// sshRedial reports that a request for sessions came in while a round ran, so the round runs once more.
+	sshRedial bool
 }
 
 // ErrNotJoined says the peer record holds no join, so this machine runs no discovery.
@@ -192,12 +222,13 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // A machine with no tailscale, no tailnet address or a tag runs no discovery,
 // and the log says once per episode how to give it one.
 // With HiddenSource it listens on WSLAddress alone and answers every connection, and dials as above.
-// A caller whose proven key the record does not hold is then learned by no connection it opens.
+// A caller whose proven key the record does not hold is then learned by no connection it opens over the tailnet.
 // While the status feed is stale it dials no one and ends no link.
 // While a hub's listener takes farm connections, it keeps one for that hub to each linked peer that farms for it.
 // It returns an error at once when Status is nil.
 // With or without a tailnet, it listens on the link socket and serves there a peer admitted over SSH.
 // At each read it also opens a session to each peer with an SSH destination that no link is open to.
+// At each read it announces this machine on its local networks through Local, and listens there until it ends.
 func (d *Discovery) Run(ctx context.Context) error {
 	if d.Status == nil {
 		return errors.New("peerservice: discovery has no Status; this is a wiring fault")
@@ -291,7 +322,7 @@ func (l *loop) kicked() error {
 	if !read {
 		return nil
 	}
-	l.dialSSHPeers()
+	l.dialSSHPeers(true)
 	l.dialAll(d.currentStatus().Dials(), true)
 	return nil
 }
@@ -300,12 +331,15 @@ func (l *loop) kicked() error {
 // It returns ErrNotJoined on a machine that has not joined, before it listens or dials.
 func (l *loop) refresh() (time.Duration, error) {
 	d := l.discovery
-	record, _, err := l.joinedRecord()
+	record, read, err := l.joinedRecord()
 	if err != nil {
 		return 0, err
 	}
 	l.listenSocket()
-	l.dialSSHPeers()
+	if read {
+		l.meetLocalNetwork(record)
+	}
+	l.dialSSHPeers(false)
 	if d.HiddenSource && !l.bindBehindProxy() {
 		return statusRetry, nil
 	}
@@ -328,6 +362,7 @@ func (l *loop) refresh() (time.Duration, error) {
 		}
 		d.warnOnce("idle", "peerservice: this machine runs no discovery, since it has no tailscale, no tailnet address or a tag; "+
 			"way forward: join this machine to the tailnet untagged, "+
+			"link it with a machine `lym peer list` finds on the local network, "+
 			"or link it with a machine over SSH with `lym peer join --ssh <destination>`", nil)
 		return statusRecheck, nil
 	}
@@ -524,6 +559,9 @@ func (l *loop) stop() {
 	}
 	if l.socket != nil {
 		_ = l.socket.Close()
+	}
+	if l.discovery.Local != nil {
+		_ = l.discovery.Local.Close()
 	}
 	l.work.Wait()
 	// Only the work just waited for opens links, so no link is added meanwhile.

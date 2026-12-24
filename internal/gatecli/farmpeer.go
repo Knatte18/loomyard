@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 // resolvePeer returns the peers the hub of cfg sends its farm runs to, chosen from this machine's peer record.
@@ -53,6 +54,30 @@ func choosePeerFarm(cfg gateslot.Config) farmcore.PeerChoice {
 		return farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked, RecordError: err.Error()}
 	}
 	return choice
+}
+
+// relayAwayCause returns why this machine does not reach peer while the relays that lead to it are away.
+// It returns "" when none is, and when the peer record or the meetings cannot be read.
+func relayAwayCause(peer string) string {
+	dirs, err := netstate.PeerDirs()
+	if err != nil {
+		return ""
+	}
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil {
+		logger.Debug("gate farm: the peer record cannot be read, so no relay is named as away", "err", err)
+		return ""
+	}
+	at := slices.IndexFunc(record.Peers, func(held peerengine.Peer) bool { return held.Name == peer })
+	if at < 0 {
+		return ""
+	}
+	meetings, err := peerservice.ReadMeetings(dirs)
+	if err != nil {
+		logger.Debug("gate farm: the meetings cannot be read, so no relay is named as away", "err", err)
+		return ""
+	}
+	return peerservice.RelayAwayCause(peer, peerservice.AwayRelays(record.Peers[at], meetings))
 }
 
 // keptOffEntries returns the entries of this machine's peer record that keep the language row of cfg's hub off it.
@@ -96,7 +121,8 @@ func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 		return fmt.Sprintf("this machine is linked with no peer, so no tier run of the hub leaves it; "+
 			"way forward, each step the operator's from a shell outside any lym session: "+
 			"install lym on %s, run `lym peer join` on it, and `lym peer start` there and the root steps it prints; "+
-			"two joined machines then link by themselves, when both are untagged nodes of one tailnet user",
+			"two joined machines then link by themselves, when both are untagged nodes of one tailnet user, "+
+			"and on one local network `lym peer join <machine>` links the two",
 			farm)
 	case farmcore.PeerUnnamed:
 		return fmt.Sprintf("%s is unset, so no tier run of the hub leaves this machine; "+

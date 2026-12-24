@@ -136,10 +136,26 @@ type processAdmission struct {
 	ended    bool
 }
 
-// openAdmission logs in to destination as the operator and runs the far end of the join there for machine.
+// sshLogin is where a join over SSH logs in.
+type sshLogin struct {
+	destination string
+	// hostKey is the host key the operator confirmed, as an authorized-keys line, and empty for one ssh asks about.
+	hostKey string
+	// fingerprint is the fingerprint of hostKey, empty with it.
+	fingerprint string
+}
+
+// link returns the link a peer reached by the login takes.
+func (l sshLogin) link() peerengine.SSHLink {
+	return peerengine.SSHLink{Destination: l.destination, HostKey: l.fingerprint}
+}
+
+// openAdmission logs in by login as the operator and runs the far end of the join there for machine.
 // The login uses the operator's own SSH config, agent and prompts.
-// ssh shows the host key and asks the operator to confirm it, also when the operator's own files hold it.
-func openAdmission(ctx context.Context, dirs peerengine.Dirs, destination, machine string) (sshAdmission, error) {
+// It takes the host key of login alone.
+// For a login with none, ssh shows the host key and asks the operator to confirm it.
+// It asks also when the operator's own files hold the key.
+func openAdmission(ctx context.Context, dirs peerengine.Dirs, login sshLogin, machine string) (sshAdmission, error) {
 	if !shellWord.MatchString(machine) {
 		return nil, fmt.Errorf("this machine's name %q holds a character a remote shell reads; "+
 			"way forward: set a name of letters, digits, dots, hyphens and underscores with lym machine name <name>", machine)
@@ -152,13 +168,19 @@ func openAdmission(ctx context.Context, dirs peerengine.Dirs, destination, machi
 	if err != nil {
 		return nil, fmt.Errorf("make the known-hosts file of the session: %w", err)
 	}
-	if err := hostKeys.Close(); err != nil {
-		return nil, fmt.Errorf("make the known-hosts file of the session: %w", err)
+	checking := "ask"
+	if login.hostKey != "" {
+		checking = "yes"
+		// The machine may have another address at a later login, so its key stands for any host.
+		_, err = hostKeys.WriteString("* " + login.hostKey + "\n")
+	}
+	if err := errors.Join(err, hostKeys.Close()); err != nil {
+		return nil, errors.Join(fmt.Errorf("make the known-hosts file of the session: %w", err), os.Remove(hostKeys.Name()))
 	}
 	command := spawn.Command(ctx, "ssh",
-		"-o", "StrictHostKeyChecking=ask", "-o", `UserKnownHostsFile="`+hostKeys.Name()+`"`,
+		"-o", "StrictHostKeyChecking="+checking, "-o", `UserKnownHostsFile="`+hostKeys.Name()+`"`,
 		"-o", "GlobalKnownHostsFile=/dev/null", "-o", "ControlPath=none",
-		"--", destination, `exec "$SHELL" -lc 'lym peer admit `+machine+`'`)
+		"--", login.destination, `exec "$SHELL" -lc 'lym peer admit `+machine+`'`)
 	command.Stderr = os.Stderr
 	command.WaitDelay = admissionReap
 	session := &processAdmission{command: command, hostKeys: hostKeys.Name()}
@@ -171,7 +193,7 @@ func openAdmission(ctx context.Context, dirs peerengine.Dirs, destination, machi
 		return nil, errors.Join(fmt.Errorf("open the output of the ssh session: %w", err), os.Remove(session.hostKeys))
 	}
 	if err := spawn.Start(command, "the ssh session of a join"); err != nil {
-		return nil, errors.Join(fmt.Errorf("start ssh to %s: %w", destination, err), os.Remove(session.hostKeys))
+		return nil, errors.Join(fmt.Errorf("start ssh to %s: %w", login.destination, err), os.Remove(session.hostKeys))
 	}
 	session.stdin = stdin
 	session.lineAdmission = lineAdmission{out: stdin, in: bufio.NewReader(stdout)}

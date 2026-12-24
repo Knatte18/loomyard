@@ -363,7 +363,7 @@ func (h *hub) stateRecord() State {
 	record := h.record
 	first := h.links[0].record
 	record.Peer, record.Farms, record.Queue, record.RefusedSince = first.Peer, first.Farms, first.Queue, first.RefusedSince
-	record.Refused, record.Lost, record.Held = first.Refused, first.Lost, first.Held
+	record.Refused, record.Lost, record.Held, record.Calls = first.Refused, first.Lost, first.Held, first.Calls
 	for _, link := range h.links[1:] {
 		record.Others = append(record.Others, link.record)
 	}

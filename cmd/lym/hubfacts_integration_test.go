@@ -89,8 +89,8 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The stand-in holds what a hub is named by to a peer, and no listener that takes farm connections or holds runs.
-			ownEnd := cmpopts.IgnoreFields(peerservice.Hub{}, "Name", "Row", "Token", "Listener", "HoldRuns")
+			// The stand-in holds what a hub is named by to a peer, and no listener that takes farm connections or runs.
+			ownEnd := cmpopts.IgnoreFields(peerservice.Hub{}, "Name", "Row", "Token", "Listener", "HoldRuns", "Calls")
 			if diff := cmp.Diff(standIn, got, cmpopts.EquateEmpty(), ownEnd); diff != "" {
 				t.Errorf("hubFactsReader.Hubs() differs from the stand-in's %q set (-stand-in +reader):\n%s", name, diff)
 			}

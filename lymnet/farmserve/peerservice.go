@@ -384,6 +384,8 @@ func runPeerServiceMode(host Host, args []string) int {
 	}
 	if listen != "" {
 		meetOnTestAddresses(discovery, listen, peer)
+	} else {
+		discovery.Local = &peerservice.Multicast{}
 	}
 	if recheck > 0 {
 		discovery.After = func(wait time.Duration) <-chan time.Time { return time.After(min(wait, recheck)) }

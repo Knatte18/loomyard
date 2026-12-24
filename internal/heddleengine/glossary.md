@@ -17,7 +17,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, started by the autonomy module's timer under full autonomy or by `lym board intake start`, which the orch runs on the operator's word or where the autonomy table gives it the start. Never: intake fork.
 - **triage agent**: the cold agent the autonomy module starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into darn or motif tasks, releasing them where the `release-draft` row gives the release, or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
 - **autonomy module**: the Go module the dobby runs at `full`, which carries the board path from note to released task, intake and board tidying through `lym` verbs and mails the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.
-- **run relay**: the core part of each dobby that takes a run's posts and the dobby's lines for the orch, starts an answerer for a question, holds a run on a `settle: operator` halt, files a user note for an operator-only step and mails the orch, signed `<shortname>:RELAY`. Never: relay alone, which is the Slack relay; router; autonomy module.
+- **run relay**: the core part of each dobby that takes a run's posts and the dobby's lines for the orch, starts an answerer for a question, holds a run on a `settle: operator` halt, files a user note for an operator-only step and mails the orch, signed `<shortname>:RELAY`. Never: relay alone, which is a machine between two of its peers; router; autonomy module.
 - **answerer**: the cold agent the run relay starts for a run agent's question, which answers within the run's records or hands the question on. Never: question agent.
 - **event record**: the hub's one rolling record, in Bolt, of every event lym, the orch and the operator made, in time order with the reason for each choice, pruned by age. Never: audit log, history, journal.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
@@ -59,6 +59,8 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **pair**: a task's code worktree together with its records worktree.
 - **peer**: a machine linked with this one after both were opted in, which exchanges gate tier runs with it as their roles allow. Never: node, cluster member, mesh member.
 - **opt-in**: the operator's `lym peer join` on a machine, which lets it be found and link with peers. Never: approval, pairing.
+- **role**: what an opted-in machine does for its peers: sends, farms, relays, any of them or none, and for whom it farms. Never: mode.
+- **relay**: an opted-in machine that carries encrypted traffic between two of its peers that cannot reach each other. Distinct from the run relay. Never: proxy, gateway.
 - **peer service**: the operator's process on an opted-in machine that finds peers, holds the links and carries gate runs, releases and mail over them. Never: daemon, agent.
 - **farm**: a machine that runs another machine's gate tier runs through its farm server, a peer or a machine that only serves. Never: worker, build server.
 - **release**: the signed build a production deploy on the machine holding the release key makes, which the farm carries to every linked machine. Never: package, bundle.

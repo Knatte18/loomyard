@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -86,8 +87,13 @@ type deps struct {
 	confirm func(text string) (bool, error)
 	// askRound asks the machines of the tailnet who they are, on behalf of the machine called machine.
 	askRound func(ctx context.Context, dirs peerengine.Dirs, machine string) ([]peerservice.Found, error)
-	// openAdmission logs in to destination over SSH and opens the far end of a join for the machine called machine.
-	openAdmission func(ctx context.Context, dirs peerengine.Dirs, destination, machine string) (sshAdmission, error)
+	// localFinding returns what this machine hears on its local networks.
+	localFinding func(dirs peerengine.Dirs) (peerservice.LocalFinding, error)
+	// hostKeyOf returns the host key a machine found on the local network shows, as an authorized-keys line.
+	// A key other than the announced one is an error.
+	hostKeyOf func(ctx context.Context, found peerservice.LocalMachine) (string, error)
+	// openAdmission logs in over SSH by login and opens the far end of a join for the machine called machine.
+	openAdmission func(ctx context.Context, dirs peerengine.Dirs, login sshLogin, machine string) (sshAdmission, error)
 	// slackMachines returns the names of the machines approved over Slack.
 	slackMachines func() ([]string, error)
 	// farmStatus returns what this machine's farm server says of itself, given lym's state directory.
@@ -153,6 +159,10 @@ func productionDeps() deps {
 			status := tailnet.Reader(dirs.TailnetFeedPath(), inWSL && !tailnet.Installed())
 			return peerservice.AskRound(ctx, &peerservice.Discovery{Dirs: dirs, Machine: machine, Status: status})
 		},
+		localFinding: func(dirs peerengine.Dirs) (peerservice.LocalFinding, error) {
+			return peerservice.ReadLocalFinding(dirs, time.Now())
+		},
+		hostKeyOf:     peerservice.ReadHostKey,
 		openAdmission: openAdmission,
 		slackMachines: slackMachines,
 		farmStatus: func(stateDir string) (farmserve.PeerStatus, error) {
@@ -185,6 +195,10 @@ func joinRequestOf(flags *pflag.FlagSet) joinRequest {
 		send, _ := flags.GetBool(sendFlag)
 		request.send = &send
 	}
+	if flags.Changed(relayFlag) {
+		relay, _ := flags.GetBool(relayFlag)
+		request.relay = &relay
+	}
 	if flags.Changed(farmForFlag) {
 		values, _ := flags.GetStringSlice(farmForFlag)
 		request.farmFor = farmForOf(values)
@@ -212,8 +226,8 @@ func newCommand(d deps) *cobra.Command {
 		Use:   "peer",
 		Short: "link this machine with another so each runs the other's gate tier runs",
 		Long: `peer links this machine with others: two joined machines of one tailnet user
-link by themselves, and gate tier runs then pass between them as each one's role
-allows. The record of peers is machine-wide, so every hub on the machine shares
+link by themselves, and two on one local network by one join that names the
+other. Gate tier runs then pass between them as each one's role allows. The record of peers is machine-wide, so every hub on the machine shares
 it.`,
 		RunE: clihelp.GroupRunE,
 	}
@@ -322,51 +336,56 @@ Example:
 	peer.AddCommand(ramRoot)
 
 	join := &cobra.Command{
-		Use:         "join",
-		Short:       "opt this machine in and set its role",
+		Use:         "join [<machine>]",
+		Short:       "opt this machine in and set its role, or link it with a machine on its local network",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `join opts this machine in. With no flag on its first run it gives the machine no
-role: it neither sends nor runs anything for a peer. --send lets its hubs send
-tier runs to farms, and --farm-for has it run tier runs for every linked sender
-or for the machines named. --slots sets the pool of run slots, --trust-orch names
-the linked machines whose orch's mail carries an orch's authority, and --own-user
-serves under the operator's own user. A later join changes only what its flags
-name: --send=false, --farm-for none and --trust-orch none drop a part, and
---farm-for and --trust-orch each replace their whole list. A machine named there
-is one already linked, or one found on the tailnet by this join.
+role. --send lets its hubs send tier runs to farms, and --farm-for has it run
+tier runs for every linked sender or for the machines named. --relay has it
+connect two of its peers that have no link of their own. --slots sets the pool of
+run slots, --trust-orch names the linked machines whose orch's mail carries an
+orch's authority, and --own-user serves under the operator's own user. A later
+join changes only what its flags name: --send=false, --relay=false, --farm-for
+none and --trust-orch none drop a part, and each list flag replaces its list. A
+machine named there is linked already, or found by this join.
 
 Before its question the join asks every machine of the operator's tailnet user
-who it is, for up to ten seconds. On a machine that trusts no release key, the
-one key those machines name is shown, and the same yes pins it; with two
-different keys it pins none.
+who it is. On a machine that trusts no release key, the one key those machines
+name is shown, and the same yes pins it; with two different keys it pins none.
 
---ssh links one more machine over the operator's own SSH login, with no shared
-tailnet. It opens one ssh session to the destination, which asks to confirm the
-host key and for any password, and runs lym peer admit there. The same yes
-records both machines, and an answer of no records nothing on either. Releases,
-mail and tier runs then pass both ways over sessions this machine opens. The
-machine behind --ssh counts as found, so --farm-for and --trust-orch may name it.
+A machine name also links that machine, which lym peer list shows as found on
+the local network. The join shows its host key for a yes and logs in there over
+SSH as this user, or as the one named before an @. --ssh does the same for any
+destination. The same yes records both machines, and releases, mail and tier
+runs then pass both ways over sessions this machine opens.
 
 The join shows the role, what it grants and what it drops, and asks for one yes
 at a terminal. It then does all lym peer start does and restarts a running peer
-service. The first join of a machine forgets the peers an earlier build
-recorded, with their keys. It refuses with no terminal and in a process whose
-environment names a lym strand: run it from a shell outside any lym session.
+service. The first join forgets the peers an earlier build recorded. It refuses
+with no terminal and in a process whose environment names a lym strand: run it
+from a shell outside any lym session.
 
 Example:
   lym peer join
   lym peer join --send --farm-for septim
+  lym peer join operator@neve
   lym peer join --ssh operator@septim.example.net`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runJoin(cmd.Context(), cmd.OutOrStdout(), d, joinRequestOf(cmd.Flags())))
+			request := joinRequestOf(cmd.Flags())
+			if len(args) == 1 {
+				found := foundMachineOf(args[0])
+				request.found = &found
+			}
+			clihelp.SetExit(cmd.Context(), runJoin(cmd.Context(), cmd.OutOrStdout(), d, request))
 			return nil
 		},
 	}
 	join.Flags().Bool(sendFlag, false, "let this machine's hubs send tier runs to farms")
+	join.Flags().Bool(relayFlag, false, "connect two of this machine's peers that have no link of their own")
 	join.Flags().StringSlice(farmForFlag, nil, "run tier runs for `senders`: all, none or a list of linked or found machines")
 	join.Flags().Int(slotsFlag, 0, "the pool of run `slots` this machine offers")
 	join.Flags().StringSlice(trustOrchFlag, nil, "trust the orch of these linked or found `machines`, or none")
@@ -427,8 +446,9 @@ Example:
 		Short:       "drop a machine and keep it out",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `block drops machine's entry, removes its relay key line and keeps it out: no
-lease to or from it starts after, and a run already granted finishes. A machine
-with no entry is blocked by its name. --remove lifts the block, and the machine is
+lease to or from it starts after, and a run already granted finishes. The peers
+known through that machine as a relay alone go with it. A machine with no entry
+is blocked by its name, whichever relay introduces it. --remove lifts the block, and the machine is
 learned anew; it refuses in a process whose environment names a lym strand.
 
 Example:
@@ -452,8 +472,9 @@ Example:
 		Short:       "drop a machine with no block, as for one that was reinstalled",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `forget drops machine's entry and removes its relay key line, and records nothing,
-so the machine may be learned again. It refuses in a process whose environment
-names a lym strand: run it from a shell outside any lym session.
+so the machine may be learned again. The peers known through that machine as a
+relay alone go with it. It refuses in a process whose environment names a lym
+strand: run it from a shell outside any lym session.
 
 Example:
   lym peer forget septim`,
@@ -502,9 +523,10 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `list shows whether this machine joined, its role, pool, blocks and the language
 rows kept off it. For each peer it shows the SSH destination, the hubs it named,
-its role, the link (tailnet, ssh or away) and whether tier runs may go there and
-run here, with the cause and way forward of each that may not. A machine that has
-not joined lists no peer. It names a release this machine's farm server refused or
+its role, the link (tailnet, ssh, via a relay or away) and whether tier runs may
+go there and run here, with the cause and way forward of each that may not. A machine that has
+not joined lists no peer. It shows each machine found on the local network that
+is not linked, and why this one cannot be found there. It names a release this machine's farm server refused or
 failed to start on, with the cause. Run inside a hub, it also names every machine in
 gate.farm.peers that is not linked, with its way forward. While
 a row is kept off, it names each hub and beam whose runs keep-off does not move

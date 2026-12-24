@@ -34,9 +34,11 @@ type Dropped struct {
 	TrustOrch bool
 	// LastFarmed says the peer was the last one the machine ran tier runs for, so it has no farm role left.
 	LastFarmed bool
+	// Relayed are the names of the peers known through the removed one alone, which are removed with it.
+	Relayed []string
 }
 
-// Leave takes this machine out: it clears the join, the send and farm roles and every peer.
+// Leave takes this machine out: it clears the join, every role and every peer.
 // Blocks, kept-off rows, the pool, the mode and the SSH port stay, and so does every key of this machine.
 // It rewrites the policy in the same step and removes every key line and confirmed host key.
 // An error from a step after the record changed comes with the changed record.
@@ -50,7 +52,7 @@ func Leave(dirs Dirs, farmUser bool) (Record, PolicyWrite, error) {
 		for _, peer := range next.Peers {
 			names = append(names, peer.Name)
 		}
-		next.Joined, next.Send, next.FarmAll, next.Peers = false, false, false, nil
+		next.Joined, next.Send, next.FarmAll, next.Relay, next.Peers = false, false, false, false, nil
 		return nil
 	})
 	if err != nil {
@@ -61,7 +63,8 @@ func Leave(dirs Dirs, farmUser bool) (Record, PolicyWrite, error) {
 }
 
 // BlockPeer removes the entry of peer, if any, and records that the machine is kept out.
-// It rewrites the policy in the same step and removes the peer's key line and confirmed host key.
+// It also removes the peers known through that machine as their relay alone.
+// It rewrites the policy in the same step and removes the key line and confirmed host key of each removed peer.
 func BlockPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, error) {
 	if err := validateMachineName(peer); err != nil {
 		return Dropped{}, PolicyNone, err
@@ -85,7 +88,7 @@ func BlockPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, err
 	if err != nil {
 		return Dropped{}, PolicyNone, err
 	}
-	return dropped, written, removeLinkTraces(dirs, []string{peer})
+	return dropped, written, removeLinkTraces(dirs, append([]string{peer}, dropped.Relayed...))
 }
 
 // UnblockPeer lifts the block of peer and rewrites the policy in the same step.
@@ -103,7 +106,8 @@ func UnblockPeer(dirs Dirs, peer string, farmUser bool) (PolicyWrite, error) {
 }
 
 // ForgetPeer removes the entry of peer and records nothing about it.
-// It rewrites the policy in the same step and removes the peer's key line and confirmed host key.
+// It also removes the peers known through that machine as their relay alone.
+// It rewrites the policy in the same step and removes the key line and confirmed host key of each removed peer.
 // Forgetting a machine with no entry is an error that names the list verb.
 func ForgetPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, error) {
 	var dropped Dropped
@@ -118,7 +122,7 @@ func ForgetPeer(dirs Dirs, peer string, farmUser bool) (Dropped, PolicyWrite, er
 	if err != nil {
 		return Dropped{}, PolicyNone, err
 	}
-	return dropped, written, removeLinkTraces(dirs, []string{peer})
+	return dropped, written, removeLinkTraces(dirs, append([]string{peer}, dropped.Relayed...))
 }
 
 // updateRecordAndPolicy applies change to the record under its lock and rewrites the policy in the same step.
@@ -145,6 +149,7 @@ func updateRecordAndPolicy(dirs Dirs, farmUser bool, change func(next *Record) e
 }
 
 // removeEntry removes the entry of peer from record, and reports false when record holds none.
+// It also takes peer out as a relay, and removes each entry whose one way that was.
 // It returns the removed entry and what it had bound to it.
 func removeEntry(record *Record, peer string) (Peer, Dropped, bool) {
 	index := slices.IndexFunc(record.Peers, func(candidate Peer) bool { return candidate.Name == peer })
@@ -152,8 +157,25 @@ func removeEntry(record *Record, peer string) (Peer, Dropped, bool) {
 		return Peer{}, Dropped{}, false
 	}
 	held := record.Peers[index]
-	record.Peers = slices.Delete(slices.Clone(record.Peers), index, index+1)
-	return held, Dropped{Farmed: held.Farmed, TrustOrch: held.TrustOrch, LastFarmed: held.Farmed && !record.Farms()}, true
+	dropped := Dropped{Farmed: held.Farmed, TrustOrch: held.TrustOrch}
+	farmed := held.Farmed
+	kept := make([]Peer, 0, len(record.Peers))
+	for at, other := range record.Peers {
+		if at == index {
+			continue
+		}
+		relayedAlone := other.RelayedAlone()
+		other.Via = slices.DeleteFunc(slices.Clone(other.Via), func(relay string) bool { return relay == peer })
+		if relayedAlone && len(other.Via) == 0 {
+			dropped.Relayed = append(dropped.Relayed, other.Name)
+			farmed = farmed || other.Farmed
+			continue
+		}
+		kept = append(kept, other)
+	}
+	record.Peers = kept
+	dropped.LastFarmed = farmed && !record.Farms()
+	return held, dropped, true
 }
 
 // removeLinkTraces brings the key line of each of names in step with a record that no longer holds it.

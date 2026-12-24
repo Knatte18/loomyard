@@ -23,7 +23,8 @@ const (
 	// killPeerService ends a peer service that runs outside its unit.
 	killPeerService = "pkill -f 'lym farm peer-service'"
 	// linkAgainOverSSH says how a machine that no tailnet links again is linked after a lifted block.
-	linkAgainOverSSH = "one with no shared tailnet is linked again with `lym peer join --ssh <destination>`"
+	linkAgainOverSSH = "one with no shared tailnet is linked again with `lym peer join <machine>` on one local network, " +
+		"and with `lym peer join --ssh <destination>` elsewhere"
 )
 
 // runLeave takes this machine out, stops and disables its processes' units and returns the exit code.
@@ -202,6 +203,9 @@ func reportDropped(ctx context.Context, out io.Writer, d deps, dirs peerengine.D
 			return outputErr(out, done.verb, "the record changed, and the farm server's unit was not disabled: "+err.Error()+
 				"; way forward: fix what it names, then run `lym peer start`")
 		}
+	}
+	if relayed := done.dropped.Relayed; len(relayed) > 0 {
+		bound = append(bound, "this machine drops the peers it knew through "+done.peer+" alone: "+strings.Join(relayed, ", "))
 	}
 	notes := []string{servingAgainNote(record, done)}
 	if d.farmUser() {

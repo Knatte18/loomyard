@@ -2,6 +2,7 @@
 
 // Package peerservice is the network side of the peer service.
 // It finds a machine's peers on the tailnet, learns them and carries the link between them.
+// It also finds joined machines on the local network, which link once the operator joins them by name.
 // It asks its host for the hubs this machine serves through the HubFacts interface, and imports no lym package.
 // It carries its host's mail between the orchs of two machines through the MachineMail interface.
 //
@@ -58,8 +59,8 @@
 // The connection stays open as a link, at most one per peer name.
 // A link and a release push go to whoever proves a linked peer's key.
 // A received release still installs only once lymrelease.Install verified it against the trusted key, newer and probed.
-// Of two connections both sides keep the one dialled by the machine whose name sorts first,
-// and a service dials no peer it holds a link to.
+// Of two connections of one kind both sides keep the one dialled by the machine whose name sorts first,
+// and a service dials no peer it holds a link of its own to.
 // At each recheck and each Kick a side ends the link when its machine left.
 // It also ends the link when its record no longer holds the peer under the link's key.
 // It tells a peer it blocked of the block first.
@@ -138,4 +139,48 @@
 // A connection over the tailnet to the same machine replaces the one over SSH,
 // and a tailnet status that admits no address ends no SSH link.
 // A refused login or host key is the meeting's cause.
+// A refused host key of a peer found on the local network is not, since another machine may hold its address by then.
+//
+// # On the local network
+//
+// At each read a machine with a Local announces itself on its local networks and listens there.
+// Multicast sends and hears the announcements on each interface with a private IPv4 address, which the tailnet's lacks.
+// An announcement holds a protocol label, the machine's name, its SSH port and the fingerprint of its host key.
+// It names no user, hub, role or repository.
+// A machine that has not joined neither announces nor listens, since Run ends there.
+// Nothing proves an announcement, so hearing one links nothing and changes no peer record.
+// ReadLocalFinding returns the machines heard within the last minutes, and why this one cannot announce or listen.
+// ReadHostKey reads the host key such a machine shows and refuses one that differs from the announced fingerprint.
+//
+// A peer whose SSH link names a host key was found so.
+// A round logs in to it at addresses where that host key was announced, those chosen longest ago first,
+// and then at the recorded one.
+// Its login takes the recorded host key alone, so no other machine at such an address is taken for it.
+// The address that links is recorded.
+// A new one heard while no direct link is open starts a round at once.
+// One heard while the table of heard machines is full waits for the next read.
+//
+// # Through a relay
+//
+// A machine whose record has it relay introduces its peers to each other over their links.
+// It introduces only peers it is linked with directly, so no connection passes two relays.
+// An introduction holds a machine's name, its key toward the machine that reads it, and its role.
+// Keys differ per pair of machines, so each end first says over its link which key it uses toward the other.
+// Each list replaces the one before it, and it is empty once the machine relays no more.
+//
+// Of two introduced machines the one whose name sorts first opens the link.
+// It has the relay open a connection of its own to the far end, called a leg, and the relay joins the two legs.
+// A leg opens with the key proof of a link, and its verdict then names the machine at the far end.
+// The side that holds no login over SSH asks the other over the link to open the leg.
+// Over the joined legs the two ends run an exchange of their own, whose keys the relay does not hold.
+// So the relay can neither read nor change what passes, and a changed byte ends the connection.
+// The relay's word is taken for who the other machine is, and the far end must prove the introduced name and key.
+//
+// An introduced machine enters the record once a connection has proved its key, with the relay noted in its entry.
+// An introduction never replaces a recorded key or name, and a block holds whichever relay introduces the machine.
+// A link through a relay carries all another link does, except introductions.
+// A tailnet link replaces an SSH link, and either replaces a relayed one.
+// A farm connection through the relay then ends once no gate call of its hub uses it, and the next one is direct.
+// A leg ends when the record no longer holds the machine at its far end, or no longer has this machine relay.
+// When the relay goes away, what it carries ends as any lost connection does, and AwayRelays names it.
 package peerservice

@@ -318,7 +318,7 @@ github.com/Knatte18/loomyard/
 │   ├── netdirs/                  the names of the release, peer and farm directories, files, ports and accounts
 │   ├── netlog/                   the module's debug, info and warning lines and their output, carried into functions lym hands in
 │   ├── peerengine/               the machine-wide peer record and what a connection teaches it, what a machine says of itself on a link, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
-│   ├── peerservice/              the peer service's network side: discovery on the tailnet, the exchange two joined machines learn each other through, the link between peers, over the tailnet or the operator's SSH login, the release and creel mail it carries, and the encrypted farm connection it keeps per hub between two linked machines
+│   ├── peerservice/              the peer service's network side: discovery on the tailnet, the announcements by which joined machines find each other on a local network, the exchange two joined machines learn each other through, the link between peers, over the tailnet, the operator's SSH login or a third machine that relays, the release and creel mail it carries, and the encrypted farm connection it keeps per hub between two linked machines
 │   ├── spawn/                    the module's process starts, logged through a function lym hands in
 │   ├── sshdest/                  the parser of an SSH destination into its user, host and port
 │   └── tailnet/                  the reader of `tailscale status --json` and the pure decisions over its status: which peers discovery dials and answers
@@ -425,7 +425,7 @@ github.com/Knatte18/loomyard/
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
-├── internal/peercli/             the `lym peer` command: `start`, `slots`, which changes the machine's pool of run slots alone, `join`, which opts the machine in and records its role, `leave`, `block`, `forget`, `keep-off`, `list`, the far end `admit` of a join over SSH and the forced command `link`, which relays a peer's SSH session to the peer service, thin calls into `lymnet/peerengine`
+├── internal/peercli/             the `lym peer` command: `start`, `slots`, which changes the machine's pool of run slots alone, `join`, which opts the machine in and records its role, relaying between two peers included, and links it with a machine named by SSH destination or found on the local network, `leave`, `block`, `forget`, `keep-off`, `list`, the far end `admit` of a join over SSH and the forced command `link`, which relays a peer's SSH session to the peer service, thin calls into `lymnet/peerengine`
 ├── internal/versioncli/          the `lym version` command: the running lym's build and the serial of the release this machine holds
 ├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages, and the lock a signing deploy holds there while it installs and signs
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token and the Claude accounts, each with its fix
@@ -1331,7 +1331,7 @@ User-facing modules each get one `lym <module>` namespace:
   and `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport` decide nothing.
   `gate.farm.peers` lists the peer machine names the hub's runs may go to, in preference order, and takes a machine override;
   a machine skips its own name.
-  The two machines' peer services carry every farm connection, over the tailnet or over SSH, and the listener opens no TCP port.
+  The two machines' peer services carry every farm connection, over the tailnet, over SSH or through a relay, and the listener opens no TCP port.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   The farm's server offers one pool of run slots its machine keeps, shared by every sender,
   read again at every lease and resized live;

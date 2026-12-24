@@ -50,7 +50,9 @@ Each clause below names what holds it.
   and the server closes one of any other user than that service's.
   The services prove both machines' keys on every farm connection and encrypt what follows,
   since the token handshake inside it authenticates and does not encrypt.
-  A farm connection runs over the tailnet between addresses the status admits, or over the operator's SSH login.
+  A farm connection runs over the tailnet between addresses the status admits, or over the operator's SSH login,
+  or through a peer that relays, over two such connections, encrypted between its two ends.
+  `TestARelayConnectsTwoPeersThatReachOnlyIt` in `lymnet/peerservice` holds the way through a relay.
   `TestFarmConnectionsCrossBothWaysOverOneLogin` in `cmd/lym` holds the way over SSH;
   the server's check of the connecting user is held by review alone.
 - Each machine enforces its own role: the sender's peer service hands over only a hub whose farm is on, that names the peer,

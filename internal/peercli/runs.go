@@ -25,8 +25,9 @@ func unblockCommand(machine string) string {
 // peerRuns returns whether tier runs may go from this machine, called machine, to peer, and from peer to this machine.
 // Each is "possible", or what bars it with the way forward.
 // meeting is what was last learned of the link to peer, the zero Meeting when nothing was.
-func peerRuns(record peerengine.Record, peer peerengine.Peer, meeting peerservice.Meeting, machine string) (sendsThere, runsHere string) {
-	barredByLink := linkBar(peer, meeting, machine)
+// relayAway is why no relay leads to peer, empty when that is not what keeps it away.
+func peerRuns(record peerengine.Record, peer peerengine.Peer, meeting peerservice.Meeting, relayAway, machine string) (sendsThere, runsHere string) {
+	barredByLink := linkBar(peer, meeting, relayAway, machine)
 	switch {
 	case !record.Send:
 		sendsThere = "this machine joined with no leave to send" + operatorRuns + "`" + sendJoinCommand + "` on this machine"
@@ -57,9 +58,11 @@ func peerRuns(record peerengine.Record, peer peerengine.Peer, meeting peerservic
 }
 
 // linkBar returns why the link to peer lets no run pass either way, with the way forward, or "possible" when it does.
-// machine is this machine's name.
-func linkBar(peer peerengine.Peer, meeting peerservice.Meeting, machine string) string {
+// relayAway is why no relay leads to peer, and machine is this machine's name.
+func linkBar(peer peerengine.Peer, meeting peerservice.Meeting, relayAway, machine string) string {
 	switch {
+	case !meeting.Linked && relayAway != "":
+		return relayAway
 	case !meeting.Linked && peer.SSHLink != (peerengine.SSHLink{}) && meeting.Cause != "":
 		return peer.Name + " is away: " + linkCause(peer, meeting.Cause, machine)
 	case !meeting.Linked:
@@ -72,8 +75,11 @@ func linkBar(peer peerengine.Peer, meeting peerservice.Meeting, machine string) 
 // machine is this machine's name.
 func linkCause(peer peerengine.Peer, cause, machine string) string {
 	if cause == peerservice.CauseSSHRefused {
-		return cause + ", likely after a block or a forget of " + machine + " there" + operatorRuns +
-			"`lym peer join --ssh " + peer.SSHLink.Destination + "`"
+		again := "`lym peer join --ssh " + peer.SSHLink.Destination + "`"
+		if peer.SSHLink.HostKey != "" {
+			again = "`lym peer join " + peer.Name + "`"
+		}
+		return cause + ", likely after a block or a forget of " + machine + " there" + operatorRuns + again
 	}
 	return causeText(cause, peer.Name, machine)
 }

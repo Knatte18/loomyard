@@ -214,8 +214,8 @@ func TestListener(t *testing.T) {
 		noListener, draining bool
 		connected            *farmlisten.Farm
 		asksForFarm          bool
-		// peer names the peer the leaser asks.
-		peer string
+		// peer names the peer the leaser asks, and relayAway is why no relay leads to it.
+		peer, relayAway string
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
 		// wantErr is what the error holds.
@@ -241,6 +241,8 @@ func TestListener(t *testing.T) {
 		{name: "AFreshListenerAwaitsItsFirstDialOfAnyPeer", call: callFarm, asksForFarm: true,
 			wantErr: []string{"the farm listener started at"}, wantExpected: true},
 		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, wantErr: []string{"no farm is connected"}},
+		{name: "APeerBehindARelayThatIsAwayNamesTheRelay", call: callFarm, relayAway: "farm-b is reached only through mid",
+			wantErr: []string{"no farm is connected", "farm-b is reached only through mid"}},
 		{name: "AListenerPastItsFirstDialGraceAwaitsNoFarm", call: callFarm, asksForFarm: true,
 			readAfter: farmlisten.FirstDialGrace, wantErr: []string{"no farm is connected"}},
 		{name: "AListenerThatDrains", call: callFarm, draining: true, wantPending: true},
@@ -317,7 +319,7 @@ func TestListener(t *testing.T) {
 				readAt := time.Now().Add(tt.readAfter)
 
 				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, peer: tt.peer,
-					now: func() time.Time { return readAt }}
+					now: func() time.Time { return readAt }, relayAway: func(string) string { return tt.relayAway }}
 				_, err = leaser.Farm()
 
 				if err == nil {

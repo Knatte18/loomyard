@@ -134,9 +134,12 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk,
 			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink, farmwire.FramePeerMail, farmwire.FramePeerMailAck,
 			farmwire.FrameWrittenChunk, farmwire.FramePeerVerdict, farmwire.FramePeerFarmRequest, farmwire.FramePeerFarmData,
+			farmwire.FramePeerIntroductions, farmwire.FramePeerIntroductionKeys, farmwire.FramePeerRelayRequest,
+			farmwire.FramePeerRelayData,
 		}
 		want := []farmwire.FrameType{
 			1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+			35, 36, 37, 38,
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
@@ -162,11 +165,14 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.PeerHello{}, []string{"machine", "share", "asking,omitempty", "public_key,omitempty", "release_key,omitempty"}},
 			{farmwire.PeerKey{}, []string{"public_key"}},
 			{farmwire.PeerProof{}, []string{"public_key,omitempty", "signature"}},
-			{farmwire.PeerVerdict{}, []string{"refusal,omitempty", "farm,omitempty"}},
+			{farmwire.PeerVerdict{}, []string{"refusal,omitempty", "farm,omitempty", "relay,omitempty"}},
 			{farmwire.PeerFarm{}, []string{"origin", "hub", "from_farm,omitempty"}},
 			{farmwire.PeerFarmRequest{}, []string{"pairing", "dial,omitempty"}},
 			{farmwire.PeerOffer{}, []string{"token"}},
-			{farmwire.PeerLink{}, []string{"release_running", "release_refused", "release_key", "mail,omitempty", "farms,omitempty"}},
+			{farmwire.PeerIntroductions{}, []string{"machines"}},
+			{farmwire.PeerIntroduction{}, []string{"machine", "public_key,omitempty", "sends,omitempty", "farms,omitempty"}},
+			{farmwire.PeerRelay{}, []string{"machine", "from_relay,omitempty", "request,omitempty"}},
+			{farmwire.PeerLink{}, []string{"release_running", "release_refused", "release_key", "mail,omitempty", "farms,omitempty", "relayed,omitempty"}},
 			{farmwire.PeerMail{}, []string{"from", "id", "to", "reply_to,omitempty", "delivered_to,omitempty", "body", "posted"}},
 			{farmwire.PeerMailAck{}, []string{"from", "id", "refusal,omitempty"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},

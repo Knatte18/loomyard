@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -56,6 +57,16 @@ func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 	}
 	rekeyed := entry("alpha", keyB, nodeA, true)
 	rekeyed.Unbound = []string{"--farm-for", "--trust-orch"}
+	relay := entry("relay", "ssh-ed25519 AAAArelay", "node-relay", true)
+	// introduced returns the sighting of a machine that the peer called relay brought here.
+	introduced := func(name, key string) peerengine.Sighting {
+		return peerengine.Sighting{Name: name, PublicKey: key, Relay: "relay"}
+	}
+	// via returns peer as one that relay reaches.
+	via := func(peer peerengine.Peer) peerengine.Peer {
+		peer.Via = []string{"relay"}
+		return peer
+	}
 
 	rows := []struct {
 		name     string
@@ -98,6 +109,17 @@ func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 			sighting("alpha", keyB, nodeB, true), peerengine.Learned{Verdict: peerengine.LearnNameHeld}, nil, false},
 		{"ASixtyFifthMachineIsRefused", full, nil, sighting("late", keyA, nodeA, true),
 			peerengine.Learned{Verdict: peerengine.LearnFull}, nil, false},
+		{"AMachineAHeldRelayIntroducedIsAddedWithItsRelay", []peerengine.Peer{relay}, nil, introduced("alpha", keyA),
+			peerengine.Learned{Name: "alpha"}, []peerengine.Peer{relay, via(entry("alpha", keyA, "", true))}, false},
+		{"AKnownMachineARelayIntroducedKeepsItsName", []peerengine.Peer{relay, entry("alpha", keyA, nodeA, true)}, nil,
+			introduced("gamma", keyA), peerengine.Learned{Name: "alpha"},
+			[]peerengine.Peer{relay, via(entry("alpha", keyA, nodeA, true))}, false},
+		{"AKnownNameRefusesAnotherKeyFromARelay", []peerengine.Peer{relay, entry("alpha", keyA, nodeA, true)}, nil,
+			introduced("alpha", keyB), peerengine.Learned{Verdict: peerengine.LearnNameHeld}, nil, false},
+		{"ABlockHoldsForAMachineARelayIntroduced", []peerengine.Peer{relay}, blocked, introduced("alpha", keyB),
+			peerengine.Learned{Verdict: peerengine.LearnBlocked}, nil, false},
+		{"ARelayThatIsNoPeerAddsNoMachine", nil, nil, introduced("alpha", keyA),
+			peerengine.Learned{Verdict: peerengine.LearnUnlearned}, nil, false},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -168,6 +190,47 @@ func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ABlockedOrForgottenRelayTakesThePeersKnownThroughItAlone", func(t *testing.T) {
+		t.Parallel()
+		both := via(entry("both", "ssh-ed25519 AAAAboth", "", true))
+		both.Via = append(both.Via, "second")
+		second := entry("second", "ssh-ed25519 AAAAsecond", nodeB, true)
+		bothLeft := both
+		bothLeft.Via = []string{"second"}
+		held := []peerengine.Peer{relay, second, via(entry("alone", keyA, "", true)), via(entry("direct", keyB, nodeA, true)), both}
+		direct := entry("direct", keyB, nodeA, true)
+		direct.Via = []string{}
+		drops := map[string]func(peerengine.Dirs, string, bool) (peerengine.Dropped, peerengine.PolicyWrite, error){
+			"BlockPeer": peerengine.BlockPeer, "ForgetPeer": peerengine.ForgetPeer,
+		}
+		for name, drop := range drops {
+			dirs := machineDirs(t, 0, false)
+			data, err := json.Marshal(peerengine.Record{Joined: true, Peers: held})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dirs.RecordPath(), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			dropped, _, err := drop(dirs, "relay", false)
+
+			if diff := cmp.Diff([]string{"alone"}, dropped.Relayed); err != nil || diff != "" {
+				t.Errorf("%s(relay) error = %v, relayed peers mismatch (-want +got):\n%s", name, err, diff)
+			}
+			record, err := peerengine.ReadRecord(dirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff([]peerengine.Peer{second, direct, bothLeft}, record.Peers, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("peers after %s(relay) mismatch (-want +got):\n%s", name, diff)
+			}
+		}
+	})
 
 	t.Run("ARenameWhosePolicyWriteFailsKeepsTheKeysUnderTheOldName", func(t *testing.T) {
 		t.Parallel()

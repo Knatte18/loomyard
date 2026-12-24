@@ -31,6 +31,8 @@ type FarmFor struct {
 type JoinRequest struct {
 	// Send says whether this machine's hubs may send tier runs to farms.
 	Send *bool
+	// Relay says whether this machine connects two of its peers that have no link of their own.
+	Relay *bool
 	// FarmFor replaces the senders this machine runs tier runs for.
 	FarmFor *FarmFor
 	// TrustOrch replaces the linked machines whose orch this machine trusts.
@@ -120,6 +122,9 @@ func (r Record) Joining(request JoinRequest) (Record, []string, error) {
 	}
 	if request.Send != nil {
 		next.Send = *request.Send
+	}
+	if request.Relay != nil {
+		next.Relay = *request.Relay
 	}
 	next.Joined = true
 	next.Slots = cmp.Or(request.Slots, r.Slots, request.Capacity)

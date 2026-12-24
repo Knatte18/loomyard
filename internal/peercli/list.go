@@ -29,14 +29,18 @@ import (
 // unlinkedWayForward is the steps that make a machine a peer, in the order they run.
 const unlinkedWayForward = "way forward: the operator, from a shell outside any lym session, installs lym on that machine " +
 	"and runs `lym peer join` on it and the root steps it prints; two joined machines then link by themselves, " +
-	"when both are untagged nodes of one tailnet user"
+	"when both are untagged nodes of one tailnet user, and on one local network `lym peer join <machine>` links them"
 
 // runList lists whether this machine joined, its role, pool, blocks and kept-off rows, and the peers of the record.
 // It returns the exit code.
 // A machine that has not joined lists no peer of its record, and its role names the approvals an earlier build left.
-// Each peer carries what it says of its role, its link as `tailnet`, `ssh` or `away`, and the runs possible each way.
+// Each peer carries what it says of its role, its link and the runs possible each way.
+// The link reads `tailnet`, `ssh`, `via <relay>` or `away`.
+// A peer that is away since its relays are names them.
 // It carries the meeting record's `linked` and `mail` state too, both false with no meeting.
 // A record of meetings that does not read is named under `meetings_error`.
+// The machines found on the local network and not linked stand under `found`.
+// Why this machine cannot be found or hear others there stands under `local_network`.
 // A peer with no open link, and a machine that was refused one, carries why.
 // A release this machine's farm server refused or failed to start on is named with its cause.
 // Run inside a hub, it also names the gate.farm.peers entries that no linked peer covers.
@@ -100,10 +104,13 @@ func runList(out io.Writer, d deps, cwd string) int {
 		switch {
 		case !meeting.Linked:
 			link = "away"
+		case meeting.Relay != "":
+			link = "via " + meeting.Relay
 		case meeting.SSH:
 			link = "ssh"
 		}
-		sendsThere, runsHere := peerRuns(record, peer, meeting, self)
+		relayAway := peerservice.RelayAwayCause(peer.Name, peerservice.AwayRelays(peer, meetings))
+		sendsThere, runsHere := peerRuns(record, peer, meeting, relayAway, self)
 		row := map[string]any{
 			"name": peer.Name, "ssh": peer.SSH, "hubs": origins, "link": link,
 			"sends": peer.Sends, "farms": peer.Farms, "linked": meeting.Linked, "mail": meeting.Mail,
@@ -113,8 +120,11 @@ func runList(out io.Writer, d deps, cwd string) int {
 		if cause == "" && peer.BlockedBy {
 			cause = peerservice.CauseBlockedBy
 		}
-		if cause != "" {
+		switch {
+		case cause != "":
 			row["cause"] = linkCause(peer, cause, self)
+		case relayAway != "":
+			row["cause"] = relayAway
 		}
 		if note := unboundNote(record, peer); note != "" {
 			row["unbound"] = note
@@ -130,6 +140,9 @@ func runList(out io.Writer, d deps, cwd string) int {
 		})
 	}
 	result["peers"] = peers
+	if record.Joined {
+		addLocalNetwork(result, d, dirs, record, self)
+	}
 	lacking, err := lackingRootSteps(d, dirs, record, true)
 	if err != nil {
 		result["root_steps_error"] = err.Error() + "; " + startWayForward

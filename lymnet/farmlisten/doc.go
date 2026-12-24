@@ -158,7 +158,8 @@
 // A farm that names no peer, as one of an earlier build does, is held all the same.
 // It names the last farm refused while another was held,
 // and the last farm lost with the time it was lost, until a farm is held again.
-// It counts the runs being relayed, and says why there is no socket and why the listener drains.
+// It counts the gate calls that use each peer's farm and the runs being relayed.
+// It says why there is no socket and why the listener drains.
 // It holds the toolchains the listener provisions, and those the connected farm's Hello reports holding.
 // The record stays after the listener ends, so only the held lock says that one runs.
 // The record, the lock and the log sit in the farm directory of the hub's never-tracked directory,

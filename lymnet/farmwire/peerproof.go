@@ -54,6 +54,9 @@ type PeerVerdict struct {
 	// Farm makes the connection a farm connection for the hub it names, and is nil on a link.
 	// An answering side that takes the farm connection repeats what the dialling side named.
 	Farm *PeerFarm `json:"farm,omitempty"`
+	// Relay makes the connection carry the relayed connection it names, and is nil on any other.
+	// An answering side that takes it repeats what the dialling side named.
+	Relay *PeerRelay `json:"relay,omitempty"`
 }
 
 // PeerHandshake is a connection between two peers after their hellos and before their proofs.

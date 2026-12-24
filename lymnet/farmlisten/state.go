@@ -82,6 +82,8 @@ type State struct {
 	// Held are the toolchains the connected farm's Hello reports holding, rewritten on each Hello.
 	// It names none while no farm is held.
 	Held []farmwire.Toolchain `json:"held,omitempty"`
+	// Calls is how many gate calls wait for, hold or run under a lease on the peer's farm.
+	Calls int `json:"calls,omitempty"`
 	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs.
 	// A record without one names another binary than any installed.
 	BinarySHA256 string `json:"binary_sha256,omitempty"`
@@ -99,6 +101,7 @@ type Link struct {
 	Refused      *RefusedFarm          `json:"refused,omitempty"`
 	Lost         *LostFarm             `json:"lost,omitempty"`
 	Held         []farmwire.Toolchain  `json:"held,omitempty"`
+	Calls        int                   `json:"calls,omitempty"`
 }
 
 // For returns the record with the first peer's fields replaced by those of the peer named peer,
@@ -114,8 +117,18 @@ func (s State) For(peer string) State {
 		named = s.Others[i]
 	}
 	s.Peer, s.Farms, s.Queue, s.RefusedSince = named.Peer, named.Farms, named.Queue, named.RefusedSince
-	s.Refused, s.Lost, s.Held = named.Refused, named.Lost, named.Held
+	s.Refused, s.Lost, s.Held, s.Calls = named.Refused, named.Lost, named.Held, named.Calls
 	return s
+}
+
+// Calls returns how many gate calls use the farm of the peer named peer through the listener of paths, 0 while none runs.
+func Calls(paths Paths, peer string) (int, error) {
+	running, err := Held(paths)
+	if err != nil || !running {
+		return 0, err
+	}
+	state, _, err := ReadState(paths)
+	return state.For(peer).Calls, err
 }
 
 // HeldFarms returns every connected farm, the first peer's ahead of the others.

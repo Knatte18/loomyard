@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/lymnet/internal/records"
@@ -52,6 +53,8 @@ type Meeting struct {
 	Linked bool `json:"linked"`
 	// SSH says the open link runs over an SSH login.
 	SSH bool `json:"ssh,omitempty"`
+	// Relay is the name of the peer the open link passes through, empty for none.
+	Relay string `json:"relay,omitempty"`
 	// Mail says the open link carries letters between the orchs of the two machines.
 	Mail bool `json:"mail,omitempty"`
 	// Cause is why no link stands after the last connection, empty when nothing bars one.
@@ -68,6 +71,33 @@ func MailMachines(meetings []Meeting) map[string]bool {
 		}
 	}
 	return machines
+}
+
+// AwayRelays returns the relays of a peer this machine reaches through relays alone, while none of them is linked.
+// It returns none for a peer that is linked, that has a way of its own or that a relay still reaches.
+func AwayRelays(peer peerengine.Peer, meetings []Meeting) []string {
+	linked := func(name string) bool {
+		return slices.ContainsFunc(meetings, func(meeting Meeting) bool { return meeting.Machine == name && meeting.Linked })
+	}
+	if !peer.RelayedAlone() || linked(peer.Name) || slices.ContainsFunc(peer.Via, linked) {
+		return nil
+	}
+	return peer.Via
+}
+
+// RelayAwayCause returns why no run reaches the machine called peer while relays, its only ways there, are away.
+// It names the way forward, and is empty for no relay.
+func RelayAwayCause(peer string, relays []string) string {
+	if len(relays) == 0 {
+		return ""
+	}
+	verb := "is"
+	if len(relays) > 1 {
+		verb = "are"
+	}
+	names := strings.Join(relays, " and ")
+	return peer + " is reached only through " + names + ", which " + verb + " away; " +
+		"way forward: see that lym runs on " + names + " and that this machine reaches it"
 }
 
 // meetingState is the record file's content.

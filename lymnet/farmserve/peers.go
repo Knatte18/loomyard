@@ -65,7 +65,8 @@ func uncoveredRefusal(policy peerengine.Policy, machine, peer string) string {
 	if policy.FarmAll {
 		return fmt.Sprintf("%s runs no tier run for %s, which it holds no link with; way forward: two joined machines "+
 			"of one tailnet link by themselves, so see that `lym peer list` on %s lists %s; "+
-			"with no shared tailnet the operator runs `lym peer join --ssh <destination>` from a shell outside any lym session",
+			"with no shared tailnet the operator runs `lym peer join <machine>` on one local network, "+
+			"or `lym peer join --ssh <destination>`, from a shell outside any lym session",
 			machine, peer, machine, peer)
 	}
 	covered := make([]string, len(policy.Peers))
@@ -90,7 +91,8 @@ func blockedRefusal(policy peerengine.Policy, machine, peer string) string {
 	}
 	return fmt.Sprintf("%s blocks %s, so it runs no tier run for it; way forward: the operator runs %s, "+
 		"from a shell outside any lym session; "+
-		"a machine with no shared tailnet is then linked again with `lym peer join --ssh <destination>`",
+		"a machine with no shared tailnet is then linked again with `lym peer join <machine>` on one local network, "+
+		"or with `lym peer join --ssh <destination>`",
 		machine, peer, steps)
 }
 

@@ -36,6 +36,19 @@ type linkedPeer struct {
 	dialled bool
 	// ssh reports that the link runs over an SSH login, and then remote is the zero address.
 	ssh bool
+	// relay is the name of the peer the link passes through, and then remote is the zero address; empty for none.
+	relay string
+}
+
+// rank orders the ways of a link, of which the higher replaces the lower: a relay, SSH and the tailnet.
+func (p linkedPeer) rank() int {
+	switch {
+	case p.relay != "":
+		return 0
+	case p.ssh:
+		return 1
+	}
+	return 2
 }
 
 // heldLink is one open link.
@@ -48,6 +61,10 @@ type heldLink struct {
 	dialled bool
 	// ssh reports that the link runs over an SSH login.
 	ssh bool
+	// relay is the name of the peer the link passes through, empty for none.
+	relay string
+	// rank is the rank of the link's way.
+	rank int
 	// wake holds one pending signal for the writer to check the link and send again.
 	wake chan struct{}
 	// done is closed once the reader ends.
@@ -74,11 +91,29 @@ type heldLink struct {
 
 	// farms bounds how often the peer sends farm requests; the reader alone uses it.
 	farms frameRate
-	// farmWake holds one pending signal for the writer to send the waiting farm requests.
-	farmWake chan struct{}
-	// farmMu guards farmRequests, the farm requests that wait for the writer.
-	farmMu       sync.Mutex
-	farmRequests []farmRequest
+	// requestWake holds one pending signal for the writer to send the waiting requests.
+	requestWake chan struct{}
+	// requestMu guards requests, the requests that wait for the writer.
+	requestMu sync.Mutex
+	requests  []waitingRequest
+
+	// relayFrames bounds how often the peer sends introductions, keys and relay requests; the reader alone uses it.
+	relayFrames frameRate
+	// introduceWake holds one pending signal for the writer to send the introductions and keys that changed.
+	introduceWake chan struct{}
+	// introduceMu guards introduced and keys.
+	// The first are the machines the peer introduces as a relay.
+	// The second are the peer's own keys toward the machines this one introduced to it.
+	introduceMu sync.Mutex
+	introduced  []farmwire.PeerIntroduction
+	keys        map[string]string
+	// sentIntroductions and sentKeys are what this side last sent of the two; the writer alone uses them.
+	sentIntroductions, sentKeys []farmwire.PeerIntroduction
+}
+
+// overTailnet reports whether the link runs over the tailnet, so that its address is one of the tailnet's.
+func (l *heldLink) overTailnet() bool {
+	return !l.ssh && l.relay == ""
 }
 
 // frameRate admits perSecond frames a second, after a first burst.
@@ -121,6 +156,7 @@ func (l *heldLink) creditBlocked(blocked time.Duration) {
 	l.links.credit(blocked)
 	l.mail.credit(blocked)
 	l.farms.credit(blocked)
+	l.relayFrames.credit(blocked)
 }
 
 func (l *heldLink) latest() farmwire.PeerLink {
@@ -146,14 +182,16 @@ func (l *heldLink) wakeLink() {
 // link takes conn, on which the two sides have said what they are, and holds it open as the link to peer.
 // It records the meeting and returns once the link runs, or once it closed conn since no link opens.
 // An open link runs until ctx ends, either side ends it, or a better connection to the same peer replaces it.
-// A connection over the tailnet replaces one over SSH.
-// Of two other connections to one peer both sides keep the one dialled by the machine whose name sorts first.
+// A connection over the tailnet replaces one over SSH, and either replaces one through a relay.
+// Of two connections of one way to one peer both sides keep the one dialled by the machine whose name sorts first.
 func (d *Discovery) link(ctx context.Context, conn *farmwire.Conn, peer linkedPeer) error {
 	opened := false
 	defer func() {
 		if !opened {
 			_ = conn.Close()
+			return
 		}
+		d.wakeIntroductions()
 	}()
 
 	own, err := d.ownLinkFrame()
@@ -178,8 +216,8 @@ func (d *Discovery) link(ctx context.Context, conn *farmwire.Conn, peer linkedPe
 	if held != nil {
 		firstDials := d.Machine < peer.hello
 		switch {
-		case held.ssh && !peer.ssh:
-		case !held.ssh && peer.ssh:
+		case peer.rank() > held.rank:
+		case peer.rank() < held.rank:
 			return nil
 		case held.dialled == firstDials && peer.dialled != firstDials:
 			return nil
@@ -188,18 +226,20 @@ func (d *Discovery) link(ctx context.Context, conn *farmwire.Conn, peer linkedPe
 		d.linkWork.Go(func() { _ = held.conn.Close() })
 	}
 	meeting.Linked = true
-	meeting.SSH = peer.ssh
+	meeting.SSH, meeting.Relay = peer.ssh, peer.relay
 	meeting.Mail = d.Mail != nil && theirs.Mail
 	if err := RecordMeeting(d.Dirs, meeting); err != nil {
 		return err
 	}
 	now := time.Now()
 	open := &heldLink{
-		conn: conn, peer: peer.name, hello: peer.hello, publicKey: peer.publicKey, remote: peer.remote, dialled: peer.dialled, ssh: peer.ssh,
+		conn: conn, peer: peer.name, hello: peer.hello, publicKey: peer.publicKey, remote: peer.remote, dialled: peer.dialled,
+		ssh: peer.ssh, relay: peer.relay, rank: peer.rank(),
 		wake: make(chan struct{}, 1), done: make(chan struct{}), theirs: theirs,
 		offers: newFrameRate(now), links: newFrameRate(now), mail: newMailRate(now),
 		mailWake: make(chan struct{}, 1), sentMail: map[mailKey]sentLetter{},
-		farms: newFarmRequestRate(now), farmWake: make(chan struct{}, 1),
+		farms: newFarmRequestRate(now), requestWake: make(chan struct{}, 1),
+		relayFrames: newFarmRequestRate(now), introduceWake: make(chan struct{}, 1),
 	}
 	if d.links == nil {
 		d.links = map[string]*heldLink{}
@@ -236,6 +276,9 @@ func (d *Discovery) serveLink(ctx context.Context, open *heldLink) {
 	close(open.done)
 	writer.Wait()
 	d.dropLink(open)
+	// The peer is introduced to no one now, and a relay may reach it.
+	d.wakeIntroductions()
+	d.wakeFarms()
 }
 
 // dropLink forgets open and records its meeting as closed, unless another link to its peer replaced it.
@@ -272,11 +315,12 @@ func (d *Discovery) recordClosed(open *heldLink) error {
 func (d *Discovery) recordRefusal(name, publicKey, cause string) error {
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
-	held := d.links[name]
-	return RecordMeeting(d.Dirs, Meeting{
-		Machine: name, PublicKey: publicKey, Met: d.nowFunc()(), Cause: cause,
-		Linked: held != nil, SSH: held != nil && held.ssh, Mail: held != nil && d.Mail != nil && held.latest().Mail,
-	})
+	meeting := Meeting{Machine: name, PublicKey: publicKey, Met: d.nowFunc()(), Cause: cause}
+	if held := d.links[name]; held != nil {
+		meeting.Linked, meeting.SSH, meeting.Relay = true, held.ssh, held.relay
+		meeting.Mail = d.Mail != nil && held.latest().Mail
+	}
+	return RecordMeeting(d.Dirs, meeting)
 }
 
 // takeFrame acts on one frame of an open link; an error ends the link.
@@ -290,7 +334,7 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 		if err := json.Unmarshal(frame.Body, &received); err != nil {
 			return fmt.Errorf("decode what the peer says of itself: %w", err)
 		}
-		word, err := readPeerOffer(received, open.hello, open.publicKey, open.remote, open.dialled && !open.ssh)
+		word, err := readPeerOffer(received, open.hello, open.publicKey, open.remote, open.dialled && open.overTailnet())
 		if err != nil {
 			return err
 		}
@@ -337,6 +381,12 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 		return d.takeAnswer(open, frame.Body)
 	case farmwire.FramePeerFarmRequest:
 		return d.takeFarmRequest(ctx, open, frame.Body)
+	case farmwire.FramePeerIntroductions:
+		return d.takeIntroductions(open, frame.Body)
+	case farmwire.FramePeerIntroductionKeys:
+		return d.takeIntroductionKeys(open, frame.Body)
+	case farmwire.FramePeerRelayRequest:
+		return d.takeRelayRequest(ctx, open, frame.Body)
 	}
 	return fmt.Errorf("the peer sent a frame of type %d on a link", frame.Type)
 }
@@ -347,7 +397,7 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 // It then sends what this machine says of itself, a fresh link frame and any release.
 // Two such rounds are at least sendFloor apart, so wakes within that time count as one.
 // Between them it carries mail: the answers to the peer's letters, and the letters the host holds for the peer.
-// It also sends the farm requests of this machine's hubs then.
+// It also sends the waiting requests and the introductions that changed then.
 // Every frame of a side goes through its writer, so no letter falls between the parts of a release.
 func (d *Discovery) writeLink(open *heldLink) {
 	// The link step's frames count as the first round.
@@ -390,7 +440,7 @@ func (d *Discovery) writeLink(open *heldLink) {
 	}
 }
 
-// carryUntilWoken runs the rounds of mail and sends the farm requests on open until a wake asks for a fresh offer round.
+// carryUntilWoken carries mail, requests and introductions on open until a wake asks for a fresh offer round.
 // It then reports true.
 // It reports false once the link ended, and closes the link when a send fails.
 func (d *Discovery) carryUntilWoken(open *heldLink, mail *mailPoll) bool {
@@ -402,9 +452,18 @@ func (d *Discovery) carryUntilWoken(open *heldLink, mail *mailPoll) bool {
 			return true
 		case <-open.mailWake:
 			mail.wake()
-		case <-open.farmWake:
-			if err := d.sendFarmRequests(open); err != nil {
-				netlog.Warn("peerservice: ending a link that takes no more farm requests", "peer", open.peer, "err", err)
+		case <-open.requestWake:
+			if err := d.sendRequests(open); err != nil {
+				netlog.Warn("peerservice: ending a link that takes no more requests", "peer", open.peer, "err", err)
+				_ = open.conn.Close()
+				return false
+			}
+		case <-open.introduceWake:
+			d.frames.RLock()
+			err := d.sendIntroductions(open)
+			d.frames.RUnlock()
+			if err != nil {
+				netlog.Warn("peerservice: ending a link that takes no more introductions", "peer", open.peer, "err", err)
 				_ = open.conn.Close()
 				return false
 			}
@@ -459,7 +518,7 @@ func blocks(record peerengine.Record, open *heldLink) bool {
 // It then sends any release the peer is to take.
 func (d *Discovery) sendRound(open *heldLink) error {
 	host := d.hostAddress()
-	if open.ssh {
+	if !open.overTailnet() {
 		host = ""
 	}
 	offer, err := d.ownOffer(open.peer, host)
@@ -485,7 +544,7 @@ func (d *Discovery) sendRound(open *heldLink) error {
 
 // ownLinkFrame returns what this side says about itself to a linked peer.
 func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
-	own := farmwire.PeerLink{Mail: d.Mail != nil, Farms: d.FarmServer != nil}
+	own := farmwire.PeerLink{Mail: d.Mail != nil, Farms: d.FarmServer != nil, Relayed: true}
 	running, _, err := lymrelease.ReleaseSerial(d.Dirs.Release.ReleaseDir())
 	if err != nil {
 		return own, fmt.Errorf("read the release this machine holds: %w", err)
@@ -509,10 +568,12 @@ func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
 }
 
 // wakeLinks signals the writer of every open link.
-// It ends the farm connections the record no longer holds, and has the keeper look for lacking ones.
+// It ends the farm connections and relayed connections the record no longer holds.
+// It has the keeper look for lacking ones, and each writer send the introductions that changed.
 func (d *Discovery) wakeLinks() {
-	d.endFarmsNotHeld()
+	d.endConnectionsNotHeld()
 	d.rereadFarmHubs()
+	d.wakeIntroductions()
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
 	for _, open := range d.links {
@@ -523,13 +584,14 @@ func (d *Discovery) wakeLinks() {
 // closeLinksNotAdmitted closes every open link over the tailnet whose remote address admits does not hold.
 // Behind a port proxy it spares the links this side accepted, whose remote address is the proxy's.
 // Each closed link ends its own loops and records its meeting as closed.
-// The farm connections to such addresses end the same way.
+// The farm connections and the legs of relayed connections to such addresses end the same way.
 func (d *Discovery) closeLinksNotAdmitted(admits func(netip.Addr) bool) {
 	d.endFarmsNotAdmitted(admits)
+	d.endLegsWhere(func(leg *relayLeg) bool { return leg.remote.IsValid() && !leg.sourceHidden && !admits(leg.remote) })
 	d.linkMu.Lock()
 	defer d.linkMu.Unlock()
 	for _, open := range d.links {
-		if !open.ssh && (open.dialled || !d.HiddenSource) && !admits(open.remote) {
+		if open.overTailnet() && (open.dialled || !d.HiddenSource) && !admits(open.remote) {
 			_ = open.conn.Close()
 		}
 	}
@@ -537,9 +599,13 @@ func (d *Discovery) closeLinksNotAdmitted(admits func(netip.Addr) bool) {
 
 // linkedTo reports whether a link to the peer whose entry is name is open.
 func (d *Discovery) linkedTo(name string) bool {
-	d.linkMu.Lock()
-	defer d.linkMu.Unlock()
-	return d.links[name] != nil
+	return d.openLink(name) != nil
+}
+
+// linkedDirectly reports whether a link that passes no relay is open to the peer whose entry is name.
+func (d *Discovery) linkedDirectly(name string) bool {
+	open := d.openLink(name)
+	return open != nil && open.relay == ""
 }
 
 // linkedAt reports whether a link to a peer at address is open.

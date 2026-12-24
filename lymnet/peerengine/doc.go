@@ -29,7 +29,8 @@
 // Leave clears the join, the roles and every peer.
 // BlockPeer drops one entry and records the machine as blocked, which UnblockPeer lifts, and ForgetPeer records nothing.
 // None removes a key of this machine, so a machine that comes back proves the key the other side still records.
-// Dropped says what the removed entry had bound to it.
+// A block or a forget of a relay also drops the peers known through it alone.
+// Dropped names them, and says what the removed entry had bound to it.
 // The policy carries the blocked names.
 //
 // The farm's RAM root is sized from the machine's memory, which MachineMemoryMB reads from /proc/meminfo.
@@ -43,6 +44,9 @@
 // PeerPrivateKey gives this machine's half to sign with, and PeerKeyText gives a proved key the form the record holds.
 // LearnPeer takes what the connection showed into the record, under the rules of blocks, keys, names and nodes.
 // A record holds at most 64 peers.
+// A machine that a peer relayed and introduced is learned the same way, and Peer.Via names each peer that relays it.
+// Such a sighting never renames an entry.
+// Record.Relay says whether this machine relays between its own peers, which only a join turns on.
 // RecordBlockedBy notes that a peer blocks this machine.
 //
 // Two machines also link over the operator's own SSH login.

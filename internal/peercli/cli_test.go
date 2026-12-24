@@ -127,6 +127,7 @@ func newUnjoinedHarness(t *testing.T, name string, farmUser bool) *harness {
 		askRound: func(context.Context, peerengine.Dirs, string) ([]peerservice.Found, error) {
 			return nil, nil
 		},
+		localFinding:  func(peerengine.Dirs) (peerservice.LocalFinding, error) { return peerservice.LocalFinding{}, nil },
 		slackMachines: func() ([]string, error) { return nil, nil },
 		farmStatus: func(stateDir string) (farmserve.PeerStatus, error) {
 			return farmserve.ReadPeerStatus(filepath.Join(stateDir, netdirs.OwnFarmStatusDirName))
@@ -253,25 +254,38 @@ func TestPeerVerbs(t *testing.T) {
 		}
 
 		// many is joined to send and farms for every peer but giver; taker alone does not farm for it, and gone is away.
-		// The link to shell is open over SSH.
+		// The link to shell is open over SSH, and the one to distant through both.
+		// Only gone leads to lost.
 		many := newHarness(t, "many", false)
-		for _, name := range []string{"both", "taker", "giver", "gone", "shell"} {
+		via := map[string]string{"distant": "both", "lost": "gone"}
+		for _, name := range []string{"both", "taker", "giver", "gone", "shell", "distant", "lost"} {
 			word, err := peerengine.BuildOffer(newHarness(t, name, false).dirs, peerengine.OfferRequest{
 				Machine: name, Peer: many.name, Mode: peerengine.ModeOwnUser, Send: true, Farms: name != "taker",
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			farmkit.LinkPeer(t, many.dirs, false, word)
-			if name == "gone" {
+			if relay := via[name]; relay != "" {
+				sighting := peerengine.Sighting{Name: name, PublicKey: word.PublicKey, Relay: relay}
+				learned, err := peerengine.LearnPeer(many.dirs, sighting, false)
+				if err != nil || learned.Verdict != peerengine.LearnAdmitted {
+					t.Fatalf("LearnPeer(%s) = %+v, %v; want it admitted", name, learned, err)
+				}
+				if _, err := peerengine.RecordPeerWord(many.dirs, name, word, false); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				farmkit.LinkPeer(t, many.dirs, false, word)
+			}
+			if name == "gone" || name == "lost" {
 				continue
 			}
-			meeting := peerservice.Meeting{Machine: name, Linked: true, SSH: name == "shell"}
+			meeting := peerservice.Meeting{Machine: name, Linked: true, SSH: name == "shell", Relay: via[name]}
 			if err := peerservice.RecordMeeting(many.dirs, meeting); err != nil {
 				t.Fatalf("RecordMeeting() = %v", err)
 			}
 		}
-		many.joinAs(t, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{Machines: []string{"both", "taker", "gone", "shell"}}})
+		many.joinAs(t, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{Machines: []string{"both", "taker", "gone", "shell", "distant", "lost"}}})
 
 		type listedPeer struct {
 			Name      string `json:"name"`
@@ -294,9 +308,11 @@ func TestPeerVerbs(t *testing.T) {
 		wants := []listedPeer{
 			{"both", "tailnet", "possible", "possible"},
 			{"taker", "tailnet", "`lym peer join --farm-for many` on taker", "possible"},
-			{"giver", "tailnet", "possible", "`lym peer join --farm-for both,taker,gone,shell,giver` on this machine"},
+			{"giver", "tailnet", "possible", "`lym peer join --farm-for both,taker,gone,shell,distant,lost,giver` on this machine"},
 			{"gone", "away", "gone is away", "gone is away"},
 			{"shell", "ssh", "possible", "possible"},
+			{"distant", "via both", "possible", "possible"},
+			{"lost", "away", "only through gone, which is away", "only through gone, which is away"},
 		}
 		if len(listed.Peer.Peers) != len(wants) {
 			t.Fatalf("list peers = %+v; want %d", listed.Peer.Peers, len(wants))
@@ -309,6 +325,10 @@ func TestPeerVerbs(t *testing.T) {
 			if got.Name != want.Name || got.Link != want.Link || !holds(got.RunsThere, want.RunsThere) || !holds(got.RunsHere, want.RunsHere) {
 				t.Errorf("list peer %d = %+v; want %+v", i, got, want)
 			}
+		}
+
+		if code, out := many.run(t, "forget", "gone"); code != 0 || !strings.Contains(out, "through gone alone: lost") {
+			t.Errorf("forget of a relay exit = %d, output %q; want it to name the peer known through it alone", code, out)
 		}
 
 		// A record an earlier build wrote holds approvals and no join.
@@ -559,6 +579,37 @@ func TestPeerVerbs(t *testing.T) {
 			if code != 0 || !strings.Contains(out, text) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, text)
 			}
+		}
+
+		// Once joined it also lists what it hears on the local network, but not the peer it is linked with.
+		// A second machine that claims that peer's name is listed with the first.
+		joined := newHarness(t, "neve", false)
+		joined.linkSeptim(t)
+		joined.hears(foundAt("osl", "192.168.1.5:22", 'o'), foundAt("septim", "192.168.1.6:22", 's'),
+			foundAt("septim", "192.168.1.9:22", 't'), foundAt("twin", "192.168.1.7:22", 'a'), foundAt("twin", "192.168.1.8:22", 'b'))
+		code, out = joined.run(t, "list")
+		var listed struct {
+			Peer struct {
+				Found []struct {
+					Name    string `json:"name"`
+					Address string `json:"address"`
+					State   string `json:"state"`
+				} `json:"found"`
+				LocalNetwork []string `json:"local_network"`
+			} `json:"peer"`
+		}
+		if err := json.Unmarshal([]byte(out), &listed); err != nil || code != 0 {
+			t.Fatalf("list exit = %d, output %q, error %v; want a JSON envelope", code, out, err)
+		}
+		found := listed.Peer.Found
+		if len(found) != 5 || found[0].Name != "osl" || !strings.Contains(found[0].State, "`lym peer join osl`") ||
+			found[1].Address != "192.168.1.6:22" || found[2].Address != "192.168.1.9:22" ||
+			found[3].Address != "192.168.1.7:22" || !strings.Contains(found[4].State, "192.168.1.7:22 and 192.168.1.8:22") ||
+			!strings.Contains(found[4].State, "--ssh") {
+			t.Errorf("list found = %+v; want osl with its join, and each machine called septim or twin, the twins with --ssh", found)
+		}
+		if cannot := listed.Peer.LocalNetwork; len(cannot) != 1 || !strings.Contains(cannot[0], "no host key") {
+			t.Errorf("list local_network = %q; want why this machine is not found", cannot)
 		}
 	})
 

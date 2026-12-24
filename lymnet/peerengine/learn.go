@@ -24,6 +24,8 @@ type Sighting struct {
 	NodeID string
 	// Vouched says this machine's own tailnet status lists the far address.
 	Vouched bool
+	// Relay is the name of the peer that relayed the connection and introduced the machine, empty for any other connection.
+	Relay string
 }
 
 // LearnVerdict is what the record makes of a sighting.
@@ -60,6 +62,7 @@ type Learned struct {
 // A name an entry holds under another key is refused when that entry is proven.
 // An entry not yet proven takes the new key from the same node alone, and drops the flags of its join.
 // Any other machine is added when vouched for, while the record holds fewer than 64 peers.
+// A held relay vouches for the machine it introduced, is noted in that machine's entry and changes no name.
 // An error from a step after the record changed comes with the result.
 func LearnPeer(dirs Dirs, sighting Sighting, farmUser bool) (Learned, error) {
 	if err := validateMachineName(sighting.Name); err != nil {
@@ -138,6 +141,11 @@ func (r *Record) learn(dirs Dirs, sighting Sighting) (LearnVerdict, int, string,
 		}
 		return LearnBlocked, 0, "", nil
 	}
+	relayed := sighting.Relay != ""
+	// The operator may have dropped the relay while the connection opened.
+	if relayed && !slices.ContainsFunc(r.Peers, func(peer Peer) bool { return peer.Name == sighting.Relay }) {
+		return LearnUnlearned, 0, "", nil
+	}
 
 	named := slices.IndexFunc(r.Peers, func(peer Peer) bool { return peer.Name == sighting.Name })
 	if index := slices.IndexFunc(r.Peers, func(peer Peer) bool { return peer.PublicKey == sighting.PublicKey }); index >= 0 {
@@ -146,14 +154,17 @@ func (r *Record) learn(dirs Dirs, sighting Sighting) (LearnVerdict, int, string,
 		if entry.Node == "" && sighting.Vouched {
 			entry.Node = sighting.NodeID
 		}
-		if named >= 0 {
+		if relayed && !slices.Contains(entry.Via, sighting.Relay) {
+			entry.Via = append(slices.Clone(entry.Via), sighting.Relay)
+		}
+		if named >= 0 || relayed {
 			return LearnAdmitted, index, "", nil
 		}
 		from := entry.Name
 		if err := copyPeerKey(dirs, from, sighting.Name); err != nil {
 			return 0, 0, "", err
 		}
-		entry.Name, entry.KeyFile = sighting.Name, peerKeyFileName(sighting.Name)
+		r.rename(index, sighting.Name)
 		return LearnAdmitted, index, from, nil
 	}
 
@@ -168,7 +179,7 @@ func (r *Record) learn(dirs Dirs, sighting Sighting) (LearnVerdict, int, string,
 	}
 
 	switch {
-	case !sighting.Vouched:
+	case !sighting.Vouched && !relayed:
 		return LearnUnlearned, 0, "", nil
 	case len(r.Peers) >= peerCap:
 		return LearnFull, 0, "", nil
@@ -177,11 +188,28 @@ func (r *Record) learn(dirs Dirs, sighting Sighting) (LearnVerdict, int, string,
 	if err != nil {
 		return 0, 0, "", err
 	}
-	r.Peers = append(r.Peers, Peer{
+	added := Peer{
 		Name: sighting.Name, PublicKey: sighting.PublicKey, KeyFile: keyFile, Hubs: []AcceptedHub{},
 		Node: sighting.NodeID, Proven: true,
-	})
+	}
+	if relayed {
+		added.Via = []string{sighting.Relay}
+	}
+	r.Peers = append(r.Peers, added)
 	return LearnAdmitted, len(r.Peers) - 1, "", nil
+}
+
+// rename gives the entry at index the name name, also where another entry names it as its relay.
+// The caller has cloned Peers.
+func (r *Record) rename(index int, name string) {
+	from := r.Peers[index].Name
+	r.Peers[index].Name, r.Peers[index].KeyFile = name, peerKeyFileName(name)
+	for i := range r.Peers {
+		if at := slices.Index(r.Peers[i].Via, from); at >= 0 {
+			r.Peers[i].Via = slices.Clone(r.Peers[i].Via)
+			r.Peers[i].Via[at] = name
+		}
+	}
 }
 
 // admit applies word, which the operator's SSH login carried, to the record, whose Peers the caller has cloned.
@@ -207,15 +235,14 @@ func (r *Record) admit(word Offer, link SSHLink) (Learned, int, string) {
 	switch {
 	case index >= 0:
 		if named < 0 {
-			entry := &r.Peers[index]
-			renamedFrom = entry.Name
-			entry.Name, entry.KeyFile = word.Machine, peerKeyFileName(word.Machine)
+			renamedFrom = r.Peers[index].Name
+			r.rename(index, word.Machine)
 		}
 	case named >= 0:
 		// The operator's login vouches for a new key, which drops what the join bound to the old one.
 		index = named
 		entry := &r.Peers[index]
-		entry.PublicKey, entry.Node = word.PublicKey, ""
+		entry.PublicKey, entry.Node, entry.Via = word.PublicKey, "", nil
 		entry.unbind()
 	case len(r.Peers) >= peerCap:
 		return Learned{Verdict: LearnFull}, 0, ""
@@ -230,10 +257,26 @@ func (r *Record) admit(word Offer, link SSHLink) (Learned, int, string) {
 	entry.Proven = true
 	entry.Mode, entry.Sends, entry.Farms, entry.BlockedBy = word.Mode, word.Send, word.Farms, false
 	if link.Destination != "" {
-		entry.SSHLink.Destination = link.Destination
+		entry.SSHLink.Destination, entry.SSHLink.HostKey = link.Destination, link.HostKey
 	}
 	entry.SSHLink.Admitted = entry.SSHLink.Admitted || link.Admitted
 	return Learned{Verdict: LearnAdmitted, Name: entry.Name}, index, renamedFrom
+}
+
+// RecordSSHDestination records destination as where this machine logs in to the peer called name.
+// It changes nothing unless the record holds name under publicKey with an SSH destination.
+func RecordSSHDestination(dirs Dirs, name, publicKey, destination string) error {
+	return records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
+		next := current
+		next.Peers = slices.Clone(next.Peers)
+		at := slices.IndexFunc(next.Peers, func(peer Peer) bool {
+			return peer.Name == name && peer.PublicKey == publicKey && peer.SSHLink.Destination != ""
+		})
+		if at >= 0 {
+			next.Peers[at].SSHLink.Destination = destination
+		}
+		return next, nil
+	})
 }
 
 // Admitting returns the record as AdmitPeer of word and link leaves it, and what AdmitPeer makes of word.
@@ -318,7 +361,7 @@ func (p *Peer) unbind() {
 
 // samePeerLearned reports whether two states of an entry agree in all that a sighting can change.
 func samePeerLearned(a, b Peer) bool {
-	return a.Name == b.Name && a.PublicKey == b.PublicKey && a.Node == b.Node && a.Proven == b.Proven
+	return a.Name == b.Name && a.PublicKey == b.PublicKey && a.Node == b.Node && a.Proven == b.Proven && slices.Equal(a.Via, b.Via)
 }
 
 // RecordPeerWord records what the linked machine called peer says of itself, when that differs from the record.

@@ -132,6 +132,7 @@ since a confined session is granted its worktree's `.lym`.
   It also holds the lock `netdirs.PeerServiceLockName`, which the running peer service holds,
   and the log `netdirs.PeerServiceLogName` of a peer service started outside its unit.
   The running service records the peers it met in `netdirs.PeerServiceStateName`, with its lock.
+  It records the machines it hears on the local network in `netdirs.PeerLocalStateName`, with its lock.
   The unit files of that service and of the own-user farm server lie in the user unit directory under the config home.
   It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
   It holds the socket `netdirs.PeerLinkSocketName` on which the running service serves a peer that logged in over SSH,

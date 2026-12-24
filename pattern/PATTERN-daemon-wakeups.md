@@ -158,6 +158,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   a wake signal or the end of a wait wakes it,
   each connection's wait goes from one second doubling to 30 seconds while none lasts,
   a try over SSH spawns one ssh,
+  the links it opens through a relay are paced the same way,
+  a relayed connection that waits to move to a direct link is looked at every 5 seconds,
   and with nothing to retry it has no timed wake,
 - the farm server's accept loop in `lymnet/farmserve/farmsocket.go`:
   it blocks on accept with no timed wake, waits one second after a failed accept,
@@ -174,6 +176,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it wakes once a minute and spawns one `tailscale` per wake, its base and ceiling both a minute so it never backs off further,
   and after a failed read every ten seconds until a read succeeds;
   a `Kick` also wakes it, and its accept loop blocks on accept with no timed wake,
+- the peer service's reads for announcements in `lymnet/peerservice/multicast.go`:
+  one per interface on a local network, which a packet to the group alone wakes and which spawns nothing,
 - the peer service's link loops in `lymnet/peerservice/link.go`:
   the reader blocks on `Receive`, and the writer wakes at each recheck and each `Kick`, with sends at least a second apart;
   it spawns nothing,

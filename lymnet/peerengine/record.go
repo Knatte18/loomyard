@@ -41,6 +41,9 @@ type SSHLink struct {
 	Destination string `json:"destination,omitempty"`
 	// Admitted says the peer logs in to this machine, which holds its key line.
 	Admitted bool `json:"admitted,omitempty"`
+	// HostKey is the fingerprint of the host key of a machine found on the local network, empty for any other.
+	// The machine that announces it is logged in to at the address it announces, and Destination is its last known one.
+	HostKey string `json:"host_key,omitempty"`
 }
 
 // Peer is a machine this machine is linked with.
@@ -75,6 +78,13 @@ type Peer struct {
 	Unbound []string `json:"unbound,omitempty"`
 	// SSHLink is the link over the operator's SSH login, zero for none.
 	SSHLink SSHLink `json:"ssh_link,omitzero"`
+	// Via are the names of the peers that have relayed a proven connection to the peer.
+	Via []string `json:"via,omitempty"`
+}
+
+// RelayedAlone reports whether this machine knows the peer through relays and no way of its own.
+func (p Peer) RelayedAlone() bool {
+	return len(p.Via) > 0 && p.Node == "" && p.SSHLink == SSHLink{}
 }
 
 // Record is the machine-wide record of peers.
@@ -86,6 +96,8 @@ type Record struct {
 	Send bool `json:"send,omitempty"`
 	// FarmAll has this machine run tier runs for every linked sender.
 	FarmAll bool `json:"farm_all,omitempty"`
+	// Relay has this machine connect two of its peers that have no link of their own.
+	Relay bool `json:"relay,omitempty"`
 	// Mode is the serving mode the operator chose for own-user serving, empty until then.
 	Mode Mode `json:"mode,omitempty"`
 	// Peers are the linked peers.

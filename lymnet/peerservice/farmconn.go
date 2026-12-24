@@ -56,13 +56,16 @@ type farmConnection struct {
 	remote netip.Addr
 	// sourceHidden says a port proxy stands in for the far machine's address.
 	sourceHidden bool
+	// relayed says the connection passes a relay.
+	relayed bool
 	// done is closed once both ends of the connection are closed.
 	done chan struct{}
 }
 
-// farmRequest is a request that waits for a link's writer.
-type farmRequest struct {
-	request farmwire.PeerFarmRequest
+// waitingRequest is a request that waits for a link's writer, sent as a frame of kind.
+type waitingRequest struct {
+	kind    farmwire.FrameType
+	request any
 	// sent is closed once the request is on the link.
 	sent chan struct{}
 }
@@ -72,14 +75,14 @@ func newFarmRequestRate(now time.Time) frameRate {
 	return frameRate{tokens: farmRequestBurst, burst: farmRequestBurst, perSecond: farmRequestsPerSecond, last: now}
 }
 
-// requestFarm hands request to the link's writer and returns once it is on the link.
-func (l *heldLink) requestFarm(ctx context.Context, request farmwire.PeerFarmRequest) error {
-	waiting := farmRequest{request: request, sent: make(chan struct{})}
-	l.farmMu.Lock()
-	l.farmRequests = append(l.farmRequests, waiting)
-	l.farmMu.Unlock()
+// sendThroughWriter hands request to the link's writer as a frame of kind, and returns once it is on the link.
+func (l *heldLink) sendThroughWriter(ctx context.Context, kind farmwire.FrameType, request any) error {
+	waiting := waitingRequest{kind: kind, request: request, sent: make(chan struct{})}
+	l.requestMu.Lock()
+	l.requests = append(l.requests, waiting)
+	l.requestMu.Unlock()
 	select {
-	case l.farmWake <- struct{}{}:
+	case l.requestWake <- struct{}{}:
 	default:
 	}
 	select {
@@ -88,20 +91,20 @@ func (l *heldLink) requestFarm(ctx context.Context, request farmwire.PeerFarmReq
 	case <-l.done:
 		return errors.New("the link to the peer ended")
 	case <-ctx.Done():
-		return fmt.Errorf("hand the peer the hub's pairing: %w", ctx.Err())
+		return fmt.Errorf("send the peer a request over the link: %w", ctx.Err())
 	}
 }
 
-// sendFarmRequests sends every waiting farm request on open; an error is a failed send, which ends the link.
-func (d *Discovery) sendFarmRequests(open *heldLink) error {
-	open.farmMu.Lock()
-	requests := open.farmRequests
-	open.farmRequests = nil
-	open.farmMu.Unlock()
+// sendRequests sends every waiting request on open; an error is a failed send, which ends the link.
+func (d *Discovery) sendRequests(open *heldLink) error {
+	open.requestMu.Lock()
+	requests := open.requests
+	open.requests = nil
+	open.requestMu.Unlock()
 	d.frames.RLock()
 	defer d.frames.RUnlock()
 	for _, waiting := range requests {
-		if err := sendFrame(open.conn, farmwire.FramePeerFarmRequest, waiting.request); err != nil {
+		if err := sendFrame(open.conn, waiting.kind, waiting.request); err != nil {
 			return err
 		}
 		close(waiting.sent)
@@ -222,30 +225,51 @@ func (d *Discovery) dialFarm(ctx context.Context, open *heldLink, key farmKey, l
 	if err != nil {
 		return err
 	}
-	var conn net.Conn
-	var remote netip.Addr
-	if open.ssh {
-		if peer.SSHLink.Destination == "" {
-			return errors.New("this machine holds no login to the peer")
-		}
-		// The session outlives its opening, so only the service's own end bounds it.
-		conn, err = d.dialSSHFunc()(ctx, d.Dirs, peer)
-	} else {
-		if remote, err = d.farmAddress(open, peer); err != nil {
-			return err
-		}
-		conn, err = d.dialFunc()(bounded, net.JoinHostPort(remote.String(), strconv.Itoa(d.portNumber())))
-	}
+	conn, remote, err := d.dialPeer(ctx, bounded, open, peer)
 	if err != nil {
-		return fmt.Errorf("connect to peer %s: %w", open.peer, err)
+		return err
 	}
-	link, err := d.nameFarm(bounded, conn, open.publicKey, farmwire.PeerFarm{Origin: key.origin, Hub: key.hub, FromFarm: key.serves})
+	farm := farmwire.PeerFarm{Origin: key.origin, Hub: key.hub, FromFarm: key.serves}
+	link, err := d.nameConnection(bounded, conn, open.publicKey, farmwire.PeerVerdict{Farm: &farm})
 	if err != nil {
 		_ = conn.Close()
 		return err
 	}
-	d.carryFarm(ctx, key, &farmConnection{link: link, local: local, publicKey: open.publicKey, remote: remote})
+	d.carryFarm(ctx, key, &farmConnection{
+		link: link, local: local, publicKey: open.publicKey, remote: remote, relayed: open.relay != "",
+	})
 	return nil
+}
+
+// dialPeer connects to peer the way open, its link, runs.
+// It returns the tailnet address it dialled, the zero address on any other way.
+// opening bounds the connect, and ctx the life of what the connection runs in.
+func (d *Discovery) dialPeer(ctx, opening context.Context, open *heldLink, peer peerengine.Peer) (net.Conn, netip.Addr, error) {
+	var conn net.Conn
+	var remote netip.Addr
+	var err error
+	switch {
+	case open.relay != "":
+		relay := d.openLink(open.relay)
+		if relay == nil {
+			return nil, remote, fmt.Errorf("the relay %s, which reaches peer %s, is away", open.relay, open.peer)
+		}
+		conn, err = d.dialRelay(ctx, relay, open.hello)
+	case open.ssh && peer.SSHLink.Destination == "":
+		return nil, remote, errors.New("this machine holds no login to the peer")
+	case open.ssh:
+		// The session outlives its opening, so only the service's own end bounds it.
+		conn, err = d.dialSSHFunc()(ctx, d.Dirs, peer)
+	default:
+		if remote, err = d.farmAddress(open, peer); err != nil {
+			return nil, remote, err
+		}
+		conn, err = d.dialFunc()(opening, net.JoinHostPort(remote.String(), strconv.Itoa(d.portNumber())))
+	}
+	if err != nil {
+		return nil, remote, fmt.Errorf("connect to peer %s: %w", open.peer, err)
+	}
+	return conn, remote, nil
 }
 
 // peerOf returns the record's entry of the peer of open, and an error when the record no longer holds it under its key.
@@ -291,9 +315,11 @@ func (d *Discovery) farmAddress(open *heldLink, peer peerengine.Peer) (netip.Add
 	return netip.Addr{}, fmt.Errorf("no tailnet address of peer %s is known behind this machine's port proxy", open.peer)
 }
 
-// nameFarm proves both ends of conn, which this side opened, and has the far side take it as farm.
-// The far side must prove publicKey.
-func (d *Discovery) nameFarm(ctx context.Context, conn net.Conn, publicKey string, farm farmwire.PeerFarm) (*farmwire.Conn, error) {
+// nameConnection proves both ends of conn, which this side opened, and has the far side take it as what names says.
+// That is a farm connection or a relay's, and the far side must prove publicKey.
+func (d *Discovery) nameConnection(
+	ctx context.Context, conn net.Conn, publicKey string, names farmwire.PeerVerdict,
+) (*farmwire.Conn, error) {
 	d.frames.RLock()
 	defer d.frames.RUnlock()
 	stopClosing := context.AfterFunc(ctx, func() { _ = conn.Close() })
@@ -314,7 +340,7 @@ func (d *Discovery) nameFarm(ctx context.Context, conn net.Conn, publicKey strin
 	if peer.publicKey != publicKey {
 		return nil, fmt.Errorf("machine %s proved another key than the linked peer's", peer.hello)
 	}
-	if err := sendFrame(link, farmwire.FramePeerVerdict, farmwire.PeerVerdict{Farm: &farm}); err != nil {
+	if err := sendFrame(link, farmwire.FramePeerVerdict, names); err != nil {
 		return nil, err
 	}
 	var theirs farmwire.PeerVerdict
@@ -323,12 +349,17 @@ func (d *Discovery) nameFarm(ctx context.Context, conn net.Conn, publicKey strin
 	}
 	switch {
 	case theirs.Refusal != "":
-		return nil, fmt.Errorf("peer %s takes no farm connection: %s", peer.hello, theirs.Refusal)
-	case theirs.Farm == nil || *theirs.Farm != farm:
-		return nil, fmt.Errorf("peer %s runs a build that takes no farm connection", peer.hello)
+		return nil, fmt.Errorf("peer %s does not take the connection: %s", peer.hello, theirs.Refusal)
+	case !samePart(theirs.Farm, names.Farm) || !samePart(theirs.Relay, names.Relay):
+		return nil, fmt.Errorf("peer %s runs a build that takes no such connection", peer.hello)
 	}
 	taken = true
 	return link, nil
+}
+
+// samePart reports whether two optional parts of a verdict are both absent or say the same.
+func samePart[T comparable](a, b *T) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 // answerFarm takes the farm connection farm names, which the proven peer opened by way, and carries it.
@@ -349,6 +380,7 @@ func (d *Discovery) answerFarm(
 	}
 	d.carryFarm(ctx, key, &farmConnection{
 		link: link, local: local, publicKey: peer.publicKey, remote: remote, sourceHidden: d.HiddenSource && !way.ssh,
+		relayed: way.relay != "",
 	})
 	return nil
 }
@@ -362,11 +394,11 @@ func (d *Discovery) localEnd(ctx context.Context, peer provedPeer, farm farmwire
 		netlog.Warn("peerservice: the peer record is not read, so a farm connection is refused", "err", err)
 		return farmKey{}, nil, errors.New("the peer record does not read")
 	}
-	at := slices.IndexFunc(record.Peers, func(held peerengine.Peer) bool { return held.PublicKey == peer.publicKey })
-	if !record.Joined || at < 0 || way.ssh && !record.Peers[at].SSHLink.Admitted {
+	caller, admitted := callerOf(record, peer, way)
+	if !admitted {
 		return farmKey{}, nil, errors.New(refusalUnlearned)
 	}
-	name := record.Peers[at].Name
+	name := caller.Name
 	key := farmKey{peer: name, origin: farm.Origin, hub: farm.Hub, serves: !farm.FromFarm}
 	if d.draining.Load() {
 		return key, nil, errors.New("this machine's peer service restarts as another lym once its active runs end")
@@ -382,7 +414,7 @@ func (d *Discovery) localEnd(ctx context.Context, peer provedPeer, farm farmwire
 		}
 		pairing = held
 	} else {
-		hub, found := d.sendingHub(record, record.Peers[at], key)
+		hub, found := d.sendingHub(record, caller, key)
 		if !found {
 			return key, nil, errors.New("this machine sends no runs of the hub to the peer")
 		}
@@ -391,6 +423,16 @@ func (d *Discovery) localEnd(ctx context.Context, peer provedPeer, farm farmwire
 	d.endFarm(key)
 	local, err := end.ConnectFarm(ctx, pairing)
 	return key, local, err
+}
+
+// callerOf returns the entry of the proven peer that opened a connection by way.
+// It reports false for a key record holds no entry of, and for an SSH login of an entry that was admitted to none.
+func callerOf(record peerengine.Record, peer provedPeer, way connectionRoute) (peerengine.Peer, bool) {
+	at := slices.IndexFunc(record.Peers, func(held peerengine.Peer) bool { return held.PublicKey == peer.publicKey })
+	if !record.Joined || at < 0 || way.ssh && !record.Peers[at].SSHLink.Admitted {
+		return peerengine.Peer{}, false
+	}
+	return record.Peers[at], true
 }
 
 // sendingHub returns the hub that key names whose runs this machine sends to peer, and false when it sends it none.
@@ -434,7 +476,7 @@ func (d *Discovery) carryFarm(ctx context.Context, key farmKey, carried *farmCon
 	d.linkWork.Go(func() {
 		stopClosing := context.AfterFunc(ctx, carried.end)
 		defer stopClosing()
-		err := carried.relay()
+		err := passBytes(carried.link, carried.local, farmwire.FramePeerFarmData)
 		netlog.Info("peerservice: a farm connection ended",
 			"peer", key.peer, "origin", key.origin, "hub", key.hub, "serves", key.serves, "err", err)
 		d.farmMu.Lock()
@@ -447,24 +489,25 @@ func (d *Discovery) carryFarm(ctx context.Context, key farmKey, carried *farmCon
 	})
 }
 
-// end closes both ends of the connection, which frees a relay blocked on either.
+// end closes both ends of the connection, which frees a read or write blocked on either.
 func (c *farmConnection) end() {
 	// The local end goes first, since closing an SSH session can wait for its end.
 	_ = c.local.Close()
 	_ = c.link.Close()
 }
 
-// relay passes the bytes of the local end and the farm data frames of the link to each other until either ends.
+// passBytes passes the bytes of local and the frames of kind on link to each other until either ends.
 // It closes both, and returns why the link ended.
-func (c *farmConnection) relay() error {
-	c.link.SetSilence(linkSilence)
+func passBytes(link *farmwire.Conn, local net.Conn, kind farmwire.FrameType) error {
+	link.SetSilence(linkSilence)
+	end := func() { _, _ = local.Close(), link.Close() }
 	var sending sync.WaitGroup
 	sending.Go(func() {
-		defer c.end()
+		defer end()
 		chunk := make([]byte, farmwire.MaxChunkBytes)
 		for {
-			n, err := c.local.Read(chunk)
-			if n > 0 && c.link.Send(farmwire.Frame{Type: farmwire.FramePeerFarmData, Body: chunk[:n]}) != nil {
+			n, err := local.Read(chunk)
+			if n > 0 && link.Send(farmwire.Frame{Type: kind, Body: chunk[:n]}) != nil {
 				return
 			}
 			if err != nil {
@@ -473,16 +516,16 @@ func (c *farmConnection) relay() error {
 		}
 	})
 	defer sending.Wait()
-	defer c.end()
+	defer end()
 	for {
-		frame, err := c.link.Receive()
+		frame, err := link.Receive()
 		if err != nil {
 			return err
 		}
-		if frame.Type != farmwire.FramePeerFarmData {
-			return fmt.Errorf("the peer sent a frame of type %d on a farm connection", frame.Type)
+		if frame.Type != kind {
+			return fmt.Errorf("the peer sent a frame of type %d where type %d was due", frame.Type, kind)
 		}
-		if _, err := c.local.Write(frame.Body); err != nil {
+		if _, err := local.Write(frame.Body); err != nil {
 			return fmt.Errorf("pass the peer's bytes on: %w", err)
 		}
 	}
@@ -500,13 +543,15 @@ func (d *Discovery) endFarm(key farmKey) {
 	<-held.done
 }
 
-// endFarmsNotHeld ends each farm connection whose peer the record no longer holds under the key it proved.
+// endConnectionsNotHeld ends the farm connections and the legs of relayed ones to each peer the record no longer holds.
+// A peer is held under the key it proved.
 // It ends every one on a machine that left, and on one whose record does not read.
-func (d *Discovery) endFarmsNotHeld() {
+func (d *Discovery) endConnectionsNotHeld() {
 	record, err := peerengine.ReadRecord(d.Dirs)
 	if err != nil {
-		netlog.Warn("peerservice: the peer record is not read, so the farm connections end", "err", err)
+		netlog.Warn("peerservice: the peer record is not read, so the farm connections and relayed connections end", "err", err)
 	}
+	d.endLegsNotHeld(record)
 	d.endFarmsWhere(func(key farmKey, carried *farmConnection) bool {
 		_, held := heldPeer(record, key.peer, carried.publicKey)
 		return !held

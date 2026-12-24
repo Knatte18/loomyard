@@ -382,6 +382,7 @@ func (e *execution) peerFarms() []peerFarm {
 			var leaser farmLeaser = listenerLeaser{
 				location: e.location, peer: live.Name,
 				asksForFarm: e.asksForFarm() || len(e.keptOff) > 0 || e.farmFirst(), deployLock: deployLock, now: time.Now,
+				relayAway: relayAwayCause,
 			}
 			if seam, set := e.peerLeasers[live.Name]; set {
 				leaser = seam

@@ -309,7 +309,13 @@ func TestRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RequestFarmLease(skyrim) error = %v; want a grant", err)
 		}
+		for peer, want := range map[string]int{"septim": 0, "skyrim": 1} {
+			if calls, err := farmlisten.Calls(paths, peer); err != nil || calls != want {
+				t.Errorf("Calls(%s) under a lease of skyrim's farm = %d, %v; want %d", peer, calls, err, want)
+			}
+		}
 		lease.Release()
+		waitState(t, paths, func(s farmlisten.State) bool { return s.For("skyrim").Calls == 0 })
 		_, err = farmlisten.RequestFarmLease(t.Context(), paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "unit", Peer: "septim"})
 		requireRefusal(t, err, "no farm is connected for the peer septim")
 	})

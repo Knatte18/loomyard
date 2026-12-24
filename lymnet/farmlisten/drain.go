@@ -161,7 +161,7 @@ func (h *hub) startDrain(cause string) []*socketClient {
 	for client, phase := range h.clients {
 		if phase != clientUploaded {
 			cut = append(cut, client)
-			delete(h.clients, client)
+			h.uncount(client)
 		}
 	}
 	h.record.Draining, h.record.DrainCause = true, cause
@@ -190,15 +190,27 @@ func (h *hub) closedRefusal() string {
 	return ""
 }
 
-// admit counts client's lease and returns "", or returns why the listener turns it down.
-func (h *hub) admit(client *socketClient) string {
+// admit counts client's lease on the farm of peer and returns "", or returns why the listener turns it down.
+func (h *hub) admit(client *socketClient, peer string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if refusal := h.closedRefusal(); refusal != "" {
 		return refusal
 	}
 	h.clients[client] = clientLeasing
+	if client.link = h.linkOf(peer); client.link != nil {
+		client.link.record.Calls++
+		h.writeRecord()
+	}
 	return ""
+}
+
+// uncount stops counting client, which is counted; the caller holds mu and writes the record.
+func (h *hub) uncount(client *socketClient) {
+	delete(h.clients, client)
+	if client.link != nil {
+		client.link.record.Calls--
+	}
 }
 
 // startRelaying counts client's run as active and returns "", or returns why the listener turns the run down.
@@ -244,16 +256,13 @@ func (h *hub) runEnded(client *socketClient) {
 func (h *hub) leave(client *socketClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	phase, counted := h.clients[client]
-	if !counted {
+	if _, counted := h.clients[client]; !counted {
 		return
 	}
-	delete(h.clients, client)
-	if phase != clientLeasing {
-		h.record.ActiveRuns = h.activeRuns()
-		h.writeRecord()
-		h.answerHolds()
-	}
+	h.uncount(client)
+	h.record.ActiveRuns = h.activeRuns()
+	h.writeRecord()
+	h.answerHolds()
 	if h.draining.Err() != nil && len(h.clients) == 0 {
 		close(h.idle)
 	}

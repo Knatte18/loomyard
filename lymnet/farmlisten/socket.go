@@ -83,6 +83,8 @@ type socketClient struct {
 	encoder *json.Encoder
 	// refusing sends at most one refusal, and holds a second caller until it is sent.
 	refusing sync.Once
+	// link is the peer whose farm the call leases, nil for none the listener holds; the hub's mu guards it.
+	link *peerLink
 }
 
 // send sends the client message under this build's protocol version.
@@ -211,7 +213,7 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		client.refuse(refusal)
 		return
 	}
-	if refusal := h.admit(client); refusal != "" {
+	if refusal := h.admit(client, first.LeaseRequest.Peer); refusal != "" {
 		client.refuse(refusal)
 		return
 	}
