@@ -74,7 +74,7 @@ func resumeStrands(deps RunDeps, st *State) (resumeResult, error) {
 }
 
 // stopRecordedStrands stops the strand of every attempt with a recorded outcome and an uncleared in-flight mark.
-// It also stops the strand of every fixer whose outcome is recorded.
+// It also stops the strand of every fixer whose outcome and strand are both recorded.
 // It returns the failed stop's text as a stop cause.
 func stopRecordedStrands(deps RunDeps, st *State) (stopCause string, err error) {
 	changed := false

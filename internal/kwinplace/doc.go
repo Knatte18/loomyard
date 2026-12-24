@@ -5,7 +5,7 @@
 // Session.OpenWindow runs the checks first, on the session that ThisSession returns.
 // A window that fails a check opens as it would without placement, and the reason is logged.
 //
-// Every script run holds a per-user script lock from before its load until its script has left KWin,
+// Every script run holds a per-user script lock from before its load until the run ends,
 // so no two runs of this package overlap.
 // The next run unloads a script that a killed run left loaded.
 // The arm script alone stays loaded after its run ends, until its window shows.
@@ -40,15 +40,18 @@
 // The parent orch is the hub's orch for a task of the hub's root, and a beam's orch for that beam's tasks.
 // The prime's own window has no parent and counts from the current desktop.
 // A home that is no longer a desktop is forgotten once the window is placed.
-// The window takes the desktop it lands on as its home.
-// It takes none when it passed its full home, went untiled onto the last desktop, or was left where it opened.
+// A window with no home among the desktops takes the desktop it lands on as its home, also when its mode is off.
+// It takes none when it went untiled onto the last desktop or when its placement failed.
+// Nor does it take one when it was left where it opened for want of its parent orch's window.
+// A window's own placement never changes a home it has, also when the window passed that home because it was full.
 //
 // The parent orch's window is found from its terminal session, whoever opened it and whatever its title reads.
 // The desktop the window stands on at the time is the one that counts.
 // The window is left where it opens when no window of the parent orch's session is found.
 // The log then says why.
 //
-// The desktop is chosen before the window is launched, so the window never shows on the active desktop first.
+// The desktop is chosen before the window is launched,
+// so a window the arm script puts on its planned desktop never shows on another one first.
 // The plan reads the places file, the parent orch's window and each desktop's free tiles as they stand.
 // As KWin adds the new Konsole window, it is set onto its planned desktop and output.
 // The focus stays with the window that held it, even when KWin activates the new one.
@@ -76,7 +79,8 @@
 // A window keeps its home while its placement runs or it is minimized.
 // It keeps it too while its worktree's mode is off or cannot be read.
 // So does one on several desktops or on all, on another screen or in no tile.
-// So does one that stands where it was last placed or seen, so a window put past its full home keeps that home.
+// So does one that stands where it was last placed or seen, while its home is still a desktop,
+// so a window put past its full home keeps that home.
 //
 // A retile puts the hub's open windows back on their home desktops, under the same placement lock.
 // A window already in a tile of its home stays in it.

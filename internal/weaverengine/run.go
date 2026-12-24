@@ -755,7 +755,8 @@ func lostFixersOnRung(st *State, rung int) int {
 	return lost
 }
 
-// planDirDisplay spells the plan directory relative to the panes' directory, as the prompts' card pointers carry it.
+// planDirDisplay spells the plan directory as the prompts' card pointers carry it, with forward slashes.
+// It is relative to the panes' directory when it lies under it, and otherwise as the geometry holds it.
 func planDirDisplay(geom Geometry) string {
 	rel, err := filepath.Rel(geom.PaneCwd, geom.PlanDir)
 	if err != nil || strings.HasPrefix(rel, "..") {
@@ -819,7 +820,9 @@ func clipBytes(text string) string {
 }
 
 // finishRun runs the plan-level verify and its fixers once every batch is recorded.
-// A failure goes to one verify fixer on the next rung, and the verify runs again before any next fixer.
+// A failure goes to one verify fixer, and the verify runs again before any next fixer.
+// Each fixer runs one rung above the one before it, but a lost fixer may be retried on its own rung,
+// and the first fixer after a verify stop is re-entered runs on the last rung.
 // A pass writes summary.md and outcome.yaml, commits the run record and returns done.
 // Every result it returns, done or stuck, carries the spans of the verify runs and fixers it started.
 func finishRun(deps RunDeps, st *State) (result RunResult, err error) {

@@ -26,7 +26,8 @@ const (
 	applyRunID = "d5083f4ee1ed"
 )
 
-// recordedExec stands in for qdbus6, journalctl and kscreen-doctor, answering each call with a recording.
+// recordedExec stands in for qdbus6, journalctl and kscreen-doctor.
+// It answers from recordings, and a script's run and unload with no output.
 type recordedExec struct {
 	t *testing.T
 
@@ -40,7 +41,7 @@ type recordedExec struct {
 	journalStderr []byte
 	// journalReads counts the journalctl calls.
 	journalReads int
-	// scripts are the scripts loaded, in order.
+	// scripts are the scripts of the load calls, refused ones included, in order.
 	scripts []string
 	// refuseLoad answers every load as one of a plugin name already loaded.
 	refuseLoad bool
@@ -80,7 +81,7 @@ func (e *recordedExec) run(ctx context.Context, name string, args ...string) ([]
 	return output, nil, err
 }
 
-// answer returns the recorded standard output of one call.
+// answer returns the standard output of one call, nil for a script's run and unload.
 func (e *recordedExec) answer(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

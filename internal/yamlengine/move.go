@@ -26,7 +26,8 @@ const (
 	MoveDropped MoveOutcome = "dropped"
 )
 
-// Move is one change a key move made: the old and new dotted paths, relative to the prefix moved under, and the outcome.
+// Move is one change a key move made: the old and new dotted paths and the outcome.
+// The paths are relative to the prefix moved under, or to the root for a move without a prefix.
 type Move struct {
 	Old     string
 	New     string

@@ -66,27 +66,29 @@ type ResetResult struct {
 	PlanCommit string
 	// Archived names the entries the run directory's record was renamed to.
 	Archived []string
-	// Finished reports that the call completed an earlier reset's commit instead of resetting.
+	// Finished reports that the call finished an earlier reset instead of resetting.
 	Finished bool
 }
 
-// resetRefusal returns an error that refuses a reset without changing anything, naming the reason and the way forward.
+// resetRefusal returns an error that refuses a reset, naming the reason and the way forward.
 func resetRefusal(reason, wayForward string) error {
 	return fmt.Errorf("weaver: reset refused: %s; way forward: %s", reason, wayForward)
 }
 
-// Reset starts the Weaver run over, or finishes the commit of an earlier reset that died before it.
-// It refuses, changing nothing, in this order:
+// Reset starts the Weaver run over, or finishes an earlier reset that left its marker standing.
+// It refuses in this order, having changed nothing but the strands it stopped:
 // while the run lock is held;
-// over an absent state file, unless a reset's marker stands with its commit still pending;
+// over an absent state file, unless a reset's marker stands;
 // over a corrupt state file with no committed version that parses, or while a Weaver strand is live;
 // over a state with no begun batch;
 // while a merge is in progress;
 // while a probe by output file finds a strand of the run, unless stopStrands stops it;
-// and while a tracked path the run did not leave is uncommitted.
+// while a tracked path the run did not leave is uncommitted;
+// and over a state in which no batch recorded a start commit.
 // The uncommitted edits of a strand it stopped count as the run's own.
 // It holds the run lock for its whole call.
-// It then writes the marker and moves the task branch to the run's start commit.
+// Over an absent state file with a marker, it commits what the earlier reset left pending and removes the marker.
+// Otherwise it writes the marker and moves the task branch to the run's start commit.
 // It restores the plan to its content at the commit the run recorded and archives the run record in place.
 // It clears the scratch directory but its locks and the marker, and commits the restore and the record together.
 // A failed commit is returned naming the re-run, which finishes it.

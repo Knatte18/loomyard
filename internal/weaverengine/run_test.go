@@ -363,7 +363,7 @@ func TestRun(t *testing.T) {
 		name string
 		// first scripts the failing first attempt.
 		first attemptScript
-		// setup prepares the fixture's index or runner.
+		// setup prepares the fixture's fakes, nil for a case that needs none prepared.
 		setup func(fx *runFixture)
 		// cause is what the failed attempt's recorded cause holds.
 		cause string

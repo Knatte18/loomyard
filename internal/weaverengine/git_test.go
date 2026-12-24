@@ -108,7 +108,7 @@ func TestNewGit_ReadsARepository(t *testing.T) {
 // parentBranchName is the name of the branch that a merge is taken from as the parent.
 const parentBranchName = "parent"
 
-// commitOnBranch commits name=content on branch, which it creates off the current branch when absent.
+// commitOnBranch commits name=content on branch, a new branch it creates off the current one.
 // It checks the current branch back out.
 func commitOnBranch(t *testing.T, dir, branch, name, content string) {
 	t.Helper()

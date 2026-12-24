@@ -245,7 +245,7 @@ func removeUndecodablePlaces(path string) error {
 // The placed window is settled where it landed, and windows moved by hand are rehomed.
 // A home of the placed window that is no longer a desktop is forgotten,
 // so a window placed without taking a home is left with none.
-// An entry that names a newer window of the placed one's worktree is left unchanged.
+// An entry that names a newer window of the placed one's worktree takes nothing from the placed window.
 // The order keys of disturbed desktops are renumbered, and the entries of removed worktrees are dropped.
 func updatePlaces(cur Places, update ReportUpdate) Places {
 	places := maps.Clone(cur)

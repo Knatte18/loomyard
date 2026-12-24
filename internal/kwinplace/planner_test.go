@@ -116,7 +116,7 @@ func TestCurrentOrder(t *testing.T) {
 	}
 }
 
-// planWindow is a window of a planned desktop, its process id being n and its title "T<n>".
+// planWindow is a window of a planned desktop, its process id being n and its title "T<n>!".
 func planWindow(n int, desktops ...string) Window {
 	return Window{
 		InternalID:    "w" + strconv.Itoa(n),

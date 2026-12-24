@@ -577,11 +577,11 @@ type scriptedVerify struct {
 	mu      sync.Mutex
 	scripts []verifyScript
 	calls   []string
-	// dropped holds the commands whose verified-tree entry drop removed, in order.
+	// dropped holds the commands drop was called with, in order.
 	dropped []string
 }
 
-// drop records command as dropped from the verified-tree record.
+// drop stands in for the removal of command's verified-tree entry, and only records the call.
 func (v *scriptedVerify) drop(command string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()

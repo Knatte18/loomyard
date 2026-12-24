@@ -1,6 +1,7 @@
 // layers.go implements the node-level operations over layered YAML:
 // merge, strip, sparse set, prune, unit paths and unit annotation.
-// Every operation works on raw unexpanded bytes and shares one notion of a unit.
+// Every operation works on raw unexpanded bytes.
+// Merge, strip, prune, unit paths and unit annotation share one notion of a unit.
 
 package yamlengine
 
@@ -157,10 +158,13 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 
 // SetSparse applies pairs to existing, or to an empty mapping when existing is empty or comment-only.
 // It writes only the set keys, creating intermediate mappings.
-// It never scaffolds from the template, which only decides which keys are known.
+// It never scaffolds from the template, which only decides which keys are known and how their values are written.
 // A key is known when the template holds it as a leaf or a list.
-// A key lying under a declared openMaps path P is known as P.<name>.
-// A list key takes a YAML flow list such as [] or [a, b], and an open-map entry is a scalar in the mapping at P.
+// A declared openMaps path P is known itself, and a key lying under it is known as P.<name>.
+// A list key takes a YAML flow list such as [] or [a, b].
+// An open-map entry is set in the mapping at P.
+// Where P has no shape, its value is a YAML flow mapping or list when its first non-blank character is { or [.
+// Any other such value is a string.
 // A key at P itself, when P holds a scalar or a list, takes either form.
 // A value starting with [ is written as a flow list of scalars or mappings of scalars, and any other value as a string.
 // A bracketed value must be such a list.
@@ -174,6 +178,10 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // A value that tag cannot decode is written as text, unless it resolves to another scalar type, when it keeps the tag.
 // A YAML 1.1 boolean spelling such as `yes` or `off` over a boolean tag keeps the tag too.
 // An open map that shapes maps to a shape takes a key at any path the shape reaches, and at no other.
+// There a value is a string where the shape takes a string.
+// Elsewhere a value whose first non-blank character is { or [ is a flow mapping or list.
+// Any other value is a string where the shape takes a mapping.
+// Where the shape takes neither a string nor a mapping, such a value is a scalar under the tag its own text resolves to.
 // A whole-map value must hold no mapping or list where the shape takes a string.
 // Preserved stays empty.
 //

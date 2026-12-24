@@ -29,7 +29,7 @@ type RehomedWindow struct {
 	Desktop string
 }
 
-// movedWindow is a remembered window that stands in a tile of a desktop its entry does not record it on.
+// movedWindow is a remembered window whose entry is to record the desktop it stands on now.
 type movedWindow struct {
 	worktree string
 	// pid is the window process the entry named when it was read.
@@ -49,7 +49,7 @@ type movedWindow struct {
 // or while its worktree's mode is off or cannot be read.
 // A window that sits on several desktops or on all,
 // on another screen than the tiling one, or in no tile keeps its home.
-// A window that stands where it was last placed or seen keeps its home.
+// A window that stands where it was last placed or seen keeps its home while that home is still a desktop.
 // A window seen back on its home, in a tile or not, is recorded as last seen there.
 // The windows sitting on a desktop that took one are ordered as they stand there.
 // An entry that has since taken a newer window is left unchanged.
@@ -117,8 +117,8 @@ func modePlaces(mode func(string) (string, error), worktree string) bool {
 
 // planMovedWindows returns the remembered windows whose desktop is to be recorded.
 // Such a window stands in a tile of a desktop it was not last recorded on.
-// A window back on its home counts in a tile or not,
-// and one with no home among the desktops counts wherever it is tiled.
+// A window back on its home counts in a tile or not.
+// One with no home among the desktops counts wherever it is tiled, on the desktop last recorded too.
 // They come in worktree order.
 // parentOf returns the parent process of a process, and false when it is not known.
 func planMovedWindows(snap Snapshot, places Places, tilingOutput string, req HomeReadRequest, parentOf func(pid int) (int, bool)) []movedWindow {

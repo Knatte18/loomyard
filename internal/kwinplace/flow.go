@@ -144,7 +144,7 @@ type flowRun struct {
 	recorded bool
 	// applied reports that the window was moved to its desktop, whether or not that was then recorded.
 	applied bool
-	// disarmed reports that the script armed before the launch has been unloaded.
+	// disarmed reports that the unload of the script armed before the launch has been tried, whether or not it succeeded.
 	disarmed bool
 	// lockBudget is what is left of the time the attempt may spend waiting for the lock.
 	lockBudget time.Duration

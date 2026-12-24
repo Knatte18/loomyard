@@ -43,7 +43,8 @@ var ErrInvalidBase = errors.New("the template base is not a YAML mapping")
 // It keeps every value the operator set.
 // base is the template the file last followed.
 // haveBase false says the file has no record of one, so base is not read.
-// A unit is a mapping key, descended into while the file, template and base each hold a mapping or nothing there.
+// A unit is a mapping key, descended into while the file and the template each hold a mapping there.
+// The base must then hold a mapping or nothing there.
 // Otherwise a unit is compared whole, so a scalar or a sequence is always one unit.
 // With a base, a unit the file holds as the base does, absence included, takes the template's value.
 // Such a unit is gained, changed or lost accordingly.

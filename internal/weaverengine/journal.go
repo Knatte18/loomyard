@@ -28,7 +28,7 @@ func FixerReplyPath(reportsDir string, fixer int) string {
 // journalReadsLabel opens the list of files and spans a journal entry carries.
 const journalReadsLabel = "Reads:"
 
-// JournalEntry returns the journal text of one attempt's report, which opens with the report's journal.
+// JournalEntry returns the journal text of one attempt's report, which opens with the report's journal when it has one.
 // A `signature change:` line follows for each target built with another signature than its card declared,
 // so a later batch builds against what was built.
 // When the report lists reads, a `Reads:` list follows, with one bullet per file or span and what it holds.

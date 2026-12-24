@@ -44,7 +44,8 @@ const fixCommitPrefix = "fix:"
 type VerifyFunc func(site verifytree.Site, command string) (verifytree.Result, error)
 
 // RunDeps is everything the row's producer is told.
-// A nil Verify or Clock takes the production value, and a nil Deliver or ParentBranch is legal.
+// A nil Verify, DropPass or Clock takes the production value,
+// and a nil DriftAmendments, ParentBranch, MergeParent or Deliver is legal.
 // Run refuses any other nil seam as a wiring error naming the field.
 type RunDeps struct {
 	Geom Geometry
@@ -172,19 +173,20 @@ type verifyOutcome struct {
 	// The verify judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal.
 	// It also halts when the verify lost its prebuilt binary,
 	// or when its only failures are test packages over their time budget, cost or test count.
+	// A parent merge that moves HEAD's tree is verified before such a budget halt.
 	Halts bool
 }
 
 // runVerify runs the hub's verify gate call through the verify seam under the geometry's pause hold.
 // A failure is rerun once, and a pass on the rerun is a pass whose failing identities are flaky.
-// A timeout, a dirty tree, an unjudged run and a budget-only run are not rerun,
-// and an unjudged or budget-only run halts with no fixer.
+// A timeout, a dirty tree, an unjudged run and a budget-only run are not rerun.
 // A failure whose budget findings stand beside other failures is rerun.
-// A rerun that passes halts on the first run's budget findings alone.
-// It first drops the call's verified-tree entry the pass wrote, so the verify runs again after the stop.
+// When that rerun passes, the first run's budget findings are left as a budget-only result,
+// and the call's verified-tree entry the pass wrote is dropped, so the verify runs again after a stop.
+// An unjudged run halts with no fixer.
+// A budget-only result judged against baselines the branch lacks first merges the parent once.
+// A merge that moves HEAD's tree verifies again, and without one a budget-only result halts with no fixer.
 // A failure writes the verify-failure record and returns its findings.
-// A budget-only result judged against baselines the branch lacks first merges the parent once,
-// and a merge that moves HEAD's tree verifies again.
 // Each run of the verify appends one gate span to spans.
 func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.GateSpan) (verifyOutcome, error) {
 	return verifyOnce(deps, st, evaluation, spans, true)

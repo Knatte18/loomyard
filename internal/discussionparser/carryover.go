@@ -74,7 +74,8 @@ type CarryOver struct {
 // An entry is delimited by marker lines naming the segment.
 // Writing the same entry again gives the same bytes.
 //
-// Every line outside the written entry stays byte-identical.
+// Every line outside the written entry stays byte-identical, except for one blank line before it.
+// An append adds that line, and a removal drops it.
 // A record with no entry for the segment is not rewritten when the entry has no findings.
 // entry.Segment must be a non-empty run of ASCII letters, digits and hyphens.
 //

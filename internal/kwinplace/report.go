@@ -51,7 +51,7 @@ func ReportLines(journal []byte, runID string) ([]string, bool) {
 	return lines, false
 }
 
-// decodeReport calls handle with the kind and JSON of each line, the end marker left out.
+// decodeReport calls handle with the kind of each line and a function that decodes its JSON, the end marker left out.
 // A no-output line is ErrNoTilingOutput naming the output.
 func decodeReport(lines []string, handle func(kind string, decode func(v any) error) error) error {
 	for _, line := range lines {

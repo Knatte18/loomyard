@@ -394,7 +394,8 @@ func addDelivered(delivered *[]string, headings []string) bool {
 
 // commitRecords commits Weaver's run directory and the plan directory through the told commit seam.
 // The commit message is `weaver: batch <label>`.
-// A failure is returned with its way forward: the fault is transient, so re-step the row.
+// A failed commit is returned with its way forward: the fault is transient, so take reentryStep,
+// or the default re-entry step when it is empty.
 func commitRecords(commit func(msg string) error, label, reentryStep string) error {
 	if commit == nil {
 		return errors.New("weaver: no commit seam was told; way forward: the CLI layer must set RunDeps.CommitRecords")

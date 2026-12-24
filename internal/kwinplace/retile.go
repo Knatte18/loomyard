@@ -114,7 +114,7 @@ func (f Flow) queryTiling(ctx context.Context, tilingOutput string) (Snapshot, e
 // Windows of the hub that sit in no tile go into the first free tile of the desktop they sit on or a later one.
 // The windows put on their home are recorded as last seen there; no order key changes.
 // A failed apply lists its desktop's windows as not placed, naming the failure, and the other desktops are still retiled.
-// An error from the screen, the lock or a query means no window was placed on its home.
+// An error from the screen, the lock or the first query means no window was placed on its home.
 // The report comes back with the error, holding what was done before it, also when a ctx ends during the applies.
 func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, error) {
 	tilingOutput, err := f.ReadTilingOutput(ctx)

@@ -42,8 +42,7 @@ func Resolve(src []byte, env map[string]string) ([]byte, error) {
 	return out, nil
 }
 
-// walkAndExpand recursively walks a node tree and expands env markers in
-// every scalar leaf node, mutating the tree in place.
+// walkAndExpand expands the env markers in every scalar of the tree under n but the mapping keys, in place.
 func walkAndExpand(n *yaml.Node, env map[string]string) error {
 	if n == nil {
 		return nil

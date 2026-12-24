@@ -19,8 +19,9 @@ import (
 const preservedKeyComment = "# preserved (not in current template)"
 
 // KV is a single key=value pair.
-// Key is a dotted leaf key path, or the dotted path of a list-valued key.
-// Value is the scalar value, or for a list key a YAML flow list such as [] or [a, b].
+// Key is a dotted key path.
+// Value is the text of a scalar, of a YAML flow list such as [] or [a, b], of a YAML flow mapping or of a JSON object.
+// The key decides which of them it may be.
 type KV struct {
 	Key   string
 	Value string
@@ -28,7 +29,8 @@ type KV struct {
 
 // SetResult is the outcome of applying key=value pairs to a YAML document.
 // Merged holds the new file bytes and is only valid when Unknown is empty.
-// Unknown lists requested keys absent from the template's leaf and list keys.
+// Unknown lists the requested keys that are not known:
+// neither a leaf or list key of the template, nor a declared open map or a key under one, nor a key a per-name map takes.
 // Known is the sorted set of keys the template knows, open-map and per-name keys included.
 // Preserved lists the pre-existing top-level keys carried through, nil when none.
 type SetResult struct {
@@ -98,8 +100,9 @@ func shapeOfType(t reflect.Type) *Shape {
 }
 
 // SetValues applies pairs to a template-shaped YAML document, preserving comments and key order.
-// If any pairs[i].Key is absent from the template's leaf and list keys, SetResult.Unknown is non-empty;
-// Merged is then nil.
+// A key is known when it is a leaf or list key of the template, a declared open map or any key under one,
+// or a key a per-name map takes.
+// If any pairs[i].Key is not known, SetResult.Unknown is non-empty and Merged is nil.
 // Existing lists are carried whole, never merged element by element;
 // a list key's value replaces its list whole, and it must be a YAML list.
 // Otherwise SetResult.Merged holds the document with every pair applied, a later pair for a repeated key winning.
@@ -117,7 +120,8 @@ func shapeOfType(t reflect.Type) *Shape {
 // Each openMaps entry is a dotted key path whose value is an open map.
 // Any key P.<name> is known;
 // existing's value at P is carried whole;
-// and a pair sets <name> to the scalar value, appending the key when absent.
+// and a pair sets <name>, appending the key when absent:
+// a value whose first non-blank character is { or [ is written as a YAML mapping or list, and any other as a string.
 // P must hold a mapping or null for such a pair: a list there is never converted.
 // A pair at P itself, when P holds a scalar or a list, replaces P whole with the shape the value spells:
 // a value starting with [ must be a YAML flow list of scalars or mappings of scalars, and any other value is a string.
@@ -213,7 +217,7 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 		return SetResult{}, err
 	}
 
-	// Every key but a per-name entry key has a real node in templateNode:
+	// Every key outside the open maps and per-name maps has a real node in templateNode:
 	// the working tree always contains every template leaf.
 	// Apply pairs in order, so a repeated key's later value wins.
 	for _, pair := range pairs {

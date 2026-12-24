@@ -74,7 +74,8 @@
 // `--set key=value` (repeatable) writes values through `configengine.Set` with no editor and syncs once.
 // A value of two double quotes or two single quotes is the empty string, the same as `key=`.
 // Keys under a declared open map (`configreg.Module.OpenMaps`) add or rewrite one entry.
-// A value whose first non-blank character is `{` or `[` writes the entry as a YAML flow mapping or list.
+// Where the map has no shape, a value starting with `{` or `[` writes the entry as a YAML flow mapping or list.
+// A map with a shape takes the form of each value from the shape.
 // Any other key must exist in the template; pre-existing keys the template lacks are preserved and reported.
 // A spec that sets `configengine.Spec.JSONEntries` takes a top-level name and a JSON object, or a dotted key below one.
 // A dot in a key always separates levels.
